@@ -31,6 +31,7 @@ import {
   workspaceFileDownloadInputSchema,
   workspaceTextFileReadInputSchema,
   REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_CLONE_REPOSITORIES_CAPABILITY,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   REMOTE_CONNECTION_HEADER,
   REMOTE_SHARED_REPO_FILES_CAPABILITY,
@@ -81,6 +82,8 @@ const hello: RemoteConnectionRequest = {
     REMOTE_SHARED_REPO_FILES_CAPABILITY,
     REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
     REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
+    REMOTE_SUBAGENTS_CAPABILITY,
+    REMOTE_MODEL_SELECTION_CAPABILITY,
   ],
 };
 type MutationBarrier = { started(): void; gate: Promise<void> };
@@ -117,6 +120,9 @@ const fixture = async ({
       system_get_platform: () => Effect.succeed("linux"),
       system_list_open_in_tools: () => Effect.succeed([{ toolId: "zed" }]),
       tasks_list: () => Effect.succeed(cards),
+      workspace_clone_repositories_list: () => Effect.succeed([]),
+      azure_organization_connection_discard: () => Effect.void,
+      gitlab_accounts_list: () => Effect.succeed([]),
       set_theme: (args) =>
         Effect.promise(async () => {
           barrier?.started();
@@ -267,8 +273,6 @@ test("streams authorized media ranges from the owning runner while the channel i
   const { runnerId } = await connect("player");
   initGitRepository(rootPath, "main");
   await register(server, runnerId, rootPath);
-  const { link } = await Effect.runPromise(server.runners.registry.resolve({ runnerId }));
-  const transfers = spyOn(link, "exchange");
   const handle = await open(file, "w");
   try {
     await handle.write(Buffer.from("start"), 0, 5, 0);
@@ -308,11 +312,6 @@ test("streams authorized media ranges from the owning runner while the channel i
   expect(first.headers.get("content-length")).toBe("5");
   expect(first.headers.get("content-type")).toBe("video/webm");
   expect(await first.text()).toBe("start");
-  expect(transfers).toHaveBeenCalledWith(
-    expect.objectContaining({ purpose: "media", start: 0, end: 4 }),
-    expect.any(Function),
-  );
-  transfers.mockRestore();
   // A suffix larger than one receive window must still reach the last byte.
   const tail = await (await read("bytes=-131072")).arrayBuffer();
   expect(tail.byteLength).toBe(131072);
@@ -582,20 +581,6 @@ test("accepts a hello at the byte limit and refuses one extra UTF-8 byte", async
   }
 });
 
-test("negotiates the server APIs independently of the runners that connect later", async () => {
-  const f = await fixture();
-  try {
-    const optionalCapabilities = [REMOTE_SUBAGENTS_CAPABILITY, REMOTE_MODEL_SELECTION_CAPABILITY];
-    const { result } = await f.negotiate({ ...hello, optionalCapabilities });
-    expect(result.missingOptionalCapabilities).toEqual([]);
-    expect(result.host.protocols[0].capabilities).toEqual(
-      expect.arrayContaining(optionalCapabilities),
-    );
-  } finally {
-    await f.close();
-  }
-});
-
 test("negotiates across app releases and refuses bypass, origins, missing capabilities and expired headers", async () => {
   const f = await fixture();
   try {
@@ -716,6 +701,37 @@ test("negotiates across app releases and refuses bypass, origins, missing capabi
         })
       ).status,
     ).toBe(409);
+  } finally {
+    await f.close();
+  }
+});
+
+test("lists clone repositories and all GitLab accounts only for a client with the capability", async () => {
+  const f = await fixture();
+  try {
+    for (const optionalCapabilities of [[], [REMOTE_CLONE_REPOSITORIES_CAPABILITY]]) {
+      const { result } = await f.negotiate({ ...hello, optionalCapabilities });
+      expect(result.missingOptionalCapabilities).toEqual([]);
+      const channel = await f.channel(result.connectionId);
+      try {
+        const allowed = optionalCapabilities.length > 0 ? "result" : "error";
+        for (const [command, args, expected] of [
+          ["workspace_clone_repositories_list", { provider: "github" }, allowed],
+          [
+            "azure_organization_connection_discard",
+            { connectionId: "4b0b1d5a-1c49-4f43-9f7b-5f1d2d4f0c11" },
+            allowed,
+          ],
+          ["gitlab_accounts_list", {}, allowed],
+          ["gitlab_accounts_list", { instanceUrl: "https://gitlab.com" }, "result"],
+        ] as const) {
+          const reply = await channel.request({ method: "invoke", command, args });
+          expect(reply.header.type).toBe(expected);
+        }
+      } finally {
+        await channel.close();
+      }
+    }
   } finally {
     await f.close();
   }

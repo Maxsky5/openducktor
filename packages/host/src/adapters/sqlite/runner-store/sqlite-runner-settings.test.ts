@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { MachineEdits } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createSqliteRuntimeProfileStore } from "./sqlite-runtime-profiles-store";
 import { createSqliteRunnerSettings } from "./sqlite-runner-settings";
-import { runtimeProfiles } from "./sqlite-runner-store-schema";
+import { runnerWorkspaceOverrides, runtimeProfiles } from "./sqlite-runner-store-schema";
 import { createRunnerStoreFixture } from "./sqlite-runner-store-test-support";
 import { createSqliteWorkspaceCheckouts } from "./sqlite-workspace-checkouts";
 
@@ -203,4 +204,72 @@ test("reviewed edits merge by key, clear inheritance and reject a stale checkout
   const moved = await run(checkouts.read("demo"));
   expect(moved?.repoPath).toBe("/new");
   expect(moved?.trustDeclined).toBeFalsy();
+});
+
+test("edits the actions, hooks, and copy paths that an upgrade kept on the checkout", async () => {
+  const checkouts = createSqliteWorkspaceCheckouts(fixture.store);
+  const settings = createSqliteRunnerSettings(fixture.store);
+  const checkout = { workspaceId: "demo", repoPath: "/demo", worktreeBasePath: null };
+  const action = (id: string) => ({
+    id,
+    icon: "play" as const,
+    name: id,
+    command: `run ${id}`,
+    runOnWorktreeCreate: true,
+    waitBeforeAgentStart: false,
+  });
+  await run(checkouts.create(checkout));
+  // Position 1 belongs to a server action, so the kept actions have a gap.
+  await run(
+    fixture.store.withRunnerStore("test", (session) =>
+      session.execute(
+        (db) =>
+          db.insert(runnerWorkspaceOverrides).values({
+            workspaceId: "demo",
+            localActionsJson: JSON.stringify([
+              { position: 0, action: action("setup") },
+              { position: 2, action: action("test") },
+              { position: 3, action: action("lint") },
+            ]),
+            localDefaultActionId: "setup",
+            localBeforeRemovalJson: JSON.stringify(["make clean"]),
+            localCopyPathsJson: JSON.stringify([".env"]),
+          }),
+        "test",
+      ),
+    ),
+  );
+  const save = (local: NonNullable<MachineEdits["local"]>) =>
+    run(
+      settings.commitSettings({
+        defaults: {},
+        checkouts: [{ ...checkout, expectedRepoPath: "/demo", overrides: { local } }],
+      }),
+    );
+  const read = async () => (await run(checkouts.read("demo")))?.local;
+
+  await save({ actions: ["lint", "setup", "test"] });
+  expect(await read()).toEqual({
+    actions: [
+      { position: 0, action: action("lint") },
+      { position: 2, action: action("setup") },
+      { position: 3, action: action("test") },
+    ],
+    defaultActionId: "setup",
+    beforeWorktreeRemoval: ["make clean"],
+    worktreeCopyPaths: [".env"],
+  });
+
+  await save({ actions: ["lint", "test"], beforeWorktreeRemoval: { type: "clear" } });
+  expect(await read()).toEqual({
+    actions: [
+      { position: 0, action: action("lint") },
+      { position: 3, action: action("test") },
+    ],
+    worktreeCopyPaths: [".env"],
+  });
+
+  // An edit cannot bring back an action that another client deleted.
+  await save({ actions: ["setup"], worktreeCopyPaths: { type: "clear" } });
+  expect(await read()).toBeUndefined();
 });

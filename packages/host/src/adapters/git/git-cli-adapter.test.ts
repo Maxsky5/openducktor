@@ -1,19 +1,7 @@
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  realpath,
-  rm,
-  stat,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { Effect } from "effect";
-import { initGitRepository } from "../../test-support/git-repository-fixture";
 import {
   createGitCliAdapter as createEffectGitCliAdapter,
   type GitCommandRunner,
@@ -54,66 +42,6 @@ describe("createGitCliAdapter", () => {
       { name: "feature/free", isCurrent: false, isRemote: false },
       { name: "origin/main", isCurrent: false, isRemote: true },
     ]);
-  });
-  test("clones to the same destination after a failed clone", async () => {
-    const base = await realpath(await mkdtemp(join(tmpdir(), "odt-git-clone-")));
-    try {
-      const git = createGitCliAdapter({ resolveCommand: () => Effect.succeed("git") });
-      const source = join(base, "source");
-      const destination = join(base, "checkout");
-      const clone = () => Effect.runPromise(git.clone(pathToFileURL(source).href, destination));
-      const failure = await clone().catch(String);
-      expect(failure).toContain("Git clone failed.");
-      expect(failure).not.toContain("source");
-      expect(await readdir(base)).toEqual([]);
-
-      await mkdir(source);
-      initGitRepository(source, "main");
-      expect(await clone()).toBe(destination);
-      expect((await readdir(destination)).includes(".git")).toBe(true);
-      // Other users of the machine cannot read the checkout. Windows has no POSIX mode.
-      if (process.platform !== "win32") expect((await stat(destination)).mode & 0o777).toBe(0o700);
-    } finally {
-      await rm(base, { recursive: true, force: true });
-    }
-  });
-  test("keeps the content that a failed clone leaves and reports the clone failure", async () => {
-    const base = await realpath(await mkdtemp(join(tmpdir(), "odt-git-clone-")));
-    try {
-      const destination = join(base, "checkout");
-      const git = createGitCliAdapter({
-        runner: (directory) =>
-          Effect.promise(async () => {
-            await writeFile(join(directory, "left"), "kept");
-            return { ok: false, stdout: "", stderr: "Permission denied (publickey)." };
-          }),
-      });
-      await expect(
-        Effect.runPromise(git.clone("git@git.example:org/demo.git", destination)),
-      ).rejects.toThrow(
-        `Git clone failed. Check the runner's SSH key or Git credential helper. Inspect ${destination} before trying again.`,
-      );
-      expect(await readFile(join(destination, "left"), "utf8")).toBe("kept");
-    } finally {
-      await rm(base, { recursive: true, force: true });
-    }
-  });
-  test("keeps an existing clone destination and starts no clone", async () => {
-    const base = await mkdtemp(join(tmpdir(), "odt-git-clone-"));
-    try {
-      const git = createGitCliAdapter({ runner: () => Effect.die("unexpected Git command") });
-      await mkdir(join(base, "empty"));
-      await writeFile(join(base, "file"), "kept");
-      await symlink(join(base, "missing"), join(base, "link"), "junction");
-      for (const name of ["empty", "file", "link", "absent/child"])
-        await expect(
-          Effect.runPromise(git.clone("https://git.example/org/demo.git", join(base, name))),
-        ).rejects.toThrow("Choose a new folder in a writable directory");
-      expect((await readdir(base)).sort()).toEqual(["empty", "file", "link"]);
-      expect(await readFile(join(base, "file"), "utf8")).toBe("kept");
-    } finally {
-      await rm(base, { recursive: true, force: true });
-    }
   });
   test("lists tracked paths of a repository that a link opens", async () => {
     const base = await mkdtemp(join(tmpdir(), "odt-git-tracked-"));

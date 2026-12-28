@@ -37,6 +37,7 @@ const healthy: GitProviderHealth = {
   version: null,
   account: null,
 };
+const CLAIMED_REPOSITORY_KEY = "azure_devops::services::https://dev.azure.com::org::project::repo";
 const failure = () =>
   new HostOperationError({ operation: "test.write", message: "Storage unavailable" });
 
@@ -72,10 +73,29 @@ function createWorkspaceProviderSetupHarness() {
     Effect.suspend(() => (failRelease ? Effect.fail(failure()) : Effect.void)),
   );
   const complete = mock(() => Effect.void);
+  const claim = mock<WorkspaceProviderSetupCredentialsPort["organizationConnections"]["claim"]>(
+    () => Effect.succeed(CLAIMED_REPOSITORY_KEY),
+  );
+  const unclaim = mock((_connectionId: string) => Effect.void);
+  const moveTo = mock<WorkspaceProviderSetupCredentialsPort["organizationConnections"]["moveTo"]>(
+    () => Effect.void,
+  );
+  const discardOrganization = mock((_connectionId: string) => Effect.void);
+  const clone = mock((): Effect.Effect<string, HostOperationError> => Effect.succeed("/clone"));
   const credentials: WorkspaceProviderSetupCredentialsPort = {
     transfer,
     release,
     complete,
+    organizationConnections: {
+      open: () => Effect.die("unexpected open"),
+      get: () => Effect.die("unexpected read"),
+      repositories: () => Effect.die("unexpected search"),
+      claim,
+      unclaim,
+      moveTo,
+      discard: discardOrganization,
+      discardAll: () => Effect.void,
+    },
     connection: {
       getState: () => Effect.sync(() => connection),
       getAuthorization: () => Effect.succeed({ headerValue: "secret", account: null }),
@@ -100,6 +120,7 @@ function createWorkspaceProviderSetupHarness() {
         }),
       disconnect: () => Effect.void,
       removeWorkspaceCredentials: () => Effect.void,
+      removeUnusedCredentials: () => Effect.void,
       shutdown: () => Effect.void,
     },
   };
@@ -113,7 +134,7 @@ function createWorkspaceProviderSetupHarness() {
   });
   const service = createWorkspaceProviderSetupService({
     checkout: {
-      clone: () => Effect.die("unexpected clone"),
+      clone,
       attach: () => Effect.die("unexpected attach"),
     },
     git: {
@@ -165,6 +186,11 @@ function createWorkspaceProviderSetupHarness() {
   return {
     service,
     credentials,
+    claim,
+    unclaim,
+    moveTo,
+    discardOrganization,
+    clone,
     write,
     transfer,
     release,
@@ -530,5 +556,89 @@ describe("workspace provider setup", () => {
     await Effect.runPromise(h.service.discard(ref.setupId));
     await Effect.runPromise(h.service.discard(ref.setupId));
     expect(h.write).not.toHaveBeenCalled();
+  });
+
+  describe("with an organization connection", () => {
+    const connectionId = "4b0b1d5a-1c49-4f43-9f7b-5f1d2d4f0c11";
+    const setupClone = {
+      kind: "clone" as const,
+      runnerId: TEST_RUNNER_ID,
+      destination: "/clone",
+      repository: {
+        provider: "azure_devops" as const,
+        url: "https://dev.azure.com/org/project/_git/repo",
+      },
+      azureConnectionId: connectionId,
+    };
+    const run = Effect.runPromise;
+
+    test("moves the connection once, when the setup selects the cloned repository", async () => {
+      const h = createWorkspaceProviderSetupHarness();
+      let ref = await run(h.service.begin(setupClone));
+      expect(h.claim).toHaveBeenCalledWith(connectionId, setupClone.repository);
+      ref = await run(h.service.set(ref, githubSelection));
+      ref = await run(
+        h.service.set(ref, {
+          ...azureSelection,
+          config: {
+            ...azureSelection.config,
+            repository: { ...azureSelection.config.repository, name: "other" },
+          },
+        }),
+      );
+      expect(h.moveTo).not.toHaveBeenCalled();
+      ref = await run(h.service.set(ref, azureSelection));
+      ref = await run(h.service.set(ref, azureSelection));
+      expect(h.moveTo).toHaveBeenCalledTimes(1);
+      expect(h.moveTo).toHaveBeenCalledWith(connectionId, {
+        workspaceId: ref.setupId,
+        repoPath: "/clone",
+        git: { provider: azureSelection.config },
+      });
+      h.setHealth(healthy);
+      expect((await run(h.service.commit(details(ref)))).phase).toBe("complete");
+      expect(h.transfer).toHaveBeenCalledTimes(1);
+      expect(h.complete).toHaveBeenCalledTimes(1);
+      expect(h.discardOrganization).not.toHaveBeenCalled();
+    });
+
+    test("does not clone when the connection rejects the repository", async () => {
+      const h = createWorkspaceProviderSetupHarness();
+      h.claim.mockImplementation(() => Effect.fail(failure()));
+      await expect(run(h.service.begin(setupClone))).rejects.toThrow("Storage unavailable");
+      expect(h.clone).not.toHaveBeenCalled();
+      expect(h.unclaim).not.toHaveBeenCalled();
+    });
+
+    test("returns the connection after a failed clone", async () => {
+      const h = createWorkspaceProviderSetupHarness();
+      h.clone.mockImplementation(() => Effect.fail(failure()));
+      await expect(run(h.service.begin(setupClone))).rejects.toThrow("Storage unavailable");
+      expect(h.unclaim).toHaveBeenCalledWith(connectionId);
+      expect(h.discardOrganization).not.toHaveBeenCalled();
+    });
+
+    test("continues without a connection that the client discarded", async () => {
+      const h = createWorkspaceProviderSetupHarness();
+      h.moveTo.mockImplementation(() => Effect.fail(failure()));
+      const ref = await run(h.service.begin(setupClone));
+      await expect(run(h.service.set(ref, azureSelection))).rejects.toThrow("Storage unavailable");
+      await run(h.service.set(ref, azureSelection));
+      expect(h.moveTo).toHaveBeenCalledTimes(1);
+    });
+
+    test.each(["discard", "disconnect", "commit"] as const)(
+      "removes an unused connection after %s",
+      async (action) => {
+        const h = createWorkspaceProviderSetupHarness();
+        const ref = await run(h.service.begin(setupClone));
+        if (action === "discard") await run(h.service.discard(ref.setupId));
+        else if (action === "disconnect") await run(h.service.disconnect(ref));
+        else await run(h.service.commit(details(ref)));
+        expect(h.discardOrganization).toHaveBeenCalledTimes(1);
+        expect(h.discardOrganization).toHaveBeenCalledWith(connectionId);
+        expect(h.transfer).not.toHaveBeenCalled();
+      },
+    );
   });
 });

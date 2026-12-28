@@ -1,7 +1,10 @@
 import { observeOnlineRunner } from "../../../application/runners/observe-online-runner";
 import type { ServerInstancePort } from "../../../ports/server-instance-port";
 import { shareRunnerReads } from "../../../application/runners/share-runner-reads";
-import { readRunnerInventory } from "../../../application/workspaces/runner-settings-reads";
+import {
+  readOnlineFolders,
+  readRunnerInventory,
+} from "../../../application/workspaces/runner-settings-reads";
 import { Effect } from "effect";
 import { withGlobalConfigCommit } from "../../../adapters/config/config-commit";
 import {
@@ -114,6 +117,7 @@ export const createNodeServerPorts = (
     const gitProviders = yield* createNodeGitProviderComposition({
       gitProviderFetch: input.gitProviderFetch,
       hostDatabase: storage.taskDatabase,
+      readOnlineFolders: readOnlineFolders(runner.runnerSettings),
       configDir: storage.configDir.root,
       headless: storage.secrets,
       gitPort: runner.git,

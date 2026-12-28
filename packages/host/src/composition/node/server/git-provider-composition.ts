@@ -2,6 +2,7 @@ import type { NodeServerStorage } from "./node-shared-storage";
 import { Effect } from "effect";
 import { AzureDevOpsProviderAdapter } from "../../../adapters/git-providers/azure-devops/provider-adapter";
 import { createAzureDevOpsConnectionAdapter } from "../../../adapters/git-providers/azure-devops/connection";
+import type { ReadOnlineFolders } from "../../../adapters/git-providers/azure-devops/connection-scope";
 import { createAzureDevOpsCredentialIndex } from "../../../adapters/git-providers/azure-devops/credential-index";
 import { createAzureDevOpsProtectedStorage } from "../../../adapters/git-providers/azure-devops/protected-storage";
 import type { GitProviderFetch } from "../../../adapters/git-providers/git-provider-fetch";
@@ -43,6 +44,7 @@ export type NodeGitProviderComposition = {
 type CreateNodeGitProviderCompositionInput = {
   gitProviderFetch?: GitProviderFetch | undefined;
   hostDatabase: Pick<SqliteHostDatabaseManager, "withHostDatabase">;
+  readOnlineFolders: ReadOnlineFolders;
   gitPort: GitPort;
   systemCommands: SystemCommandPort;
   toolDiscovery: ToolDiscoveryPort;
@@ -55,6 +57,7 @@ type CreateNodeGitProviderCompositionInput = {
 export const createNodeGitProviderComposition = ({
   gitProviderFetch = fetch,
   hostDatabase,
+  readOnlineFolders,
   gitPort,
   systemCommands,
   toolDiscovery,
@@ -71,6 +74,7 @@ export const createNodeGitProviderComposition = ({
     clientId: resolveAzureDevOpsEntraClientId(processEnv),
     protectedStorage: createAzureDevOpsProtectedStorage({ configDir, headless }),
     credentialIndex: createAzureDevOpsCredentialIndex({ configDir }),
+    readOnlineFolders,
     publishConnectionState: (payload) =>
       eventBus?.publish({
         channel: "openducktor://azure-devops-connection-updated",

@@ -28,15 +28,16 @@ function githubModel(
     draft.github.owner && draft.github.name ? `${draft.github.owner}/${draft.github.name}` : null;
   const ready = health?.available === true;
   let cliStatus: ComponentProps<typeof GithubGitProviderForm>["model"]["cliStatus"] = "hidden";
-  if (draft.enabled && health) cliStatus = health.executablePath ? "installed" : "missing";
+  // A ready provider proves the CLI, so only a missing one shows.
+  if (draft.enabled && health && !health.executablePath) cliStatus = "missing";
   let readinessLabel = "Disabled";
   if (draft.enabled) {
-    readinessLabel = "Not checked";
+    readinessLabel = provider.isCheckingDetected ? "Checking…" : "Not checked";
     if (health) readinessLabel = ready ? "Ready" : "Not ready";
   }
   return {
     cliStatus,
-    cliStatusLabel: health?.executablePath ? "gh installed" : "gh not found",
+    cliStatusLabel: "gh not found",
     configuredProviderId: "github",
     detectionMessage: null,
     githubEnabled: draft.enabled,
@@ -44,8 +45,12 @@ function githubModel(
     githubReadinessLabel: readinessLabel,
     githubReadinessMessage: ready
       ? "Provider connection and repository mapping are ready."
-      : (health?.reason ?? "Continue checks sign-in and repository access."),
+      : (health?.reason ??
+        (provider.isCheckingDetected
+          ? "Checking sign-in and repository access…"
+          : "Continue checks sign-in and repository access.")),
     githubReady: ready,
+    isCheckingGithub: provider.isCheckingDetected,
     githubControlsDisabled: disabled,
     hasConfiguredNonGithubProvider: false,
     isDetecting: provider.detecting,

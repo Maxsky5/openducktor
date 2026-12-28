@@ -1,9 +1,15 @@
 import { describe, expect, mock, test } from "bun:test";
-import type { GitBranch, SettingsRepoConfig } from "@openducktor/contracts";
+import { checkoutBinding, type GitBranch, type SettingsRepoConfig } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import { RepositoryConfigurationSection } from "./settings-repository-configuration-section";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
+import type { RepositoryRunner } from "./settings-repository-runner";
 
 type RepoConfigUpdater = (current: SettingsRepoConfig) => SettingsRepoConfig;
 
@@ -65,6 +71,39 @@ const repoConfig: SettingsRepoConfig = {
 };
 
 describe("RepositoryConfigurationSection", () => {
+  test("shows the folders of the runner and why they are missing", () => {
+    const runner = testRunnersList().runners[0]!;
+    const workspace = createWorkspaceRecordFixture({
+      workspaceName: "Atlas",
+      checkouts: [
+        checkoutBinding({
+          ...testWorkspaceRecordCheckout("/repos/atlas"),
+          defaultWorktreeBasePath: "/data/worktrees/atlas",
+        }),
+      ],
+    });
+    const section = (repositoryRunner: RepositoryRunner) =>
+      createElement(RepositoryConfigurationSection, {
+        ...sectionElement({}).props,
+        repositoryRunner,
+      });
+    const view = render(section({ runner, workspace, disabled: false }));
+    const configure = () => screen.getByRole("button", { name: "Configure Atlas" });
+    expect(screen.getByTitle("/repos/atlas")).toBeTruthy();
+    expect(screen.getByTitle("/data/worktrees/atlas")).toBeTruthy();
+    expect(configure()).toHaveProperty("disabled", false);
+    view.rerender(
+      section({
+        runner: { ...runner, status: "offline", instanceId: null },
+        workspace: { ...workspace, checkouts: [{ runnerId: runner.runnerId, checkout: null }] },
+        disabled: false,
+      }),
+    );
+    expect(screen.getAllByText(/^Runner offline\./)).toHaveLength(2);
+    expect(configure()).toHaveProperty("disabled", true);
+    view.unmount();
+  });
+
   test("keeps repository identity and branch fields without rendering script controls", () => {
     const updaters: Array<(current: SettingsRepoConfig) => SettingsRepoConfig> = [];
     const onUpdateSelectedRepoConfig = mock(

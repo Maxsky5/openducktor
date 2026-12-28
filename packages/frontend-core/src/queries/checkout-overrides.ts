@@ -40,12 +40,18 @@ export function useCheckoutListOverride(
   const overridden = review.overrides[name] !== undefined;
   const reset = () => setDraft(null);
   return {
+    saved,
     value,
     setDraft,
     reset,
     overridden,
     changed: draft !== null,
     canSave: !overridden || draft !== null,
+    /** Removes the list that the upgrade kept on this checkout. */
+    remove:
+      sourceOf(review, name) === "local" && review.local[name]?.length
+        ? () => save({ local: { [name]: { type: "clear" } } }, reset)
+        : null,
     save: () => {
       const lines = value
         .split(/\r?\n/u)
@@ -57,17 +63,74 @@ export function useCheckoutListOverride(
   };
 }
 
-export function checkoutSource(
+function sourceOf(
   review: RepoSharedSettingsReview,
   name: ListOverride | "actions" | "environment",
   entry?: string,
 ) {
+  return review.sources.find(
+    (row) => row.name === name && ("entry" in row ? row.entry === entry : entry === undefined),
+  )?.source;
+}
+
+export function checkoutSource(...setting: Parameters<typeof sourceOf>) {
+  const [review, name] = setting;
   if (review.blocked?.names.includes(name)) return "Blocked";
-  const row = review.sources.find(
-    (source) =>
-      source.name === name && ("entry" in source ? source.entry === entry : entry === undefined),
-  );
-  return row ? labels[row.source] : labels.default;
+  return labels[sourceOf(...setting) ?? "default"];
+}
+
+/**
+ * The edits of an action that the upgrade kept on this checkout, or null for any other action. It
+ * moves among the kept actions, because the file, the server, and the runner order their own. A
+ * null move has no action to pass.
+ */
+export function keptActionEdits(review: RepoSharedSettingsReview, id: string) {
+  const { settings, trust, local, overrides } = review;
+  const inFile = (entry: string) =>
+    trust === "trusted" &&
+    settings.state === "valid" &&
+    settings.values.actions?.some((action) => action.id === entry);
+  const kept = (local.actions ?? []).map(({ action }) => action.id);
+  // An action of the file replaces a kept action with the same ID, so that one does not show.
+  const shown = kept.filter((entry) => !inFile(entry));
+  const place = shown.indexOf(id);
+  if (place === -1) return null;
+  const swap = (other: string | undefined): MachineEdits | null =>
+    other === undefined
+      ? null
+      : {
+          local: {
+            actions: kept.map((entry) => (entry === id ? other : entry === other ? id : entry)),
+          },
+        };
+  const overridden = overrides.actions?.some((action) => action.id === id);
+  const remove: MachineEdits = {
+    local: { actions: kept.filter((entry) => entry !== id) },
+    ...(overridden && { actions: [{ type: "clear", id }] }),
+  };
+  return { up: swap(shown[place - 1]), down: swap(shown[place + 1]), remove };
+}
+
+const quantity = (count: number, one: string, many: string) =>
+  count === 0 ? [] : [`${count} ${count === 1 ? one : many}`];
+
+/** The actions, commands, and files that only this checkout has, such as "2 actions, 1 command". */
+export function checkoutOnlyValues(review: RepoSharedSettingsReview) {
+  const { actions, hooks, worktreeCopyPaths } = review.effective;
+  const own = (...setting: [name: ListOverride | "actions", entry?: string]) => {
+    const source = sourceOf(review, ...setting);
+    return source === "local" || source === "runner";
+  };
+  const commands = own("beforeWorktreeRemoval") ? hooks.beforeWorktreeRemoval.length : 0;
+  return [
+    ...quantity(actions.items.filter(({ id }) => own("actions", id)).length, "action", "actions"),
+    ...quantity(commands, "removal command", "removal commands"),
+    ...quantity(
+      own("worktreeCopyPaths") ? worktreeCopyPaths.length : 0,
+      "file to copy",
+      "files to copy",
+    ),
+  ].join(", ");
 }
 
 type WorkspaceSetting =
@@ -76,10 +139,12 @@ type WorkspaceSetting =
       scope: WorkspaceCheckoutRef;
       folders: Pick<WorkspaceCheckoutPatch, "repoPath" | "worktreeBasePath">;
     }
-  | { workspaceId: string; environment: NonNullable<MachineEdits["environment"]> };
+  | { workspaceId: string; environment: NonNullable<MachineEdits["environment"]> }
+  | { workspaceId: string; defaultActionId: string };
 
 function settingPatch(request: WorkspaceSetting) {
   if ("environment" in request) return { environment: request.environment };
+  if ("defaultActionId" in request) return { defaultActionId: request.defaultActionId };
   const change = "folders" in request ? request.folders : { overrides: request.overrides };
   const { runnerId, repoPath } = request.scope;
   return { checkout: { ...change, runnerId, expectedRepoPath: repoPath } };

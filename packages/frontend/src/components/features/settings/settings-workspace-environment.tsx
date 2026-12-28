@@ -232,26 +232,28 @@ function EnvironmentFields({ target, disabled: locked, unavailable }: Environmen
                     </span>
                   )}
                 </div>
-                {overridden && (
+                <div className="ml-auto flex shrink-0 items-center gap-2">
+                  {overridden && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Clear ${variable} in ${label}`}
+                      onClick={() => onSave({ [variable]: { type: "clear" } }, reset)}
+                    >
+                      {runnerName ? <RotateCcw /> : <Trash2 />} {runnerName ? "Reset" : "Remove"}
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     size="sm"
-                    variant="ghost"
-                    aria-label={`Clear ${variable} in ${label}`}
-                    onClick={() => onSave({ [variable]: { type: "clear" } }, reset)}
+                    variant="outline"
+                    aria-label={`Edit ${variable} in ${label}`}
+                    onClick={(event) => open(event.currentTarget, variable)}
                   >
-                    {runnerName ? <RotateCcw /> : <Trash2 />} {runnerName ? "Reset" : "Remove"}
+                    <Pencil /> {overridden ? "Edit" : "Customize"}
                   </Button>
-                )}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  aria-label={`Edit ${variable} in ${label}`}
-                  onClick={(event) => open(event.currentTarget, variable)}
-                >
-                  <Pencil /> {overridden ? "Edit" : "Customize"}
-                </Button>
+                </div>
               </li>
             );
           })}

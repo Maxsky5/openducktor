@@ -18,7 +18,7 @@ import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { IncompleteWorkspaceRemoval, WorkspaceRecord } from "@openducktor/contracts";
-import { EyeOff, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { EyeOff, Link2, Plus, Trash2, TriangleAlert } from "lucide-react";
 import {
   type CSSProperties,
   type ReactElement,
@@ -31,19 +31,23 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { useSettingsModal } from "@/components/features/settings/settings-modal";
-import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { useRunners, useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { linkableRunners } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { RunnerStatus } from "@/components/features/runners/runner-picker";
 import {
   ContextMenu,
   ContextMenuContent,
+  ContextMenuItem,
   ContextMenuTrigger,
   ContextMenuLabel,
   ContextMenuCheckboxItem,
   ContextMenuSeparator,
 } from "@/components/ui/context-menu";
+import { useDialogPresence } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import { useWorkspaceActivity } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
+import { LinkWorkspaceDialog } from "../features/repository/link-workspace-dialog";
 import {
   WorkspaceCloseDialog,
   WorkspaceRemovalRecoveryDialog,
@@ -175,12 +179,30 @@ function WorkspaceRunnerMenu({ workspace }: { workspace: WorkspaceRecord }) {
   );
 }
 
+function LinkRunnerMenuItem({
+  workspace,
+  onSelect,
+}: {
+  workspace: WorkspaceRecord;
+  onSelect: () => void;
+}) {
+  const { data } = useRunners();
+  if (!data || linkableRunners(workspace, data.runners).length === 0) return null;
+  return (
+    <ContextMenuItem className="cursor-pointer" onSelect={onSelect}>
+      <Link2 />
+      Link another runner
+    </ContextMenuItem>
+  );
+}
+
 function SortableWorkspaceRailButton({
   workspace,
   position,
   isActiveDrag,
   isSwitchingWorkspace,
   onSelectWorkspace,
+  onRequestLinkRunner,
   onRequestCloseWorkspace,
   onRequestRemoveWorkspace,
 }: {
@@ -189,6 +211,7 @@ function SortableWorkspaceRailButton({
   isActiveDrag: boolean;
   isSwitchingWorkspace: boolean;
   onSelectWorkspace: (workspaceId: string) => void;
+  onRequestLinkRunner: (workspace: WorkspaceRecord) => void;
   onRequestCloseWorkspace: (workspace: WorkspaceRecord) => void;
   onRequestRemoveWorkspace: (workspace: WorkspaceRecord) => void;
 }): ReactElement {
@@ -220,6 +243,7 @@ function SortableWorkspaceRailButton({
       </ContextMenuTrigger>
       <ContextMenuContent className="min-w-52 max-w-80">
         {workspace.checkouts.length > 1 && <WorkspaceRunnerMenu workspace={workspace} />}
+        <LinkRunnerMenuItem workspace={workspace} onSelect={() => onRequestLinkRunner(workspace)} />
         <ShortcutMenuItem
           shortcutId={workspace.isActive ? "close-workspace" : undefined}
           className="cursor-pointer"
@@ -258,11 +282,10 @@ export function WorkspaceRail({
     isSwitchingWorkspace,
   } = useWorkspaceState();
   const { workspaces, workspaceIds, commitDropOrder } = useWorkspaceRailOrder(workspaceRecords);
-  const [lifecycleRequest, setLifecycleRequest] = useState<
-    | { action: "close" | "remove"; workspace: WorkspaceRecord }
-    | { action: "recovery"; removal: IncompleteWorkspaceRemoval }
-    | null
-  >(null);
+  const [lifecycleRequest, setLifecycleRequest] = useState<WorkspaceRequest | null>(null);
+  const [link, setLink] = useState({ workspaceId: "", open: false });
+  const linkMounted = useDialogPresence(link.open);
+  const linkWorkspace = workspaces.find(({ workspaceId }) => workspaceId === link.workspaceId);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const activeDragWorkspace = activeWorkspaceId
     ? (workspaces.find((workspace) => workspace.workspaceId === activeWorkspaceId) ?? null)
@@ -407,6 +430,9 @@ export function WorkspaceRail({
                         isActiveDrag={activeWorkspaceId === workspace.workspaceId}
                         isSwitchingWorkspace={isSwitchingWorkspace}
                         onSelectWorkspace={selectGuardedWorkspace}
+                        onRequestLinkRunner={({ workspaceId }) =>
+                          setLink({ workspaceId, open: true })
+                        }
                         onRequestCloseWorkspace={(workspace) =>
                           setLifecycleRequest({ action: "close", workspace })
                         }
@@ -476,40 +502,52 @@ export function WorkspaceRail({
           />
         </div>
       </aside>
-      {lifecycleRequest?.action === "close" ? (
-        <WorkspaceCloseDialog
-          workspace={lifecycleRequest.workspace}
-          requestTransition={
-            lifecycleRequest.workspace.workspaceId === activeWorkspace?.workspaceId
-              ? guardWorkspaceChange
-              : undefined
-          }
-          onOpenChange={(open) => {
-            if (!open) setLifecycleRequest(null);
-          }}
+      {lifecycleRequest && (
+        <WorkspaceActionDialog
+          request={lifecycleRequest}
+          onClose={() => setLifecycleRequest(null)}
         />
-      ) : null}
-      {lifecycleRequest?.action === "remove" ? (
-        <WorkspaceRemoveDialog
-          workspace={lifecycleRequest.workspace}
-          requestTransition={
-            lifecycleRequest.workspace.workspaceId === activeWorkspace?.workspaceId
-              ? guardWorkspaceChange
-              : undefined
+      )}
+      {linkMounted && linkWorkspace ? (
+        <LinkWorkspaceDialog
+          open={link.open}
+          workspace={linkWorkspace}
+          onClose={() => setLink((current) => ({ ...current, open: false }))}
+          onConfigureGit={(workspaceId) =>
+            openSettings({ deepLink: { kind: "repository-git", workspaceId } })
           }
-          onOpenChange={(open) => {
-            if (!open) setLifecycleRequest(null);
-          }}
-        />
-      ) : null}
-      {lifecycleRequest?.action === "recovery" ? (
-        <WorkspaceRemovalRecoveryDialog
-          removal={lifecycleRequest.removal}
-          onOpenChange={(open) => {
-            if (!open) setLifecycleRequest(null);
-          }}
         />
       ) : null}
     </>
+  );
+}
+
+type WorkspaceRequest =
+  | { action: "close" | "remove"; workspace: WorkspaceRecord }
+  | { action: "recovery"; removal: IncompleteWorkspaceRemoval };
+
+function WorkspaceActionDialog({
+  request,
+  onClose,
+}: {
+  request: WorkspaceRequest;
+  onClose: () => void;
+}) {
+  const { activeWorkspace } = useWorkspaceState();
+  const { run } = useWorkspacePreviewTransitionGuard();
+  const onOpenChange = (open: boolean) => {
+    if (!open) onClose();
+  };
+  if (request.action === "recovery")
+    return <WorkspaceRemovalRecoveryDialog removal={request.removal} onOpenChange={onOpenChange} />;
+  const ActionDialog = request.action === "close" ? WorkspaceCloseDialog : WorkspaceRemoveDialog;
+  return (
+    <ActionDialog
+      workspace={request.workspace}
+      requestTransition={
+        request.workspace.workspaceId === activeWorkspace?.workspaceId ? run : undefined
+      }
+      onOpenChange={onOpenChange}
+    />
   );
 }

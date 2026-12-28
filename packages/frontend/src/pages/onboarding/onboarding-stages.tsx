@@ -1,3 +1,4 @@
+import { LinkWorkspaceDialog } from "@/components/features/repository/link-workspace-dialog";
 import type {
   AgentRuntimes,
   WorkspaceRef,
@@ -17,17 +18,9 @@ import {
 } from "lucide-react";
 import type { ReactElement, RefObject } from "react";
 import {
-  FolderPickerCancelAction,
-  FolderPickerConfirmAction,
-} from "@/components/features/repository/folder-picker-actions";
-import {
-  InlineFolderPickerContent,
-  useInlineFolderPickerController,
-} from "@/components/features/repository/inline-folder-picker";
-import {
   WorkspaceCreationBackAction,
-  WorkspaceCreationFields,
-  WorkspaceCreationSubmitAction,
+  WorkspaceCreationStepper,
+  WorkspaceCreationStep,
 } from "@/components/features/repository/workspace-creation-form";
 import { useWorkspaceCreation } from "@/components/features/repository/use-workspace-creation";
 import {
@@ -418,7 +411,6 @@ export function WorkspaceStage({
       workspaceState.reopenWorkspace({ workspaceId: workspace.workspaceId, runnerId }),
     onSuccess: onComplete,
     disabled: isFinalizing,
-    initialPickerOpen: true,
   });
   const models = useWorkspaceCreationModels({
     checkout: rawWorkspaceCreation.checkout,
@@ -429,87 +421,66 @@ export function WorkspaceStage({
     rawWorkspaceCreation,
     models,
   );
-  const folderPickerInput: Parameters<typeof useInlineFolderPickerController>[0] = {
-    runnerId: workspaceCreation.runner.runnerId,
-    requireGitRepo: true,
-    onCancel: workspaceCreation.closePicker,
-    onConfirm: workspaceCreation.confirmRepo,
-  };
-  if (workspaceCreation.repoPath) {
-    folderPickerInput.initialPath = workspaceCreation.repoPath;
-  }
-  const folderPicker = useInlineFolderPickerController(folderPickerInput);
+
+  if (workspaceCreation.linkWorkspace)
+    return (
+      <LinkWorkspaceDialog
+        open={workspaceCreation.linkOpen}
+        workspace={workspaceCreation.linkWorkspace}
+        cloneProtocol={workspaceCreation.cloneProtocol}
+        onClose={workspaceCreation.finishLink}
+      />
+    );
 
   return (
-    <Card className="overflow-hidden shadow-sm">
-      <CardHeader className="gap-3 border-b border-border px-6 py-5 sm:px-9 sm:py-6">
+    <Card className="relative overflow-hidden shadow-sm">
+      <CardHeader className="border-b border-border px-4 py-5 sm:px-9 sm:py-6">
         <CardTitle className="text-2xl sm:text-3xl">Open your first workspace</CardTitle>
-        <CardDescription className="max-w-2xl text-sm leading-relaxed sm:text-base">
-          Choose the runner and Git repository for your workspace.
-        </CardDescription>
       </CardHeader>
 
-      <CardContent className="bg-muted/20 px-6 py-5 sm:px-9 sm:py-6">
-        <div className="relative rounded-xl border border-border bg-card p-4 sm:p-5">
-          <WorkspaceCreationFields
-            controller={workspaceCreation}
-            modelSurface={models}
-            picker={
-              <InlineFolderPickerContent
-                controller={folderPicker}
-                title="Repository browser"
-                description="Choose an existing Git repository on disk."
-              />
-            }
-          />
-          {isFinalizing ? (
-            <div className="absolute inset-0 flex items-center justify-center rounded-xl bg-card/95 p-6">
-              <div
-                className="flex items-center gap-3 text-sm font-medium text-foreground"
-                role="status"
-              >
-                <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
-                Preparing your workspace…
-              </div>
+      <WorkspaceCreationStep controller={workspaceCreation} models={models}>
+        {({ fields, action }) => (
+          <>
+            <CardContent className="grid min-w-0 grid-cols-1 gap-4 px-4 py-5 sm:gap-5 sm:px-9">
+              <WorkspaceCreationStepper stage={workspaceCreation.stage} />
+              {fields}
+            </CardContent>
+            <div className="@container/actions flex justify-between gap-2 border-t border-border px-4 py-4 sm:px-9">
+              {workspaceCreation.stage === "repository" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-label="Back to notifications"
+                  className="@max-sm/actions:w-11"
+                  disabled={workspaceCreation.busy}
+                  onClick={() => {
+                    void workspaceCreation.abandon().then((done) => {
+                      if (done) onBack();
+                    });
+                  }}
+                >
+                  <ArrowLeft data-icon="inline-start" />{" "}
+                  <span className="@max-sm/actions:sr-only">Back to notifications</span>
+                </Button>
+              ) : (
+                <WorkspaceCreationBackAction controller={workspaceCreation} />
+              )}
+              {action}
             </div>
-          ) : null}
-        </div>
-      </CardContent>
-      <div className="flex flex-col-reverse justify-between gap-3 border-t border-border bg-card px-6 py-4 sm:flex-row sm:items-center sm:px-9">
-        {workspaceCreation.stage === "repository" ? (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={workspaceCreation.busy}
-            onClick={() => {
-              void workspaceCreation.abandon().then((done) => {
-                if (done) onBack();
-              });
-            }}
-          >
-            <ArrowLeft data-icon="inline-start" /> Back to notifications
-          </Button>
-        ) : (
-          <WorkspaceCreationBackAction controller={workspaceCreation} />
+          </>
         )}
-        <div className="flex flex-col gap-3 sm:ml-auto sm:flex-row sm:items-center sm:justify-end">
-          {workspaceCreation.stage === "repository" &&
-          workspaceCreation.runner.ready &&
-          workspaceCreation.pickerOpen ? (
-            <>
-              {workspaceCreation.repoPath ? (
-                <FolderPickerCancelAction controller={folderPicker} />
-              ) : null}
-              <FolderPickerConfirmAction
-                controller={folderPicker}
-                confirmLabel="Choose This Folder"
-              />
-            </>
-          ) : (
-            <WorkspaceCreationSubmitAction controller={workspaceCreation} />
-          )}
+      </WorkspaceCreationStep>
+      {isFinalizing ? (
+        <div className="absolute inset-0 flex items-center justify-center bg-card/95 p-6">
+          <div
+            className="flex items-center gap-3 text-sm font-medium text-foreground"
+            role="status"
+          >
+            <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
+            Preparing your workspace…
+          </div>
         </div>
-      </div>
+      ) : null}
     </Card>
   );
 }

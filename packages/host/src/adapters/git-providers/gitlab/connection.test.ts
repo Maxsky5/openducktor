@@ -36,8 +36,12 @@ const createHarness = (
   const failures = { upsert: false, secretSave: false };
   const linked = new Set<string>();
   const accounts: GitlabAccountStore = {
-    listByInstance: (instanceUrl) =>
-      Effect.succeed([...rows.values()].filter((row) => row.instanceUrl === instanceUrl)),
+    list: (instanceUrl) =>
+      Effect.succeed(
+        [...rows.values()].filter(
+          (row) => instanceUrl === undefined || row.instanceUrl === instanceUrl,
+        ),
+      ),
     get: (accountId) => Effect.succeed(rows.get(accountId) ?? null),
     findByUser: (instanceUrl, userId) =>
       Effect.succeed(

@@ -1391,3 +1391,28 @@ test("0020 refuses the runner database of another installation", async () => {
     }),
   );
 });
+
+test("0020 refuses an old database with the runner store of a later upgrade", async () => {
+  await withSideChatDatabase((session, dbPath, runnerPath) =>
+    Effect.gen(function* () {
+      yield* withAttachedRunnerStore(session, runnerPath, () =>
+        session.execute(
+          (db) =>
+            db.run(
+              sql`INSERT INTO runner.runner_workspace_overrides (workspace_id, environment_json) VALUES ('one', '{}')`,
+            ),
+          "test.laterUpgrade",
+        ),
+      );
+      const error = yield* Effect.flip(ensureSchema(session, dbPath, runnerPath));
+      expect(error.message).toContain("already has the repository settings of a later upgrade");
+      expect(error.message).toContain("Restore the matching database.sqlite and runner.sqlite");
+      expect(
+        yield* session.execute(
+          (db) => db.values(sql`SELECT COUNT(*) FROM __drizzle_migrations`),
+          "test.history",
+        ),
+      ).toEqual([[20]]);
+    }),
+  );
+});

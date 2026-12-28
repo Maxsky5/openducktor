@@ -209,7 +209,8 @@ A runner is a computer that runs your agents. This section shows the status of e
 
 - Select **Connect runner** to add a computer. Run the command on that computer. Paste the one-time token when the terminal asks for it. Keep the terminal open while you use the runner.
 - Select a computer to see its repositories. If you have one computer, its repositories appear directly. Use the computer menu to rename it or copy its ID.
-- Select **Set up** beside a repository to use an existing Git folder or clone the configured repository. Git uses the credentials on that computer.
+- Select **Link repository** beside a workspace. Select **Existing folder** and open the Git folder on this computer. Select **Link folder** to attach it. To clone the configured repository instead, select **Clone**. Git uses the credentials on that computer.
+- You can also right-click the workspace icon in the sidebar and select **Link another runner**. The link does not change the current runner of the workspace. Existing tasks and sessions stay on their original runner.
 - Open a repository to review [shared files](#repository-sharing) and change settings for this computer. Each folder has its own trust decision.
 
 ### Repository folder [#repository-configuration-repository-path]
@@ -623,7 +624,7 @@ The **GitLab setup** card has an **Enabled** switch, a **Project** step, and an 
 The **Azure DevOps setup** card has an **Enabled** switch and these fields. Its status is **Disabled**, **Link repository**, **Connect account**, **Check connection**, **Choose area**, **Save area**, or **Ready**. For the steps, see [Azure DevOps](/git-and-pull-requests/azure-devops/).
 
 - **Repository**: **Detect remote** or **Enter manually**. Choose **Azure DevOps Services** or **Azure DevOps Server**. Then enter the **Organization**, or the **Server address** and **Collection**, then the **Project** and the **Repository**.
-- **Connection**: **Save and continue** saves the mapping. Then connect with **Work or school account** through Microsoft Entra, or with **Personal Microsoft account** and a personal access token. Azure DevOps Server accepts only a personal access token. The token needs the scopes Code read and write, Build read, and Work Items read. The connection belongs to this repository only.
+- **Connection**: **Save and continue** saves the mapping. Then connect with **Work or school account** through Microsoft Entra, or with **Personal Microsoft account** and a personal access token. Azure DevOps Server accepts only a personal access token. The token needs the scopes Code read and write, Build read, and Work Items read. The connection belongs to this repository. A new workspace can [reuse its account](/git-and-pull-requests/azure-devops/#search) only with your approval.
 - **Work item area**: the **Area path** for work item imports. Imports include its child areas. Pull requests work without it, but imports need it.
 - **Advanced remote mappings**: when no local remote uses the Azure Repos URL, for example with an SSH host alias, select **Add mapping**. Enter the **Remote name**, its **Fetch URL**, and its **Push URLs**. The default is no mappings. **Remove mapping** deletes one.
 

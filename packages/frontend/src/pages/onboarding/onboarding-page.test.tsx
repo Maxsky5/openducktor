@@ -1,11 +1,43 @@
 import { testRunnersList } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { DEFAULT_AGENT_RUNTIMES } from "@openducktor/contracts";
+import type { HostClient } from "@openducktor/host-client";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { createOnboardingTestHarness, createCheck } from "./onboarding-page.test-support";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
+import {
+  continueFromNotificationsToWorkspace,
+  createCheck,
+  createOnboardingTestHarness,
+  enterRuntimeStage,
+  opencodeSection,
+} from "./onboarding-page.test-support";
 
 const { cleanup, renderOnboarding } = createOnboardingTestHarness();
 afterEach(cleanup);
+
+const runtimes = {
+  ...DEFAULT_AGENT_RUNTIMES,
+  opencode: {
+    ...DEFAULT_AGENT_RUNTIMES.opencode,
+    enabled: true,
+    executablePath: "/valid/opencode",
+  },
+};
+const emptyHome: HostClient["filesystemListDirectory"] = async () => ({
+  currentPath: "/home",
+  homePath: "/home",
+  currentPathIsGitRepo: false,
+  parentPath: "/",
+  entries: [],
+});
+const openCloneStep = async () => {
+  await enterRuntimeStage();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Continue to notifications" }));
+  });
+  await continueFromNotificationsToWorkspace();
+  fireEvent.click(await screen.findByRole("radio", { name: "Clone" }));
+};
 
 describe("OnboardingPage", () => {
   test("opens runner registration on an empty server before it offers agent setup", async () => {
@@ -19,6 +51,86 @@ describe("OnboardingPage", () => {
     expect(screen.queryByRole("button", { name: "Configure coding agents" })).toBeNull();
     expect(check).not.toHaveBeenCalled();
   });
+
+  test("keeps the step, the draft and the runner while the connection is down", async () => {
+    const list = testRunnersList();
+    const local = list.runners[0]!;
+    const queryClient = renderOnboarding({
+      runtimes: DEFAULT_AGENT_RUNTIMES,
+      client: { runtimeExecutablesCheck: async () => createCheck(DEFAULT_AGENT_RUNTIMES) },
+    });
+    let revision = list.revision;
+    const show = (runners: typeof list.runners) =>
+      act(async () => {
+        queryClient.setQueryData(runnerQueryKeys.list, { ...list, revision: ++revision, runners });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    await enterRuntimeStage();
+    const blocked = (element: HTMLElement) =>
+      element.closest<HTMLFieldSetElement>("fieldset")?.disabled;
+    const path = () => within(opencodeSection()).getByRole<HTMLInputElement>("textbox");
+    fireEvent.change(path(), { target: { value: "/draft/opencode" } });
+
+    await show([{ ...local, status: "offline" }]);
+    screen.getByText(/Reconnect This computer/);
+    expect(path().value).toBe("/draft/opencode");
+    expect(blocked(path())).toBe(true);
+    expect(blocked(screen.getByRole("button", { name: /Continue/ }))).toBe(true);
+
+    await show([
+      local,
+      { ...local, runnerId: crypto.randomUUID(), kind: "remote", displayName: "Studio" },
+    ]);
+    expect(path().value).toBe("/draft/opencode");
+    expect(blocked(path())).toBe(false);
+
+    await show([{ ...local, status: "offline" }]);
+    fireEvent.click(screen.getByRole("button", { name: "Choose another runner" }));
+    await screen.findByRole("heading", { name: "Where will your agents run?" });
+  });
+
+  test("connects one Azure DevOps organization before the first workspace", async () => {
+    const connectionId = crypto.randomUUID();
+    const open = mock<HostClient["azureOrganizationConnectionOpen"]>(async ({ organization }) => ({
+      connectionId,
+      organization,
+      state: { status: "connected", account: null },
+    }));
+    renderOnboarding({
+      runtimes,
+      client: {
+        runtimeExecutablesCheck: async () => createCheck(runtimes, true),
+        workspaceCatalogGet: async () => ({
+          catalogRevision: 1,
+          openWorkspaces: [],
+          closedWorkspaces: [],
+          incompleteRemovals: [],
+        }),
+        azureOrganizationConnectionOpen: open,
+        azureOrganizationConnectionDiscard: async () => {},
+        listCloneRepositories: async () => [
+          { name: "shop/api", url: "https://dev.azure.com/contoso/shop/_git/api" },
+        ],
+        filesystemListDirectory: emptyHome,
+      },
+    });
+    await openCloneStep();
+    fireEvent.click(screen.getByRole("button", { name: "Azure DevOps" }));
+    fireEvent.change(await screen.findByLabelText("Organization"), {
+      target: { value: "contoso" },
+    });
+    expect(screen.queryByRole("radiogroup", { name: "Azure DevOps connection" })).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Personal access token"), { target: { value: "pat" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and validate PAT" }));
+    fireEvent.click(await screen.findByRole("option", { name: "shop/api" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText<HTMLInputElement>("New destination folder").value).toBe(
+        "/home/api",
+      ),
+    );
+  });
+
   test("applies the chosen theme during onboarding and saves it to the host", async () => {
     const setTheme = mock(async () => undefined);
 

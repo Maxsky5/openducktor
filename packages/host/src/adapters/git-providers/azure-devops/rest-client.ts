@@ -21,6 +21,8 @@ export type AzureDevOpsRequest = {
   method?: "GET" | "POST" | "PATCH";
   query?: Readonly<Record<string, string | number | boolean | undefined>>;
   body?: AzureDevOpsJson;
+  /** Requests the organization instead of the project of the repository. */
+  organizationWide?: boolean;
 };
 
 type AzureDevOpsResponse = {
@@ -56,9 +58,12 @@ export type AzureDevOpsRestClient = {
 export const createAzureDevOpsRestClient = ({
   connection,
   fetchImplementation = fetch,
+  rejectedCredentialAdvice = "Sign in again or replace the PAT in the repository settings.",
 }: {
   connection: AzureDevOpsConnectionPort;
   fetchImplementation?: AzureDevOpsFetch;
+  /** What the user does after a rejected credential. A setup has no repository settings yet. */
+  rejectedCredentialAdvice?: string;
 }): AzureDevOpsRestClient => {
   const request: AzureDevOpsRestClient["request"] = (repoConfig, repository, input) =>
     Effect.gen(function* () {
@@ -93,7 +98,12 @@ export const createAzureDevOpsRestClient = ({
             return yield* Effect.fail(
               new HostOperationError<{ status: number; typeKey?: string }>({
                 operation: input.operation,
-                message: failureMessage(input.operation, response.status, serverMessage),
+                message: failureMessage(
+                  input.operation,
+                  response.status,
+                  serverMessage,
+                  rejectedCredentialAdvice,
+                ),
                 details:
                   typeKey === undefined
                     ? { status: response.status }
@@ -202,7 +212,10 @@ export const createAzureDevOpsRestClient = ({
 };
 
 const buildApiUrl = (repository: AzureDevOpsRepository, request: AzureDevOpsRequest): string => {
-  const base = `${azureDevOpsCollectionUrl(repository)}/${encodeURIComponent(repository.project)}`;
+  const collection = azureDevOpsCollectionUrl(repository);
+  const base = request.organizationWide
+    ? collection
+    : `${collection}/${encodeURIComponent(repository.project)}`;
   const url = new URL(`${base}/_apis/${request.path.replace(/^\/+|\/+$/gu, "")}`);
   url.searchParams.set("api-version", request.apiVersion ?? "7.0");
   for (const [name, value] of Object.entries(request.query ?? {})) {
@@ -225,10 +238,15 @@ const readList = (body: AzureDevOpsJson, operation: string) => {
       );
 };
 
-const failureMessage = (operation: string, status: number, serverMessage: string): string => {
+const failureMessage = (
+  operation: string,
+  status: number,
+  serverMessage: string,
+  rejectedCredentialAdvice: string,
+): string => {
   const detail = serverMessage ? `: ${serverMessage}` : "";
   if (status === 401) {
-    return `Azure DevOps rejected the credential (HTTP 401)${detail}. Sign in again or replace the PAT in the repository settings.`;
+    return `Azure DevOps rejected the credential (HTTP 401)${detail}. ${rejectedCredentialAdvice}`;
   }
   return `Azure DevOps ${operation} failed with HTTP ${status}${detail}. ${failureGuidance(status)}`;
 };

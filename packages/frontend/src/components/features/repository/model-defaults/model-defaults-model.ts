@@ -19,6 +19,9 @@ import type {
   WorkspaceModelDefaultsDraft,
 } from "@/types/state-slices";
 
+/** Settings show each model in a card. Workspace creation shows plain fields. */
+export type ModelDefaultsPresentation = "settings" | "creation";
+
 export type RepoDefaultRole = keyof RepoSettingsInput["agentDefaults"];
 export type RepoAgentDefaultsInput = Partial<
   Record<RepoDefaultRole, RepoAgentDefaultDraft | null | undefined>

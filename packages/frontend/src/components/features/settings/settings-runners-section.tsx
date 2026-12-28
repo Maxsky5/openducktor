@@ -51,8 +51,8 @@ function PendingTokens({ manage }: { manage: RunnerManagement }) {
           variant="ghost"
           aria-label="Refresh pending connections"
           title="Refresh pending connections"
-          onClick={() => void manage.tokens.refetch()}
-          disabled={manage.tokens.isFetching || change.isPending}
+          onClick={() => void tokens.refetch()}
+          disabled={tokens.isFetching || change.isPending}
         >
           <RefreshCw />
         </Button>
@@ -187,7 +187,7 @@ function RunnerList({
             onRecover={connect}
             onForget={forget}
           />
-          <RunnerRepositories runner={selected} settings={repositories} />
+          <RunnerRepositories key={selected.runnerId} runner={selected} settings={repositories} />
           {children}
         </div>
       </SettingsListEditor>

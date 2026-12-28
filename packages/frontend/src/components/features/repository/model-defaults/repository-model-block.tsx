@@ -16,10 +16,11 @@ import {
   SharingControl,
   SharingHint,
 } from "@/components/features/settings/repository-sharing/sharing-control";
-import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { RepoAgentDefaultDraft } from "@openducktor/frontend-core/lib/repo-agent-defaults";
 import type { ModelPickerValue } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
-import { ensureDraftAgentDefault } from "./model-defaults-model";
+import { ClearModelButton } from "./clear-model-button";
+import { ensureDraftAgentDefault, type ModelDefaultsPresentation } from "./model-defaults-model";
 import {
   buildRepositoryAgentControls,
   type RepositoryModelOptionScope,
@@ -28,6 +29,7 @@ import {
 import { RepositoryModelPickerField } from "./repository-model-picker-field";
 
 export type RepositoryModelBlockProps = {
+  presentation?: ModelDefaultsPresentation;
   runnerId: string | null;
   title: string;
   description: string;
@@ -54,8 +56,9 @@ export type RepositoryModelBlockProps = {
   sharedTarget?: SharedSettingTarget;
 };
 
-/** A compact card that selects one model of a runtime, its effort, and optionally profile and speed. */
+/** Selects one model of a runtime, its effort, and optionally its profile and speed. */
 export function RepositoryModelBlock({
+  presentation = "settings",
   runnerId,
   title,
   description,
@@ -105,7 +108,10 @@ export function RepositoryModelBlock({
   return (
     <section
       aria-labelledby={titleId}
-      className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4"
+      className={cn(
+        "flex min-w-0 flex-col justify-between gap-3",
+        presentation === "settings" && "rounded-xl border border-border bg-card p-4",
+      )}
     >
       <div className="grid gap-1">
         <div className="flex min-h-6 items-center justify-between gap-3">
@@ -114,16 +120,12 @@ export function RepositoryModelBlock({
           </h3>
           <div className="flex shrink-0 items-center gap-1">
             {sharedTarget ? <SharingControl target={sharedTarget} label={title} /> : null}
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="shrink-0 text-muted-foreground hover:text-foreground"
-              disabled={isLoadingSettings || isSaving || !hasSelection}
+            <ClearModelButton
+              presentation={presentation}
+              hasSelection={hasSelection}
+              disabled={isLoadingSettings || isSaving}
               onClick={onClear}
-            >
-              Clear
-            </Button>
+            />
           </div>
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>

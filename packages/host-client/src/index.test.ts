@@ -123,6 +123,54 @@ describe("HostClient", () => {
     ]);
   });
 
+  test("lists clone repositories of GitHub or one GitLab account", async () => {
+    const entries = [{ name: "group/api", url: "https://gitlab.com/group/api.git" }];
+    const { client, calls } = createClient(() => entries);
+    const github = { provider: "github" } as const;
+    const gitlab = {
+      provider: "gitlab",
+      accountId: "4b0b1d5a-1c49-4f43-9f7b-5f1d2d4f0c11",
+    } as const;
+    expect(await client.listCloneRepositories(github)).toEqual(entries);
+    expect(await client.listCloneRepositories(gitlab)).toEqual(entries);
+    await expect(client.listCloneRepositories({ ...gitlab, accountId: "alice" })).rejects.toThrow();
+    expect(calls).toEqual([
+      { command: "workspace_clone_repositories_list", args: github },
+      { command: "workspace_clone_repositories_list", args: gitlab },
+    ]);
+  });
+
+  test("opens an Azure DevOps organization connection only with approval", async () => {
+    const ref = { connectionId: "4b0b1d5a-1c49-4f43-9f7b-5f1d2d4f0c11" };
+    const result = { ...ref, organization: "contoso", state: { status: "disconnected" } };
+    const { client, calls } = createClient((command) =>
+      command === "azure_organization_connection_discard" ? null : result,
+    );
+    const input = {
+      organization: "contoso",
+      approved: true,
+      source: { kind: "workspace", workspaceId: "repo" },
+    } as const;
+    expect(await client.azureOrganizationConnectionOpen(input)).toMatchObject(ref);
+    expect(await client.azureOrganizationConnectionGet(ref)).toMatchObject(ref);
+    await client.azureOrganizationConnectionDiscard(ref);
+    for (const invalid of [
+      { ...input, approved: false },
+      { ...input, organization: "https://dev.azure.com/contoso" },
+    ])
+      expect(() =>
+        client.azureOrganizationConnectionOpen(
+          // @ts-expect-error The schema must reject a caller that skips the approval.
+          invalid,
+        ),
+      ).toThrow();
+    expect(calls).toEqual([
+      { command: "azure_organization_connection_open", args: input },
+      { command: "azure_organization_connection_get", args: ref },
+      { command: "azure_organization_connection_discard", args: ref },
+    ]);
+  });
+
   test("sends snooze commands with their conversation and reads the snooze list", async () => {
     const chat = { ...workspace, kind: "workspace_session", sessionId: "chat" } as const;
     const snooze = { chat, snoozedAt: 1, wakeAt: null };
@@ -1178,7 +1226,6 @@ describe("HostClient", () => {
             repo: {
               workspaceId: "repo",
               workspaceName: "Repo",
-              environment: {},
               checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
               branchPrefix: "obp",
               defaultTargetBranch: { remote: "origin", branch: "main" },
@@ -1216,7 +1263,6 @@ describe("HostClient", () => {
         return {
           workspaceId: "repo",
           workspaceName: "Repo",
-          environment: {},
           checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
           defaultTargetBranch: { remote: "origin", branch: "main" },
           agentStudioState: {
@@ -1266,7 +1312,6 @@ describe("HostClient", () => {
         return {
           workspaceId: "repo",
           workspaceName: "Repo",
-          environment: {},
           checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
           defaultTargetBranch: { remote: "origin", branch: "main" },
           agentStudioState: { openTaskIds: ["task-1"] },

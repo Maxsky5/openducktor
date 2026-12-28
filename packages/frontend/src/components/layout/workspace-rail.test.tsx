@@ -139,6 +139,41 @@ describe("WorkspaceRail", () => {
     }
   });
 
+  test("links another runner from the menu only while an active runner lacks the workspace", async () => {
+    const connection = createTestClientConnection();
+    const { list, remote, checkouts } = testTwoRunnerWorkspace();
+    connection.queryClient.setQueryData(runnerQueryKeys.list, {
+      ...list,
+      runners: [
+        ...list.runners,
+        { ...remote, runnerId: crypto.randomUUID(), status: "revoked", instanceId: null },
+      ],
+    });
+    workspaceState.workspaces = [
+      workspaceRecord("alpha", { checkouts }),
+      workspaceRecord("beta", { checkouts: checkouts.slice(0, 1) }),
+    ];
+    const view = render(
+      withProviders(<WorkspaceRail onOpenRepositoryModal={() => {}} />, connection),
+    );
+    try {
+      fireEvent.contextMenu(screen.getByRole("button", { name: "ALPHA" }));
+      const menu = await screen.findByRole("menu");
+      expect(within(menu).queryByRole("menuitem", { name: "Link another runner" })).toBeNull();
+      fireEvent.keyDown(menu, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+      fireEvent.contextMenu(screen.getByRole("button", { name: "BETA" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Link another runner" }));
+      await screen.findByRole("dialog", { name: "Link another runner", description: "BETA" });
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      view.unmount();
+      await connection.dispose();
+    }
+  });
+
   test("shows workspace icons and switches only inactive workspaces", async () => {
     const openRepositoryModal = mock(() => {});
     const iconDataUrl = "data:image/png;base64,AAAA";

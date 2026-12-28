@@ -4,8 +4,10 @@ import {
   testRunnersList,
   testWorkspaceRecordCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { mockDialogExitMotion } from "@/test-utils/dialog-exit-motion";
 import { QueryProvider } from "@/test-utils/query-provider";
 import {
   createSettingsSnapshotFixture,
@@ -78,6 +80,57 @@ test("browses a computer without switching the workspace runner and only loads s
     expect(onConfigureGit).not.toHaveBeenCalled();
   } finally {
     view.unmount();
+    await connection.dispose();
+  }
+});
+
+test("opens the shared link dialog for this computer from a repository without a folder", async () => {
+  const restoreMotion = mockDialogExitMotion();
+  const runner = testRunnersList().runners[0]!;
+  const workspace = createWorkspaceRecordFixture({
+    workspaceId: "repo",
+    workspaceName: "Atlas",
+    checkouts: [],
+  });
+  const onConfigureGit = mock();
+  const connection = createTestClientConnection({
+    client: {
+      runnersList: async () => testRunnersList(),
+      workspaceGetRepoConfig: async () => effectiveRepoConfigFixture({ workspaceId: "repo" }),
+    },
+  });
+  const ui = (machine: RunnerSummary) => (
+    <QueryProvider connection={connection}>
+      <RunnerRepositories
+        runner={machine}
+        settings={{ workspaces: [workspace], saving: false, onConfigureGit }}
+      />
+    </QueryProvider>
+  );
+  const view = render(ui({ ...runner, status: "offline", instanceId: null }));
+  try {
+    const link = screen.getByRole<HTMLButtonElement>("button", { name: "Link repository Atlas" });
+    expect(link.disabled).toBe(true);
+    view.rerender(ui(runner));
+    link.focus();
+    fireEvent.click(link);
+    const dialog = screen.getByRole("dialog", {
+      name: "Link another runner",
+      description: "Atlas",
+    });
+    expect(within(dialog).getByText(runner.displayName)).toBeDefined();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(dialog.getAttribute("data-state")).toBe("closed"));
+    expect(dialog.isConnected).toBe(true);
+    await waitFor(() => expect(document.activeElement === link).toBe(true));
+    fireEvent.click(link);
+    fireEvent.click(await screen.findByRole("radio", { name: "Clone" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Set up Git to clone" }));
+    expect(onConfigureGit).toHaveBeenCalledWith("repo");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  } finally {
+    view.unmount();
+    restoreMotion();
     await connection.dispose();
   }
 });

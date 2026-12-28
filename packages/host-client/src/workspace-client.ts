@@ -18,7 +18,13 @@ import {
   runnerTokenCreateSchema,
   runnerTargetSchema,
   workspaceCheckoutAttachSchema,
-  type WorkspaceCheckoutAttach,
+  azureOrganizationConnectionOpenSchema,
+  type AzureOrganizationConnectionOpen,
+  type AzureOrganizationConnectionRef,
+  cloneRepositoryListInputSchema,
+  type CloneRepositoryEntry,
+  type CloneRepositoryListInput,
+  type WorkspaceCheckoutAttachInput,
   type AzureDevOpsConnectionState,
   type GitlabAccount,
   type GitlabAccountAddTokenInput,
@@ -378,7 +384,6 @@ export class HostWorkspaceClient {
     return workspaceList(this.invokeFn);
   }
 
-  /** The runners that the server knows. One of them runs in the process of the server. */
   runnerRename(targetRunnerId: RunnerId, displayName: string) {
     return this.invokeFn(
       "runner_rename",
@@ -406,9 +411,29 @@ export class HostWorkspaceClient {
   runnerTokenRevoke(tokenId: string) {
     return this.invokeFn("runner_token_revoke", runnerTokenRefSchema.parse({ tokenId }));
   }
-  workspaceCheckoutAttach(input: WorkspaceCheckoutAttach) {
+  workspaceCheckoutAttach(input: WorkspaceCheckoutAttachInput) {
     return this.invokeFn("workspace_checkout_attach", workspaceCheckoutAttachSchema.parse(input));
   }
+  /** Lists the repositories that the provider CLI account of the server can clone. */
+  async listCloneRepositories(input: CloneRepositoryListInput): Promise<CloneRepositoryEntry[]> {
+    return this.invokeFn(
+      "workspace_clone_repositories_list",
+      cloneRepositoryListInputSchema.parse(input),
+    );
+  }
+  azureOrganizationConnectionOpen(input: AzureOrganizationConnectionOpen) {
+    return this.invokeFn(
+      "azure_organization_connection_open",
+      azureOrganizationConnectionOpenSchema.parse(input),
+    );
+  }
+  azureOrganizationConnectionGet({ connectionId }: AzureOrganizationConnectionRef) {
+    return this.invokeFn("azure_organization_connection_get", { connectionId });
+  }
+  azureOrganizationConnectionDiscard({ connectionId }: AzureOrganizationConnectionRef) {
+    return this.invokeFn("azure_organization_connection_discard", { connectionId });
+  }
+  /** The runners that the server knows, with their current status. */
   async runnersList(): Promise<RunnersListResult> {
     return runnersList(this.invokeFn);
   }

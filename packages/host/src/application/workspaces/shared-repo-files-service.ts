@@ -178,6 +178,7 @@ export const createSharedRepoFilesService = ({
         workflowsPath: pathText.join(config.repoPath, SHARED_WORKFLOWS_DIRECTORY),
         trust,
         overrides: config.machine?.overrides ?? {},
+        local: config.machine?.local ?? {},
         reviewRevision,
         settings: file.state,
         commands: file.commands,
@@ -267,7 +268,7 @@ export const createSharedRepoFilesService = ({
           return yield* new HostValidationError({
             field: "commandsDigest",
             message:
-              "The shared commands changed after you reviewed them. Reload Repository Settings, review the commands again, then trust them.",
+              "The shared commands changed after you reviewed them. Open the repository under Runners again, review the commands, then trust them.",
           });
         if (current.reviewRevision !== input.decision.reviewRevision)
           return yield* new HostValidationError({

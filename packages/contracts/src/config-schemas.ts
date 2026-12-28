@@ -760,6 +760,20 @@ const actionEditSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({ id: z.string().min(1), type: z.literal("clear") }),
 ]);
+const clearSchema = z.strictObject({ type: z.literal("clear") });
+/**
+ * Edits of the values that an upgrade kept on the original checkout, `LocalCheckoutValues`. No edit
+ * adds such a value.
+ */
+const localCheckoutEditsSchema = z.strictObject({
+  /** The IDs of the actions that stay, in their new order. */
+  actions: z
+    .array(z.string().min(1))
+    .refine((ids) => new Set(ids).size === ids.length, "Use each action ID once.")
+    .optional(),
+  beforeWorktreeRemoval: clearSchema.optional(),
+  worktreeCopyPaths: clearSchema.optional(),
+});
 export const machineEditsSchema = z.strictObject({
   actions: z
     .array(actionEditSchema)
@@ -773,6 +787,7 @@ export const machineEditsSchema = z.strictObject({
   environment: z.record(workspaceVariableName, setOrClearSchema(workspaceVariableValue)).optional(),
   beforeWorktreeRemoval: setOrClearSchema(z.array(z.string().trim().min(1))).optional(),
   worktreeCopyPaths: setOrClearSchema(z.array(sharedCopyPathSchema)).optional(),
+  local: localCheckoutEditsSchema.optional(),
 });
 export type MachineEdits = z.infer<typeof machineEditsSchema>;
 
@@ -1366,6 +1381,8 @@ export const workspaceSettingsPatchSchema = z.strictObject({
   environment: machineEditsSchema.shape.environment,
   ...settingsFieldsPatchSchema(workspaceEditableFieldsSchema).shape,
   actions: repoActionsSchema.optional(),
+  /** The default action alone. It can name an action of a runner or of the shared file. */
+  defaultActionId: z.string().min(1).optional(),
   defaultModel: setOrClearSchema(modelDefaultPatchSchema).optional(),
   namingModel: setOrClearSchema(
     modelDefaultPatchBaseSchema.omit({ profileId: true, speed: true }),

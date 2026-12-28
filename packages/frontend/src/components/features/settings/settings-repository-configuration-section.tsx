@@ -12,6 +12,7 @@ import { CopyIconButton } from "@/components/ui/copy-icon-button";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { SharingControl, SharingHint } from "./repository-sharing/sharing-control";
 import { WorkspaceTile } from "@/components/layout/workspace-tile";
+import { type RepositoryRunner, RepositoryRunnerFolders } from "./settings-repository-runner";
 import { WorkspaceTileFields } from "./settings-workspace-tile-fields";
 
 const BRANCH_PREFIX = { name: "branchPrefix" } as const;
@@ -20,6 +21,8 @@ type RepositoryConfigurationSectionProps = {
   selectedRepoConfig: SettingsRepoConfig | null;
   /** The live workspace: its repository image shows in place of the tile letters. */
   selectedWorkspace: Pick<WorkspaceRecord, "iconDataUrl"> | null;
+  /** The runner that keeps the folders. Null for a repository without a linked runner. */
+  repositoryRunner?: RepositoryRunner | null;
   selectedRepoBranches: GitBranch[];
   selectedRepoBranchesError: string | null;
   loadingState: {
@@ -38,6 +41,7 @@ type UpdateSelectedRepoConfig = RepositoryConfigurationSectionProps["onUpdateSel
 export function RepositoryConfigurationSection({
   selectedRepoConfig,
   selectedWorkspace,
+  repositoryRunner = null,
   selectedRepoBranches,
   selectedRepoBranchesError,
   loadingState,
@@ -76,6 +80,12 @@ export function RepositoryConfigurationSection({
         />
         <WorkspaceIdField workspaceId={selectedRepoConfig.workspaceId} />
       </ConfigurationGroup>
+
+      {repositoryRunner && (
+        <ConfigurationGroup title={`Folders on ${repositoryRunner.runner.displayName}`}>
+          <RepositoryRunnerFolders {...repositoryRunner} />
+        </ConfigurationGroup>
+      )}
 
       <ConfigurationGroup title="Branches">
         <BranchFields

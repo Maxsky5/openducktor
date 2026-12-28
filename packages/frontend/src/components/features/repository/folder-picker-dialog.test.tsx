@@ -137,9 +137,6 @@ describe("FolderPickerDialog", () => {
 
       const directoryList = dialog.querySelector('[data-slot="scroll-area"]');
       expect(directoryList?.classList.contains("size-full")).toBe(true);
-
-      const feedback = dialog.querySelector('[data-slot="folder-picker-feedback"]');
-      expect(feedback?.classList.contains("min-h-[2.625rem]")).toBe(true);
     } finally {
       rendered.unmount();
     }
@@ -163,6 +160,12 @@ describe("FolderPickerDialog", () => {
         homePath: "/Users/dev",
         entries: [
           {
+            name: ".config",
+            path: "/Users/dev/.config",
+            isDirectory: true,
+            isGitRepo: false,
+          },
+          {
             name: "apps",
             path: "/Users/dev/apps",
             isDirectory: true,
@@ -184,6 +187,19 @@ describe("FolderPickerDialog", () => {
       await screen.findByRole("textbox", { name: "Open path" });
       await screen.findByText("repo-one");
       expect(screen.getByText("Git repo")).toBeTruthy();
+      expect(screen.queryByText(".config")).toBeNull();
+      fireEvent.change(screen.getByLabelText("Filter directories"), {
+        target: { value: "config" },
+      });
+      expect(screen.queryByText("repo-one")).toBeNull();
+      expect(screen.queryByText(".config")).toBeNull();
+      const toggle = screen.getByRole("button", {
+        name: "Show hidden files and folders",
+        pressed: false,
+      });
+      fireEvent.click(toggle);
+      expect(screen.getByText(".config")).toBeTruthy();
+      expect(filesystemListDirectoryMock).toHaveBeenCalledTimes(1);
 
       fireEvent.change(screen.getByLabelText<HTMLInputElement>("Filter directories"), {
         target: { value: "repo" },
@@ -202,6 +218,7 @@ describe("FolderPickerDialog", () => {
       await waitFor(() => {
         expect(screen.getByText("/Users/dev/apps")).toBeTruthy();
         expect(screen.getByLabelText<HTMLInputElement>("Filter directories").value).toBe("");
+        expect(toggle.getAttribute("aria-pressed")).toBe("true");
       });
     } finally {
       rendered.unmount();
@@ -215,6 +232,7 @@ describe("FolderPickerDialog", () => {
       expect(objectInput.success ? objectInput.data.includeFiles : false).toBe(true);
       return createListing({
         entries: [
+          { name: ".env", path: "/Users/dev/.env", isDirectory: false, isGitRepo: false },
           {
             name: "codex",
             path: "/Users/dev/codex",
@@ -227,9 +245,18 @@ describe("FolderPickerDialog", () => {
     const rendered = await renderDialog({ onConfirm, selectionMode: "file" });
 
     try {
-      await screen.findByRole("textbox", { name: "Open path" });
-      fireEvent.click(await screen.findByRole("button", { name: "codex" }));
-      fireEvent.click(screen.getByRole<HTMLButtonElement>("button", { name: "Select Folder" }));
+      const codex = await screen.findByRole("button", { name: "codex" });
+      const confirm = screen.getByRole<HTMLButtonElement>("button", { name: "Select Folder" });
+      const toggle = screen.getByRole("button", { name: "Show hidden files and folders" });
+      expect(screen.queryByText(".env")).toBeNull();
+      fireEvent.click(toggle);
+      fireEvent.click(screen.getByRole("button", { name: ".env" }));
+      expect(confirm.disabled).toBe(false);
+      fireEvent.click(toggle);
+      expect(screen.queryByText(".env")).toBeNull();
+      expect(confirm.disabled).toBe(true);
+      fireEvent.click(codex);
+      fireEvent.click(confirm);
 
       await waitFor(() => expect(onConfirm).toHaveBeenCalledWith("/Users/dev/codex"));
     } finally {
@@ -603,28 +630,29 @@ describe("FolderPickerDialog", () => {
     try {
       await screen.findByRole("textbox", { name: "Open path" });
       await screen.findByText("/Users/dev/projects");
-      expect(screen.getByLabelText<HTMLInputElement>("Open path").value).toBe("");
+      expect(screen.getByLabelText<HTMLInputElement>("Open path").value).toBe(
+        "/Users/dev/projects",
+      );
 
       fireEvent.click(
         screen.getByRole<HTMLButtonElement>("button", { name: /go to parent folder/i }),
       );
       await screen.findByText("/Users/dev");
       expect(screen.getByRole("button", { name: "cached-entry" })).toBeTruthy();
-      expect(screen.getByLabelText<HTMLInputElement>("Open path").value).toBe("");
+      expect(screen.getByLabelText<HTMLInputElement>("Open path").value).toBe("/Users/dev");
 
       fireEvent.click(
         screen.getByRole<HTMLButtonElement>("button", { name: /go to home folder/i }),
       );
       await screen.findByText("/Users/home");
-      expect(screen.getByLabelText<HTMLInputElement>("Open path").value).toBe("");
+      expect(screen.getByLabelText<HTMLInputElement>("Open path").value).toBe("/Users/home");
 
       fireEvent.change(screen.getByLabelText<HTMLInputElement>("Open path"), {
         target: { value: "/Users/dev/repo-one" },
       });
       fireEvent.click(screen.getByRole<HTMLButtonElement>("button", { name: /load path/i }));
 
-      await screen.findByText("/Users/dev/repo-one");
-      expect(screen.getByRole("button", { name: "repo-entry" })).toBeTruthy();
+      expect(await screen.findByRole("button", { name: "repo-entry" })).toBeTruthy();
       expect(screen.getByLabelText<HTMLInputElement>("Open path").value).toBe(
         "/Users/dev/repo-one",
       );
@@ -637,9 +665,7 @@ describe("FolderPickerDialog", () => {
       expect(screen.getByRole("button", { name: "cached-entry" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "repo-entry" })).toBeNull();
       expect(screen.queryByText("Loading directories…")).toBeNull();
-      expect(screen.getByLabelText<HTMLInputElement>("Open path").value).toBe(
-        "/Users/dev/repo-one",
-      );
+      expect(screen.getByLabelText<HTMLInputElement>("Open path").value).toBe("/Users/dev");
 
       fireEvent.click(screen.getByRole<HTMLButtonElement>("button", { name: /select folder/i }));
 
@@ -693,18 +719,13 @@ describe("FolderPickerDialog", () => {
 
     try {
       await screen.findByRole("textbox", { name: "Open path" });
-      await screen.findByText(/only git repositories can be opened/i);
+      await screen.findByText(/choose a git repository/i);
       const confirmButton = screen.getByRole<HTMLButtonElement>("button", {
         name: /open repository/i,
       });
       expect(confirmButton.disabled).toBe(true);
 
-      const explorerWarning = screen.getByText(/only git repositories can be opened/i);
       const repoButton = screen.getByRole<HTMLButtonElement>("button", { name: /repo-one/i });
-      expect(repoButton.compareDocumentPosition(explorerWarning)).toBe(
-        Node.DOCUMENT_POSITION_FOLLOWING,
-      );
-
       fireEvent.click(repoButton);
 
       await waitFor(() => {
@@ -777,7 +798,7 @@ describe("FolderPickerDialog", () => {
     try {
       await screen.findByRole("textbox", { name: "Open path" });
       await screen.findByText("/Users/dev");
-      expect(screen.getByLabelText<HTMLInputElement>("Open path").value).toBe("");
+      expect(screen.getByLabelText<HTMLInputElement>("Open path").value).toBe("/Users/dev");
       expect(
         screen.getByRole<HTMLButtonElement>("button", { name: /select folder/i }).disabled,
       ).toBe(false);
@@ -785,6 +806,10 @@ describe("FolderPickerDialog", () => {
       fireEvent.change(screen.getByLabelText<HTMLInputElement>("Open path"), {
         target: { value: "/missing" },
       });
+      const confirm = screen.getByRole<HTMLButtonElement>("button", { name: /select folder/i });
+      expect(confirm.disabled).toBe(true);
+      fireEvent.click(confirm);
+      expect(onConfirm).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole<HTMLButtonElement>("button", { name: /load path/i }));
 
       await screen.findByText("Directory does not exist: /missing");
@@ -860,6 +885,13 @@ describe("FolderPickerDialog", () => {
       });
 
       fireEvent.click(screen.getByRole<HTMLButtonElement>("button", { name: /cancel/i }));
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      // Radix hears an outside press from the next task on, and reports it in a later task.
+      const nextTask = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+      await nextTask();
+      fireEvent.pointerDown(document.body, { button: 0, pointerType: "mouse" });
+      fireEvent.click(document.body);
+      await nextTask();
       expect(onOpenChange).not.toHaveBeenCalled();
 
       if (!resolveConfirm) {

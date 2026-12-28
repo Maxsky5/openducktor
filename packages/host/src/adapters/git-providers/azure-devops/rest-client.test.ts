@@ -34,6 +34,7 @@ const connection: AzureDevOpsConnectionPort = {
   cancelCloudSignIn: () => Effect.void,
   disconnect: () => Effect.void,
   removeWorkspaceCredentials: () => Effect.void,
+  removeUnusedCredentials: () => Effect.void,
 };
 
 describe("Azure DevOps REST client", () => {

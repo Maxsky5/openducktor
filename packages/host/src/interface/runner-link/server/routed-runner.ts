@@ -49,6 +49,7 @@ const feature = (command: string, args: HostCommandInputRecord) => {
       return args.environment !== undefined ? RUNNER_CHECKOUTS : undefined;
     case "filesystem.sessionEntry":
     case "checkouts.clone":
+    case "git_cancel_clone":
     case "checkouts.updateTrust":
       return RUNNER_CHECKOUTS;
     case "runnerSettings.commitReviewed":

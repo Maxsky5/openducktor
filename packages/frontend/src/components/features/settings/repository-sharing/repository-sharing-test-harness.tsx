@@ -39,6 +39,7 @@ export const settingsReview = (
   commands: { digest: "commands-1", items: [] },
   workflows: [],
   overrides: {},
+  local: {},
   effective: {
     environment: {},
     defaultTargetBranch: { remote: "origin", branch: "main" },

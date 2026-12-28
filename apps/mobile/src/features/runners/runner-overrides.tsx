@@ -1,10 +1,12 @@
 import {
+  type MachineEdits,
   type RepoAction,
   type RepoSharedSettingsReview,
   repoActionSchema,
 } from "@openducktor/contracts";
 import {
   checkoutSource,
+  keptActionEdits,
   type ListOverride,
   type SaveOverride,
   useCheckoutListOverride,
@@ -36,6 +38,10 @@ type Controls = {
   disabled: boolean;
   review: Review;
   save: SaveOverride;
+};
+type ActionControls = Controls & {
+  /** The default action of the workspace, as in the Scripts settings. */
+  setDefault: (id: string, done: () => void) => void;
 };
 
 const listLabels = {
@@ -93,7 +99,8 @@ function OverrideList({
           resetError(name);
           list.reset();
         }}
-        onClear={list.overridden ? list.clear : undefined}
+        onClear={list.overridden ? list.clear : (list.remove ?? undefined)}
+        clearLabel={list.remove ? "Delete" : "Reset"}
       >
         <TextField
           label={label}
@@ -106,6 +113,46 @@ function OverrideList({
         />
       </OverrideEditor>
     </SettingsRow>
+  );
+}
+
+/** The place of an action that the upgrade kept on this runner, and the default choice. */
+function ActionPlace({
+  id,
+  review,
+  disabled,
+  save,
+  setDefault,
+  done,
+}: Pick<ActionControls, "save" | "setDefault" | "disabled" | "review"> & {
+  id: string;
+  done: () => void;
+}) {
+  const kept = keptActionEdits(review, id);
+  const isDefault = review.effective.actions.defaultActionId === id;
+  const rows = [
+    ...(isDefault
+      ? []
+      : [{ title: "Set as default", icon: "star" as const, run: () => setDefault(id, done) }]),
+    ...(kept?.up
+      ? [{ title: "Move up", icon: "arrow-up" as const, run: () => save(kept.up!, done) }]
+      : []),
+    ...(kept?.down
+      ? [{ title: "Move down", icon: "arrow-down" as const, run: () => save(kept.down!, done) }]
+      : []),
+  ];
+  if (!rows.length) return null;
+  return (
+    <DividedCard>
+      {rows.map(({ title, icon, run }) => (
+        <SettingsRow
+          key={title}
+          title={title}
+          leading={<SettingsIconTile icon={icon} />}
+          onPress={disabled ? undefined : run}
+        />
+      ))}
+    </DividedCard>
   );
 }
 
@@ -132,6 +179,10 @@ function ActionEditor({
   );
   const checked = repoActionSchema.safeParse(action);
   const overridden = initial && review.overrides.actions?.some((entry) => entry.id === initial.id);
+  const kept = initial && !overridden ? keptActionEdits(review, initial.id) : null;
+  const clear: MachineEdits | undefined = overridden
+    ? { actions: [{ type: "clear", id: initial.id }] }
+    : kept?.remove;
   return (
     <OverrideEditor
       disabled={disabled}
@@ -142,11 +193,8 @@ function ActionEditor({
           : undefined
       }
       onCancel={cancel}
-      onClear={
-        overridden
-          ? () => save({ actions: [{ type: "clear", id: initial.id }] }, cancel)
-          : undefined
-      }
+      onClear={clear && (() => save(clear, cancel))}
+      clearLabel={kept ? "Delete" : "Reset"}
     >
       <TextField
         label="Action name"
@@ -190,8 +238,8 @@ function ActionEditor({
   );
 }
 
-function Actions(props: Controls) {
-  const { disabled, review, save } = props;
+function Actions(props: ActionControls) {
+  const { disabled, review, save, setDefault } = props;
   const [editing, setEditing] = useState<RepoAction | null>();
   const cancel = () => {
     props.resetError("actions");
@@ -207,6 +255,16 @@ function Actions(props: Controls) {
           save={save}
           cancel={cancel}
         />
+        {editing && (
+          <ActionPlace
+            id={editing.id}
+            review={review}
+            disabled={disabled}
+            save={save}
+            setDefault={setDefault}
+            done={cancel}
+          />
+        )}
       </SettingsSection>
     );
   }
@@ -275,9 +333,11 @@ export function RunnerOverrides({
   const edit = useSaveWorkspaceSetting();
   const request = edit.variables;
   const changes = request && "overrides" in request ? request.overrides : undefined;
+  const changed = (field: OverrideField) => changes?.[field] ?? changes?.local?.[field];
+  const savesActions = changed("actions") || (request && "defaultActionId" in request);
   const props: Controls = {
     resetError: (field) => {
-      if (edit.error && changes?.[field]) edit.reset();
+      if (edit.error && (field === "actions" ? savesActions : changed(field))) edit.reset();
     },
     review,
     disabled: !!unavailable || refreshing || edit.isPending,
@@ -298,14 +358,19 @@ export function RunnerOverrides({
       <Text variant="subhead" tone="secondary">
         Changes apply only on {runnerName}. Reset a setting to use the repository default.
       </Text>
-      <Actions {...props} />
-      {changes?.actions && error}
+      <Actions
+        {...props}
+        setDefault={(defaultActionId, onSuccess) =>
+          edit.mutate({ workspaceId: scope.workspaceId, defaultActionId }, { onSuccess })
+        }
+      />
+      {savesActions && error}
       <SettingsSection title="Worktrees">
         <DividedCard>
           <OverrideList {...props} name="beforeWorktreeRemoval" />
           <OverrideList {...props} name="worktreeCopyPaths" />
         </DividedCard>
-        {(changes?.beforeWorktreeRemoval || changes?.worktreeCopyPaths) && error}
+        {(changed("beforeWorktreeRemoval") || changed("worktreeCopyPaths")) && error}
       </SettingsSection>
       {edit.isPending ? (
         <Text accessibilityLiveRegion="polite">Saving runner settings…</Text>

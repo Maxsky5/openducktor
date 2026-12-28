@@ -1,4 +1,10 @@
-import { connectionScope, readConnectionScope } from "./connection-scope";
+import {
+  connectionScope,
+  isFolderScope,
+  readConnectionScope,
+  savedCredentials,
+  type ReadOnlineFolders,
+} from "./connection-scope";
 import { randomUUID } from "node:crypto";
 import {
   type AzureDevOpsConnectionState,
@@ -43,6 +49,7 @@ export const createAzureDevOpsConnectionAdapter = ({
   clientId,
   protectedStorage,
   credentialIndex,
+  readOnlineFolders,
   fetchImplementation = fetch,
   publishConnectionState,
   publicClientFactory = createAzureDevOpsPublicClient,
@@ -50,6 +57,7 @@ export const createAzureDevOpsConnectionAdapter = ({
   clientId: string | undefined;
   protectedStorage: AzureDevOpsProtectedStorage;
   credentialIndex: AzureDevOpsCredentialIndex;
+  readOnlineFolders: ReadOnlineFolders;
   fetchImplementation?: AzureDevOpsFetch;
   publishConnectionState?: (
     event: HostEventPayload<"openducktor://azure-devops-connection-updated">,
@@ -60,6 +68,7 @@ export const createAzureDevOpsConnectionAdapter = ({
   const pendingByScope = new Map<string, AzureDevOpsDeviceCode>();
   const errorsByScope = new Map<string, string>();
   const scopeGate = createAzureDevOpsConnectionScopeGate();
+  const connections = { credentialIndex, protectedStorage, readOnlineFolders };
 
   const clearPendingAttempt = (attemptId: string, scope: string): void => {
     if (pendingByScope.get(scope)?.attemptId === attemptId) {
@@ -120,17 +129,26 @@ export const createAzureDevOpsConnectionAdapter = ({
       );
     });
 
+  const removeCredentials = (
+    repoConfig: Pick<GitProviderWorkspace, "workspaceId" | "git">,
+    repoPaths: readonly string[],
+    includes: (scope: string) => boolean,
+  ) =>
+    Effect.gen(function* () {
+      const credentials = yield* savedCredentials(credentialIndex, repoConfig, repoPaths);
+      yield* Effect.forEach(
+        credentials.filter(({ scope }) => includes(scope)),
+        ({ scope, deployment }) => disconnectScope(repoConfig.workspaceId, scope, deployment),
+        { discard: true },
+      );
+    });
+
   const getAuthorization: AzureDevOpsConnectionPort["getAuthorization"] = (
     repoConfig,
     repository,
   ) =>
     Effect.gen(function* () {
-      const scope = yield* readConnectionScope(
-        credentialIndex,
-        protectedStorage,
-        repoConfig,
-        repository,
-      );
+      const scope = yield* readConnectionScope(connections, repoConfig, repository);
       if (!scope)
         return yield* new HostValidationError({
           field: "git.provider.connection",
@@ -214,12 +232,7 @@ export const createAzureDevOpsConnectionAdapter = ({
     getAuthorization,
     getState(repoConfig, repository) {
       return Effect.gen(function* () {
-        const scope = yield* readConnectionScope(
-          credentialIndex,
-          protectedStorage,
-          repoConfig,
-          repository,
-        );
+        const scope = yield* readConnectionScope(connections, repoConfig, repository);
         if (!scope) return { status: "disconnected" } satisfies AzureDevOpsConnectionState;
         const pending = pendingByScope.get(scope);
         if (pending) {
@@ -436,30 +449,14 @@ export const createAzureDevOpsConnectionAdapter = ({
         repository.deployment,
       );
     },
-    removeWorkspaceCredentials(repoConfig, repoPaths) {
-      return Effect.gen(function* () {
-        const credentials = yield* credentialIndex.list(repoConfig.workspaceId);
-        const provider = repoConfig.git.provider;
-        if (
-          provider?.id === "azure_devops" &&
-          provider.repository &&
-          "deployment" in provider.repository
-        ) {
-          // Older connections can predate the workspace credential index.
-          for (const repoPath of repoPaths) {
-            const scope = connectionScope({ ...repoConfig, repoPath }, provider.repository);
-            if (!credentials.some((entry) => entry.scope === scope)) {
-              credentials.push({ scope, deployment: provider.repository.deployment });
-            }
-          }
-        }
-        yield* Effect.forEach(
-          credentials,
-          ({ scope, deployment }) => disconnectScope(repoConfig.workspaceId, scope, deployment),
-          { discard: true },
-        );
-      });
-    },
+    removeWorkspaceCredentials: (repoConfig, repoPaths) =>
+      removeCredentials(repoConfig, repoPaths, () => true),
+    removeUnusedCredentials: (repoConfig, folders, leftFolder) =>
+      removeCredentials(
+        repoConfig,
+        leftFolder ? [leftFolder] : [],
+        (scope) => !folders.some((folder) => isFolderScope(scope, repoConfig.workspaceId, folder)),
+      ),
   };
 };
 

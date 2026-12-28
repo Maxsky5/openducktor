@@ -1,12 +1,19 @@
 import {
   cloneRepositorySchema,
-  type WorkspaceCheckoutAttach,
+  REMOTE_CLONE_REPOSITORIES_CAPABILITY,
+  type CloneProtocol,
+  type CloneRepository,
+  type CloneRepositoryListInput,
+  type WorkspaceCheckoutAttachInput,
   type WorkspaceProviderSetupBegin,
 } from "@openducktor/contracts";
+import { availableCloneProtocol, parseGitlabRemoteUrl } from "@openducktor/core";
 import { basenameForPath } from "@openducktor/path-support";
 import { type QueryClient, useQueryClient, queryOptions } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import { connectionHost } from "../connection/client-connection";
 import { useClientConnection } from "../connection/client-connection-react";
+import { useHostCapability } from "../connection/use-host-capability";
 import { gitProviderLabel } from "../git/git-provider-label";
 import { useSingleFlightMutation } from "../lib/use-single-flight";
 import { isOutcomeUnknown } from "../lib/command-outcome";
@@ -17,6 +24,29 @@ export const cloneProviderOptions = cloneRepositorySchema.shape.provider.options
   value,
   label: gitProviderLabel(value),
 }));
+
+/** The provider of a public host. The user names the provider of any other host. */
+export function providerForUrl(value: string): CloneRepository["provider"] | null {
+  const host = parseGitlabRemoteUrl(value.trim())?.hostname;
+  if (host === "github.com") return "github";
+  if (host === "gitlab.com") return "gitlab";
+  if (
+    host === "dev.azure.com" ||
+    host === "ssh.dev.azure.com" ||
+    host?.endsWith(".visualstudio.com")
+  )
+    return "azure_devops";
+  return null;
+}
+
+export const cloneRepositoriesQueryKey = "clone-repositories";
+
+export const cloneRepositoriesQueryOptions = (input: CloneRepositoryListInput) =>
+  queryOptions({
+    queryKey: [cloneRepositoriesQueryKey, input],
+    queryFn: ({ client }) => connectionHost(client).listCloneRepositories(input),
+    retry: false,
+  });
 
 /** The chosen folder uses the path separators of the target runner. */
 export function cloneDestination(parent: string, url?: string) {
@@ -97,21 +127,65 @@ export const checkoutMutationKey = ["checkout", "edit"] as const;
 
 export function useAttachCheckout() {
   const queryClient = useQueryClient();
-  const { host, runnerSelection } = useClientConnection();
+  const { host } = useClientConnection();
   return useSingleFlightMutation({
     mutationKey: checkoutMutationKey,
-    mutationFn: async (input: WorkspaceCheckoutAttach) => {
+    mutationFn: async (input: WorkspaceCheckoutAttachInput) => {
       const { workspaceId, runnerId, source } = input;
       if (source.kind === "clone")
         await checkCloneDestination(queryClient, runnerId, source.destination, workspaceId);
       return host.client.workspaceCheckoutAttach(input);
     },
-    onSuccess: (_, input) => runnerSelection.select(input.workspaceId, input.runnerId),
     onSettled: (_, error) => {
       if (!error || isOutcomeUnknown(error))
         return queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.all });
     },
   });
+}
+
+/** The address of a repository. The user chooses HTTPS or SSH when the repository has both. */
+export function useCloneAddress(
+  urls: Readonly<Record<CloneProtocol, string | null>> | null,
+  initialProtocol: CloneProtocol = "https",
+) {
+  const [chosen, setProtocol] = useState(initialProtocol);
+  const protocol = availableCloneProtocol(urls, chosen);
+  return {
+    url: urls?.[protocol] ?? "",
+    /** Undefined when the repository has no choice. */
+    protocol: urls?.https && urls.ssh ? protocol : undefined,
+    setProtocol,
+  };
+}
+
+/**
+ * Cancels the clone that runs into `destination` on a runner. The runner stops Git and removes the
+ * files of the clone. The command that started the clone then fails.
+ */
+export function useCancelClone() {
+  const { host } = useClientConnection();
+  const available = useHostCapability(REMOTE_CLONE_REPOSITORIES_CAPABILITY);
+  const request = useRef<Promise<boolean> | null>(null);
+  const { mutateAsync, reset, isPending, error } = useSingleFlightMutation({
+    mutationFn: ({ runnerId, destination }: { runnerId: string; destination: string }) =>
+      host.client.gitCancelClone(runnerId, destination),
+  });
+  return {
+    available,
+    cancelling: isPending,
+    error: error && `Could not cancel the clone: ${checkoutSetupError(error)}`,
+    cancel: (clone: { runnerId: string; destination: string }) => {
+      // The mutation keeps the error for the view.
+      request.current = mutateAsync(clone).catch(() => false);
+    },
+    /** Forgets the cancel of an earlier clone. Call it before each clone. */
+    reset: () => {
+      request.current = null;
+      reset();
+    },
+    /** True when a cancel stopped the clone, so its failure is what the user asked for. */
+    wasCancelled: async () => (await request.current) === true,
+  };
 }
 
 export const deriveWorkspaceNameFromRepoPath = (repoPath: string): string => {

@@ -333,10 +333,10 @@ export const AppShell = memo(function AppShell(): ReactElement {
         onComplete={completeOnboarding}
         headerActions={
           <>
-            <Button asChild variant="ghost" size="sm">
-              <Link to={USAGE_PATH}>
+            <Button asChild variant="ghost" size="sm" className="max-sm:size-9 max-sm:p-0">
+              <Link to={USAGE_PATH} title="Usage">
                 <ChartSpline className="size-3.5" aria-hidden="true" />
-                Usage
+                <span className="max-sm:sr-only">Usage</span>
               </Link>
             </Button>
             <DiagnosticsTrigger />

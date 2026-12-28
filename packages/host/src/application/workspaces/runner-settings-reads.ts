@@ -92,6 +92,19 @@ export const readRunnerInventory =
       );
     }).pipe(Effect.mapError((error) => toHostOperationError(error, "runnerSettings.inventory")));
 
+/** Reads the folders of a workspace that its online runners report. */
+export const readOnlineFolders =
+  (runnerSettings: ServerRunnerSettingsReadPort) => (workspaceId: string) =>
+    runnerSettings
+      .readInventory(workspaceId)
+      .pipe(
+        Effect.map(({ bindingsByWorkspace, values }) =>
+          (bindingsByWorkspace.get(workspaceId) ?? []).flatMap(
+            ({ runnerId }) => values.get(runnerId)?.checkouts.get(workspaceId)?.repoPath ?? [],
+          ),
+        ),
+      );
+
 const checkoutsFor = <Checkout extends { runnerId: string }>(
   inventory: RunnerInventory | null,
   workspaceId: string,

@@ -16,6 +16,14 @@ export const moveLocalCheckoutSettings = (transaction: HostDatabaseSession) =>
   Effect.gen(function* () {
     const run = (query: ReturnType<typeof sql>) =>
       transaction.execute((db) => db.run(query), operation);
+    const [upgraded] = yield* transaction.execute(
+      (db) => db.values(sql`SELECT 1 FROM runner.runner_workspace_overrides LIMIT 1`),
+      operation,
+    );
+    if (upgraded)
+      return yield* upgradeError(
+        "runner.sqlite already has the repository settings of a later upgrade.",
+      );
     const localAction = sql`NOT EXISTS (
       SELECT 1 FROM workspace_shared_setting_overrides o
       WHERE o.workspace_id = a.workspace_id AND o.setting_key = json_array('actions', a.action_id)

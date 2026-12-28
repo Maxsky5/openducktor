@@ -481,7 +481,7 @@ describe("workspace provider draft ownership", () => {
     );
     try {
       fireEvent.click(screen.getByRole("button", { name: "Choose repo" }));
-      await screen.findByLabelText("Selected repository path");
+      await screen.findByText("Provider setup for /repo");
       fireEvent.click(screen.getByRole("radio", { name: "GitHub" }));
       const owner = screen.getByLabelText<HTMLInputElement>("Owner");
       const repository = screen.getByLabelText<HTMLInputElement>("Repository");
@@ -660,9 +660,7 @@ describe("workspace provider draft ownership", () => {
     );
     try {
       fireEvent.click(screen.getByRole("button", { name: "Choose repo" }));
-      await waitFor(() =>
-        expect(screen.getByLabelText("Selected repository path").textContent).toBe("/repo"),
-      );
+      await screen.findByText("Provider setup for /repo");
       f.loseNextReply();
       fireEvent.click(screen.getByRole("radio", { name: "GitHub" }));
       fireEvent.click(screen.getByRole("button", { name: "Check provider readiness" }));
@@ -906,10 +904,12 @@ describe("workspace provider draft ownership", () => {
     const detection = Promise.withResolvers<WorkspaceProviderSetupDetection>();
     const f = fixture(detection.promise);
     await f.h.mount();
+    let begun: Promise<unknown> | undefined;
     try {
-      await f.h.run(async (state) => {
-        await state.begin("/repo");
+      await f.h.run((state) => {
+        begun = state.begin("/repo");
       });
+      await f.h.waitFor((state) => state.detecting);
       await f.h.run((state) =>
         state.update((draft) => ({
           ...draft,
@@ -923,8 +923,9 @@ describe("workspace provider draft ownership", () => {
           candidates: [{ config: github, remoteNames: ["origin"] }],
           gitlabOrigin: null,
         });
+        await begun;
       });
-      await f.h.waitFor((state) => !state.detecting);
+      expect(f.h.getLatest().detecting).toBe(false);
       expect(f.h.getLatest().draft.github.owner).toBe("manual");
       expect(f.h.getLatest().draft.autoDetected).toBe(false);
       expect(f.h.getLatest().detection?.outcome).toBe("detected");
@@ -936,12 +937,9 @@ describe("workspace provider draft ownership", () => {
     await failed.h.mount();
     try {
       await failed.h.run(async (state) => {
+        failure.reject(new Error("Git endpoint read failed"));
         await state.begin("/repo");
       });
-      await failed.h.run(async () => {
-        failure.reject(new Error("Git endpoint read failed"));
-      });
-      await failed.h.waitFor((state) => !state.detecting);
       expect(failed.h.getLatest().detection).toBeNull();
       expect(failed.h.getLatest().detectionError).toContain("Git endpoint read failed");
       await failed.h.run(async (state) => {
@@ -950,6 +948,75 @@ describe("workspace provider draft ownership", () => {
       expect(failed.h.getLatest().draft.providerId).toBeNull();
     } finally {
       await failed.h.unmount();
+    }
+  });
+  test("opens with the detected provider and the branches, and checks it without a lock", async () => {
+    const status = Promise.withResolvers<WorkspaceProviderSetupStatus>();
+    const f = fixture(
+      Promise.resolve({
+        outcome: "detected",
+        candidates: [{ config: github, remoteNames: ["origin"] }],
+        gitlabOrigin: null,
+      }),
+      { readStatus: () => status.promise },
+    );
+    await f.h.mount();
+    try {
+      await f.h.run(async (state) => {
+        await state.begin("/repo");
+      });
+      expect(f.h.getLatest()).toMatchObject({
+        draft: { providerId: "github" },
+        detecting: false,
+        isCheckingDetected: true,
+        pending: null,
+      });
+      let isReady: Promise<boolean> | undefined;
+      await f.h.run((state) => {
+        isReady = state.isReady();
+      });
+      await f.h.run(async () => {
+        status.resolve(ready);
+        expect(await isReady).toBe(true);
+      });
+      expect(f.h.getLatest()).toMatchObject({
+        isCheckingDetected: false,
+        status: { health: { available: true } },
+      });
+    } finally {
+      await f.h.unmount();
+    }
+  });
+  test("an edit during the check of a detected provider drops its result", async () => {
+    const status = Promise.withResolvers<WorkspaceProviderSetupStatus>();
+    const f = fixture(
+      Promise.resolve({
+        outcome: "detected",
+        candidates: [{ config: github, remoteNames: ["origin"] }],
+        gitlabOrigin: null,
+      }),
+      { readStatus: () => status.promise },
+    );
+    await f.h.mount();
+    try {
+      await f.h.run(async (state) => {
+        await state.begin("/repo");
+      });
+      await f.h.run((state) =>
+        state.update((draft) => ({ ...draft, github: { ...draft.github, owner: "edited" } })),
+      );
+      await f.h.run(async (state) => {
+        status.resolve(ready);
+        expect(await state.isReady()).toBe(false);
+      });
+      expect(f.h.getLatest()).toMatchObject({
+        draft: { github: { owner: "edited" } },
+        isCheckingDetected: false,
+        status: null,
+        error: null,
+      });
+    } finally {
+      await f.h.unmount();
     }
   });
   test("sends incomplete input before an action can use the last valid provider snapshot", async () => {
@@ -1058,6 +1125,7 @@ function AzureSetup() {
       >
         Choose repo
       </button>
+      {provider.session ? <p>Provider setup for {provider.session.repoPath}</p> : null}
       <WorkspaceProviderFields provider={provider} disabled={false} />
     </>
   );
@@ -1073,6 +1141,7 @@ function ProviderSetup() {
       <button type="button" onClick={() => void provider.check()}>
         Check provider readiness
       </button>
+      {provider.session ? <p>Provider setup for {provider.session.repoPath}</p> : null}
       <WorkspaceProviderFields provider={provider} disabled={false} />
     </>
   );

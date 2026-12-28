@@ -1,6 +1,6 @@
 import { createRunnerRemoval } from "../../../application/runners/runner-removal";
-import { toHostOperationError } from "../../../effect/host-errors";
-import type { NodeServerCoreInput } from "./node-server-core-types";
+import type { UnusedConnectionRemoval } from "../../../application/workspaces/unused-folder-connections";
+import type { FailureLog } from "../shared/node-host-lifecycle-logger";
 import type { NodeServerServices } from "./node-server-handlers";
 
 /** Connects the removal of a runner to each service that keeps live state for its sessions. */
@@ -14,7 +14,8 @@ export const createNodeRunnerRemoval = ({
   sessionSnoozes,
   autopilot,
   eventBus,
-  onBackgroundFailure,
+  removeUnusedConnections,
+  logFailure,
 }: Pick<
   NodeServerServices,
   | "ports"
@@ -26,8 +27,10 @@ export const createNodeRunnerRemoval = ({
   | "sessionSnoozes"
   | "autopilot"
   | "eventBus"
-> &
-  Pick<NodeServerCoreInput, "onBackgroundFailure">) =>
+> & {
+  removeUnusedConnections: UnusedConnectionRemoval;
+  logFailure: FailureLog;
+}) =>
   createRunnerRemoval({
     store: ports.registrations,
     settingsConfig,
@@ -52,5 +55,6 @@ export const createNodeRunnerRemoval = ({
         payload: { runnerId, favorites },
       }),
     notify: ports.peers.notify,
-    reportFailure: (cause) => onBackgroundFailure(toHostOperationError(cause, "runner.forget")),
+    removeUnusedConnections,
+    logFailure,
   });

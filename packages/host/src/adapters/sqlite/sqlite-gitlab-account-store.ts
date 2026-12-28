@@ -20,7 +20,8 @@ export type GitlabAccountFields = {
 
 /** Saved GitLab account metadata. The secrets stay in the OS secure store. */
 export type GitlabAccountStore = {
-  listByInstance(instanceUrl: string): Effect.Effect<GitlabAccount[], HostError>;
+  /** The accounts of one instance, or of every instance. */
+  list(instanceUrl?: string): Effect.Effect<GitlabAccount[], HostError>;
   get(accountId: string): Effect.Effect<GitlabAccount | null, HostError>;
   /** The saved account of this GitLab user on this instance. */
   findByUser(instanceUrl: string, userId: number): Effect.Effect<GitlabAccount | null, HostError>;
@@ -67,13 +68,15 @@ export const createSqliteGitlabAccountStore = (
   const firstAccount = (rows: AccountRow[]) => (rows[0] ? toAccount(rows[0]) : null);
 
   return {
-    listByInstance: (instanceUrl) =>
+    list: (instanceUrl) =>
       query((db) =>
         db
           .select()
           .from(gitlabAccounts)
-          .where(eq(gitlabAccounts.instanceUrl, instanceUrl))
-          .orderBy(gitlabAccounts.username),
+          .where(
+            instanceUrl === undefined ? undefined : eq(gitlabAccounts.instanceUrl, instanceUrl),
+          )
+          .orderBy(gitlabAccounts.instanceUrl, gitlabAccounts.username),
       ).pipe(Effect.map((rows) => rows.map(toAccount))),
     get: (accountId) =>
       query((db) =>

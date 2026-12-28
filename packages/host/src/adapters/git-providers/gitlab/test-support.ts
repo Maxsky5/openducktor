@@ -63,6 +63,7 @@ const connection: GitlabConnectionPort = {
   status: unexpected("status"),
   authorization: () =>
     Effect.succeed({ repository: gitlabTestRepository, account, headerValue: "Bearer secret" }),
+  accountAuthorization: unexpected("accountAuthorization"),
   release: unexpected("release"),
   sweep: unexpected("sweep"),
   knownInstances: unexpected("knownInstances"),

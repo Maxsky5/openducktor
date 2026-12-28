@@ -47,6 +47,7 @@ test("node composition leaves Azure storage untouched without an Azure repositor
       createNodeGitProviderComposition({
         configDir,
         hostDatabase: { withHostDatabase: () => Effect.die("Unexpected host database call") },
+        readOnlineFolders: () => Effect.die("Unexpected checkout read"),
         gitPort: createGitPortTestDouble({}),
         processEnv: {},
         systemCommands,

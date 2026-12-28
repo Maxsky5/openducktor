@@ -237,6 +237,7 @@ export const RUNNER_COMMAND_INPUT_SCHEMAS = {
   filesystem_write_text_file: workspaceTextFileWriteInputSchema,
   agent_session_stop: runnerRefSchema.extend({ request: agentSessionStopTargetSchema }),
   git_abort_conflict: gitConflictAbortRequestSchema,
+  git_cancel_clone: runnerRefSchema.extend({ destination: z.string().trim().min(1) }),
   git_canonicalize_path: runnerRefSchema.extend({ repoPath: z.string() }),
   git_commit_all: gitCommitAllRequestSchema,
   git_commits_ahead_behind: gitScopeInputSchema.extend({ targetBranch: z.string() }),

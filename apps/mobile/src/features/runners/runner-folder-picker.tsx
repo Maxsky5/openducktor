@@ -8,6 +8,7 @@ import { InPlaceSheet } from "@/ui/in-place-sheet";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
 import { FlashList } from "@/ui/flash-list";
+import { IconButton } from "@/ui/icon-button";
 import { ListRow } from "@/ui/surfaces";
 import { Text } from "@/ui/text";
 
@@ -45,6 +46,7 @@ export function RunnerFolderPicker({
   onClose: () => void;
 }) {
   const [folder, setFolder] = useState<string>();
+  const [showHidden, setShowHidden] = useState(false);
   const query = useQuery(directoryListingQueryOptions(visible ? runnerId : null, folder));
   const { data } = query;
   const renderFolder = useCallback(
@@ -57,6 +59,7 @@ export function RunnerFolderPicker({
       title={`Folders on ${name}`}
       scrolls={false}
       onClose={onClose}
+      onDismiss={() => setShowHidden(false)}
       loading={query.isPending}
       loadingLabel="Reading folders"
     >
@@ -79,6 +82,13 @@ export function RunnerFolderPicker({
               onPress={() => setFolder(data.parentPath ?? undefined)}
             />
           ) : null}
+          <IconButton
+            icon={showHidden ? "eye" : "eye-off"}
+            accessibilityLabel="Show hidden folders"
+            selected={showHidden}
+            color={showHidden ? "tint" : "secondaryLabel"}
+            onPress={() => setShowHidden((shown) => !shown)}
+          />
         </View>
         {data ? (
           <>
@@ -96,7 +106,9 @@ export function RunnerFolderPicker({
               onPress={() => onSelect(data.currentPath)}
             />
             <FlashList
-              data={data.entries.filter((item) => item.isDirectory)}
+              data={data.entries.filter(
+                (item) => item.isDirectory && (showHidden || !item.name.startsWith(".")),
+              )}
               keyExtractor={(item) => item.path}
               renderItem={renderFolder}
             />
@@ -108,5 +120,5 @@ export function RunnerFolderPicker({
 }
 const styles = StyleSheet.create((theme) => ({
   body: { flex: 1, gap: theme.space.md },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: theme.space.sm },
+  actions: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: theme.space.sm },
 }));

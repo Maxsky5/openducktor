@@ -7,6 +7,7 @@ const NAMING_MODEL = { name: "namingModel" } as const;
 
 type RepositoryNamingModelBlockProps = Pick<
   RepositoryModelBlockProps,
+  | "presentation"
   | "runnerId"
   | "catalogResources"
   | "favoriteState"
@@ -32,7 +33,11 @@ export function RepositoryNamingModelBlock({
     <RepositoryModelBlock
       {...block}
       title="Naming model"
-      description="Names chats, side chats and branches. Without a model, chats and side chats use the first message as the title. Task branches use the task title, and new chat worktrees need a name."
+      description={
+        block.presentation === "creation"
+          ? "Optional. Names chats and branches for you."
+          : "Names chats, side chats and branches. Without a model, chats and side chats use the first message as the title. Task branches use the task title, and new chat worktrees need a name."
+      }
       optionScope="effort_only"
       value={selectedRepoConfig.namingModel ?? null}
       runtimeDefinitions={availableRuntimeDefinitions}

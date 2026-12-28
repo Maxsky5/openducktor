@@ -505,6 +505,14 @@ export class HostGitClient {
     return gitAbortConflict(this.invokeFn, checkout, operation, workingDir);
   }
 
+  /**
+   * Stops the clone that runs into `destination` on a runner and removes its files. The command
+   * that started the clone then fails. False when no clone runs there.
+   */
+  async gitCancelClone(runnerId: RunnerId, destination: string): Promise<boolean> {
+    return this.invokeFn("git_cancel_clone", { runnerId, destination });
+  }
+
   /** Reads the canonical path of a folder of a runner, before it has a workspace. */
   async gitCanonicalizePath(runnerId: RunnerId, path: string): Promise<string> {
     return this.invokeFn("git_canonicalize_path", { runnerId, repoPath: path });

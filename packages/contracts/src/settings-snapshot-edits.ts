@@ -312,8 +312,9 @@ const applyWorkspace = (
   patch: WorkspaceSettingsPatch,
   mode: PatchMode,
 ) => {
-  const { checkout, ...fields } = patch;
+  const { checkout, defaultActionId, ...fields } = patch;
   const next = asObject(apply(workspaceRule, workspace, fields, mode));
+  if (defaultActionId) next.actions = { ...asObject(next.actions), defaultActionId };
   if (!checkout) return next;
   const { runnerId, expectedRepoPath, overrides: _overrides, ...changes } = checkout;
   next.checkouts = workspace.checkouts.map((binding) => {

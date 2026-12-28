@@ -7,43 +7,31 @@ import type { WorkspaceCreationModelSurface } from "./use-workspace-creation-mod
 
 export const getModelWarnings = (
   draft: WorkspaceModelDefaultsDraft,
-  surface: WorkspaceCreationModelSurface | undefined,
+  surface: WorkspaceCreationModelSurface,
 ): string[] => {
   const warnings: string[] = [];
-  const definitionsByKind = new Map(
-    surface?.availableRuntimeDefinitions.map((definition) => [definition.kind, definition]) ?? [],
-  );
-  const resourcesByProfile = new Map(
-    surface?.catalogResources.map((resource) => [resource.runtimeProfileId, resource]) ?? [],
-  );
-  const catalogsByProfile = new Map(
-    surface?.catalogResources.map((resource) => [
-      resource.runtimeProfileId,
-      surface.getCatalogForRuntime(resource.runtimeKind, resource.runtimeProfileId),
-    ]) ?? [],
-  );
-  const modelsByKey = new Map(
-    [...catalogsByProfile].flatMap(
-      ([profileId, catalog]) =>
-        catalog?.models.map(
-          (model) => [`${profileId}\0${model.providerId}\0${model.modelId}`, model] as const,
-        ) ?? [],
-    ),
-  );
+  const definitions = new Map(surface.availableRuntimeDefinitions.map((item) => [item.kind, item]));
+  const resources = new Map(surface.catalogResources.map((item) => [item.runtimeProfileId, item]));
+  const labels = new Map(surface.roles.map((item) => [item.role, item.label]));
   const entries: ReadonlyArray<readonly [string, RepoAgentDefaultDraft | undefined]> = [
     ["Default model", draft.defaultModel],
     ["Naming model", draft.namingModel],
-    ...Object.entries(draft.agentDefaults).map(([role, entry]) => [role, entry] as const),
+    ...Object.entries(draft.agentDefaults).map(
+      ([role, entry]) => [labels.get(role) ?? role, entry] as const,
+    ),
   ];
   for (const [label, entry] of entries) {
     if (!entry?.runtimeKind || !entry.providerId.trim() || !entry.modelId.trim()) {
       continue;
     }
     const profileId = resolveRuntimeProfileId(entry.runtimeKind, entry.runtimeProfileId);
-    const definition = definitionsByKind.get(entry.runtimeKind);
-    const resource = resourcesByProfile.get(profileId);
-    const catalog = catalogsByProfile.get(profileId);
-    const model = modelsByKey.get(`${profileId}\0${entry.providerId}\0${entry.modelId}`);
+    const definition = definitions.get(entry.runtimeKind);
+    const resource = resources.get(profileId);
+    const catalog = surface.getCatalogForRuntime(entry.runtimeKind, profileId);
+    if (!catalog && resource?.isLoading) continue;
+    const model = catalog?.models.find(
+      (item) => item.providerId === entry.providerId && item.modelId === entry.modelId,
+    );
     if (!definition || !resource?.isEnabled || resource.error || !model) {
       warnings.push(
         `${label} is unavailable. You can save this default and choose an available model before starting a session.`,

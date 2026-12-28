@@ -134,7 +134,7 @@ export const withRepositoryWorkflows = (
         const files = yield* trustedFiles(scope, source.runnerId);
         if (!files)
           return yield* unavailable(
-            "this checkout is not trusted. Review and trust its shared files in Repository Settings.",
+            "this checkout is not trusted. Open Runners and trust its shared files.",
           );
         const { bundles, reviews } = files;
         const bundle = bundles.find((candidate) => candidate.workflowId === workflowId);

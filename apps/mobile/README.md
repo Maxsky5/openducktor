@@ -68,6 +68,7 @@ flowchart TD
 - A route sheet closes through its `useNavigation` object. This sends the action to the native navigator without the state queue of the global router. A guarded form calls the release function of `usePreventRemove` before it closes. Full-height Android forms open at full opacity and use a 20 ms native fade on exit. Other route sheets keep their native detents and swipe gestures.
 - Give a view that has only layout styles `collapsable={false}` when a save that closes its screen changes a style that stops flattening, such as a dimmed `opacity`. Fabric flattens a view that has only layout styles. When that style comes or goes, Fabric creates or removes the view and moves its children. On Android, react-native-screens can hold the views of a closing screen before an earlier commit mounts, and a moved view then stops the app ([react-native-screens#5202](https://github.com/software-mansion/react-native-screens/issues/5202)). See the form body in `src/features/tasks/edit/task-editor-sheet.tsx`.
 - Cancel on the last open step of a workflow sheet closes the route at once, as Back does. The unmount drops the step state. If Cancel closes the step state first, the sheet shows a frame without its form and closes one effect later. `src/features/workflow/sheet-cancel.ts` names the steps that close through their model.
+- A sheet that the app root opens, such as the trust prompt, sets `separateIOSWindow`. UIKit refuses a second presentation from the root while a route sheet is open, and React Native does not try again.
 - `InPlaceSheet` and `ConfirmDialogHost` use `ModalWindow`. On Android, it fades on the UI thread and keeps the window and its content until the exit ends. A caller that must unmount the sheet waits for `onDismiss`. iOS keeps its native presentation. A closed model picker builds no catalog rows before its first open.
 - A window lower than 500 points, such as a phone in landscape, keeps its height for content. `useCompactHeight` of `src/ui/window-metrics.tsx` reports it. In this layout:
   - The tabs move to a navigation rail on the left edge. The create button sits in the middle of the rail's right edge, and its fan opens to the right.
@@ -91,14 +92,16 @@ flowchart TD
 ### Runners
 
 - In **Host**, open **Runners**. Select **Connect runner** and follow the [connection steps](../../docs/web-runner.md#connect-a-runner).
-- Select a computer to see its repositories. If the host has only one runner, the app shows its repositories directly. Use the computer menu to rename the runner, copy its ID or revoke its access.
-- Use **New workspace** for a new repository. Select **Existing folder** or **Clone repository**. Use **Advanced** to change the workspace ID or target branch.
-- To use an existing workspace on another computer, open **Runners** and select that computer. Select **Set up** next to the repository. Choose its Git folder or clone the configured repository.
+- Select a computer to see its repositories. Use the computer menu to rename the runner, copy its ID or revoke its access.
+- Use **New workspace** for a new repository. Select **Existing folder** or **Clone repository**. After a clone, the app uses the Git provider of that repository. For an existing folder, it asks first. If the provider is not ready, you can continue without it or stop the setup. Use **Advanced** to change the workspace ID or target branch.
+- To use the new workspace on a second computer, turn on **Link another runner after creation**.
+- To use an existing workspace on another computer, select the workspace name in **Tasks**, scroll to the runners of the workspace and select **Link another runner**. Choose its Git folder or clone the configured repository over HTTPS, or over SSH if the form shows both. Select **Cancel clone** to stop a running clone. The link does not change the current runner of the workspace. You can also open **Runners**, select that computer and select **Set up** next to the repository.
+- To change the folders on one computer, open its repository. Select **Change** next to the repository folder or the worktree folder. A change to the repository folder clears trust.
 - Review shared commands, environment variables and workflows on first open. Each folder on each computer has its own trust decision. You can continue without trust. Review changes to shared commands or environment variables before you approve them.
 - To change commands or copy paths on one computer, open its repository and select **Actions and worktrees**. Select **Reset** to remove a custom value.
 - In **Environment variables**, select **This runner** to change a value on that computer. Select **Workspace** to change a default for all computers. You can edit workspace defaults when the computer is offline. New terminals, repository actions and worktree removal commands use these values. Do not enter secrets.
 - Choose a runner for an unassigned task or a new Workspace Session. Branches, runtime profiles, models and favorites follow the selection. Assigned tasks and side chats keep their owner.
-- When a runner goes offline, you can still copy links and read unsent drafts for the session and its side chats. The app removes the live session controls until that runner reconnects. Other runners stay available.
+- When a runner goes offline, you can still copy links and read unsent drafts for the session and its side chats. The app removes the live session controls until that runner reconnects. Changes, Files and Terminals name the offline runner and open again when it reconnects. Other runners stay available.
 
 ### Host connections
 
@@ -466,6 +469,14 @@ bun run native-tests/child-swipe-back.test.ts child-review --scroll Haiku "Row i
 ### Files search focus on iOS
 
 Open a loaded folder in Files with an empty search. Run `bash native-tests/files-search-focus.sh <agent-device-session>` from `apps/mobile`. The test clears the search and types again without tapping the field.
+
+### Trust prompt above a sheet on iOS
+
+The test needs a workspace with two runners and an untrusted checkout with shared files on the second runner. Open **Workspaces** for that workspace and scroll to its runners. From `apps/mobile`, pass the `agent-device` session and the name of the second runner. The test selects that runner and checks that the trust prompt opens above the sheet. It does not change the trust.
+
+```sh
+bash native-tests/trust-prompt-over-sheet.sh trust-review "Laptop B"
+```
 
 ## Release
 

@@ -1081,6 +1081,26 @@ describe("shared host settings", () => {
         "https://code.corp/gitlab",
       ]);
 
+      // A setup account has no link yet, so the startup sweep removes it.
+      const setupAccount = await Effect.runPromise(
+        accounts.upsert(
+          {
+            instanceUrl: "https://gitlab.com",
+            userId: 9,
+            username: "alice",
+            displayName: "Alice",
+            authKind: "oauth",
+            tokenExpiresAt: null,
+          },
+          "0b9d3f0e-58f4-4b64-9d4e-5bb4f7f0e001",
+        ),
+      );
+      expect(await Effect.runPromise(accounts.list())).toEqual([account, setupAccount]);
+      expect(await Effect.runPromise(accounts.list("https://gitlab.com"))).toEqual([setupAccount]);
+      expect(await Effect.runPromise(accounts.listUnreferenced())).toEqual([
+        setupAccount.accountId,
+      ]);
+
       // The link blocks the account delete.
       const blocked = await Effect.runPromise(Effect.result(accounts.delete(account.accountId)));
       expect(blocked._tag).toBe("Failure");

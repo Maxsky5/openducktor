@@ -5,11 +5,10 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { directoryListingQueryOptions } from "@openducktor/frontend-core/queries/filesystem";
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 
-export type FolderPickerCommonProps = {
+export type FolderPickerControllerOptions = {
   runnerId?: string | null | undefined;
-  title: string;
-  description: string;
-  confirmLabel: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   initialPath?: string | undefined;
   requireGitRepo?: boolean;
   selectionMode?: "directory" | "file";
@@ -18,16 +17,18 @@ export type FolderPickerCommonProps = {
 
 type FolderPickerState = {
   requestedPath: string | undefined;
-  manualPath: string;
+  manualPath: string | null;
   filterText: string;
+  showHidden: boolean;
   selectedFilePath: string | null;
   submitError: string | null;
   isSubmitting: boolean;
 };
 
 type FolderPickerAction =
-  | { type: "manualPathChanged"; value: string }
+  | { type: "manualPathChanged"; value: string | null }
   | { type: "filterTextChanged"; value: string }
+  | { type: "toggleHidden" }
   | { type: "directoryRequested"; path: string | undefined }
   | { type: "fileSelected"; path: string }
   | { type: "fileSelectionCleared" }
@@ -35,29 +36,7 @@ type FolderPickerAction =
   | { type: "submitFailed"; error: string }
   | { type: "submitFinished" };
 
-export type FolderPickerController = {
-  requestedPath: string | undefined;
-  manualPath: string;
-  filterText: string;
-  listing: DirectoryListing | null;
-  selectedFilePath: string | null;
-  filteredEntries: DirectoryListing["entries"];
-  activeError: string | null;
-  helperMessage: string | null;
-  isSubmitting: boolean;
-  isInitialLoad: boolean;
-  isRefreshing: boolean;
-  isCurrentPathSelectable: boolean;
-  canDismiss: boolean;
-  loadManualPath: () => void;
-  loadDirectory: (path: string) => void;
-  goHome: (() => void) | undefined;
-  confirm: () => Promise<void>;
-  close: () => void;
-  changeManualPath: (value: string) => void;
-  changeFilterText: (value: string) => void;
-  selectFile: (path: string) => void;
-};
+export type FolderPickerController = ReturnType<typeof useFolderPickerController>;
 
 function usePickerDirectory(
   requestedRunnerId: string | null | undefined,
@@ -75,8 +54,10 @@ function usePickerDirectory(
   const listing = query.data ?? null;
   const loadDirectory = (path: string | undefined) => {
     if (!runnerId) return;
-    if (path === requestedPath) void query.refetch();
-    else dispatch({ type: "directoryRequested", path });
+    if (path === requestedPath) {
+      dispatch({ type: "manualPathChanged", value: null });
+      void query.refetch();
+    } else dispatch({ type: "directoryRequested", path });
   };
   // An omitted path asks the selected runner for its home folder.
   const canGoHome = listing?.homePath || (requestedPath && query.isError);
@@ -93,28 +74,33 @@ function usePickerDirectory(
 
 export function useFolderPickerController({
   runnerId: requestedRunnerId,
-  open,
+  open = true,
   onOpenChange,
   initialPath,
-  requireGitRepo,
-  selectionMode,
+  requireGitRepo = false,
+  selectionMode = "directory",
   onConfirm,
-}: {
-  runnerId?: string | null | undefined;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  initialPath: string | undefined;
-  requireGitRepo: boolean;
-  selectionMode: "directory" | "file";
-  onConfirm: (path: string) => Promise<void> | void;
-}): FolderPickerController {
+}: FolderPickerControllerOptions) {
   const [state, dispatch] = useReducer(folderPickerReducer, initialPath, initialFolderPickerState);
-  const { requestedPath, manualPath, filterText, selectedFilePath, submitError, isSubmitting } =
+  const { requestedPath, filterText, showHidden, selectedFilePath, submitError, isSubmitting } =
     state;
 
   const { listing, readyListing, isInitialLoad, isRefreshing, loadError, loadDirectory, goHome } =
     usePickerDirectory(requestedRunnerId, requestedPath, open, selectionMode === "file", dispatch);
-  const listedFilePath = hasFile(listing, selectedFilePath) ? selectedFilePath : null;
+  const filteredEntries = useMemo(() => {
+    if (!listing) return [];
+    const filter = filterText.trim().toLocaleLowerCase();
+    return listing.entries.filter(
+      ({ name }) =>
+        (showHidden || !name.startsWith(".")) &&
+        (!filter || name.toLocaleLowerCase().includes(filter)),
+    );
+  }, [listing, filterText, showHidden]);
+  const listedFilePath =
+    selectedFilePath &&
+    filteredEntries.some((entry) => !entry.isDirectory && entry.path === selectedFilePath)
+      ? selectedFilePath
+      : null;
 
   useEffect(() => {
     if (!selectedFilePath || !listing || listedFilePath) {
@@ -124,14 +110,14 @@ export function useFolderPickerController({
     dispatch({ type: "fileSelectionCleared" });
   }, [listedFilePath, listing, selectedFilePath]);
 
+  const currentPath = listing?.currentPath ?? requestedPath ?? "";
+  const manualPath = state.manualPath ?? currentPath;
   const confirmPath = getConfirmPath({
     filePath: listedFilePath,
-    listing: readyListing,
+    listing: manualPath === currentPath ? readyListing : null,
     requireGitRepo,
     selectionMode,
   });
-
-  const filteredEntries = useMemo(() => filterEntries(listing, filterText), [listing, filterText]);
 
   const loadManualPath = (): void => {
     const nextPath = manualPath.trim();
@@ -143,14 +129,14 @@ export function useFolderPickerController({
   };
 
   const confirm = async (): Promise<void> => {
-    if (!confirmPath) {
+    if (!confirmPath || isSubmitting) {
       return;
     }
 
     dispatch({ type: "submitStarted" });
     try {
       await onConfirm(confirmPath);
-      onOpenChange(false);
+      onOpenChange?.(false);
     } catch (error: unknown) {
       dispatch({ type: "submitFailed", error: errorMessage(error) });
     } finally {
@@ -159,12 +145,14 @@ export function useFolderPickerController({
   };
 
   const activeError = submitError ?? loadError;
-  const helperMessage = getRepoHint(listing, requireGitRepo);
+  const helperMessage =
+    requireGitRepo && listing && !listing.currentPathIsGitRepo ? "Choose a Git repository." : null;
 
   return {
     requestedPath,
     manualPath,
     filterText,
+    showHidden,
     listing,
     selectedFilePath: listedFilePath,
     filteredEntries,
@@ -174,22 +162,22 @@ export function useFolderPickerController({
     isInitialLoad,
     isRefreshing,
     isCurrentPathSelectable: confirmPath !== null,
-    canDismiss: !isSubmitting,
     loadManualPath,
     loadDirectory,
     goHome,
     confirm,
-    close: () => onOpenChange(false),
-    changeManualPath: (value) => dispatch({ type: "manualPathChanged", value }),
-    changeFilterText: (value) => dispatch({ type: "filterTextChanged", value }),
-    selectFile: (path) => dispatch({ type: "fileSelected", path }),
+    changeManualPath: (value: string) => dispatch({ type: "manualPathChanged", value }),
+    changeFilterText: (value: string) => dispatch({ type: "filterTextChanged", value }),
+    toggleHidden: () => dispatch({ type: "toggleHidden" }),
+    selectFile: (path: string) => dispatch({ type: "fileSelected", path }),
   };
 }
 
 const initialFolderPickerState = (initialPath: string | undefined): FolderPickerState => ({
   requestedPath: initialPath,
-  manualPath: "",
+  manualPath: null,
   filterText: "",
+  showHidden: false,
   selectedFilePath: null,
   submitError: null,
   isSubmitting: false,
@@ -201,13 +189,16 @@ const folderPickerReducer = (
 ): FolderPickerState => {
   switch (action.type) {
     case "manualPathChanged":
-      return { ...state, manualPath: action.value };
+      return { ...state, manualPath: action.value, submitError: null };
     case "filterTextChanged":
       return { ...state, filterText: action.value };
+    case "toggleHidden":
+      return { ...state, showHidden: !state.showHidden };
     case "directoryRequested":
       return {
         ...state,
         requestedPath: action.path,
+        manualPath: null,
         filterText: "",
         selectedFilePath: null,
         submitError: null,
@@ -223,35 +214,6 @@ const folderPickerReducer = (
     case "submitFinished":
       return { ...state, isSubmitting: false };
   }
-};
-
-const hasFile = (listing: DirectoryListing | null, filePath: string | null): boolean => {
-  if (!listing || !filePath) {
-    return false;
-  }
-
-  return listing.entries.some((entry) => !entry.isDirectory && entry.path === filePath);
-};
-
-const filterEntries = (
-  listing: DirectoryListing | null,
-  filterText: string,
-): DirectoryListing["entries"] => {
-  if (!listing) {
-    return [];
-  }
-
-  const filter = filterText.trim().toLocaleLowerCase();
-  if (!filter) {
-    return listing.entries;
-  }
-
-  return listing.entries.filter((entry) => {
-    return (
-      entry.name.toLocaleLowerCase().includes(filter) ||
-      entry.path.toLocaleLowerCase().includes(filter)
-    );
-  });
 };
 
 const getConfirmPath = ({
@@ -275,12 +237,4 @@ const getConfirmPath = ({
     return null;
   }
   return listing.currentPath;
-};
-
-const getRepoHint = (listing: DirectoryListing | null, requireGitRepo: boolean): string | null => {
-  if (!requireGitRepo || !listing || listing.currentPathIsGitRepo) {
-    return null;
-  }
-
-  return "Only Git repositories can be opened. Navigate into a repository before continuing.";
 };

@@ -1,13 +1,15 @@
 import {
   cloneRepositorySchema,
+  type CloneProtocol,
   type CloneRepository,
   type RepoGitConfig,
   type WorkspaceProviderSetupBegin,
   type RunnerSummary,
+  type WorkspaceCatalog,
   type WorkspaceRecord,
   WORKSPACE_ID_PATTERN,
 } from "@openducktor/contracts";
-import { repositoryCloneUrl } from "@openducktor/core";
+import { cloneProtocolOf, repositoryCloneUrls } from "@openducktor/core";
 import { useSingleFlightMutation } from "@openducktor/frontend-core/lib/use-single-flight";
 import {
   checkoutMutationKey,
@@ -16,12 +18,18 @@ import {
   checkoutSetupError,
   deriveWorkspaceNameFromRepoPath,
   proposeWorkspaceId,
+  providerForUrl,
+  uniquifyWorkspaceId,
   useAttachCheckout,
+  useCancelClone,
+  useCloneAddress,
 } from "@openducktor/frontend-core/workspaces/checkout-setup";
-import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { workspaceCatalogQueryOptions } from "@openducktor/frontend-core/queries/workspace";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ComponentProps, useState } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
 import { SegmentedControl, TextField } from "@/ui/fields";
@@ -50,29 +58,72 @@ function checkoutSubmitLabel(existing: boolean, clone: boolean) {
   return clone ? "Clone and create" : "Create workspace";
 }
 
+const cloneProtocols = [
+  { value: "https", label: "HTTPS" },
+  { value: "ssh", label: "SSH" },
+] as const;
+
 const checkoutSources = [
   { value: "folder", label: "Existing folder" },
   { value: "clone", label: "Clone repository" },
 ] as const;
 
-function SourceFields({
-  clone,
-  pending,
+function RepositoryFields({
   draft,
   setDraft,
-  existing,
-  configured,
   valid,
-  onChange,
+  pending,
 }: {
-  clone: boolean;
-  pending: boolean;
   draft: RepositoryDraft;
   setDraft(draft: RepositoryDraft): void;
-  existing: boolean;
-  configured: string | undefined;
   valid: boolean;
+  pending: boolean;
+}) {
+  return (
+    <>
+      <TextField
+        label="Repository URL"
+        autoComplete="off"
+        mono
+        editable={!pending}
+        placeholder="git@github.com:owner/project.git"
+        value={draft.url}
+        onChangeText={(url) => setDraft({ ...draft, url })}
+        error={!valid && draft.url ? "Use an HTTPS or SSH URL without credentials." : null}
+      />
+      {valid && !providerForUrl(draft.url) ? (
+        <FormField label="Git provider">
+          <MenuSelect
+            title="Git provider"
+            selected={draft.provider}
+            choices={cloneProviderOptions}
+            disabled={pending}
+            placeholder="Choose a provider"
+            onSelect={(provider) => setDraft({ ...draft, provider })}
+          />
+        </FormField>
+      ) : null}
+    </>
+  );
+}
+
+function SourceFields({
+  clone,
+  configured,
+  protocol,
+  existing,
+  onChange,
+  onProtocolChange,
+  ...repository
+}: ComponentProps<typeof RepositoryFields> & {
+  clone: boolean;
+  /** An existing workspace clones only its configured repository. */
+  configured: string | undefined;
+  /** Undefined when the configured repository has only one address. */
+  protocol: CloneProtocol | undefined;
+  existing: boolean;
   onChange(clone: boolean): void;
+  onProtocolChange(protocol: CloneProtocol): void;
 }) {
   return (
     <>
@@ -81,42 +132,25 @@ function SourceFields({
           label="Repository source"
           options={checkoutSources}
           value={clone ? "clone" : "folder"}
-          disabled={pending}
+          disabled={repository.pending}
           onChange={(source) => onChange(source === "clone")}
         />
       )}
-      {clone ? (
-        existing ? (
-          <Text variant="monoSmall" selectable>
-            {configured}
-          </Text>
-        ) : (
-          <>
-            <FormField label="Git provider">
-              <MenuSelect
-                title="Git provider"
-                selected={draft.provider}
-                choices={cloneProviderOptions}
-                disabled={pending}
-                placeholder="Choose a provider"
-                onSelect={(provider) => setDraft({ ...draft, provider })}
-              />
-            </FormField>
-            <TextField
-              label="Repository URL"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="off"
-              mono
-              editable={!pending}
-              placeholder="git@github.com:owner/project.git"
-              value={draft.url}
-              onChangeText={(url) => setDraft({ ...draft, url })}
-              error={!valid && draft.url ? "Use an HTTPS or SSH URL without credentials." : null}
-            />
-          </>
-        )
-      ) : null}
+      {clone && protocol && (
+        <SegmentedControl
+          label="Clone protocol"
+          options={cloneProtocols}
+          value={protocol}
+          disabled={repository.pending}
+          onChange={onProtocolChange}
+        />
+      )}
+      {clone && existing && (
+        <Text variant="monoSmall" selectable>
+          {configured}
+        </Text>
+      )}
+      {clone && !existing && <RepositoryFields {...repository} />}
     </>
   );
 }
@@ -163,8 +197,6 @@ function FolderField({
         scrollEnabled={false}
         submitBehavior="blurAndSubmit"
         returnKeyType="done"
-        autoCapitalize="none"
-        autoCorrect={false}
         mono
         editable={!pending}
         placeholder="Full folder path"
@@ -184,12 +216,21 @@ function FolderField({
   );
 }
 
-function useWorkspaceFields(path: string) {
+const workspaceIds = ({ openWorkspaces, closedWorkspaces }: WorkspaceCatalog) =>
+  new Set([...openWorkspaces, ...closedWorkspaces].map((row) => row.workspaceId));
+
+function useWorkspaceFields(path: string, enabled: boolean) {
+  const { data: existingIds } = useQuery({
+    ...workspaceCatalogQueryOptions(),
+    enabled,
+    select: workspaceIds,
+  });
   const [name, setName] = useState<string | null>(null);
   const [id, setId] = useState<string | null>(null);
   const [branch, setBranch] = useState("");
   const workspaceName = name ?? deriveWorkspaceNameFromRepoPath(path);
-  const workspaceId = id ?? proposeWorkspaceId(workspaceName);
+  const workspaceId =
+    id ?? uniquifyWorkspaceId(proposeWorkspaceId(workspaceName), existingIds ?? new Set());
   const validId = WORKSPACE_ID_PATTERN.test(workspaceId);
   return { workspaceName, workspaceId, validId, branch, setName, setId, setBranch };
 }
@@ -230,8 +271,6 @@ function WorkspaceFields({
         <>
           <TextField
             label="Workspace ID"
-            autoCapitalize="none"
-            autoCorrect={false}
             mono
             value={workspaceId}
             onChangeText={setId}
@@ -241,8 +280,6 @@ function WorkspaceFields({
           <TextField
             label="Target branch"
             optional
-            autoCapitalize="none"
-            autoCorrect={false}
             mono
             value={branch}
             onChangeText={setBranch}
@@ -255,6 +292,109 @@ function WorkspaceFields({
   );
 }
 
+function CancelClone({
+  cancellation: { available, cancelling },
+  onPress,
+}: {
+  cancellation: ReturnType<typeof useCancelClone>;
+  onPress(): void;
+}) {
+  if (!available) return null;
+  return (
+    <Button
+      icon="x"
+      label="Cancel clone"
+      variant="outline"
+      fill
+      command
+      loading={cancelling}
+      onPress={onPress}
+    />
+  );
+}
+
+/** The repository to clone: the typed one, or the configured one of an existing workspace. */
+function useRepository(workspace: WorkspaceRecord | undefined, git: RepoGitConfig | undefined) {
+  const [draft, setDraft] = useState<RepositoryDraft>({ provider: "github", url: "" });
+  const urls = workspace && git ? repositoryCloneUrls(git) : null;
+  const { url, protocol, setProtocol } = useCloneAddress(urls);
+  const typed = { ...draft, provider: providerForUrl(draft.url) ?? draft.provider };
+  return {
+    draft,
+    setDraft,
+    repository: cloneRepositorySchema.safeParse(
+      workspace ? { provider: urls?.provider, url } : typed,
+    ).data,
+    configured: url || undefined,
+    /** Why an existing workspace has no repository to clone. */
+    missing:
+      workspace && !url
+        ? urls
+          ? "OpenDucktor does not know an HTTPS or SSH address of this repository. Clone it on the runner, then open its folder."
+          : "To clone this repository, set up its Git provider in desktop or web settings."
+        : null,
+    protocol,
+    setProtocol,
+  };
+}
+
+/** The commands of the form: attach a folder or a clone, or create a workspace from one. */
+function useCheckoutSetup({
+  runnerId,
+  workspace,
+  onCloned,
+  onCreated,
+}: {
+  runnerId: string;
+  workspace: WorkspaceRecord | undefined;
+  onCloned(repoPath: string): void;
+  onCreated: ((workspaceId: string) => void) | undefined;
+}) {
+  const confirm = useConfirm();
+  const client = useQueryClient();
+  const { selectWorkspace } = useMobileWorkspaces();
+  const cancellation = useCancelClone();
+  const attach = useAttachCheckout();
+  const create = useSingleFlightMutation({
+    mutationKey: checkoutMutationKey,
+    mutationFn: (input: NewWorkspace) => createWorkspace(client, input, { confirm, onCloned }),
+    onSuccess: ({ workspaceId }) => {
+      selectWorkspace(workspaceId);
+      onCreated?.(workspaceId);
+    },
+  });
+  const { isPending, error, reset } = workspace ? attach : create;
+  const onError = async () => {
+    if (await cancellation.wasCancelled()) reset();
+  };
+  return {
+    pending: isPending,
+    error: error ? checkoutSetupError(error) : cancellation.error,
+    reset,
+    cancellation,
+    start: (input: NewWorkspace) => {
+      cancellation.reset();
+      if (!workspace) return create.mutate(input, { onError });
+      const { source } = input;
+      attach.mutate(
+        {
+          runnerId,
+          workspaceId: workspace.workspaceId,
+          source:
+            source.kind === "clone"
+              ? {
+                  kind: "clone",
+                  destination: source.destination,
+                  protocol: cloneProtocolOf(source.repository.url),
+                }
+              : { kind: "folder", repoPath: source.repoPath },
+        },
+        { onError },
+      );
+    },
+  };
+}
+
 export function CheckoutForm({
   runner,
   workspace,
@@ -262,28 +402,31 @@ export function CheckoutForm({
   onCreated,
 }: {
   runner: RunnerSummary;
-  workspace: WorkspaceRecord | null;
-  git: RepoGitConfig | undefined;
+  /** The workspace that gets a folder on this runner. Without it, the form creates one. */
+  workspace?: WorkspaceRecord;
+  git?: RepoGitConfig | undefined;
   onCreated?: (workspaceId: string) => void;
 }) {
   const confirm = useConfirm();
-  const client = useQueryClient();
   const { displayName, runnerId } = runner;
-  const attach = useAttachCheckout();
-  const create = useSingleFlightMutation({
-    mutationKey: checkoutMutationKey,
-    mutationFn: (input: NewWorkspace) => createWorkspace(client, input),
-    onSuccess: (record) => onCreated?.(record.workspaceId),
-  });
-  const pending = create.isPending || attach.isPending;
-  const error = create.error ?? attach.error;
-  const [draft, setDraft] = useState<RepositoryDraft>({ provider: "github", url: "" });
   const [folder, setFolder] = useState("");
   const [clone, setClone] = useState(false);
-  const configured = git && repositoryCloneUrl(git);
-  const repository = cloneRepositorySchema.safeParse(workspace ? configured : draft).data;
+  const setup = useCheckoutSetup({
+    runnerId,
+    workspace,
+    onCreated,
+    onCloned: (repoPath) => {
+      setClone(false);
+      setFolder(repoPath);
+    },
+  });
+  const { pending, error, cancellation } = setup;
+  const { draft, setDraft, repository, configured, missing, protocol, setProtocol } = useRepository(
+    workspace,
+    git,
+  );
   const path = folder.trim();
-  const fields = useWorkspaceFields(path);
+  const fields = useWorkspaceFields(path, !workspace);
   const source = checkoutSource(runnerId, path, clone, repository);
   const canSubmit = !!source && (!!workspace || (!!fields.workspaceName.trim() && fields.validId));
   const submit = async () => {
@@ -299,23 +442,12 @@ export function CheckoutForm({
       }))
     )
       return;
-    if (workspace) {
-      attach.mutate({
-        runnerId,
-        workspaceId: workspace.workspaceId,
-        source:
-          source.kind === "clone"
-            ? { kind: "clone", destination: source.destination }
-            : { kind: "folder", repoPath: source.repoPath },
-      });
-    } else {
-      create.mutate({
-        source,
-        workspaceName: fields.workspaceName.trim(),
-        workspaceId: fields.workspaceId,
-        branch: fields.branch.trim(),
-      });
-    }
+    setup.start({
+      source,
+      workspaceName: fields.workspaceName.trim(),
+      workspaceId: fields.workspaceId,
+      branch: fields.branch.trim(),
+    });
   };
   return (
     <View style={styles.form}>
@@ -326,17 +458,21 @@ export function CheckoutForm({
       </Text>
       <SourceFields
         clone={clone}
-        pending={pending}
+        configured={configured}
+        protocol={protocol}
+        onProtocolChange={(value) => {
+          setProtocol(value);
+          setup.reset();
+        }}
+        existing={!!workspace}
         draft={draft}
         setDraft={setDraft}
-        existing={!!workspace}
-        configured={configured?.url}
         valid={!!repository}
+        pending={pending}
         onChange={(value) => {
           setClone(value);
           setFolder("");
-          attach.reset();
-          create.reset();
+          setup.reset();
         }}
       />
       <FolderField
@@ -345,22 +481,13 @@ export function CheckoutForm({
         pending={pending}
         folder={folder}
         setFolder={(path) => {
-          if (error) {
-            attach.reset();
-            create.reset();
-          }
+          if (error) setup.reset();
           setFolder(path);
         }}
         url={repository?.url}
       />
       {!workspace && <WorkspaceFields fields={fields} pending={pending} />}
-      {error ? (
-        <Callout
-          title="Check workspace setup"
-          tone="destructive"
-          message={checkoutSetupError(error)}
-        />
-      ) : null}
+      {error ? <Callout title="Check workspace setup" tone="destructive" message={error} /> : null}
       <Button
         icon={clone ? "git-fork" : "folder-open"}
         label={checkoutSubmitLabel(!!workspace, clone)}
@@ -370,9 +497,15 @@ export function CheckoutForm({
         loading={pending}
         onPress={() => void submit()}
       />
-      {workspace && !configured && (
+      {pending && clone && (
+        <CancelClone
+          cancellation={cancellation}
+          onPress={() => cancellation.cancel({ runnerId, destination: path })}
+        />
+      )}
+      {missing && (
         <Text variant="footnote" tone="secondary">
-          To clone this repository, set up its Git provider in desktop or web settings.
+          {missing}
         </Text>
       )}
     </View>

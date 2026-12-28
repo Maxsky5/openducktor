@@ -496,6 +496,7 @@ export const runnerCommandCapability = (
     case "azure_organization_connection_discard":
     case "azure_organization_connection_get":
     case "azure_organization_connection_open":
+    case "git_cancel_clone":
     case "workspace_clone_repositories_list":
       return REMOTE_CLONE_REPOSITORIES_CAPABILITY;
     case "gitlab_accounts_list":

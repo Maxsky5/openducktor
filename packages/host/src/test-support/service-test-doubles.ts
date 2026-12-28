@@ -79,6 +79,7 @@ export const createGitPortTestDouble = <Overrides extends Partial<MachineGitPort
   overrides: Overrides,
 ): MachineGitPort => ({
   clone: () => Effect.die(new Error("unexpected clone")),
+  cancelClone: () => Effect.die(new Error("unexpected clone cancel")),
   readPublicationTarget: unexpectedEffectCall("Git port", "readPublicationTarget"),
   inspectPublication: unexpectedEffectCall("Git port", "inspectPublication"),
   readCheckout: unexpectedEffectCall("Git port", "readCheckout"),

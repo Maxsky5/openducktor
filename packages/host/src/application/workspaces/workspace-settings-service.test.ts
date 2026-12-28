@@ -18,7 +18,9 @@ import {
   DEFAULT_CHAT_SETTINGS,
   DEFAULT_ANTIGRAVITY_RUNTIME_POLICY,
   DEFAULT_CODEX_RUNTIME_POLICY,
+  effectiveRepoConfigSchema,
   type GlobalConfig,
+  type RepoAction,
   type RepoConfig,
   type SettingsSnapshotSaveInput,
   settingsSnapshotSaveInputSchema,
@@ -374,6 +376,29 @@ describe("createWorkspaceSettingsService", () => {
     expect(
       Object.keys((await Effect.runPromise(service.getSettingsSnapshot())).workspaces),
     ).toEqual(["alpha", "beta"]);
+  });
+  test("a server read of a default action that only a checkout has gives a valid default", async () => {
+    const dev: RepoAction = {
+      id: "dev",
+      icon: "play",
+      name: "Dev",
+      command: "bun dev",
+      runOnWorktreeCreate: false,
+      waitBeforeAgentStart: false,
+    };
+    const named = (items: RepoAction[]) => ({
+      ...repoConfig("alpha", "/repo"),
+      actions: { items, defaultActionId: "lint" },
+    });
+    const read = async (items: RepoAction[]) => {
+      const service = createWorkspaceSettingsService(
+        createFakeSettingsConfig({ config: globalConfig({ workspaces: { alpha: named(items) } }) }),
+      );
+      const config = await Effect.runPromise(service.getEffectiveRepoConfig("alpha", "server"));
+      return effectiveRepoConfigSchema.parse(config).actions.defaultActionId;
+    };
+    expect(await read([])).toBeNull();
+    expect(await read([dev])).toBe("dev");
   });
   test("validates a changed repository path before writing and keeps its canonical path", async () => {
     const port = createFakeSettingsConfig({

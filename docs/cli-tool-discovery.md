@@ -124,7 +124,7 @@ A descriptor can list exact files that do not fit a directory search. Codex uses
 | `codex` | `codex` | `OPENDUCKTOR_CODEX_BINARY` | Bundled directory and macOS app files | Setup and rediscovery |
 | `claude` | `claude` | `OPENDUCKTOR_CLAUDE_BINARY` | None | Setup and rediscovery |
 | `git` | `git` | `OPENDUCKTOR_GIT_PATH` | None | Git and diagnostics |
-| `githubCli` | `gh` | `OPENDUCKTOR_GH_PATH` | None | GitHub auth and pull requests |
+| `githubCli` | `gh` | `OPENDUCKTOR_GH_PATH` | None | GitHub sign-in, repository search and pull requests |
 | `opencode` | `opencode` | `OPENDUCKTOR_OPENCODE_BINARY` | Bundled directory and `~/.opencode/bin` | Setup and rediscovery |
 
 Keep the three released `*_BINARY` names. For a new general tool, use `OPENDUCKTOR_<TOOL>_PATH`.

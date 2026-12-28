@@ -197,6 +197,13 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     runnerTokenCreate: workspaceClient.runnerTokenCreate.bind(workspaceClient),
     runnerTokenRevoke: workspaceClient.runnerTokenRevoke.bind(workspaceClient),
     workspaceCheckoutAttach: workspaceClient.workspaceCheckoutAttach.bind(workspaceClient),
+    azureOrganizationConnectionOpen:
+      workspaceClient.azureOrganizationConnectionOpen.bind(workspaceClient),
+    azureOrganizationConnectionGet:
+      workspaceClient.azureOrganizationConnectionGet.bind(workspaceClient),
+    azureOrganizationConnectionDiscard:
+      workspaceClient.azureOrganizationConnectionDiscard.bind(workspaceClient),
+    listCloneRepositories: workspaceClient.listCloneRepositories.bind(workspaceClient),
     runnersList: workspaceClient.runnersList.bind(workspaceClient),
     workspaceProviderSetupBegin: workspaceClient.workspaceProviderSetupBegin.bind(workspaceClient),
     workspaceProviderSetupSet: workspaceClient.workspaceProviderSetupSet.bind(workspaceClient),
@@ -476,6 +483,7 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     agentAssetSetEnabled: agentAssetClient.agentAssetSetEnabled.bind(agentAssetClient),
     agentAssetMcpSignIn: agentAssetClient.agentAssetMcpSignIn.bind(agentAssetClient),
     agentAssetMcpSignInResult: agentAssetClient.agentAssetMcpSignInResult.bind(agentAssetClient),
+    gitCancelClone: gitClient.gitCancelClone.bind(gitClient),
     gitCanonicalizePath: gitClient.gitCanonicalizePath.bind(gitClient),
     gitGetBranches: gitClient.gitGetBranches.bind(gitClient),
     gitGetCurrentBranch: gitClient.gitGetCurrentBranch.bind(gitClient),

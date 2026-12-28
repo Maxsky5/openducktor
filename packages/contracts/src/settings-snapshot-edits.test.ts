@@ -228,7 +228,8 @@ describe("settings snapshot edits", () => {
     expect(Object.keys(edits.global ?? {}).toSorted()).toEqual(
       Object.keys(globalSettingsPatchSchema.shape).toSorted(),
     );
-    expect(Object.keys(edits.workspaces?.repo ?? {}).toSorted()).toEqual(
+    // A diff sends the default action in `actions`. Only the checkout settings send it alone.
+    expect(["defaultActionId", ...Object.keys(edits.workspaces?.repo ?? {})].toSorted()).toEqual(
       Object.keys(workspaceSettingsPatchSchema.shape).toSorted(),
     );
     expect(edits.workspaces?.repo).toMatchObject({
@@ -243,6 +244,38 @@ describe("settings snapshot edits", () => {
     expect(applySettingsSnapshotPatch(before, edits, { preferences: true })).toEqual(
       settingsSnapshotSchema.parse(after),
     );
+  });
+
+  test("a default action patch keeps the actions of the server", () => {
+    const actions = {
+      items: [
+        {
+          id: "dev",
+          icon: "play" as const,
+          name: "Dev",
+          command: "bun run dev",
+          runOnWorktreeCreate: false,
+          waitBeforeAgentStart: false,
+        },
+      ],
+      defaultActionId: "dev",
+    };
+    const before = settingsSnapshotSchema.parse({
+      theme: "light",
+      workspaces: {
+        repo: {
+          workspaceId: "repo",
+          workspaceName: "Repo",
+          checkouts: [],
+          defaultTargetBranch: { remote: "origin", branch: "main" },
+          actions,
+        },
+      },
+    });
+    const patch = { workspaces: { repo: { defaultActionId: "only-on-a-runner" } } };
+    expect(
+      applySettingsSnapshotPatch(before, patch, { preferences: true }).workspaces.repo?.actions,
+    ).toEqual({ ...actions, defaultActionId: "only-on-a-runner" });
   });
 
   test("merges optional object leaves into newer settings and replaces arrays and records", () => {

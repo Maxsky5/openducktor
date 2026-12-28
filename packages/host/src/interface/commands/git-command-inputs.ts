@@ -1,4 +1,5 @@
 import {
+  RUNNER_COMMAND_INPUT_SCHEMAS,
   gitChangeSelectionRequestSchema,
   gitCommitStagedRequestSchema,
   gitCurrentBranchSchema,
@@ -41,6 +42,9 @@ import {
 } from "./command-inputs";
 
 /** A folder of the runner, which has no workspace yet. */
+export const parseGitCancelCloneInput = (input: HostCommandArgs) =>
+  parseCommandInput(RUNNER_COMMAND_INPUT_SCHEMAS.git_cancel_clone, input, "git_cancel_clone");
+
 export const parseGitPathInput = (input: HostCommandArgs): GitPathInput => {
   const record = requireRecord(commandInputRecordSchema.safeParse(input), "Git path input");
   return {

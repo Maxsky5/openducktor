@@ -79,6 +79,7 @@ const connection: AzureDevOpsConnectionPort = {
   cancelCloudSignIn: () => Effect.die(new Error("unexpected sign-in cancellation")),
   disconnect: () => Effect.die(new Error("unexpected disconnect")),
   removeWorkspaceCredentials: () => Effect.die(new Error("unexpected workspace cleanup")),
+  removeUnusedCredentials: () => Effect.die(new Error("unexpected workspace cleanup")),
 };
 
 const repositoryPort: GitProviderRepositoryPort<AzureDevOpsRepository> = {

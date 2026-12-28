@@ -124,48 +124,25 @@ function useCheckoutSettings(workspace: WorkspaceRecord, runner: RunnerSummary) 
   return { ...settings, review: settings.read.data, config };
 }
 
-function CheckoutNotices({ settings }: { settings: ReturnType<typeof useCheckoutSettings> }) {
-  const { scope, unavailable, review, read, config } = settings;
-  return (
-    <>
-      {scope && !unavailable && read.isPending && (
-        <Text tone="secondary">Reading repository settings…</Text>
-      )}
-      {!unavailable && read.error && (
-        <Callout
-          title="Cannot read repository settings"
-          tone="destructive"
-          message={read.error.message}
-          action={
-            <Button icon="refresh" label="Retry" command onPress={() => void read.refetch()} />
-          }
-        />
-      )}
-      {!unavailable && review?.blocked && (
-        <Callout
-          tone="warning"
-          title={review.blocked.problem.message}
-          message={review.blocked.problem.nextAction}
-        />
-      )}
-      {config.error && (
-        <Callout
-          title="Cannot read workspace settings"
-          tone="destructive"
-          message={config.error.message}
-          action={
-            <Button
-              icon="refresh"
-              label="Retry"
-              command
-              loading={config.isFetching}
-              onPress={() => void config.refetch()}
-            />
-          }
-        />
-      )}
-    </>
-  );
+function ReadError({
+  title,
+  error,
+  onRetry,
+  loading = false,
+}: {
+  title: string;
+  error: Error | null;
+  onRetry: () => void;
+  loading?: boolean;
+}) {
+  return error ? (
+    <Callout
+      title={title}
+      tone="destructive"
+      message={error.message}
+      action={<Button icon="refresh" label="Retry" command loading={loading} onPress={onRetry} />}
+    />
+  ) : null;
 }
 
 function RepositorySettingsCard({
@@ -242,14 +219,15 @@ function RepositorySettingsCard({
 
 function CheckoutOptions({ runner, workspace, busy }: CheckoutProps) {
   const settings = useCheckoutSettings(workspace, runner);
+  const { scope, unavailable, review, read, config } = settings;
   const online = runner.status === "online";
   return (
     <>
-      {settings.unavailable && (
+      {unavailable && (
         <Callout
           tone="warning"
           title={online ? "Folder unavailable" : "Computer unavailable"}
-          message={settings.unavailable}
+          message={unavailable}
         />
       )}
       {settings.binding ? (
@@ -260,11 +238,31 @@ function CheckoutOptions({ runner, workspace, busy }: CheckoutProps) {
           busy={busy}
         />
       ) : (
-        online && (
-          <CheckoutForm runner={runner} workspace={workspace} git={settings.config.data?.git} />
-        )
+        online && <CheckoutForm runner={runner} workspace={workspace} git={config.data?.git} />
       )}
-      <CheckoutNotices settings={settings} />
+      {scope && !unavailable && read.isPending && (
+        <Text tone="secondary">Reading repository settings…</Text>
+      )}
+      {!unavailable && (
+        <ReadError
+          title="Cannot read repository settings"
+          error={read.error}
+          onRetry={() => void read.refetch()}
+        />
+      )}
+      {!unavailable && review?.blocked && (
+        <Callout
+          tone="warning"
+          title={review.blocked.problem.message}
+          message={review.blocked.problem.nextAction}
+        />
+      )}
+      <ReadError
+        title="Cannot read workspace settings"
+        error={config.error}
+        onRetry={() => void config.refetch()}
+        loading={config.isFetching}
+      />
     </>
   );
 }
@@ -337,32 +335,11 @@ export function RunnerRepositories({ runner, busy }: RunnerProps) {
         </SettingsSection>
       ) : online ? (
         <SettingsSection title="New workspace">
-          <NewWorkspaceForm runner={runner} />
+          <CheckoutForm runner={runner} />
         </SettingsSection>
       ) : null}
       <Favorites runner={runner} disabled={busy} />
     </>
-  );
-}
-
-function NewWorkspaceForm({
-  runner,
-  onCreated,
-}: {
-  runner: RunnerSummary;
-  onCreated?: (id: string) => void;
-}) {
-  const { selectWorkspace } = useMobileWorkspaces();
-  return (
-    <CheckoutForm
-      runner={runner}
-      workspace={null}
-      git={undefined}
-      onCreated={(id) => {
-        selectWorkspace(id);
-        onCreated?.(id);
-      }}
-    />
   );
 }
 
@@ -397,10 +374,7 @@ export function RunnerRepository({
     return (
       <>
         <Stack.Screen options={{ title: "New workspace" }} />
-        <NewWorkspaceForm
-          runner={runner}
-          onCreated={(id) => router.setParams({ workspaceId: id })}
-        />
+        <CheckoutForm runner={runner} onCreated={(id) => router.setParams({ workspaceId: id })} />
       </>
     );
   }

@@ -1,4 +1,5 @@
 import type {
+  CloneProtocol,
   CloneRepository,
   RepoGitConfig,
   RunnerWorkspaceRef,
@@ -43,7 +44,7 @@ export const createWorkspaceCheckoutService = (deps: {
   checkouts: Pick<WorkspaceCheckoutsPort, "create" | "forget">;
   runnerSettings: RunnerSettingsReadPort;
   isBound(ref: RunnerWorkspaceRef): Effect.Effect<boolean, HostError>;
-  configuredRepository(git: RepoGitConfig): CloneRepository | null;
+  configuredRepository(git: RepoGitConfig, protocol: CloneProtocol): CloneRepository | null;
   validRepository(repository: CloneRepository): boolean;
   clone(url: string, destination: string): Effect.Effect<{ repoPath: string }, Error>;
   changed(workspaceId: string, runnerId: string): Effect.Effect<void>;
@@ -75,10 +76,12 @@ export const createWorkspaceCheckoutService = (deps: {
           return yield* invalid(
             "This runner already has a checkout. Review its folder in Settings before cloning.",
           );
-        const repository = deps.configuredRepository(repo.git);
+        const repository = deps.configuredRepository(repo.git, source.protocol);
         if (!repository)
           return yield* invalid(
-            "Configure the Git provider and repository for this workspace before cloning.",
+            repo.git.provider?.enabled && repo.git.provider.repository
+              ? `OpenDucktor does not know the ${source.protocol.toUpperCase()} address of the configured repository. Clone it on the runner, then choose its folder.`
+              : "Configure the Git provider and repository for this workspace before cloning.",
           );
         path = yield* clone(repository, source.destination);
       } else path = source.repoPath;
@@ -105,8 +108,8 @@ export const createWorkspaceCheckoutService = (deps: {
             latest.closed ||
             latest.removal ||
             (source.kind === "clone" &&
-              deps.configuredRepository(latest.git)?.url !==
-                deps.configuredRepository(repo.git)?.url)
+              deps.configuredRepository(latest.git, source.protocol)?.url !==
+                deps.configuredRepository(repo.git, source.protocol)?.url)
           )
             throw invalid("The workspace changed. Check the checkout and attach its folder again.");
           return current;

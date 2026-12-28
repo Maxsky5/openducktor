@@ -42,6 +42,7 @@ import {
   switchBranch,
 } from "../../infrastructure/git/git-merge";
 import { createGitMergeDetectionMethods } from "../../infrastructure/git/git-merge-detection";
+import { createGitCloneMethods } from "../../infrastructure/git/git-clone";
 import { createGitRemoteFetchMethods } from "../../infrastructure/git/git-remote-fetch";
 import { restoreWorktreeToReference } from "../../infrastructure/git/git-reset";
 import {
@@ -443,6 +444,7 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
       return resolveFetchRemotes(runner, workingDirectory, targetBranch);
     },
     ...createGitRemoteFetchMethods(runner, readEnv),
+    ...createGitCloneMethods(runner, readEnv),
     ...createGitMergeDetectionMethods(runner),
     pullBranch(workingDirectory) {
       return pullBranch(runner, workingDirectory);

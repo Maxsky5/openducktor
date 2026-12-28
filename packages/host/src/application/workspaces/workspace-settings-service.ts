@@ -34,6 +34,7 @@ import {
 } from "../../config/server-settings";
 import {
   effectiveRepoConfigOf,
+  localRepoSettingsRead,
   workspaceNotConfigured,
   readRepoSettingsOf,
   readSavedCheckout,
@@ -255,7 +256,7 @@ export const createWorkspaceSettingsService = (
           const workspaceId = workspace instanceof Object ? workspace.workspaceId : workspace;
           const saved = yield* settingsConfig.readRepoConfig(workspaceId);
           if (!saved) return yield* workspaceNotConfigured(workspaceId);
-          return { ...saved, checkouts: [], blockedSharedSettings: null };
+          return effectiveRepoConfigOf(localRepoSettingsRead({ ...saved, checkouts: [] }));
         });
       return readRepoSettings(workspace).pipe(Effect.map(effectiveRepoConfigOf));
     },

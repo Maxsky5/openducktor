@@ -29,6 +29,7 @@ import { PROMPT_HOME_VIEW, type PromptView } from "./settings-prompt-owners";
 import { RepositoryAgentsSection } from "./settings-repository-agents-section";
 import { RepositoryConfigurationSection } from "./settings-repository-configuration-section";
 import { RepositoryGitSection } from "./settings-repository-git-section";
+import type { RepositoryRunner } from "./settings-repository-runner";
 import { RepositoryScriptsSection } from "./settings-repository-scripts-section";
 import { RepositorySharingScope } from "./repository-sharing/repository-sharing-scope";
 import type { SettingsModalController } from "./use-settings-modal-controller";
@@ -225,6 +226,16 @@ function useRepositoryProviderState(
   return getProviderState(providerDirty, loadProviderContext, providerContextQuery);
 }
 
+/** The runner whose checkout the sections show, for the settings that the runner keeps. */
+function repositoryRunnerOf({
+  machine: { runner },
+  selectedWorkspace: workspace,
+  isSaving: disabled,
+}: SettingsModalController): RepositoryRunner | null {
+  const linked = workspace?.checkouts.some((row) => row.runnerId === runner?.runnerId);
+  return runner && workspace && linked ? { runner, workspace, disabled } : null;
+}
+
 function RepositoryScripts({
   controller,
   disabled,
@@ -240,6 +251,7 @@ function RepositoryScripts({
     <>
       <RepositoryScriptsSection
         selectedRepoConfig={selectedRepoConfig}
+        repositoryRunner={repositoryRunnerOf(controller)}
         loadingState={{ isLoadingSettings, isSaving }}
         focusRequest={contentFocusRequest}
         onFocusRequestHandled={onContentFocusRequestHandled}
@@ -352,6 +364,7 @@ export function SettingsRepositoryContent({
             <RepositoryConfigurationSection
               selectedRepoConfig={selectedRepoConfig}
               selectedWorkspace={selectedWorkspace}
+              repositoryRunner={repositoryRunnerOf(controller)}
               selectedRepoBranches={selectedRepoBranches}
               selectedRepoBranchesError={selectedRepoBranchesError}
               loadingState={{

@@ -1,10 +1,19 @@
 import { describe, expect, mock, test } from "bun:test";
-import type { RepoAction, SettingsRepoConfig } from "@openducktor/contracts";
+import { checkoutBinding, type RepoAction, type SettingsRepoConfig } from "@openducktor/contracts";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+  testWorkspaceRecordCheckout,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement, useState } from "react";
+import { QueryProvider } from "@/test-utils/query-provider";
+import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
+import { RepositorySharingScope } from "./repository-sharing/repository-sharing-scope";
+import { settingsReview } from "./repository-sharing/repository-sharing-test-harness";
 import type { SettingsContentFocusRequest } from "./settings-deep-link";
 import { RepositoryScriptsSection } from "./settings-repository-scripts-section";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): SettingsRepoConfig => ({
   workspaceId: "repo",
@@ -112,7 +121,7 @@ describe("RepositoryScriptsSection", () => {
     const { rendered, getLatestRepoConfig } = renderStatefulSection(createRepoConfig());
 
     try {
-      expect(screen.getByText("No actions yet.")).toBeTruthy();
+      expect(screen.getByText("No workspace actions yet.")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Add action" }));
 
       const dialog = getActionDialog("Add action");
@@ -139,7 +148,7 @@ describe("RepositoryScriptsSection", () => {
       ]);
       // The first action is the default without a choice, so the add does not change the choice.
       expect(actions.defaultActionId).toBeNull();
-      expect(screen.queryByText("No actions yet.")).toBeNull();
+      expect(screen.queryByText("No workspace actions yet.")).toBeNull();
       expect(screen.getByText("Default")).toBeTruthy();
 
       fireEvent.click(screen.getByRole("button", { name: "Add action" }));
@@ -294,7 +303,7 @@ describe("RepositoryScriptsSection", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Delete Dev" }));
       expect(getLatestRepoConfig().actions).toEqual({ items: [], defaultActionId: null });
-      expect(screen.getByText("No actions yet.")).toBeTruthy();
+      expect(screen.getByText("No workspace actions yet.")).toBeTruthy();
     } finally {
       rendered.unmount();
     }
@@ -436,4 +445,70 @@ describe("RepositoryScriptsSection", () => {
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     rendered.unmount();
   });
+});
+
+test("names the values that only the runner has and opens them", async () => {
+  const runner = testRunnersList().runners[0]!;
+  const workspace = createWorkspaceRecordFixture({
+    workspaceId: "repo",
+    workspaceName: "Atlas",
+    checkouts: [checkoutBinding(testWorkspaceRecordCheckout("/repo"))],
+  });
+  const kept = createAction({ id: "kept", name: "Kept" });
+  const marked = createAction({ id: "marked", name: "Marked" });
+  const review = settingsReview(
+    { version: 1 },
+    {
+      local: { actions: [{ position: 0, action: kept }], beforeWorktreeRemoval: ["a", "b"] },
+      sources: [
+        { name: "actions", entry: "kept", source: "local" },
+        { name: "actions", entry: "marked", source: "server" },
+        { name: "beforeWorktreeRemoval", source: "local" },
+        { name: "worktreeCopyPaths", source: "default" },
+      ],
+    },
+  );
+  review.effective.actions = { items: [kept, marked], defaultActionId: "kept" };
+  review.effective.hooks.beforeWorktreeRemoval = ["a", "b"];
+  const connection = createTestClientConnection({
+    client: { workspaceGetSharedRepoSettings: async () => review },
+  });
+  const scope = { workspaceId: "repo", runnerId: runner.runnerId, repoPath: "/repo" };
+  const view = render(
+    <QueryProvider connection={connection}>
+      <RepositorySharingScope
+        sharing={{
+          scope,
+          workspaceName: "Atlas",
+          review,
+          readError: null,
+          retry: () => undefined,
+          setting: () => null,
+        }}
+        disabled={false}
+        getCatalogForRuntime={() => null}
+      >
+        <RepositoryScriptsSection
+          selectedRepoConfig={createRepoConfig({
+            actions: { items: [marked], defaultActionId: null },
+          })}
+          repositoryRunner={{ runner, workspace, disabled: false }}
+          loadingState={{ isLoadingSettings: false, isSaving: false }}
+          onUpdateSelectedRepoConfig={() => undefined}
+        />
+      </RepositorySharingScope>
+    </QueryProvider>,
+  );
+  try {
+    expect(screen.getByText("1 action, 2 removal commands for this runner only.")).toBeTruthy();
+    // The default is the kept action, so no action of this list is the default.
+    expect(screen.queryByText("Default")).toBeNull();
+    expect(screen.getByRole("button", { name: "Set Marked as default" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Configure Atlas" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Atlas" }));
+    expect(await dialog.findByRole("button", { name: "Delete Kept" })).toBeTruthy();
+  } finally {
+    view.unmount();
+    await connection.dispose();
+  }
 });

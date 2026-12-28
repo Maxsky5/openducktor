@@ -46,7 +46,7 @@ export function Stepper<Id extends string>({
       aria-label={label}
       className={cn(
         "flex items-stretch gap-1 overflow-x-auto p-1 sm:gap-3",
-        fill ? "w-full" : "mx-auto w-max max-w-full",
+        fill ? "@container/steps w-full" : "mx-auto w-max max-w-full",
       )}
     >
       {steps.map((item, index) => {
@@ -55,7 +55,7 @@ export function Stepper<Id extends string>({
         const canSelect = Boolean(onStepChange && index <= activeIndex);
         const cardClassName = cn(
           "flex min-w-0 items-center gap-1.5 rounded-lg border px-2 py-2 text-left sm:min-w-44 sm:gap-3 sm:px-3 sm:py-2.5",
-          fill && "flex-1",
+          fill && "flex-1 @max-[19rem]/steps:flex-col @max-[19rem]/steps:px-1.5",
           // The theme sets the colors of each step with the `--step-*` tokens. Purple marks a
           // selection, so a dark step keeps its own edge on hover.
           isActive && "border-step-current-edge bg-step-current",

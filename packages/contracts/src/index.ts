@@ -59,6 +59,8 @@ export {
   GITLAB_MINIMUM_VERSION,
   gitlabAccountAddTokenInputSchema,
   gitlabAccountSchema,
+  GITLAB_ACCOUNT_REFUSED_REASON,
+  gitlabAccountRefusedDetailsSchema,
   gitlabAccountsListInputSchema,
   gitlabAccountsListResultSchema,
   gitlabAuthKindSchema,

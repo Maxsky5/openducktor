@@ -1,14 +1,9 @@
-import {
-  AZURE_DEVOPS_PROVIDER_DESCRIPTOR,
-  GITHUB_PROVIDER_DESCRIPTOR,
-  GITLAB_PROVIDER_DESCRIPTOR,
-} from "@openducktor/contracts";
-import { Check, CircleOff } from "lucide-react";
-import type { ComponentType, ReactElement } from "react";
+import { Check } from "lucide-react";
+import type { ReactElement } from "react";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
-import { AzureDevOpsIcon, GithubIcon, GitlabIcon } from "./git-provider-icons";
+import { gitProviderOptions } from "./git-provider-options";
 
 export type GitProviderSelection = "none" | "github" | "gitlab" | "azure_devops" | "unsupported";
 
@@ -89,30 +84,3 @@ export function GitProviderSelector({
     </fieldset>
   );
 }
-
-const gitProviderOptions = [
-  {
-    value: "none",
-    label: "No provider",
-    icon: CircleOff,
-  },
-  {
-    value: "github",
-    label: GITHUB_PROVIDER_DESCRIPTOR.label,
-    icon: GithubIcon,
-  },
-  {
-    value: "gitlab",
-    label: GITLAB_PROVIDER_DESCRIPTOR.label,
-    icon: GitlabIcon,
-  },
-  {
-    value: "azure_devops",
-    label: AZURE_DEVOPS_PROVIDER_DESCRIPTOR.label,
-    icon: AzureDevOpsIcon,
-  },
-] as const satisfies ReadonlyArray<{
-  value: Exclude<GitProviderSelection, "unsupported">;
-  label: string;
-  icon: ComponentType<{ className?: string }>;
-}>;

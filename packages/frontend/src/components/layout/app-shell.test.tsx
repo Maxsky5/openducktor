@@ -631,17 +631,15 @@ async function prepareFirstWorkspace() {
   fireEvent.click(screen.getByRole("button", { name: "Continue to workspace" }));
   expect(screen.getByRole("button", { name: "Back to notifications" })).toBeDefined();
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Choose This Folder" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use this folder" }));
   });
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Skip Git provider setup" }));
-  });
+  expect(screen.getByLabelText("Selected repository path").textContent).toBe("/repo");
   const continueToModels = screen.getByRole<HTMLButtonElement>("button", {
-    name: "Continue to models",
+    name: "Continue",
   });
   await waitFor(() => expect(continueToModels.disabled).toBe(false));
   fireEvent.click(continueToModels);
-  return screen.getByRole("button", { name: "Open repository" });
+  return screen.findByRole("button", { name: "Create workspace" });
 }
 
 describe("AppShell", () => {
@@ -748,13 +746,13 @@ describe("AppShell", () => {
     await renderAppShellForTest({ initiallyUnselectedWorkspace: true });
 
     await waitFor(() => expect(screen.getByText("OpenDucktor", { selector: "p" })).toBeTruthy());
-    expect(screen.queryByRole("dialog", { name: "Open a repository" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: /^(New workspace|Open a workspace)$/ })).toBeNull();
   });
 
   test("opens the repository modal when only closed workspaces exist", async () => {
     await renderAppShellForTest({ closedOnly: true });
 
-    expect(screen.getByRole("dialog", { name: "Open a repository" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Open a workspace" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Reopen a workspace" })).toBeTruthy();
   });
 
@@ -879,11 +877,10 @@ describe("AppShell", () => {
 
     expect(screen.getByText("Repository open failed")).toBeDefined();
     expect(screen.getByTestId("current-route").textContent).toBe("/onboarding");
-    expect(screen.getByText("/repo")).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Back" }).disabled).toBe(false);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
+      fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
     });
 
     expect(screen.getByRole("button", { name: "Creating workspace..." })).toBeDefined();

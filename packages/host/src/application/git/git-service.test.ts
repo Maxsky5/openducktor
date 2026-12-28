@@ -93,6 +93,7 @@ const createFakeGitPort = ({
   ({
     isBranchIncluded: () => Effect.die(new Error("unexpected branch inclusion")),
     clone: () => Effect.die(new Error("unexpected clone")),
+    cancelClone: () => Effect.die(new Error("unexpected clone cancel")),
     isMergeIncluded: () => Effect.die(new Error("unexpected merge inclusion")),
     renameCheckedOutBranch: () => Effect.die(new Error("unexpected branch rename")),
     restoreDeletedBranch: () => Effect.die(new Error("unexpected branch restore")),

@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { z } from "zod";
 import type { HostError } from "../../../effect/host-errors";
 import type {
+  GitlabAccountAuthorization,
   GitlabAuthorization,
   GitlabConnectionPort,
 } from "../../../ports/gitlab-connection-port";
@@ -30,29 +31,34 @@ type GitlabApiRequest = {
   json?: unknown;
 };
 
+/** A request needs only an account. A repository also identifies its cached project. */
+type GitlabRequestContext = GitlabAccountAuthorization & {
+  repository?: GitlabAuthorization["repository"];
+};
+
 export type GitlabRestClient = {
   /** Authorizes the linked account and reads the configured project. */
   resolveProject(repoConfig: GitProviderReadScope): Effect.Effect<GitlabProjectContext, HostError>;
   /** Sends one request and returns the raw response. */
   send(
-    context: GitlabAuthorization,
+    context: GitlabRequestContext,
     request: GitlabApiRequest,
   ): Effect.Effect<GitlabHttpResponse, HostError>;
   /** Sends one request and parses its JSON body. */
   json<Schema extends z.ZodType>(
-    context: GitlabAuthorization,
+    context: GitlabRequestContext,
     request: GitlabApiRequest,
     schema: Schema,
   ): Effect.Effect<z.output<Schema>, HostError>;
   /** Reads one page of a list. */
   page<Schema extends z.ZodType>(
-    context: GitlabAuthorization,
+    context: GitlabRequestContext,
     request: GitlabApiRequest & { page: number; perPage?: number },
     itemSchema: Schema,
   ): Effect.Effect<{ items: z.output<Schema>[]; nextPage: number | undefined }, HostError>;
   /** Reads every page of a list. */
   pages<Schema extends z.ZodType>(
-    context: GitlabAuthorization,
+    context: GitlabRequestContext,
     request: GitlabApiRequest,
     itemSchema: Schema,
   ): Effect.Effect<z.output<Schema>[], HostError>;
@@ -73,14 +79,17 @@ export const createGitlabRestClient = ({
   // read after the first. A request that GitLab denies drops the entry, so a moved or deleted
   // project is read again.
   const projects = new Map<string, GitlabProject>();
-  const projectKey = ({ repository, account }: GitlabAuthorization) =>
+  const projectKey = ({
+    repository,
+    account,
+  }: Pick<GitlabAuthorization, "repository" | "account">) =>
     `${repository.instanceUrl}\n${repository.projectPath.toLowerCase()}\n${account.accountId}`;
 
   const send: GitlabRestClient["send"] = (context, request) =>
     http
       .send({
         operation: request.operation,
-        instanceUrl: context.repository.instanceUrl,
+        instanceUrl: context.account.instanceUrl,
         path: `/api/v4${request.path}`,
         method: request.method ?? "GET",
         query: request.query,
@@ -90,8 +99,9 @@ export const createGitlabRestClient = ({
       .pipe(
         Effect.tapError((error) =>
           Effect.sync(() => {
-            if (gitlabProblemOf(error)?.problem === "project_unreachable")
-              projects.delete(projectKey(context));
+            const { repository, account } = context;
+            if (repository && gitlabProblemOf(error)?.problem === "project_unreachable")
+              projects.delete(projectKey({ repository, account }));
           }),
         ),
       );

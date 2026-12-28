@@ -1,23 +1,49 @@
-import type { RepoAction, RepoSharedSettingsReview } from "@openducktor/contracts";
+import {
+  type RepoAction,
+  type RepoSharedSettingsReview,
+  type SharedSettingTarget,
+  type SharedSettingValue,
+  withSharedSettingFileValue,
+} from "@openducktor/contracts";
+import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { useSingleFlightMutation } from "@openducktor/frontend-core/lib/use-single-flight";
+import { useSharedRepoSettingsWrites } from "@openducktor/frontend-core/queries/shared-repo-files";
 import {
   checkoutSource,
+  keptActionEdits,
   type ListOverride,
   type SaveOverride,
   useCheckoutListOverride,
   useSaveWorkspaceSetting,
 } from "@openducktor/frontend-core/queries/checkout-overrides";
 import { checkoutSetupError } from "@openducktor/frontend-core/workspaces/checkout-setup";
-import { LoaderCircle, Pencil, Plus, RotateCcw } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import { useId, useState } from "react";
 import { useSettingsDialogFocus } from "./use-settings-dialog-focus";
 import { useSettingsEditor } from "./use-settings-editor";
+import { RepositoryControl } from "@/components/features/repository/repository-control";
+import {
+  newSharedDraft,
+  saveSharedDraft,
+  type SharedDraft,
+} from "./repository-sharing/shared-draft-save";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { SettingsDialogForm } from "./settings-dialog-form";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { createRepoAction } from "./repo-actions-draft";
 import { RepoActionDialog } from "./settings-repo-action-dialog";
+import { DefaultActionButton, RowButton } from "./settings-row-button";
 import { SettingsWorkspaceEnvironment } from "./settings-workspace-environment";
 
 type Props = {
@@ -25,11 +51,146 @@ type Props = {
   disabled: boolean;
   error: string | undefined;
   save: SaveOverride;
+  /** Saves a value that the upgrade kept on this runner. Null when the file cannot take it. */
+  share: ((target: SharedSettingTarget, value: SharedSettingValue) => void) | null;
   runnerName: string;
   mutation: ReturnType<typeof useSaveWorkspaceSetting>;
 };
 
-function ActionOverrides({ review, save, disabled, mutation, runnerName, error }: Props) {
+/** The file wins over a kept value, so the kept value needs no change. */
+function useShareKeptValue(review: RepoSharedSettingsReview) {
+  const writes = useSharedRepoSettingsWrites();
+  const { workspaceId, runnerId, settings } = review;
+  const draft = newSharedDraft({ workspaceId, runnerId }, settings);
+  const mutation = useSingleFlightMutation({
+    mutationFn: (saved: SharedDraft) => saveSharedDraft(writes, saved),
+  });
+  const share: Props["share"] =
+    draft &&
+    ((target, value) =>
+      mutation.mutate({
+        ...draft,
+        file: withSharedSettingFileValue(draft.file, workspaceId, target, value),
+      }));
+  return { ...mutation, share };
+}
+
+function ActionRow({
+  review,
+  action,
+  disabled,
+  save,
+  share,
+  onSetDefault,
+  onEdit,
+}: Pick<Props, "review" | "disabled" | "save" | "share"> & {
+  action: RepoAction;
+  onSetDefault: () => void;
+  onEdit: (button: HTMLButtonElement) => void;
+}) {
+  const { id, name } = action;
+  const isDefault = review.effective.actions.defaultActionId === id;
+  const overridden = review.overrides.actions?.some((row) => row.id === id);
+  const kept = keptActionEdits(review, id);
+  const { up, down } = kept ?? {};
+  const editLabel = overridden ? "Edit" : "Customize";
+  return (
+    <li className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2.5">
+      <div className="grid min-w-0 flex-[1_1_12rem] gap-1 text-xs">
+        <span className="break-words text-sm font-medium">
+          {name}
+          {isDefault ? " · Default" : ""}
+        </span>
+        <code className="select-text whitespace-pre-wrap break-all">{action.command}</code>
+        <span className="text-muted-foreground">
+          {checkoutSource(review, "actions", id)}
+          {action.runOnWorktreeCreate &&
+            (action.waitBeforeAgentStart
+              ? " · Runs before the agent starts"
+              : " · Runs on worktree creation")}
+        </span>
+      </div>
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        {kept && (
+          <>
+            <RowButton
+              label={`Move ${name} up`}
+              tooltip="Move up"
+              disabled={disabled || !up}
+              onClick={() => up && save(up)}
+            >
+              <ChevronUp />
+            </RowButton>
+            <RowButton
+              label={`Move ${name} down`}
+              tooltip="Move down"
+              disabled={disabled || !down}
+              onClick={() => down && save(down)}
+            >
+              <ChevronDown />
+            </RowButton>
+          </>
+        )}
+        <DefaultActionButton
+          name={name}
+          isDefault={isDefault}
+          disabled={disabled}
+          onSelect={onSetDefault}
+        />
+        {kept && !overridden && (
+          <RepositoryControl
+            status="local"
+            subject={name}
+            items={[]}
+            onSave={share && (() => share({ name: "actions", entry: id }, action))}
+            disabled={disabled}
+            iconOnly
+          />
+        )}
+        {overridden && (
+          <RowButton
+            label={`Reset ${name}`}
+            tooltip="Reset"
+            disabled={disabled}
+            onClick={() => save({ actions: [{ type: "clear", id }] })}
+          >
+            <RotateCcw />
+          </RowButton>
+        )}
+        <RowButton
+          label={`${editLabel} ${name}`}
+          tooltip={editLabel}
+          disabled={disabled}
+          onClick={(event) => onEdit(event.currentTarget)}
+        >
+          <Pencil />
+        </RowButton>
+        {kept && (
+          <RowButton
+            label={`Delete ${name}`}
+            tooltip="Delete"
+            destructive
+            disabled={disabled}
+            onClick={() => save(kept.remove)}
+          >
+            <Trash2 />
+          </RowButton>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function ActionOverrides({
+  review,
+  save,
+  share,
+  setDefault,
+  disabled,
+  mutation,
+  runnerName,
+  error,
+}: Props & { setDefault: (id: string) => void }) {
   const { trigger, onCloseAutoFocus } = useSettingsDialogFocus();
   const { editor, show, close } = useSettingsEditor<RepoAction | null>();
   const { actions } = review.effective;
@@ -54,53 +215,22 @@ function ActionOverrides({ review, save, disabled, mutation, runnerName, error }
         </Button>
       </div>
       {actions.items.length > 0 && (
-        <ul className="min-w-0 divide-y divide-border rounded-lg border border-border">
-          {actions.items.map((action) => {
-            const overridden = review.overrides.actions?.some((row) => row.id === action.id);
-            return (
-              <li key={action.id} className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2.5">
-                <div className="grid min-w-0 flex-[1_1_12rem] gap-1 text-xs">
-                  <span className="break-words text-sm font-medium">
-                    {action.name}
-                    {actions.defaultActionId === action.id ? " · Default" : ""}
-                  </span>
-                  <code className="select-text whitespace-pre-wrap break-all">
-                    {action.command}
-                  </code>
-                  <span className="text-muted-foreground">
-                    {checkoutSource(review, "actions", action.id)}
-                    {action.runOnWorktreeCreate &&
-                      (action.waitBeforeAgentStart
-                        ? " · Runs before the agent starts"
-                        : " · Runs on worktree creation")}
-                  </span>
-                </div>
-                {overridden && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={disabled}
-                    aria-label={`Reset ${action.name}`}
-                    onClick={() => save({ actions: [{ type: "clear", id: action.id }] })}
-                  >
-                    <RotateCcw /> Reset
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={disabled}
-                  onClick={(event) => open(event.currentTarget, action)}
-                  aria-label={`${overridden ? "Edit" : "Customize"} ${action.name}`}
-                >
-                  <Pencil /> {overridden ? "Edit" : "Customize"}
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
+        <TooltipProvider>
+          <ul className="min-w-0 divide-y divide-border rounded-lg border border-border">
+            {actions.items.map((action) => (
+              <ActionRow
+                key={action.id}
+                review={review}
+                action={action}
+                disabled={disabled}
+                save={save}
+                share={share}
+                onSetDefault={() => setDefault(action.id)}
+                onEdit={(button) => open(button, action)}
+              />
+            ))}
+          </ul>
+        </TooltipProvider>
       )}
       {editor && (
         <RepoActionDialog
@@ -135,6 +265,7 @@ function ListField({
   review,
   disabled,
   save,
+  share,
   mutation,
   runnerName,
   error,
@@ -176,6 +307,29 @@ function ListField({
             aria-label={`Reset ${label}`}
           >
             <RotateCcw /> <span className="max-sm:hidden">Reset</span>
+          </Button>
+        )}
+        {list.remove && (
+          <RepositoryControl
+            status="local"
+            subject={label}
+            items={[]}
+            onSave={share && (() => share({ name }, list.saved))}
+            disabled={disabled}
+            iconOnly
+          />
+        )}
+        {list.remove && (
+          <Button
+            size="sm"
+            variant="destructiveGhost"
+            type="button"
+            disabled={disabled}
+            className="max-sm:size-10"
+            onClick={list.remove}
+            aria-label={`Delete ${label}`}
+          >
+            <Trash2 /> <span className="max-sm:hidden">Delete</span>
           </Button>
         )}
         <Dialog open={editing} onOpenChange={toggle}>
@@ -246,10 +400,17 @@ export function SettingsCheckoutOverrides({
   unavailable?: string | undefined;
 }) {
   const edit = useSaveWorkspaceSetting();
-  const busy = disabled || edit.isPending;
-  const saveError = edit.error ? checkoutSetupError(edit.error) : undefined;
+  const sharing = useShareKeptValue(review);
+  const saving = edit.isPending || sharing.isPending;
+  const busy = disabled || saving;
+  const saveError = edit.error
+    ? checkoutSetupError(edit.error)
+    : sharing.error
+      ? errorMessage(sharing.error)
+      : undefined;
   const save: SaveOverride = (overrides, onSuccess) => {
     const { runnerId, repoPath } = review;
+    sharing.reset();
     edit.mutate(
       { scope: { runnerId, workspaceId, repoPath }, overrides },
       onSuccess ? { onSuccess } : undefined,
@@ -259,6 +420,7 @@ export function SettingsCheckoutOverrides({
     review,
     disabled: busy,
     save,
+    share: sharing.share,
     runnerName,
     mutation: edit,
     error: unavailable ?? saveError,
@@ -271,7 +433,10 @@ export function SettingsCheckoutOverrides({
         </p>
       )}
       <div className="grid min-w-0 divide-y divide-border [&>*]:py-3 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
-        <ActionOverrides {...shared} />
+        <ActionOverrides
+          {...shared}
+          setDefault={(defaultActionId) => edit.mutate({ workspaceId, defaultActionId })}
+        />
         <ListField {...shared} name="beforeWorktreeRemoval" />
         <ListField {...shared} name="worktreeCopyPaths" />
         <div>
@@ -286,7 +451,7 @@ export function SettingsCheckoutOverrides({
         <p role="alert" className="text-sm text-destructive">
           {saveError}
         </p>
-      ) : edit.isPending ? (
+      ) : saving ? (
         <p role="status" className="flex items-center gap-2 text-sm">
           <LoaderCircle className="size-4 animate-spin" />
           Saving settings…

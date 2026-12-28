@@ -191,7 +191,7 @@ describe("requireShared", () => {
     const read = await brokenRead([sharedSettingKey({ name: "agentDefaults", entry: "build" })]);
     const error = await Effect.runPromise(Effect.flip(requireShared(read, ["agentDefaults"])));
     expect(error.message).toContain("needs agentDefaults.");
-    expect(error.message).toContain("fix the file or revoke trust in Repository Settings");
+    expect(error.message).toContain("fix the file or revoke trust under Runners");
     expect(error.message).not.toContain("set a local override");
   });
 

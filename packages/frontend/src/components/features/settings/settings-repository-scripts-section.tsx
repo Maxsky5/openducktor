@@ -1,12 +1,14 @@
 import type { SettingsRepoConfig } from "@openducktor/contracts";
-import { type ReactElement, useEffect, useRef } from "react";
+import { type ReactElement, useContext, useEffect, useRef } from "react";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { parseHookLines } from "@/state/read-models/settings-read-model";
 import type { SettingsContentFocusRequest } from "./settings-deep-link";
+import { RepositorySharingContext } from "./repository-sharing/repository-sharing-context";
 import { SharingControl, SharingHint } from "./repository-sharing/sharing-control";
 import { RepoActionsList } from "./settings-repo-actions-list";
 import { copyPathErrors } from "./settings-repository-copy-paths";
+import { type RepositoryRunner, RepositoryRunnerValues } from "./settings-repository-runner";
 
 const BEFORE_REMOVAL = { name: "beforeWorktreeRemoval" } as const;
 const COPY_PATHS = { name: "worktreeCopyPaths" } as const;
@@ -14,6 +16,8 @@ const COPY_PATH_ERRORS_ID = "repo-worktree-copy-path-errors";
 
 type RepositoryScriptsSectionProps = {
   selectedRepoConfig: SettingsRepoConfig;
+  /** The runner that can have its own values. Null for a repository without a linked runner. */
+  repositoryRunner?: RepositoryRunner | null;
   loadingState: {
     isLoadingSettings: boolean;
     isSaving: boolean;
@@ -29,11 +33,13 @@ type UpdateSelectedRepoConfig = RepositoryScriptsSectionProps["onUpdateSelectedR
 
 export function RepositoryScriptsSection({
   selectedRepoConfig,
+  repositoryRunner = null,
   loadingState,
   focusRequest = null,
   onFocusRequestHandled,
   onUpdateSelectedRepoConfig,
 }: RepositoryScriptsSectionProps): ReactElement {
+  const review = useContext(RepositorySharingContext)?.sharing.review;
   const actionsRef = useRef<HTMLDivElement>(null);
   const handledFocusRequestRef = useRef<SettingsContentFocusRequest | null>(null);
 
@@ -55,9 +61,11 @@ export function RepositoryScriptsSection({
 
   return (
     <div className="grid gap-4 p-4">
+      {repositoryRunner && <RepositoryRunnerValues {...repositoryRunner} review={review} />}
       <div ref={actionsRef} id="repository-actions">
         <RepoActionsList
           actions={selectedRepoConfig.actions}
+          activeDefaultId={review?.effective.actions.defaultActionId ?? null}
           isDisabled={isDisabled}
           onUpdateActions={(updater) =>
             onUpdateSelectedRepoConfig((repoConfig) => ({

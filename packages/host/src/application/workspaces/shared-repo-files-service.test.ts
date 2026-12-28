@@ -322,7 +322,7 @@ describe("shared repository files", () => {
         },
       }),
     );
-    expect(error.message).toContain("review the commands again");
+    expect(error.message).toContain("under Runners again, review the commands");
     expect(await trust()).toBeNull();
   });
 

@@ -8,20 +8,28 @@ import type {
 import type { AgentModelCatalog } from "@openducktor/core";
 import { useMemo, useState } from "react";
 import { filterRuntimeDefinitionsForDefaultSelection } from "@openducktor/frontend-core/lib/agent-runtime";
-import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow-settings";
+import {
+  useWorkflowSettings,
+  type WorkflowSettingsRole,
+} from "@openducktor/frontend-core/queries/workflow-settings";
 import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { resolveRecommendedDefaultModel } from "@openducktor/frontend-core/sessions/model-selection/recommended-default-model";
 import { useAgentModelFavorites } from "@openducktor/frontend-core/sessions/model-selection/use-agent-model-favorites";
 import {
+  deriveActiveRuntimeProfileTargets,
   findRuntimeCatalogResource,
   type RuntimeModelCatalogQueryResource,
+  useRuntimeModelCatalogs,
 } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useModelCatalogPreview } from "@openducktor/frontend-core/queries/use-model-catalog-preview";
+import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import type { WorkspaceCreationController } from "./use-workspace-creation";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 
 export type WorkspaceCreationModelSurface = {
+  roles: WorkflowSettingsRole[];
   runnerId: string | null;
   availableRuntimeDefinitions: RuntimeDescriptor[];
   catalogResources: RuntimeModelCatalogQueryResource[];
@@ -38,6 +46,8 @@ export type WorkspaceCreationModelSurface = {
   retry: () => Promise<void>;
 };
 
+const NO_PROFILE_IDS: readonly RuntimeProfileId[] = [];
+
 export function useWorkspaceCreationModels({
   checkout,
   active,
@@ -47,12 +57,35 @@ export function useWorkspaceCreationModels({
   active: boolean;
   saveAgentModelFavorites: (favorites: AgentModelFavoriteEdit) => Promise<AgentModelFavorite[]>;
 }): WorkspaceCreationModelSurface {
+  const workflows = useWorkflowSettings();
   const favoriteState = useAgentModelFavorites({
     runnerId: checkout?.runnerId ?? null,
     saveAgentModelFavorites,
   });
   const [retryError, setRetryError] = useState<string | null>(null);
-  const { runtime, resources } = useModelCatalogPreview(checkout, active);
+  const runtime = useRuntimeAvailabilityContext(checkout?.runnerId);
+  const hostProfiles = useHostRuntimeProfiles(checkout?.runnerId);
+  const host = useHostClient();
+  const runtimeProfiles = useMemo(
+    () =>
+      deriveActiveRuntimeProfileTargets(
+        hostProfiles,
+        runtime.availableRuntimeDefinitions.map((definition) => definition.kind),
+        { includeExecutablePath: true },
+      ),
+    [hostProfiles, runtime.availableRuntimeDefinitions],
+  );
+  const enabledProfileIds = useMemo(
+    () => (active ? runtimeProfiles.map((profile) => profile.runtimeProfileId) : NO_PROFILE_IDS),
+    [active, runtimeProfiles],
+  );
+  const { resources } = useRuntimeModelCatalogs({
+    checkout,
+    runtimeProfiles,
+    enabledProfileIds,
+    agentRuntimes: runtime.agentRuntimes,
+    loadPreviewModels: host.agentRuntimePreviewModels,
+  });
   const errors = [
     ...(runtime.runtimeDefinitionsError
       ? [`Runtime definitions: ${runtime.runtimeDefinitionsError}`]
@@ -65,6 +98,7 @@ export function useWorkspaceCreationModels({
   ];
 
   return {
+    roles: workflows.data?.roles ?? [],
     runnerId: checkout?.runnerId ?? null,
     availableRuntimeDefinitions: runtime.availableRuntimeDefinitions,
     catalogResources: resources,
@@ -95,29 +129,15 @@ export function useWorkspaceCreationModels({
 
 export function useWorkspaceCreationWithRecommendedDefault(
   controller: WorkspaceCreationController,
-  modelSurface?: WorkspaceCreationModelSurface,
+  modelSurface: WorkspaceCreationModelSurface,
 ): WorkspaceCreationController {
-  const workflows = useWorkflowSettings();
-  const defaultRuntimeDefinitions = useMemo(
-    () =>
-      modelSurface
-        ? filterRuntimeDefinitionsForDefaultSelection(
-            modelSurface.availableRuntimeDefinitions,
-            workflows.data?.roles.map(({ definition }) => definition) ?? [],
-          )
-        : [],
-    [modelSurface, workflows.data],
-  );
-  const recommendedDefault = useMemo(
-    () =>
-      modelSurface
-        ? resolveRecommendedDefaultModel({
-            runtimeDefinitions: defaultRuntimeDefinitions,
-            catalogResources: modelSurface.catalogResources,
-          })
-        : null,
-    [defaultRuntimeDefinitions, modelSurface],
-  );
+  const recommendedDefault = resolveRecommendedDefaultModel({
+    runtimeDefinitions: filterRuntimeDefinitionsForDefaultSelection(
+      modelSurface.availableRuntimeDefinitions,
+      modelSurface.roles.map(({ definition }) => definition),
+    ),
+    catalogResources: modelSurface.catalogResources,
+  });
   const shouldApplyRecommended =
     !controller.defaultModelTouched &&
     !controller.modelDraft.defaultModel &&

@@ -5,6 +5,7 @@ import type {
 } from "@openducktor/contracts";
 import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
+import { cloneRepositoriesQueryKey } from "../workspaces/checkout-setup";
 import { skippedQueryOptions } from "./skipped-query";
 
 const GITLAB_ACCOUNTS_STALE_TIME_MS = 30_000;
@@ -14,6 +15,7 @@ export const gitlabQueryKeys = {
   all: ["gitlab"] as const,
   accounts: (instanceUrl: string | null) =>
     [...gitlabQueryKeys.all, "accounts", instanceUrl] as const,
+  everyAccount: () => [...gitlabQueryKeys.all, "every-account"] as const,
   status: (input: GitlabConnectionStatusInput | null) =>
     [
       ...gitlabQueryKeys.all,
@@ -37,6 +39,14 @@ export const gitlabAccountsQueryOptionsOrSkip = (instanceUrl: string | null) =>
         queryFn: ({ client }) => connectionHost(client).gitlabAccountsList({ instanceUrl }),
         staleTime: GITLAB_ACCOUNTS_STALE_TIME_MS,
       });
+
+/** The saved accounts of every instance. The host must have the repository search capability. */
+export const everyGitlabAccountQueryOptions = () =>
+  queryOptions({
+    queryKey: gitlabQueryKeys.everyAccount(),
+    queryFn: ({ client }) => connectionHost(client).gitlabAccountsList({}),
+    staleTime: GITLAB_ACCOUNTS_STALE_TIME_MS,
+  });
 
 /** Whether the linked account can reach the project. */
 export const gitlabConnectionStatusQueryOptionsOrSkip = (
@@ -63,6 +73,13 @@ export const singleGitlabAccountId = async (
   return saved.length === 1 ? (saved[0]?.accountId ?? null) : null;
 };
 
-/** An account change can change every account list and connection status. */
-export const invalidateGitlabQueries = (queryClient: QueryClient): Promise<void> =>
-  queryClient.invalidateQueries({ queryKey: gitlabQueryKeys.all });
+/**
+ * An account change can change every account list and connection status. It also drops the
+ * repository lists, because a new token keeps the account ID but can reach other projects.
+ */
+export const invalidateGitlabQueries = async (queryClient: QueryClient): Promise<void> => {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: gitlabQueryKeys.all }),
+    queryClient.resetQueries({ queryKey: [cloneRepositoriesQueryKey, { provider: "gitlab" }] }),
+  ]);
+};

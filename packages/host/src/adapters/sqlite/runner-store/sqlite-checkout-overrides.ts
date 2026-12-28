@@ -1,6 +1,7 @@
 import {
   localCheckoutValuesSchema,
   machineValuesSchema,
+  type LocalCheckoutValues,
   type MachineEdits,
   type MachineValues,
 } from "@openducktor/contracts";
@@ -96,14 +97,48 @@ const applyEdits = (current: MachineValues, edits: MachineEdits) => {
   };
 };
 
+/** The kept actions in the order of `ids`. The first one takes the first place, and so on. */
+const keepLocalActions = (
+  actions: NonNullable<LocalCheckoutValues["actions"]>,
+  ids: readonly string[],
+) => {
+  const kept = ids.flatMap((id) => actions.find(({ action }) => action.id === id) ?? []);
+  const places = actions.filter((row) => kept.includes(row));
+  return kept.flatMap(({ action }, index) => {
+    const place = places[index];
+    return place ? [{ position: place.position, action }] : [];
+  });
+};
+
+const applyLocalEdits = (
+  current: LocalCheckoutValues,
+  edits: NonNullable<MachineEdits["local"]>,
+) => {
+  const saved = current.actions ?? [];
+  const actions = edits.actions ? keepLocalActions(saved, edits.actions) : saved;
+  const defaultId = current.defaultActionId ?? null;
+  const isIn = (rows: typeof saved) => rows.some(({ action }) => action.id === defaultId);
+  const list = (name: "beforeWorktreeRemoval" | "worktreeCopyPaths") =>
+    edits[name] || !current[name] ? null : JSON.stringify(current[name]);
+  return {
+    localActionsJson: actions.length ? JSON.stringify(actions) : null,
+    localDefaultActionId: isIn(saved) && !isIn(actions) ? null : defaultId,
+    localBeforeRemovalJson: list("beforeWorktreeRemoval"),
+    localCopyPathsJson: list("worktreeCopyPaths"),
+  };
+};
+
 export const saveCheckoutOverrides = (
   session: RunnerStoreSession,
   current: CheckoutInventory,
   edits: MachineEdits,
 ) => {
   const { workspaceId } = current;
-  const values = applyEdits(current.overrides ?? {}, edits);
-  if (!current.local && Object.values(values).every((value) => value === null))
+  const values = {
+    ...applyEdits(current.overrides ?? {}, edits),
+    ...applyLocalEdits(current.local ?? {}, edits.local ?? {}),
+  };
+  if (Object.values(values).every((value) => value === null))
     return session.execute(
       (db) =>
         db

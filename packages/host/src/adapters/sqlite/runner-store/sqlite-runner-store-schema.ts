@@ -34,8 +34,9 @@ export const checkouts = sqliteTable(
     trustedRepoPath: text("trusted_repo_path"),
     /** The digest of the shared commands that the user trusted. See `SharedFilesTrustRecord`. */
     trustedCommandsDigest: text("trusted_commands_digest"),
-    /** The worktree that a stopped workspace removal removes next. */
+    /** The user declined or revoked trust. An open then does not ask again. */
     trustDeclined: integer("trust_declined", { mode: "boolean" }).notNull().default(false),
+    /** The worktree that a stopped workspace removal removes next. */
     pendingRemovalWorktreePath: text("pending_removal_worktree_path"),
   },
   (table) => [

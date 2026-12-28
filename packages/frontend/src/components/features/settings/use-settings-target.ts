@@ -30,8 +30,11 @@ export function useSettingsTarget({ open, workspaces, policy, readFiles }: Setti
     source && source.workspaceId === repository?.workspaceId ? source.runnerId : null;
   const machine = useRunnerSelection(owner ? undefined : repository, null, owner ?? selected);
   const { runnerId } = machine;
+  // An edit belongs to the settings of its runner. During an outage, a read without the runner has
+  // no profiles, and the draft would lose their edits.
+  const readable = machine.ready || owner !== null;
   const targetRunnerId =
-    machine.ready && machine.list?.runners.length !== 1 ? (runnerId ?? undefined) : undefined;
+    readable && machine.list?.runners.length !== 1 ? (runnerId ?? undefined) : undefined;
   const snapshotState = useSettingsModalSnapshotState(
     { open, runnerId, targetRunnerId, workspaceSelectionPolicy: policy },
     reducer,

@@ -56,16 +56,30 @@ In Host connection on desktop, the web client or the mobile app, enter the print
 5. Paste the one-time token at the terminal prompt and press Enter. The terminal hides the input. Keep the terminal open while you use the runner.
 6. When the runner comes online, select **Set up repositories**. For the first repository, select **Set up workspace** on desktop or web. On mobile, use [New workspace](../apps/mobile/README.md#runners).
 
+### Find a repository to clone
+
+In **New workspace**, select **Clone**. Select **Paste URL** for an HTTPS or SSH address without credentials. To search an account instead, select its provider. The server searches with the account in the table. The selected runner uses its own Git credentials to clone the repository. Select **Cancel clone** to stop a running clone and keep your input.
+
+| Provider | Account | Search |
+|---|---|---|
+| GitHub | The active `gh` account on the server. Sign in with `gh auth login`. | Search the repositories that the account can access on GitHub.com. |
+| GitLab | An account saved in OpenDucktor. The list shows the name and instance of each account. If none is saved, connect one before the search. See [what you need](../apps/docs-website/content/git-and-pull-requests/gitlab.mdx#before-you-start). | Search projects that the account belongs to on its instance. An `http://` instance has no search. Paste the SSH address instead. |
+| Azure DevOps Services | The connection of an open workspace, after you select **Allow and search**, or a **New connection**. Both allow the search of one organization and the reuse for the new workspace. See [how to reuse an account](../apps/docs-website/content/git-and-pull-requests/azure-devops.mdx#search). | Search the repositories of one organization. For Azure DevOps Server, paste the Git address. |
+
+Select the repository and check its address and destination folder. If the provider supplies an SSH address, you can switch between HTTPS and SSH. Select **Clone on** with the runner name.
+
 ### Set up a repository on a computer
 
+To use another computer for the same workspace, turn on **Link another runner after creation** in **Workspace details**. For an existing workspace, right-click its icon and select **Link another runner**. The link does not change the current runner of the workspace. You can also start from Settings.
+
 1. Open **Settings** and select **Runners**. If the list shows more than one computer, select the computer that will run the work.
-2. Select **Set up** next to the repository. Use **Choose folder** to select an existing Git repository on this computer. To clone it, configure the Git provider first.
+2. Select **Link repository** next to the workspace. In **Existing folder**, open the Git repository and select **Link folder**. To get a new copy, select **Clone**. This option uses the Git provider of the workspace. For a self-managed GitLab instance or Azure DevOps Server, it clones over HTTPS only. To use SSH there, clone the repository on that computer, then select **Existing folder**.
 3. Check the folder and review any shared settings and workflows. You can open the repository without trusting it.
 4. To change the folders later, select **Configure** next to the repository on that computer. Use **Change** next to the repository folder or the worktree folder. A change to the repository folder clears trust.
 
 ### Change repository settings
 
-- Use **Settings** > **Repositories** for workspace defaults. If several computers have the same repository, use the file source at the bottom of the repository menu to read branches and shared settings from one computer.
+- Use **Settings** > **Repositories** for workspace defaults. If several computers have the same repository, use **Repository files** at the bottom of the repository menu to read branches and shared settings from one computer.
 - Use **Settings** > **Runners** for changes on one computer. Select **Configure** next to the repository to change its actions, worktree settings or environment variables. Use **Reset** to remove a custom value.
 - Use **Scripts** > **Environment variables** in the repository settings for workspace defaults. New terminals, repository actions and worktree removal commands use these values. Keep secrets in runtime profiles.
 - When the built-in runner is the only computer and it is online, the app hides the runner selector.
@@ -131,7 +145,7 @@ If you cannot restore the machine, remove its runner so that its tasks and works
 3. Select **Forget runner** next to **Reconnect**.
 4. Read the number of affected workspaces, tasks and sessions, then select **Forget runner** to confirm.
 
-The server deletes the saved sessions of this runner. You cannot undo this action. The tasks stay, and you can start them on another runner, close them, reset them or delete them. The workspaces stay without this checkout. OpenDucktor does not change the files, worktrees, branches and native history on the machine.
+The server deletes the saved sessions of this runner. You cannot undo this action. The tasks stay, and you can start them on another runner, close them, reset them or delete them. The workspaces stay without this checkout. OpenDucktor also removes the saved Azure DevOps connection of the lost folder, but only if all other computers of the workspace are online. Start them before you forget the runner. If the workspace has no other connection, connect an account again in its Git settings. OpenDucktor does not change the files, worktrees, branches and native history on the machine.
 
 If the machine comes back, select **Connect runner** and register its original profile with the new token. It becomes a new runner without its earlier tasks and sessions. Link its repositories again.
 
@@ -154,7 +168,7 @@ For an unreadable encrypted record, restore its original key and the matching [c
 
 ### Use a workspace on two machines
 
-1. In workspace setup, select an online runner and an existing folder or clone a provider repository to a new folder. Git uses the credentials of the runner user. Keep secrets out of clone URLs.
+1. In workspace setup, select an online runner and an existing folder or clone a provider repository to a new folder. Git uses the credentials of the runner user. For a workspace on a second runner, select **HTTPS** or **SSH** if the form shows both. A clone never asks a question on the runner, so save the SSH host key and load an SSH key with a passphrase into the SSH agent first. A clone uses the SSH key that your Git configuration selects for the destination folder, for example with `includeIf "gitdir:~/work/"`. Keep secrets out of clone URLs.
 2. [Set up the repository on the other computer](#set-up-a-repository-on-a-computer). Each runner can have one folder for that workspace.
 3. When you open a checkout, review its settings, commands, environment and workflows. Trust only files that you have checked. You can continue without trust and review them later. Each checkout has separate trust and overrides.
 4. Check the runner, branch, profile and model when you start a session. The client remembers the runner of the last successful manual launch for that workspace. Without an existing selection, it prefers an online embedded runner, then the first online runner with a checkout. If all are offline, it shows the first eligible runner and waits for a connection.

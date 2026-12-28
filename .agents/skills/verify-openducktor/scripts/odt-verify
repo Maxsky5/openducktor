@@ -334,7 +334,7 @@ cmd_onboard() {
   press "Configure coding agents"
   press "Continue to notifications"
   press "Continue to workspace"
-  open_repository_folder "$REPO_DIR" "Choose This Folder" "$WORKSPACE_NAME"
+  open_repository_folder "$REPO_DIR" "$WORKSPACE_NAME"
   wait_for "the Kanban page opens" --url "**/kanban"
   press "Close"
   wait_for "the welcome tour closes" --fn "!document.querySelector('[role=dialog]')"
@@ -348,8 +348,7 @@ cmd_add_scratch() {
   [[ $(count_workspaces "$WORKSPACE_NAME") == 0 ]] || fail "Run '$RUN' already has workspace '$WORKSPACE_NAME'."
   open_app kanban
   press "Open repository"
-  press "Choose repository folder"
-  open_repository_folder "$REPO_DIR" "Use this folder" "$WORKSPACE_NAME"
+  open_repository_folder "$REPO_DIR" "$WORKSPACE_NAME"
   wait_for "the dialog closes" --fn "!document.querySelector('[role=dialog]')"
   wait_for "workspace '$WORKSPACE_NAME' is selected" "button[aria-label=\"New task in $WORKSPACE_NAME\"]"
   confirm_scratch_workspace add-scratch.png

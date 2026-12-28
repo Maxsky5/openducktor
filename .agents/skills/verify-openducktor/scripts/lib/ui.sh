@@ -88,17 +88,14 @@ fill_field() {
   ab find label "$1" fill "$2" >/dev/null || fail "Could not fill the field '$1'."
 }
 
-# The folder steps of onboarding and of the Open repository dialog: opens <folder> as workspace
-# <name>. Only the button that accepts the folder differs. The workspace step fills in the folder
-# name after it renders, so the name waits for it; a fill before that merges both names.
+# Onboarding and New workspace share the same repository form.
 open_repository_folder() {
-  local folder=$1 accept_button=$2 name=$3
+  local folder=$1 name=$2
   fill_field "Open path" "$folder"
   press "Load path"
-  press "$accept_button"
-  press "Skip Git provider setup"
+  press "Use this folder"
   wait_for "the workspace name gets its default" --fn "!!($JS_FIELD)('Workspace name')?.value"
   fill_field "Workspace name" "$name"
-  press "Continue to models"
-  press "Open repository"
+  press "Continue"
+  press "Create workspace"
 }

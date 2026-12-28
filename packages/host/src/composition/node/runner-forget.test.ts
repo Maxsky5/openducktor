@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { expect, onTestFinished, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -27,9 +28,12 @@ const run = Effect.runPromise;
 const serverUrl = "https://server.example";
 const unexpected = () => Effect.die("Not expected in this test.");
 
-const machineInput = (configRoot: string, failures: string[]) => ({
+const machineInput = (configRoot: string, failures: string[], logged: string[] = []) => ({
   configDirScope: "test" as const,
-  lifecycleLogger: { info: () => Effect.void, error: () => Effect.void },
+  lifecycleLogger: {
+    info: () => Effect.void,
+    error: (message: string) => Effect.sync(() => void logged.push(message)),
+  },
   mcpBridgeDiscoveryMode: "production" as const,
   onBackgroundFailure: (failure: Error) => Effect.sync(() => void failures.push(failure.message)),
   processEnv: { ...process.env, OPENDUCKTOR_CONFIG_DIR: configRoot },
@@ -71,6 +75,7 @@ const setup = async () => {
   await (await createSharedSettingsFixture({ configPath, config })).cleanup();
 
   const failures: string[] = [];
+  const logged: string[] = [];
   const openHost = async () => {
     const eventBus = createHostEventBus({ report: () => {} });
     const lists: (RunnersListResult & { bindingsChanged?: boolean | undefined })[] = [];
@@ -82,7 +87,7 @@ const setup = async () => {
     });
     const router = await run(
       createNodeEffectHostCommandRouter({
-        ...machineInput(configRoot, failures),
+        ...machineInput(configRoot, failures, logged),
         eventBus,
         taskEventPublicationReporter: { report: () => Effect.void },
       }),
@@ -172,6 +177,7 @@ const setup = async () => {
     host,
     sibling,
     failures,
+    logged,
     folders,
     laptopRoot,
     configPath,
@@ -183,7 +189,7 @@ const setup = async () => {
 
 test("a forgotten machine frees its tasks and workspaces, and can come back as a new runner", async () => {
   const { host, sibling, folders, startLaptop, inDatabase, ...paths } = await setup();
-  const { databasePath, laptopRoot, configPath, failures } = paths;
+  const { databasePath, laptopRoot, configPath, failures, logged } = paths;
   const { dispatch } = host.router;
   const issueToken = () => run(dispatch("runner_token_create", {}));
   const laptop = await startLaptop((await issueToken()).token);
@@ -243,7 +249,21 @@ test("a forgotten machine frees its tasks and workspaces, and can come back as a
     sessions: 4,
   });
   const frames = [host.frames.length, sibling.frames.length];
+  // The forget removes unused Azure DevOps connections. It succeeds when it cannot read them.
+  const index = path.join(
+    path.dirname(configPath),
+    "credentials/azure-devops/workspace-scopes",
+    createHash("sha256").update("repo").digest("hex"),
+  );
+  await mkdir(index, { recursive: true });
+  await writeFile(path.join(index, "damaged.json"), "{");
   await run(dispatch("runner_forget", { targetRunnerId: runnerId }));
+  await rm(index, { recursive: true });
+  expect(logged.splice(0)).toEqual([
+    expect.stringContaining(
+      "Could not remove the unused Azure DevOps connections of workspace repo:",
+    ),
+  ]);
   expect((await readPreferences()).agentModelFavorites).toEqual([kept]);
 
   for (const [index, instance] of [host, sibling].entries()) {
@@ -301,5 +321,5 @@ test("a forgotten machine frees its tasks and workspaces, and can come back as a
   expect((await run(dispatch("workspace_close", scope))).closedWorkspaces).toHaveLength(1);
   await run(dispatch("workspace_remove", { ...scope, removeTaskWorktrees: false }));
   expect(inDatabase((database) => database.query("PRAGMA foreign_key_check").all())).toEqual([]);
-  expect(failures).toEqual([]);
+  expect([...failures, ...logged]).toEqual([]);
 });

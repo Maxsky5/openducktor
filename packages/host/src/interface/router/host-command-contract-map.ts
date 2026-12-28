@@ -7,6 +7,7 @@ import type { createAutopilotCommandHandlers } from "../commands/autopilot-comma
 import type { createKeyboardShortcutCommandHandlers } from "../commands/keyboard-shortcut-command-handlers";
 import type { createBrowserCommandHandlers } from "../commands/browser-command-handlers";
 import type { createWorkspaceSessionImportCommandHandlers } from "../commands/workspace-session-import-command-handlers";
+import type { createCloneRepositoryCommandHandlers } from "../commands/clone-repository-command-handlers";
 import type { createWorkspaceProviderSetupCommandHandlers } from "../commands/workspace-provider-setup-command-handlers";
 import type { createGeneratedImageCommandHandlers } from "../commands/generated-image-command-handlers";
 import type { Effect } from "effect";
@@ -78,6 +79,7 @@ type AllHostCommandHandlers = {
   ReturnType<typeof createBrowserCommandHandlers> &
   ReturnType<typeof createGeneratedImageCommandHandlers> &
   ReturnType<typeof createWorkspaceProviderSetupCommandHandlers> &
+  ReturnType<typeof createCloneRepositoryCommandHandlers> &
   ReturnType<typeof createAgentSessionLiveCommandHandlers> &
   ReturnType<typeof createAgentSessionLiveReadCommandHandlers> &
   ReturnType<typeof createWorkflowLaunchCommandHandlers> &

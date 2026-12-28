@@ -166,6 +166,7 @@ const repositoryReview = (
   commands: { digest: null, items: [] },
   workflows,
   overrides: {},
+  local: {},
   effective: {
     environment: {},
     defaultTargetBranch: { remote: "origin", branch: "main" },

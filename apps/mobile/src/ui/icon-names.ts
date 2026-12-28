@@ -71,6 +71,7 @@ export const ICONS = {
   expand: "expand",
   "external-link": "external-link",
   eye: "eye",
+  "eye-off": "eye-off",
   file: "file",
   "file-archive": "file-archive",
   "file-audio": "file-audio",

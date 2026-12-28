@@ -6,6 +6,7 @@ import type { SharedRepoSettingsTrustInput } from "@openducktor/contracts";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { testWorkspaceCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { mockDialogExitMotion } from "@/test-utils/dialog-exit-motion";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { settingsReview } from "./repository-sharing-test-harness";
 import { CheckoutTrustPrompt } from "./checkout-trust-prompt";
@@ -91,6 +92,35 @@ test("a stale approval requires review of the new commands and can be declined",
     expect(screen.queryByRole("dialog") === null).toBe(true);
   } finally {
     second.unmount();
+    await connection.dispose();
+  }
+});
+
+test("keeps the review in the prompt while it closes", async () => {
+  const restore = mockDialogExitMotion();
+  const connection = createTestClientConnection({
+    client: {
+      workspaceGetSharedRepoSettings: async () =>
+        settingsReview({ version: 1, branchPrefix: "team" }, { trust: "untrusted" }),
+    },
+  });
+  connection.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
+  const view = render(
+    <QueryProvider connection={connection}>
+      <CheckoutTrustPrompt scope={scope} workspaceName="Repo" />
+    </QueryProvider>,
+  );
+  try {
+    const dialog = await screen.findByRole("dialog", { name: "Do you trust this repository?" });
+    const text = dialog.textContent;
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(dialog.getAttribute("data-state")).toBe("closed"));
+    expect(dialog.isConnected).toBe(true);
+    expect(dialog.textContent).toBe(text);
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
+  } finally {
+    view.unmount();
+    restore();
     await connection.dispose();
   }
 });

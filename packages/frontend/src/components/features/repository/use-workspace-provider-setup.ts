@@ -5,7 +5,9 @@ import type {
   WorkspaceProviderSetupDetection,
   WorkspaceProviderSetupCommit,
   WorkspaceProviderSetupProgress,
+  WorkspaceProviderSetupStatus,
   CloneRepository,
+  GitlabAccount,
 } from "@openducktor/contracts";
 import { azureDevOpsConnectionConfigurationFingerprint } from "@openducktor/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -17,8 +19,10 @@ import {
   setupStatusObserverOptions,
   setupAreasOptions,
   setupProgressOptions,
+  setupTargetBranchesOptions,
   workspaceProviderSetupKeys,
 } from "@openducktor/frontend-core/queries/workspace-provider-setup";
+import type { CloneRepositoryFinder } from "./use-clone-repository";
 import {
   detectedWorkspaceProviderDraft,
   emptyWorkspaceProviderDraft,
@@ -50,6 +54,9 @@ export function useWorkspaceProviderSetup(
   const edited = useRef(false);
   const [operation, setOperation] = useState<Operation | null>(null);
   const actionLock = useRef<Operation | null>(null);
+  /** The check after a detection. It locks no field, so the next action waits for it. */
+  const detectedCheck = useRef<Promise<void> | null>(null);
+  const [isCheckingDetected, setIsCheckingDetected] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const cancellationLock = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +76,7 @@ export function useWorkspaceProviderSetup(
     early: Map<string, AzureDevOpsConnectionState>;
   } | null>(null);
   const accepted = useRef<string | null>(null);
+  const searchedGitlabAccount = useRef<GitlabAccount | undefined>(undefined);
   const mounted = useRef(true);
   const activeWrite = useRef<Promise<unknown> | null>(null);
   const write = async <T>(request: () => Promise<T>): Promise<T> => {
@@ -155,6 +163,8 @@ export function useWorkspaceProviderSetup(
           selection,
         }),
       );
+      if (sessionRef.current?.setupId !== current.setupId)
+        throw new Error("Workspace setup was cancelled.");
       applySession(next);
       accepted.current = key;
       return next;
@@ -175,6 +185,7 @@ export function useWorkspaceProviderSetup(
     setOperation(owner);
     if (!keepError) setError(null);
     try {
+      await detectedCheck.current;
       return await action(owner);
     } catch (cause) {
       if (actionLock.current === owner && !cancellationLock.current)
@@ -198,10 +209,10 @@ export function useWorkspaceProviderSetup(
     }
     return result;
   };
-  // A GitLab draft that the user did not fill in, from selection or detection, gets the only
-  // saved account of its instance. The read can end after an edit, which then wins. A failed read
+  // A GitLab draft that the user did not fill in, from selection or detection, gets the account
+  // that found the repository, or the only saved account of its instance. The read can end after an edit, which then wins. A failed read
   // shows an error and leaves the draft without a link, so the readiness check still runs.
-  const linkSoleGitlabAccount = async () => {
+  const linkGitlabAccount = async () => {
     const draft = draftRef.current;
     const instanceUrl =
       draft.providerId === "gitlab" && draft.gitlab.accountId === null
@@ -210,7 +221,11 @@ export function useWorkspaceProviderSetup(
     if (!instanceUrl) return;
     let accountId: string | null;
     try {
-      accountId = await singleGitlabAccountId(queryClient, instanceUrl);
+      const searched = searchedGitlabAccount.current;
+      accountId =
+        searched?.instanceUrl === instanceUrl
+          ? searched.accountId
+          : await singleGitlabAccountId(queryClient, instanceUrl);
     } catch (cause) {
       setError(`GitLab accounts could not load: ${errorMessage(cause)}`);
       return;
@@ -230,7 +245,7 @@ export function useWorkspaceProviderSetup(
       clearStatus();
     }
   };
-  /** Chooses the provider. GitLab starts from the origin remote and its sole saved account. */
+  /** Chooses the provider. GitLab starts from the origin remote and its default account. */
   const selectProvider = (providerId: WorkspaceProviderDraft["providerId"]) => {
     update((current) => {
       const next = { ...current, providerId };
@@ -239,19 +254,20 @@ export function useWorkspaceProviderSetup(
         next.gitlab = applyGitlabOrigin(current.gitlab, origin);
       return next;
     });
-    void linkSoleGitlabAccount();
+    void linkGitlabAccount();
   };
-  const retryDetection = async (): Promise<WorkspaceProviderSetupDetection | null> => {
+  /** Fills the draft from the origin remote, unless the user edited it. */
+  const detect = async () => {
     const current = sessionRef.current;
-    if (!current) return null;
-    const localVersion = version.current;
     let detected = false;
     let found: WorkspaceProviderSetupDetection | null = null;
+    if (!current) return { found, detected };
+    const localVersion = version.current;
     setDetecting(true);
     setDetectionError(null);
     try {
       const result = await queryClient.fetchQuery(setupDetectionOptions(client, current));
-      if (sessionRef.current?.setupId !== current.setupId) return null;
+      if (sessionRef.current?.setupId !== current.setupId) return { found, detected };
       found = result;
       setDetection(result);
       if (
@@ -265,6 +281,7 @@ export function useWorkspaceProviderSetup(
         setDraft(next);
         accepted.current = null;
         setDetectionProposal(false);
+        await linkGitlabAccount();
         detected = true;
       } else {
         setDetectionProposal(result.outcome === "detected");
@@ -275,12 +292,37 @@ export function useWorkspaceProviderSetup(
     } finally {
       if (sessionRef.current?.setupId === current.setupId) setDetecting(false);
     }
-    if (detected && mounted.current && sessionRef.current?.setupId === current.setupId) {
-      await run("Check provider readiness", async () => {
-        await linkSoleGitlabAccount();
-        return readStatus(await ensureSelection());
-      });
+    return { found, detected };
+  };
+  /** Checks a detected provider while the user reads and edits the form. */
+  const checkDetected = async (): Promise<void> => {
+    const setupId = sessionRef.current?.setupId;
+    const startVersion = version.current;
+    const isCurrent = () =>
+      mounted.current &&
+      sessionRef.current?.setupId === setupId &&
+      version.current === startVersion;
+    try {
+      const accepted = await ensureSelection();
+      if (isCurrent()) await readStatus(accepted);
+    } catch (cause) {
+      // An edit or a new setup replaces this check.
+      if (isCurrent()) setError(`Check provider readiness failed: ${errorMessage(cause)}`);
     }
+  };
+  const startDetectedCheck = () => {
+    if (!mounted.current || !sessionRef.current) return;
+    setIsCheckingDetected(true);
+    const check = checkDetected().finally(() => {
+      if (detectedCheck.current !== check) return;
+      detectedCheck.current = null;
+      if (mounted.current) setIsCheckingDetected(false);
+    });
+    detectedCheck.current = check;
+  };
+  const retryDetection = async (): Promise<WorkspaceProviderSetupDetection | null> => {
+    const { found, detected } = await detect();
+    if (detected) startDetectedCheck();
     return found;
   };
   const acceptDetection = () =>
@@ -302,7 +344,7 @@ export function useWorkspaceProviderSetup(
       draftRef.current = next;
       setDraft(next);
       setDetectionProposal(false);
-      await linkSoleGitlabAccount();
+      await linkGitlabAccount();
       if (next.enabled) await readStatus(await ensureSelection());
     });
   const stopListening = () => {
@@ -341,7 +383,12 @@ export function useWorkspaceProviderSetup(
       if (mounted.current) setIsCancelling(false);
     }
   };
-  const begin = async (repoPath: string, repository?: CloneRepository, selected?: string) => {
+  const begin = async (
+    repoPath: string,
+    repository?: CloneRepository,
+    selected?: string,
+    finder: CloneRepositoryFinder = {},
+  ) => {
     const runnerId = await requireSelectedRunner(queryClient, undefined, undefined, selected);
     if (
       !repository &&
@@ -354,7 +401,13 @@ export function useWorkspaceProviderSetup(
       throw new Error("Retry provider setup cleanup before selecting another repository.");
     const next = await client.workspaceProviderSetupBegin(
       repository
-        ? { kind: "clone", runnerId, destination: repoPath, repository }
+        ? {
+            kind: "clone",
+            runnerId,
+            destination: repoPath,
+            repository,
+            azureConnectionId: finder.azureConnectionId,
+          }
         : { kind: "folder", runnerId, repoPath },
     );
     if (!mounted.current) {
@@ -362,6 +415,7 @@ export function useWorkspaceProviderSetup(
       throw new Error("Workspace setup was cancelled.");
     }
     applySession(next);
+    searchedGitlabAccount.current = finder.gitlabAccount;
     version.current += 1;
     edited.current = false;
     accepted.current = JSON.stringify({ kind: "none" });
@@ -375,7 +429,12 @@ export function useWorkspaceProviderSetup(
     clearStatus();
     setAreas([]);
     setConnection({ status: "disconnected" });
-    void retryDetection();
+    // The next step opens with the detected provider and the branches, so no field moves there.
+    const [{ detected }] = await Promise.all([
+      detect(),
+      queryClient.prefetchQuery(setupTargetBranchesOptions(client, next)),
+    ]);
+    if (detected) startDetectedCheck();
     return next;
   };
   const ensureSelection = () => {
@@ -383,9 +442,19 @@ export function useWorkspaceProviderSetup(
     // Accept incomplete input first so the host cannot retain a stale valid snapshot.
     return sendSelection(parsed.selection).then((current) => {
       if (parsed.selection.kind === "incomplete")
-        throw new Error("Correct the provider fields or skip setup.");
+        throw new Error("Correct the provider fields or choose No provider.");
       return current;
     });
+  };
+  /** Whether the last check of the current selection passed. It waits for a check that still runs. */
+  const isReady = async (): Promise<boolean> => {
+    await detectedCheck.current;
+    const current = sessionRef.current;
+    if (!current) return false;
+    const state = queryClient.getQueryState<WorkspaceProviderSetupStatus>(
+      setupStatusOptions(client, current).queryKey,
+    );
+    return state?.status === "success" && state.data?.health?.available === true;
   };
   const check = () =>
     run("Check provider readiness", async () => {
@@ -582,6 +651,8 @@ export function useWorkspaceProviderSetup(
     isCancelling,
     error,
     detecting,
+    /** The provider that the detection filled in is not checked yet. */
+    isCheckingDetected,
     detection,
     detectionProposal,
     detectionError,
@@ -606,6 +677,7 @@ export function useWorkspaceProviderSetup(
     begin,
     discard,
     check,
+    isReady,
     skip,
     startSignIn,
     cancelSignIn,

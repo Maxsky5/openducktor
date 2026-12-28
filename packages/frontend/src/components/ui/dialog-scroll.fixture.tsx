@@ -11,7 +11,7 @@ import {
   testRunnersList,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { FolderPickerDialogSession } from "@/components/features/repository/folder-picker-dialog-session";
+import { FolderPickerDialog } from "@/components/features/repository/folder-picker-dialog";
 import { TaskCreateDiscardDialog } from "@/components/features/task-create/task-create-discard-dialog";
 import { Button } from "@/components/ui/button";
 import { MediaPreviewDialog } from "@/components/ui/media-preview-dialog";
@@ -86,7 +86,8 @@ function FolderPickerFixture() {
 
   return (
     <QueryProvider connection={connection}>
-      <FolderPickerDialogSession
+      <FolderPickerDialog
+        runnerId={TEST_RUNNER_ID}
         open
         onOpenChange={() => {}}
         title="Open repository"

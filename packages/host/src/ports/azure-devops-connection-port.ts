@@ -35,9 +35,19 @@ export type AzureDevOpsConnectionPort = {
     repoConfig: GitProviderWorkspace,
     repository: AzureDevOpsRepository,
   ): Effect.Effect<void, HostError>;
+  /** Removes each connection of the workspace. `repoPaths` finds those that predate the index. */
   removeWorkspaceCredentials(
     repoConfig: Pick<GitProviderWorkspace, "workspaceId" | "git">,
     repoPaths: readonly string[],
+  ): Effect.Effect<void, HostError>;
+  /**
+   * Removes each connection that belongs to none of `folders`, the folders of every checkout of the
+   * workspace. `leftFolder` finds a connection of that folder that predates the index.
+   */
+  removeUnusedCredentials(
+    repoConfig: Pick<GitProviderWorkspace, "workspaceId" | "git">,
+    folders: readonly string[],
+    leftFolder?: string,
   ): Effect.Effect<void, HostError>;
   shutdown(): Effect.Effect<void>;
 };

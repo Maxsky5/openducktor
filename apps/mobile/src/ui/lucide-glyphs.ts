@@ -66,6 +66,7 @@ export const LUCIDE_GLYPHS = {
   expand: "\u{e21a}",
   "external-link": "\u{e0b9}",
   eye: "\u{e0ba}",
+  "eye-off": "\u{e0bb}",
   file: "\u{e0c0}",
   "file-archive": "\u{e30d}",
   "file-audio": "\u{e31a}",

@@ -109,7 +109,12 @@ export function RunnerTabs({
 function RunnerPickerValue({ choice }: { choice: RunnerChoice }) {
   if (choice.isPending) return <span role="status">Switching runner…</span>;
   return choice.runner ? (
-    <RunnerStatus runner={choice.runner} compact className="flex-1 text-inherit" />
+    <RunnerStatus
+      runner={choice.runner}
+      compact
+      // The value takes the size of its field, as in the other select fields.
+      className="flex-1 text-[length:inherit] text-inherit"
+    />
   ) : (
     "Select a runner"
   );

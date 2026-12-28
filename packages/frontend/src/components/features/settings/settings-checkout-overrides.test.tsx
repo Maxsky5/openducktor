@@ -95,3 +95,130 @@ test("edits only one runner variable and keeps empty and inherited values distin
     await connection.dispose();
   }
 });
+
+const keptAction = (id: string) => ({
+  id,
+  icon: "play" as const,
+  name: id,
+  command: `run ${id}`,
+  runOnWorktreeCreate: true,
+  waitBeforeAgentStart: false,
+});
+
+const renderKeptValues = (client: Partial<HostClient> = {}) => {
+  const shared = keptAction("shared");
+  const items = ["setup", "test", "lint"].map(keptAction);
+  const review = settingsReview(
+    { version: 1, actions: [shared] },
+    {
+      local: {
+        actions: items.map((action, position) => ({ position, action })),
+        beforeWorktreeRemoval: ["make clean"],
+        worktreeCopyPaths: [],
+      },
+      sources: [
+        { name: "actions", entry: "shared", source: "shared" },
+        ...items.map(({ id }) => ({
+          name: "actions" as const,
+          entry: id,
+          source: "local" as const,
+        })),
+        { name: "beforeWorktreeRemoval", source: "local" },
+        { name: "worktreeCopyPaths", source: "default" },
+      ],
+    },
+  );
+  review.effective.actions = { items: [shared, ...items], defaultActionId: "setup" };
+  review.effective.hooks.beforeWorktreeRemoval = ["make clean"];
+  const save = mock<HostClient["workspaceSaveSettingsSnapshot"]>(async () => ({
+    type: "saved",
+    shared: "saved",
+    preferences: "unchanged",
+    workspaces: [],
+    runtimeApplications: [],
+  }));
+  const connection = createTestClientConnection({
+    client: { workspaceSaveSettingsSnapshot: save, ...client },
+  });
+  const view = render(
+    <QueryProvider connection={connection}>
+      <SettingsCheckoutOverrides
+        review={review}
+        runnerName="Lab"
+        workspaceId="repo"
+        disabled={false}
+      />
+    </QueryProvider>,
+  );
+  const press = async (name: string) => {
+    const button = screen.getByRole("button", { name });
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    fireEvent.click(button);
+  };
+  return {
+    save,
+    press,
+    dispose: async () => {
+      view.unmount();
+      await connection.dispose();
+    },
+  };
+};
+
+test("deletes, moves, and sets the default of the actions that an upgrade kept", async () => {
+  const { save, press, dispose } = renderKeptValues();
+  const saved = () => save.mock.calls.at(-1)?.[0].workspaces?.repo;
+  try {
+    expect(screen.queryByRole("button", { name: "Delete shared" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Move shared down" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Move setup up" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Move lint down" })).toHaveProperty("disabled", true);
+
+    await press("Delete setup");
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(saved()?.checkout?.overrides).toEqual({ local: { actions: ["test", "lint"] } });
+
+    await press("Move lint up");
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(saved()?.checkout?.overrides).toEqual({ local: { actions: ["setup", "lint", "test"] } });
+
+    await press("Set lint as default");
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+    expect(saved()).toEqual({ defaultActionId: "lint" });
+
+    expect(screen.queryByRole("button", { name: "Delete Files to copy to worktrees" })).toBeNull();
+    await press("Delete Before worktree removal");
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(4));
+    expect(saved()?.checkout?.overrides).toEqual({
+      local: { beforeWorktreeRemoval: { type: "clear" } },
+    });
+  } finally {
+    await dispose();
+  }
+});
+
+test("saves a kept action in the shared file and shows why a save failed", async () => {
+  const share = mock<HostClient["workspaceSaveSharedRepoSettings"]>(async () => ({
+    path: "/repo/.openducktor.json",
+    revision: "file-2",
+  }));
+  const { press, dispose } = renderKeptValues({
+    workspaceSaveSharedRepoSettings: share,
+    workspaceGetSharedRepoSettings: async () => settingsReview({ version: 1 }),
+  });
+  try {
+    await press("Save test in repository");
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    expect(share.mock.calls[0]?.[0]).toMatchObject({
+      expectedRevision: "file-1",
+      file: { version: 1, actions: [keptAction("shared"), keptAction("test")] },
+    });
+    share.mockImplementationOnce(async () => {
+      throw new Error("The file is read-only.");
+    });
+    await press("Save lint in repository");
+    expect((await screen.findByRole("alert")).textContent).toContain("The file is read-only.");
+  } finally {
+    await dispose();
+  }
+});

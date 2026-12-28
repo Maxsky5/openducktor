@@ -42,6 +42,7 @@ import {
   withTaskWorkflowSettings,
   type ReadWorkflowSettingsSource,
 } from "../../../application/workspaces/task-workflow-settings";
+import { createUnusedConnectionRemoval } from "../../../application/workspaces/unused-folder-connections";
 import { toHostOperationError } from "../../../effect/host-errors";
 import { createHostRuntimeDefinitionsService } from "../shared/create-host-runtime-definitions-service";
 import {
@@ -101,6 +102,11 @@ const buildNodeServerCore = (
   const browserTabs = runnerPorts.browserTabs;
   const { eventBus, lifecycleLogger = defaultLifecycleLogger, onBackgroundFailure } = input;
   const logFailure = createFailureLog(lifecycleLogger, onBackgroundFailure);
+  const removeUnusedConnections = createUnusedConnectionRemoval({
+    connection: azureDevOpsConnection,
+    readInventory: runnerPorts.runnerSettings.readInventory,
+    logFailure,
+  });
   // The server decides the role policy of each live session; the runner keeps it.
   const prepareRolePolicy: PrepareRolePolicy = (scope) =>
     workspaceWorkflows.sessionTaskWorkflow(scope).pipe(
@@ -130,7 +136,7 @@ const buildNodeServerCore = (
   });
   const setup = createNodeWorkspaceProviderSetup(
     { ...ports, settingsConfig },
-    { ...input, gitlab },
+    { ...input, gitlab, removeUnusedConnections },
     (workspaceId) => observeWorkflowWorkspace(workspaceId),
     readWorkflowSettings,
   );
@@ -339,9 +345,7 @@ const buildNodeServerCore = (
       return ports.peers.notify({ type: "workspace_removed", workspaceId }).pipe(
         Effect.andThen(ports.runners.publishBindings()),
         Effect.asVoid,
-        Effect.catch((cause) =>
-          onBackgroundFailure(toHostOperationError(cause, "workspace.removed")),
-        ),
+        Effect.catch((cause) => logFailure(`Workspace removal notice: ${cause.message}`)),
       );
     },
     runner: runnerPorts,
@@ -435,10 +439,11 @@ const buildNodeServerCore = (
     taskSessions,
     messageDelivery,
     eventBus,
-    onBackgroundFailure,
+    logFailure,
   };
   const runnerRemoval = createNodeRunnerRemoval({
     ...shared,
+    removeUnusedConnections,
     subagents,
     notificationService,
     sessionSnoozes,
@@ -448,7 +453,6 @@ const buildNodeServerCore = (
     ...shared,
     runnerRemoval,
     live,
-    lifecycleLogger,
     observeWorkflowWorkspace,
   });
   const server = createNodeServerRouter(

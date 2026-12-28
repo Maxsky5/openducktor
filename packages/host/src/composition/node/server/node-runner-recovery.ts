@@ -1,22 +1,20 @@
-import type { NodeServerCoreInput } from "./node-server-core-types";
 import { Effect } from "effect";
 import { createRunnerRecovery } from "../../../application/runners/runner-recovery";
 import type { RunnerRemoval } from "../../../application/runners/runner-removal";
 import type { CommittedChange } from "../../../ports/server-instance-port";
-import { writeHostLifecycleLog, type HostLifecycleLogger } from "../../host-lifecycle";
+import type { FailureLog } from "../shared/node-host-lifecycle-logger";
 import type { NodeServerServices } from "./node-server-handlers";
 import type { AgentSessionLiveControlPort } from "../../../application/agent-sessions/agent-session-live-state-service";
 
 type RecoveryServices = Pick<
   NodeServerServices,
   "ports" | "messageDelivery" | "taskSessions" | "settingsConfig" | "eventBus"
-> &
-  Pick<NodeServerCoreInput, "onBackgroundFailure"> & {
-    live: AgentSessionLiveControlPort;
-    runnerRemoval: Pick<RunnerRemoval, "removed">;
-    lifecycleLogger: HostLifecycleLogger;
-    observeWorkflowWorkspace(workspaceId: string): void;
-  };
+> & {
+  live: AgentSessionLiveControlPort;
+  runnerRemoval: Pick<RunnerRemoval, "removed">;
+  logFailure: FailureLog;
+  observeWorkflowWorkspace(workspaceId: string): void;
+};
 
 export const createNodeRunnerRecovery = ({
   ports,
@@ -24,8 +22,7 @@ export const createNodeRunnerRecovery = ({
   taskSessions,
   settingsConfig,
   messageDelivery,
-  lifecycleLogger,
-  onBackgroundFailure,
+  logFailure,
   eventBus,
   observeWorkflowWorkspace,
   runnerRemoval,
@@ -72,10 +69,7 @@ export const createNodeRunnerRecovery = ({
     settingsConfig,
     live,
     messageDelivery,
-    logFailure: (message) =>
-      writeHostLifecycleLog(lifecycleLogger, "error", message).pipe(
-        Effect.catch(onBackgroundFailure),
-      ),
+    logFailure,
   });
   return { change, ...recovery };
 };

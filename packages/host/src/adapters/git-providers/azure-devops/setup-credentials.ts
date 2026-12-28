@@ -1,24 +1,30 @@
 import type { SecurePersistence } from "../../../infrastructure/security/os-secure-store";
 import { PublicClientApplication } from "@azure/msal-node";
-import { connectionScope } from "./connection-scope";
+import { connectionScope, type ReadOnlineFolders } from "./connection-scope";
 import { Effect } from "effect";
 import { HostValidationError, toHostOperationError } from "../../../effect/host-errors";
 import type { WorkspaceProviderSetupCredentialsPort } from "../../../ports/workspace-provider-setup-credentials-port";
 import { createAzureDevOpsConnectionAdapter } from "./connection";
 import type { AzureDevOpsCredentialIndex } from "./credential-index";
+import { requireClientId } from "./connection-validation";
+import { createAzureOrganizationConnections } from "./organization-connections";
 import type { AzureDevOpsProtectedStorage } from "./protected-storage";
-import type { AzureDevOpsPublicClientFactory } from "./public-client";
 import type { AzureDevOpsFetch } from "./rest-client";
+
+type PublishConnectionState = NonNullable<
+  Parameters<typeof createAzureDevOpsConnectionAdapter>[0]["publishConnectionState"]
+>;
 
 /** Stages credentials in memory and tracks each protected write so cleanup removes only owned data. */
 export const createWorkspaceProviderSetupCredentials = (input: {
   clientId: string | undefined;
   protectedStorage: AzureDevOpsProtectedStorage;
   credentialIndex: AzureDevOpsCredentialIndex;
+  readOnlineFolders: ReadOnlineFolders;
   fetchImplementation?: AzureDevOpsFetch;
-  publishConnectionState: NonNullable<
-    Parameters<typeof createAzureDevOpsConnectionAdapter>[0]["publishConnectionState"]
-  >;
+  publishConnectionState: PublishConnectionState;
+  /** Clients match this event by its attempt ID. An organization connection has no workspace. */
+  publishOrganizationConnectionState: PublishConnectionState;
 }): WorkspaceProviderSetupCredentialsPort => {
   const records = new Map<string, string>();
   const applications = new Map<string, PublicClientApplication>();
@@ -52,7 +58,7 @@ export const createWorkspaceProviderSetupCredentials = (input: {
     readConnection: (scope) => Effect.sync(() => records.get(`${scope}\nconnection`) ?? null),
     open: (scope, record) => Effect.succeed(memoryStore(`${scope}\n${record}`)),
   };
-  const publicClientFactory: AzureDevOpsPublicClientFactory = (clientId, _storage, scope) =>
+  const stagedApplication = (clientId: string, scope: string) =>
     Effect.sync(() => {
       let application = applications.get(scope);
       if (!application) {
@@ -71,7 +77,18 @@ export const createWorkspaceProviderSetupCredentials = (input: {
       list: () => Effect.succeed([]),
       forget: () => Effect.void,
     },
-    publicClientFactory,
+    publicClientFactory: (clientId, _storage, scope) => stagedApplication(clientId, scope),
+    publishConnectionState: (event) => {
+      if (organizationConnections.owns(event.workspaceId)) {
+        const { attemptId } = event;
+        // Other clients receive this event, so it does not name the connection.
+        input.publishOrganizationConnectionState({
+          ...event,
+          workspaceId: attemptId,
+          configurationFingerprint: attemptId,
+        });
+      } else input.publishConnectionState(event);
+    },
   });
   const connection = {
     ...stagedConnection,
@@ -84,8 +101,24 @@ export const createWorkspaceProviderSetupCredentials = (input: {
         ),
       ),
   };
+  const organizationConnections = createAzureOrganizationConnections({
+    staged: {
+      connection,
+      storage: memoryStorage,
+      applications,
+      createApplication: (scope) =>
+        Effect.flatMap(requireClientId(input.clientId), (clientId) =>
+          stagedApplication(clientId, scope),
+        ),
+    },
+    protectedStorage: input.protectedStorage,
+    credentialIndex: input.credentialIndex,
+    readOnlineFolders: input.readOnlineFolders,
+    fetchImplementation: input.fetchImplementation,
+  });
   return {
     connection,
+    organizationConnections,
     complete(source) {
       return Effect.gen(function* () {
         const repository = source.git.provider?.repository;

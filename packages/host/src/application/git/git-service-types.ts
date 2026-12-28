@@ -53,6 +53,7 @@ export type GitServiceError =
   | WorktreeFileError;
 
 export type GitService = {
+  cancelClone(destination: string): Effect.Effect<boolean>;
   canonicalizePath(input: GitPathInput): Effect.Effect<string, GitServiceError>;
   getBranches(input: GitScopeInput): Effect.Effect<GitBranch[], GitServiceError>;
   getCurrentBranch(input: GitScopeInput): Effect.Effect<GitCurrentBranch, GitServiceError>;

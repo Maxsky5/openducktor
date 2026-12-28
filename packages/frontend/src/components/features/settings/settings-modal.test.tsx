@@ -647,6 +647,7 @@ function renderSettings(
       commands: { digest: null, items: [] },
       workflows: [],
       overrides: {},
+      local: {},
       effective: {
         environment: {},
         defaultTargetBranch: { branch: "main" },

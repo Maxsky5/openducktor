@@ -1,14 +1,15 @@
 import { describe, expect, mock, test, spyOn } from "bun:test";
-import {
-  PublicClientApplication,
-  type DeviceCodeRequest,
-  type AuthenticationResult,
-} from "@azure/msal-node";
-import type { IPersistence } from "@azure/msal-node-extensions";
+import { PublicClientApplication, type DeviceCodeRequest } from "@azure/msal-node";
 import type { AzureDevOpsRepository } from "@openducktor/contracts";
 import { connectionScope } from "./connection-scope";
 import { Effect, Fiber } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
+import {
+  memoryCredentialIndex,
+  memoryProtectedStorage,
+  sendDeviceCode,
+  signInResult,
+} from "./connection.test-support";
 import type { AzureDevOpsCredentialIndex, AzureDevOpsCredentialScope } from "./credential-index";
 import type { AzureDevOpsProtectedStorage } from "./protected-storage";
 import { createWorkspaceProviderSetupCredentials } from "./setup-credentials";
@@ -28,51 +29,47 @@ const source = providerWorkspaceFixture({
   git: { provider: { id: "azure_devops", enabled: true, repository } },
 });
 const destination = providerWorkspaceFixture({ ...source, workspaceId: "repo" });
-const logger = new PublicClientApplication({ auth: { clientId: "client" } }).getLogger();
+const cloudRepository: AzureDevOpsRepository = {
+  ...repository,
+  deployment: "services",
+  serviceUrl: "https://dev.azure.com",
+  organization: "org",
+};
+const config = providerWorkspaceFixture({
+  ...source,
+  git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
+});
 function harness() {
   const records = new Map<string, string>();
   const scopes = new Map<string, AzureDevOpsCredentialScope>();
   let rejectPat = false;
   let failIndex = false;
   let failDelete = false;
-  const persistence = (key: string): IPersistence => ({
-    save: async (value) => {
-      records.set(key, value);
-    },
-    load: async () => records.get(key) ?? null,
-    delete: async () => {
-      if (failDelete) throw new Error("Delete unavailable");
-      return records.delete(key);
-    },
-    reloadNecessary: async () => false,
-    getFilePath: () => key,
-    getLogger: () => logger,
-    verifyPersistence: async () => true,
-    createForPersistenceValidation: async () => persistence(key),
-  });
-  const open = mock((scope: string, record: "connection" | "msal") =>
-    Effect.succeed(persistence(`${scope}:${record}`)),
+  const memory = memoryProtectedStorage(records);
+  const open = mock((...input: Parameters<AzureDevOpsProtectedStorage["open"]>) =>
+    Effect.map(memory.open(...input), (store) => ({
+      ...store,
+      delete: async () => {
+        if (failDelete) throw new Error("Delete unavailable");
+        return store.delete();
+      },
+    })),
   );
-  const storage: AzureDevOpsProtectedStorage = {
-    cachePlugin: () => Effect.die("unexpected cache access"),
-    readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
-    open,
-  };
+  const memoryIndex = memoryCredentialIndex(scopes);
   const index: AzureDevOpsCredentialIndex = {
-    list: () => Effect.succeed([...scopes.values()]),
-    forget: (_workspaceId, scope) =>
-      Effect.sync(() => {
-        scopes.delete(scope);
-      }),
-    register: (_workspaceId, scope) =>
-      Effect.suspend(() => {
-        scopes.set(scope.scope, scope);
-        return failIndex
-          ? Effect.fail(
-              new HostOperationError({ operation: "index", message: "Index unavailable" }),
-            )
-          : Effect.void;
-      }),
+    ...memoryIndex,
+    register: (workspaceId, scope) =>
+      memoryIndex
+        .register(workspaceId, scope)
+        .pipe(
+          Effect.andThen(() =>
+            failIndex
+              ? Effect.fail(
+                  new HostOperationError({ operation: "index", message: "Index unavailable" }),
+                )
+              : Effect.void,
+          ),
+        ),
   };
   const fetchImplementation = mock(async () =>
     Response.json(
@@ -84,10 +81,12 @@ function harness() {
   const events = mock(() => connected.resolve());
   const adapter = createWorkspaceProviderSetupCredentials({
     clientId: "client",
-    protectedStorage: storage,
+    protectedStorage: { ...memory, open },
     credentialIndex: index,
+    readOnlineFolders: () => Effect.die("Unexpected checkout read"),
     fetchImplementation,
     publishConnectionState: events,
+    publishOrganizationConnectionState: () => undefined,
   });
   return {
     adapter,
@@ -127,50 +126,13 @@ describe("workspace setup credentials", () => {
     expect(h.scopes.size).toBe(1);
   });
   test("transfers a cloud cache, protects an existing cache, and drops it after PAT replacement", async () => {
-    const cloudRepository: AzureDevOpsRepository = {
-      ...repository,
-      deployment: "services",
-      serviceUrl: "https://dev.azure.com",
-      organization: "org",
-    };
-    const config = providerWorkspaceFixture({
-      ...source,
-      git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
-    });
     const target = providerWorkspaceFixture({ ...config, workspaceId: "repo" });
-    const result: AuthenticationResult = {
-      authority: "https://login.microsoftonline.com/common",
-      uniqueId: "local",
-      tenantId: "tenant",
-      scopes: [],
-      account: {
-        homeAccountId: "home",
-        environment: "login.microsoftonline.com",
-        tenantId: "tenant",
-        username: "user",
-        localAccountId: "local",
-      },
-      idToken: "",
-      idTokenClaims: {},
-      accessToken: "token",
-      fromCache: false,
-      expiresOn: null,
-      correlationId: "correlation",
-      tokenType: "Bearer",
-    };
     const acquire = spyOn(
       PublicClientApplication.prototype,
       "acquireTokenByDeviceCode",
     ).mockImplementation(async (request) => {
-      request.deviceCodeCallback?.({
-        verificationUri: "https://microsoft.com/devicelogin",
-        userCode: "CODE",
-        expiresIn: 60,
-        interval: 5,
-        message: "Sign in",
-        deviceCode: "device",
-      });
-      return result;
+      sendDeviceCode(request);
+      return signInResult("home");
     });
     try {
       const h = harness();
@@ -230,16 +192,6 @@ describe("workspace setup credentials", () => {
   });
   test("releases a cloud attempt before Microsoft returns its device code", async () => {
     const h = harness();
-    const cloudRepository: AzureDevOpsRepository = {
-      ...repository,
-      deployment: "services",
-      serviceUrl: "https://dev.azure.com",
-      organization: "org",
-    };
-    const config = providerWorkspaceFixture({
-      ...source,
-      git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
-    });
     const entered = Promise.withResolvers<void>();
     const completion = Promise.withResolvers<null>();
     const acquire = spyOn(
@@ -343,16 +295,6 @@ describe("workspace setup credentials", () => {
   });
   test("cancels an owned cloud attempt and ignores a late Microsoft callback", async () => {
     const h = harness();
-    const cloudRepository: AzureDevOpsRepository = {
-      ...repository,
-      deployment: "services",
-      serviceUrl: "https://dev.azure.com",
-      organization: "org",
-    };
-    const config = providerWorkspaceFixture({
-      ...source,
-      git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
-    });
     const requests: DeviceCodeRequest[] = [];
     const completion = Promise.withResolvers<null>();
     const acquire = spyOn(
@@ -360,14 +302,7 @@ describe("workspace setup credentials", () => {
       "acquireTokenByDeviceCode",
     ).mockImplementation(async (value) => {
       requests.push(value);
-      value.deviceCodeCallback?.({
-        verificationUri: "https://microsoft.com/devicelogin",
-        userCode: "CODE",
-        expiresIn: 60,
-        interval: 5,
-        message: "Sign in",
-        deviceCode: "device",
-      });
+      sendDeviceCode(value);
       return completion.promise;
     });
     try {

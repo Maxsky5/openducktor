@@ -47,17 +47,17 @@ const themeLabelId = "onboarding-theme-label";
 function OnboardingHeader({ actions }: { actions?: ReactNode }): ReactElement {
   const { themePreference, setThemePreference } = useTheme();
   return (
-    <header className="electron-titlebar-safe-area -mt-5 flex items-center justify-between gap-4 pt-5 pb-5 sm:-mt-7 sm:pt-7">
+    <header className="electron-titlebar-safe-area -mt-5 flex items-center justify-between gap-2 pt-5 pb-5 sm:gap-4 sm:-mt-7 sm:pt-7">
       <div className="flex items-center gap-3">
         <OpenDucktorMark className="size-9" />
-        <div className="flex flex-col">
+        <div className="hidden flex-col sm:flex">
           <span className="text-base font-semibold tracking-tight">OpenDucktor</span>
           {APP_VERSION ? (
             <span className="text-xs text-muted-foreground">{APP_VERSION}</span>
           ) : null}
         </div>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-1 sm:gap-2">
         <HostSwitcher />
         {actions}
         <span id={themeLabelId} className="sr-only">
@@ -67,7 +67,7 @@ function OnboardingHeader({ actions }: { actions?: ReactNode }): ReactElement {
           value={themePreference}
           onValueChange={setThemePreference}
           triggerAriaLabelledBy={themeLabelId}
-          triggerClassName="w-44"
+          triggerClassName="w-44 max-sm:w-[min(9rem,37vw)] max-sm:px-2"
         />
       </div>
     </header>
@@ -139,7 +139,7 @@ export function OnboardingLayout({
       className="max-w-[1120px]"
     >
       <nav
-        className="rounded-2xl border border-border bg-card px-4 py-4 shadow-sm sm:px-10 sm:py-5"
+        className="rounded-2xl border border-border bg-card px-1 py-3 shadow-sm sm:px-10 sm:py-5"
         aria-label="Onboarding progress"
       >
         <ol className="grid grid-cols-4">
@@ -180,7 +180,7 @@ export function OnboardingLayout({
                   </span>
                   <span
                     className={cn(
-                      "mt-2.5 block max-w-full truncate px-1 text-xs font-semibold sm:text-sm",
+                      "mt-2.5 block max-w-full text-[10px] min-[380px]:text-xs font-semibold sm:px-1 sm:text-sm",
                       current ? "text-foreground" : "text-muted-foreground",
                       complete && "text-foreground",
                     )}

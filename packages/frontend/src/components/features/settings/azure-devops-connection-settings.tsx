@@ -222,16 +222,40 @@ function ManagedConnection({
         ) : null}
       </div>
       {showConnectionActions ? (
-        <ConnectionActions controller={controller} disabled={disabled} />
+        <AzureDevOpsConnectionActions
+          controller={{ ...controller, canConnect: connectionInput !== null }}
+          disabled={disabled}
+        />
       ) : null}
     </section>
   );
 }
 
-function ConnectionActions({
+type ConnectionActionsProps = {
+  controller: Pick<
+    AzureDevOpsConnectionController,
+    | "cancelSignIn"
+    | "connectionState"
+    | "httpConsentSaved"
+    | "isMutatingConnection"
+    | "pat"
+    | "savePat"
+    | "setPat"
+    | "startSignIn"
+    | "updatesReady"
+  > & {
+    draft: Pick<AzureDevOpsConnectionController["draft"], "deployment">;
+    /** Whether the target of the connection is complete. */
+    canConnect: boolean;
+  };
+  disabled: boolean;
+};
+
+/** Microsoft sign-in and token entry, for a repository or for one organization. */
+export function AzureDevOpsConnectionActions({
   controller,
   disabled,
-}: Pick<AzureDevOpsConnectionSettingsProps, "controller" | "disabled">): ReactElement {
+}: ConnectionActionsProps): ReactElement {
   if (
     controller.draft.deployment === "server" ||
     (controller.connectionState.status === "connected" &&
@@ -242,13 +266,10 @@ function ConnectionActions({
   return <ServicesConnectionActions controller={controller} disabled={disabled} />;
 }
 
-function ServicesConnectionActions({
-  controller,
-  disabled,
-}: Pick<AzureDevOpsConnectionSettingsProps, "controller" | "disabled">): ReactElement {
+function ServicesConnectionActions({ controller, disabled }: ConnectionActionsProps): ReactElement {
   const signInDisabled =
     disabled ||
-    !controller.connectionInput ||
+    !controller.canConnect ||
     controller.isMutatingConnection ||
     !controller.updatesReady;
 
@@ -314,16 +335,15 @@ function PatConnectionActions({
   controller,
   disabled,
   stacked = false,
-}: Pick<AzureDevOpsConnectionSettingsProps, "controller" | "disabled"> & {
+}: ConnectionActionsProps & {
   stacked?: boolean;
 }): ReactElement {
-  const { connectionInput, httpConsentSaved, isMutatingConnection, pat, savePat, setPat } =
-    controller;
+  const { canConnect, httpConsentSaved, isMutatingConnection, pat, savePat, setPat } = controller;
   const replacing =
     controller.connectionState.status === "connected" &&
     controller.connectionState.account === null;
   const inputDisabled = disabled || isMutatingConnection;
-  const saveDisabled = inputDisabled || !connectionInput || !pat.trim() || !httpConsentSaved;
+  const saveDisabled = inputDisabled || !canConnect || !pat.trim() || !httpConsentSaved;
   let helpText = "The token needs Code read and write, Build read, and repository policy access.";
   if (!httpConsentSaved) {
     helpText = "Confirm the HTTP connection in Repository before using a PAT.";

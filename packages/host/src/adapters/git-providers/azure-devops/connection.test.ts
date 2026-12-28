@@ -54,6 +54,7 @@ const createConnection = (input: Partial<AdapterInput> = {}) =>
     clientId: undefined,
     credentialIndex: memoryCredentialIndex(),
     protectedStorage: memoryProtectedStorage(),
+    readOnlineFolders: () => Effect.succeed([]),
     fetchImplementation: async () => repositoryResponse(),
     ...input,
   });
@@ -83,10 +84,13 @@ describe("Azure DevOps connection", () => {
     const scopes = new Map<string, AzureDevOpsCredentialScope>([
       [otherProject, { scope: otherProject, deployment: "services" }],
     ]);
+    let folders: string[] = [];
+    const readOnlineFolders = mock(() => Effect.succeed(folders));
     const connection = createConnection({
       clientId: "client-id",
       credentialIndex: memoryCredentialIndex(scopes),
       protectedStorage: memoryProtectedStorage(records),
+      readOnlineFolders,
       publicClientFactory: signInClient(() => new Promise(() => {})),
     });
     const header = async (config: typeof first | typeof server) =>
@@ -107,8 +111,15 @@ describe("Azure DevOps connection", () => {
     expect(await header(server)).toBe(basic("one"));
     expect(await state(second)).toEqual({ status: "disconnected" });
 
+    // One connection needs no runner.
+    expect(readOnlineFolders).not.toHaveBeenCalled();
+
     await run(connection.replacePat(second, cloudRepository, "two"));
     await expect(header(server)).rejects.toThrow("Several Azure DevOps connections");
+    folders = ["/third", "/second"];
+    expect(await header(server)).toBe(basic("two"));
+    folders = ["/first", "/second"];
+    expect(await header(server)).toBe(basic("one"));
 
     // A repeated disconnect removes only the connection of its own checkout.
     await run(connection.disconnect(second, cloudRepository));
@@ -239,6 +250,35 @@ describe("Azure DevOps connection", () => {
     });
 
     await expect(run(connection.replacePat(repoConfig, repository, "secret"))).rejects.toThrow();
+    expect(records.size).toBe(0);
+  });
+
+  test("removes the connections of unused folders, and of every folder with the workspace", async () => {
+    const at = (repoPath: string) => ({ ...cloudRepoConfig, repoPath });
+    const other = { ...cloudRepository, project: "Other" };
+    const scopes = new Map<string, AzureDevOpsCredentialScope>();
+    const records = new Map<string, string>();
+    const connection = createConnection({
+      credentialIndex: memoryCredentialIndex(scopes),
+      protectedStorage: memoryProtectedStorage(records),
+      fetchImplementation: async (input) =>
+        repositoryResponse(String(input).includes("/Other/") ? other : cloudRepository),
+    });
+    await run(connection.replacePat(at("/old"), cloudRepository, "old"));
+    await run(connection.replacePat(at("/old"), other, "old-project"));
+    await run(connection.replacePat(at("/old-2"), cloudRepository, "neighbor"));
+    await run(connection.replacePat(at("/new"), cloudRepository, "new"));
+
+    await run(connection.removeUnusedCredentials(cloudRepoConfig, ["/old-2", "/new"], "/old"));
+    const left = [at("/old-2"), at("/new")].map((config) =>
+      connectionScope(config, cloudRepository),
+    );
+    expect([...scopes.keys()]).toEqual(left);
+    expect([...records.keys()]).toEqual(left.map((scope) => `${scope}:connection`));
+
+    // No runner reports a folder, such as after a move.
+    await run(connection.removeWorkspaceCredentials(cloudRepoConfig, []));
+    expect(scopes.size).toBe(0);
     expect(records.size).toBe(0);
   });
 

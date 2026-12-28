@@ -422,7 +422,7 @@ const problemOf = (state: SharedSettingsFileState): SharedFileProblem | null =>
 const COMMANDS_CHANGED_PROBLEM: SharedFileProblem = {
   path: SHARED_SETTINGS_FILE_PATH,
   message: "The shared commands changed since you trusted this file.",
-  nextAction: "Review the commands in Repository Settings and trust them again.",
+  nextAction: "Open Runners, review the commands of this repository and trust them again.",
 };
 
 /**

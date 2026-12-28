@@ -4,6 +4,7 @@ import {
   sharedCopyPathSchema,
   namingModelSchema,
   workspaceEnvironmentSchema,
+  localCheckoutValuesSchema,
   machineValuesSchema,
   persistedAgentModelDefaultSchema,
   repoActionListSchema,
@@ -299,6 +300,8 @@ export const repoSharedSettingsReviewSchema = z.strictObject({
   commands: sharedCommandsReviewSchema,
   workflows: z.array(sharedWorkflowFileReviewSchema),
   overrides: machineValuesSchema,
+  /** The values that an upgrade kept on this checkout. */
+  local: localCheckoutValuesSchema,
   /** The effective values. Blocked settings show their local values. */
   effective: sharedRepoSettingsValuesSchema,
   /** The source of each scalar setting and each keyed entry, in the order of the file fields. */

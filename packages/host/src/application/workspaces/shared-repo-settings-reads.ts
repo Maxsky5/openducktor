@@ -142,8 +142,9 @@ export const readCheckoutSharedSettings = (
   );
 
 /**
- * The settings of a checkout that has no trusted file: the saved values. The saved default can
- * name a repository action or no action, so the default follows `effectiveDefaultActionId`.
+ * The settings of a checkout that has no trusted file, or of the server alone: the saved values.
+ * The saved default can name a repository action, a runner action, or no action, so the default
+ * follows `effectiveDefaultActionId`.
  */
 export const localRepoSettingsRead = (saved: RepoConfig): RepoSettingsRead => {
   const { items, defaultActionId } = saved.actions;
@@ -233,8 +234,8 @@ export const requireShared = <const Needs extends readonly SharedSettingNeed[]>(
   if (!resolution.blocked || blockedNeeds.length === 0) return Effect.succeed(resolution.config);
   const { problem } = resolution.blocked;
   const advice = blockedNeeds.some(isWholeKeyedNeed)
-    ? "A local override replaces one entry, not a whole setting. To continue, fix the file or revoke trust in Repository Settings."
-    : "To continue without the file, set a local override for these settings or revoke trust in Repository Settings.";
+    ? "A local override replaces one entry, not a whole setting. To continue, fix the file or revoke trust under Runners."
+    : "To continue without the file, set a local override for these settings or revoke trust under Runners.";
   return Effect.fail(
     new HostValidationError({
       field: problem.field ? `${problem.path}:${problem.field}` : problem.path,

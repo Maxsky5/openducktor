@@ -38,10 +38,11 @@ export const setupTargetBranchesOptions = (
         WorkspaceProviderSetupTargetBranches,
         QueryKey
       >({
-        // The branches do not depend on the provider choice, so a return to the step shows the last
-        // read while Git is read again, for example after a first commit. The setup removes its
-        // queries when it ends.
-        queryKey: [...workspaceProviderSetupKeys.session(ref.setupId), "target-branches"],
+        // Provider detection can advance the revision before Git answers. The host rejects a
+        // stale revision. Keep a previous branch list visible only for this same checkout.
+        queryKey: workspaceProviderSetupKeys.read(ref, "target-branches"),
+        placeholderData: (data, previous) =>
+          previous?.queryKey[1] === ref.setupId ? data : undefined,
         queryFn: () => client.workspaceProviderSetupTargetBranches(ref),
         retry: false,
         staleTime: 0,
