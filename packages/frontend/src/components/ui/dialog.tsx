@@ -12,42 +12,32 @@ import { DialogLoadingContent } from "./dialog-loading";
 import { DialogLoadingContext } from "./dialog-loading-context";
 import { afterDialogCloseAutoFocus } from "./open-dialogs";
 
-function assignRef<T>(ref: React.Ref<T> | undefined, value: T): () => void {
-  if (!ref) return () => {};
-  if ("current" in ref) {
-    ref.current = value;
-    return () => {
-      ref.current = null;
-    };
-  }
-  const releaseRef = ref(value);
-  return () => {
-    if (releaseRef) releaseRef();
-    else ref(null);
-  };
-}
-
-type DialogBodyBleed =
-  | boolean
-  | {
-      /** Horizontal margin bled into `DialogContent`'s padding (defaults to `1.5rem`). */
-      x?: string;
-      smX?: string;
-      /** Target horizontal content inset from the dialog border (defaults to `x`). */
-      inset?: string;
-      smInset?: string;
-    };
-
-type DialogBodyStyle = React.CSSProperties & Partial<Record<`--dialog-bleed-${string}`, string>>;
-
-function dialogBodyBleedStyle(bleed: DialogBodyBleed | undefined): DialogBodyStyle | undefined {
-  if (!bleed || bleed === true) return undefined;
-  const vars: DialogBodyStyle = {};
-  if (bleed.x) vars["--dialog-bleed-x"] = bleed.x;
-  if (bleed.smX) vars["--dialog-bleed-x-sm"] = bleed.smX;
-  if (bleed.inset) vars["--dialog-bleed-inset"] = bleed.inset;
-  if (bleed.smInset) vars["--dialog-bleed-inset-sm"] = bleed.smInset;
-  return vars;
+function useObservedRef<T extends HTMLElement>(
+  ref: React.Ref<T> | undefined,
+  observe: ((element: T) => () => void) | null,
+): React.Ref<T> | undefined {
+  const callbackRef = useCallback(
+    (element: T | null) => {
+      if (!element || !observe) return;
+      const stopObserving = observe(element);
+      if (!ref) return stopObserving;
+      if ("current" in ref) {
+        ref.current = element;
+        return () => {
+          stopObserving();
+          ref.current = null;
+        };
+      }
+      const releaseRef = ref(element);
+      return () => {
+        stopObserving();
+        if (releaseRef) releaseRef();
+        else ref(null);
+      };
+    },
+    [observe, ref],
+  );
+  return observe ? callbackRef : ref;
 }
 
 function Dialog(props: React.ComponentProps<typeof DialogRoot>) {
@@ -119,18 +109,7 @@ function DialogContent({
     () => (loading === undefined ? null : { loading: isLoading, label: loadingLabel }),
     [loading, isLoading, loadingLabel],
   );
-  const setContentRef = useCallback(
-    (element: HTMLDivElement | null) => {
-      if (!element) return;
-      const stopObserving = shouldResize ? observeDialogResize(element) : () => {};
-      const releaseRef = assignRef(ref, element);
-      return () => {
-        stopObserving();
-        releaseRef();
-      };
-    },
-    [shouldResize, ref],
-  );
+  const contentRef = useObservedRef(ref, shouldResize ? observeDialogResize : null);
   const renderedCloseButton =
     closeButton === undefined ? (
       <DialogPrimitive.Close
@@ -172,9 +151,9 @@ function DialogContent({
           data-slot="dialog-content"
           data-page-occluder=""
           data-motion={motion}
-          ref={setContentRef}
+          ref={contentRef}
           className={cn(
-            "t-modal pointer-events-auto relative z-[70] flex outline-none w-full min-h-0 max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-hidden rounded-xl border border-overlay-border bg-dialog p-6 shadow-xl",
+            "t-modal pointer-events-auto relative z-[70] flex outline-none w-full min-h-0 max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-hidden rounded-xl border border-overlay-border bg-dialog [--dialog-px:1.5rem] px-[var(--dialog-px)] py-6 shadow-xl",
             shouldResize && "t-resize",
             className,
           )}
@@ -197,42 +176,27 @@ function DialogBody({
   className,
   children,
   ref,
-  style,
   ...props
 }: React.ComponentProps<"div"> & {
   /**
    * Bleeds the body scrollport to the edges of a padded `DialogContent` while keeping content
    * aligned with the header and footer regardless of scrollbar gutter reservation.
    */
-  bleed?: DialogBodyBleed;
+  bleed?: boolean;
 }) {
   const state = useContext(DialogLoadingContext);
   const loading = state?.loading === true;
-  const hasBleed = Boolean(bleed);
-  const setBodyRef = useCallback(
-    (element: HTMLDivElement | null) => {
-      if (!element) return;
-      const stopObserving = hasBleed ? observeDialogBodyGutter(element) : () => {};
-      const releaseRef = assignRef(ref, element);
-      return () => {
-        stopObserving();
-        releaseRef();
-      };
-    },
-    [hasBleed, ref],
-  );
-  const bleedStyle = dialogBodyBleedStyle(bleed);
+  const bodyRef = useObservedRef(ref, bleed ? observeDialogBodyGutter : null);
   return (
     <div
       data-slot="dialog-body"
-      data-dialog-bleed={hasBleed ? "" : undefined}
-      ref={setBodyRef}
+      data-dialog-bleed={bleed ? "" : undefined}
+      ref={bodyRef}
       className={cn(
         "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain",
         className,
-        loading && !hasBleed && "px-6",
+        loading && !bleed && "px-6",
       )}
-      style={bleedStyle ? { ...bleedStyle, ...style } : style}
       {...props}
       aria-busy={loading || undefined}
     >
@@ -267,7 +231,7 @@ function DialogFooter({ className, style, ...props }: React.ComponentProps<"div"
     <div
       data-slot="dialog-footer"
       className={cn(
-        "mt-6 flex shrink-0 flex-col-reverse justify-between gap-2 bg-dialog [&_button]:min-h-11 sm:flex-row sm:[&_button]:min-h-9",
+        "mt-6 flex shrink-0 flex-col-reverse flex-wrap justify-between gap-2 bg-dialog [&_button]:min-h-11 sm:flex-row sm:[&_button]:min-h-9",
         className,
       )}
       {...props}

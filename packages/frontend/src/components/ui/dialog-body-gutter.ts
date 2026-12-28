@@ -5,13 +5,19 @@
  */
 export function observeDialogBodyGutter(element: HTMLDivElement): () => void {
   let previousGutter = 0;
+  let previousBorderInline: number | null = null;
+  let previousContentInline: number | null = null;
   let frame: number | null = null;
   const sync = () => {
-    const style = getComputedStyle(element);
-    const borderX =
-      (Number.parseFloat(style.borderLeftWidth) || 0) +
-      (Number.parseFloat(style.borderRightWidth) || 0);
-    const gutter = Math.max(0, Math.round(element.offsetWidth - element.clientWidth - borderX));
+    const delta = element.offsetWidth - element.clientWidth;
+    let gutter = 0;
+    if (delta > 0) {
+      const style = getComputedStyle(element);
+      const borderX =
+        (Number.parseFloat(style.borderLeftWidth) || 0) +
+        (Number.parseFloat(style.borderRightWidth) || 0);
+      gutter = Math.max(0, Math.round(delta - borderX));
+    }
     if (gutter === previousGutter) return;
     previousGutter = gutter;
     if (gutter === 0) {
@@ -27,8 +33,20 @@ export function observeDialogBodyGutter(element: HTMLDivElement): () => void {
       sync();
     });
   };
+  const onResize: ResizeObserverCallback = ([entry]) => {
+    const borderInline = entry?.borderBoxSize?.[0]?.inlineSize;
+    const contentInline = entry?.contentBoxSize?.[0]?.inlineSize;
+    if (borderInline !== undefined && contentInline !== undefined) {
+      if (borderInline === previousBorderInline && contentInline === previousContentInline) {
+        return;
+      }
+      previousBorderInline = borderInline;
+      previousContentInline = contentInline;
+    }
+    scheduleSync();
+  };
   sync();
-  const observer = new ResizeObserver(scheduleSync);
+  const observer = new ResizeObserver(onResize);
   observer.observe(element);
   return () => {
     if (frame !== null) cancelAnimationFrame(frame);

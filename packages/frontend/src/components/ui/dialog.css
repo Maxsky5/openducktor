@@ -115,27 +115,25 @@
 }
 
 @layer components {
+  /* Let a direct form wrapper participate in DialogContent's flex column so DialogBody can scroll
+     without every form dialog repeating flex layout classes. */
+  [data-slot="dialog-content"] > form {
+    display: flex;
+    min-height: 0;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+
   /* Bleed DialogBody to the edges of a padded DialogContent while subtracting the live vertical
      scrollbar gutter from the right inset so body content aligns with header and footer. */
   [data-dialog-bleed] {
-    --dialog-bleed-active-x: var(--dialog-bleed-x, 1.5rem);
-    --dialog-bleed-active-inset: var(--dialog-bleed-inset, var(--dialog-bleed-active-x));
-    margin-inline: calc(var(--dialog-bleed-active-x) * -1);
-    padding-inline-start: var(--dialog-bleed-active-inset);
+    margin-inline: calc(var(--dialog-px, 1.5rem) * -1);
+    padding-inline-start: var(--dialog-px, 1.5rem);
     padding-inline-end: max(
       0px,
-      calc(var(--dialog-bleed-active-inset) - var(--dialog-scrollbar-gutter, 0px))
+      calc(var(--dialog-px, 1.5rem) - var(--dialog-scrollbar-gutter, 0px))
     );
-  }
-
-  @media (width >= 40rem) {
-    [data-dialog-bleed] {
-      --dialog-bleed-active-x: var(--dialog-bleed-x-sm, var(--dialog-bleed-x, 1.5rem));
-      --dialog-bleed-active-inset: var(
-        --dialog-bleed-inset-sm,
-        var(--dialog-bleed-inset, var(--dialog-bleed-active-x))
-      );
-    }
   }
 }
 

@@ -71,7 +71,7 @@ export function RepoActionDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent ref={setContentElement} className="p-0 sm:max-w-lg">
-        <form className="flex min-h-0 flex-1 flex-col" onSubmit={save}>
+        <form onSubmit={save}>
           <DialogHeader className="border-b border-border px-6 py-4">
             <DialogTitle>{action ? "Edit action" : "Add action"}</DialogTitle>
             <DialogDescription>
