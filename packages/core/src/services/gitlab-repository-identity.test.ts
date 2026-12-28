@@ -2,18 +2,14 @@ import { describe, expect, test } from "bun:test";
 import {
   canonicalGitlabInstanceUrl,
   gitlabInstanceLabel,
-  gitlabRepositoryFromRemote,
+  gitlabRepositoryFromRemoteUrl,
   gitlabRepositoryKey,
   gitlabResolvedRepositoryIdentity,
   gitlabTokenPageUrl,
   isGitlabHost,
-  parseGitlabRemoteUrl,
 } from "./gitlab-repository-identity";
 
-const fromRemote = (url: string, known: string[] = []) => {
-  const remote = parseGitlabRemoteUrl(url);
-  return remote ? gitlabRepositoryFromRemote(remote, known) : null;
-};
+const fromRemote = (url: string, known: string[] = []) => gitlabRepositoryFromRemoteUrl(url, known);
 
 describe("GitLab repository identity", () => {
   test("canonicalizes instance URLs and keeps a sub-path", () => {

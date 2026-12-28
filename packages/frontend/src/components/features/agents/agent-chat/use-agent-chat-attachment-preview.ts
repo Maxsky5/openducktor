@@ -18,7 +18,7 @@ export type AgentChatAttachmentPreviewTarget = Pick<
   id: string;
   name: string;
   kind: AgentAttachmentReference["kind"];
-  mime?: string;
+  mime?: string | undefined;
   path?: string;
   file?: DeviceFileReference;
   localPreviewAvailable?: boolean;

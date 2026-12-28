@@ -6,11 +6,7 @@ import {
   type RuntimeDescriptor,
   type RuntimeKind,
 } from "@openducktor/contracts";
-import {
-  isOdtWorkflowMutationToolName,
-  retiredArtifactToolName,
-  toOdtWorkflowToolDisplayName,
-} from "@openducktor/core";
+import { retiredArtifactToolName, toOdtWorkflowToolDisplayName } from "@openducktor/core";
 import { findRuntimeDefinition } from "../../lib/agent-runtime";
 import { designerToolTitle } from "../messages/designer-tool-call";
 import {
@@ -126,7 +122,7 @@ const buildRuntimePresentation = ({
         displayLabel?.trim() ||
         retiredTool?.slice(4) ||
         toOdtWorkflowToolDisplayName(toolName, workflowToolAliasesByCanonical);
-      return retiredTool || isOdtWorkflowMutationToolName(toolName, workflowToolAliasesByCanonical)
+      return retiredTool
         ? { kind: "workflow", displayName, odtTool }
         : { kind: "regular", displayName };
     },

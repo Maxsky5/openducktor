@@ -32,11 +32,11 @@ const { resolveModelSelectionForModelChange } = await importProduct<{
   resolveModelSelectionForModelChange: (input: {
     catalog: Catalog;
     currentSelection: null;
-    modelKey: string;
+    model: CatalogModel;
     runtimeKind: RuntimeKind;
     preferredVariant: string;
     preferredSpeed: undefined;
-  }) => { variant?: string } | null;
+  }) => { variant?: string };
 }>("packages/core/src/services/model-selection-state.ts");
 // SAFETY: The test compares the rendered labels with the desktop formatter.
 const { effortLabel } = await importProduct<{ effortLabel: (value: string) => string }>(
@@ -92,15 +92,17 @@ describe("the copied model picker", () => {
         variants: model.variants,
       })),
     );
+    const model = catalog.models.find(({ modelId }) => modelId === SPEC_PICKED.model);
+    if (!model) throw new Error(`The catalog has no model ${SPEC_PICKED.model}.`);
     const picked = resolveModelSelectionForModelChange({
       catalog,
       currentSelection: null,
-      modelKey: `antigravity/${SPEC_PICKED.model}`,
+      model,
       runtimeKind: "antigravity",
       preferredVariant: SPEC_PICKED.effort,
       preferredSpeed: undefined,
     });
-    expect(picked?.variant).toBe(SPEC_PICKED.effort);
+    expect(picked.variant).toBe(SPEC_PICKED.effort);
   });
 
   test("the words of the picker and of the role defaults come from the product", async () => {

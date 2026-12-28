@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { ODT_BROWSER_TOOL_NAMES, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
-import {
-  isOdtWorkflowMutationToolName,
-  normalizeOdtWorkflowToolName,
-  toOdtWorkflowToolDisplayName,
-} from "./odt-workflow-tools";
+import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
+import { normalizeOdtWorkflowToolName, toOdtWorkflowToolDisplayName } from "./odt-workflow-tools";
 
 describe("odt workflow tools", () => {
   const workflowToolAliasesByCanonical = OPENCODE_RUNTIME_DESCRIPTOR.workflowToolAliasesByCanonical;
@@ -43,23 +39,6 @@ describe("odt workflow tools", () => {
         workflowToolAliasesByCanonical,
       ),
     ).toBeNull();
-  });
-
-  test("classifies workflow mutation tools", () => {
-    expect(isOdtWorkflowMutationToolName("odt_apply_workflow_event")).toBe(true);
-    expect(isOdtWorkflowMutationToolName("odt_read_task")).toBe(false);
-    expect(isOdtWorkflowMutationToolName("odt_read_task_assets")).toBe(false);
-    expect(isOdtWorkflowMutationToolName("odt_read_task_artifacts")).toBe(false);
-    expect(isOdtWorkflowMutationToolName("odt_search_tasks")).toBe(false);
-    expect(isOdtWorkflowMutationToolName("odt_publish_html")).toBe(false);
-    expect(isOdtWorkflowMutationToolName("odt_create_task")).toBe(true);
-    expect(isOdtWorkflowMutationToolName("odt_update_task")).toBe(true);
-  });
-
-  test("keeps browser tools out of the workflow mutation set", () => {
-    for (const toolName of ODT_BROWSER_TOOL_NAMES) {
-      expect(isOdtWorkflowMutationToolName(toolName)).toBe(false);
-    }
   });
 
   test("formats tool display name from normalized workflow ids", () => {

@@ -11,7 +11,6 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { createAutopilotOutcomePresenter } from "@/features/autopilot/autopilot-outcome-presenter";
-import { toAgentUserMessageParts } from "@openducktor/frontend-core/sessions/start/session-start-workflow";
 import { CONNECTION_RECONNECTED_EVENT_KIND } from "@openducktor/frontend-core/recovery/connection-control-events";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useNotificationContext } from "@/state/notifications/notification-context";
@@ -73,7 +72,7 @@ export function AutopilotProvider({ children }: PropsWithChildren): ReactElement
       createAutopilotOutcomePresenter({
         claimRecovery: (input) => host.client.autopilotRecoveryClaim(input),
         sendMessage: (session, instruction) =>
-          sendAgentMessageRef.current(session, toAgentUserMessageParts(instruction), {
+          sendAgentMessageRef.current(session, instruction, {
             preserveTextWhitespace: true,
           }),
         markInAppFeedbackHandled: (errorId) =>

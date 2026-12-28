@@ -38,7 +38,6 @@ import type {
   AgentSessionRuntimeAdapterPort,
   AgentSessionTitleUpdateOutcome,
 } from "../../ports/agent-session-live-adapter-port";
-import { toAgentUserMessagePart } from "./agent-user-message-part";
 import type { OpenCodeRuntimeInstance } from "./opencode-live-session-normalization";
 import type { createOpenCodeLiveSessionState } from "./opencode-live-session-state";
 import { createSerialGate } from "../../effect/serial-gate";
@@ -305,7 +304,7 @@ export const createOpenCodeSessionControlAdapter = ({
         runtimeKind: "opencode",
         runtimePolicy: { kind: "opencode" },
         sessionScope: input.sessionScope,
-        parts: input.parts.map(toAgentUserMessagePart),
+        parts: input.parts,
         delivery: input.delivery,
         handoff: input.handoff,
       };

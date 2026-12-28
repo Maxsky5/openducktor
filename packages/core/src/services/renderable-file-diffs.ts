@@ -59,16 +59,10 @@ export const selectRenderableFileDiff = (
     return normalizeRenderableFileDiffCandidate(matchingCandidate, filePath);
   }
 
-  const hasFileHeader = candidates.some(hasExplicitFileHeader);
-  const fallbackCandidate = candidates.length === 1 ? candidates[0] : null;
-  if (fallbackCandidate && !hasFileHeader) {
-    const normalizedCandidate = normalizeRenderableFileDiffCandidate(fallbackCandidate, filePath);
-    if (normalizedCandidate) {
-      return normalizedCandidate;
-    }
-  }
-
-  return null;
+  const [onlyCandidate] = candidates;
+  return onlyCandidate && candidates.length === 1 && !hasExplicitFileHeader(onlyCandidate)
+    ? normalizeRenderableFileDiffCandidate(onlyCandidate, filePath)
+    : null;
 };
 
 const normalizeNewlines = (value: string): string =>
@@ -96,26 +90,32 @@ const fullFileDiffModeFromChangeType = (changeType?: string | null): "added" | "
   return null;
 };
 
+/** The diff of an added or deleted file. `body` holds its lines with their prefix. */
+const oneSidedDiff = (
+  filePath: string,
+  mode: "added" | "deleted",
+  body: readonly string[],
+): string => {
+  const diffPath = toDiffHeaderPath(filePath);
+  const lineCount = Math.max(body.length, 1);
+  const headers =
+    mode === "added"
+      ? ["--- /dev/null", `+++ b/${diffPath}`, `@@ -0,0 +1,${lineCount} @@`]
+      : [`--- a/${diffPath}`, "+++ /dev/null", `@@ -1,${lineCount} +0,0 @@`];
+  return [...headers, ...body, ""].join("\n");
+};
+
 const fullFileContentDiff = (
   rawContent: string,
   filePath: string,
   mode: "added" | "deleted",
 ): string => {
-  const diffPath = toDiffHeaderPath(filePath);
-  const normalized = normalizeNewlines(rawContent).replace(/\n$/, "");
-  const lines = normalized.length > 0 ? normalized.split("\n") : [];
-  const lineCount = lines.length;
   const prefix = mode === "added" ? "+" : "-";
-  const body = lines.map((line) => `${prefix}${line}`);
-
-  if (mode === "added") {
-    return ["--- /dev/null", `+++ b/${diffPath}`, `@@ -0,0 +1,${lineCount} @@`, ...body, ""].join(
-      "\n",
-    );
-  }
-
-  return [`--- a/${diffPath}`, "+++ /dev/null", `@@ -1,${lineCount} +0,0 @@`, ...body, ""].join(
-    "\n",
+  const lines = normalizeNewlines(rawContent).replace(/\n$/, "").split("\n");
+  return oneSidedDiff(
+    filePath,
+    mode,
+    lines.map((line) => `${prefix}${line}`),
   );
 };
 
@@ -148,21 +148,12 @@ const applyPatchFileContentDiff = (candidate: string, filePath: string): string 
     return null;
   }
 
-  const lines = candidate.split("\n");
-  const diffPath = toDiffHeaderPath(filePath);
   const prefix = isAdd ? "+" : "-";
-  const body = lines.slice(1).filter((line) => line.startsWith(prefix));
-  const bodyLines = body.map((line) => line.slice(1));
-  const lineCount = Math.max(bodyLines.length, 1);
-  if (isAdd) {
-    return ["--- /dev/null", `+++ b/${diffPath}`, `@@ -0,0 +1,${lineCount} @@`, ...body, ""].join(
-      "\n",
-    );
-  }
-
-  return [`--- a/${diffPath}`, "+++ /dev/null", `@@ -1,${lineCount} +0,0 @@`, ...body, ""].join(
-    "\n",
-  );
+  const body = candidate
+    .split("\n")
+    .slice(1)
+    .filter((line) => line.startsWith(prefix));
+  return oneSidedDiff(filePath, isAdd ? "added" : "deleted", body);
 };
 
 export const normalizeRenderableFileDiffCandidate = (
@@ -202,7 +193,6 @@ const splitUnifiedFileDiffCandidates = (diff: string): string[] => {
   let candidateStart = 0;
   let oldLinesLeft = 0;
   let newLinesLeft = 0;
-  let bareHunk = false;
 
   const addCandidate = (end: number): void => {
     const candidate = trimNewlines(lines.slice(candidateStart, end).join("\n"));
@@ -213,9 +203,6 @@ const splitUnifiedFileDiffCandidates = (diff: string): string[] => {
 
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index] ?? "";
-    if (bareHunk) {
-      continue;
-    }
     if (oldLinesLeft > 0 || newLinesLeft > 0) {
       if (line === "" || line.startsWith(" ")) {
         oldLinesLeft--;
@@ -243,7 +230,7 @@ const splitUnifiedFileDiffCandidates = (diff: string): string[] => {
       newLinesLeft = Number(hunk[2] ?? 1);
     } else if (line.startsWith("@@")) {
       // A bare hunk has no counts to tell its edits from the next file header.
-      bareHunk = true;
+      break;
     }
   }
 
@@ -563,15 +550,10 @@ const fileDiffCandidateMatch = (
   return otherHeaderMatch;
 };
 
-const hasExplicitFileHeader = (candidate: string): boolean => {
-  for (const line of diffHeaderLines(candidate.trim())) {
-    if (line.startsWith("diff --git ") || diffHeaderPaths(line).length > 0) {
-      return true;
-    }
-  }
-
-  return false;
-};
+const hasExplicitFileHeader = (candidate: string): boolean =>
+  diffHeaderLines(candidate.trim()).some(
+    (line) => line.startsWith("diff --git ") || diffHeaderPaths(line).length > 0,
+  );
 
 export const countRenderableFileDiffLines = (diff: string): FileDiffLineCounts => {
   let additions = 0;

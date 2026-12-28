@@ -12,25 +12,6 @@ const openCodeRuntimePolicy = {
   runtimePolicy: { kind: "opencode" },
 } as const;
 
-const bindMessagePart = (
-  part: Parameters<AgentEnginePort["submitUserMessage"]>[0]["parts"][number],
-): SendAgentUserMessageInput["parts"][number] => {
-  if (part.kind !== "attachment") {
-    return part;
-  }
-  const boundPart: Extract<SendAgentUserMessageInput["parts"][number], { kind: "attachment" }> = {
-    kind: "attachment",
-    attachment: {
-      id: part.attachment.id,
-      path: part.attachment.path,
-      name: part.attachment.name,
-      kind: part.attachment.kind,
-    },
-  };
-  if (part.attachment.mime !== undefined) boundPart.attachment.mime = part.attachment.mime;
-  return boundPart;
-};
-
 /** Sends the message straight to the runtime, as the host does for an idle session. */
 const bindSendInput = (
   input: Parameters<AgentEnginePort["submitUserMessage"]>[0],
@@ -42,7 +23,7 @@ const bindSendInput = (
     workingDirectory: input.workingDirectory,
     externalSessionId: input.externalSessionId,
     sessionScope: input.sessionScope,
-    parts: input.parts.map(bindMessagePart),
+    parts: input.parts,
     delivery: input.mode === "steer" ? "steer" : "new_turn",
     ...openCodeRuntimePolicy,
   };

@@ -71,11 +71,7 @@ export const createWorkflowLaunchClient = (args: FixtureArgs): WorkflowLaunchCli
     let parts: AgentUserMessagePart[] | undefined;
     if (request.instruction.kind === "kickoff")
       parts = [{ kind: "text", text: request.instruction.text ?? "Host kickoff" }];
-    if (request.instruction.kind === "message") {
-      // SAFETY: Parsed requests never hold an explicit undefined field, which is the only
-      // difference between the contract parts and the core parts.
-      parts = request.instruction.parts as AgentUserMessagePart[];
-    }
+    if (request.instruction.kind === "message") parts = request.instruction.parts;
     let session: AgentSessionIdentity;
     try {
       session = await args.startAgentSession({

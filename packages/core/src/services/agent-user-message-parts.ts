@@ -83,10 +83,6 @@ export const normalizeAgentUserMessageParts = (
     return acc;
   }, []);
 
-  if (merged.length === 0) {
-    return [];
-  }
-
   const normalized = merged.map((part, index) => {
     if (options.preserveTextWhitespace) {
       return part;

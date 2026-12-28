@@ -165,7 +165,7 @@ describe("model-selection-state", () => {
           variant: "high",
           profileId: "reviewer",
         },
-        modelKey: "anthropic/claude-sonnet",
+        model: CATALOG.models[1]!,
         runtimeKind: "opencode",
         preferredVariant: "high",
         preferredSpeed: undefined,
@@ -180,21 +180,16 @@ describe("model-selection-state", () => {
 
     expect(
       resolveModelSelectionForModelChange({
-        catalog: {
-          ...CATALOG,
-          models: [
-            {
-              id: "runtime-model-o3",
-              providerId: "openai",
-              providerName: "OpenAI",
-              modelId: "o3",
-              modelName: "o3",
-              variants: ["low", "high"],
-            },
-          ],
-        },
+        catalog: CATALOG,
         currentSelection: null,
-        modelKey: "openai/o3",
+        model: {
+          id: "runtime-model-o3",
+          providerId: "openai",
+          providerName: "OpenAI",
+          modelId: "o3",
+          modelName: "o3",
+          variants: ["low", "high"],
+        },
         runtimeKind: "opencode",
         preferredVariant: undefined,
         preferredSpeed: undefined,
@@ -337,17 +332,17 @@ describe("model-selection-state", () => {
         fallbackSelection: null,
       })?.speed,
     ).toBe("fast");
-    for (const modelKey of ["anthropic/claude-sonnet", "openai/gpt-5"]) {
+    for (const model of catalog.models) {
       expect(
         resolveModelSelectionForModelChange({
           catalog,
           currentSelection: fast,
-          modelKey,
+          model,
           runtimeKind: "opencode",
           preferredVariant: fast.variant,
           preferredSpeed: { id: fast.speed },
-        })?.speed,
-      ).toBe(modelKey === "openai/gpt-5" ? "fast" : undefined);
+        }).speed,
+      ).toBe(model.modelId === "gpt-5" ? "fast" : undefined);
     }
   });
 

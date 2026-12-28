@@ -25,7 +25,6 @@ import type {
 } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
-import { toAgentUserMessagePart } from "./agent-user-message-part";
 import type { ClaudeSessionStore } from "../claude/claude-agent-sdk-types";
 
 type ClaudeRuntimePolicyBinding = Extract<
@@ -207,7 +206,7 @@ export const toClaudeSendInput = (
     workingDirectory: input.workingDirectory,
     externalSessionId: input.externalSessionId,
     sessionScope: input.sessionScope,
-    parts: input.parts.map(toAgentUserMessagePart),
+    parts: input.parts,
     ...(input.notice && { notice: true }),
     delivery: input.delivery,
     handoff: input.handoff,

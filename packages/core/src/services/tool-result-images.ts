@@ -81,39 +81,27 @@ export const buildToolResultImageContent = ({
 
     imageIndex += 1;
     const name = `Image ${imageIndex}`;
+    const addUnavailable = (unavailableReason: string): void => {
+      entries.push({ kind: "file", file: { mime, name, unavailableReason } });
+    };
     if (imageIndex > MAX_TOOL_RESULT_IMAGES) {
-      entries.push({
-        kind: "file",
-        file: {
-          mime,
-          name,
-          unavailableReason: `Only the first ${MAX_TOOL_RESULT_IMAGES} images from one tool call are shown inline.`,
-        },
-      });
+      addUnavailable(
+        `Only the first ${MAX_TOOL_RESULT_IMAGES} images from one tool call are shown inline.`,
+      );
       break;
     }
 
     const byteLength = decodedBase64ByteLength(dataBase64);
     if (byteLength > MAX_TOOL_RESULT_IMAGE_BYTES) {
-      entries.push({
-        kind: "file",
-        file: {
-          mime,
-          name,
-          unavailableReason: `Image exceeds the ${MAX_TOOL_RESULT_IMAGE_BYTES / (1024 * 1024)} MB inline preview limit.`,
-        },
-      });
+      addUnavailable(
+        `Image exceeds the ${MAX_TOOL_RESULT_IMAGE_BYTES / (1024 * 1024)} MB inline preview limit.`,
+      );
       continue;
     }
     if (totalBytes + byteLength > MAX_TOOL_RESULT_TOTAL_IMAGE_BYTES) {
-      entries.push({
-        kind: "file",
-        file: {
-          mime,
-          name,
-          unavailableReason: `Tool call images exceed the ${MAX_TOOL_RESULT_TOTAL_IMAGE_BYTES / (1024 * 1024)} MB inline preview limit.`,
-        },
-      });
+      addUnavailable(
+        `Tool call images exceed the ${MAX_TOOL_RESULT_TOTAL_IMAGE_BYTES / (1024 * 1024)} MB inline preview limit.`,
+      );
       continue;
     }
 

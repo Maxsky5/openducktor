@@ -41,17 +41,8 @@ const withoutTrailingRule = (line: string): string => {
 };
 
 /** The first line with text. */
-const firstNonEmptyLine = (text: string): string => {
-  let start = 0;
-  while (start < text.length) {
-    const end = text.indexOf("\n", start);
-    const line = text.slice(start, end < 0 ? text.length : end);
-    if (line.trim().length > 0) return line;
-    if (end < 0) break;
-    start = end + 1;
-  }
-  return text;
-};
+const firstNonEmptyLine = (text: string): string =>
+  text.split("\n").find((line) => line.trim().length > 0) ?? text;
 
 /** The line of a failed output that says why it failed, and its place among the lines. */
 export type FailureLine = { text: string; index: number };

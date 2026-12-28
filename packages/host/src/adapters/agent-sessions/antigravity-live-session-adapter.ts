@@ -41,7 +41,6 @@ import { toAntigravitySkillCatalog } from "../antigravity/antigravity-session-up
 import { generateAntigravityText } from "../antigravity/antigravity-text-generation";
 import type { WorkspaceFileSearch } from "../file-search/workspace-file-search";
 import type { OpenDucktorMcpServerConfigResolver } from "../mcp/openducktor-mcp-server-config";
-import { toAgentUserMessagePart } from "./agent-user-message-part";
 import { createAntigravityLiveSessionProjection } from "./antigravity-live-session-projection";
 import {
   type AntigravityReattachRequest,
@@ -428,7 +427,7 @@ export const createAntigravityLiveSessionAdapterPreparer =
             try: () =>
               sessions.require(toLiveSessionRef(input)).send({
                 ...toSendControls(input, options),
-                parts: input.parts.map(toAgentUserMessagePart),
+                parts: input.parts,
                 delivery: input.delivery,
                 handoff: input.handoff,
                 resolvedQuestionRequestIds: input.resolvedQuestionRequestIds,

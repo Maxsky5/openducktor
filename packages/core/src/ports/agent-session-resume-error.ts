@@ -1,18 +1,14 @@
 /** Runtime-neutral reasons a resume-continuation request can be refused or fail. */
-const interruptedTurnResumeFailureReasons = [
-  "unsupported",
-  "live_turn",
-  "waiting_input",
-  "completed_turn",
-  "ineligible_turn_state",
-  "session_not_found",
-  "identity_mismatch",
-  "probe_failed",
-  "continuation_failed",
-] as const;
-
 export type InterruptedTurnResumeFailureReason =
-  (typeof interruptedTurnResumeFailureReasons)[number];
+  | "unsupported"
+  | "live_turn"
+  | "waiting_input"
+  | "completed_turn"
+  | "ineligible_turn_state"
+  | "session_not_found"
+  | "identity_mismatch"
+  | "probe_failed"
+  | "continuation_failed";
 
 /**
  * A runtime adapter refuses or fails an interrupted-turn continuation.

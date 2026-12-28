@@ -191,19 +191,3 @@ export const normalizeVisibleCatalogProfileId = (
 
   return profileId;
 };
-
-export const normalizeKnownCatalogProfileId = (
-  catalog: AgentModelCatalog,
-  profileId: string | undefined,
-): string | undefined => {
-  if (!profileId) {
-    return undefined;
-  }
-
-  const profiles = catalogProfilesFor(catalog);
-  if (profiles.length === 0) {
-    return profileId;
-  }
-
-  return findCatalogProfile(catalog, profileId) ? profileId : undefined;
-};

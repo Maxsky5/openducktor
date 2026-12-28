@@ -5,69 +5,48 @@ import {
 } from "./agent-session-runtime-snapshot";
 
 describe("agent-session-runtime-snapshot", () => {
-  test("classifies pending questions before approvals and retry status", () => {
-    const classification = classifyAgentSessionActivity({
-      runtimeActivity: "retrying",
-      pendingApprovals: [{ requestId: "approval-1" }],
-      pendingQuestions: [{ requestId: "question-1" }],
-    });
+  const approval = { requestId: "approval-1" };
+  const question = { requestId: "question-1" };
 
-    expect(classification).toBe("waiting_for_question");
-    expect(agentSessionStatusFromActivity(classification)).toBe("idle");
-  });
+  test.each([
+    [
+      "pending questions before approvals and retry status",
+      "retrying",
+      [approval],
+      [question],
+      "waiting_for_question",
+      "idle",
+    ],
+    [
+      "pending approvals before retry status",
+      "retrying",
+      [approval],
+      [],
+      "waiting_for_permission",
+      "idle",
+    ],
+    ["retry as retrying and runtime-running", "retrying", [], [], "retrying", "running"],
+    ["busy as running", "running", [], [], "running", "running"],
+    ["idle without pending input as idle", "idle", [], [], "idle", "idle"],
+    [
+      "runtime-reported waiting activity without a pending payload as waiting",
+      "waiting_for_permission",
+      [],
+      [],
+      "waiting_for_permission",
+      "idle",
+    ],
+  ] as const)(
+    "classifies %s",
+    (_label, runtimeActivity, pendingApprovals, pendingQuestions, activity, status) => {
+      const classification = classifyAgentSessionActivity({
+        runtimeActivity,
+        pendingApprovals,
+        pendingQuestions,
+      });
 
-  test("classifies pending approvals before retry status", () => {
-    const classification = classifyAgentSessionActivity({
-      runtimeActivity: "retrying",
-      pendingApprovals: [{ requestId: "approval-1" }],
-      pendingQuestions: [],
-    });
-
-    expect(classification).toBe("waiting_for_permission");
-    expect(agentSessionStatusFromActivity(classification)).toBe("idle");
-  });
-
-  test("classifies retry as retrying and runtime-running", () => {
-    const classification = classifyAgentSessionActivity({
-      runtimeActivity: "retrying",
-      pendingApprovals: [],
-      pendingQuestions: [],
-    });
-
-    expect(classification).toBe("retrying");
-    expect(agentSessionStatusFromActivity(classification)).toBe("running");
-  });
-
-  test("classifies busy as running", () => {
-    const classification = classifyAgentSessionActivity({
-      runtimeActivity: "running",
-      pendingApprovals: [],
-      pendingQuestions: [],
-    });
-
-    expect(classification).toBe("running");
-    expect(agentSessionStatusFromActivity(classification)).toBe("running");
-  });
-
-  test("classifies idle without pending input as idle", () => {
-    const classification = classifyAgentSessionActivity({
-      runtimeActivity: "idle",
-      pendingApprovals: [],
-      pendingQuestions: [],
-    });
-
-    expect(classification).toBe("idle");
-    expect(agentSessionStatusFromActivity(classification)).toBe("idle");
-  });
-
-  test("keeps runtime-reported waiting activity when no pending payload is present", () => {
-    const classification = classifyAgentSessionActivity({
-      runtimeActivity: "waiting_for_permission",
-      pendingApprovals: [],
-      pendingQuestions: [],
-    });
-
-    expect(classification).toBe("waiting_for_permission");
-    expect(agentSessionStatusFromActivity(classification)).toBe("idle");
-  });
+      expect(classification).toBe(activity);
+      expect(agentSessionStatusFromActivity(classification)).toBe(status);
+    },
+  );
 });

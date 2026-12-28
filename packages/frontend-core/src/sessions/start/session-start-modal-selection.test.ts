@@ -156,7 +156,7 @@ describe("session-start selection adapter", () => {
           modelId: "gpt-5",
           profileId: "spec-agent",
         },
-        modelKey: "anthropic/claude-sonnet",
+        model: CATALOG.models[1]!,
         runtimeKind: "opencode",
         preferredVariant: undefined,
         preferredSpeed: undefined,

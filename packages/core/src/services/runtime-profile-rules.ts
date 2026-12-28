@@ -241,13 +241,6 @@ export const validateRuntimeProfileVariableNameIssue = (
   return null;
 };
 
-export const validateRuntimeProfileVariableName = (
-  runtimeKind: RuntimeKind,
-  name: string,
-  profileName?: string,
-): string | null =>
-  validateRuntimeProfileVariableNameIssue(runtimeKind, name, profileName)?.summaryMessage ?? null;
-
 export const validateRuntimeProfileEnvironmentIssues = (
   runtimeKind: RuntimeKind,
   environment: ReadonlyArray<{ readonly name: string }>,
@@ -261,12 +254,7 @@ export const validateRuntimeProfileEnvironmentIssues = (
     if (!entry) continue;
     const nameIssue = validateRuntimeProfileVariableNameIssue(runtimeKind, entry.name, profileName);
     if (nameIssue) {
-      issues.push({
-        index,
-        name: entry.name,
-        inlineMessage: nameIssue.inlineMessage,
-        summaryMessage: nameIssue.summaryMessage,
-      });
+      issues.push({ index, name: entry.name, ...nameIssue });
       continue;
     }
     const canonicalName = entry.name.toUpperCase();
@@ -351,31 +339,14 @@ const extractCodexConfigAssignment = (
         }
       : null;
   }
-  if (arg.startsWith("--config=")) {
-    return {
-      assignment: arg.slice("--config=".length),
-      optionLabel: arg,
-      targetIndex: index,
-      targetArgument: arg,
-    };
-  }
-  if (arg.startsWith("-c=")) {
-    return {
-      assignment: arg.slice("-c=".length),
-      optionLabel: arg,
-      targetIndex: index,
-      targetArgument: arg,
-    };
-  }
-  if (arg.startsWith("-c") && arg.length > 2) {
-    return {
-      assignment: arg.slice(2),
-      optionLabel: arg,
-      targetIndex: index,
-      targetArgument: arg,
-    };
-  }
-  return null;
+  const inline = /^(?:--config=|-c=?)(.*)$/s.exec(arg);
+  if (!inline) return null;
+  return {
+    assignment: inline[1] ?? "",
+    optionLabel: arg,
+    targetIndex: index,
+    targetArgument: arg,
+  };
 };
 
 export const validateRuntimeProfileArgumentsIssues = (

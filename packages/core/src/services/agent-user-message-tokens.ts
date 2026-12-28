@@ -70,8 +70,9 @@ const findCodeRanges = (text: string): CodeRange[] => {
 };
 
 /**
- * A reference that message text names with the tokens that `serializeAgentUserMessagePartsToText`
- * writes: `/command` at the start, `$skill`, and `@path` or `@"path with spaces"`.
+ * A reference that message text names: `/command` at the start, `$skill`, and `@path` or
+ * `@"path with spaces"`. The Claude adapter writes the quoted form.
+ * `serializeAgentUserMessagePartsToText` writes no quotes.
  */
 export type AgentMessageTextToken =
   | { kind: "slash_command"; trigger: string; start: number; end: number }

@@ -12,7 +12,6 @@ import {
   type WorkspaceSessionLaunchResult,
   type WorkspaceSessionStartResult,
 } from "@openducktor/contracts";
-import { toAgentUserMessageParts } from "@openducktor/frontend-core/sessions/start/session-start-workflow";
 import type { HostClient } from "@openducktor/host-client";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import type { DemoCheckout } from "./demo-repository";
@@ -593,7 +592,7 @@ export const createDemoLaunches = ({
         targetBranch: input.targetBranch,
       });
       const liveStateSequence = engine.upsert(chat);
-      const acceptedMessage = engine.acceptUserMessage(chat, toAgentUserMessageParts(input.parts));
+      const acceptedMessage = engine.acceptUserMessage(chat, input.parts);
       engine.startRun(
         chat,
         promptRun(

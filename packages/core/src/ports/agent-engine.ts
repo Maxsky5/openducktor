@@ -35,16 +35,6 @@ import type {
   AgentModelCatalog,
   AgentModelSelection,
   AgentRole,
-  AgentSessionLiveEnvelope,
-  AgentSessionLiveListInput,
-  AgentSessionLiveLoadContextInput,
-  AgentSessionLiveLoadContextResult,
-  AgentSessionLiveReadInput,
-  AgentSessionLiveReadResult,
-  AgentSessionLiveRefreshInput,
-  AgentSessionLiveReplyApprovalInput,
-  AgentSessionLiveReplyQuestionInput,
-  AgentSessionLiveSnapshot,
   AgentSessionTodoItem,
   AgentSkillCatalog,
   AgentSlashCommandCatalog,
@@ -356,21 +346,6 @@ export interface AgentCatalogPort {
   searchFiles(input: SearchAgentFilesInput): Promise<AgentFileSearchResult[]>;
 }
 
-/** Host-owned, runtime-neutral live session projection. */
-export interface AgentSessionLivePort {
-  listLiveSessions(input: AgentSessionLiveListInput): Promise<AgentSessionLiveSnapshot[]>;
-  readLiveSession(input: AgentSessionLiveReadInput): Promise<AgentSessionLiveReadResult>;
-  observeLiveSessions(
-    input: AgentSessionLiveRefreshInput,
-    listener: (envelope: AgentSessionLiveEnvelope) => void,
-  ): Promise<EventUnsubscribe>;
-  loadLiveSessionContext(
-    input: AgentSessionLiveLoadContextInput,
-  ): Promise<AgentSessionLiveLoadContextResult>;
-  replyLiveSessionApproval(input: AgentSessionLiveReplyApprovalInput): Promise<void>;
-  replyLiveSessionQuestion(input: AgentSessionLiveReplyQuestionInput): Promise<void>;
-}
-
 /** Runtime-neutral session controls owned by the host application boundary. */
 interface AgentSessionControlPort {
   continueInterruptedTurn(
@@ -420,7 +395,7 @@ interface AgentSessionToolPartReadPort {
   ): Promise<AgentSessionHistoryMessage[]>;
 }
 
-/** Runtime-library session controls and pure history reads. Live state uses AgentSessionLivePort. */
+/** Runtime-library session controls and pure history reads. */
 export interface AgentSessionPort extends AgentRuntimeSessionControlPort, AgentSessionHistoryPort {}
 
 export interface AgentWorkspaceInspectionPort {

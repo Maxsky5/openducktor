@@ -5,10 +5,8 @@ import type {
   ExternalSessionId,
 } from "../types/agent-orchestrator";
 
-type AgentSessionRuntimeActivity = AgentSessionActivity;
-
 export type AgentSessionActivityInput = {
-  runtimeActivity: AgentSessionRuntimeActivity;
+  runtimeActivity: AgentSessionActivity;
   pendingApprovals: readonly unknown[];
   pendingQuestions: readonly Pick<AgentPendingQuestionRequest, "blocking">[];
 };
@@ -47,7 +45,7 @@ export type AgentSessionRuntimeSnapshotSource = {
   parentExternalSessionId?: ExternalSessionId;
   title: string;
   startedAt: string;
-  runtimeActivity: AgentSessionRuntimeActivity;
+  runtimeActivity: AgentSessionActivity;
   foregroundTurnActive?: boolean;
   pendingApprovals: AgentPendingApprovalRequest[];
   pendingQuestions: AgentPendingQuestionRequest[];

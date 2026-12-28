@@ -30,7 +30,6 @@ import {
 } from "@openducktor/contracts";
 import {
   type AgentSessionGoalCommand,
-  type AgentUserMessagePart,
   classifySystemSlashCommandInvocation,
   goalCommandStartsWork,
   isSystemPromptHistoryMessage,
@@ -576,8 +575,7 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
 
   /** The system command of message parts, as the host classifies `/goal` and `/compact`. */
   const systemCommandOf = (parts: readonly UserMessagePart[]) =>
-    // SAFETY: parsed contract parts differ from core parts only by optional fields that are absent.
-    classifySystemSlashCommandInvocation([...parts] as AgentUserMessagePart[]);
+    classifySystemSlashCommandInvocation([...parts]);
 
   /** Throws the reason why `deliver` would refuse these parts now. */
   const checkDeliverable = (session: DemoSession, entry: DemoQueuedMessage) => {

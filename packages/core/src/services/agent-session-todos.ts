@@ -5,25 +5,15 @@ import {
 import type { AgentSessionTodoPayloadRecord } from "@openducktor/contracts";
 import type { AgentSessionTodoItem } from "../types/agent-orchestrator";
 
-const isAgentSessionTodoStatus = (value: string): value is AgentSessionTodoItem["status"] =>
-  agentSessionTodoStatusSchema.safeParse(value).success;
-
-const isAgentSessionTodoPriority = (value: string): value is AgentSessionTodoItem["priority"] =>
-  agentSessionTodoPrioritySchema.safeParse(value).success;
-
 export type NormalizeAgentSessionTodoInput = AgentSessionTodoPayloadRecord;
 
 export const normalizeAgentSessionTodoStatus = (
   value: string | undefined,
 ): AgentSessionTodoItem["status"] => {
   const normalized = value?.trim().toLowerCase() ?? "";
-  if (!normalized) {
-    return "pending";
-  }
-  if (normalized === "in-progress" || normalized === "in progress") {
-    return "in_progress";
-  }
   if (
+    normalized === "in-progress" ||
+    normalized === "in progress" ||
     normalized === "inprogress" ||
     normalized === "active" ||
     normalized === "current" ||
@@ -37,14 +27,14 @@ export const normalizeAgentSessionTodoStatus = (
     return "completed";
   }
 
-  return isAgentSessionTodoStatus(normalized) ? normalized : "pending";
+  return agentSessionTodoStatusSchema.safeParse(normalized).data ?? "pending";
 };
 
 export const normalizeAgentSessionTodoPriority = (
   value: string | undefined,
 ): AgentSessionTodoItem["priority"] => {
   const normalized = value?.trim().toLowerCase() ?? "";
-  return isAgentSessionTodoPriority(normalized) ? normalized : "medium";
+  return agentSessionTodoPrioritySchema.safeParse(normalized).data ?? "medium";
 };
 
 export const normalizeAgentSessionTodoItem = (
