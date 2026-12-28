@@ -10,7 +10,7 @@ export const requireLocalGitRepository = (gitPort: GitPort, repoPath: string) =>
         (cause) =>
           new HostValidationError({
             field: "repoPath",
-            message: `Repository path is not accessible: ${repoPath}`,
+            message: `Repository path does not exist or is not accessible: ${repoPath}`,
             cause,
           }),
       ),

@@ -150,7 +150,7 @@ export const toAntigravityPermissionResponse = (
   const option = request.options.find((candidate) => candidate.kind === optionKind);
   if (!option) {
     throw new Error(
-      `This Antigravity approval does not offer '${outcome}'. Use one of the offered replies.`,
+      `This Antigravity approval does not offer '${outcome}'. Choose one of the offered replies.`,
     );
   }
   return { outcome: { outcome: "selected", optionId: option.optionId } };
