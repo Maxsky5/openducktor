@@ -8,7 +8,12 @@ import {
   type RuntimeKind,
   type RuntimeProfileId,
 } from "@openducktor/contracts";
-import type { AgentModelCatalog, AgentRuntimeCatalog } from "@openducktor/core";
+import {
+  type AgentModelCatalog,
+  type AgentModelSelection,
+  type AgentRuntimeCatalog,
+  sessionModelDescriptor,
+} from "@openducktor/core";
 import {
   type QueryClient,
   type QueryKey,
@@ -16,7 +21,7 @@ import {
   useQueries,
   useQueryClient,
 } from "@tanstack/react-query";
-import { use, useCallback, useMemo } from "react";
+import { use, useCallback, useMemo, useSyncExternalStore } from "react";
 import { isRuntimeProfileEnabled } from "../lib/runtime-profile-eligibility";
 import { sortRuntimeProfiles } from "../lib/runtime-profile-labels";
 import {
@@ -261,22 +266,81 @@ const runnerModelSurface = (
 };
 
 /**
+ * The fresh models of the runtime profile in another folder on the same runner, first in a folder
+ * of the same workspace, when they list `model`. A read of the folder itself always wins, also one
+ * that runs or failed.
+ */
+const freshRunnerModels = (
+  queryClient: QueryClient,
+  runtimeRef: RuntimeCatalogRef,
+  model: Pick<AgentModelSelection, "providerId" | "modelId">,
+): CachedRuntimeCatalog["models"] => {
+  const { runnerId, workspaceId, runtimeKind, runtimeProfileId } = runtimeRef;
+  const own = queryClient
+    .getQueryCache()
+    .find<CachedRuntimeCatalog, Error>({ queryKey: runtimeCatalogQueryKeys.catalog(runtimeRef) });
+  if (own) {
+    const { data, error, fetchStatus } = own.state;
+    const isFresh = !own.isStaleByTime(RUNTIME_CATALOG_STALE_TIME_MS);
+    const hasFailed = error !== null || data?.models?.status === "failed";
+    if (isFresh || hasFailed || fetchStatus !== "idle") return undefined;
+  }
+  const profileId = resolveRuntimeProfileId(runtimeKind, runtimeProfileId);
+  const workspaceScope = runtimeCatalogQueryKeys.repoCatalogScope(workspaceId);
+  const modelsIn = (queryKey: QueryKey): CachedRuntimeCatalog["models"] =>
+    queryClient
+      .getQueriesData<CachedRuntimeCatalog>({
+        queryKey,
+        predicate: (query) =>
+          runtimeCatalogQueryKeys.matchesModelCatalog(query.queryKey, runnerId, profileId) &&
+          !query.isStaleByTime(RUNTIME_CATALOG_STALE_TIME_MS),
+      })
+      .map(([, catalog]) => catalog?.models)
+      .find(
+        (models) =>
+          models?.status === "available" && sessionModelDescriptor(models.catalog, model) !== null,
+      );
+  return modelsIn(workspaceScope) ?? modelsIn(runtimeCatalogQueryKeys.allCatalogs);
+};
+
+/**
  * Reads the model catalog of one runtime profile directory, with the same loading and error rules
  * as `useRuntimeModelCatalogs`. Until the directory has a catalog, it shows the models of that
  * profile in another folder on the same runner.
+ *
+ * A catalog read can start a runtime process with every MCP server of the user. A view that only
+ * describes one model passes it as `describedModel`. The hook then starts no read when a fresh
+ * catalog of that profile on the runner lists the model.
  */
 export function useRuntimeModelCatalogQuery({
   runtimeRef,
   loadRuntimeCatalog,
   enabled = true,
+  describedModel = null,
 }: {
   runtimeRef: RuntimeCatalogRef | null;
   loadRuntimeCatalog: LiveCatalogSource["loadRuntimeCatalog"];
   enabled?: boolean;
+  describedModel?: Pick<AgentModelSelection, "providerId" | "modelId"> | null;
 }): RuntimeModelCatalogResource {
   const queryClient = useQueryClient();
   const runtimeStatus = useHostRuntimeStatusContext();
-  const query = useRuntimeCatalogQuery({ runtimeRef, loadRuntimeCatalog, enabled });
+  const isDescribing = describedModel !== null;
+  const subscribeToCatalogs = useCallback(
+    (onChange: () => void) =>
+      isDescribing ? queryClient.getQueryCache().subscribe(onChange) : () => {},
+    [isDescribing, queryClient],
+  );
+  const readKnownModels = () =>
+    describedModel && runtimeRef
+      ? freshRunnerModels(queryClient, runtimeRef, describedModel)
+      : undefined;
+  const knownModels = useSyncExternalStore(subscribeToCatalogs, readKnownModels, readKnownModels);
+  const query = useRuntimeCatalogQuery({
+    runtimeRef,
+    loadRuntimeCatalog,
+    enabled: enabled && !knownModels,
+  });
   const runtimeKind = runtimeRef?.runtimeKind ?? null;
   const runtimeProfileId = runtimeRef?.runtimeProfileId;
   const readiness = useMemo(
@@ -298,10 +362,11 @@ export function useRuntimeModelCatalogQuery({
   }, [loadRuntimeCatalog, queryClient, runtimeRef]);
   const isEnabled = enabled && runtimeRef !== null;
   const shownQuery = useMemo(() => {
+    if (knownModels) return { data: { models: knownModels }, error: null, isFetching: false };
     if (query.data?.models || runtimeRef === null) return query;
     const models = runnerModelSurface(queryClient, runtimeRef);
     return models ? { ...query, data: { ...query.data, models } } : query;
-  }, [query, queryClient, runtimeRef]);
+  }, [knownModels, query, queryClient, runtimeRef]);
   return useMemo(
     () => toRuntimeModelCatalogResource({ query: shownQuery, readiness, isEnabled, retry }),
     [isEnabled, shownQuery, readiness, retry],

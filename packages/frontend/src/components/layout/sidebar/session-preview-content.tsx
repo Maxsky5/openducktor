@@ -328,6 +328,7 @@ function SessionPreviewModelDetails({
     runtimeRef,
     loadRuntimeCatalog,
     enabled: effectiveModel !== null,
+    describedModel: effectiveModel,
   });
   let infoParts: string[];
   if (!effectiveModel) infoParts = ["Model not recorded"];
