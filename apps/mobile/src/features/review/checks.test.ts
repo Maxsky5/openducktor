@@ -14,6 +14,7 @@ import {
   ciChecksViewState,
   formatCheckDuration,
   isCommentOpen,
+  readsCiReview,
 } from "./checks-model";
 import { unknownOutcomeGuidance } from "./conflict-model";
 
@@ -107,6 +108,12 @@ const read = <Data>(data: Data | undefined, error: Error | null = null) => ({
 });
 
 describe("CI Checks state", () => {
+  test("reads only a linked pull request that the provider can review", () => {
+    expect(readsCiReview(pullRequest, null)).toBe(true);
+    expect(readsCiReview(undefined, null)).toBe(false);
+    expect(readsCiReview(pullRequest, "Sign in.")).toBe(false);
+  });
+
   test("tells why no pull request review shows", () => {
     expect(
       ciChecksViewState({ provider: read(undefined), pullRequest, review: read(undefined) }).kind,

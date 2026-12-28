@@ -80,6 +80,12 @@ export const ciReviewAvailability = (
     linkedPullRequest: pullRequest,
   });
 
+/** As on desktop, only a linked pull request that the provider can review is read. */
+export const readsCiReview = (
+  pullRequest: PullRequest | undefined,
+  unavailableReason: string | null,
+): boolean => pullRequest !== undefined && unavailableReason === null;
+
 /** The state of the CI Checks view from the provider and the review reads. */
 export const ciChecksViewState = ({
   provider,

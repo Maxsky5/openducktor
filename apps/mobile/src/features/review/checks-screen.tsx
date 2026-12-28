@@ -40,6 +40,7 @@ import {
   isCommentOpen,
   type LoadedPullRequestReviewContext,
   OPEN_CHECKS_SECTIONS,
+  readsCiReview,
 } from "./checks-model";
 import { ChecksPanelState, PullRequestChip } from "./checks-parts";
 import { CheckRow, ChecksHeaderRow, ChecksListNote, CommentsHeaderRow } from "./checks-rows";
@@ -108,8 +109,7 @@ function ChecksContent({
   const gate = useCommandGate();
   const provider = useQuery(repositoryGitProviderContextQueryOptionsOrSkip(workspace));
   const availability = ciReviewAvailability(provider, task.pullRequest);
-  // As on desktop, only a linked pull request that the provider can review is read.
-  const readsReview = task.pullRequest !== undefined && availability.unavailableReason === null;
+  const readsReview = readsCiReview(task.pullRequest, availability.unavailableReason);
   const review = useQuery({
     ...pullRequestReviewContextQueryOptions({
       ...workspace,
