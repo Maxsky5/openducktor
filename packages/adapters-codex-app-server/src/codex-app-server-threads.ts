@@ -2,9 +2,9 @@ import type { RuntimeSessionAssociation, AgentSessionSummary } from "@openduckto
 import type {
   CodexAppServerSessionSource,
   CodexAppServerThread,
-  CodexAppServerThreadReadResponse,
   CodexAppServerThreadStatus,
 } from "@openducktor/contracts";
+import { isPlainObject } from "./codex-app-server-shared";
 import type {
   CodexSessionState,
   CodexThreadForkResult,
@@ -59,29 +59,13 @@ type CodexSubAgentSourceMetadata = {
   agentRole: string | null;
 };
 
-type CodexSubAgentSessionSource = Exclude<
-  CodexAppServerSessionSource,
-  "appServer" | "cli" | "exec" | "unknown" | "vscode" | { custom: string } | null | undefined
->;
-type CodexThreadSpawnSubAgentSource = Exclude<
-  CodexSubAgentSessionSource["subAgent"],
-  "review" | "compact" | "memory_consolidation" | { other: string }
->;
+type CodexSubAgentSessionSource = Extract<CodexAppServerSessionSource, { subAgent: unknown }>;
 
 const codexTimestampFromSeconds = (value: number): string => new Date(value * 1000).toISOString();
 
 export const codexThreadStatusSnapshot = (
-  status: CodexAppServerThreadStatus | CodexAppServerThreadStatus["type"] | undefined,
+  status: CodexAppServerThreadStatus,
 ): CodexThreadStatusSnapshot => {
-  if (
-    status === undefined ||
-    status === "idle" ||
-    status === "notLoaded" ||
-    status === "systemError"
-  ) {
-    return { classification: "idle" };
-  }
-  if (status === "active") return { classification: "running" };
   // Native turn events carry the error. A failed turn can still accept input.
   if (status.type !== "active") {
     return { classification: "idle" };
@@ -104,7 +88,7 @@ export const codexSessionRuntimeActivity = (
     ? "running"
     : "idle");
 
-const codexThreadSnapshot = (thread: CodexAppServerThread): CodexThreadSnapshot => {
+export const codexThreadSnapshot = (thread: CodexAppServerThread): CodexThreadSnapshot => {
   const title = thread.name?.trim() || thread.preview.trim() || `Codex ${thread.id}`;
   return {
     startedAt: codexTimestampFromSeconds(thread.createdAt),
@@ -116,14 +100,11 @@ const codexThreadSnapshot = (thread: CodexAppServerThread): CodexThreadSnapshot 
 export const codexSubAgentSourceMetadata = (
   source: CodexAppServerSessionSource | null | undefined,
 ): CodexSubAgentSourceMetadata | null => {
-  const subAgentSource = codexSubAgentSource(source);
-  if (!subAgentSource) {
+  const subAgent = codexSubAgentSource(source)?.subAgent;
+  if (!isPlainObject(subAgent) || !("thread_spawn" in subAgent)) {
     return null;
   }
-  const threadSpawn = codexSubAgentThreadSpawnSource(subAgentSource);
-  if (!threadSpawn) {
-    return null;
-  }
+  const threadSpawn = subAgent.thread_spawn;
   return {
     parentThreadId: threadSpawn.parent_thread_id,
     depth: threadSpawn.depth,
@@ -135,56 +116,5 @@ export const codexSubAgentSourceMetadata = (
 
 export const codexSubAgentSource = (
   source: CodexAppServerSessionSource | null | undefined,
-): CodexSubAgentSessionSource | null => {
-  switch (source) {
-    case null:
-    case undefined:
-    case "appServer":
-    case "cli":
-    case "exec":
-    case "unknown":
-    case "vscode":
-      return null;
-    default:
-      break;
-  }
-  if ("custom" in source) {
-    return null;
-  }
-  return source;
-};
-
-const codexSubAgentThreadSpawnSource = (
-  source: CodexSubAgentSessionSource,
-): CodexThreadSpawnSubAgentSource["thread_spawn"] | null => {
-  switch (source.subAgent) {
-    case "review":
-    case "compact":
-    case "memory_consolidation":
-      return null;
-    default:
-      break;
-  }
-  if ("other" in source.subAgent) {
-    return null;
-  }
-  return source.subAgent.thread_spawn;
-};
-
-const threadSnapshotFromReadResponse = (
-  response: CodexAppServerThreadReadResponse | undefined,
-): CodexThreadSnapshot | null => (response ? codexThreadSnapshot(response.thread) : null);
-
-export const requireThreadSnapshotFromReadResponse = (
-  response: CodexAppServerThreadReadResponse | undefined,
-  action: string,
-  externalSessionId: string,
-): CodexThreadSnapshot => {
-  const threadSnapshot = threadSnapshotFromReadResponse(response);
-  if (!threadSnapshot) {
-    throw new Error(
-      `Codex ${action} response for thread '${externalSessionId}' is missing thread status.`,
-    );
-  }
-  return threadSnapshot;
-};
+): CodexSubAgentSessionSource | null =>
+  isPlainObject(source) && "subAgent" in source ? source : null;

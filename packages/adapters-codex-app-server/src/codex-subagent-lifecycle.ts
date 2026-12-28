@@ -1,4 +1,3 @@
-import type { CodexAppServerTurn } from "@openducktor/contracts";
 import type { AgentSubagentStatus } from "@openducktor/core";
 import type { CodexNotificationRecord } from "./types";
 
@@ -9,24 +8,9 @@ export type CodexSubagentLifecycleUpdate = {
   error?: string;
 };
 
-const lifecycleTimestampMs = (
-  notification: CodexNotificationRecord,
-  turn: CodexAppServerTurn,
-  field: "startedAt" | "completedAt",
-): number => {
-  const value = turn[field];
-  if (value !== null) {
-    if (!Number.isFinite(value)) {
-      throw new Error(`Codex ${notification.method} turn has an invalid ${field} timestamp.`);
-    }
-    return value * 1000;
-  }
-  const receivedAtMs = Date.parse(notification.receivedAt);
-  if (!Number.isFinite(receivedAtMs)) {
-    throw new Error(`Codex ${notification.method} notification has an invalid receipt timestamp.`);
-  }
-  return receivedAtMs;
-};
+/** The time of a turn change in Unix seconds, or its receipt time when Codex gives none. */
+const lifecycleTimestampMs = (seconds: number | null, receivedAt: string): number =>
+  seconds === null ? Date.parse(receivedAt) : seconds * 1000;
 
 export const codexSubagentLifecycleUpdateFromNotification = (
   notification: CodexNotificationRecord,
@@ -42,7 +26,7 @@ export const codexSubagentLifecycleUpdateFromNotification = (
     return {
       status: "running",
       allowStatusRestart: true,
-      timestampMs: lifecycleTimestampMs(notification, turn, "startedAt"),
+      timestampMs: lifecycleTimestampMs(turn.startedAt, notification.receivedAt),
     };
   }
 
@@ -59,14 +43,14 @@ export const codexSubagentLifecycleUpdateFromNotification = (
     return {
       status: "completed",
       allowStatusRestart: false,
-      timestampMs: lifecycleTimestampMs(notification, turn, "completedAt"),
+      timestampMs: lifecycleTimestampMs(turn.completedAt, notification.receivedAt),
     };
   }
   if (status === "failed") {
     return {
       status: "error",
       allowStatusRestart: false,
-      timestampMs: lifecycleTimestampMs(notification, turn, "completedAt"),
+      timestampMs: lifecycleTimestampMs(turn.completedAt, notification.receivedAt),
       error: turn.error?.message ?? "Codex subagent turn failed.",
     };
   }

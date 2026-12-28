@@ -120,11 +120,6 @@ export type CodexLiveQuestionReplyInput = CodexLiveSessionLocator & {
   answers: string[][];
 };
 
-type CodexCatalogInvalidation = {
-  runtimeId: string;
-  catalog: "skills";
-};
-
 export type CodexServerRequestResponder = (
   runtimeId: string,
   requestId: CodexAppServerRequestId,
@@ -282,7 +277,6 @@ export type CodexAppServerAdapterOptions = {
   onRuntimeEventQueueFailure: CodexRuntimeEventQueueFailureHandler;
   respondServerRequest: CodexServerRequestResponder;
   onLiveSessionMutation?: (mutation: CodexLiveSessionMutation) => void | Promise<void>;
-  onCatalogInvalidated?: (event: CodexCatalogInvalidation) => void | Promise<void>;
   prepareImageGenerations?: CodexImageGenerationPreparer;
   questionHistory?: CodexQuestionHistory;
   /**

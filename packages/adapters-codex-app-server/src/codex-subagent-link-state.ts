@@ -1,14 +1,10 @@
 import type { AgentStreamPart, AgentSubagentStatus } from "@openducktor/core";
-import type {
-  CodexAppServerCollabAgentTool,
-  CodexAppServerSubAgentActivityKind,
-} from "@openducktor/contracts";
 import type { CodexToolTimingFields } from "./codex-tool-timing";
 
 type CodexSubagentPart = Extract<AgentStreamPart, { kind: "subagent" }>;
 
 export type CodexSubagentRoute = {
-  runtimeId?: string;
+  runtimeId: string;
   parentExternalSessionId: string;
   childExternalSessionId: string;
   subagentCorrelationKey: string;
@@ -47,7 +43,7 @@ export type CodexSubagentNames = {
 };
 
 export type CodexSubagentLinkInput = CodexToolTimingFields & {
-  runtimeId?: string;
+  runtimeId: string;
   parentThreadId: string;
   childThreadId?: string;
   itemId: string;
@@ -56,33 +52,12 @@ export type CodexSubagentLinkInput = CodexToolTimingFields & {
   names?: CodexSubagentNames;
   responsePreview?: string;
   error?: string;
-  metadata?: CodexSubagentLinkMetadata;
-  executionMode?: "background";
   preferItemCorrelationKey?: boolean;
   allowStatusRestart?: boolean;
 };
 
-type CodexSubagentLinkMetadata = {
-  codexSubagent?:
-    | {
-        source: "collabAgentToolCall";
-        itemId: string;
-        tool: CodexAppServerCollabAgentTool;
-        parentThreadId: string;
-        childThreadId?: string;
-      }
-    | {
-        source: "subAgentActivity";
-        itemId: string;
-        kind: CodexAppServerSubAgentActivityKind;
-        parentThreadId: string;
-        childThreadId: string;
-        agentPath: string;
-      };
-};
-
 type CodexStoredSubagentLink = {
-  runtimeId?: string;
+  runtimeId: string;
   parentThreadId: string;
   childThreadId?: string;
   correlationKey: string;
@@ -91,34 +66,24 @@ type CodexStoredSubagentLink = {
   names?: CodexSubagentNames;
   responsePreview?: string;
   error?: string;
-  metadata?: CodexSubagentLinkMetadata;
-  executionMode?: "background";
   startedAtMs?: number;
   endedAtMs?: number;
 };
 
 type CodexSubagentRouteListener = (route: CodexSubagentRoute) => void;
 
-const scopedKey = (runtimeId: string | undefined, ...parts: string[]): string =>
-  [runtimeId ?? "", ...parts].join("\u0000");
+const scopedKey = (runtimeId: string, ...parts: string[]): string =>
+  [runtimeId, ...parts].join("\u0000");
 
-const parentThreadKey = (runtimeId: string | undefined, parentThreadId: string): string =>
+const parentThreadKey = (runtimeId: string, parentThreadId: string): string =>
   scopedKey(runtimeId, parentThreadId);
 
-const childThreadKey = (runtimeId: string | undefined, childThreadId: string): string =>
+const childThreadKey = (runtimeId: string, childThreadId: string): string =>
   scopedKey(runtimeId, childThreadId);
 
-const linkedCorrelationKey = (parentThreadId: string, childThreadId: string): string =>
-  `codex-subagent:${parentThreadId}:${childThreadId}`;
-
-const provisionalCorrelationKey = (parentThreadId: string, itemId: string): string =>
-  `codex-subagent:${parentThreadId}:${itemId}`;
-
 const defaultCorrelationKey = (input: CodexSubagentLinkInput): string => {
-  if (!input.childThreadId || input.preferItemCorrelationKey) {
-    return provisionalCorrelationKey(input.parentThreadId, input.itemId);
-  }
-  return linkedCorrelationKey(input.parentThreadId, input.childThreadId);
+  const linkId = (!input.preferItemCorrelationKey && input.childThreadId) || input.itemId;
+  return `codex-subagent:${input.parentThreadId}:${linkId}`;
 };
 
 /** The last segment of a Codex agent path, such as `review_code` of `/root/review_code`. */
@@ -173,7 +138,7 @@ const subagentNameFields = (
   return fields;
 };
 
-const STATUS_PRECEDENCE = {
+export const SUBAGENT_STATUS_PRECEDENCE = {
   pending: 0,
   running: 1,
   cancelled: 2,
@@ -181,7 +146,7 @@ const STATUS_PRECEDENCE = {
   error: 4,
 } satisfies Record<AgentSubagentStatus, number>;
 
-const isTerminalStatus = (status: AgentSubagentStatus): boolean =>
+export const isTerminalSubagentStatus = (status: AgentSubagentStatus): boolean =>
   status === "completed" || status === "cancelled" || status === "error";
 
 const isPreviousRunTerminalUpdate = (
@@ -189,7 +154,7 @@ const isPreviousRunTerminalUpdate = (
   input: CodexSubagentLinkInput,
 ): boolean =>
   existing?.status === "running" &&
-  isTerminalStatus(input.status) &&
+  isTerminalSubagentStatus(input.status) &&
   existing.startedAtMs !== undefined &&
   input.endedAtMs !== undefined &&
   input.endedAtMs < existing.startedAtMs;
@@ -202,7 +167,7 @@ const isExplicitRunningRestart = (
     input.allowStatusRestart !== true ||
     input.status !== "running" ||
     !existing ||
-    !isTerminalStatus(existing.status) ||
+    !isTerminalSubagentStatus(existing.status) ||
     input.startedAtMs === undefined
   ) {
     return false;
@@ -227,26 +192,9 @@ const resolveStatus = (
   if (isPreviousRunTerminalUpdate(existing, input)) {
     return "running";
   }
-  return STATUS_PRECEDENCE[input.status] > STATUS_PRECEDENCE[existing.status]
+  return SUBAGENT_STATUS_PRECEDENCE[input.status] > SUBAGENT_STATUS_PRECEDENCE[existing.status]
     ? input.status
     : existing.status;
-};
-
-class CodexSubagentLinkError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "CodexSubagentLinkError";
-  }
-}
-
-const mergeDefined = <T extends object>(
-  existing: T | undefined,
-  incoming: T | undefined,
-): T | undefined => {
-  if (existing && incoming) {
-    return { ...existing, ...incoming };
-  }
-  return incoming ?? existing;
 };
 
 const routeFromLink = (link: CodexStoredSubagentLink): CodexSubagentRoute | null => {
@@ -254,20 +202,18 @@ const routeFromLink = (link: CodexStoredSubagentLink): CodexSubagentRoute | null
     return null;
   }
 
-  const route: CodexSubagentRoute = {
+  return {
+    runtimeId: link.runtimeId,
     parentExternalSessionId: link.parentThreadId,
     childExternalSessionId: link.childThreadId,
     subagentCorrelationKey: link.correlationKey,
   };
-
-  if (link.runtimeId) {
-    route.runtimeId = link.runtimeId;
-  }
-
-  return route;
 };
 
-const sameRoute = (previous: CodexSubagentRoute | null, next: CodexSubagentRoute | null): boolean =>
+export const sameCodexSubagentRoute = (
+  previous: CodexSubagentRoute | null,
+  next: CodexSubagentRoute | null,
+): boolean =>
   previous?.runtimeId === next?.runtimeId &&
   previous?.parentExternalSessionId === next?.parentExternalSessionId &&
   previous?.childExternalSessionId === next?.childExternalSessionId &&
@@ -280,20 +226,14 @@ export class CodexSubagentLinkState {
   private readonly provisionalByParentKey = new Map<string, Map<string, CodexStoredSubagentLink>>();
   private readonly snapshotListeners = new Set<CodexSubagentRouteListener>();
 
-  onSnapshotChanged(listener: CodexSubagentRouteListener): () => void {
+  onSnapshotChanged(listener: CodexSubagentRouteListener): void {
     this.snapshotListeners.add(listener);
-    return () => {
-      this.snapshotListeners.delete(listener);
-    };
   }
 
   private readonly routeListeners = new Set<CodexSubagentRouteListener>();
 
-  onRouteLearned(listener: CodexSubagentRouteListener): () => void {
+  onRouteLearned(listener: CodexSubagentRouteListener): void {
     this.routeListeners.add(listener);
-    return () => {
-      this.routeListeners.delete(listener);
-    };
   }
 
   upsertLink(input: CodexSubagentLinkInput): CodexSubagentPart {
@@ -307,23 +247,19 @@ export class CodexSubagentLinkState {
       ? this.linksByChildThreadId.get(childThreadKey(input.runtimeId, input.childThreadId))
       : undefined;
     if (
-      input.childThreadId &&
       existingByChildThreadId &&
       existingByChildThreadId.parentThreadId !== input.parentThreadId
     ) {
-      throw new CodexSubagentLinkError(
+      throw new Error(
         `Codex child thread '${input.childThreadId}' is already linked to parent '${existingByChildThreadId.parentThreadId}', not '${input.parentThreadId}'.`,
       );
     }
-    const existingLinked = input.childThreadId
-      ? (this.linksByParentKey.get(parentKey)?.get(input.childThreadId) ?? existingByChildThreadId)
-      : undefined;
     const correlationKey =
-      existingLinked?.correlationKey ??
+      existingByChildThreadId?.correlationKey ??
       existingProvisional?.correlationKey ??
       defaultCorrelationKey(input);
     const existing =
-      existingLinked ??
+      existingByChildThreadId ??
       existingProvisional ??
       this.linksByCorrelationKey.get(scopedKey(input.runtimeId, correlationKey));
     const isExplicitRunningTransition = isExplicitRunningRestart(existing, input);
@@ -331,7 +267,7 @@ export class CodexSubagentLinkState {
     const status = resolveStatus(existing, input);
     const childThreadId = input.childThreadId ?? existing?.childThreadId;
     const prompt = input.prompt ?? existing?.prompt;
-    const names = mergeDefined(existing?.names, input.names);
+    const names = { ...existing?.names, ...input.names };
     let error: string | undefined;
     if (isExplicitRunningTransition) {
       error = input.error;
@@ -340,8 +276,6 @@ export class CodexSubagentLinkState {
     } else {
       error = input.error ?? existing?.error;
     }
-    const metadata = mergeDefined(existing?.metadata, input.metadata);
-    const executionMode = input.executionMode ?? existing?.executionMode;
     const isRejectedRunningTransition = input.status === "running" && status !== "running";
     // A run keeps its first start. Only an explicit restart begins a new run.
     let startedAtMs: number | undefined;
@@ -360,27 +294,23 @@ export class CodexSubagentLinkState {
     let endedAtMs: number | undefined;
     if (isExplicitRunningTransition || isPreviousRunUpdate) {
       endedAtMs = undefined;
-    } else if (existing && isTerminalStatus(existing.status)) {
+    } else if (existing && isTerminalSubagentStatus(existing.status)) {
       endedAtMs = existing.endedAtMs ?? input.endedAtMs;
     } else {
       endedAtMs = input.endedAtMs ?? existing?.endedAtMs;
     }
     const link: CodexStoredSubagentLink = {
+      runtimeId: input.runtimeId,
       parentThreadId: input.parentThreadId,
       correlationKey,
       status,
+      names,
     };
-    if (input.runtimeId) {
-      link.runtimeId = input.runtimeId;
-    }
     if (childThreadId) {
       link.childThreadId = childThreadId;
     }
     if (prompt) {
       link.prompt = prompt;
-    }
-    if (names) {
-      link.names = names;
     }
     const responsePreview = input.responsePreview ?? existing?.responsePreview;
     if (status === "completed" && responsePreview) {
@@ -388,12 +318,6 @@ export class CodexSubagentLinkState {
     }
     if (error) {
       link.error = error;
-    }
-    if (metadata) {
-      link.metadata = metadata;
-    }
-    if (executionMode) {
-      link.executionMode = executionMode;
     }
     if (startedAtMs !== undefined) {
       link.startedAtMs = startedAtMs;
@@ -403,32 +327,29 @@ export class CodexSubagentLinkState {
     }
     this.storeLink(link, parentItemKey);
     const route = routeFromLink(link);
-    if (route && (!sameRoute(previousRoute, route) || existing?.status !== status)) {
+    if (route && (!sameCodexSubagentRoute(previousRoute, route) || existing?.status !== status)) {
       for (const listener of this.snapshotListeners) {
         listener(route);
       }
     }
-    if (route && !sameRoute(previousRoute, route)) {
+    if (route && !sameCodexSubagentRoute(previousRoute, route)) {
       this.emitRouteLearned(route);
     }
     return this.toPart(link);
   }
 
-  routeForChild(childThreadId: string, runtimeId?: string): CodexSubagentRoute | null {
-    const link = this.linkForChild(childThreadId, runtimeId);
-    if (!link?.childThreadId) {
-      return null;
-    }
-    return routeFromLink(link);
+  routeForChild(childThreadId: string, runtimeId: string): CodexSubagentRoute | null {
+    const link = this.linksByChildThreadId.get(childThreadKey(runtimeId, childThreadId));
+    return link ? routeFromLink(link) : null;
   }
 
-  statusForChild(childThreadId: string, runtimeId?: string): AgentSubagentStatus | null {
-    return this.linkForChild(childThreadId, runtimeId)?.status ?? null;
+  statusForChild(childThreadId: string, runtimeId: string): AgentSubagentStatus | null {
+    return this.linksByChildThreadId.get(childThreadKey(runtimeId, childThreadId))?.status ?? null;
   }
 
   failUnlinkedSpawnsForParent(
     parentThreadId: string,
-    runtimeId: string | undefined,
+    runtimeId: string,
     error: string,
   ): CodexSubagentPart[] {
     const failedParts: CodexSubagentPart[] = [];
@@ -439,12 +360,7 @@ export class CodexSubagentLinkState {
       return failedParts;
     }
     for (const [parentItemKey, link] of provisionalLinks) {
-      if (
-        link.runtimeId !== runtimeId ||
-        link.childThreadId ||
-        link.status === "cancelled" ||
-        link.status === "error"
-      ) {
+      if (link.childThreadId || link.status === "cancelled" || link.status === "error") {
         continue;
       }
       const failedLink: CodexStoredSubagentLink = {
@@ -462,35 +378,9 @@ export class CodexSubagentLinkState {
     return failedParts;
   }
 
-  routesForParent(parentThreadId: string, runtimeId?: string): CodexSubagentRoute[] {
-    const routes: CodexSubagentRoute[] = [];
-    const linkBuckets: Array<Map<string, CodexStoredSubagentLink>> = [];
-    if (runtimeId !== undefined) {
-      const runtimeLinks = this.linksByParentKey.get(parentThreadKey(runtimeId, parentThreadId));
-      const unscopedLinks = this.linksByParentKey.get(parentThreadKey(undefined, parentThreadId));
-      if (runtimeLinks) {
-        linkBuckets.push(runtimeLinks);
-      }
-      if (unscopedLinks) {
-        linkBuckets.push(unscopedLinks);
-      }
-    } else {
-      for (const links of this.linksByParentKey.values()) {
-        const link = links.values().next().value;
-        if (link?.parentThreadId === parentThreadId) {
-          linkBuckets.push(links);
-        }
-      }
-    }
-    for (const links of linkBuckets) {
-      for (const link of links.values()) {
-        const route = routeFromLink(link);
-        if (route) {
-          routes.push(route);
-        }
-      }
-    }
-    return routes;
+  routesForParent(parentThreadId: string, runtimeId: string): CodexSubagentRoute[] {
+    const links = this.linksByParentKey.get(parentThreadKey(runtimeId, parentThreadId));
+    return [...(links?.values() ?? [])].map(routeFromLink).filter((route) => route !== null);
   }
 
   descendantRoutesForParent(
@@ -616,45 +506,13 @@ export class CodexSubagentLinkState {
     }
     const provisionalLinks = this.provisionalByParentKey.get(parentKey);
     for (const [key, provisional] of provisionalLinks ?? []) {
-      if (
-        provisional.runtimeId === link.runtimeId &&
-        provisional.correlationKey === link.correlationKey
-      ) {
+      if (provisional.correlationKey === link.correlationKey) {
         provisionalLinks?.delete(key);
       }
     }
     if (provisionalLinks?.size === 0) {
       this.provisionalByParentKey.delete(parentKey);
     }
-  }
-
-  private linkForChild(
-    childThreadId: string,
-    runtimeId: string | undefined,
-  ): CodexStoredSubagentLink | undefined {
-    if (runtimeId) {
-      return (
-        this.linksByChildThreadId.get(childThreadKey(runtimeId, childThreadId)) ??
-        this.linksByChildThreadId.get(childThreadKey(undefined, childThreadId))
-      );
-    }
-    const unscoped = this.linksByChildThreadId.get(childThreadKey(undefined, childThreadId));
-    if (unscoped) {
-      return unscoped;
-    }
-    let match: CodexStoredSubagentLink | undefined;
-    for (const link of this.linksByChildThreadId.values()) {
-      if (link.childThreadId !== childThreadId) {
-        continue;
-      }
-      if (match && match.correlationKey !== link.correlationKey) {
-        throw new CodexSubagentLinkError(
-          `Codex child thread '${childThreadId}' is linked in multiple runtimes; runtimeId is required to route it.`,
-        );
-      }
-      match = link;
-    }
-    return match;
   }
 
   private toPart(link: CodexStoredSubagentLink): CodexSubagentPart {
@@ -677,12 +535,6 @@ export class CodexSubagentLinkState {
     }
     if (link.childThreadId) {
       part.externalSessionId = link.childThreadId;
-    }
-    if (link.executionMode) {
-      part.executionMode = link.executionMode;
-    }
-    if (link.metadata) {
-      part.metadata = link.metadata;
     }
     if (link.startedAtMs !== undefined) {
       part.startedAtMs = link.startedAtMs;

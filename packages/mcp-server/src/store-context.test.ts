@@ -122,12 +122,7 @@ afterEach(async () => {
 describe("resolveStoreContext", () => {
   test("validates readiness and the configured workspace concurrently", async () => {
     const requests: Array<{ url: string; body: McpToolPayload }> = [];
-    let releaseResponses = (): void => {
-      throw new Error("Response barrier was not initialized.");
-    };
-    const responseBarrier = new Promise<void>((resolve) => {
-      releaseResponses = resolve;
-    });
+    const { promise: responseBarrier, resolve: releaseResponses } = Promise.withResolvers<void>();
     setFetchImplementation(async (input, init) => {
       const url = String(input);
       requests.push({
@@ -493,12 +488,7 @@ describe("resolveStoreContext", () => {
     process.env.OPENDUCKTOR_CONFIG_DIR = configDir;
     process.env.ODT_WORKSPACE_ID = "missing-repo";
 
-    let releaseReadiness = (): void => {
-      throw new Error("Readiness barrier was not initialized.");
-    };
-    const readinessBarrier = new Promise<void>((resolve) => {
-      releaseReadiness = resolve;
-    });
+    const { promise: readinessBarrier, resolve: releaseReadiness } = Promise.withResolvers<void>();
     setFetchImplementation(async (input) => {
       const url = String(input);
       if (url.endsWith("/invoke/odt_mcp_ready")) {

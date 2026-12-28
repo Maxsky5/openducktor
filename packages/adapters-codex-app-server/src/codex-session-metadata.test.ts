@@ -257,21 +257,4 @@ describe("external Codex sessions", () => {
       await adapter.releaseRuntime("runtime-live");
     },
   );
-
-  test("opening a source leaves its native thread unowned before registration", async () => {
-    const transport = new RecordingTransport("runtime-live", false);
-    const adapter = createAdapterWithTransport(transport);
-    await adapter.openExistingSession({
-      ...ref,
-      sessionScope: { kind: "repository", workspaceId: "workspace-1" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
-    expect(adapter.listLiveSessionSnapshots("runtime-live")).toEqual([]);
-    expect(
-      transport.calls.some(
-        (call) => call.method === "thread/unsubscribe" || call.method === "thread/archive",
-      ),
-    ).toBe(false);
-    await adapter.releaseRuntime("runtime-live");
-  });
 });

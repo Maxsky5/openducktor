@@ -1,4 +1,5 @@
 import type { AgentSessionGoal, CodexAppServerThreadGoal } from "@openducktor/contracts";
+import { CodexThreadStates } from "./codex-thread-states";
 
 /** The OpenDucktor goal of a native Codex goal. */
 const toAgentSessionGoal = (goal: CodexAppServerThreadGoal): AgentSessionGoal => ({
@@ -30,34 +31,26 @@ type ThreadGoalState = {
  * runtime until its session is released, and a session that registers later reads its goal.
  */
 export class CodexGoalState {
-  private readonly threadsByRuntimeId = new Map<string, Map<string, ThreadGoalState>>();
-
-  private peek(runtimeId: string, threadId: string): ThreadGoalState | undefined {
-    return this.threadsByRuntimeId.get(runtimeId)?.get(threadId);
-  }
+  private readonly threads = new CodexThreadStates<ThreadGoalState>();
 
   private thread(runtimeId: string, threadId: string): ThreadGoalState {
-    let threads = this.threadsByRuntimeId.get(runtimeId);
-    if (!threads) {
-      threads = new Map();
-      this.threadsByRuntimeId.set(runtimeId, threads);
-    }
-    let state = threads.get(threadId);
-    if (!state) {
-      state = { goal: null, revision: 0, activating: false, pendingActivations: 0, waiting: false };
-      threads.set(threadId, state);
-    }
-    return state;
+    return this.threads.ensure(runtimeId, threadId, () => ({
+      goal: null,
+      revision: 0,
+      activating: false,
+      pendingActivations: 0,
+      waiting: false,
+    }));
   }
 
   goal(runtimeId: string, threadId: string): AgentSessionGoal | undefined {
-    const goal = this.peek(runtimeId, threadId)?.goal;
+    const goal = this.threads.get(runtimeId, threadId)?.goal;
     return goal ? toAgentSessionGoal(goal) : undefined;
   }
 
   /** Codex starts another goal turn after each turn end while the goal is active. */
   isActive(runtimeId: string, threadId: string): boolean {
-    return this.peek(runtimeId, threadId)?.goal?.status === "active";
+    return this.threads.get(runtimeId, threadId)?.goal?.status === "active";
   }
 
   /**
@@ -65,7 +58,7 @@ export class CodexGoalState {
    * or its goal update has not arrived. Stop pauses the goal in each case.
    */
   mayBeActive(runtimeId: string, threadId: string): boolean {
-    const state = this.peek(runtimeId, threadId);
+    const state = this.threads.get(runtimeId, threadId);
     return (
       this.isActive(runtimeId, threadId) ||
       state?.activating === true ||
@@ -83,7 +76,7 @@ export class CodexGoalState {
   }
 
   revision(runtimeId: string, threadId: string): number {
-    return this.peek(runtimeId, threadId)?.revision ?? 0;
+    return this.threads.get(runtimeId, threadId)?.revision ?? 0;
   }
 
   /**
@@ -106,7 +99,7 @@ export class CodexGoalState {
   }
 
   isWaitingForGoalTurn(runtimeId: string, threadId: string): boolean {
-    return this.peek(runtimeId, threadId)?.waiting === true;
+    return this.threads.get(runtimeId, threadId)?.waiting === true;
   }
 
   waitForGoalTurn(runtimeId: string, threadId: string): void {
@@ -115,7 +108,7 @@ export class CodexGoalState {
 
   /** Returns true when the thread waited for a goal turn. */
   stopWaiting(runtimeId: string, threadId: string): boolean {
-    const state = this.peek(runtimeId, threadId);
+    const state = this.threads.get(runtimeId, threadId);
     if (!state?.waiting) return false;
     state.waiting = false;
     return true;
@@ -123,10 +116,10 @@ export class CodexGoalState {
 
   /** Forgets a released session. A later resume makes Codex report its goal again. */
   forgetThread(runtimeId: string, threadId: string): void {
-    this.threadsByRuntimeId.get(runtimeId)?.delete(threadId);
+    this.threads.delete(runtimeId, threadId);
   }
 
   clearRuntime(runtimeId: string): void {
-    this.threadsByRuntimeId.delete(runtimeId);
+    this.threads.clearRuntime(runtimeId);
   }
 }

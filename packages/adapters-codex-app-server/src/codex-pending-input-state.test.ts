@@ -63,22 +63,11 @@ const registerQuestion = (
   return pendingInput.addQuestion(entry);
 };
 
-const route = (
-  parentExternalSessionId = "parent-thread",
-  childExternalSessionId = "child-thread",
-  runtimeId?: string,
-): CodexSubagentRoute => {
-  const subagentRoute = {
-    parentExternalSessionId,
-    childExternalSessionId,
-    subagentCorrelationKey: `codex-subagent:${parentExternalSessionId}:${childExternalSessionId}`,
-  };
-
-  if (runtimeId) {
-    subagentRoute.runtimeId = runtimeId;
-  }
-
-  return subagentRoute;
+const childRoute: CodexSubagentRoute = {
+  runtimeId: "runtime-1",
+  parentExternalSessionId: "parent-thread",
+  childExternalSessionId: "child-thread",
+  subagentCorrelationKey: "codex-subagent:parent-thread:child-thread",
 };
 
 describe("CodexPendingInputState", () => {
@@ -116,11 +105,11 @@ describe("CodexPendingInputState", () => {
     const approval = registerApproval(pendingInput);
     const question = registerQuestion(pendingInput);
 
-    expect(pendingInput.pendingApprovalsForSession("thread-1")).toEqual([approval.entry.request]);
-    expect(pendingInput.pendingQuestionsForSession("thread-1")).toEqual([question.entry.request]);
+    expect(pendingInput.approvals.requestsForSession("thread-1")).toEqual([approval.entry.request]);
+    expect(pendingInput.questions.requestsForSession("thread-1")).toEqual([question.entry.request]);
     expect(approval.entry.request.requestId).not.toContain("approval-1");
     expect(question.entry.request.requestId).not.toContain("question-1");
-    expect(pendingInput.pendingApprovalsForSession("thread-2")).toEqual([]);
+    expect(pendingInput.approvals.requestsForSession("thread-2")).toEqual([]);
   });
 
   test("resolves one occurrence without clearing unrelated pending input", () => {
@@ -131,11 +120,11 @@ describe("CodexPendingInputState", () => {
       nativeRequestId: "approval-2",
     });
 
-    pendingInput.resolveApproval(first.entry.request.requestId);
+    pendingInput.approvals.resolve(first.entry.request.requestId);
 
-    expect(pendingInput.approval(first.entry.request.requestId)).toBeUndefined();
-    expect(pendingInput.pendingApprovalsForSession("thread-1")).toEqual([]);
-    expect(pendingInput.pendingApprovalsForSession("thread-2")).toEqual([second.entry.request]);
+    expect(pendingInput.approvals.get(first.entry.request.requestId)).toBeUndefined();
+    expect(pendingInput.approvals.requestsForSession("thread-1")).toEqual([]);
+    expect(pendingInput.approvals.requestsForSession("thread-2")).toEqual([second.entry.request]);
   });
 
   test("keeps identical native ids independent across runtimes", () => {
@@ -150,8 +139,10 @@ describe("CodexPendingInputState", () => {
     });
 
     expect(first.entry.request.requestId).not.toBe(second.entry.request.requestId);
-    pendingInput.resolveApproval(first.entry.request.requestId, "runtime-1");
-    expect(pendingInput.approval(second.entry.request.requestId, "runtime-2")).toBe(second.entry);
+    pendingInput.approvals.resolve(first.entry.request.requestId, "runtime-1");
+    expect(pendingInput.approvals.get(second.entry.request.requestId, "runtime-2")).toBe(
+      second.entry,
+    );
   });
 
   test("keeps identical native ids independent across sessions in one runtime", () => {
@@ -183,9 +174,9 @@ describe("CodexPendingInputState", () => {
     expect(first.isNew).toBe(true);
     expect(duplicate.isNew).toBe(false);
     expect(duplicate.entry).toBe(first.entry);
-    expect(pendingInput.pendingApprovalsForSession("thread-1")).toEqual([first.entry.request]);
+    expect(pendingInput.approvals.requestsForSession("thread-1")).toEqual([first.entry.request]);
 
-    pendingInput.resolveApproval(first.entry.request.requestId);
+    pendingInput.approvals.resolve(first.entry.request.requestId);
     const reused = registerApproval(pendingInput, fixture);
 
     expect(reused.isNew).toBe(true);
@@ -213,37 +204,37 @@ describe("CodexPendingInputState", () => {
     const approval = registerApproval(pendingInput);
 
     expect(
-      pendingInput.requireApprovalForSession(
+      pendingInput.approvals.requireForSession(
         approval.entry.request.requestId,
         "thread-1",
         "runtime-1",
       ),
     ).toBe(approval.entry);
     expect(() =>
-      pendingInput.requireQuestionForSession(
+      pendingInput.questions.requireForSession(
         approval.entry.request.requestId,
         "thread-1",
         "runtime-1",
       ),
     ).toThrow("Unknown Codex question request");
     expect(() =>
-      pendingInput.requireApprovalForSession(
+      pendingInput.approvals.requireForSession(
         approval.entry.request.requestId,
         "thread-1",
         "runtime-2",
       ),
     ).toThrow("Unknown Codex approval request");
     expect(() =>
-      pendingInput.requireApprovalForSession(
+      pendingInput.approvals.requireForSession(
         approval.entry.request.requestId,
         "thread-2",
         "runtime-1",
       ),
     ).toThrow("belongs to session 'thread-1', not 'thread-2'");
 
-    pendingInput.resolveApproval(approval.entry.request.requestId, "runtime-1");
+    pendingInput.approvals.resolve(approval.entry.request.requestId, "runtime-1");
     expect(() =>
-      pendingInput.requireApprovalForSession(
+      pendingInput.approvals.requireForSession(
         approval.entry.request.requestId,
         "thread-1",
         "runtime-1",
@@ -264,11 +255,11 @@ describe("CodexPendingInputState", () => {
 
     pendingInput.bindActiveTurn("thread-1", activeTurn);
 
-    expect(pendingInput.resolveApproval(first.entry.request.requestId, "runtime-1")).toBe(
+    expect(pendingInput.approvals.resolve(first.entry.request.requestId, "runtime-1")).toBe(
       activeTurn,
     );
     expect(
-      pendingInput.resolveApproval(second.entry.request.requestId, "runtime-2"),
+      pendingInput.approvals.resolve(second.entry.request.requestId, "runtime-2"),
     ).toBeUndefined();
   });
 
@@ -287,13 +278,14 @@ describe("CodexPendingInputState", () => {
 
     pendingInput.clearSession("shared-thread", "runtime-1");
 
-    expect(pendingInput.approval(first.entry.request.requestId, "runtime-1")).toBeUndefined();
-    expect(pendingInput.approval(second.entry.request.requestId, "runtime-2")).toBe(second.entry);
+    expect(pendingInput.approvals.get(first.entry.request.requestId, "runtime-1")).toBeUndefined();
+    expect(pendingInput.approvals.get(second.entry.request.requestId, "runtime-2")).toBe(
+      second.entry,
+    );
   });
 
   test("mirrors child pending input to its parent while preserving owner reply routing", () => {
     const pendingInput = new CodexPendingInputState();
-    const childRoute = route();
     const approval = registerApproval(pendingInput, {
       threadId: "child-thread",
       route: childRoute,
@@ -303,12 +295,12 @@ describe("CodexPendingInputState", () => {
       route: childRoute,
     });
 
-    expect(pendingInput.pendingApprovalsForSession("parent-thread")).toEqual([]);
+    expect(pendingInput.approvals.requestsForSession("parent-thread")).toEqual([]);
     expect(
-      pendingInput.requireApprovalForSession(approval.entry.request.requestId, "parent-thread"),
+      pendingInput.approvals.requireForSession(approval.entry.request.requestId, "parent-thread"),
     ).toBe(approval.entry);
     expect(
-      pendingInput.requireQuestionForSession(question.entry.request.requestId, "parent-thread"),
+      pendingInput.questions.requireForSession(question.entry.request.requestId, "parent-thread"),
     ).toBe(question.entry);
   });
 
@@ -316,7 +308,6 @@ describe("CodexPendingInputState", () => {
     const pendingInput = new CodexPendingInputState();
     const approval = registerApproval(pendingInput, { threadId: "child-thread" });
     const question = registerQuestion(pendingInput, { threadId: "child-thread" });
-    const childRoute = route();
 
     expect(pendingInput.applyRouteToPendingInput(childRoute)).toEqual({
       approvals: [{ request: approval.entry.request, route: childRoute }],
@@ -330,7 +321,6 @@ describe("CodexPendingInputState", () => {
 
   test("binds mirrored child pending input to an active parent turn", () => {
     const pendingInput = new CodexPendingInputState();
-    const childRoute = route();
     const question = registerQuestion(pendingInput, {
       threadId: "child-thread",
       route: childRoute,
@@ -341,12 +331,11 @@ describe("CodexPendingInputState", () => {
 
     pendingInput.bindActiveTurn("parent-thread", activeTurn);
 
-    expect(pendingInput.resolveQuestion(question.entry.request.requestId)).toBe(activeTurn);
+    expect(pendingInput.questions.resolve(question.entry.request.requestId)).toBe(activeTurn);
   });
 
   test("clearing a parent mirror preserves child pending input but removes parent turn bindings", () => {
     const pendingInput = new CodexPendingInputState();
-    const childRoute = route();
     const approval = registerApproval(pendingInput, {
       threadId: "child-thread",
       route: childRoute,
@@ -358,11 +347,11 @@ describe("CodexPendingInputState", () => {
     pendingInput.bindActiveTurn("parent-thread", activeParentTurn);
     pendingInput.clearSession("parent-thread", "runtime-1");
 
-    expect(pendingInput.pendingApprovalsForSession("child-thread", "runtime-1")).toEqual([
+    expect(pendingInput.approvals.requestsForSession("child-thread", "runtime-1")).toEqual([
       approval.entry.request,
     ]);
     expect(
-      pendingInput.resolveApproval(approval.entry.request.requestId, "runtime-1"),
+      pendingInput.approvals.resolve(approval.entry.request.requestId, "runtime-1"),
     ).toBeUndefined();
   });
 });

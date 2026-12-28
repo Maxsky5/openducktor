@@ -9,6 +9,7 @@ import {
   type CodexAppServerRequestResult,
   type CodexAppServerThread,
   type CodexAppServerThreadGoal,
+  type CodexAppServerTurn,
   type CodexAppServerTurnStartResult,
   type AgentSessionLiveSnapshot,
   type CodexEffectivePolicy,
@@ -27,6 +28,7 @@ import type {
   CodexAppServerStreamEvent,
   CodexLiveSessionMutation,
   CodexServerRequestResponder,
+  CodexSessionState,
 } from "./types";
 import type { CodexAppServerConfigReadResponse } from "@openducktor/contracts";
 
@@ -72,6 +74,30 @@ export const codexSessionRef = (
   workingDirectory: "/repo",
   sessionScope: workflowAgentSessionScope("repo", "task-1", "build"),
   runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
+});
+
+/** The state of a retained workflow session. */
+export const codexSessionStateFixture = (
+  threadId: string,
+  overrides: Partial<CodexSessionState> = {},
+): CodexSessionState => ({
+  summary: {
+    externalSessionId: threadId,
+    title: threadId,
+    status: "running",
+    sessionAssociation: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+    runtimeKind: "codex",
+    startedAt: "2026-06-13T00:00:00.000Z",
+  },
+  systemPrompt: "",
+  role: "build",
+  runtimeId: "runtime-1",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  threadId,
+  workingDirectory: "/repo",
+  taskId: "task-1",
+  ...overrides,
 });
 
 export const codexSessionRuntimeRef = (
@@ -861,3 +887,17 @@ export const failureOf = (operation: Promise<unknown>): Promise<Error | null> =>
 
 /** Yields to the promise queues that process the fake runtime's events. */
 export const flushCodexAdapterWork = (): Promise<void> => setImmediate();
+
+/** Answers the history reads of one thread, and gives each other request to `fallback`. */
+export const createHistoryTransport = (
+  thread: Parameters<typeof codexThreadFixture>[0],
+  readTurns: () => Promise<CodexAppServerTurn[]>,
+  fallback: CodexJsonRpcTransport = new RecordingTransport("runtime-live", false),
+): CodexJsonRpcTransport => ({
+  request: async (request) => {
+    if (request.method === "thread/read") return { thread: codexThreadFixture(thread) };
+    if (request.method === "thread/turns/list")
+      return { data: await readTurns(), nextCursor: null, backwardsCursor: null };
+    return fallback.request(request);
+  },
+});

@@ -64,25 +64,15 @@ export class CodexLocalSessionState implements CodexSessionLookup {
     return this.sessions.values();
   }
 
-  release(externalSessionId: string): CodexSessionState | undefined {
-    return this.clearSessionState(externalSessionId);
-  }
-
-  releaseRuntime(runtimeId: string): CodexSessionState[] {
-    const released: CodexSessionState[] = [];
+  releaseRuntime(runtimeId: string): void {
     for (const session of this.sessions.values()) {
-      if (session.runtimeId !== runtimeId) {
-        continue;
-      }
-      const cleared = this.clearSessionState(session.threadId);
-      if (cleared) {
-        released.push(cleared);
+      if (session.runtimeId === runtimeId) {
+        this.release(session.threadId);
       }
     }
-    return released;
   }
 
-  private clearSessionState(externalSessionId: string): CodexSessionState | undefined {
+  release(externalSessionId: string): void {
     const session = this.sessions.get(externalSessionId);
     this.sessions.delete(externalSessionId);
     if (session) {
@@ -92,6 +82,5 @@ export class CodexLocalSessionState implements CodexSessionLookup {
     this.deps.pendingInput.clearSession(externalSessionId, session?.runtimeId);
     this.deps.runtimeEvents.clearSession(externalSessionId, session?.runtimeId);
     this.deps.subagents.clearSession(externalSessionId, session?.runtimeId);
-    return session;
   }
 }

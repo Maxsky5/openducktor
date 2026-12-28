@@ -10,7 +10,6 @@ export const projectCodexCanonicalEventsToHistory = (
   for (const event of events) {
     const timestamp = event.timestamp ?? new Date().toISOString();
     if (event.kind === "user_message") {
-      const resolvedModel = event.model ?? model;
       const message: AgentSessionHistoryMessage = {
         messageId: event.messageId,
         role: "user",
@@ -20,8 +19,8 @@ export const projectCodexCanonicalEventsToHistory = (
         state: event.state,
         parts: [],
       };
-      if (resolvedModel) {
-        message.model = resolvedModel;
+      if (model) {
+        message.model = model;
       }
       if (event.resolvedQuestionRequestIds !== undefined) {
         message.resolvedQuestionRequestIds = event.resolvedQuestionRequestIds;
@@ -30,7 +29,6 @@ export const projectCodexCanonicalEventsToHistory = (
       continue;
     }
     if (event.kind === "assistant_message") {
-      const resolvedModel = event.model ?? model;
       const message: AgentSessionHistoryMessage = {
         messageId: event.messageId,
         role: "assistant",
@@ -38,20 +36,14 @@ export const projectCodexCanonicalEventsToHistory = (
         text: event.message,
         parts: [],
       };
-      if (resolvedModel) {
-        message.model = resolvedModel;
+      if (model) {
+        message.model = model;
       }
       if (event.questionRequest) {
         message.questionRequest = event.questionRequest;
       }
       if (event.forkPoint) {
         message.forkPoint = event.forkPoint;
-      }
-      if (event.totalTokens !== undefined) {
-        message.totalTokens = event.totalTokens;
-      }
-      if (event.contextWindow !== undefined) {
-        message.contextWindow = event.contextWindow;
       }
       messages.push(message);
       continue;
@@ -105,7 +97,7 @@ export const projectCodexCanonicalEventsToHistory = (
     }
     if (event.kind === "session_compacted") {
       messages.push({
-        messageId: event.messageId ?? `session-compacted:${timestamp}`,
+        messageId: event.messageId,
         role: "system",
         timestamp,
         text: event.message,

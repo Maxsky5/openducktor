@@ -124,24 +124,10 @@ describe("Codex file diffs", () => {
   });
 
   test("rejects an empty Codex file path", () => {
-    expect(() =>
-      toFileDiffs([
-        {
-          path: "   ",
-          kind: { type: "update", move_path: null },
-          diff: "@@\n+new",
-        },
-      ]),
-    ).toThrow(CodexFileDiffParseError);
-    expect(() =>
-      toFileDiffs([
-        {
-          path: "   ",
-          kind: { type: "update", move_path: null },
-          diff: "@@\n+new",
-        },
-      ]),
-    ).toThrow("Malformed Codex file change: entry 0 has empty file path.");
+    const parse = () =>
+      toFileDiffs([{ path: "   ", kind: { type: "update", move_path: null }, diff: "@@\n+new" }]);
+    expect(parse).toThrow(CodexFileDiffParseError);
+    expect(parse).toThrow("Malformed Codex file change: entry 0 has empty file path.");
   });
 
   test("keeps modified Codex full-file text metadata-only instead of failing the tool", () => {

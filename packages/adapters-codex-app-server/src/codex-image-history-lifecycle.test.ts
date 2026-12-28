@@ -2,12 +2,11 @@ import { expect, test } from "bun:test";
 import type { AgentImageGenerationPart } from "@openducktor/contracts";
 import {
   codexSessionRuntimeRef,
-  codexThreadFixture,
   codexTurnFixture,
   createHarness,
+  createHistoryTransport,
   createRuntimeStreamSubscription,
   flushCodexAdapterWork,
-  RecordingTransport,
 } from "./codex-app-server-adapter.test-harness";
 
 for (const order of ["history-first", "terminal-first", "during-history"] as const) {
@@ -28,47 +27,35 @@ for (const order of ["history-first", "terminal-first", "during-history"] as con
             projected.push(event.part);
         }
       },
-      transportFactory: (runtimeId) => {
-        const transport = new RecordingTransport(runtimeId, false);
-        return {
-          request: async (request) => {
-            if (request.method === "thread/read")
-              return {
-                thread: codexThreadFixture({
-                  id: ref.externalSessionId,
-                  cwd: ref.workingDirectory,
-                  status: { type: "active", activeFlags: [] },
-                }),
-              };
-            if (request.method === "thread/turns/list") {
-              historyRead.resolve();
-              if (order === "during-history") await releaseHistory.promise;
-              return {
-                data: [
-                  codexTurnFixture({
-                    id: "image-turn",
-                    status: "inProgress",
-                    items: [
-                      {
-                        type: "imageGeneration",
-                        id: "image",
-                        status: "in_progress",
-                        revisedPrompt: null,
-                        transparentBackground: null,
-                        failure: null,
-                        result: "",
-                      },
-                    ],
-                  }),
-                ],
-                nextCursor: null,
-                backwardsCursor: null,
-              };
-            }
-            return transport.request(request);
+      transportFactory: () =>
+        createHistoryTransport(
+          {
+            id: ref.externalSessionId,
+            cwd: ref.workingDirectory,
+            status: { type: "active", activeFlags: [] },
           },
-        };
-      },
+          async () => {
+            historyRead.resolve();
+            if (order === "during-history") await releaseHistory.promise;
+            return [
+              codexTurnFixture({
+                id: "image-turn",
+                status: "inProgress",
+                items: [
+                  {
+                    type: "imageGeneration",
+                    id: "image",
+                    status: "in_progress",
+                    revisedPrompt: null,
+                    transparentBackground: null,
+                    failure: null,
+                    result: "",
+                  },
+                ],
+              }),
+            ];
+          },
+        ),
     });
     await adapter.resumeSession(ref);
     const terminate = async () => {

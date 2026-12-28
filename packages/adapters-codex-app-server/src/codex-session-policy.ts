@@ -33,10 +33,6 @@ export const codexSandboxPolicy = (
   }
 };
 
-export const codexApprovalsReviewer = (
-  policy: CodexEffectivePolicy,
-): CodexAppServerApprovalsReviewer | null => policy.approvalsReviewer;
-
 export type CodexTransportPolicy = {
   approvalPolicy: CodexAppServerAskForApproval;
   approvalsReviewer: CodexAppServerApprovalsReviewer | null;
@@ -45,7 +41,7 @@ export type CodexTransportPolicy = {
 
 export const codexTransportPolicy = (policy: CodexEffectivePolicy): CodexTransportPolicy => ({
   approvalPolicy: policy.approvalPolicy,
-  approvalsReviewer: codexApprovalsReviewer(policy),
+  approvalsReviewer: policy.approvalsReviewer,
   sandbox: policy.sandboxMode,
 });
 

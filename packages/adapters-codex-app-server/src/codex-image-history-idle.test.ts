@@ -2,12 +2,11 @@ import { expect, test } from "bun:test";
 import type { AgentSessionTranscriptEvent } from "@openducktor/contracts";
 import {
   codexSessionRuntimeRef,
-  codexThreadFixture,
   codexTurnFixture,
   createHarness,
+  createHistoryTransport,
   createRuntimeStreamSubscription,
   flushCodexAdapterWork,
-  RecordingTransport,
 } from "./codex-app-server-adapter.test-harness";
 
 const imageTurn = (id: string) =>
@@ -41,27 +40,19 @@ test("idle without a local turn settles pending nullable-timestamp history and p
     onLiveSessionMutation: (mutation) => {
       events.push(...mutation.transcriptEvents);
     },
-    transportFactory: (runtimeId) => {
-      const transport = new RecordingTransport(runtimeId, false);
-      return {
-        request: async (request) => {
-          if (request.method === "thread/read")
-            return {
-              thread: codexThreadFixture({
-                id: ref.externalSessionId,
-                cwd: ref.workingDirectory,
-                status: { type: "active", activeFlags: [] },
-              }),
-            };
-          if (request.method === "thread/turns/list") {
-            historyRead.resolve();
-            await releaseHistory.promise;
-            return { data: turns, nextCursor: null, backwardsCursor: null };
-          }
-          return transport.request(request);
+    transportFactory: () =>
+      createHistoryTransport(
+        {
+          id: ref.externalSessionId,
+          cwd: ref.workingDirectory,
+          status: { type: "active", activeFlags: [] },
         },
-      };
-    },
+        async () => {
+          historyRead.resolve();
+          await releaseHistory.promise;
+          return turns;
+        },
+      ),
   });
   await adapter.resumeSession(ref);
   try {

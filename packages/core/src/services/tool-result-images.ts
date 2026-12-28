@@ -35,7 +35,7 @@ export const extractSavedBrowserScreenshotUrls = (text: string | null | undefine
   return urls;
 };
 
-export const hasSavedBrowserScreenshotPath = (text: string | null | undefined): boolean =>
+const hasSavedBrowserScreenshotPath = (text: string | null | undefined): boolean =>
   extractSavedBrowserScreenshotUrls(text).length > 0;
 
 const decodedBase64ByteLength = (base64: string): number => {

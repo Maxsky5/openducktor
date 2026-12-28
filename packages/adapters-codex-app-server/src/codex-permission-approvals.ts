@@ -6,25 +6,14 @@ type CodexPermissionRequest = Extract<
   { method: "item/permissions/requestApproval" }
 >;
 
-const hasArrayEntries = (value: readonly string[] | null | undefined): boolean =>
-  Array.isArray(value) && value.length > 0;
+type CodexFileSystemPermissions = CodexPermissionRequest["params"]["permissions"]["fileSystem"];
+
+export const grantsFileWrite = (fileSystem: CodexFileSystemPermissions | undefined): boolean =>
+  Boolean(
+    fileSystem?.write?.length || fileSystem?.entries?.some((entry) => entry.access === "write"),
+  );
 
 export const classifyCodexPermissionRequestMutation = (
   request: CodexPermissionRequest,
-): AgentApprovalMutation => {
-  const { permissions } = request.params;
-  const fileSystem = permissions.fileSystem;
-  if (fileSystem === null) {
-    return "unknown";
-  }
-
-  if (hasArrayEntries(fileSystem.write)) {
-    return "mutating";
-  }
-
-  if (fileSystem.entries?.some((entry) => entry.access === "write") === true) {
-    return "mutating";
-  }
-
-  return "unknown";
-};
+): AgentApprovalMutation =>
+  grantsFileWrite(request.params.permissions.fileSystem) ? "mutating" : "unknown";

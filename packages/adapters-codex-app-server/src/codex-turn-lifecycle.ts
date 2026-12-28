@@ -18,7 +18,7 @@ import { CodexMessageAcceptedError } from "./codex-message-accepted-error";
 import type { CodexThreadStatusSnapshot } from "./codex-app-server-threads";
 import type { CodexExpectedEcho } from "./codex-app-server-streaming";
 import type { CodexSessionLookup } from "./codex-local-session-state";
-import { codexApprovalsReviewer, codexSandboxPolicy } from "./codex-session-policy";
+import { codexSandboxPolicy } from "./codex-session-policy";
 import { joinCodexLiteralText, toCodexTurnInputList } from "./codex-user-inputs";
 import {
   codexUserInputListToText,
@@ -357,7 +357,7 @@ const startNewTurn = async (
   if (additionalContext) turnInput.additionalContext = additionalContext;
   if (!session.preserveNativeSettings) {
     turnInput.approvalPolicy = policy.approvalPolicy;
-    turnInput.approvalsReviewer = codexApprovalsReviewer(policy);
+    turnInput.approvalsReviewer = policy.approvalsReviewer;
     turnInput.sandboxPolicy = sandboxPolicy;
   }
   const turnStartPromise = client
@@ -454,7 +454,6 @@ export const createActiveCodexTurn = (
         activeTurnsBySessionId.delete(session.threadId);
       }
     },
-    handledRequestKeys: new Set<string>(),
     model,
   };
   activeTurnsBySessionId.set(session.threadId, turn);

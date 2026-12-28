@@ -5,6 +5,7 @@ import type {
   CodexAppServerAutoApprovalReviewCompletedParams,
 } from "@openducktor/contracts";
 import type { CodexAllowableReviewAction } from "./codex-guardian-assessment-event";
+import { CodexThreadStates } from "./codex-thread-states";
 
 /** A denied auto-review that the user can allow while the session runs. */
 export type CodexDeniedReview = {
@@ -36,11 +37,11 @@ const isRunningToolPart = (part: AgentToolPart): boolean =>
  * carries its denial. The adapter keeps this state in memory only, until the session stops.
  */
 export class CodexToolDenials {
-  private readonly threadsByRuntimeId = new Map<string, Map<string, ThreadDenials>>();
+  private readonly threads = new CodexThreadStates<ThreadDenials>();
 
   /** Adds the denial of the call to the part, and remembers the part while the call runs. */
   decorate(runtimeId: string, threadId: string, part: AgentToolPart): AgentToolPart {
-    const thread = this.thread(runtimeId, threadId);
+    const thread = this.threads.get(runtimeId, threadId);
     const denial = thread?.denials.get(part.callId);
     const decorated = denial ? { ...part, denial } : part;
     if (isRunningToolPart(decorated)) {
@@ -86,7 +87,7 @@ export class CodexToolDenials {
 
   /** The Allow entries of the thread snapshot, or undefined when the thread has none. */
   deniedActions(runtimeId: string, threadId: string): AgentSessionDeniedAction[] | undefined {
-    const reviews = this.thread(runtimeId, threadId)?.reviews;
+    const reviews = this.threads.get(runtimeId, threadId)?.reviews;
     if (!reviews?.size) return undefined;
     return [...reviews.values()].map(({ callId, state, failure }) =>
       failure === undefined ? { callId, state } : { callId, state, failure },
@@ -147,19 +148,11 @@ export class CodexToolDenials {
 
   /** Forgets a thread. Without a runtime, it forgets the thread in every runtime. */
   clearThread(runtimeId: string | undefined, threadId: string): void {
-    for (const [entryRuntimeId, threads] of this.threadsByRuntimeId) {
-      if (runtimeId !== undefined && entryRuntimeId !== runtimeId) continue;
-      threads.delete(threadId);
-      if (threads.size === 0) this.threadsByRuntimeId.delete(entryRuntimeId);
-    }
+    this.threads.delete(runtimeId, threadId);
   }
 
   clearRuntime(runtimeId: string): void {
-    this.threadsByRuntimeId.delete(runtimeId);
-  }
-
-  private thread(runtimeId: string, threadId: string): ThreadDenials | undefined {
-    return this.threadsByRuntimeId.get(runtimeId)?.get(threadId);
+    this.threads.clearRuntime(runtimeId);
   }
 
   private review(
@@ -167,20 +160,14 @@ export class CodexToolDenials {
     threadId: string,
     callId: string,
   ): CodexDeniedReview | undefined {
-    return this.thread(runtimeId, threadId)?.reviews.get(callId);
+    return this.threads.get(runtimeId, threadId)?.reviews.get(callId);
   }
 
   private ensureThread(runtimeId: string, threadId: string): ThreadDenials {
-    let threads = this.threadsByRuntimeId.get(runtimeId);
-    if (!threads) {
-      threads = new Map();
-      this.threadsByRuntimeId.set(runtimeId, threads);
-    }
-    let thread = threads.get(threadId);
-    if (!thread) {
-      thread = { denials: new Map(), runningParts: new Map(), reviews: new Map() };
-      threads.set(threadId, thread);
-    }
-    return thread;
+    return this.threads.ensure(runtimeId, threadId, () => ({
+      denials: new Map(),
+      runningParts: new Map(),
+      reviews: new Map(),
+    }));
   }
 }

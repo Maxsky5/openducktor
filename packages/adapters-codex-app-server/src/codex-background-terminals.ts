@@ -161,16 +161,12 @@ export class CodexBackgroundTerminals extends BackgroundWorkLedger<CodexTrackedC
    * also fails the watch.
    */
   watchCommandEnds(commands: readonly CodexTrackedCommand[]): CodexCommandEndWatch {
-    // The Promise executor runs at once, so it sets `settle`.
-    let settle!: BackgroundWaiter;
-    const promise = new Promise<void>((resolve, reject) => {
-      settle = { resolve, reject };
-    });
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
     // The watch can fail during the stop request, before Stop session reads it.
     promise.catch(() => undefined);
     const wait: CommandEndWait = {
       pending: new Map(commands.map((command) => [command.key, command])),
-      settle,
+      settle: { resolve, reject },
       unwatch: [],
     };
     this.commandEndWaits.add(wait);
@@ -180,12 +176,12 @@ export class CodexBackgroundTerminals extends BackgroundWorkLedger<CodexTrackedC
         this.watchEnd(command, {
           resolve: () => {
             wait.pending.delete(command.key);
-            if (wait.pending.size === 0 && this.commandEndWaits.delete(wait)) settle.resolve();
+            if (wait.pending.size === 0 && this.commandEndWaits.delete(wait)) resolve();
           },
           reject: () => this.failCommandEndWait(wait, stoppedFollowing),
         }),
       );
-    if (wait.pending.size === 0 && this.commandEndWaits.delete(wait)) settle.resolve();
+    if (wait.pending.size === 0 && this.commandEndWaits.delete(wait)) resolve();
     return {
       confirmed: () => {
         if (!this.commandEndWaits.has(wait)) return promise;

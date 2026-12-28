@@ -1,29 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { TEST_RUNNER_ID } from "./codex-app-server-adapter.test-harness";
+import { codexSessionStateFixture } from "./codex-app-server-adapter.test-harness";
 import type { AgentEvent } from "@openducktor/core";
 import { CodexSubagentLifecycleProjector } from "./codex-subagent-lifecycle-projector";
 import { CodexSubagentLinkState } from "./codex-subagent-link-state";
 import { codexTurnFixture } from "./test-fixtures/codex-protocol";
 import type { CodexNotificationRecord, CodexSessionState } from "./types";
 
-const createSession = (threadId: string, runtimeId = "runtime-1"): CodexSessionState => ({
-  summary: {
-    externalSessionId: threadId,
-    title: threadId,
-    status: "running",
-    sessionAssociation: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-    startedAt: "2026-07-10T12:00:00.000Z",
-  },
-  systemPrompt: "",
-  role: "build",
-  runtimeId,
-  runnerId: TEST_RUNNER_ID,
-  workspaceId: "repo",
-  threadId,
-  workingDirectory: "/repo",
-  taskId: "task-1",
-  model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-});
+const createSession = (threadId: string, runtimeId = "runtime-1"): CodexSessionState =>
+  codexSessionStateFixture(threadId, { runtimeId });
 
 const childLifecycleNotification = (
   method: "turn/started" | "turn/completed",
@@ -65,7 +49,7 @@ const createHarness = () => {
     subagents,
     emitParentSessionEvent: (_externalSessionId, event) => events.push(event),
   });
-  return { events, parent, projector, sessions, subagents };
+  return { events, projector, sessions, subagents };
 };
 
 const linkChild = (subagents: CodexSubagentLinkState, runtimeId = "runtime-1") => {
@@ -201,7 +185,7 @@ describe("CodexSubagentLifecycleProjector", () => {
   });
 
   test("keeps buffered child lifecycle isolated by runtime", () => {
-    const { events, parent, projector, sessions, subagents } = createHarness();
+    const { events, projector, sessions, subagents } = createHarness();
     sessions.set("parent-two", createSession("parent-two", "runtime-2"));
     projector.projectNotification(
       "runtime-1",
@@ -225,7 +209,6 @@ describe("CodexSubagentLifecycleProjector", () => {
     projector.projectBufferedRoute(linkChild(subagents));
 
     expect(emittedStatuses(events)).toEqual(["completed"]);
-    expect(parent.runtimeId).toBe("runtime-1");
   });
 
   test("restarts a terminal child from an actual child turn start", () => {

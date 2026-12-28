@@ -18,9 +18,9 @@ import {
   resolveAgentSessionAssociationTransition,
 } from "@openducktor/core";
 import {
+  codexThreadSnapshot,
   codexThreadStatusSnapshot,
   extractThreadId,
-  requireThreadSnapshotFromReadResponse,
   toSessionSummary,
 } from "./codex-app-server-threads";
 import { codexSessionRef } from "./codex-session-ref";
@@ -248,12 +248,8 @@ export const preserveRuntimeContextForExistingThread = (
           : existingThreadSession.summary.sessionAssociation,
     },
     systemPrompt: existingThreadSession.systemPrompt || current.systemPrompt,
-    runtimePolicy: existingThreadSession.runtimePolicy,
   };
 
-  if (!existingThreadSession.model && current.model) {
-    session.model = current.model;
-  }
   if (!existingThreadSession.mcpOverrides && current.mcpOverrides) {
     session.mcpOverrides = current.mcpOverrides;
   }
@@ -268,11 +264,7 @@ const sessionStateFromThreadResumeResponse = (
   response: CodexThreadResumeResult,
 ): CodexSessionState => {
   const { externalSessionId, startedAt } = extractThreadId(response);
-  const threadSnapshot = requireThreadSnapshotFromReadResponse(
-    response,
-    "thread/resume",
-    externalSessionId,
-  );
+  const threadSnapshot = codexThreadSnapshot(response.thread);
   const summary = toSessionSummary({
     externalSessionId,
     workingDirectory: input.workingDirectory,

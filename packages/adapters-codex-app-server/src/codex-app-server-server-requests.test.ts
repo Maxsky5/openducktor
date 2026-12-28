@@ -578,6 +578,7 @@ describe("handleCodexServerRequest", () => {
     ]);
     const subagents = new CodexSubagentLinkState();
     subagents.upsertLink({
+      runtimeId: "runtime-live",
       parentThreadId: "parent-thread",
       childThreadId: "child-thread",
       itemId: "spawn-1",
@@ -628,6 +629,7 @@ describe("handleCodexServerRequest", () => {
     const sessions = new Map([[parentSession.threadId, parentSession]]);
     const subagents = new CodexSubagentLinkState();
     subagents.upsertLink({
+      runtimeId: "runtime-live",
       parentThreadId: "parent-thread",
       childThreadId: "child-thread",
       itemId: "spawn-1",
@@ -642,7 +644,6 @@ describe("handleCodexServerRequest", () => {
       turnStartPromise: null,
       isTurnSettled: () => false,
       markTurnSettled: () => {},
-      handledRequestKeys: new Set(),
       model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
     };
     const bindActiveTurnId = mock(() => true);

@@ -12,7 +12,7 @@ export const unsupported = (surface: string): never => {
 };
 
 const codexStringValueSchema = z.string();
-const codexJsonValueSchema = z.json();
+const codexJsonObjectSchema = z.record(z.string(), z.json());
 
 export const isPlainObject = (
   value: CodexAppServerJsonValue | undefined,
@@ -27,7 +27,6 @@ export type ActiveCodexTurn = {
   turnStartPromise: Promise<CodexTurnStartResult> | null;
   isTurnSettled: () => boolean;
   markTurnSettled: () => void;
-  handledRequestKeys: Set<string>;
   model: AgentModelSelection | undefined;
   turnId?: string;
 };
@@ -57,7 +56,7 @@ export const readNonEmptyCodexString = (
   return trimmed.length > 0 ? trimmed : null;
 };
 
-export const parseCodexJsonObjectString = (
+const parseCodexJsonObjectString = (
   value: CodexAppServerJsonValue | undefined,
 ): Record<string, CodexAppServerJsonValue> | null => {
   const text = readCodexString(value);
@@ -66,12 +65,17 @@ export const parseCodexJsonObjectString = (
   }
 
   try {
-    const parsed = codexJsonValueSchema.safeParse(JSON.parse(text));
-    return parsed.success && isPlainObject(parsed.data) ? parsed.data : null;
+    return codexJsonObjectSchema.safeParse(JSON.parse(text)).data ?? null;
   } catch {
     return null;
   }
 };
+
+/** Reads an object, or the JSON text of an object. */
+export const readCodexObject = (
+  value: CodexAppServerJsonValue | undefined,
+): Record<string, CodexAppServerJsonValue> | null =>
+  isPlainObject(value) ? value : parseCodexJsonObjectString(value);
 
 export const trimOldestMapKeys = <Value>(map: Map<string, Value>, maxSize: number): void => {
   while (map.size > maxSize) {

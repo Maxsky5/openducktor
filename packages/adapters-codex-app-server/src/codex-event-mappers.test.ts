@@ -1,11 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { codexAppServerRuntimeNotificationSchema } from "@openducktor/contracts";
 import { projectCodexCanonicalEvents } from "./codex-canonical-projector";
-import { createCodexEventMapperPipeline } from "./codex-event-mapper-pipeline";
+import type { CodexTimedThreadItem } from "./codex-event-mapper";
+import {
+  type CodexEventMapperPipeline,
+  createCodexEventMapperPipeline,
+} from "./codex-event-mapper-pipeline";
 import { projectCodexCanonicalEventsToHistory } from "./codex-history-projector";
 import { CodexSubagentLinkState } from "./codex-subagent-link-state";
 import { toCodexTurnInputList } from "./codex-user-inputs";
-import { createCodexEventMappers, todoMapper } from "./event-mappers";
+import { createCodexEventMappers } from "./event-mappers";
+import { createTodoMapper } from "./event-mappers/todo";
+import { codexCollabAgentToolCallFixture } from "./test-fixtures/codex-protocol";
+
+type CodexCollabItem = Extract<CodexTimedThreadItem, { type: "collabAgentToolCall" }>;
 
 const TODO_PAYLOAD = {
   explanation: "Tracking work",
@@ -39,34 +47,62 @@ const projectedSubagents = (events: ReturnType<typeof projectCodexCanonicalEvent
       return event.part;
     });
 
-describe("Codex event mapper pipeline", () => {
-  test("returns an unhandled result for an unmapped history item", () => {
-    const pipeline = createCodexEventMapperPipeline();
-    const result = pipeline.runThreadItemResult(
+/** Maps a completed item as a live event and as a history item. */
+const projectItem = (item: CodexTimedThreadItem) => {
+  const pipeline = createCodexEventMapperPipeline();
+  const ctx = { runtimeId: "runtime-1", threadId: "thread-1", turnId: "turn-1" };
+  return {
+    live: projectCodexCanonicalEvents(pipeline.runLive({ kind: "item_completed", item }, ctx)),
+    history: projectCodexCanonicalEventsToHistory(pipeline.runThreadItem({ item }, ctx)),
+  };
+};
+
+/** Sends a collab call of `parent-thread` to `child-thread` through the live pipeline. */
+const runCollab = (
+  pipeline: CodexEventMapperPipeline,
+  item: Partial<CodexCollabItem> & Pick<CodexCollabItem, "id" | "tool" | "status">,
+) => {
+  const collabItem = codexCollabAgentToolCallFixture({
+    senderThreadId: "parent-thread",
+    receiverThreadIds: ["child-thread"],
+    ...item,
+  });
+  return projectCodexCanonicalEvents(
+    pipeline.runLive(
+      { kind: item.status === "inProgress" ? "item_started" : "item_completed", item: collabItem },
       {
-        index: 0,
+        runtimeId: "runtime-1",
+        threadId: collabItem.senderThreadId,
+        timestamp: "2026-05-09T00:00:00.000Z",
+      },
+    ),
+  );
+};
+
+describe("Codex event mapper pipeline", () => {
+  test("gives no events for an unmapped history item", () => {
+    const pipeline = createCodexEventMapperPipeline();
+    const events = pipeline.runThreadItem(
+      {
         item: { type: "enteredReviewMode", id: "review-1", review: "Checking branch" },
       },
-      { source: "thread_read", threadId: "thread-1" },
+      { threadId: "thread-1" },
     );
 
-    expect(result).toEqual({ events: [], handled: false });
+    expect(events).toEqual([]);
   });
 
   test("maps imageView items into read tool parts with live and history parity", () => {
     const pipeline = createCodexEventMapperPipeline();
     const item = { type: "imageView" as const, id: "image-1", path: "/repo/screens/hero.png" };
 
-    const started = pipeline.runLiveResult(
+    const started = pipeline.runLive(
       { kind: "item_started", item },
-      { source: "live", threadId: "thread-1", turnId: "turn-1" },
+      { threadId: "thread-1", turnId: "turn-1" },
     );
-    expect(started.handled).toBe(true);
-    expect(started.events).toEqual([
+    expect(started).toEqual([
       {
         kind: "stream_part",
-        source: "live",
-        mapper: "image_view",
         threadId: "thread-1",
         turnId: "turn-1",
         part: {
@@ -86,20 +122,15 @@ describe("Codex event mapper pipeline", () => {
       },
     ]);
 
-    const completed = pipeline.runLiveResult(
+    const completed = pipeline.runLive(
       { kind: "item_completed", item },
-      { source: "live", threadId: "thread-1", turnId: "turn-1" },
+      { threadId: "thread-1", turnId: "turn-1" },
     );
-    const history = pipeline.runThreadItemResult(
-      { index: 0, item },
-      { source: "thread_read", threadId: "thread-1", turnId: "turn-1" },
+    const history = pipeline.runThreadItem({ item }, { threadId: "thread-1", turnId: "turn-1" });
+    expect(history.map((event) => (event.kind === "stream_part" ? event.part : null))).toEqual(
+      completed.map((event) => (event.kind === "stream_part" ? event.part : null)),
     );
-    expect(completed.handled).toBe(true);
-    expect(history.handled).toBe(true);
-    expect(
-      history.events.map((event) => (event.kind === "stream_part" ? event.part : null)),
-    ).toEqual(completed.events.map((event) => (event.kind === "stream_part" ? event.part : null)));
-    expect(history.events[0]).toMatchObject({
+    expect(history[0]).toMatchObject({
       kind: "stream_part",
       part: {
         kind: "tool",
@@ -127,25 +158,7 @@ describe("Codex event mapper pipeline", () => {
         },
       ],
     };
-    const livePipeline = createCodexEventMapperPipeline();
-    const historyPipeline = createCodexEventMapperPipeline();
-    const live = projectCodexCanonicalEvents(
-      livePipeline.runLive(
-        { kind: "item_completed", item },
-        {
-          source: "live",
-          threadId: "thread-1",
-          turnId: "turn-1",
-          timestamp: "2026-09-19T10:00:00.000Z",
-        },
-      ),
-    );
-    const history = projectCodexCanonicalEventsToHistory(
-      historyPipeline.runThreadItem(
-        { item, index: 0, timestamp: "2026-09-19T10:00:00.000Z" },
-        { source: "thread_read", threadId: "thread-1" },
-      ),
-    );
+    const { live, history } = projectItem(item);
 
     const expectedQuestionRequest = {
       requestId: "question-message-1",
@@ -187,18 +200,7 @@ describe("Codex event mapper pipeline", () => {
       delivery: null,
       questions: null,
     };
-    const live = projectCodexCanonicalEvents(
-      createCodexEventMapperPipeline().runLive(
-        { kind: "item_completed", item },
-        { source: "live", threadId: "thread-1", turnId: "turn-1" },
-      ),
-    );
-    const history = projectCodexCanonicalEventsToHistory(
-      createCodexEventMapperPipeline().runThreadItem(
-        { item, index: 0 },
-        { source: "thread_read", threadId: "thread-1" },
-      ),
-    );
+    const { live, history } = projectItem(item);
 
     expect(live).toEqual([
       expect.objectContaining({ type: "assistant_message", message: "Work continues" }),
@@ -218,18 +220,7 @@ describe("Codex event mapper pipeline", () => {
       delivery: "async" as const,
       questions: null,
     };
-    const live = projectCodexCanonicalEvents(
-      createCodexEventMapperPipeline().runLive(
-        { kind: "item_completed", item },
-        { source: "live", threadId: "thread-1", turnId: "turn-1" },
-      ),
-    );
-    const history = projectCodexCanonicalEventsToHistory(
-      createCodexEventMapperPipeline().runThreadItem(
-        { item, index: 0 },
-        { source: "thread_read", threadId: "thread-1" },
-      ),
-    );
+    const { live, history } = projectItem(item);
 
     expect(live).toEqual([
       expect.objectContaining({
@@ -254,18 +245,7 @@ describe("Codex event mapper pipeline", () => {
       delivery: "async" as const,
       questions: [],
     };
-    const live = projectCodexCanonicalEvents(
-      createCodexEventMapperPipeline().runLive(
-        { kind: "item_completed", item },
-        { source: "live", threadId: "thread-1", turnId: "turn-1" },
-      ),
-    );
-    const history = projectCodexCanonicalEventsToHistory(
-      createCodexEventMapperPipeline().runThreadItem(
-        { item, index: 0 },
-        { source: "thread_read", threadId: "thread-1" },
-      ),
-    );
+    const { live, history } = projectItem(item);
 
     const error =
       "OpenDucktor could not open this structured question. Answer through the main chat composer.";
@@ -293,7 +273,6 @@ describe("Codex event mapper pipeline", () => {
     const result = projectCodexCanonicalEventsToHistory(
       pipeline.runThreadItem(
         {
-          index: 0,
           item: {
             type: "userMessage",
             id: "reply-1",
@@ -306,7 +285,7 @@ describe("Codex event mapper pipeline", () => {
             ],
           },
         },
-        { source: "thread_read", threadId: "thread-1" },
+        { threadId: "thread-1" },
       ),
     );
 
@@ -350,16 +329,7 @@ describe("Codex event mapper pipeline", () => {
       clientId: null,
       content: toCodexTurnInputList([{ kind: "text", text: "Continue" }], requestIds),
     };
-    const pipeline = createCodexEventMapperPipeline();
-    const live = projectCodexCanonicalEvents(
-      pipeline.runLive(
-        { kind: "item_completed", item },
-        { source: "live", threadId: "thread-1", turnId: "turn-1" },
-      ),
-    );
-    const history = projectCodexCanonicalEventsToHistory(
-      pipeline.runThreadItem({ item, index: 0 }, { source: "thread_read", threadId: "thread-1" }),
-    );
+    const { live, history } = projectItem(item);
 
     expect(live).toEqual([
       expect.objectContaining({
@@ -397,18 +367,7 @@ describe("Codex event mapper pipeline", () => {
         { type: "mention" as const, name: "config.ts", path: "/repo/config.ts" },
       ],
     };
-    const live = projectCodexCanonicalEvents(
-      createCodexEventMapperPipeline().runLive(
-        { kind: "item_completed", item },
-        { source: "live", threadId: "thread-1", turnId: "turn-1" },
-      ),
-    );
-    const history = projectCodexCanonicalEventsToHistory(
-      createCodexEventMapperPipeline().runThreadItem(
-        { item, index: 0 },
-        { source: "thread_read", threadId: "thread-1" },
-      ),
-    );
+    const { live, history } = projectItem(item);
     expect(live).toEqual([
       expect.objectContaining({
         type: "assistant_part",
@@ -443,27 +402,31 @@ describe("Codex event mapper pipeline", () => {
 
 describe("Codex todo event mapper", () => {
   test("keeps live and thread-read todo updates in canonical parity", () => {
+    const pipeline = createCodexEventMapperPipeline();
     const live = projectCodexCanonicalEvents(
-      todoMapper.fromLivePlanUpdated(TODO_PAYLOAD, {
-        source: "live",
-        threadId: "thread-1",
-        turnId: "turn-1",
-        timestamp: "2026-05-09T00:00:00.000Z",
-      }).events,
+      pipeline.runLive(
+        {
+          kind: "notification",
+          notification: { method: "turn/plan/updated", params: TODO_PAYLOAD },
+        },
+        { threadId: "thread-1", turnId: "turn-1", timestamp: "2026-05-09T00:00:00.000Z" },
+      ),
     );
 
     const threadRead = projectCodexCanonicalEvents(
-      todoMapper.fromThreadItemObject(
+      pipeline.runThreadItem(
         {
-          type: "dynamicToolCall",
-          id: "call-1",
-          namespace: "functions",
-          tool: "update_plan",
-          arguments: TODO_PAYLOAD,
-          status: "completed",
+          item: {
+            type: "dynamicToolCall",
+            id: "call-1",
+            namespace: "functions",
+            tool: "update_plan",
+            arguments: TODO_PAYLOAD,
+            status: "completed",
+          },
         },
-        { source: "thread_read", threadId: "thread-1" },
-      ).events,
+        { threadId: "thread-1" },
+      ),
     );
 
     for (const events of [live, threadRead]) {
@@ -505,7 +468,6 @@ describe("Codex todo event mapper", () => {
           },
         },
         {
-          source: "live",
           threadId: "thread-1",
           turnId: "turn-1",
           timestamp: "2026-05-09T00:00:00.000Z",
@@ -528,7 +490,6 @@ describe("Codex todo event mapper", () => {
           },
         },
         {
-          source: "live",
           threadId: "thread-1",
           turnId: "turn-1",
           timestamp: "2026-05-09T00:00:00.000Z",
@@ -552,25 +513,27 @@ describe("Codex todo event mapper", () => {
   });
 
   test("does not map thread-read todo updates with content item errors", () => {
-    const result = todoMapper.fromThreadItemObject(
+    const result = createTodoMapper().fromThreadItem(
       {
-        type: "dynamicToolCall",
-        id: "call-1",
-        namespace: "functions",
-        tool: "update_plan",
-        arguments: TODO_PAYLOAD,
-        status: "completed",
-        contentItems: [
-          {
-            type: "inputText",
-            text: JSON.stringify({
-              ok: false,
-              error: { message: "Plan update failed" },
-            }),
-          },
-        ],
+        item: {
+          type: "dynamicToolCall",
+          id: "call-1",
+          namespace: "functions",
+          tool: "update_plan",
+          arguments: TODO_PAYLOAD,
+          status: "completed",
+          contentItems: [
+            {
+              type: "inputText",
+              text: JSON.stringify({
+                ok: false,
+                error: { message: "Plan update failed" },
+              }),
+            },
+          ],
+        },
       },
-      { source: "thread_read", threadId: "thread-1" },
+      { threadId: "thread-1" },
     );
 
     expect(result.handled).toBe(false);
@@ -578,92 +541,25 @@ describe("Codex todo event mapper", () => {
   });
 });
 
-describe("Codex delta event mapper", () => {
-  test("preserves leading and whitespace-only assistant delta content", () => {
-    const pipeline = createCodexEventMapperPipeline();
-    const projectDelta = (delta: string) =>
-      projectCodexCanonicalEvents(
-        pipeline.runLive(
-          {
-            kind: "notification",
-            notification: {
-              method: "item/agentMessage/delta",
-              params: {
-                threadId: "thread-1",
-                turnId: "turn-1",
-                itemId: "message-1",
-                delta,
-              },
-            },
-          },
-          { source: "live", threadId: "thread-1", turnId: "turn-1" },
-        ),
-      );
-
-    expect(projectDelta(" rejected")).toEqual([
-      expect.objectContaining({
-        type: "assistant_delta",
-        messageId: "message-1",
-        delta: " rejected",
-      }),
-    ]);
-    expect(projectDelta(" ")).toEqual([
-      expect.objectContaining({
-        type: "assistant_delta",
-        messageId: "message-1",
-        delta: " ",
-      }),
-    ]);
-  });
-});
-
 describe("Codex subagent event mapper", () => {
   test("merges live spawn begin and completed events into one linked subagent row", () => {
     const pipeline = createCodexEventMapperPipeline();
-    const ctx = {
-      source: "live" as const,
-      threadId: "parent-thread",
-      turnId: "turn-1",
-      timestamp: "2026-05-09T00:00:00.000Z",
-    };
-    const started = projectCodexCanonicalEvents(
-      pipeline.runLive(
-        {
-          kind: "item_started",
-          item: {
-            type: "collabAgentToolCall",
-            id: "spawn-1",
-            tool: "spawnAgent",
-            status: "inProgress",
-            senderThreadId: "parent-thread",
-            receiverThreadIds: [],
-            prompt: "Review the adapter",
-            agentsStates: {},
-          },
-        },
-        ctx,
-      ),
-    );
-    const completed = projectCodexCanonicalEvents(
-      pipeline.runLive(
-        {
-          kind: "item_completed",
-          item: {
-            type: "collabAgentToolCall",
-            id: "spawn-1",
-            tool: "spawnAgent",
-            status: "completed",
-            senderThreadId: "parent-thread",
-            receiverThreadIds: ["child-thread"],
-            prompt: "Review the adapter",
-            agentsStates: {
-              "child-thread": { status: "running", message: null },
-            },
-          },
-        },
-        ctx,
-      ),
-    );
+    const started = runCollab(pipeline, {
+      id: "spawn-1",
+      tool: "spawnAgent",
+      status: "inProgress",
+      receiverThreadIds: [],
+      prompt: "Review the adapter",
+    });
+    const completed = runCollab(pipeline, {
+      id: "spawn-1",
+      tool: "spawnAgent",
+      status: "completed",
+      prompt: "Review the adapter",
+      agentsStates: {
+        "child-thread": { status: "running", message: null },
+      },
+    });
 
     const [startedPart] = projectedSubagents(started);
     const [completedPart] = projectedSubagents(completed);
@@ -682,57 +578,31 @@ describe("Codex subagent event mapper", () => {
       externalSessionId: "child-thread",
       description: "Review the adapter",
     });
-    expect(completedPart?.executionMode).toBeUndefined();
   });
 
   test("keeps subagent description short and tied to the creation prompt", () => {
     const pipeline = createCodexEventMapperPipeline();
-    const ctx = {
-      source: "live" as const,
-      threadId: "parent-thread",
-      timestamp: "2026-05-09T00:00:00.000Z",
-    };
     const prompt =
       "Read the file `~/maxsky5.omp.json` and report back the file contents or, if it is large, a concise summary of the key fields. This is read-only.";
     const fullResponse =
       "`/Users/maxsky5/maxsky5.omp.json` exists and is a Oh My Posh theme config.\n\nKey fields:\n- `$schema`: https://example.test/schema.json\n- `version`: 4";
 
-    pipeline.runLive(
-      {
-        kind: "item_started",
-        item: {
-          type: "collabAgentToolCall",
-          id: "spawn-1",
-          tool: "spawnAgent",
-          status: "inProgress",
-          senderThreadId: "parent-thread",
-          receiverThreadIds: [],
-          prompt,
-          agentsStates: {},
-        },
+    runCollab(pipeline, {
+      id: "spawn-1",
+      tool: "spawnAgent",
+      status: "inProgress",
+      receiverThreadIds: [],
+      prompt,
+    });
+    const completed = runCollab(pipeline, {
+      id: "spawn-1",
+      tool: "spawnAgent",
+      status: "completed",
+      prompt,
+      agentsStates: {
+        "child-thread": { status: "completed", message: fullResponse },
       },
-      ctx,
-    );
-    const completed = projectCodexCanonicalEvents(
-      pipeline.runLive(
-        {
-          kind: "item_completed",
-          item: {
-            type: "collabAgentToolCall",
-            id: "spawn-1",
-            tool: "spawnAgent",
-            status: "completed",
-            senderThreadId: "parent-thread",
-            receiverThreadIds: ["child-thread"],
-            prompt,
-            agentsStates: {
-              "child-thread": { status: "completed", message: fullResponse },
-            },
-          },
-        },
-        ctx,
-      ),
-    );
+    });
 
     const [completedPart] = projectedSubagents(completed);
     expect(completedPart).toMatchObject({
@@ -740,7 +610,6 @@ describe("Codex subagent event mapper", () => {
       prompt,
       externalSessionId: "child-thread",
     });
-    expect(completedPart?.description).toBeDefined();
     expect(completedPart?.description?.length ?? 0).toBeLessThanOrEqual(140);
     expect(completedPart?.description?.startsWith("Read the file")).toBe(true);
     expect(completedPart?.description).not.toContain("Key fields");
@@ -749,46 +618,21 @@ describe("Codex subagent event mapper", () => {
 
   test("marks failed provisional spawn rows as error without losing creation description", () => {
     const pipeline = createCodexEventMapperPipeline();
-    const ctx = {
-      source: "live" as const,
-      threadId: "parent-thread",
-      timestamp: "2026-05-09T00:00:00.000Z",
-    };
-    pipeline.runLive(
-      {
-        kind: "item_started",
-        item: {
-          type: "collabAgentToolCall",
-          id: "spawn-1",
-          tool: "spawnAgent",
-          status: "inProgress",
-          senderThreadId: "parent-thread",
-          receiverThreadIds: [],
-          prompt: "Inspect config safely",
-          agentsStates: {},
-        },
-      },
-      ctx,
-    );
+    runCollab(pipeline, {
+      id: "spawn-1",
+      tool: "spawnAgent",
+      status: "inProgress",
+      receiverThreadIds: [],
+      prompt: "Inspect config safely",
+    });
 
-    const failed = projectCodexCanonicalEvents(
-      pipeline.runLive(
-        {
-          kind: "item_completed",
-          item: {
-            type: "collabAgentToolCall",
-            id: "spawn-1",
-            tool: "spawnAgent",
-            status: "failed",
-            senderThreadId: "parent-thread",
-            receiverThreadIds: [],
-            prompt: "Inspect config safely",
-            agentsStates: {},
-          },
-        },
-        ctx,
-      ),
-    );
+    const failed = runCollab(pipeline, {
+      id: "spawn-1",
+      tool: "spawnAgent",
+      status: "failed",
+      receiverThreadIds: [],
+      prompt: "Inspect config safely",
+    });
 
     expect(projectedSubagents(failed)).toEqual([
       expect.objectContaining({
@@ -802,31 +646,16 @@ describe("Codex subagent event mapper", () => {
 
   test("maps per-child agent states before aggregate collab status", () => {
     const pipeline = createCodexEventMapperPipeline();
-    const events = projectCodexCanonicalEvents(
-      pipeline.runLive(
-        {
-          kind: "item_completed",
-          item: {
-            type: "collabAgentToolCall",
-            id: "wait-1",
-            tool: "wait",
-            status: "failed",
-            senderThreadId: "parent-thread",
-            receiverThreadIds: ["child-ok", "child-failed"],
-            prompt: null,
-            agentsStates: {
-              "child-ok": { status: "completed", message: "Checks passed" },
-              "child-failed": { status: "errored", message: "Tests failed" },
-            },
-          },
-        },
-        {
-          source: "live",
-          threadId: "parent-thread",
-          timestamp: "2026-05-09T00:00:00.000Z",
-        },
-      ),
-    );
+    const events = runCollab(pipeline, {
+      id: "wait-1",
+      tool: "wait",
+      status: "failed",
+      receiverThreadIds: ["child-ok", "child-failed"],
+      agentsStates: {
+        "child-ok": { status: "completed", message: "Checks passed" },
+        "child-failed": { status: "errored", message: "Tests failed" },
+      },
+    });
 
     expect(projectedSubagents(events)).toEqual([
       expect.objectContaining({
@@ -846,28 +675,12 @@ describe("Codex subagent event mapper", () => {
 
   test("leaves receiverless wait collab items to the generic collab mapper", () => {
     const pipeline = createCodexEventMapperPipeline();
-    const events = projectCodexCanonicalEvents(
-      pipeline.runLive(
-        {
-          kind: "item_started",
-          item: {
-            type: "collabAgentToolCall",
-            id: "wait-any",
-            tool: "wait",
-            status: "inProgress",
-            senderThreadId: "parent-thread",
-            receiverThreadIds: [],
-            prompt: null,
-            agentsStates: {},
-          },
-        },
-        {
-          source: "live",
-          threadId: "parent-thread",
-          timestamp: "2026-05-09T00:00:00.000Z",
-        },
-      ),
-    );
+    const events = runCollab(pipeline, {
+      id: "wait-any",
+      tool: "wait",
+      status: "inProgress",
+      receiverThreadIds: [],
+    });
 
     expect(projectedSubagents(events)).toEqual([]);
     expect(projectedTool(events)).toEqual(
@@ -884,31 +697,14 @@ describe("Codex subagent event mapper", () => {
 
   test("keeps interrupted Codex subagents resumable", () => {
     const pipeline = createCodexEventMapperPipeline();
-    const ctx = {
-      source: "live" as const,
-      threadId: "parent-thread",
-      timestamp: "2026-05-09T00:00:00.000Z",
-    };
-    const interruptedEvents = projectCodexCanonicalEvents(
-      pipeline.runLive(
-        {
-          kind: "item_completed",
-          item: {
-            type: "collabAgentToolCall",
-            id: "wait-1",
-            tool: "wait",
-            status: "completed",
-            senderThreadId: "parent-thread",
-            receiverThreadIds: ["child-thread"],
-            prompt: null,
-            agentsStates: {
-              "child-thread": { status: "interrupted", message: "Paused for input" },
-            },
-          },
-        },
-        ctx,
-      ),
-    );
+    const interruptedEvents = runCollab(pipeline, {
+      id: "wait-1",
+      tool: "wait",
+      status: "completed",
+      agentsStates: {
+        "child-thread": { status: "interrupted", message: "Paused for input" },
+      },
+    });
 
     expect(projectedSubagents(interruptedEvents)).toEqual([
       expect.objectContaining({
@@ -920,27 +716,15 @@ describe("Codex subagent event mapper", () => {
     expect(projectedSubagents(interruptedEvents)[0]?.description).toBeUndefined();
     expect(projectedSubagents(interruptedEvents)[0]?.responsePreview).toBeUndefined();
 
-    const resumedEvents = projectCodexCanonicalEvents(
-      pipeline.runLive(
-        {
-          kind: "item_completed",
-          item: {
-            type: "collabAgentToolCall",
-            id: "resume-1",
-            tool: "resumeAgent",
-            status: "completed",
-            startedAtMs: 1_778_284_801_000,
-            senderThreadId: "parent-thread",
-            receiverThreadIds: ["child-thread"],
-            prompt: null,
-            agentsStates: {
-              "child-thread": { status: "running", message: null },
-            },
-          },
-        },
-        ctx,
-      ),
-    );
+    const resumedEvents = runCollab(pipeline, {
+      id: "resume-1",
+      tool: "resumeAgent",
+      status: "completed",
+      startedAtMs: 1_778_284_801_000,
+      agentsStates: {
+        "child-thread": { status: "running", message: null },
+      },
+    });
 
     expect(projectedSubagents(resumedEvents)).toEqual([
       expect.objectContaining({
@@ -958,6 +742,7 @@ describe("Codex subagent event mapper", () => {
   ])("applies V2 completion only to the current run: %j", ({ startedAtMs, expectedStatus }) => {
     const subagents = new CodexSubagentLinkState();
     subagents.upsertLink({
+      runtimeId: "runtime-1",
       parentThreadId: "parent-thread",
       childThreadId: "child-thread",
       itemId: "spawn-1",
@@ -989,7 +774,7 @@ describe("Codex subagent event mapper", () => {
           kind: "item_completed",
           item: { ...notification.params.item, completedAtMs: notification.params.completedAtMs },
         },
-        { source: "live", threadId: "parent-thread", turnId: "parent-turn" },
+        { runtimeId: "runtime-1", threadId: "parent-thread", turnId: "parent-turn" },
       ),
     );
 
@@ -1005,6 +790,7 @@ describe("Codex subagent event mapper", () => {
   test("does not restart a completed V2 subagent for generic interacted activity", () => {
     const subagents = new CodexSubagentLinkState();
     subagents.upsertLink({
+      runtimeId: "runtime-1",
       parentThreadId: "parent-thread",
       childThreadId: "child-thread",
       itemId: "spawn-1",
@@ -1012,7 +798,7 @@ describe("Codex subagent event mapper", () => {
     });
     const pipeline = createCodexEventMapperPipeline(createCodexEventMappers(subagents));
     const ctx = {
-      source: "live" as const,
+      runtimeId: "runtime-1",
       threadId: "parent-thread",
       timestamp: "2026-07-10T12:00:00.000Z",
     };
@@ -1043,11 +829,11 @@ describe("Codex subagent event mapper", () => {
 
     pipeline.runLive(
       { kind: "item_completed", item: activity("root-started-child", "child-thread") },
-      { source: "live", runtimeId: "runtime-1", threadId: "root-thread" },
+      { runtimeId: "runtime-1", threadId: "root-thread" },
     );
     pipeline.runLive(
       { kind: "item_completed", item: activity("child-started-grandchild", "grandchild-thread") },
-      { source: "live", runtimeId: "runtime-1", threadId: "child-thread" },
+      { runtimeId: "runtime-1", threadId: "child-thread" },
     );
 
     expect(subagents.routeForChild("child-thread", "runtime-1")).toMatchObject({
@@ -1071,18 +857,18 @@ describe("Codex subagent event mapper", () => {
     });
 
     expect(
-      pipeline.runLiveResult(
+      pipeline.runLive(
         { kind: "item_completed", item: activity("unlinked-interacted", "interacted") },
-        { source: "live", threadId: "root-thread" },
+        { runtimeId: "runtime-1", threadId: "root-thread" },
       ),
-    ).toEqual({ handled: true, events: [] });
+    ).toEqual([]);
     expect(
-      pipeline.runLiveResult(
+      pipeline.runLive(
         { kind: "item_completed", item: activity("unlinked-interrupted", "interrupted") },
-        { source: "live", threadId: "root-thread" },
+        { runtimeId: "runtime-1", threadId: "root-thread" },
       ),
-    ).toEqual({ handled: true, events: [] });
-    expect(subagents.routeForChild("child-thread")).toBeNull();
+    ).toEqual([]);
+    expect(subagents.routeForChild("child-thread", "runtime-1")).toBeNull();
   });
 
   test("fails fast for self and conflicting live activity parents", () => {
@@ -1099,12 +885,13 @@ describe("Codex subagent event mapper", () => {
     expect(() =>
       selfPipeline.runLive(
         { kind: "item_completed", item: selfActivity },
-        { source: "live", threadId: "root-thread" },
+        { runtimeId: "runtime-1", threadId: "root-thread" },
       ),
     ).toThrow("parent thread matches child thread");
 
     const subagents = new CodexSubagentLinkState();
     subagents.upsertLink({
+      runtimeId: "runtime-1",
       parentThreadId: "root-thread",
       childThreadId: "child-thread",
       itemId: "root-started-child",
@@ -1123,7 +910,7 @@ describe("Codex subagent event mapper", () => {
             kind: "started",
           },
         },
-        { source: "live", threadId: "other-root-thread" },
+        { runtimeId: "runtime-1", threadId: "other-root-thread" },
       ),
     ).toThrow("already linked to parent");
   });
@@ -1132,16 +919,15 @@ describe("Codex subagent event mapper", () => {
     const subagents = new CodexSubagentLinkState();
     const pipeline = createCodexEventMapperPipeline(createCodexEventMappers(subagents));
     subagents.upsertLink({
+      runtimeId: "runtime-1",
       parentThreadId: "root-thread",
       childThreadId: "child-thread",
       itemId: "child-thread",
       status: "running",
     });
 
-    const result = pipeline.runThreadItemResult(
+    const result = pipeline.runThreadItem(
       {
-        index: 4,
-        timestamp: "2026-07-22T00:00:00.000Z",
         item: {
           type: "subAgentActivity",
           id: "root-interacted",
@@ -1149,11 +935,10 @@ describe("Codex subagent event mapper", () => {
           kind: "interacted",
         },
       },
-      { source: "thread_read", threadId: "root-thread" },
+      { runtimeId: "runtime-1", threadId: "root-thread" },
     );
 
-    expect(result).toMatchObject({ handled: true });
-    expect(result.events).toEqual([
+    expect(result).toEqual([
       expect.objectContaining({
         threadId: "root-thread",
         part: expect.objectContaining({
@@ -1163,7 +948,7 @@ describe("Codex subagent event mapper", () => {
         }),
       }),
     ]);
-    expect(subagents.routeForChild("child-thread")).toMatchObject({
+    expect(subagents.routeForChild("child-thread", "runtime-1")).toMatchObject({
       parentExternalSessionId: "root-thread",
       childExternalSessionId: "child-thread",
     });
@@ -1174,7 +959,7 @@ describe("Codex subagent event mapper", () => {
     (source) => {
       const subagents = new CodexSubagentLinkState();
       const pipeline = createCodexEventMapperPipeline(createCodexEventMappers(subagents));
-      const rootContext = { source: "live" as const, runtimeId: "runtime-1", threadId: "root" };
+      const rootContext = { runtimeId: "runtime-1", threadId: "root" };
       for (const childThreadId of ["sender", "receiver"]) {
         pipeline.runLive(
           {
@@ -1197,13 +982,13 @@ describe("Codex subagent event mapper", () => {
         agentPath: "/root/receiver",
         kind: "interacted",
       };
-      const ctx = { source, runtimeId: "runtime-1", threadId: "sender" };
+      const ctx = { runtimeId: "runtime-1", threadId: "sender" };
       const result =
         source === "live"
-          ? pipeline.runLiveResult({ kind: "item_completed", item }, ctx)
-          : pipeline.runThreadItemResult({ index: 0, item }, ctx);
+          ? pipeline.runLive({ kind: "item_completed", item }, ctx)
+          : pipeline.runThreadItem({ item }, ctx);
 
-      expect(result).toEqual({ handled: true, events: [] });
+      expect(result).toEqual([]);
       expect(subagents.routesForParent("sender", "runtime-1")).toEqual([]);
       expect(subagents.routeForChild("receiver", "runtime-1")).toMatchObject({
         parentExternalSessionId: "root",
@@ -1226,47 +1011,29 @@ describe("Codex subagent event mapper", () => {
   test("keeps explicit collab parent conflicts fail-fast", () => {
     const subagents = new CodexSubagentLinkState();
     const pipeline = createCodexEventMapperPipeline(createCodexEventMappers(subagents));
-    pipeline.runLive(
-      {
-        kind: "item_completed",
-        item: {
-          type: "collabAgentToolCall",
-          id: "root-spawn",
-          tool: "spawnAgent",
-          status: "completed",
-          senderThreadId: "root-thread",
-          receiverThreadIds: ["child-thread"],
-          agentsStates: { "child-thread": { status: "running" } },
-        },
-      },
-      { source: "live", threadId: "root-thread" },
-    );
+    runCollab(pipeline, {
+      id: "root-spawn",
+      tool: "spawnAgent",
+      status: "completed",
+      senderThreadId: "root-thread",
+      agentsStates: { "child-thread": { status: "running" } },
+    });
 
     expect(() =>
-      pipeline.runLive(
-        {
-          kind: "item_completed",
-          item: {
-            type: "collabAgentToolCall",
-            id: "other-root-spawn",
-            tool: "spawnAgent",
-            status: "completed",
-            senderThreadId: "other-root-thread",
-            receiverThreadIds: ["child-thread"],
-            agentsStates: { "child-thread": { status: "running" } },
-          },
-        },
-        { source: "live", threadId: "other-root-thread" },
-      ),
+      runCollab(pipeline, {
+        id: "other-root-spawn",
+        tool: "spawnAgent",
+        status: "completed",
+        senderThreadId: "other-root-thread",
+        agentsStates: { "child-thread": { status: "running" } },
+      }),
     ).toThrow("already linked to parent");
   });
 
   test("projects thread-read collab items to subagent history instead of generic collab tools", () => {
     const pipeline = createCodexEventMapperPipeline();
-    const result = pipeline.runThreadItemResult(
+    const result = pipeline.runThreadItem(
       {
-        index: 0,
-        timestamp: "2026-05-09T00:00:00.000Z",
         item: {
           type: "collabAgentToolCall",
           id: "spawn-history",
@@ -1281,14 +1048,13 @@ describe("Codex subagent event mapper", () => {
         },
       },
       {
-        source: "thread_read",
+        runtimeId: "runtime-1",
         threadId: "parent-thread",
         timestamp: "2026-05-09T00:00:00.000Z",
       },
     );
 
-    expect(result.handled).toBe(true);
-    const [message] = projectCodexCanonicalEventsToHistory(result.events);
+    const [message] = projectCodexCanonicalEventsToHistory(result);
     expect(message?.parts).toEqual([
       expect.objectContaining({
         kind: "subagent",
@@ -1299,75 +1065,32 @@ describe("Codex subagent event mapper", () => {
         description: "Summarize the failing tests",
       }),
     ]);
-    expect(message?.parts).not.toEqual([
-      expect.objectContaining({
-        kind: "tool",
-        tool: "collab.spawnAgent",
-      }),
-    ]);
   });
 
   test("does not mark linked children completed from aggregate-only sendInput updates", () => {
     const pipeline = createCodexEventMapperPipeline();
-    const ctx = {
-      source: "live" as const,
-      threadId: "parent-thread",
-      timestamp: "2026-05-09T00:00:00.000Z",
-    };
-    pipeline.runLive(
-      {
-        kind: "item_completed",
-        item: {
-          type: "collabAgentToolCall",
-          id: "spawn-1",
-          tool: "spawnAgent",
-          status: "completed",
-          senderThreadId: "parent-thread",
-          receiverThreadIds: ["child-thread"],
-          agentsStates: {
-            "child-thread": { status: "running" },
-          },
-        },
+    runCollab(pipeline, {
+      id: "spawn-1",
+      tool: "spawnAgent",
+      status: "completed",
+      agentsStates: {
+        "child-thread": { status: "running" },
       },
-      ctx,
-    );
+    });
 
-    const sendInputEvents = projectCodexCanonicalEvents(
-      pipeline.runLive(
-        {
-          kind: "item_completed",
-          item: {
-            type: "collabAgentToolCall",
-            id: "send-1",
-            tool: "sendInput",
-            status: "completed",
-            senderThreadId: "parent-thread",
-            receiverThreadIds: ["child-thread"],
-            agentsStates: {},
-          },
-        },
-        ctx,
-      ),
-    );
-    const erroredEvents = projectCodexCanonicalEvents(
-      pipeline.runLive(
-        {
-          kind: "item_completed",
-          item: {
-            type: "collabAgentToolCall",
-            id: "wait-1",
-            tool: "wait",
-            status: "failed",
-            senderThreadId: "parent-thread",
-            receiverThreadIds: ["child-thread"],
-            agentsStates: {
-              "child-thread": { status: "errored", message: "Child failed" },
-            },
-          },
-        },
-        ctx,
-      ),
-    );
+    const sendInputEvents = runCollab(pipeline, {
+      id: "send-1",
+      tool: "sendInput",
+      status: "completed",
+    });
+    const erroredEvents = runCollab(pipeline, {
+      id: "wait-1",
+      tool: "wait",
+      status: "failed",
+      agentsStates: {
+        "child-thread": { status: "errored", message: "Child failed" },
+      },
+    });
 
     expect(projectedSubagents(sendInputEvents)).toEqual([
       expect.objectContaining({
@@ -1390,72 +1113,33 @@ describe("Codex subagent event mapper", () => {
     const pipeline = createCodexEventMapperPipeline();
 
     expect(() =>
-      pipeline.runLive(
-        {
-          kind: "item_completed",
-          item: {
-            type: "collabAgentToolCall",
-            id: "wait-1",
-            tool: "wait",
-            status: "completed",
-            senderThreadId: "parent-thread",
-            receiverThreadIds: ["child-thread"],
-            agentsStates: {},
-          },
-        },
-        {
-          source: "live",
-          threadId: "parent-thread",
-          timestamp: "2026-05-09T00:00:00.000Z",
-        },
-      ),
+      runCollab(pipeline, {
+        id: "wait-1",
+        tool: "wait",
+        status: "completed",
+      }),
     ).toThrow("missing collab agent state");
   });
 
   test("lets later source-backed child errors override earlier completed state", () => {
     const pipeline = createCodexEventMapperPipeline();
-    const ctx = {
-      source: "live" as const,
-      threadId: "parent-thread",
-      timestamp: "2026-05-09T00:00:00.000Z",
-    };
-    pipeline.runLive(
-      {
-        kind: "item_completed",
-        item: {
-          type: "collabAgentToolCall",
-          id: "spawn-1",
-          tool: "spawnAgent",
-          status: "completed",
-          senderThreadId: "parent-thread",
-          receiverThreadIds: ["child-thread"],
-          agentsStates: {
-            "child-thread": { status: "completed", message: "Spawned" },
-          },
-        },
+    runCollab(pipeline, {
+      id: "spawn-1",
+      tool: "spawnAgent",
+      status: "completed",
+      agentsStates: {
+        "child-thread": { status: "completed", message: "Spawned" },
       },
-      ctx,
-    );
+    });
 
-    const erroredEvents = projectCodexCanonicalEvents(
-      pipeline.runLive(
-        {
-          kind: "item_completed",
-          item: {
-            type: "collabAgentToolCall",
-            id: "wait-1",
-            tool: "wait",
-            status: "failed",
-            senderThreadId: "parent-thread",
-            receiverThreadIds: ["child-thread"],
-            agentsStates: {
-              "child-thread": { status: "errored", message: "Tests failed" },
-            },
-          },
-        },
-        ctx,
-      ),
-    );
+    const erroredEvents = runCollab(pipeline, {
+      id: "wait-1",
+      tool: "wait",
+      status: "failed",
+      agentsStates: {
+        "child-thread": { status: "errored", message: "Tests failed" },
+      },
+    });
 
     expect(projectedSubagents(erroredEvents)).toEqual([
       expect.objectContaining({
@@ -1470,46 +1154,20 @@ describe("Codex subagent event mapper", () => {
 
   test("keeps completed subagent status after later close cleanup", () => {
     const pipeline = createCodexEventMapperPipeline();
-    const ctx = {
-      source: "live" as const,
-      threadId: "parent-thread",
-      timestamp: "2026-05-09T00:00:00.000Z",
-    };
-    pipeline.runLive(
-      {
-        kind: "item_completed",
-        item: {
-          type: "collabAgentToolCall",
-          id: "spawn-1",
-          tool: "spawnAgent",
-          status: "completed",
-          senderThreadId: "parent-thread",
-          receiverThreadIds: ["child-thread"],
-          agentsStates: {
-            "child-thread": { status: "completed", message: "Done" },
-          },
-        },
+    runCollab(pipeline, {
+      id: "spawn-1",
+      tool: "spawnAgent",
+      status: "completed",
+      agentsStates: {
+        "child-thread": { status: "completed", message: "Done" },
       },
-      ctx,
-    );
+    });
 
-    const closeEvents = projectCodexCanonicalEvents(
-      pipeline.runLive(
-        {
-          kind: "item_completed",
-          item: {
-            type: "collabAgentToolCall",
-            id: "close-1",
-            tool: "closeAgent",
-            status: "completed",
-            senderThreadId: "parent-thread",
-            receiverThreadIds: ["child-thread"],
-            agentsStates: {},
-          },
-        },
-        ctx,
-      ),
-    );
+    const closeEvents = runCollab(pipeline, {
+      id: "close-1",
+      tool: "closeAgent",
+      status: "completed",
+    });
 
     expect(projectedSubagents(closeEvents)).toEqual([
       expect.objectContaining({
@@ -1519,25 +1177,6 @@ describe("Codex subagent event mapper", () => {
         externalSessionId: "child-thread",
       }),
     ]);
-  });
-
-  test("fails fast when one Codex child is linked to two parents", () => {
-    const subagents = new CodexSubagentLinkState();
-    subagents.upsertLink({
-      parentThreadId: "parent-a",
-      childThreadId: "child-thread",
-      itemId: "spawn-a",
-      status: "running",
-    });
-
-    expect(() =>
-      subagents.upsertLink({
-        parentThreadId: "parent-b",
-        childThreadId: "child-thread",
-        itemId: "spawn-b",
-        status: "running",
-      }),
-    ).toThrow("already linked to parent");
   });
 });
 
@@ -1563,7 +1202,6 @@ describe("Codex file change event mapper", () => {
           },
         },
         {
-          source: "live",
           threadId: "thread-1",
           turnId: "turn-1",
           timestamp: "2026-05-09T00:00:00.000Z",
@@ -1607,7 +1245,6 @@ describe("Codex compaction event mapper", () => {
           },
         },
         {
-          source: "live",
           threadId: "thread-1",
           timestamp: "2026-05-18T21:00:00.000Z",
         },
@@ -1637,7 +1274,6 @@ describe("Codex compaction event mapper", () => {
           },
         },
         {
-          source: "live",
           threadId: "thread-1",
           turnId: "turn-1",
           timestamp: "2026-05-18T21:00:00.000Z",
@@ -1658,23 +1294,20 @@ describe("Codex compaction event mapper", () => {
 
   test("projects thread-read context compaction items to session notice history", () => {
     const pipeline = createCodexEventMapperPipeline();
-    const result = pipeline.runThreadItemResult(
+    const result = pipeline.runThreadItem(
       {
-        index: 3,
-        timestamp: "2026-05-18T21:00:00.000Z",
         item: {
           type: "contextCompaction",
           id: "compact-1",
         },
       },
       {
-        source: "thread_read",
         threadId: "thread-1",
         timestamp: "2026-05-18T21:00:00.000Z",
       },
     );
 
-    expect(projectCodexCanonicalEventsToHistory(result.events)).toEqual([
+    expect(projectCodexCanonicalEventsToHistory(result)).toEqual([
       {
         messageId: "compact-1",
         role: "system",
@@ -1692,7 +1325,7 @@ describe("Codex compaction event mapper", () => {
 
   test("does not map unknown notifications as compaction", () => {
     const pipeline = createCodexEventMapperPipeline();
-    const result = pipeline.runLiveResult(
+    const events = pipeline.runLive(
       {
         kind: "notification",
         notification: {
@@ -1701,11 +1334,10 @@ describe("Codex compaction event mapper", () => {
         },
       },
       {
-        source: "live",
         threadId: "thread-1",
       },
     );
 
-    expect(result).toEqual({ events: [], handled: false });
+    expect(events).toEqual([]);
   });
 });

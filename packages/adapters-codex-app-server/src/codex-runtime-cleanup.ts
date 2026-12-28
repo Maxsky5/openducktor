@@ -1,29 +1,16 @@
-type CodexRuntimeCleanupPlan = {
-  releaseSessions(): void;
-  clearPendingInput(): void;
-  clearAsyncQuestions(): void;
-  clearSubagents(): void;
-  clearRuntimeEvents(): void;
-};
-
+/** Runs every cleanup in order, also after a failure, and then throws all failures together. */
 export const releaseCodexRuntimeState = (
   runtimeId: string,
-  plan: CodexRuntimeCleanupPlan,
+  cleanups: Record<string, () => void>,
 ): void => {
   const failures: Array<{ label: string; cause: unknown }> = [];
-  const cleanup = (label: string, operation: () => void): void => {
+  for (const [label, cleanup] of Object.entries(cleanups)) {
     try {
-      operation();
+      cleanup();
     } catch (cause) {
       failures.push({ label, cause });
     }
-  };
-
-  cleanup("sessions", plan.releaseSessions);
-  cleanup("pending input", plan.clearPendingInput);
-  cleanup("asynchronous questions", plan.clearAsyncQuestions);
-  cleanup("subagents", plan.clearSubagents);
-  cleanup("runtime events", plan.clearRuntimeEvents);
+  }
 
   if (failures.length === 0) {
     return;

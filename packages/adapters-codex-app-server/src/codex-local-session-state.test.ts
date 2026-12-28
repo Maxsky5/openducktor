@@ -1,26 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { TEST_RUNNER_ID } from "./codex-app-server-adapter.test-harness";
+import { codexSessionStateFixture } from "./codex-app-server-adapter.test-harness";
 import { CodexLocalSessionState } from "./codex-local-session-state";
 import type { CodexSessionState } from "./types";
 
-const session = (threadId: string, runtimeId = "runtime-1"): CodexSessionState => ({
-  summary: {
-    externalSessionId: threadId,
-    title: threadId,
-    status: "running",
-    sessionAssociation: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-    startedAt: "2026-06-13T00:00:00.000Z",
-    runtimeKind: "codex",
-  },
-  systemPrompt: "",
-  role: "build",
-  runtimeId,
-  runnerId: TEST_RUNNER_ID,
-  workspaceId: "repo",
-  threadId,
-  workingDirectory: "/repo",
-  taskId: "task-1",
-});
+const session = (threadId: string, runtimeId = "runtime-1"): CodexSessionState =>
+  codexSessionStateFixture(threadId, { runtimeId });
 
 const createStore = () => {
   const clearedSessionEvents: string[] = [];
@@ -122,9 +106,8 @@ describe("CodexLocalSessionState", () => {
     activeTurnsBySessionId.set("thread-1", {});
     activeTurnsBySessionId.set("thread-2", {});
 
-    const cleared = store.release("thread-1");
+    store.release("thread-1");
 
-    expect(cleared?.threadId).toBe("thread-1");
     expect(store.has("thread-1")).toBe(false);
     expect(store.has("thread-2")).toBe(true);
     expect(activeTurnsBySessionId.has("thread-1")).toBe(false);
@@ -148,10 +131,7 @@ describe("CodexLocalSessionState", () => {
     activeTurnsBySessionId.set("thread-2", {});
     activeTurnsBySessionId.set("thread-3", {});
 
-    expect(store.releaseRuntime("runtime-1").map((entry) => entry.threadId)).toEqual([
-      "thread-1",
-      "thread-2",
-    ]);
+    store.releaseRuntime("runtime-1");
 
     expect([...store.values()].map((entry) => entry.threadId)).toEqual(["thread-3"]);
     expect(activeTurnsBySessionId.has("thread-1")).toBe(false);
@@ -169,7 +149,7 @@ describe("CodexLocalSessionState", () => {
     store.remember(session("thread-2"));
     activeTurnsBySessionId.set("thread-2", {});
 
-    expect(store.release("missing-thread")).toBeUndefined();
+    store.release("missing-thread");
 
     expect(store.has("thread-2")).toBe(true);
     expect(activeTurnsBySessionId.has("thread-2")).toBe(true);

@@ -72,13 +72,13 @@ describe("CodexAppServerAdapter runtime teardown", () => {
     const cleanupCalls: string[] = [];
     expect(() =>
       releaseCodexRuntimeState("runtime-live", {
-        releaseSessions: () => {
+        sessions: () => {
           cleanupCalls.push("sessions:runtime-live");
           throw new Error("unsubscribe failed");
         },
-        clearPendingInput: () => cleanupCalls.push("pending:runtime-live"),
-        clearSubagents: () => cleanupCalls.push("subagents:runtime-live"),
-        clearRuntimeEvents: () => cleanupCalls.push("events:runtime-live"),
+        "pending input": () => cleanupCalls.push("pending:runtime-live"),
+        subagents: () => cleanupCalls.push("subagents:runtime-live"),
+        "runtime events": () => cleanupCalls.push("events:runtime-live"),
       }),
     ).toThrow("unsubscribe failed");
     expect(cleanupCalls).toEqual([

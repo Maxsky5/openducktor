@@ -27,19 +27,12 @@ type CodexSubagentItemErrorContext = {
   tool?: CodexAppServerCollabAgentTool;
 };
 
-class CodexSubagentItemError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "CodexSubagentItemError";
-  }
-}
-
 const itemError = (
   item: CodexSubagentItem,
   message: string,
   context: CodexSubagentItemErrorContext = {},
-): CodexSubagentItemError =>
-  new CodexSubagentItemError(
+): Error =>
+  new Error(
     `Malformed Codex subagent item '${item.id}' of type '${item.type}': ${message}. Context: ${JSON.stringify(
       context,
     )}`,
@@ -111,36 +104,6 @@ const statusForChild = (item: CodexCollabItem, childThreadId: string): StatusMap
   return { status: "running" };
 };
 
-const collabMetadata = (item: CodexCollabItem, parentThreadId: string, childThreadId?: string) => {
-  const codexSubagent: NonNullable<
-    NonNullable<CodexSubagentLinkInput["metadata"]>["codexSubagent"]
-  > = {
-    source: item.type,
-    itemId: item.id,
-    tool: item.tool,
-    parentThreadId,
-  };
-
-  if (childThreadId) {
-    codexSubagent.childThreadId = childThreadId;
-  }
-
-  return {
-    codexSubagent,
-  };
-};
-
-const activityMetadata = (item: CodexSubagentActivityItem, parentThreadId: string) => ({
-  codexSubagent: {
-    source: item.type,
-    itemId: item.id,
-    kind: item.kind,
-    parentThreadId,
-    childThreadId: item.agentThreadId,
-    agentPath: item.agentPath,
-  },
-});
-
 const activityNames = (
   item: CodexSubagentActivityItem,
   ctx: CodexMappingContext,
@@ -154,49 +117,35 @@ const collabAgentParts = (
   ctx: CodexMappingContext,
   linkState: CodexSubagentLinkState,
 ): AgentStreamPart[] => {
-  const spawnPrompt = item.tool === "spawnAgent" ? item.prompt : null;
+  const parentLink: Pick<
+    CodexSubagentLinkInput,
+    "runtimeId" | "parentThreadId" | "itemId" | "prompt" | "names"
+  > = {
+    runtimeId: ctx.runtimeId,
+    parentThreadId: item.senderThreadId,
+    itemId: item.id,
+  };
+  if (item.prompt) {
+    parentLink.prompt = item.prompt;
+    if (item.tool === "spawnAgent") {
+      parentLink.names = { spawnPrompt: item.prompt };
+    }
+  }
   if (item.receiverThreadIds.length === 0) {
     if (item.tool !== "spawnAgent") return [];
-    const link: CodexSubagentLinkInput = {
-      parentThreadId: item.senderThreadId,
-      itemId: item.id,
-      ...mapAggregateStatus(item.status, item.tool),
-      metadata: collabMetadata(item, item.senderThreadId),
-    };
-    if (ctx.runtimeId) {
-      link.runtimeId = ctx.runtimeId;
-    }
-    if (item.prompt) {
-      link.prompt = item.prompt;
-    }
-    if (spawnPrompt) {
-      link.names = { spawnPrompt };
-    }
-    return [linkState.upsertLink(link)];
+    return [linkState.upsertLink({ ...parentLink, ...mapAggregateStatus(item.status, item.tool) })];
   }
 
   return [...new Set(item.receiverThreadIds)].map((childThreadId) => {
     const mapped = statusForChild(item, childThreadId);
-    const link: CodexSubagentLinkInput = {
-      parentThreadId: item.senderThreadId,
+    return linkState.upsertLink({
+      ...parentLink,
       childThreadId,
-      itemId: item.id,
       ...mapped,
-      metadata: collabMetadata(item, item.senderThreadId, childThreadId),
       preferItemCorrelationKey: item.tool === "spawnAgent",
       allowStatusRestart: item.tool === "resumeAgent" && mapped.status === "running",
       ...codexToolTimingFields(item, { running: mapped.status === "running" }),
-    };
-    if (ctx.runtimeId) {
-      link.runtimeId = ctx.runtimeId;
-    }
-    if (item.prompt) {
-      link.prompt = item.prompt;
-    }
-    if (spawnPrompt) {
-      link.names = { spawnPrompt };
-    }
-    return linkState.upsertLink(link);
+    });
   });
 };
 
@@ -216,14 +165,13 @@ const subagentActivityParts = (
   if (item.kind !== "started" && route?.parentExternalSessionId !== sourceThreadId) {
     return [];
   }
-  const runtimeId = route?.runtimeId ?? ctx.runtimeId;
   const link: CodexSubagentLinkInput = {
+    runtimeId: ctx.runtimeId,
     parentThreadId: sourceThreadId,
     childThreadId: item.agentThreadId,
     itemId: item.id,
     status: item.kind === "completed" ? "completed" : "running",
     names: activityNames(item, ctx),
-    metadata: activityMetadata(item, sourceThreadId),
   };
   // Codex records one time for an activity. The started activity gives the start of its subagent.
   const activityAtMs = item.completedAtMs ?? item.startedAtMs;
@@ -236,9 +184,6 @@ const subagentActivityParts = (
     item.completedAtMs !== null
   ) {
     link.endedAtMs = item.completedAtMs;
-  }
-  if (runtimeId) {
-    link.runtimeId = runtimeId;
   }
   return [linkState.upsertLink(link)];
 };

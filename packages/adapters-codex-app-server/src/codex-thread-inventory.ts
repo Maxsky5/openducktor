@@ -104,15 +104,8 @@ export class CodexThreadInventoryReader {
   }
 
   async readThreadTurnIds(client: CodexAppServerClient, threadId: string): Promise<Set<string>> {
-    const turnIds = new Set<string>();
-    for (const turn of await this.fetchThreadTurns(client, threadId, "summary")) {
-      const turnId = turn.id;
-      if (!turnId) {
-        throw new Error(`Codex thread '${threadId}' returned a summary turn without an id.`);
-      }
-      turnIds.add(turnId);
-    }
-    return turnIds;
+    const turns = await this.fetchThreadTurns(client, threadId, "summary");
+    return new Set(turns.map((turn) => turn.id));
   }
 
   private async fetchThreadTurns(

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import {
   codexSessionRuntimeRef,
-  codexThreadFixture,
   codexTurnFixture,
   createAdapterWithTransport,
+  createHistoryTransport,
 } from "./codex-app-server-adapter.test-harness";
 
 for (const [turnStatus, expected] of [
@@ -14,43 +14,32 @@ for (const [turnStatus, expected] of [
 ] as const) {
   test(`history preserves the ${turnStatus} turn outcome for an unknown image status`, async () => {
     const ref = { ...codexSessionRuntimeRef(), externalSessionId: "unknown-image-status" };
-    const adapter = createAdapterWithTransport({
-      request: async (request) => {
-        if (request.method === "thread/read") {
-          return {
-            thread: codexThreadFixture({
-              id: ref.externalSessionId,
-              cwd: ref.workingDirectory,
-              status: { type: "active", activeFlags: [] },
-            }),
-          };
-        }
-        if (request.method === "thread/turns/list") {
-          return {
-            data: [
-              codexTurnFixture({
-                id: "turn",
-                status: turnStatus,
-                items: [
-                  {
-                    type: "imageGeneration",
-                    id: "image",
-                    status: "future_status",
-                    result: "",
-                    revisedPrompt: null,
-                    transparentBackground: null,
-                    failure: null,
-                  },
-                ],
-              }),
+    const adapter = createAdapterWithTransport(
+      createHistoryTransport(
+        {
+          id: ref.externalSessionId,
+          cwd: ref.workingDirectory,
+          status: { type: "active", activeFlags: [] },
+        },
+        async () => [
+          codexTurnFixture({
+            id: "turn",
+            status: turnStatus,
+            items: [
+              {
+                type: "imageGeneration",
+                id: "image",
+                status: "future_status",
+                result: "",
+                revisedPrompt: null,
+                transparentBackground: null,
+                failure: null,
+              },
             ],
-            nextCursor: null,
-            backwardsCursor: null,
-          };
-        }
-        throw new Error(`Unexpected request: ${request.method}`);
-      },
-    });
+          }),
+        ],
+      ),
+    );
     try {
       const history = await adapter.loadSessionHistory(ref);
       const images = history

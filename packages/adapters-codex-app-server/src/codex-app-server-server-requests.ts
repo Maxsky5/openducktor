@@ -253,7 +253,7 @@ export const handleCodexServerRequest = async (
       },
       () => {
         if (registeredRequestId) {
-          context.pendingInput.resolveApproval(registeredRequestId, routeContext.runtimeId);
+          context.pendingInput.approvals.resolve(registeredRequestId, routeContext.runtimeId);
         }
       },
     );
@@ -353,7 +353,7 @@ export const handleCodexServerRequest = async (
       },
       () => {
         if (registeredRequestId) {
-          context.pendingInput.resolveQuestion(registeredRequestId, routeContext.runtimeId);
+          context.pendingInput.questions.resolve(registeredRequestId, routeContext.runtimeId);
         }
       },
     );

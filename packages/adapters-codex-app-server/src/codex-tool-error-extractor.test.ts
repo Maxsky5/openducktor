@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { CodexAppServerThreadItem } from "@openducktor/contracts";
-import {
-  codexDynamicToolDisplayPayload,
-  codexDynamicToolErrorFromItem,
-} from "./codex-tool-error-extractor";
+import { codexDynamicToolErrorFromItem } from "./codex-tool-error-extractor";
 import { codexDynamicToolCallFixture } from "./test-fixtures/codex-protocol";
 
 type CodexDynamicToolContentItems = NonNullable<
@@ -21,7 +18,6 @@ describe("Codex dynamic tool error extraction", () => {
       contentItems,
     });
 
-    expect(codexDynamicToolDisplayPayload(item)).toBe(contentItems);
     expect(codexDynamicToolErrorFromItem(item)).toBeNull();
   });
 

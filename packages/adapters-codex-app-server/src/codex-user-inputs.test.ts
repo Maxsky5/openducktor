@@ -809,7 +809,7 @@ describe("Codex user inputs and display parts", () => {
       },
     });
 
-    const message = toHistoryMessage(items[0]?.item);
+    const message = toHistoryMessage(items[0]!.item);
 
     expect(message).toMatchObject({
       role: "user",

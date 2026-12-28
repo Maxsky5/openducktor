@@ -3,7 +3,7 @@ import type {
   AgentToolResultContent,
   CodexAppServerJsonValue,
 } from "@openducktor/contracts";
-import { buildToolResultImageContent, hasSavedBrowserScreenshotPath } from "@openducktor/core";
+import { buildToolResultImageContent } from "@openducktor/core";
 import {
   arrayFromCodexJsonValue,
   extractStringField,
@@ -92,12 +92,9 @@ export const codexToolResultContent = (
   value: CodexAppServerJsonValue | undefined,
   text: string | null,
   options?: { readonly isBrowserTool?: boolean | undefined },
-): AgentToolResultContent[] | undefined => {
-  const isBrowserTool = options?.isBrowserTool === true;
-  if (isBrowserTool && hasSavedBrowserScreenshotPath(text)) return undefined;
-  return buildToolResultImageContent({
+): AgentToolResultContent[] | undefined =>
+  buildToolResultImageContent({
     text,
     images: codexToolResultImages(value),
-    isBrowserTool,
+    isBrowserTool: options?.isBrowserTool,
   });
-};

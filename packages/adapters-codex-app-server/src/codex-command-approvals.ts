@@ -4,6 +4,7 @@ import {
   type CodexAppServerLegacyParsedCommand,
 } from "@openducktor/contracts";
 import type { AgentApprovalMutation } from "@openducktor/core";
+import { grantsFileWrite } from "./codex-permission-approvals";
 import type { CodexServerRequestRecord } from "./types";
 
 type LegacyCommandApprovalRequest = Extract<
@@ -20,9 +21,6 @@ export type CodexCommandApprovalRequest =
   | LegacyCommandApprovalRequest
   | CommandExecutionApprovalRequest;
 
-const hasEntries = <T>(value: readonly T[] | null | undefined): boolean =>
-  Array.isArray(value) && value.length > 0;
-
 const hasNetworkApprovalContext = (request: CommandExecutionApprovalRequest): boolean =>
   request.params.networkApprovalContext !== undefined &&
   request.params.networkApprovalContext !== null;
@@ -30,21 +28,6 @@ const hasNetworkApprovalContext = (request: CommandExecutionApprovalRequest): bo
 const hasAdditionalNetworkPermissions = (
   profile: CommandExecutionApprovalRequest["params"]["additionalPermissions"],
 ): boolean => profile?.network != null;
-
-const classifyAdditionalPermissions = (
-  profile: CommandExecutionApprovalRequest["params"]["additionalPermissions"],
-): AgentApprovalMutation => {
-  if (!profile) {
-    return "unknown";
-  }
-  if (hasEntries(profile.fileSystem?.write)) {
-    return "mutating";
-  }
-  if (profile.fileSystem?.entries?.some((entry) => entry.access === "write")) {
-    return "mutating";
-  }
-  return "unknown";
-};
 
 const classifyCommandAction = (
   action: CodexAppServerCommandAction | CodexAppServerLegacyParsedCommand,
@@ -71,11 +54,9 @@ const classifyCommandActions = (
     return "unknown";
   }
 
-  const actionMutations = actions.map(classifyCommandAction);
-  if (actionMutations.some((mutation) => mutation === "mutating")) {
-    return "mutating";
-  }
-  return actionMutations.every((mutation) => mutation === "read_only") ? "read_only" : "unknown";
+  return actions.every((action) => classifyCommandAction(action) === "read_only")
+    ? "read_only"
+    : "unknown";
 };
 
 export const classifyCodexCommandRequestMutation = (
@@ -85,9 +66,8 @@ export const classifyCodexCommandRequestMutation = (
     return classifyCommandActions(request.params.parsedCmd);
   }
 
-  const additionalPermissions = classifyAdditionalPermissions(request.params.additionalPermissions);
-  if (additionalPermissions === "mutating") {
-    return additionalPermissions;
+  if (grantsFileWrite(request.params.additionalPermissions?.fileSystem)) {
+    return "mutating";
   }
   if (
     hasNetworkApprovalContext(request) ||
@@ -96,7 +76,7 @@ export const classifyCodexCommandRequestMutation = (
     return "unknown";
   }
 
-  if (request.params.commandActions?.length === 0 && !hasNetworkApprovalContext(request)) {
+  if (request.params.commandActions?.length === 0) {
     return "mutating";
   }
 

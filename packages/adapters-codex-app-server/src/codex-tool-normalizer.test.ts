@@ -1,6 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import { toStreamPart } from "./codex-app-server-transcript";
+import type { CodexTimedThreadItem } from "./codex-event-mapper";
 import { normalizeCodexToolInvocation } from "./codex-tool-normalizer";
+
+type CodexMcpToolCallItem = Extract<CodexTimedThreadItem, { type: "mcpToolCall" }>;
+
+const cuaResult = (
+  content: NonNullable<CodexMcpToolCallItem["result"]>["content"],
+): CodexMcpToolCallItem["result"] => ({ content, structuredContent: null, _meta: null });
+
+/** The part of a computer use call. */
+const cuaPart = (
+  item: Pick<CodexMcpToolCallItem, "status" | "arguments" | "result"> &
+    Partial<CodexMcpToolCallItem>,
+) =>
+  toStreamPart(
+    { type: "mcpToolCall", id: "cua-1", server: "cua_repl", tool: "js", ...item },
+    "message-live",
+  )[0];
 
 describe("Codex tool normalization", () => {
   test.each([
@@ -13,7 +30,6 @@ describe("Codex tool normalization", () => {
     ["mcp__openducktor__.odt_set_plan", undefined, "odt_set_plan"],
     ["other_server.odt_read_task", undefined, "other_server.odt_read_task"],
     ["web.run", undefined, "web.run"],
-    ["webSearch", undefined, "webSearch"],
     ["web_search_call", undefined, "web_search_call"],
     ["web_search_end", undefined, "web_search_end"],
     ["functions.exec_command", { command: "rg foo src" }, "exec_command"],
@@ -58,7 +74,6 @@ describe("Codex tool normalization", () => {
 
   test.each([
     ["inProgress", "running"],
-    ["in_progress", "running"],
     ["declined", "error"],
   ] as const)("maps Codex status %s to %s", (status, expected) => {
     expect(
@@ -132,25 +147,14 @@ describe("Codex tool normalization", () => {
   });
 
   test("maps cua_repl MCP calls to the computer use tool type", () => {
-    const part = toStreamPart(
-      {
-        type: "mcpToolCall",
-        id: "cua-1",
-        server: "cua_repl",
-        tool: "js",
-        status: "completed",
-        arguments: {
-          code: "await nodeRepl.emitImage(await tab.screenshot())",
-          title: "Inspect the task plan editor",
-        },
-        result: {
-          content: [{ type: "text", text: "Script completed" }],
-          structuredContent: null,
-          _meta: null,
-        },
+    const part = cuaPart({
+      status: "completed",
+      arguments: {
+        code: "await nodeRepl.emitImage(await tab.screenshot())",
+        title: "Inspect the task plan editor",
       },
-      "message-live",
-    )[0];
+      result: cuaResult([{ type: "text", text: "Script completed" }]),
+    });
 
     expect(part).toEqual(
       expect.objectContaining({
@@ -172,22 +176,12 @@ describe("Codex tool normalization", () => {
   });
 
   test("normalizes js_reset calls to the reset action without code", () => {
-    const part = toStreamPart(
-      {
-        type: "mcpToolCall",
-        id: "cua-reset-1",
-        server: "cua_repl",
-        tool: "js_reset",
-        status: "completed",
-        arguments: { code: "await tab.click()" },
-        result: {
-          content: [{ type: "text", text: "setup complete" }],
-          structuredContent: null,
-          _meta: null,
-        },
-      },
-      "message-live",
-    )[0];
+    const part = cuaPart({
+      tool: "js_reset",
+      status: "completed",
+      arguments: { code: "await tab.click()" },
+      result: cuaResult([{ type: "text", text: "setup complete" }]),
+    });
 
     expect(part).toEqual(
       expect.objectContaining({
@@ -200,22 +194,12 @@ describe("Codex tool normalization", () => {
   });
 
   test("keeps the title for js_reset calls and still drops the code", () => {
-    const part = toStreamPart(
-      {
-        type: "mcpToolCall",
-        id: "cua-reset-2",
-        server: "cua_repl",
-        tool: "js_reset",
-        status: "completed",
-        arguments: { title: "Reset the browser session", code: "await tab.click()" },
-        result: {
-          content: [{ type: "text", text: "setup complete" }],
-          structuredContent: null,
-          _meta: null,
-        },
-      },
-      "message-live",
-    )[0];
+    const part = cuaPart({
+      tool: "js_reset",
+      status: "completed",
+      arguments: { title: "Reset the browser session", code: "await tab.click()" },
+      result: cuaResult([{ type: "text", text: "setup complete" }]),
+    });
 
     expect(part).toEqual(
       expect.objectContaining({
@@ -226,29 +210,18 @@ describe("Codex tool normalization", () => {
   });
 
   test("extracts cua_repl result images in content order", () => {
-    const part = toStreamPart(
-      {
-        type: "mcpToolCall",
-        id: "cua-2",
-        server: "cua_repl",
-        tool: "js",
-        status: "completed",
-        arguments: { code: "await nodeRepl.emitImage(await tab.screenshot())" },
-        result: {
-          content: [
-            { type: "text", text: "Script completed" },
-            { type: "image", mimeType: "image/png", data: "AAAA" },
-            { type: "image", mimeType: "image/jpeg", data: "data:image/jpeg;base64,BBBB" },
-            { type: "image", mimeType: "", data: "CCCC" },
-            { type: "image", mimeType: "image/png", data: "" },
-            { type: "text", text: "Second line" },
-          ],
-          structuredContent: null,
-          _meta: null,
-        },
-      },
-      "message-live",
-    )[0];
+    const part = cuaPart({
+      status: "completed",
+      arguments: { code: "await nodeRepl.emitImage(await tab.screenshot())" },
+      result: cuaResult([
+        { type: "text", text: "Script completed" },
+        { type: "image", mimeType: "image/png", data: "AAAA" },
+        { type: "image", mimeType: "image/jpeg", data: "data:image/jpeg;base64,BBBB" },
+        { type: "image", mimeType: "", data: "CCCC" },
+        { type: "image", mimeType: "image/png", data: "" },
+        { type: "text", text: "Second line" },
+      ]),
+    });
 
     expect(part).toEqual(
       expect.objectContaining({
@@ -267,22 +240,11 @@ describe("Codex tool normalization", () => {
   });
 
   test("does not fall back to serialized JSON output for cua_repl calls", () => {
-    const part = toStreamPart(
-      {
-        type: "mcpToolCall",
-        id: "cua-3",
-        server: "cua_repl",
-        tool: "js",
-        status: "completed",
-        arguments: { code: "await nodeRepl.emitImage(await tab.screenshot())" },
-        result: {
-          content: [{ type: "image", mimeType: "image/png", data: "AAAA" }],
-          structuredContent: null,
-          _meta: null,
-        },
-      },
-      "message-live",
-    )[0];
+    const part = cuaPart({
+      status: "completed",
+      arguments: { code: "await nodeRepl.emitImage(await tab.screenshot())" },
+      result: cuaResult([{ type: "image", mimeType: "image/png", data: "AAAA" }]),
+    });
 
     expect(part).toEqual(
       expect.objectContaining({
@@ -299,22 +261,11 @@ describe("Codex tool normalization", () => {
 
   test("uses failed cua_repl result text as the error and keeps output empty", () => {
     const manual = "Script error: boom\n\nComputer Use API manual line 1\nline 2";
-    const part = toStreamPart(
-      {
-        type: "mcpToolCall",
-        id: "cua-4",
-        server: "cua_repl",
-        tool: "js",
-        status: "failed",
-        arguments: { code: "throw new Error('boom')" },
-        result: {
-          content: [{ type: "text", text: manual }],
-          structuredContent: null,
-          _meta: null,
-        },
-      },
-      "message-live",
-    )[0];
+    const part = cuaPart({
+      status: "failed",
+      arguments: { code: "throw new Error('boom')" },
+      result: cuaResult([{ type: "text", text: manual }]),
+    });
 
     expect(part).toEqual(
       expect.objectContaining({
@@ -336,22 +287,11 @@ describe("Codex tool normalization", () => {
     const budget = 1_048_576;
     const half = Math.floor(budget / 2);
     const preview = `${compact.slice(0, half)}…${compact.length - budget} chars truncated…${compact.slice(-half)}`;
-    const part = toStreamPart(
-      {
-        type: "mcpToolCall",
-        id: "cua-5",
-        server: "cua_repl",
-        tool: "js",
-        status: "failed",
-        arguments: { code: "throw new Error('boom')" },
-        result: {
-          content: [{ type: "text", text: preview }],
-          structuredContent: null,
-          _meta: null,
-        },
-      },
-      "message-live",
-    )[0];
+    const part = cuaPart({
+      status: "failed",
+      arguments: { code: "throw new Error('boom')" },
+      result: cuaResult([{ type: "text", text: preview }]),
+    });
 
     expect(part).toEqual(
       expect.objectContaining({
@@ -368,29 +308,18 @@ describe("Codex tool normalization", () => {
   });
 
   test("reads the top-level text on non-text cua_repl blocks", () => {
-    const part = toStreamPart(
-      {
-        type: "mcpToolCall",
-        id: "cua-11",
-        server: "cua_repl",
-        tool: "js",
-        status: "failed",
-        arguments: { code: "await nodeRepl.emitImage(await tab.screenshot())" },
-        result: {
-          content: [
-            {
-              type: "image",
-              mimeType: "image/png",
-              data: "AAAA",
-              text: "Script completed\nOutput:\nimage-side output",
-            },
-          ],
-          structuredContent: null,
-          _meta: null,
+    const part = cuaPart({
+      status: "failed",
+      arguments: { code: "await nodeRepl.emitImage(await tab.screenshot())" },
+      result: cuaResult([
+        {
+          type: "image",
+          mimeType: "image/png",
+          data: "AAAA",
+          text: "Script completed\nOutput:\nimage-side output",
         },
-      },
-      "message-live",
-    )[0];
+      ]),
+    });
 
     expect(part).toEqual(
       expect.objectContaining({
@@ -406,19 +335,12 @@ describe("Codex tool normalization", () => {
   });
 
   test("uses the MCP error message as the error", () => {
-    const part = toStreamPart(
-      {
-        type: "mcpToolCall",
-        id: "cua-8",
-        server: "cua_repl",
-        tool: "js",
-        status: "failed",
-        arguments: { code: "await tab.click()" },
-        error: { message: "MCP error -32000: connection closed" },
-        result: null,
-      },
-      "message-live",
-    )[0];
+    const part = cuaPart({
+      status: "failed",
+      arguments: { code: "await tab.click()" },
+      error: { message: "MCP error -32000: connection closed" },
+      result: null,
+    });
 
     expect(part).toEqual(
       expect.objectContaining({
@@ -429,23 +351,12 @@ describe("Codex tool normalization", () => {
   });
 
   test("prefers the MCP error message over the failed result text", () => {
-    const part = toStreamPart(
-      {
-        type: "mcpToolCall",
-        id: "cua-14",
-        server: "cua_repl",
-        tool: "js",
-        status: "failed",
-        arguments: { code: "await tab.click()" },
-        error: { message: "MCP error -32000: connection closed" },
-        result: {
-          content: [{ type: "text", text: "Computer Use API manual" }],
-          structuredContent: null,
-          _meta: null,
-        },
-      },
-      "message-live",
-    )[0];
+    const part = cuaPart({
+      status: "failed",
+      arguments: { code: "await tab.click()" },
+      error: { message: "MCP error -32000: connection closed" },
+      result: cuaResult([{ type: "text", text: "Computer Use API manual" }]),
+    });
 
     expect(part).toEqual(
       expect.objectContaining({
@@ -457,18 +368,11 @@ describe("Codex tool normalization", () => {
   });
 
   test("emits a failure message when a failed call has no error or result text", () => {
-    const part = toStreamPart(
-      {
-        type: "mcpToolCall",
-        id: "cua-15",
-        server: "cua_repl",
-        tool: "js",
-        status: "failed",
-        arguments: { code: "await tab.click()" },
-        result: null,
-      },
-      "message-live",
-    )[0];
+    const part = cuaPart({
+      status: "failed",
+      arguments: { code: "await tab.click()" },
+      result: null,
+    });
 
     expect(part).toEqual(
       expect.objectContaining({
@@ -689,44 +593,6 @@ describe("Codex tool normalization", () => {
     );
   });
 
-  test("attaches structured file changes to dynamic apply_patch arguments", () => {
-    const patch = `*** Begin Patch
-*** Add File: src/new.ts
-+created
-*** End Patch`;
-    const part = toStreamPart(
-      {
-        type: "dynamicToolCall",
-        id: "patch-1",
-        namespace: "functions",
-        tool: "apply_patch",
-        arguments: { patch },
-        success: true,
-        status: "completed",
-      },
-      "message-live",
-    )[0];
-
-    expect(part).toEqual(
-      expect.objectContaining({
-        kind: "tool",
-        tool: "apply_patch",
-        toolType: "file_edit",
-        input: { patch },
-        output: "--- /dev/null\n+++ b/src/new.ts\n@@ -0,0 +1,1 @@\n+created",
-        fileDiffs: [
-          {
-            file: "src/new.ts",
-            type: "added",
-            additions: 1,
-            deletions: 0,
-            diff: "--- /dev/null\n+++ b/src/new.ts\n@@ -0,0 +1,1 @@\n+created\n",
-          },
-        ],
-      }),
-    );
-  });
-
   test("does not echo non-renderable apply_patch input as tool output", () => {
     const patch = `*** Begin Patch
 *** Update File: src/app.ts
@@ -904,24 +770,6 @@ function AuthConsumer() {}
     );
   });
 
-  test("rejects malformed command timing fields when Codex provides them", () => {
-    expect(() =>
-      toStreamPart(
-        {
-          type: "commandExecution",
-          id: "cmd-1",
-          command: "true",
-          cwd: "/repo",
-          status: "completed",
-          commandActions: [],
-          aggregatedOutput: "",
-          durationMs: "0",
-        },
-        "message-live",
-      ),
-    ).toThrow("Codex tool durationMs must be a finite number when present.");
-  });
-
   test("uses Codex web search action details when top-level query is absent", () => {
     const part = toStreamPart(
       {
@@ -958,21 +806,5 @@ function AuthConsumer() {}
     );
     expect(part).not.toEqual(expect.objectContaining({ input: { query: "web search" } }));
     expect(part).not.toEqual(expect.objectContaining({ preview: "web search" }));
-  });
-
-  test("marks synthetic display parts explicitly", () => {
-    const part = toStreamPart(
-      { type: "plan", id: "plan-1", text: "1. Inspect\n2. Fix" },
-      "message-live",
-    )[0];
-
-    expect(part).toEqual(
-      expect.objectContaining({
-        kind: "tool",
-        tool: "plan",
-        title: "Plan",
-        metadata: expect.objectContaining({ syntheticCodexToolPart: true }),
-      }),
-    );
   });
 });

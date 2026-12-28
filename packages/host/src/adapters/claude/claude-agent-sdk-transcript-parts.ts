@@ -1,7 +1,6 @@
 import { isOdtBrowserToolName, toClaudeOdtToolAliases } from "@openducktor/contracts";
 import {
   buildToolResultImageContent,
-  hasSavedBrowserScreenshotPath,
   normalizeOdtToolName,
   type AgentEvent,
   type AgentStreamPart,
@@ -188,7 +187,7 @@ export const createClaudeCompletedToolPart = ({
     Object.assign(part, readClaudeFileEditPayload({ tool, input, raw }));
     const odtTool = normalizeOdtToolName(tool, toClaudeOdtToolAliases);
     const isBrowserTool = odtTool !== null && isOdtBrowserToolName(odtTool);
-    if (part.toolType !== "read" && !(isBrowserTool && hasSavedBrowserScreenshotPath(text))) {
+    if (part.toolType !== "read") {
       const resultContent = buildToolResultImageContent({
         text: text.length > 0 ? text : null,
         images: extractClaudeToolResultImages(raw),
