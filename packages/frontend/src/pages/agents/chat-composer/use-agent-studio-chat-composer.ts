@@ -264,8 +264,7 @@ export function useAgentStudioChatComposer({
     [role, availableRuntimeDefinitions, draftSelection, defaultSelection, selectedSessionModel],
   );
   const selectedTargetRuntimeKind = selectedSessionIdentity?.runtimeKind ?? selectedRuntimeKind;
-  const selectedSessionProfileId =
-    loadedSession?.runtimeProfileId ?? selectedSessionModel?.runtimeProfileId;
+  const selectedSessionProfileId = selectedSession.runtimeProfileId;
   const selectedComposerProfileId = selectedRuntimeKind
     ? resolveRuntimeProfileId(
         selectedRuntimeKind,

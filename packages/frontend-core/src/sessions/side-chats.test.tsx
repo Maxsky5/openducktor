@@ -634,6 +634,7 @@ describe("/side", () => {
               onSend,
               draftScope: { key: "session" },
               steerBlockedReason: "waiting",
+              typedGoalIsCommand: false,
               runningTurnModel: null,
             },
             onDraftReplaced: () => {},

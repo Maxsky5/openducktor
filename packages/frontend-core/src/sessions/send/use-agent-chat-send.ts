@@ -1,8 +1,7 @@
-import {
-  resolveRuntimeProfileId,
-  type AgentMessageSubmitMode,
-  type RuntimeDescriptor,
-  type RuntimeProfileId,
+import type {
+  AgentMessageSubmitMode,
+  RuntimeDescriptor,
+  RuntimeProfileId,
 } from "@openducktor/contracts";
 import {
   type AgentModelCatalog,
@@ -33,6 +32,7 @@ import {
   createAgentChatSendAttachmentStager,
   resolveAgentChatSendDraftParts,
 } from "./agent-chat-send-draft";
+import { readRuntimeProfileStatus } from "../../lib/runtime-readiness";
 import { useClientConnection } from "../../connection/client-connection-react";
 import { resolveDraftSessionReferences } from "../../drafts/session-link-paste";
 import type { SessionMentionScope } from "../composer/session-mentions";
@@ -75,7 +75,8 @@ export type AgentChatSendTarget = {
 
 type UseAgentChatSendArgs = {
   identity: AgentSessionIdentity | null;
-  runtimeProfileId?: RuntimeProfileId | null | undefined;
+  /** The runtime profile of the session. Its version decides on goals and steering. */
+  runtimeProfileId: RuntimeProfileId | null | undefined;
   workspaceId: string | null;
   runtimeDescriptor: RuntimeDescriptor | null;
   /** Resolves the model of the running turn. */
@@ -146,7 +147,7 @@ export function useAgentChatSend({
     [queryClient, sessionMentionScope, literal],
   );
   const { manageAgentMessageQueue } = useAgentOperationsContext();
-  const { statusByKind, statusByProfileId } = useHostRuntimeStatusContext();
+  const runtimeStatus = useHostRuntimeStatusContext();
   const sessionRef = useMemo(
     () =>
       identity && workspaceId
@@ -161,22 +162,16 @@ export function useAgentChatSend({
     [workspaceId, identity],
   );
   const queue = useAgentMessageQueue(sessionRef);
-  const resolvedProfileId = identity
-    ? resolveRuntimeProfileId(identity.runtimeKind, runtimeProfileId ?? undefined)
-    : null;
   const runtimeVersion = identity
-    ? ((resolvedProfileId ? statusByProfileId?.[resolvedProfileId]?.version : undefined) ??
-      statusByKind[identity.runtimeKind]?.version ??
+    ? (readRuntimeProfileStatus(runtimeStatus, identity.runtimeKind, runtimeProfileId)?.version ??
       null)
     : null;
 
   // Without goals, a typed `/goal …` goes to the runtime as text.
-  const goalsAvailable = useMemo(
-    () =>
-      runtimeDescriptor !== null &&
-      resolveRuntimeGoalAvailability(runtimeDescriptor, runtimeVersion).available,
-    [runtimeDescriptor, runtimeVersion],
-  );
+  const typedGoalIsCommand =
+    !literal &&
+    runtimeDescriptor !== null &&
+    resolveRuntimeGoalAvailability(runtimeDescriptor, runtimeVersion).available;
 
   const steerBlockedReason = useMemo((): string | null => {
     if (!identity) return null;
@@ -201,7 +196,7 @@ export function useAgentChatSend({
         const resolved = await resolveReferences(draft);
         const parts = await resolveAgentChatSendDraftParts({
           literal,
-          draft: !literal && goalsAvailable ? promoteTypedGoalCommand(resolved) : resolved,
+          draft: typedGoalIsCommand ? promoteTypedGoalCommand(resolved) : resolved,
           reusablePrompts,
           modelDescriptor: selectedModelDescriptor,
           supportsAttachments,
@@ -230,7 +225,7 @@ export function useAgentChatSend({
   }, [
     decorateParts,
     literal,
-    goalsAvailable,
+    typedGoalIsCommand,
     manageAgentMessageQueue,
     resolveReferences,
     selectedModelDescriptor,
@@ -259,8 +254,7 @@ export function useAgentChatSend({
         const resolvedDraft = await resolveReferences(draft);
         const resolvedParts = await resolveAgentChatSendDraftParts({
           literal,
-          draft:
-            !literal && goalsAvailable ? promoteTypedGoalCommand(resolvedDraft) : resolvedDraft,
+          draft: resolvedDraft,
           reusablePrompts,
           // A steer joins the running turn, so the model of that turn checks the content.
           modelDescriptor:
@@ -301,7 +295,6 @@ export function useAgentChatSend({
     [
       decorateParts,
       literal,
-      goalsAvailable,
       hasActiveForegroundTurn,
       identity,
       isWaitingInput,
@@ -333,9 +326,19 @@ export function useAgentChatSend({
       runningTurnModel,
       isSending,
       canSend,
+      typedGoalIsCommand,
       onSend,
       handoff,
     }),
-    [canSend, isSending, messageQueue, onSend, runningTurnModel, steerBlockedReason, handoff],
+    [
+      canSend,
+      isSending,
+      messageQueue,
+      onSend,
+      runningTurnModel,
+      steerBlockedReason,
+      typedGoalIsCommand,
+      handoff,
+    ],
   );
 }

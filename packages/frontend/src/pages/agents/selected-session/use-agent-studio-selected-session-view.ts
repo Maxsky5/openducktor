@@ -191,8 +191,7 @@ export function useAgentStudioSelectedSessionView({
   const selectedSessionProfileId =
     loadedSession?.runtimeProfileId ??
     selection.sessionSummary?.runtimeProfileId ??
-    pendingLink?.to.runtimeProfileId ??
-    null;
+    pendingLink?.to.runtimeProfileId;
   const runtimeTarget = useMemo(
     () =>
       isUnresolvedExplicitRouteSession
@@ -290,6 +289,7 @@ export function useAgentStudioSelectedSessionView({
   const selectedSession = useMemo<AgentStudioSelectedSessionState>(
     () => ({
       identity: selectedSessionIdentity,
+      runtimeProfileId: selectedSessionProfileId,
       handoffSource: pendingLink?.from,
       activityState: selectedSessionActivityState,
       selectedModel: selectedSessionModel,
@@ -307,6 +307,7 @@ export function useAgentStudioSelectedSessionView({
       runtimeData,
       selectedSessionActivityState,
       selectedSessionIdentity,
+      selectedSessionProfileId,
       pendingLink,
       selectedSessionModel,
       selectedSessionViewProjection.sessionAuxiliaryError,

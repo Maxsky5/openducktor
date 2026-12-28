@@ -46,6 +46,7 @@ export type AgentChatComposerConfig = {
   citationOwnerKey?: AgentChatComposerModel["citationOwnerKey"];
   commentOwnerKey?: AgentChatComposerModel["commentOwnerKey"];
   draftScope: AgentChatDraftScope;
+  typedGoalIsCommand: boolean;
   onSend: AgentChatComposerModel["onSend"];
   steerBlockedReason: string | null;
   runningTurnModel: AgentChatComposerModel["runningTurnModel"];
@@ -131,6 +132,7 @@ export function useAgentChatComposerModel({
       citationOwnerKey: composer.isReadOnly ? null : (composer.citationOwnerKey ?? null),
       commentOwnerKey: composer.isReadOnly ? null : (composer.commentOwnerKey ?? null),
       draftScope: composer.draftScope,
+      typedGoalIsCommand: composer.typedGoalIsCommand,
       onSend: async (
         draft: AgentChatComposerDraft,
         mode: AgentMessageSubmitMode,

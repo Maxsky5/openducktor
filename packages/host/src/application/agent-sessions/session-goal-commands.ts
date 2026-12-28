@@ -1,4 +1,5 @@
 import {
+  type AgentSessionAuthorizedRoot,
   type AgentSessionGoalControlInput,
   type AgentSessionLiveRef,
   type AgentSessionScope,
@@ -43,13 +44,14 @@ export const createSessionGoalCommands = ({
   checkPending: ReturnType<typeof createSessionCommandReadiness>["checkPending"];
   policyFor: (scope: AgentSessionScope) => AgentSessionOperationPolicy;
 }) => {
+  /** Checks the command against the runtime profile of the saved root of the session. */
   const requireAllowed = (
     ref: AgentSessionLiveRef,
     command: AgentSessionGoalCommand,
-    runtimeProfileId?: import("@openducktor/contracts").RuntimeProfileId,
+    root: Pick<AgentSessionAuthorizedRoot, "runtimeProfileId">,
   ) =>
     goalRules
-      .blockedReason(ref.runtimeKind, command, runtimeProfileId)
+      .blockedReason(ref.runtimeKind, command, root.runtimeProfileId)
       .pipe(
         Effect.flatMap((reason) =>
           reason === null
@@ -71,7 +73,7 @@ export const createSessionGoalCommands = ({
           field: "delivery",
           message: "A slash command cannot join running work.",
         });
-      yield* requireAllowed(content, command);
+      yield* requireAllowed(content, command, yield* owner.root(content));
       const current = yield* checkPending(content);
       // A runtime can set a goal inside a running turn, so the queue keeps the message until the
       // turn ends. While the goal itself drives the work, a turn always runs, so the command applies
@@ -158,7 +160,7 @@ export const createSessionGoalCommands = ({
         const command: AgentSessionGoalCommand = { kind: action };
         const guard = goalCommandStartsWork(command) ? owner.captureGuard(ref) : undefined;
         const root = yield* owner.root(ref);
-        yield* requireAllowed(ref, command, root.runtimeProfileId);
+        yield* requireAllowed(ref, command, root);
         const policy = policyFor(root.sessionScope);
         return yield* policy.run(
           ref,

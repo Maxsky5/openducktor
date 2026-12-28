@@ -152,6 +152,8 @@ export function useNewChatDraftController({
     isWaitingInput: false,
     isResumingSession: false,
     speed: model.speed,
+    // The draft validation and the launch handle a typed `/goal` of a new session.
+    typedGoalIsCommand: false,
     supportsAttachments: core.promptInput.support.supportsAttachments,
     steerBlockedReason: null,
     supportsFileSearch: core.promptInput.support.supportsFileSearch,

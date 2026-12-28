@@ -1,5 +1,4 @@
 import {
-  isDefaultRuntimeProfileId,
   knownRuntimeKindValues,
   type HostMcpBridgeStatus,
   type HostRuntimeFailurePhase,
@@ -14,6 +13,7 @@ import {
   resolveKnownRuntimeProfiles,
   runtimeProfilesOfSnapshot,
 } from "../lib/runtime-profile-labels";
+import { readRuntimeProfileStatus } from "../lib/runtime-readiness";
 import {
   buildObservedCheck,
   LOADING_STATUS,
@@ -109,11 +109,7 @@ const resolveProfileStatus = (
   profile: RuntimeProfileEntry,
   input: BuildDiagnosticsPanelModelInput,
 ): HostRuntimeStatus | undefined =>
-  profile.status ??
-  input.runtimeStatus.statusByProfileId?.[profile.id] ??
-  (isDefaultRuntimeProfileId(profile.runtimeKind, profile.id)
-    ? input.runtimeStatus.statusByKind[profile.runtimeKind]
-    : undefined);
+  profile.status ?? readRuntimeProfileStatus(input.runtimeStatus, profile.runtimeKind, profile.id);
 
 /** Without a live connection, the overview says once that the shown states can be out of date. */
 const buildRuntimesModel = (input: BuildDiagnosticsPanelModelInput): DiagnosticsRuntimesModel => {

@@ -125,8 +125,15 @@ const renderChatSend = (
   initialProps: Partial<HookProps> = {},
   {
     runtimeVersion = "2.0.24",
+    workProfileVersion,
     stageAttachment,
-  }: { runtimeVersion?: string | null; stageAttachment?: AttachmentStager } = {},
+  }: {
+    /** The version of the default profile. */
+    runtimeVersion?: string | null;
+    /** The version of the named profile "work". Without it, the host has no such profile. */
+    workProfileVersion?: string | null | undefined;
+    stageAttachment?: AttachmentStager;
+  } = {},
 ) => {
   const manageAgentMessageQueue = mock(
     async (_session: AgentSessionIdentity, _action: AgentMessageQueueAction) => {},
@@ -140,6 +147,10 @@ const renderChatSend = (
     statusByKind: {
       opencode: createHostRuntimeStatusFixture({ kind: "opencode", version: runtimeVersion }),
     },
+    statusByProfileId:
+      workProfileVersion === undefined
+        ? {}
+        : { work: createHostRuntimeStatusFixture({ version: workProfileVersion }) },
   });
   const queues = createAgentMessageQueuesStore();
   const connection = createTestClientConnection(stageAttachment ? { stageAttachment } : {});
@@ -541,6 +552,19 @@ describe("useAgentChatSend", () => {
       } finally {
         view.unmount();
       }
+    });
+
+    test.each([
+      { profile: undefined, runtimeVersion: "2.2.1", isCommand: true },
+      { profile: undefined, runtimeVersion: "2.0.24", isCommand: false },
+      { profile: "work", runtimeVersion: "2.0.24", workProfileVersion: "2.2.1", isCommand: true },
+      { profile: "work", runtimeVersion: "2.2.1", workProfileVersion: "2.0.24", isCommand: false },
+      { profile: "work", runtimeVersion: "2.2.1", workProfileVersion: null, isCommand: false },
+      { profile: "work", runtimeVersion: "2.2.1", isCommand: false },
+    ])("reads goals from the profile of the session: %o", ({ profile, isCommand, ...versions }) => {
+      const { view } = renderChatSend({ runtimeProfileId: profile }, versions);
+      expect(view.result.current.typedGoalIsCommand).toBe(isCommand);
+      view.unmount();
     });
 
     test("ends the send and reports a failure", async () => {

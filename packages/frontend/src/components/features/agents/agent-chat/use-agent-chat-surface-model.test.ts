@@ -152,6 +152,7 @@ describe("useAgentChatSurfaceModel", () => {
       isReadOnly: false,
       readOnlyReason: null,
       draftScope: { key: "standalone-session", persistence: null },
+      typedGoalIsCommand: false,
       onSend: async () => true,
       isSending: false,
       isStarting: false,

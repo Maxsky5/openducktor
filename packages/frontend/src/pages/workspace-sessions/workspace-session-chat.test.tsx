@@ -4,10 +4,11 @@ import { SessionChildView } from "@/features/session-panels/session-child-view";
 import { sideChatRow } from "@openducktor/frontend-core/sessions/side-chat-model";
 import { MemoryRouter } from "react-router";
 import { toast } from "sonner";
-import type {
-  AgentModelCatalog,
-  AgentModelSelection,
-  LoadAgentSessionHistoryInput,
+import {
+  type AgentModelCatalog,
+  type AgentModelSelection,
+  classifySystemSlashCommandInvocation,
+  type LoadAgentSessionHistoryInput,
 } from "@openducktor/core";
 import { expect, mock, spyOn, test } from "bun:test";
 import {
@@ -62,6 +63,7 @@ import { createAgentMessageSendReceipt } from "@openducktor/frontend-core/test-s
 import {
   createAgentSessionFixture,
   createHostRuntimeStatusContextValue,
+  createHostRuntimeStatusFixture,
   createSettingsSnapshotFixture,
 } from "@/test-utils/shared-test-fixtures";
 import type {
@@ -72,6 +74,7 @@ import type {
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { WorkspaceSessionChat } from "./workspace-session-chat";
 import { WorkspaceSessionChatPane } from "./workspace-session-chat-pane";
+import type { HostRuntimeStatusContextValue } from "@openducktor/frontend-core/types/session-slices";
 import { SessionViewContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import {
   buildApprovalRequest,
@@ -129,7 +132,7 @@ function QueryStatus() {
 }
 
 test.each(["local_repo_root", "local_worktree"] as const)(
-  "sends both diff scopes and annotations from a prepared %s chat",
+  "keeps the pending items for a typed /goal, then sends them, from a prepared %s chat",
   async (kind) => {
     const workspace = {
       workspaceId: `comment-chat-${kind}`,
@@ -148,6 +151,7 @@ test.each(["local_repo_root", "local_worktree"] as const)(
     const entry: WorkspaceSession = {
       id: "draft-comments",
       runtimeKind: "opencode",
+      runtimeProfileId: "work",
       runnerId: TEST_RUNNER_ID,
       externalSessionId: "native-comments",
       executionTarget,
@@ -196,6 +200,11 @@ test.each(["local_repo_root", "local_worktree"] as const)(
         sends.push([identity, parts]);
         return createAgentMessageSendReceipt(identity);
       },
+      // Only the profile of the session has goals.
+      runtimeStatus: createHostRuntimeStatusContextValue({
+        statusByKind: { opencode: createHostRuntimeStatusFixture({ version: "2.0.24" }) },
+        statusByProfileId: { work: createHostRuntimeStatusFixture({ version: "2.2.1" }) },
+      }),
     });
     browserAnnotationStoreOf(connection)
       .getState()
@@ -232,6 +241,19 @@ test.each(["local_repo_root", "local_worktree"] as const)(
     try {
       const send = view.getByRole("button", { name: "Send message" });
       expect(send.hasAttribute("disabled")).toBe(false);
+      typeIntoComposer(view.container, "/goal finish the tests");
+      await act(async () => {
+        fireEvent.click(send);
+      });
+      expect(classifySystemSlashCommandInvocation(sends.shift()?.[1] ?? [])).toEqual({
+        kind: "goal",
+        command: { kind: "set", objective: "finish the tests" },
+      });
+      expect(inlineComments.getState().getDraftCount(ownerKey)).toBe(2);
+      expect(
+        browserAnnotationStoreOf(connection).getState().getPendingAnnotations(annotationKey),
+      ).toHaveLength(1);
+
       await act(async () => {
         fireEvent.click(send);
       });
@@ -279,6 +301,7 @@ const createWorkspaceChatHarness = ({
   counters,
   client,
   stageAttachment,
+  runtimeStatus = createHostRuntimeStatusContextValue(),
   sendAgentMessage = async () => {
     throw new Error("Unexpected message send");
   },
@@ -291,6 +314,7 @@ const createWorkspaceChatHarness = ({
   counters: WorkspaceChatCounters;
   client?: Partial<HostClient>;
   stageAttachment?: AttachmentStager | undefined;
+  runtimeStatus?: HostRuntimeStatusContextValue;
   sendAgentMessage?: AgentOperationsContextValue["sendAgentMessage"];
 }) => {
   const connectionOptions: TestClientConnectionOptions = {
@@ -376,7 +400,7 @@ const createWorkspaceChatHarness = ({
         <MemoryRouter>
           <QueryStatus />
           <RuntimeDefinitionsContext value={definitions}>
-            <HostRuntimeStatusContext value={createHostRuntimeStatusContextValue()}>
+            <HostRuntimeStatusContext value={runtimeStatus}>
               <AgentOperationsContext value={operations}>
                 <AgentSessionHistoryLoadContext
                   value={{
