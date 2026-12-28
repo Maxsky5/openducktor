@@ -3,6 +3,8 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { Effect } from "effect";
+import { repositoryWorkflowId } from "@openducktor/contracts";
+import { writeRepositoryWorkflow } from "../../host/src/test-support/repository-workflow-file";
 import {
   attachFolder,
   createCheckout,
@@ -275,4 +277,39 @@ test("cleanup previews follow the saved owners in a batch and report the unavail
   } finally {
     db.close();
   }
+}, 10000);
+
+test("the board of an only remote checkout never waits on its runner, which still supplies its workflows", async () => {
+  const { root, server, connect } = await createRunnerFixture();
+  const { runnerId } = await connect("alpha");
+  const repoPath = await createCheckout(join(root, "repo"));
+  await writeRepositoryWorkflow(repoPath);
+  const workspaceId = await register(server, runnerId, repoPath);
+  const scope = { workspaceId, runnerId };
+  const review = await run(server.dispatch("workspace_get_shared_repo_settings", scope));
+  await run(
+    server.dispatch("workspace_set_shared_repo_settings_trust", {
+      ...scope,
+      expectedRepoPath: repoPath,
+      decision: {
+        kind: "trust",
+        reviewRevision: review.reviewRevision,
+        commandsDigest: review.commands.digest,
+      },
+    }),
+  );
+  const { link } = await run(server.runners.registry.resolve({ runnerId }));
+  const { invoke } = link.runner;
+  const calls: string[] = [];
+  link.runner.invoke = (name, args, options) => {
+    calls.push(name);
+    return invoke(name, args, options);
+  };
+  const workflowId = repositoryWorkflowId(workspaceId, "design-flow");
+  const board = await run(server.dispatch("workspace_workflow_get", { workspaceId }));
+  expect(board.newTaskWorkflows.map(({ id }) => id)).not.toContain(workflowId);
+  expect(calls).toEqual([]);
+  const target = { workspaceId, targetRunnerId: runnerId };
+  const form = await run(server.dispatch("workspace_workflow_get", target));
+  expect(form.repositorySources?.[workflowId]?.runnerId).toBe(runnerId);
 }, 10000);

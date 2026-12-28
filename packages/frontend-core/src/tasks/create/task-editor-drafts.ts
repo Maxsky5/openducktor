@@ -21,7 +21,7 @@ export type RetainedCreateChoice = {
   step: ComposerStep;
   issueType: IssueType;
   workflowId: string | null;
-  /** The runner whose repository workflows the draft offers, or null for the server workflows. */
+  /** The checkout that the user chose for repository workflows, or null without a choice. */
   workflowRunnerId: string | null;
 };
 export type RetainedTaskFields = {

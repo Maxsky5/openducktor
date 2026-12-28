@@ -278,7 +278,7 @@ const waitForSessionStartModal = async (
     (state) =>
       state.sessionStartModal?.workspace != null &&
       !state.sessionStartModal.isKickoffPromptLoading &&
-      !state.sessionStartModal.checkoutError &&
+      !state.sessionStartModal.checkoutPending &&
       state.sessionStartModal.isSelectionCatalogLoading === false,
   );
   const modal = harness.getLatest().sessionStartModal;

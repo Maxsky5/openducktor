@@ -1,9 +1,10 @@
 import { unavailableRunnerId } from "../lib/command-outcome";
 import type { RunnersListResult } from "@openducktor/contracts";
-import type { Query, QueryClient } from "@tanstack/react-query";
+import { partialMatchKey, type Query, type QueryClient } from "@tanstack/react-query";
 import { isConnectionControlEvent } from "../recovery/connection-control-events";
 import type { HostConnection } from "./host-connection";
 import { workspaceQueryKeys } from "../queries/workspace-keys";
+import { workflowQueryKeys } from "../queries/workflows";
 import { writeAgentModelFavoritesToQueries } from "../queries/workspace";
 import { runnerQueryKeys } from "../queries/runner-keys";
 import { dropRemovedRunners } from "../queries/removed-runners";
@@ -68,7 +69,10 @@ export const createRunnerChanges = (host: HostConnection, client: QueryClient) =
         priorOnline.size > 0;
       void client.invalidateQueries({
         predicate: (query) =>
-          (readsChanged && query.queryKey[0] === workspaceQueryKeys.all[0]) ||
+          // The server adds the workflows of an only checkout to the workspace board.
+          (readsChanged &&
+            (query.queryKey[0] === workspaceQueryKeys.all[0] ||
+              partialMatchKey(query.queryKey, workflowQueryKeys.workspaces))) ||
           reconnected.has(query) ||
           query.queryKey.some((key) => online.has(key)),
       });

@@ -482,7 +482,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
     await harness.waitFor(
       (state) =>
         state.sessionStartModal?.workspace != null &&
-        !state.sessionStartModal.checkoutError &&
+        !state.sessionStartModal.checkoutPending &&
         !state.sessionStartModal.isKickoffPromptLoading,
       1_000,
     );
@@ -540,7 +540,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
     await harness.waitFor(
       (state) =>
         state.sessionStartModal?.workspace != null &&
-        !state.sessionStartModal.checkoutError &&
+        !state.sessionStartModal.checkoutPending &&
         !state.sessionStartModal.isKickoffPromptLoading,
     );
 
@@ -625,7 +625,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
         ({ sessionStartModal }) =>
           sessionStartModal?.runnerChoice?.runnerId === runnerId &&
           sessionStartModal.selectedModelSelection != null &&
-          !sessionStartModal.checkoutError &&
+          !sessionStartModal.checkoutPending &&
           !sessionStartModal.isKickoffPromptLoading,
       );
       await harness.run(({ sessionStartModal }) =>
@@ -746,7 +746,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
       await harness.waitFor(
         (state) =>
           state.sessionStartModal?.workspace != null &&
-          !state.sessionStartModal.checkoutError &&
+          !state.sessionStartModal.checkoutPending &&
           state.sessionStartModal.isKickoffPromptLoading === false,
       );
       const modal = harness.getLatest().sessionStartModal;
@@ -942,7 +942,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
       await harness.waitFor(
         (state) =>
           state.sessionStartModal?.selectedModelSelection != null &&
-          !state.sessionStartModal.checkoutError &&
+          !state.sessionStartModal.checkoutPending &&
           state.sessionStartModal.isKickoffPromptLoading === false,
       );
       await harness.run(async (state) => {

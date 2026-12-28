@@ -6,6 +6,7 @@ type ServerRoute =
   | "server"
   | "checkout"
   | "optionalCheckout"
+  | "embeddedCheckout"
   | "owner"
   | "ownerWithReplay"
   | "sideChat"
@@ -177,7 +178,7 @@ export const serverCommandRoutes = {
   workspace_update_agent_model_favorites: "server",
   workspace_update_kanban_task_card_view: "server",
   workspace_update_sidebar_session_grouping: "server",
-  workspace_workflow_get: "optionalCheckout",
+  workspace_workflow_get: "embeddedCheckout",
 } satisfies Record<Exclude<HostCommandName, RunnerCommandName>, ServerRoute>;
 
 /** The input schema already requires a runner. Some commands need additional admission checks. */

@@ -202,7 +202,9 @@ function trustReviewText(
     if (review.workflows.length) files.push("shared workflows");
     return {
       title: commandsOnly ? "Review commands" : "Do you trust this repository?",
-      description: `${workspaceName} contains ${files.join(" and ")}.`,
+      description: commandsOnly
+        ? `The commands of ${workspaceName} changed since you trusted this repository. OpenDucktor runs them only after you trust them.`
+        : `${workspaceName} contains ${files.join(" and ")}.`,
       confirm: "Trust and open",
     };
   }

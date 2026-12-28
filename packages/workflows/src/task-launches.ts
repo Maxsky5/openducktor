@@ -1,5 +1,6 @@
 import { TASK_CLOSED_STATE } from "@openducktor/contracts";
 import type { TaskWorkflow, TaskWorkflowLaunchAction } from "./task-workflow/task-workflow";
+import { isRoleAvailableForTask } from "./task-presentation";
 import type { ResolvedTaskCard } from "./task-workflow-view";
 import { isPullRequestLaunch } from "./task-workflow/pull-request-launch";
 
@@ -39,6 +40,9 @@ export const resolveSessionContinuationLaunchAction = (
     throw new Error("Task workflow is unavailable. Reload the task before starting a session.");
   return task.taskWorkflow.stepLaunchAction(task, agentStepOfRole(task.taskWorkflow, role).id);
 };
+/** The launch that starts a session of the role now, or null while its step cannot start. */
+export const roleStartLaunchAction = (role: string, task: ResolvedTaskCard): string | null =>
+  isRoleAvailableForTask(task, role) ? resolveSessionContinuationLaunchAction(role, task) : null;
 export const supportsTaskTargetBranchSelection = (
   role: string | null | undefined,
   launchId: string | null | undefined,

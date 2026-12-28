@@ -1,12 +1,11 @@
-import { Combobox } from "@/components/ui/combobox";
 import { ArrowLeft, ArrowRight, Flag, Loader2, RotateCcw, SquarePlus, Save } from "lucide-react";
 import { type ReactElement, useEffect, useId, useRef } from "react";
 import { preloadVisualEditor } from "@/components/features/task-description-editor/task-description-visual-editor-loader";
 import { IssueTypeGrid } from "@/components/features/task-composer/issue-type-grid";
 import { TaskComposerStepper } from "@/components/features/task-composer/task-composer-stepper";
 import { TaskDetailsForm } from "@/components/features/task-composer/task-details-form";
-import { TaskDocumentEditor } from "@/components/features/task-composer/task-document-editor";
 import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
+import { TaskDocumentEditor } from "@/components/features/task-composer/task-document-editor";
 import { TaskEditSectionSwitcher } from "@/components/features/task-composer/task-edit-section-switcher";
 import { TaskCreateDiscardDialog } from "@/components/features/task-create/task-create-discard-dialog";
 import {
@@ -15,6 +14,7 @@ import {
 } from "@/components/features/task-create/task-create-workspace-picker";
 import type { TaskCreateWorkspacePicker as TaskCreateWorkspacePickerModel } from "@openducktor/frontend-core/tasks/create/use-task-create-workspace";
 import { WorkflowPicker } from "@/components/features/task-create/workflow-picker";
+import { WorkflowSourceTabs } from "@/components/features/task-create/workflow-source-tabs";
 import { useTaskCreateModalController } from "@/components/features/task-create/use-task-create-modal-controller";
 import type { TaskCreateDestination } from "@openducktor/frontend-core/tasks/create/use-task-create-workspace";
 import { Button } from "@/components/ui/button";
@@ -176,6 +176,7 @@ function TaskSubmitFooterActions({
         disabled={
           controller.isFormDisabled ||
           controller.destinationError !== null ||
+          controller.workflowRead.pending ||
           !controller.state.title.trim()
         }
       >
@@ -230,20 +231,20 @@ function NewTaskChoiceStep({
       />
     );
   return (
-    <WorkflowPicker
-      workflows={controller.workflowsForType}
-      defaultWorkflowId={controller.defaultWorkflowId}
-      issueType={issueType}
-      selectedWorkflowId={controller.taskWorkflow?.reference.id}
-      onSelect={controller.selectWorkflow}
-      onContinue={() => controller.setStep("details")}
-    />
+    <div className="my-5 flex flex-col gap-5">
+      {controller.workflowSource ? <WorkflowSourceTabs source={controller.workflowSource} /> : null}
+      <WorkflowPicker
+        workflows={controller.workflowsForType}
+        defaultWorkflowId={controller.defaultWorkflowId}
+        issueType={issueType}
+        selectedWorkflowId={controller.taskWorkflow?.reference.id}
+        reservedRows={controller.workflowSource?.longestList}
+        onSelect={controller.selectWorkflow}
+        onContinue={() => controller.setStep("details")}
+      />
+    </div>
   );
 }
-
-/** Why the form has no task workflow yet: a read error, a workflow that is gone, or the read. */
-const workflowStatusText = ({ workflowRead }: TaskCreateModalController): string =>
-  workflowRead.error ?? workflowRead.selectionError ?? "Loading task workflow...";
 
 function TaskCreateModalSectionContent({
   controller,
@@ -256,7 +257,7 @@ function TaskCreateModalSectionContent({
   // longer enabled never hides them.
   if (controller.isTypeStepVisible || controller.isWorkflowStepVisible)
     return <NewTaskChoiceStep controller={controller} />;
-  if (!controller.taskWorkflow) return <p role="status">{workflowStatusText(controller)}</p>;
+  // Without its workflow, the form keeps the fields and the draft. The footer names a problem.
   const section = controller.activeDocumentSection;
   if (controller.mode === "edit" && section) {
     return (
@@ -380,7 +381,11 @@ export function TaskCreateModal({
                 {`Edit the details and documents of ${task?.id ?? "this task"}.`}
               </DialogDescription>
             )}
-            {controller.workflowSources ? <WorkflowSource controller={controller} /> : null}
+            {controller.workflowSourceError ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                Repository workflows are unavailable. {controller.workflowSourceError}
+              </p>
+            ) : null}
           </DialogHeader>
 
           <fieldset
@@ -437,51 +442,5 @@ export function TaskCreateModal({
         onDiscardChanges={controller.confirmDiscard}
       />
     </>
-  );
-}
-
-function WorkflowSource({ controller }: { controller: TaskCreateModalController }) {
-  const id = useId();
-  const { workflowSources: source, workflowRead } = controller;
-  if (!source) return null;
-  const issues = source.reason ?? workflowRead.repositoryIssues?.join(" ");
-  return (
-    <div className="grid gap-1.5 sm:grid-cols-[minmax(12rem,20rem)_1fr] sm:items-center">
-      <span id={id} className="sr-only">
-        Workflow source
-      </span>
-      <Combobox
-        triggerAriaLabelledBy={id}
-        value={source.value}
-        disabled={controller.isBusy}
-        wrapLabels
-        searchable={source.runnerCount > 5}
-        options={source.options}
-        onValueChange={source.select}
-      />
-      <div className="text-xs text-muted-foreground">
-        {issues ? (
-          <p role="status">{issues}</p>
-        ) : source.runnerName ? (
-          <p>
-            Repository workflows come from {source.runnerName}. Choose where to run the task at
-            launch.
-          </p>
-        ) : (
-          <p>To include repository workflows, choose a trusted checkout.</p>
-        )}
-        {source.runnerId && !source.reason ? (
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            disabled={controller.isBusy}
-            onClick={() => void workflowRead.retry()}
-          >
-            Refresh workflows
-          </Button>
-        ) : null}
-      </div>
-    </div>
   );
 }

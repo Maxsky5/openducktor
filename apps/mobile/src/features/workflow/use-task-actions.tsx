@@ -12,6 +12,7 @@ import {
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
+  roleStartLaunchAction,
   type TaskWorkflowAction,
   type ResolvedTaskCard as TaskCard,
   type WorkflowRoleId as AgentRole,
@@ -137,8 +138,13 @@ export function useTaskActions({
         onLaunch: launch,
         onApplyEvent: events.onApplyEvent,
         onOpenTaskDetails: (taskId) => router.push(routes.task(workspaceId, taskId)),
-        onOpenSession: (_taskId, role, options) =>
-          options ? openSession(task, role, options) : showNoSession(feedback, task, role),
+        onOpenSession: (taskId, role, options) => {
+          if (options) return openSession(task, role, options);
+          // As a step of the workflow rail, a role without a session starts one.
+          const launchActionId = roleStartLaunchAction(role, task);
+          if (launchActionId) return launch(taskId, launchActionId, task);
+          showNoSession(feedback, task, role);
+        },
         onHumanApprove: (taskId) =>
           router.push(routes.approveTask(workspaceId, taskId), SINGLE_SHEET),
         onHumanFeedback: (taskId, eventId, continuation) =>

@@ -198,6 +198,9 @@ function SessionPreviewHeader({
   const workspaceDraft = entry.context.kind === "workspace_draft" ? entry.context : null;
   const sessionRole = workspaceSession?.roleSnapshot;
   const runnerId = sessionEntryRunnerId(entry);
+  const runner = runnerId ? (
+    <RunnerOwner runnerId={runnerId} pending={!!task?.pendingRunnerId} expanded />
+  ) : null;
   return (
     <header className="space-y-3 p-4 pb-3">
       <div className="flex items-start gap-3">
@@ -210,7 +213,12 @@ function SessionPreviewHeader({
               {workspaceDraft.isStarting ? "Starting draft" : "Draft session"}
             </Badge>
           ) : null}
-          {task ? <TaskIdBadge taskId={task.id} className="max-w-full" /> : null}
+          {task ? (
+            <div className="flex min-h-6 flex-wrap content-start items-center gap-x-3 gap-y-1 pt-1.5">
+              <TaskIdBadge taskId={task.id} className="max-w-full" />
+              {runner}
+            </div>
+          ) : null}
           {sessionRole ? (
             <div
               role="group"
@@ -221,9 +229,7 @@ function SessionPreviewHeader({
               <span className="min-w-0 break-words">{sessionRole.name}</span>
             </div>
           ) : null}
-          {runnerId ? (
-            <RunnerOwner runnerId={runnerId} pending={!!task?.pendingRunnerId} expanded />
-          ) : null}
+          {task ? null : runner}
           {workspaceSession ? (
             <SessionPreviewWorkingDirectory
               workspace={entry.workspace}

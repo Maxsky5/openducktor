@@ -1,7 +1,7 @@
 import { hasTaskCardStatus } from "@openducktor/frontend-core/tasks/board/use-task-card-status";
 import { TaskCardStatus } from "./task-card-status";
 import { taskIssueType } from "@openducktor/workflows";
-import type { AgentSessionRecord, WorkspaceRef } from "@openducktor/contracts";
+import type { WorkspaceRef } from "@openducktor/contracts";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { agentSessionListQueryOptions } from "@openducktor/frontend-core/queries/agent-sessions";
 import type {
@@ -74,7 +74,6 @@ export type TaskCardProps = TaskCardHandlers & {
 
 const SHORTCUT_PREFIX = "session:";
 const COPY_ID = "copy_id";
-const NO_HISTORY: readonly AgentSessionRecord[] = [];
 
 /**
  * Every action of a card for its menu, as the desktop card menu: the other workflow actions,
@@ -136,9 +135,7 @@ export const TaskCard = memo(function TaskCard({
   onOpenDetails,
   onAction,
 }: TaskCardProps): ReactElement {
-  const { data: historicalSessions = NO_HISTORY } = useQuery(
-    agentSessionListQueryOptions(workspace, task.id),
-  );
+  const { data: historicalSessions } = useQuery(agentSessionListQueryOptions(workspace, task.id));
   const model = useMemo(
     () =>
       buildTaskCardModel({

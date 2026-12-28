@@ -274,6 +274,8 @@ Non-closed Kanban cards show shortcuts for existing Spec, Planner, Builder, and 
 
 Each session shortcut opens the preferred active session for its role or the latest historical session. The selected target keeps its external session ID, runtime, and working directory. Opening a shortcut does not create a session or change task status.
 
+An `Open` action of a role without a session leads to the start of its step, for example after its runner was forgotten. Desktop and web open the step in Agent Studio. Mobile opens the session start sheet of the step, after the session list of the task loads.
+
 Current card and detail views use all action IDs except `view_details`, which the card click and details panel already provide.
 
 The session page header shows Approve Task for a task whose `approval` action is available. It leads for a `human_review` task when the repository has no enabled Git provider.

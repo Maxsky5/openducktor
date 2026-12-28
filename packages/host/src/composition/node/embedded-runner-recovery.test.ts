@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { GlobalConfig } from "@openducktor/contracts";
+import { type GlobalConfig, repositoryWorkflowId } from "@openducktor/contracts";
 import type { SessionFact } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import type { McpHostBridgeServer } from "../../adapters/mcp/mcp-host-bridge-server";
@@ -24,6 +24,7 @@ import { resolveSqliteHostDatabasePath } from "../../infrastructure/sqlite/sqlit
 import { createBrowserEngineTestDouble } from "../../test-support/browser-engine-test-double";
 import { initGitRepository } from "../../test-support/git-repository-fixture";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { writeRepositoryWorkflow } from "../../test-support/repository-workflow-file";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createSharedSettingsFixture } from "../../test-support/shared-settings-fixture";
 import { createNodeEffectHostCommandRouter } from "./create-node-effect-host-command-router";
@@ -398,5 +399,67 @@ test("a start continues after another host committed and pruned a fact that this
     link.close();
     await run(other.manager.dispose());
     await run(own.manager.dispose());
+  }
+});
+
+test("the workspace board adds the trusted workflows of a checkout only while it is the only one", async () => {
+  const { configRoot, repoPath } = await saveWorkspace();
+  initGitRepository(repoPath, "main");
+  await writeRepositoryWorkflow(repoPath);
+  const { router } = await start(configRoot);
+  const workspaceId = "repo";
+  const offered = async (targetRunnerId?: string) => {
+    const context = await run(
+      router.dispatch("workspace_workflow_get", {
+        workspaceId,
+        ...(targetRunnerId && { targetRunnerId }),
+      }),
+    );
+    return {
+      ids: context.newTaskWorkflows.map(({ id }) => id),
+      sources: context.repositorySources,
+    };
+  };
+  try {
+    await run(router.initialize());
+    const workflowId = repositoryWorkflowId(workspaceId, "design-flow");
+    expect((await offered()).ids).not.toContain(workflowId);
+
+    const scope = { workspaceId, runnerId: TEST_RUNNER_ID };
+    const review = await run(router.dispatch("workspace_get_shared_repo_settings", scope));
+    await run(
+      router.dispatch("workspace_set_shared_repo_settings_trust", {
+        ...scope,
+        expectedRepoPath: repoPath,
+        decision: {
+          kind: "trust",
+          reviewRevision: review.reviewRevision,
+          commandsDigest: review.commands.digest,
+        },
+      }),
+    );
+    const only = await offered();
+    expect(only.ids).toContain(workflowId);
+    expect(only.sources?.[workflowId]?.runnerId).toBe(TEST_RUNNER_ID);
+
+    const database = new Database(resolveSqliteHostDatabasePath(configRoot));
+    try {
+      const other = crypto.randomUUID();
+      database
+        .query("INSERT INTO runners(runner_id, kind, display_name) VALUES (?, 'remote', 'Studio')")
+        .run(other);
+      database
+        .query("INSERT INTO workspace_runners(workspace_id, runner_id) VALUES (?, ?)")
+        .run(workspaceId, other);
+      expect((await offered()).ids).not.toContain(workflowId);
+      expect((await offered(TEST_RUNNER_ID)).ids).toContain(workflowId);
+      // A revoked runner supplies nothing, so the other checkout is the only one again.
+      database.query("UPDATE runners SET revoked_at_ms = 1 WHERE runner_id = ?").run(other);
+      expect((await offered()).ids).toContain(workflowId);
+    } finally {
+      database.close();
+    }
+  } finally {
+    await run(router.dispose());
   }
 });

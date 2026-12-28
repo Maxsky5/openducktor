@@ -293,7 +293,7 @@ function StartSourceFields({
   return (
     <>
       {model.checkoutError ? (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="alert" className="text-sm text-destructive">
           {model.checkoutError}
         </p>
       ) : null}

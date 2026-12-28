@@ -154,6 +154,13 @@ export const createRunnerCommandAdmission =
         const candidates = yield* checkoutCandidates(registry, workspaceId);
         if (candidates.length === 1) runnerId = candidates[0]!.runnerId;
       }
+      if (!runnerId && route === "embeddedCheckout" && workspaceId) {
+        // A board shows the workflow files of an only checkout on the disk of the server. It never
+        // waits on the link of a remote runner.
+        const [only, ...others] = yield* checkoutCandidates(registry, workspaceId);
+        if (!others.length && only?.kind === "embedded" && only.status === "online")
+          runnerId = only.runnerId;
+      }
       if (!runnerId && route === "settings") {
         const candidates = runnerCandidates((yield* registry.list()).runners);
         if (candidates.length === 1 && candidates[0]?.status === "online")
@@ -174,7 +181,7 @@ export const createRunnerCommandAdmission =
         return yield* new HostValidationError({
           field: "runnerId",
           message:
-            "This action requires the local shell. Select a checkout on the embedded runner.",
+            "This action requires the local shell. Select a repository folder on the host computer.",
         });
       if (
         (route === "taskStart" && !connection.capabilities.includes(RUNNER_PLACEMENT)) ||

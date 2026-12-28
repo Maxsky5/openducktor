@@ -124,7 +124,8 @@ export type TaskCardModel = {
 export type TaskCardInputs = {
   task: TaskCard;
   taskSessions: readonly KanbanTaskSession[];
-  historicalSessions: readonly AgentSessionRecord[];
+  /** Undefined until the session list of the task loads. */
+  historicalSessions: readonly AgentSessionRecord[] | undefined;
   activeSessionRole: AgentRole | undefined;
   taskActivityState: KanbanTaskActivityState;
   /** The target that the task branch is merged into. Close Task then leads. */

@@ -26,6 +26,7 @@ import { connectionHost } from "../connection/client-connection";
 export const workflowQueryKeys = {
   all: ["workflows"] as const,
   catalog: ["workflows", "catalog"] as const,
+  workspaces: ["workflows", "workspace"] as const,
   workspace: (scope: WorkspaceRef, runnerId?: string) =>
     [
       "workflows",

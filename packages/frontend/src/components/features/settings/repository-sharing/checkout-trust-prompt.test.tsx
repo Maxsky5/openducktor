@@ -141,7 +141,10 @@ test("dismissal covers only the reviewed revision while the checkout stays open"
     </QueryProvider>,
   );
   try {
-    await screen.findByRole("dialog", { name: "Review commands" });
+    const prompt = await screen.findByRole("dialog", { name: "Review commands" });
+    expect(prompt.textContent).toContain(
+      "The commands of Repo changed since you trusted this repository.",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await applyWorkflowLibraryChange(connection.queryClient);

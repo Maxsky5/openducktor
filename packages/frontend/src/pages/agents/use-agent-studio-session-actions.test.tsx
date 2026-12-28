@@ -1378,7 +1378,7 @@ describe("useAgentStudioSessionActions", () => {
         await harness.waitFor(
           (state) =>
             state.sessionStartModal?.selectedModelSelection != null &&
-            !state.sessionStartModal.checkoutError &&
+            !state.sessionStartModal.checkoutPending &&
             !state.sessionStartModal.isKickoffPromptLoading,
         );
         await harness.run(async (state) => {

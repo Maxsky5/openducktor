@@ -50,6 +50,7 @@ test("shows the known task's saved sessions when the complete task list is unava
 
   try {
     expect(view.result.current.isLoadingHistory).toBe(true);
+    expect(view.result.current.records).toBeUndefined();
     await act(async () => {
       history.resolve([
         {
@@ -72,6 +73,7 @@ test("shows the known task's saved sessions when the complete task list is unava
     const { groups, historyError } = view.result.current;
     expect(groups.flatMap(({ rows }) => rows.map(({ label }) => label))).toEqual(["Builder #1"]);
     expect(historyError).toBeNull();
+    expect(view.result.current.records).toHaveLength(1);
     expect(listAll).not.toHaveBeenCalled();
   } finally {
     view.unmount();

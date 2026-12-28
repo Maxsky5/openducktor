@@ -1,3 +1,4 @@
+import { RunnerIcon } from "@/features/runners/runner-field";
 import { MenuSelect } from "@/ui/form-rows";
 import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import { workflowDocumentPlaceholder } from "@openducktor/workflows";
@@ -326,7 +327,11 @@ export function TaskEditorSheet({
                 {controller.workspacePicker ? (
                   <TaskWorkspaceField picker={controller.workspacePicker} />
                 ) : null}
-                <WorkflowSource controller={controller} />
+                {controller.workflowSourceError ? (
+                  <Text variant="footnote" tone="secondary">
+                    {`Repository workflows are unavailable. ${controller.workflowSourceError}`}
+                  </Text>
+                ) : null}
               </>
             ) : (
               <EditIntro controller={controller} taskId={task?.id ?? null} />
@@ -418,38 +423,35 @@ const taskImageContext = (workspace: WorkspaceRecord, task: TaskCard | null) =>
       }
     : null;
 
-function WorkflowSource({ controller }: { controller: EditorController }) {
-  const { workflowSources: source, workflowRead } = controller;
-  if (!source || (!source.runnerCount && !source.runnerId)) return null;
-  const problem = source.reason || workflowRead.repositoryIssues?.join(" ") || workflowRead.error;
+const NO_RUNNER = "none";
+
+/** The runner whose repository workflows join the list of the workflow step. */
+function WorkflowSourceField({
+  source,
+  disabled,
+}: {
+  source: NonNullable<EditorController["workflowSource"]>;
+  disabled: boolean;
+}): ReactElement {
+  const chosen = source.options.find(({ runner }) => runner.runnerId === source.runnerId);
   return (
-    <FormField
-      label="Workflow source"
-      note={
-        source.runnerId
-          ? "Select the runner for this task at launch."
-          : "Choose a trusted checkout to include its workflows."
-      }
-      error={problem}
-      trailing={
-        source.runnerId && !source.reason ? (
-          <Button
-            label="Refresh"
-            size="sm"
-            variant="plain"
-            disabled={controller.isBusy}
-            onPress={() => void workflowRead.retry()}
-          />
-        ) : null
-      }
-    >
+    <FormField label="Repository workflows" note={source.issues}>
       <MenuSelect
-        title="Workflow source"
-        placeholder="Choose a workflow source"
-        disabled={controller.isBusy}
-        selected={source.value}
-        onSelect={source.select}
-        choices={source.options}
+        title="Repository workflows"
+        placeholder="None"
+        leading={chosen ? <RunnerIcon status={chosen.runner.status} size={16} /> : null}
+        disabled={disabled}
+        selected={source.runnerId ?? NO_RUNNER}
+        onSelect={(value) => source.select(value === NO_RUNNER ? null : value)}
+        choices={[
+          { value: NO_RUNNER, label: "None" },
+          ...source.options.map(({ runner, problem, disabled: unavailable }) => ({
+            value: runner.runnerId,
+            label: problem ? `${runner.displayName} · ${problem}` : runner.displayName,
+            leading: <RunnerIcon status={runner.status} size={16} />,
+            disabled: unavailable,
+          })),
+        ]}
       />
     </FormField>
   );
@@ -506,15 +508,23 @@ function EditorContent({
   }
   if (controller.isWorkflowStepVisible) {
     return (
-      <WorkflowPicker
-        workflows={controller.workflowsForType}
-        defaultWorkflowId={controller.defaultWorkflowId}
-        issueType={issueType}
-        selectedWorkflowId={controller.taskWorkflow?.reference.id}
-        disabled={controller.isFormDisabled}
-        onSelect={controller.selectWorkflow}
-        onContinue={continueToDetails}
-      />
+      <>
+        {controller.workflowSource ? (
+          <WorkflowSourceField
+            source={controller.workflowSource}
+            disabled={controller.isFormDisabled}
+          />
+        ) : null}
+        <WorkflowPicker
+          workflows={controller.workflowsForType}
+          defaultWorkflowId={controller.defaultWorkflowId}
+          issueType={issueType}
+          selectedWorkflowId={controller.taskWorkflow?.reference.id}
+          disabled={controller.isFormDisabled}
+          onSelect={controller.selectWorkflow}
+          onContinue={continueToDetails}
+        />
+      </>
     );
   }
   if (controller.editSection === "details") {

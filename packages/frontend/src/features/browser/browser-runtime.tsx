@@ -145,7 +145,7 @@ export function BrowserRuntimeProvider({ children }: { children: ReactNode }) {
       async () => {
         const local = embeddedRunner(await queryClient.ensureQueryData(runnersListQueryOptions()));
         if (local?.status !== "online")
-          throw new Error("Interactive browser tabs require a connected local runner.");
+          throw new Error("Browser tabs need the host computer, which is not ready. Try again.");
         return local.runnerId;
       },
       (owner) =>

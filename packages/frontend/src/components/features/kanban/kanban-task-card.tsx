@@ -722,7 +722,10 @@ const taskLeadingAction = ({
   };
 };
 
-/** Open only resolved sessions; use workflow handlers for session starts and task changes. */
+/**
+ * The session shortcuts open only resolved sessions. An Open action without a session opens its
+ * step, as in the task details.
+ */
 function TaskActions({
   task,
   mergedTarget,

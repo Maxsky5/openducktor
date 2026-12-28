@@ -1,3 +1,4 @@
+import { embeddedRunner } from "@openducktor/frontend-core/connection/runner-selection";
 import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import {
   BROWSER_TAB_LIMIT,
@@ -27,7 +28,7 @@ export const useBrowserPanelModel = (
   runnerId?: string | null,
 ): SessionPanelBrowserModel | null => {
   const runtime = useBrowserRuntime();
-  const local = useRunners().data?.runners.find((row) => row.kind === "embedded")?.runnerId;
+  const local = embeddedRunner(useRunners().data)?.runnerId;
   const onMachine = runnerId === undefined || (!!runnerId && runnerId === local);
   const snapshot = useBrowserTabs();
   const ownerKey = owner === null ? null : browserTabOwnerKey(owner);
@@ -90,7 +91,7 @@ export const useBrowserPanelModel = (
       isSynced: snapshot.status === "ready" && engine !== null,
       startBlockedReason: onMachine
         ? browserStartBlockedReason(snapshot, tabs.length, runtime.bridge)
-        : "Interactive browser tabs require a checkout on the local runner.",
+        : "Browser tabs need a repository folder on the host computer.",
       openingTabIds,
       closingTabIds,
       openTab: (tabId, address) => openTab(tabId, address, owner),

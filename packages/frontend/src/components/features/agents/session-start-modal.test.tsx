@@ -823,6 +823,22 @@ describe("SessionStartModal", () => {
     unmount();
   });
 
+  test("a checkout read blocks Start without a row, and its failure shows as an error", () => {
+    const view = render(<SessionStartModal model={createModel({ checkoutPending: true })} />);
+    const start = () => screen.getByRole<HTMLButtonElement>("button", { name: "Start session" });
+    try {
+      expect(start().disabled).toBe(true);
+      expect(screen.queryByText("Loading checkout settings…")).toBeNull();
+      view.rerender(
+        <SessionStartModal model={createModel({ checkoutError: "Cannot read the repository." })} />,
+      );
+      expect(start().disabled).toBe(true);
+      expect(screen.getByRole("alert").textContent).toBe("Cannot read the repository.");
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("waits for a runner choice and announces status without repeating it in the menu", async () => {
     const { list, remote } = testTwoRunnerWorkspace();
     const targets = runnersForDisplay(list);
@@ -938,7 +954,9 @@ describe("SessionStartModal", () => {
           })}
         />,
       );
-      expect(screen.getByText(/Enable a runtime profile on this runner/)).toBeDefined();
+      expect(
+        screen.getByText("No runtime is available. Enable a runtime profile in Settings."),
+      ).toBeDefined();
       expect(screen.queryByText("Loading…")).toBeNull();
       expect(screen.getByRole("button", { name: "Start session" }).hasAttribute("disabled")).toBe(
         true,

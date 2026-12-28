@@ -110,6 +110,7 @@ export function useSessionStartModalRunner({
     workspaceCheckout,
     runnerChoice,
     checkoutError,
+    checkoutPending,
     repoSettings,
     favoriteState,
     intent,
@@ -356,6 +357,7 @@ export function useSessionStartModalRunner({
         confirmationsRef.current.has(scopeKey) ||
         !runnerChoice.ready ||
         checkoutError ||
+        checkoutPending ||
         isKickoffPromptLoading ||
         kickoffPromptError
       ) {
@@ -475,6 +477,7 @@ export function useSessionStartModalRunner({
       intent?.requestId,
       runnerChoice.ready,
       checkoutError,
+      checkoutPending,
       scopeKey,
       isKickoffPromptLoading,
       kickoffPromptError,
@@ -514,6 +517,7 @@ export function useSessionStartModalRunner({
       open: isOpen,
       runnerChoice,
       checkoutError,
+      checkoutPending,
       workspace: workspaceCheckout,
       requestId: intent.requestId,
       taskId: intent.taskId,
@@ -585,6 +589,7 @@ export function useSessionStartModalRunner({
     goalMode,
     runnerChoice,
     checkoutError,
+    checkoutPending,
     kickoffPrompt,
     isKickoffPromptLoading,
     kickoffPromptError,

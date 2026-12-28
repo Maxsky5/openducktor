@@ -345,7 +345,7 @@ describe("useSessionStartModalRunner", () => {
     await harness.waitFor(
       (runner) =>
         runner.sessionStartModal?.selectedModelSelection != null &&
-        !runner.sessionStartModal.checkoutError,
+        !runner.sessionStartModal.checkoutPending,
     );
 
     await harness.run(async (runner) => {
@@ -412,7 +412,7 @@ describe("useSessionStartModalRunner failures", () => {
         await harness.waitFor(
           (runner) =>
             runner.sessionStartModal?.selectedModelSelection != null &&
-            !runner.sessionStartModal.checkoutError,
+            !runner.sessionStartModal.checkoutPending,
         );
         const requestId = harness.getLatest().sessionStartModal?.requestId;
 
@@ -552,7 +552,7 @@ test.each([
     await harness.waitFor((runner) =>
       Boolean(
         runner.sessionStartModal?.workspace &&
-        !runner.sessionStartModal.checkoutError &&
+        !runner.sessionStartModal.checkoutPending &&
         !runner.sessionStartModal.isSelectionCatalogLoading,
       ),
     );
@@ -911,7 +911,7 @@ for (const changedScope of ["task", "workspace", "role"] as const) {
       await harness.waitFor((runner) =>
         Boolean(
           runner.sessionStartModal?.workspace &&
-          !runner.sessionStartModal.checkoutError &&
+          !runner.sessionStartModal.checkoutPending &&
           !runner.sessionStartModal.isSelectionCatalogLoading,
         ),
       );
@@ -944,7 +944,7 @@ for (const changedScope of ["task", "workspace", "role"] as const) {
       await harness.waitFor((runner) =>
         Boolean(
           runner.sessionStartModal?.workspace &&
-          !runner.sessionStartModal.checkoutError &&
+          !runner.sessionStartModal.checkoutPending &&
           !runner.sessionStartModal.isSelectionCatalogLoading,
         ),
       );
@@ -1061,7 +1061,7 @@ test.each(["submit", "continue"] as const)(
       await harness.waitFor((runner) =>
         Boolean(
           runner.sessionStartModal?.workspace &&
-          !runner.sessionStartModal.checkoutError &&
+          !runner.sessionStartModal.checkoutPending &&
           !runner.sessionStartModal.isSelectionCatalogLoading,
         ),
       );
@@ -1092,7 +1092,7 @@ test.each(["submit", "continue"] as const)(
       await harness.waitFor((runner) =>
         Boolean(
           runner.sessionStartModal?.workspace &&
-          !runner.sessionStartModal.checkoutError &&
+          !runner.sessionStartModal.checkoutPending &&
           !runner.sessionStartModal.isSelectionCatalogLoading,
         ),
       );

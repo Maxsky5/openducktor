@@ -23,6 +23,7 @@ import {
 import { useLocation } from "react-router";
 import { toast } from "sonner";
 import { useLocalHost } from "@/components/layout/host-connection";
+import { useLocalRunner } from "@/lib/use-local-runner";
 import type { FloatingWindowRect } from "@/components/ui/floating-window";
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import { useOpenExternalUrl } from "@/lib/open-external-url";
@@ -115,7 +116,8 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
   const supported = useHostCapability(REMOTE_PROCESSES_CAPABILITY);
   const runner = supported && activeWorkspace && choice.ready ? choice.runner : null;
   const runnerId = runner?.runnerId;
-  const canOpen = !!localHost && runner?.kind === "embedded";
+  const localRunner = useLocalRunner();
+  const canOpen = !!runnerId && localRunner?.runnerId === runnerId;
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"flyout" | "floating">("flyout");
   const [floatingRect, setFloatingRect] = useState(defaultFloatingRect);
@@ -146,7 +148,7 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
   }, []);
   const openUrl = useCallback(
     (url: string) => {
-      if (!canOpen || !runnerId) return;
+      if (!canOpen) return;
       void (async () => {
         try {
           // The web runner asks its host for the system browser, so a failure has a reason.

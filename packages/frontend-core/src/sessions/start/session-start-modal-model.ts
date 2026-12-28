@@ -75,6 +75,8 @@ export type SessionStartModalModel = {
   open: boolean;
   runnerChoice?: import("../../queries/runners").RunnerChoice;
   checkoutError?: string | null;
+  /** True during the first read of the checkout settings and branches. */
+  checkoutPending?: boolean;
   /** The checkout of the workspace on the runner that runs the session. */
   workspace?: WorkspaceCheckoutRef | null | undefined;
   requestId?: string | undefined;
@@ -190,8 +192,8 @@ const sessionStartBlockedReason = (
 ): string | null => {
   if (model.isStarting) return null;
   if (model.runnerChoice?.reason) return model.runnerChoice.reason;
-  if (model.runnerChoice?.isPending) return "Loading checkout settings…";
   if (model.checkoutError) return model.checkoutError;
+  if (model.runnerChoice?.isPending || model.checkoutPending) return "Loading checkout settings…";
   const reuse = model.selectedStartMode === "reuse";
   const needsSource = reuse || model.selectedStartMode === "fork";
   if (model.isRuntimeDefinitionsLoading) return "Loading the runtimes…";

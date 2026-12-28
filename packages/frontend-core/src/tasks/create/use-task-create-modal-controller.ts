@@ -1,14 +1,6 @@
-import { useRunners } from "../../queries/runners";
-import { runnerBlockReason, runnerCaption } from "../../connection/runner-selection";
 import { TASK_OPEN_STATE, type TaskAssetDescriptionMutation } from "@openducktor/contracts";
 import { workflowQueryKeys, type WorkspaceWorkflows } from "../../queries/workflows";
-import { issueTypeChoices, issueTypeChoicesOf } from "./task-composer-options";
-import {
-  adjacentSteps,
-  newTaskSteps,
-  useTaskEditorWorkflow,
-  workflowsForIssueType,
-} from "./new-task-workflow-choice";
+import { newTaskSteps, useTaskEditorWorkflow } from "./new-task-workflow-choice";
 import {
   areComposerStatesEqual,
   type DocumentSection,
@@ -52,7 +44,6 @@ import {
   type TaskDescriptionImageFile,
   useTaskDescriptionAssetOperations,
 } from "../operations/use-task-description-asset-operations";
-import { isRepositoryWorkflow } from "../presentation/workflow-version-label";
 import { toComposerState, toPrioritySelectOptions } from "./task-composer-options";
 import type {
   ComposerMode,
@@ -60,7 +51,6 @@ import type {
   ComposerStep,
   EditTaskSection,
   TaskIssueTypeAction,
-  TaskWorkflowSummary,
 } from "./task-composer-types";
 import {
   diffTaskUpdatePatch,
@@ -311,12 +301,14 @@ function selectTaskCreateModalView({
   isUploading,
   modalState,
   mode,
+  step,
 }: {
   activeDocumentSection: DocumentSection | null;
   documents: ReturnType<typeof useTaskDocumentEditorState>["documents"];
   isUploading: boolean;
   modalState: TaskCreateModalState;
   mode: ComposerMode;
+  step: ComposerStep;
 }) {
   const dirtyDocuments = Object.fromEntries(
     Object.entries(documents).map(([code, document]) => [
@@ -334,8 +326,8 @@ function selectTaskCreateModalView({
   );
   const isSaveOrRecoveryLocked = isSaving || isRecoveryBlocked;
   const isFormDisabled = isSaveOrRecoveryLocked || isUploading;
-  const isTypeStepVisible = mode === "create" && modalState.step === "type";
-  const isWorkflowStepVisible = mode === "create" && modalState.step === "workflow";
+  const isTypeStepVisible = mode === "create" && step === "type";
+  const isWorkflowStepVisible = mode === "create" && step === "workflow";
   const isEditingDocument = mode === "edit" && activeDocumentSection !== null;
   const footerError = isEditingDocument
     ? modalState.documentError
@@ -355,47 +347,6 @@ function selectTaskCreateModalView({
     isEditingDocument,
     footerError,
     isActiveDocumentDirty,
-  };
-}
-
-const serverWorkflowSource = "server";
-
-function useWorkflowSources(
-  destinationWorkspace: ReturnType<typeof useTaskEditorWorkspace>["workspaces"][number] | undefined,
-  workflowRunnerId: string | null,
-  dispatch: Dispatch<TaskCreateModalAction>,
-) {
-  const runners = useRunners();
-  const workflowRunnerError = workflowRunnerId
-    ? (runners.error?.message ??
-      runnerBlockReason(runners.data, workflowRunnerId, destinationWorkspace))
-    : null;
-  if (!destinationWorkspace) return { workflowRunnerError, workflowSources: null };
-  const eligible =
-    runners.data?.runners.filter((runner) =>
-      destinationWorkspace.checkouts.some((row) => row.runnerId === runner.runnerId),
-    ) ?? [];
-  return {
-    workflowRunnerError,
-    workflowSources: {
-      runnerId: workflowRunnerId,
-      runnerName: eligible.find((row) => row.runnerId === workflowRunnerId)?.displayName,
-      runnerCount: eligible.length,
-      reason: workflowRunnerError ?? runners.error?.message,
-      value: workflowRunnerId ?? serverWorkflowSource,
-      options: [
-        { value: serverWorkflowSource, label: "Built-in and server workflows" },
-        ...eligible.map((runner) => ({
-          value: runner.runnerId,
-          label: `Include ${runnerCaption(runner)}`,
-        })),
-      ],
-      select: (value: string) =>
-        dispatch({
-          type: "workflowRunnerSelected",
-          runnerId: value === serverWorkflowSource ? null : value,
-        }),
-    },
   };
 }
 
@@ -470,7 +421,6 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     editDestinationError === null && (liveTask !== undefined || tasksAreCurrent);
 
   const {
-    step,
     editSection,
     composer,
     selectedCreateIssueType,
@@ -478,30 +428,21 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     pendingDiscardIntent,
     workspacePick,
   } = modalState;
-  const { workflowRunnerId } = modalState;
-  const { workflowSources, workflowRunnerError } = useWorkflowSources(
-    offerWorkflowChoice && mode === "create"
-      ? workspaces.find((row) => row.workspaceId === workspaceId)
-      : undefined,
-    workflowRunnerId,
-    dispatch,
-  );
+  const { step, workflowRunnerId } = modalState;
   const {
     workflowRead,
     taskWorkflow,
     documentCodes,
-    selectWorkflow,
-    selectIssueType: selectCreateIssueType,
-    offeredChoices,
     createWith,
+    issueTypeChoices,
+    ...workflowStep
   } = useTaskEditorWorkflow({
     task,
-    workflowRunnerId,
-    workflowRunnerError,
     workspaceId,
+    workspace: workspaces.find((row) => row.workspaceId === workspaceId),
     open,
     offerWorkflowChoice,
-    selectedWorkflowId: modalState.selectedWorkflowId,
+    state: modalState,
     dispatch,
   });
 
@@ -670,6 +611,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     isUploading: descriptionAssetDraft.isUploading,
     modalState,
     mode,
+    step,
   });
 
   const { workspacePicker, destinationError } = useTaskCreateWorkspacePicker({
@@ -696,10 +638,6 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
           : next?.newTaskWorkflows.find(({ reference }) => reference.id === selectedId);
       const keepsChoice =
         nextWorkflow?.definition.issueTypes.some(({ id }) => id === composer.issueType) === true;
-      const nextOfferedChoices =
-        offerWorkflowChoice && next !== undefined && next.newTaskWorkflows.length > 1
-          ? next.newTaskWorkflows
-          : [];
       dispatch({
         type: "createWorkspaceChanged",
         workspace: { workspaceId: pickedId, workspaceName },
@@ -707,7 +645,9 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
         nextStep:
           keepsChoice &&
           step === "workflow" &&
-          !newTaskSteps(nextOfferedChoices, selectedCreateIssueType).includes("workflow")
+          !newTaskSteps(next?.newTaskWorkflows ?? [], [], selectedCreateIssueType).includes(
+            "workflow",
+          )
             ? "details"
             : undefined,
       });
@@ -830,7 +770,8 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
       composer.issueType,
     );
     if (blocked !== null) {
-      dispatch({ type: "submitBlocked", error: blocked });
+      // The footer already shows a workflow problem, and only while it lasts.
+      if (blocked !== footer.message) dispatch({ type: "submitBlocked", error: blocked });
       return;
     }
     const started = await saveFlight.start(async () => ({ save: startTaskSave() }));
@@ -873,61 +814,25 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     workflowError: workflowRead.error ?? workflowRead.selectionError,
     error: footerError,
   });
-  const workflowsForType = useMemo(
-    () => workflowsForIssueType(offeredChoices, selectedCreateIssueType),
-    [offeredChoices, selectedCreateIssueType],
-  );
-  const workflowSummary = useMemo<TaskWorkflowSummary | undefined>(
-    () =>
-      offeredChoices.length > 0 && taskWorkflow
-        ? {
-            label: taskWorkflow.definition.label,
-            fromRepository: isRepositoryWorkflow(taskWorkflow),
-          }
-        : undefined,
-    [offeredChoices, taskWorkflow],
-  );
-  const steps = newTaskSteps(offeredChoices, selectedCreateIssueType);
-  const { before: stepBefore, after: stepAfter } = adjacentSteps(
-    steps,
-    step,
-    selectedCreateIssueType !== null,
-  );
-
-  const resolvedIssueTypeChoices = useMemo(() => issueTypeChoices(taskWorkflow), [taskWorkflow]);
   const issueTypeAction = useMemo<TaskIssueTypeAction | null>(() => {
     if (mode === "create") return { kind: "step", open: () => setStep("type") };
-    if (canEditIssueType && resolvedIssueTypeChoices.length > 1) {
+    if (canEditIssueType && issueTypeChoices.length > 1) {
       return {
         kind: "pick",
-        choices: resolvedIssueTypeChoices,
+        choices: issueTypeChoices,
         select: (issueType) => updateState({ issueType }),
       };
     }
     return null;
-  }, [canEditIssueType, mode, resolvedIssueTypeChoices, setStep, updateState]);
+  }, [canEditIssueType, mode, issueTypeChoices, setStep, updateState]);
 
   return {
+    ...workflowStep,
     taskWorkflow,
-    issueTypeChoices: resolvedIssueTypeChoices,
+    issueTypeChoices,
     issueTypeAction,
-    /** The types of the first step: those of every offered workflow, or of the task workflow. */
-    typeStepChoices:
-      offeredChoices.length > 0 ? issueTypeChoicesOf(offeredChoices) : resolvedIssueTypeChoices,
-    /** The picked workflow for the details form, or undefined without a workflow choice. */
-    workflowSummary,
     /** The default workflow of the workspace, as the board shows it. */
     defaultWorkflowId: workflowRead.defaultWorkflow?.reference.id,
-    /** The offered workflows that take the picked type. Empty before a type or without a choice. */
-    workflowsForType,
-    /** The steps of a new task, the one source of the stepper and of Back and Continue. */
-    steps,
-    /** The step that Continue opens, or null when the step offers no Continue. */
-    stepAfter,
-    /** The step that Back opens, or null on the first step. */
-    stepBefore,
-    selectWorkflow,
-    workflowSources,
     workflowRead,
     mode,
     taskId,
@@ -967,7 +872,6 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     stageDescriptionImage: descriptionAssetDraft.stage,
     descriptionAssetUploads: descriptionAssetDraft.uploads,
     descriptionAssetPreviews: descriptionAssetDraft.previews,
-    selectCreateIssueType,
     setDocumentView,
     updateDocumentDraft,
     loadDocumentSection,

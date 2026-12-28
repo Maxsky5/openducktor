@@ -1,4 +1,5 @@
 import { useChatFileLinks } from "./agent-chat-file-link-context";
+import { embeddedRunner } from "@openducktor/frontend-core/connection/runner-selection";
 import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import type { AgentChatComposerAttachment } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { AgentAttachmentReference } from "@openducktor/core";
@@ -44,7 +45,7 @@ function useAttachmentSource(attachment: AgentChatAttachmentPreviewTarget, previ
   const owner = useChatFileLinks();
   const runners = useRunners().data;
   const runnerId = attachment.legacyPath
-    ? (runners?.runners.find((row) => row.kind === "embedded")?.runnerId ?? null)
+    ? (embeddedRunner(runners)?.runnerId ?? null)
     : (owner?.runnerId ?? null);
   const source = attachment.source;
   return useResourceSource(

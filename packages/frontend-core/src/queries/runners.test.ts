@@ -1,3 +1,4 @@
+import "../test-support/dom-environment";
 import { runnersForDisplay } from "@openducktor/core";
 import { HostInvokeError } from "@openducktor/host-client";
 import { checksQueryKeys } from "./checks";
@@ -18,7 +19,9 @@ import { testRunnersList, TEST_RUNNER_ID } from "../test-support/runner-fixture"
 import { createMemoryClientStorage } from "../platform/client-storage";
 import { runnerCaption, runnerBlockReason } from "../connection/runner-selection";
 import type { RunnerChangeListener } from "../connection/host-connection";
-import { rememberManualLaunch, runnersListQueryOptions } from "./runners";
+import { rememberManualLaunch, runnersListQueryOptions, useRunnerIdentity } from "./runners";
+import { createRuntimeHookHarness } from "../test-support/runtime-hook-harness";
+import { workflowQueryKeys } from "./workflows";
 import { settingsSnapshotQueryOptions } from "./workspace";
 import { createSettingsSnapshotFixture } from "../test-support/shared-test-fixtures";
 import { QueryObserver } from "@tanstack/react-query";
@@ -420,6 +423,7 @@ test("runner events keep the settings of each runner without a needless read", a
     }),
   });
   const { queryClient: client } = c;
+  const board = workflowQueryKeys.workspace({ workspaceId: "repo" });
   const observers = [undefined, TEST_RUNNER_ID, second].map((runnerId) =>
     new QueryObserver(client, settingsSnapshotQueryOptions(runnerId)).subscribe(() => {}),
   );
@@ -466,11 +470,48 @@ test("runner events keep the settings of each runner without a needless read", a
     expect(await change({ displayName: "Renamed" })).toBe(0);
     expect(await change({ status: "recovering", instanceId })).toBe(0);
     expect(await change({ status: "online" })).toBe(3);
+    client.setQueryData(board, "board of an only checkout");
     expect(await publish(runners)).toBe(0);
+    expect(client.getQueryState(board)?.isInvalidated).toBe(false);
     expect(await publish(runners, true)).toBe(3);
+    expect(client.getQueryState(board)?.isInvalidated).toBe(true);
     expect(await change({ status: "offline", instanceId: null })).toBe(3);
   } finally {
     for (const stop of observers) stop();
     await c.dispose();
+  }
+});
+
+test("only work of the sole active runner hides its name", async () => {
+  const { list } = setup();
+  const connection = createTestClientConnection();
+  const harness = createRuntimeHookHarness<string, ReturnType<typeof useRunnerIdentity>>(
+    useRunnerIdentity,
+    TEST_RUNNER_ID,
+    { connection },
+  );
+  const labelOf = async (runnerId: string, rows: RunnersListResult["runners"]) => {
+    await harness.run(() => {
+      connection.queryClient.setQueryData(runnersListQueryOptions().queryKey, (previous) => ({
+        ...list,
+        revision: (previous?.revision ?? 0) + 1,
+        runners: rows,
+      }));
+    });
+    await harness.update(runnerId);
+    return harness.getLatest()?.label;
+  };
+  const [local, remote] = [list.runners[0]!, list.runners[1]!];
+  const revoked = { ...remote, status: "revoked" as const };
+  try {
+    await harness.mount();
+    expect(await labelOf(TEST_RUNNER_ID, [local, remote])).toBe("This computer");
+    expect(await labelOf(TEST_RUNNER_ID, [local, revoked])).toBeUndefined();
+    expect(await labelOf(second, [local, revoked])).toBe("Second · Revoked");
+    expect(await labelOf(second, [{ ...remote, status: "online" }])).toBeUndefined();
+    expect(await labelOf(second, [remote])).toBe("Second · Offline");
+  } finally {
+    await harness.unmount();
+    await connection.dispose();
   }
 });

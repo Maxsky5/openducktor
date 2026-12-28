@@ -1,5 +1,14 @@
-import { TEST_RUNNER_ID, seedTestRunner } from "../../test-support/runner-fixture";
-import { workspaceWorkflows, type WorkspaceWorkflows } from "../../queries/workflows";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+  testWorkspaceRecordCheckout,
+} from "../../test-support/runner-fixture";
+import { runnerQueryKeys } from "../../queries/runner-keys";
+import {
+  workflowQueryKeys,
+  workspaceWorkflows,
+  type WorkspaceWorkflows,
+} from "../../queries/workflows";
 import {
   builtinWorkflowCatalogFixture,
   builtinWorkflowDescriptor,
@@ -19,11 +28,19 @@ import {
 } from "@openducktor/workflows/test-support";
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
-import type { TaskCreateInput } from "@openducktor/contracts";
+import {
+  checkoutBinding,
+  repositoryWorkflowId,
+  type RunnerSummary,
+  type TaskCreateInput,
+} from "@openducktor/contracts";
 import { HostInvokeError, type HostClient } from "@openducktor/host-client";
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
 import { act, waitFor } from "@testing-library/react";
-import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
+import {
+  createTaskCardFixture,
+  createWorkspaceRecordFixture,
+} from "../../test-support/shared-test-fixtures";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import type { TaskCreateWorkspace, TasksStateContextValue } from "../../types/state-slices";
 import {
@@ -92,87 +109,336 @@ const twoWorkflowWorkspace = (repositoryReview = false): WorkspaceWorkflows => {
   });
 };
 
-describe("useTaskCreateModalController workflow choice", () => {
-  test("requires a fresh checkout choice for repository workflows without assigning the task", async () => {
-    const runnerId = TEST_RUNNER_ID;
-    const source = { runnerId, revision: "reviewed-file-and-roles" };
-    const review = createReviewTaskWorkflow();
-    const descriptor = {
-      ...taskWorkflowDescriptor(review),
-      origin: {
-        kind: "repository" as const,
-        authoredWorkflowId: "review",
-        workspaceId: activeWorkspace.workspaceId,
+const STUDIO = "a41b389f-0000-4000-8000-000000000002";
+
+/**
+ * A New task form of a workspace with a checkout on each runner. Each checkout has the repository
+ * workflow, unless `without` names it. As the real server, the plain read has it only for an only
+ * checkout on the embedded runner.
+ */
+const renderRepositoryWorkflow = (
+  runnerIds: string[],
+  {
+    createTask,
+    seeded = false,
+    studioRead,
+    without = {},
+  }: {
+    createTask?: TasksStateContextValue["createTask"];
+    seeded?: boolean;
+    /** Holds the read of the Studio checkout. */
+    studioRead?: Promise<void>;
+    /** The checkouts that supply no workflow, with their trust. */
+    without?: Record<string, "trusted" | "untrusted">;
+  } = {},
+) => {
+  const workspaceId = activeWorkspace.workspaceId;
+  const workflowId = repositoryWorkflowId(workspaceId, "review");
+  const template = createReviewTaskWorkflow();
+  const definition = { ...taskWorkflowDescriptor(template).definition, id: workflowId };
+  const catalog = {
+    ...structuredClone(builtinWorkflowCatalogFixture),
+    roles: [...structuredClone(builtinWorkflowCatalogFixture.roles), ...reviewTaskRoles],
+    workflows: [
+      structuredClone(builtinWorkflowDescriptor),
+      {
+        ...taskWorkflowDescriptor(template),
+        definition,
+        origin: { kind: "repository" as const, authoredWorkflowId: "review", workspaceId },
       },
+    ],
+  };
+  const reference = { ...template.reference, id: workflowId };
+  const contextFrom = (runnerId?: string) => {
+    const context = structuredClone(builtinWorkspaceWorkflowFixture);
+    if (!runnerId) return context;
+    if (without[runnerId] === "trusted") return { ...context, repositorySources: {} };
+    if (without[runnerId] === "untrusted")
+      return { ...context, repositoryIssues: ["Trust the shared files."] };
+    const references = [specPlanBuildWorkflow.reference, reference];
+    return {
+      ...context,
+      workflows: references,
+      newTaskWorkflows: references,
+      repositorySources: { [workflowId]: { runnerId, revision: "reviewed" } },
     };
-    const context = twoWorkflowWorkspace().context;
-    const createTask = mock<TasksStateContextValue["createTask"]>(async () => {});
-    createTask.mockRejectedValueOnce(new Error("Save failed"));
-    const get = mock<HostClient["workspaceWorkflowGet"]>(async (scope) =>
-      scope.targetRunnerId === runnerId
-        ? { ...context, repositorySources: { review: source } }
-        : structuredClone(builtinWorkspaceWorkflowFixture),
-    );
-    const connection = createTestClientConnection({
-      client: {
-        workspaceWorkflowGet: get,
-        workflowCatalogGet: async () => ({
-          ...structuredClone(builtinWorkflowCatalogFixture),
-          roles: [...structuredClone(builtinWorkflowCatalogFixture.roles), ...reviewTaskRoles],
-          workflows: [structuredClone(builtinWorkflowDescriptor), descriptor],
-        }),
-      },
+  };
+  const plain = contextFrom(runnerIds.join() === TEST_RUNNER_ID ? TEST_RUNNER_ID : undefined);
+  const get = mock<HostClient["workspaceWorkflowGet"]>(async ({ targetRunnerId }) => {
+    if (targetRunnerId === STUDIO) await studioRead;
+    return targetRunnerId ? contextFrom(targetRunnerId) : plain;
+  });
+  const connection = createTestClientConnection({
+    client: { workspaceWorkflowGet: get, workflowCatalogGet: async () => catalog },
+  });
+  const list = testRunnersList();
+  let revision = 0;
+  const publish = (status: RunnerSummary["status"]) => {
+    revision += 1;
+    connection.queryClient.setQueryData(runnerQueryKeys.list, {
+      ...list,
+      revision,
+      runners: [
+        ...list.runners,
+        { ...list.runners[0]!, runnerId: STUDIO, kind: "remote", displayName: "Studio", status },
+      ],
     });
-    seedTestRunner(connection.queryClient);
-    connection.runnerSelection.select(activeWorkspace.workspaceId, runnerId);
-    const harness = renderController({ connection, createTask, offerWorkflowChoice: true });
-    try {
-      const sources = harness.getController().workflowSources!;
-      expect(sources.runnerId).toBeNull();
-      expect(sources.options.map(({ value }) => value)).toEqual([sources.value, runnerId]);
-      expect(harness.getController().workflowRead.workflowChoices).toHaveLength(1);
-      act(() => harness.getController().workflowSources?.select(runnerId));
-      await waitFor(() =>
-        expect(harness.getController().workflowRead.workflowChoices).toHaveLength(2),
-      );
-      expect(get).toHaveBeenCalledWith({
-        workspaceId: activeWorkspace.workspaceId,
-        targetRunnerId: runnerId,
-      });
-      act(() => harness.getController().workflowSources?.select(sources.value));
-      expect(harness.getController().workflowSources?.runnerId).toBeNull();
-      expect(harness.getController().workflowRead.workflowChoices).toHaveLength(1);
-      act(() => harness.getController().workflowSources?.select(runnerId));
-      await waitFor(() =>
-        expect(harness.getController().workflowRead.workflowChoices).toHaveLength(2),
-      );
-      act(() => harness.getController().selectCreateIssueType("bug"));
-      act(() => harness.getController().selectWorkflow("review"));
-      act(() => harness.getController().updateState({ title: "My task" }));
-      await act(async () => {
-        await harness.getController().submit();
-      });
-      const input = createTask.mock.calls[0]?.[1];
-      expect(input).toMatchObject({ workflowId: "review", repositorySource: source });
-      expect(input).not.toHaveProperty("runnerId");
-      // The failed draft opens again with the runner that offers its workflow.
-      act(() => harness.setOpen(true));
-      expect(harness.getController().workflowSources?.runnerId).toBe(runnerId);
-      await waitFor(() =>
-        expect(harness.getController().workflowRead.workflowChoices).toHaveLength(2),
-      );
-      await act(async () => {
-        await harness.getController().submit();
-      });
-      expect(createTask.mock.calls[1]?.[1]).toMatchObject({
-        workflowId: "review",
-        repositorySource: source,
-      });
-    } finally {
+  };
+  publish("online");
+  const checkouts = runnerIds.map((runnerId) =>
+    checkoutBinding({ ...testWorkspaceRecordCheckout(), runnerId }),
+  );
+  const harness = renderController({
+    connection,
+    ...(createTask && { createTask }),
+    offerWorkflowChoice: true,
+    workspaces: [createWorkspaceRecordFixture({ ...activeWorkspace, checkouts })],
+    ...(seeded && { workspace: workspaceWorkflows(compileWorkflowCatalog(catalog), plain) }),
+  });
+  return {
+    ...harness,
+    get,
+    publish,
+    workflowId,
+    /** Waits until the form read each checkout. */
+    checkoutsRead: () =>
+      waitFor(() => {
+        const reads = runnerIds.map((runnerId) =>
+          connection.queryClient.getQueryState(
+            workflowQueryKeys.workspace({ workspaceId }, runnerId),
+          ),
+        );
+        expect(reads.map((read) => read?.status)).toEqual(runnerIds.map(() => "success"));
+      }),
+    offered: () =>
+      harness.getController().workflowRead.workflowChoices.map(({ reference: { id } }) => id),
+    dispose: async () => {
       harness.unmount();
       await connection.dispose();
+    },
+  };
+};
+
+describe("useTaskCreateModalController workflow choice", () => {
+  test("an only checkout supplies its workflows without a question and after a failed save", async () => {
+    const createTask = mock<TasksStateContextValue["createTask"]>(async () => {});
+    createTask.mockRejectedValueOnce(new Error("Save failed"));
+    const h = renderRepositoryWorkflow([TEST_RUNNER_ID], { createTask, seeded: true });
+    try {
+      expect(h.getController().workflowSource).toBeNull();
+      expect(h.getController().isFormDisabled).toBe(false);
+      expect(h.offered()).toEqual([specPlanBuildWorkflow.reference.id, h.workflowId]);
+      act(() => h.getController().selectCreateIssueType("bug"));
+      act(() => h.getController().selectWorkflow(h.workflowId));
+      act(() => h.getController().setStep("details"));
+      act(() => h.getController().updateState({ title: "My task" }));
+      await act(async () => h.getController().submit());
+      act(() => h.setOpen(true));
+      expect(h.getController().step).toBe("details");
+      expect(h.getController().taskWorkflow?.reference.id).toBe(h.workflowId);
+      await act(async () => h.getController().submit());
+      expect(createTask).toHaveBeenCalledTimes(2);
+      for (const [, input] of createTask.mock.calls) {
+        expect(input).toMatchObject({
+          workflowId: h.workflowId,
+          repositorySource: { runnerId: TEST_RUNNER_ID, revision: "reviewed" },
+        });
+        expect(input).not.toHaveProperty("runnerId");
+      }
+      expect(h.get.mock.calls.every(([scope]) => !scope.targetRunnerId)).toBe(true);
+    } finally {
+      await h.dispose();
     }
   });
+
+  test("an only remote checkout supplies its workflows while online, and an outage blocks only them", async () => {
+    const createTask = mock<TasksStateContextValue["createTask"]>(async () => {});
+    const h = renderRepositoryWorkflow([STUDIO], { createTask });
+    try {
+      // The server workflows are ready before the runner answers.
+      expect(h.getController().isFormDisabled).toBe(false);
+      expect(h.offered()).toEqual([specPlanBuildWorkflow.reference.id]);
+      await waitFor(() => expect(h.offered()).toContain(h.workflowId));
+      expect(h.getController().workflowSource).toBeNull();
+      act(() => h.getController().selectCreateIssueType("bug"));
+      act(() => h.getController().selectWorkflow(h.workflowId));
+      act(() => h.getController().updateState({ title: "My task" }));
+      await act(async () => h.publish("offline"));
+      await waitFor(() =>
+        expect(h.getController().workflowRead.selectionError).toContain("Reconnect Studio"),
+      );
+      expect(h.getController().footerError).toContain("Reconnect Studio");
+      await act(async () => h.getController().submit());
+      expect(createTask).not.toHaveBeenCalled();
+      act(() => h.getController().setStep("type"));
+      act(() => h.getController().selectCreateIssueType("bug"));
+      expect(h.getController().footerError).toBeNull();
+      await act(async () => h.getController().submit());
+      expect(createTask.mock.calls[0]?.[1]).toMatchObject({
+        title: "My task",
+        workflowId: specPlanBuildWorkflow.reference.id,
+      });
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  test("several checkouts without workflows show the form of one checkout", async () => {
+    const h = renderRepositoryWorkflow([TEST_RUNNER_ID, STUDIO], {
+      without: { [TEST_RUNNER_ID]: "trusted", [STUDIO]: "untrusted" },
+    });
+    try {
+      await h.checkoutsRead();
+      act(() => h.getController().selectCreateIssueType("bug"));
+      expect(h.getController()).toMatchObject({
+        step: "details",
+        steps: ["type", "details"],
+        workflowSource: null,
+        workflowSourceError: null,
+        workflowSummary: undefined,
+      });
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  test("several checkouts ask on the workflow step, and the choice keeps the type and the title", async () => {
+    const createTask = mock<TasksStateContextValue["createTask"]>(async () => {});
+    createTask.mockRejectedValueOnce(new Error("Save failed"));
+    const h = renderRepositoryWorkflow([TEST_RUNNER_ID, STUDIO], {
+      createTask,
+      without: { [STUDIO]: "untrusted" },
+    });
+    const source = () => h.getController().workflowSource;
+    const problems = () => source()?.options.map(({ problem, disabled }) => [problem, disabled]);
+    const picked = () => h.getController().taskWorkflow?.reference.id;
+    const kept = () => {
+      const { step, selectedCreateIssueType, state } = h.getController();
+      return { step, type: selectedCreateIssueType, title: state.title };
+    };
+    try {
+      await h.checkoutsRead();
+      expect(source()).toBeNull();
+      act(() => h.getController().updateState({ title: "My task" }));
+      act(() => h.getController().selectCreateIssueType("bug"));
+      const draft = { step: "workflow", type: "bug", title: "My task" } as const;
+      expect(kept()).toEqual(draft);
+      expect(source()?.runnerId).toBeNull();
+      expect(problems()).toEqual([
+        [null, false],
+        ["Not trusted", true],
+      ]);
+      expect(h.getController().workflowsForType).toHaveLength(1);
+      await act(async () => h.publish("offline"));
+      await waitFor(() => expect(problems()?.[1]).toEqual(["Offline", true]));
+
+      act(() => source()?.select(TEST_RUNNER_ID));
+      expect(kept()).toEqual(draft);
+      expect(h.getController().workflowsForType).toHaveLength(2);
+      act(() => h.getController().selectWorkflow(h.workflowId));
+
+      // Without the checkout, the list shows that the default workflow is picked again.
+      act(() => source()?.select(null));
+      expect(kept()).toEqual(draft);
+      expect(picked()).toBe(specPlanBuildWorkflow.reference.id);
+      expect(h.getController().footerError).toBeNull();
+
+      act(() => source()?.select(TEST_RUNNER_ID));
+      act(() => h.getController().selectWorkflow(h.workflowId));
+      act(() => h.getController().setStep("details"));
+      await act(async () => h.getController().submit());
+      act(() => h.setOpen(true));
+      expect(kept()).toEqual({ ...draft, step: "details" });
+      expect(h.getController().steps).toEqual(["type", "workflow", "details"]);
+      expect(picked()).toBe(h.workflowId);
+      await act(async () => h.getController().submit());
+      expect(createTask.mock.calls[1]?.[1]).toMatchObject({
+        workflowId: h.workflowId,
+        repositorySource: { runnerId: TEST_RUNNER_ID, revision: "reviewed" },
+      });
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  test("a chosen checkout that goes offline keeps the step and blocks its workflow", async () => {
+    const createTask = mock<TasksStateContextValue["createTask"]>(async () => {});
+    const h = renderRepositoryWorkflow([TEST_RUNNER_ID, STUDIO], {
+      createTask,
+      without: { [TEST_RUNNER_ID]: "trusted" },
+    });
+    try {
+      await h.checkoutsRead();
+      act(() => h.getController().updateState({ title: "My task" }));
+      act(() => h.getController().selectCreateIssueType("bug"));
+      act(() => h.getController().workflowSource?.select(STUDIO));
+      act(() => h.getController().selectWorkflow(h.workflowId));
+      expect(h.getController().stepAfter).toBe("details");
+
+      await act(async () => h.publish("offline"));
+      await waitFor(() => expect(h.getController().footerError).toContain("Reconnect Studio"));
+      const { step, stepAfter, workflowSource } = h.getController();
+      expect({ step, stepAfter, runnerId: workflowSource?.runnerId }).toEqual({
+        step: "workflow",
+        stepAfter: null,
+        runnerId: STUDIO,
+      });
+      expect(workflowSource?.options.map(({ problem }) => problem)).toEqual([
+        "No workflows",
+        "Offline",
+      ]);
+      await act(async () => h.getController().submit());
+      expect(createTask).not.toHaveBeenCalled();
+
+      await act(async () => h.publish("online"));
+      await waitFor(() => expect(h.getController().footerError).toBeNull());
+      await act(async () => h.getController().submit());
+      expect(createTask.mock.calls[0]?.[1]).toMatchObject({
+        workflowId: h.workflowId,
+        repositorySource: { runnerId: STUDIO, revision: "reviewed" },
+      });
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  test("a read that ends late changes no step until the user moves", async () => {
+    const studio = Promise.withResolvers<void>();
+    const h = renderRepositoryWorkflow([TEST_RUNNER_ID, STUDIO], {
+      without: { [TEST_RUNNER_ID]: "trusted" },
+      studioRead: studio.promise,
+    });
+    const shown = () => {
+      const { step, steps, stepBefore, workflowSummary } = h.getController();
+      return { step, steps, stepBefore, workflowSummary };
+    };
+    try {
+      act(() => h.getController().selectCreateIssueType("bug"));
+      const before = shown();
+      expect(before).toMatchObject({ step: "details", steps: ["type", "details"] });
+      await act(async () => studio.resolve());
+      await h.checkoutsRead();
+      expect(shown()).toEqual(before);
+      act(() => h.getController().setStep("type"));
+      expect(h.getController().steps).toEqual(["type", "workflow", "details"]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  test("a revoked runner leaves the other checkout as the only one", async () => {
+    const h = renderRepositoryWorkflow([TEST_RUNNER_ID, STUDIO], { seeded: true });
+    try {
+      await h.checkoutsRead();
+      act(() => h.getController().selectCreateIssueType("bug"));
+      expect(h.getController().workflowSource).not.toBeNull();
+      await act(async () => h.publish("revoked"));
+      await waitFor(() => expect(h.getController().workflowSource).toBeNull());
+    } finally {
+      await h.dispose();
+    }
+  });
+
   test("offers the types of every workflow, then the workflows that take the picked type", async () => {
     const createTask = mock(async () => {});
     const harness = renderController({

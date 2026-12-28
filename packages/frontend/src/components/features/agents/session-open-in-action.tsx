@@ -2,8 +2,7 @@ import type { SystemOpenInToolId } from "@openducktor/contracts";
 import { type ReactElement, useCallback } from "react";
 import { OpenInMenu } from "./agent-studio-git-panel/open-in-menu";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
-import { useRunners } from "@openducktor/frontend-core/queries/runners";
-import { useShellPlatform } from "@/lib/shell-platform";
+import { useLocalRunner } from "@/lib/use-local-runner";
 
 export function SessionOpenInAction({
   runnerId,
@@ -19,20 +18,19 @@ export function SessionOpenInAction({
   targetLabel?: string;
 }): ReactElement {
   const hostClient = useHostClient();
-  const { remoteConnection } = useShellPlatform();
-  const runner = useRunners().data?.runners.find((row) => row.runnerId === runnerId);
-  const local = !remoteConnection && runner?.kind === "embedded" && runner.status === "online";
+  const isLocal = useLocalRunner()?.runnerId === runnerId;
+  const local = isLocal ? runnerId : null;
   const open = useCallback(
     async (toolId: SystemOpenInToolId) => {
       if (!targetPath) throw new Error("The session working directory is unavailable.");
-      if (!local || !runnerId) throw new Error("Open in requires a local checkout.");
-      await hostClient.systemOpenDirectoryInTool(runnerId, targetPath, toolId);
+      if (!local) throw new Error("Open in requires a local checkout.");
+      await hostClient.systemOpenDirectoryInTool(local, targetPath, toolId);
     },
-    [hostClient, runnerId, local, targetPath],
+    [hostClient, local, targetPath],
   );
   return (
     <OpenInMenu
-      runnerId={local ? runnerId : null}
+      runnerId={local}
       contextMode={contextMode}
       targetPath={targetPath}
       disabledReason={local ? disabledReason : "Open in requires a local checkout."}

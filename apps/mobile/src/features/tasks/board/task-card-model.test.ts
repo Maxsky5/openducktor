@@ -54,6 +54,19 @@ describe("buildTaskCardModel", () => {
     expect(model.liveSession).toBeNull();
   });
 
+  test("an Open action without a session waits only for the session list", () => {
+    const primaryWith = (historicalSessions: AgentSessionRecord[] | undefined) =>
+      buildTaskCardModel({
+        task: task({ status: "in_progress", availableActions: ["open_builder"] }),
+        taskSessions: [],
+        historicalSessions,
+        activeSessionRole: undefined,
+        taskActivityState: "idle",
+      }).primary;
+    expect(primaryWith(undefined)).toMatchObject({ label: "Open Builder", disabled: true });
+    expect(primaryWith([])).toMatchObject({ label: "Open Builder", disabled: false });
+  });
+
   test("shows only actions that the host lists", () => {
     const model = buildTaskCardModel({
       task: task({ status: "ready_for_dev", availableActions: [] }),

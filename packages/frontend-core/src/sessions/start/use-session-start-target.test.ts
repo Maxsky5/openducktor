@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import type { RunnerSummary } from "@openducktor/contracts";
 import { createMemoryClientStorage } from "../../platform/client-storage";
 import { runnerQueryKeys } from "../../queries/runner-keys";
+import { rememberManualLaunch } from "../../queries/runners";
 import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID, testTwoRunnerWorkspace } from "../../test-support/runner-fixture";
 import { createRuntimeHookHarness } from "../../test-support/runtime-hook-harness";
@@ -62,7 +63,18 @@ const setup = (remoteSettings?: Promise<void>) => {
     await harness.unmount();
     await connection.dispose();
   };
-  return { harness, storage, list, remote, publish, choice, dispose, reads };
+  return {
+    harness,
+    connection,
+    checkouts,
+    storage,
+    list,
+    remote,
+    publish,
+    choice,
+    dispose,
+    reads,
+  };
 };
 
 test("a displayed default stays selected through an outage without a saved preference", async () => {
@@ -77,8 +89,57 @@ test("a displayed default stays selected through an outage without a saved prefe
       expect(h.choice().ready).toBe(status === "online");
     }
     expect(h.storage.getItem(JSON.stringify(["lastRunner", h.list.serverId, "repo"]))).toBeNull();
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a runner pick stays in its dialog until a launch completes", async () => {
+  const h = setup();
+  h.publish("online", "online");
+  const workspaceChoice = () =>
+    h.connection.runnerSelection.chosen(h.list, { workspaceId: "repo", checkouts: h.checkouts });
+  try {
+    await h.harness.mount();
+    await h.harness.update({ ...specRequest, requestId: "first" });
     await h.harness.run(() => h.choice().select(h.remote.runnerId));
+    await h.harness.waitFor(({ runnerChoice }) => runnerChoice.ready);
     expect(h.choice().runnerId).toBe(h.remote.runnerId);
+    expect(workspaceChoice()).toBe(TEST_RUNNER_ID);
+
+    // Cancel, and a start that replaces the open dialog, both drop the pick.
+    await h.harness.update(null);
+    expect(h.choice().runnerId).toBe(TEST_RUNNER_ID);
+    await h.harness.update({ ...specRequest, requestId: "second" });
+    expect(h.choice().runnerId).toBe(TEST_RUNNER_ID);
+    await h.harness.run(() => h.choice().select(h.remote.runnerId));
+    await h.harness.update({ ...specRequest, requestId: "third" });
+    expect(h.choice().runnerId).toBe(TEST_RUNNER_ID);
+
+    await h.harness.run(() =>
+      rememberManualLaunch(h.connection.queryClient, {
+        workspaceId: "repo",
+        runnerId: h.remote.runnerId,
+      }),
+    );
+    await h.harness.update(null);
+    expect(h.choice().runnerId).toBe(h.remote.runnerId);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a first read of the checkout is pending, not an error", async () => {
+  const settings = Promise.withResolvers<void>();
+  const h = setup(settings.promise);
+  h.publish("offline", "online");
+  try {
+    await h.harness.mount();
+    await h.harness.update(specRequest);
+    expect(h.harness.getLatest()).toMatchObject({ checkoutPending: true, checkoutError: null });
+    await h.harness.run(() => settings.resolve());
+    await h.harness.waitFor(({ checkoutPending }) => !checkoutPending);
+    expect(h.harness.getLatest().repoSettings?.branchPrefix).toBe("studio");
   } finally {
     await h.dispose();
   }

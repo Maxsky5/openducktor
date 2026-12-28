@@ -69,7 +69,21 @@ export const useSessionStartTarget = (
   workspace: LaunchWorkspace | null,
   request: SessionStartModalIntent | null,
 ) => {
-  const choice = useRunnerSelection(workspace, request?.placement);
+  // A pick stays in its dialog. A completed launch saves the runner for the workspace.
+  const requestId = request?.requestId;
+  const [pick, setPick] = useState<{
+    requestId: string | undefined;
+    runnerId: string | null;
+  } | null>(null);
+  const picked = request && pick?.requestId === requestId ? pick?.runnerId : null;
+  const selection = useRunnerSelection(workspace, request?.placement, picked);
+  const choice = useMemo(
+    () => ({
+      ...selection,
+      select: (runnerId: string | null) => setPick({ requestId, runnerId }),
+    }),
+    [selection, requestId],
+  );
   const { config, branches, switching, runnerId } = useLaunchCheckouts(workspace, request, choice);
   const { ready } = choice;
   const workspaceCheckout = useMemo(
@@ -86,13 +100,9 @@ export const useSessionStartTarget = (
     runnerId,
     saveAgentModelFavorites: (edit) => host.workspaceUpdateAgentModelFavorites(edit),
   });
-  const checkoutError = !workspace
-    ? "Select a workspace."
-    : !active
-      ? null
-      : (config?.error?.message ??
-        branches?.error?.message ??
-        (!config || config.isPending || branches?.isPending ? "Loading checkout settings…" : null));
+  const readError = active ? (config?.error ?? branches?.error) : null;
+  const checkoutError = workspace ? (readError?.message ?? null) : "Select a workspace.";
+  const checkoutPending = active !== null && (!config || config.isPending || !!branches?.isPending);
   return {
     runnerChoice: switching
       ? {
@@ -108,5 +118,6 @@ export const useSessionStartTarget = (
     branches: branches?.data ?? [],
     favoriteState,
     checkoutError,
+    checkoutPending,
   };
 };

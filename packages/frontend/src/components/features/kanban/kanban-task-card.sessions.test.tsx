@@ -309,7 +309,7 @@ describe("Kanban card session shortcuts", () => {
     }
   });
 
-  test("keeps an unresolved existing-session main action disabled", () => {
+  test("opens the step of a main action without a session, where the session starts", () => {
     const props = cardProps();
     props.task = createTaskCardFixture({
       status: "in_progress",
@@ -319,9 +319,9 @@ describe("Kanban card session shortcuts", () => {
     const view = render(<Card {...props} />);
     try {
       const builder = view.getByRole("button", { name: "Open Builder" });
-      expect(builder.hasAttribute("disabled")).toBe(true);
+      expect(builder.hasAttribute("disabled")).toBe(false);
       fireEvent.click(builder);
-      expect(props.onOpenSession).not.toHaveBeenCalled();
+      expect(props.onOpenSession).toHaveBeenCalledWith(props.task.id, "build");
       expect(props.onLaunch).not.toHaveBeenCalled();
       expect(view.queryByRole("button", { name: "Open Builder session" })).toBeNull();
       expect(view.queryByRole("button", { name: "Open workflow actions menu" })).toBeNull();

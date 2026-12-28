@@ -1,6 +1,7 @@
 import { loadDraftFile } from "../../drafts/draft-files";
 import { errorMessage } from "../../lib/errors";
 import type { ClientConnection } from "../../connection/client-connection";
+import { embeddedRunner } from "../../connection/runner-selection";
 import { runnersListQueryOptions } from "../../queries/runners";
 import type { ReusablePrompt } from "@openducktor/contracts";
 import {
@@ -125,12 +126,8 @@ export async function readSubmissionFiles<T extends OutgoingComposerDraft>(
     draft.attachments.map(async (attachment) => {
       if (attachment.path) {
         if (attachment.legacyPath) {
-          const { runners } =
-            await connection.queryClient.ensureQueryData(runnersListQueryOptions());
-          if (
-            !runnerId ||
-            !runners.some((row) => row.kind === "embedded" && row.runnerId === runnerId)
-          ) {
+          const runners = await connection.queryClient.ensureQueryData(runnersListQueryOptions());
+          if (!runnerId || embeddedRunner(runners)?.runnerId !== runnerId) {
             throw new Error(
               `"${attachment.name}" belongs to the original runner. Choose that runner or add the file again.`,
             );
