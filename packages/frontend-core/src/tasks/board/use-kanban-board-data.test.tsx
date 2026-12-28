@@ -1,4 +1,3 @@
-import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { createWireTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import { workspaceRefFixture } from "../../test-support/workspace-ref-fixture";
 import { workflowQueryKeys } from "../../queries/workflows";
@@ -9,7 +8,7 @@ import {
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import "../../test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionRecord, SettingsSnapshot } from "@openducktor/contracts";
+import type { SettingsSnapshot } from "@openducktor/contracts";
 import type { PropsWithChildren, ReactElement } from "react";
 import { TasksStateContext } from "../../app-state/app-state-contexts";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
@@ -23,6 +22,7 @@ import {
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import type { TasksStateContextValue } from "../../types/state-slices";
 import { useKanbanBoardData } from "./use-kanban-board-data";
+import { agentSessionRecordFixture } from "../../test-support/agent-session-record-fixture";
 
 const tasksState = (tasks: TaskCard[]): TasksStateContextValue => ({
   tasksAreCurrent: true,
@@ -47,16 +47,6 @@ const tasksState = (tasks: TaskCard[]): TasksStateContextValue => ({
   removeTaskWorktree: async () => {},
   resetTaskImplementation: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
   resetTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
-});
-
-const session = (externalSessionId: string): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  role: "build",
-  startedAt: "2026-10-01T08:00:00.000Z",
-  runtimeKind: "opencode",
-  workingDirectory: "/repo",
-  selectedModel: null,
 });
 
 const renderBoardData = (
@@ -103,7 +93,7 @@ describe("useKanbanBoardData", () => {
         );
         connection.queryClient.setQueryData(
           agentSessionQueryKeys.list(workspaceRefFixture(), "TASK-1"),
-          [session("build-1")],
+          [agentSessionRecordFixture("build-1")],
         );
       },
     );

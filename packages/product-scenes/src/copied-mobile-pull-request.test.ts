@@ -256,7 +256,7 @@ describe("the pull request approval of the mobile app copied in the replicas", (
     expect(form).toContain(`label="${START_SHEET_TEXT.existingSession}"`);
     expect(form).toContain('icon="message-square"');
     expect(form).toContain(`? "${START_SHEET_TEXT.continueInBackground}"`);
-    expect(form).toContain(`?? "${START_SHEET_TEXT.runInBackground}"`);
+    expect(form).toContain(`: "${START_SHEET_TEXT.runInBackground}"`);
     expect(lucideName(MessageSquare.displayName)).toBe(ICONS["message-square"] ?? "");
   });
 

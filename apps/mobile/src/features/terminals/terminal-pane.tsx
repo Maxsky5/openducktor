@@ -71,13 +71,7 @@ export function TerminalPane({
         />
       );
     case "missing":
-      return onBack ? null : (
-        <EmptyState
-          icon="square-terminal"
-          title="No Terminal Selected"
-          message="Select a terminal to attach to it."
-        />
-      );
+      return null;
     case "lost":
       return (
         <EmptyState

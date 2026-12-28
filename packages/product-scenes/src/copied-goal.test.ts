@@ -150,8 +150,8 @@ describe("the goal copied from the app", () => {
       readProduct("packages/frontend-core/src/sessions/start/use-session-start-modal-runner.ts"),
     ]);
     expect(runner).toContain(`confirmLabel: "${START_FOOTER_TEXT.start}"`);
-    expect(runner).toContain(`backgroundConfirmLabel: "${START_FOOTER_TEXT.background}"`);
     expect(modal).toContain(`"${START_FOOTER_TEXT.starting}"`);
     expect(modal).toContain(`"${START_FOOTER_TEXT.continue}"`);
+    expect(modal).toContain(`"${START_FOOTER_TEXT.background}"`);
   });
 });

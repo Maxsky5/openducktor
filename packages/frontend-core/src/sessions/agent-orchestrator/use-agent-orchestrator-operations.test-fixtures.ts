@@ -1,6 +1,5 @@
-import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
-import type { AgentSessionRecord } from "@openducktor/contracts";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { agentSessionRecordFixture } from "../../test-support/agent-session-record-fixture";
 import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
 
 export const taskFixture: TaskCard = createTaskCardFixture();
@@ -16,15 +15,10 @@ export const unavailableBuildTaskFixture: TaskCard = {
   },
 };
 
-export const persistedSessionFixture: AgentSessionRecord = {
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "opencode",
-  externalSessionId: "external-1",
-  role: "build",
+export const persistedSessionFixture = agentSessionRecordFixture("external-1", {
   startedAt: "2026-02-22T08:00:00.000Z",
   workingDirectory: "/tmp/repo/worktree",
-  selectedModel: null,
-};
+});
 
 export const BUILD_SELECTION = {
   runtimeKind: "opencode" as const,

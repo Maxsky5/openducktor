@@ -41,6 +41,7 @@ import {
 } from "./side-chat-model";
 import { observeSideChatDelivery, sideChatStarts, startSideChat } from "./side-chat-start";
 import { useSideChats } from "./side-chats";
+import { agentSessionRecordFixture } from "../test-support/agent-session-record-fixture";
 
 const workspace = { workspaceId: "workspace" };
 const checkout = testRunnerWorkspace(workspace.workspaceId);
@@ -57,13 +58,10 @@ const parent: AgentChatRef = {
   role: "build",
   first: handoffNativeSessionOf(identity),
 };
-const child: AgentSessionRecord = {
-  ...identity,
-  externalSessionId: "child",
-  startedAt: "2026-03-01T12:00:00Z",
-  role: "build",
-  selectedModel: null,
-};
+const child = agentSessionRecordFixture("child", {
+  runtimeKind: "codex",
+  workingDirectory: "/repo",
+});
 const sideChat: SideChat = {
   parent,
   kind: "task_session",

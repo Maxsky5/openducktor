@@ -1,4 +1,3 @@
-import type { WorkflowIcon } from "@openducktor/contracts";
 import type { KanbanBoardFilterModel } from "@openducktor/frontend-core/tasks/board/use-kanban-board-filter-model";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { View } from "react-native";
@@ -181,7 +180,7 @@ export function BoardFilterSheet({
             key={option.value}
             label={option.label}
             accessibilityLabel={option.label}
-            leading={<TypeIcon hint={option.icon} />}
+            leading={<IssueTypeMark hint={option.icon} icon={issueTypePaint(option).icon} />}
             checked={selectedTypes.has(option.value)}
             onToggle={() =>
               onChange({ issueTypes: toggleFilterValue(value.issueTypes, option.value) })
@@ -212,12 +211,6 @@ export function BoardFilterSheet({
       </FilterGroup>
       <View style={styles.bottom} />
     </InPlaceSheet>
-  );
-}
-
-function TypeIcon({ hint }: { hint?: WorkflowIcon | undefined }): ReactElement {
-  return (
-    <IssueTypeMark hint={hint} icon={issueTypePaint({ label: "", icon: hint }).icon} size={15} />
   );
 }
 

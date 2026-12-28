@@ -17,7 +17,7 @@ import {
   createAgentSessionViewSync,
 } from "./agent-session-view-sync";
 import { repoTaskIdsQueryOptions } from "./tasks";
-import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
+import { agentSessionRecordFixture } from "../test-support/agent-session-record-fixture";
 
 const event = (
   taskIds: string[],
@@ -33,16 +33,6 @@ const event = (
   statusChanges: [],
   taskSnapshots: [],
   emittedAt: "2026-09-03T20:00:00.000Z",
-});
-
-const session = (externalSessionId: string): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  role: "build",
-  runtimeKind: "opencode",
-  workingDirectory: "/repo/worktree",
-  startedAt: "2026-09-03T20:00:00.000Z",
-  selectedModel: null,
 });
 
 type BatchRead = (scope: WorkspaceRef, taskIds: string[]) => Promise<TaskAgentSessions[]>;
@@ -150,19 +140,22 @@ describe("AgentSessionViewSync", () => {
     const first = workspaceRefFixture("first");
     const second = workspaceRefFixture("second");
     const readPort = createReadPort(async (scope, taskIds) =>
-      taskIds.map((taskId) => ({ taskId, agentSessions: [session(`${scope.workspaceId}-new`)] })),
+      taskIds.map((taskId) => ({
+        taskId,
+        agentSessions: [agentSessionRecordFixture(`${scope.workspaceId}-new`)],
+      })),
     );
     const harness = createHarness(readPort);
-    harness.observe("task-1", [session("first-old")], first.workspaceId);
-    harness.observe("task-1", [session("second-old")], second.workspaceId);
+    harness.observe("task-1", [agentSessionRecordFixture("first-old")], first.workspaceId);
+    harness.observe("task-1", [agentSessionRecordFixture("second-old")], second.workspaceId);
     try {
       await harness.reconcile([{ ...event(["task-1"]), workspaceId: first.workspaceId }]);
       expect(harness.queryClient.getQueryData(agentSessionQueryKeys.list(first, "task-1"))).toEqual(
-        [session("first-new")],
+        [agentSessionRecordFixture("first-new")],
       );
       expect(
         harness.queryClient.getQueryData(agentSessionQueryKeys.list(second, "task-1")),
-      ).toEqual([session("second-old")]);
+      ).toEqual([agentSessionRecordFixture("second-old")]);
       expect(readPort.agentSessionsListForTasks.mock.calls).toEqual([[first, ["task-1"]]]);
     } finally {
       harness.dispose();
@@ -172,7 +165,10 @@ describe("AgentSessionViewSync", () => {
   test("refreshes 100 observed task lists with one host request", async () => {
     const taskIds = Array.from({ length: 100 }, (_, index) => `task-${index}`);
     const freshRecords = Object.fromEntries(
-      taskIds.map((taskId, index) => [taskId, index % 2 === 0 ? [session(taskId)] : []]),
+      taskIds.map((taskId, index) => [
+        taskId,
+        index % 2 === 0 ? [agentSessionRecordFixture(taskId)] : [],
+      ]),
     );
     const readPort = createReadPort(recordsFrom(freshRecords));
     const harness = createHarness(readPort);
@@ -194,11 +190,13 @@ describe("AgentSessionViewSync", () => {
   });
 
   test("reconciles consecutive events with one request for each workspace", async () => {
-    const readPort = createReadPort(recordsFrom({ "task-1": [session("moved")] }));
+    const readPort = createReadPort(
+      recordsFrom({ "task-1": [agentSessionRecordFixture("moved")] }),
+    );
     const harness = createHarness(readPort);
     try {
       harness.observe("task-1");
-      harness.observe("task-2", [session("moved")]);
+      harness.observe("task-2", [agentSessionRecordFixture("moved")]);
       harness.observe("other-task", [], "other-workspace");
 
       // The session moves from task-2 to task-1, and both owners refresh together.
@@ -212,7 +210,7 @@ describe("AgentSessionViewSync", () => {
         [workspaceRefFixture("workspace-1"), ["task-1", "task-2"]],
         [workspaceRefFixture("other-workspace"), ["other-task"]],
       ]);
-      expect(harness.records("task-1")).toEqual([session("moved")]);
+      expect(harness.records("task-1")).toEqual([agentSessionRecordFixture("moved")]);
       expect(harness.records("task-2")).toEqual([]);
       expect(harness.refreshLiveSessions.mock.calls).toEqual([
         [workspaceRefFixture("workspace-1")],
@@ -226,7 +224,7 @@ describe("AgentSessionViewSync", () => {
     const readPort = createReadPort(recordsFrom({}));
     const harness = createHarness(readPort);
     try {
-      harness.observe("task-1", [session("removed")]);
+      harness.observe("task-1", [agentSessionRecordFixture("removed")]);
       harness.observe("task-2");
 
       await harness.reconcile([event(["task-1", "task-2"]), event(["task-1"], ["task-1"])]);
@@ -249,7 +247,7 @@ describe("AgentSessionViewSync", () => {
     const olderReadSent = Promise.withResolvers<void>();
     const readPort = createReadPort(async (workspace, taskIds) => {
       if (readPort.agentSessionsListForTasks.mock.calls.length > 1) {
-        return recordsFrom({ "task-1": [session("newer")] })(workspace, taskIds);
+        return recordsFrom({ "task-1": [agentSessionRecordFixture("newer")] })(workspace, taskIds);
       }
       olderReadSent.resolve();
       return olderRead.promise;
@@ -260,11 +258,13 @@ describe("AgentSessionViewSync", () => {
       const first = harness.reconcile([event(["task-1"])]);
       await olderReadSent.promise;
       const second = harness.reconcile([event(["task-1"])]);
-      olderRead.resolve([{ taskId: "task-1", agentSessions: [session("older")] }]);
+      olderRead.resolve([
+        { taskId: "task-1", agentSessions: [agentSessionRecordFixture("older")] },
+      ]);
       await Promise.all([first, second]);
 
       expect(readPort.agentSessionsListForTasks).toHaveBeenCalledTimes(2);
-      expect(harness.records("task-1")).toEqual([session("newer")]);
+      expect(harness.records("task-1")).toEqual([agentSessionRecordFixture("newer")]);
     } finally {
       harness.dispose();
     }
@@ -292,7 +292,7 @@ describe("AgentSessionViewSync", () => {
       if (committed) {
         updateAgentSessionListQuery(harness.queryClient, workspaceRefFixture("workspace-1"), {
           taskId: "task-1",
-          agentSessions: [session("committed")],
+          agentSessions: [agentSessionRecordFixture("committed")],
         });
         expect(await result).toEqual({ ok: true });
         expect(harness.refreshLiveSessions).toHaveBeenCalledWith(
@@ -312,7 +312,9 @@ describe("AgentSessionViewSync", () => {
       olderRead.resolve([{ taskId: "task-1", agentSessions: [] }]);
       await olderRead.promise;
 
-      expect(harness.records("task-1")).toEqual(committed ? [session("committed")] : []);
+      expect(harness.records("task-1")).toEqual(
+        committed ? [agentSessionRecordFixture("committed")] : [],
+      );
       expect(readPort.agentSessionsListForTasks).toHaveBeenCalledTimes(1);
     } finally {
       olderRead.resolve([{ taskId: "task-1", agentSessions: [] }]);
@@ -343,10 +345,10 @@ describe("AgentSessionViewSync", () => {
   });
 
   test("does not refresh live sessions when membership and ownership are unchanged", async () => {
-    const readPort = createReadPort(recordsFrom({ "task-1": [session("same")] }));
+    const readPort = createReadPort(recordsFrom({ "task-1": [agentSessionRecordFixture("same")] }));
     const harness = createHarness(readPort);
     try {
-      harness.observe("task-1", [session("same")]);
+      harness.observe("task-1", [agentSessionRecordFixture("same")]);
 
       await harness.reconcile([event(["task-1"])]);
 
@@ -363,7 +365,7 @@ describe("AgentSessionViewSync", () => {
     });
     const harness = createHarness(readPort);
     try {
-      harness.observe("task-1", [session("loaded")]);
+      harness.observe("task-1", [agentSessionRecordFixture("loaded")]);
 
       await expect(harness.reconcile([event(["task-1"])])).rejects.toThrow(
         "session records unavailable",
@@ -373,7 +375,7 @@ describe("AgentSessionViewSync", () => {
         agentSessionQueryKeys.list(workspaceRefFixture("workspace-1"), "task-1"),
       );
       expect(state?.status).toBe("error");
-      expect(state?.data).toEqual([session("loaded")]);
+      expect(state?.data).toEqual([agentSessionRecordFixture("loaded")]);
       expect(harness.refreshLiveSessions).not.toHaveBeenCalled();
     } finally {
       harness.dispose();
@@ -399,7 +401,7 @@ describe("AgentSessionViewSync", () => {
     const readPort = createReadPort(recordsFrom({}));
     const harness = createHarness(readPort);
     try {
-      harness.observe("task-1", [session("deleted-task-session")]);
+      harness.observe("task-1", [agentSessionRecordFixture("deleted-task-session")]);
 
       await harness.reconcile([event(["task-1"], ["task-1"])]);
 
@@ -437,7 +439,9 @@ describe("AgentSessionViewSync", () => {
   });
 
   test("reloads task session records and live sessions for a stream snapshot", async () => {
-    const readPort = createReadPort(recordsFrom({ "task-1": [session("current")] }));
+    const readPort = createReadPort(
+      recordsFrom({ "task-1": [agentSessionRecordFixture("current")] }),
+    );
     const harness = createHarness(readPort);
     try {
       await harness.sync.reconcileStreamSnapshot(
@@ -449,7 +453,7 @@ describe("AgentSessionViewSync", () => {
         [workspaceRefFixture("workspace-1"), ["task-1"]],
       ]);
       expect(readPort.taskIdsList).not.toHaveBeenCalled();
-      expect(harness.records("task-1")).toEqual([session("current")]);
+      expect(harness.records("task-1")).toEqual([agentSessionRecordFixture("current")]);
       expect(harness.refreshLiveSessions).toHaveBeenCalledWith(workspaceRefFixture("workspace-1"));
     } finally {
       harness.dispose();
@@ -463,12 +467,12 @@ describe("AgentSessionViewSync", () => {
       for (const taskId of ["deleted-task", "hidden-done-task"]) {
         harness.queryClient.setQueryData(
           agentSessionQueryKeys.list(workspaceRefFixture("workspace-1"), taskId),
-          [session(taskId)],
+          [agentSessionRecordFixture(taskId)],
         );
       }
       harness.queryClient.setQueryData(
         agentSessionQueryKeys.list(workspaceRefFixture("other-workspace"), "other-task"),
-        [session("other-task")],
+        [agentSessionRecordFixture("other-task")],
       );
 
       // The Kanban list omits done tasks after the visible period.
@@ -513,7 +517,7 @@ describe("AgentSessionViewSync", () => {
   });
 
   test("a stream snapshot removes the sessions of tasks deleted in every open workspace", async () => {
-    const readPort = createReadPort(recordsFrom({ "task-b": [session("b")] }));
+    const readPort = createReadPort(recordsFrom({ "task-b": [agentSessionRecordFixture("b")] }));
     readPort.taskIdsList = mock(async ({ workspaceId }: WorkspaceRef) =>
       workspaceId === "workspace-b" ? ["task-b"] : ["task-a"],
     );
@@ -521,7 +525,7 @@ describe("AgentSessionViewSync", () => {
     try {
       harness.queryClient.setQueryData(
         agentSessionQueryKeys.list(workspaceRefFixture("workspace-b"), "deleted-b"),
-        [session("orphan")],
+        [agentSessionRecordFixture("orphan")],
       );
       harness.observe("task-b", [], "workspace-b");
 
@@ -541,7 +545,7 @@ describe("AgentSessionViewSync", () => {
         "deleted-b",
       ]);
       expect(harness.records("deleted-b", "workspace-b")).toBeUndefined();
-      expect(harness.records("task-b", "workspace-b")).toEqual([session("b")]);
+      expect(harness.records("task-b", "workspace-b")).toEqual([agentSessionRecordFixture("b")]);
       expect(harness.refreshLiveSessions.mock.calls).toEqual([
         [workspaceRefFixture("workspace-a")],
         [workspaceRefFixture("workspace-b")],
@@ -581,7 +585,7 @@ describe("AgentSessionViewSync", () => {
 
   test("a stream snapshot keeps a failed workspace from stopping the other workspaces", async () => {
     const liveFailure = new Error("live refresh failed");
-    const readPort = createReadPort(recordsFrom({ "task-a": [session("a")] }));
+    const readPort = createReadPort(recordsFrom({ "task-a": [agentSessionRecordFixture("a")] }));
     const harness = createHarness(readPort, { activeWorkspaceId: "workspace-a" });
     harness.refreshLiveSessions.mockImplementation(async ({ workspaceId }: WorkspaceRef) => {
       if (workspaceId === "workspace-b") throw liveFailure;
@@ -596,7 +600,7 @@ describe("AgentSessionViewSync", () => {
       );
 
       expect(failures).toEqual(new Map([[workspaceRefFixture("workspace-b"), liveFailure]]));
-      expect(harness.records("task-a", "workspace-a")).toEqual([session("a")]);
+      expect(harness.records("task-a", "workspace-a")).toEqual([agentSessionRecordFixture("a")]);
       expect(harness.refreshLiveSessions.mock.calls).toEqual([
         [workspaceRefFixture("workspace-a")],
         [workspaceRefFixture("workspace-b")],
@@ -686,7 +690,10 @@ describe("AgentSessionViewSync", () => {
   test("a failed live refresh reaches its caller and lets the next workspace refresh", async () => {
     const failure = new Error("live refresh failed");
     const readPort = createReadPort(
-      recordsFrom({ "task-a": [session("a")], "task-b": [session("b")] }),
+      recordsFrom({
+        "task-a": [agentSessionRecordFixture("a")],
+        "task-b": [agentSessionRecordFixture("b")],
+      }),
     );
     const harness = createHarness(readPort);
     const { pending: firstRefresh, started: firstStarted } = holdFirstLiveRefresh(harness);
@@ -784,7 +791,7 @@ describe("AgentSessionViewSync", () => {
   );
 
   test("a stream snapshot does no session work for a workspace that closed", async () => {
-    const readPort = createReadPort(recordsFrom({ "task-a": [session("a")] }));
+    const readPort = createReadPort(recordsFrom({ "task-a": [agentSessionRecordFixture("a")] }));
     const harness = createHarness(readPort, {
       closedWorkspaceIds: new Set(["closed"]),
       activeWorkspaceId: "workspace-a",
@@ -815,7 +822,10 @@ describe("AgentSessionViewSync", () => {
     const readPort = createReadPort(async (workspace, taskIds) =>
       workspace.workspaceId === "workspace-a"
         ? pendingRead.promise
-        : taskIds.map((taskId) => ({ taskId, agentSessions: [session("b-new")] })),
+        : taskIds.map((taskId) => ({
+            taskId,
+            agentSessions: [agentSessionRecordFixture("b-new")],
+          })),
     );
     const closedWorkspaceIds = new Set<string>();
     const harness = createHarness(readPort, {
@@ -823,19 +833,23 @@ describe("AgentSessionViewSync", () => {
       activeWorkspaceId: "workspace-a",
     });
     try {
-      harness.observe("task-a", [session("a-old")], "workspace-a");
-      harness.observe("task-b", [session("b-old")], "workspace-b");
+      harness.observe("task-a", [agentSessionRecordFixture("a-old")], "workspace-a");
+      harness.observe("task-b", [agentSessionRecordFixture("b-old")], "workspace-b");
       const completion = harness.reconcile([
         event(["task-a"], [], "workspace-a"),
         event(["task-b"], [], "workspace-b"),
       ]);
       await waitForReads(readPort, 2);
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(harness.records("task-b", "workspace-b")).toEqual([session("b-new")]);
+      expect(harness.records("task-b", "workspace-b")).toEqual([
+        agentSessionRecordFixture("b-new"),
+      ]);
 
       closedWorkspaceIds.add("workspace-b");
       await harness.sync.releaseWorkspace(workspaceRefFixture("workspace-b"));
-      pendingRead.resolve([{ taskId: "task-a", agentSessions: [session("a-new")] }]);
+      pendingRead.resolve([
+        { taskId: "task-a", agentSessions: [agentSessionRecordFixture("a-new")] },
+      ]);
       await completion;
 
       expect(harness.refreshLiveSessions.mock.calls).toEqual([
@@ -856,7 +870,7 @@ describe("AgentSessionViewSync", () => {
       activeWorkspaceId: "workspace-a",
     });
     try {
-      harness.observe("task-b", [session("b-old")], "workspace-b");
+      harness.observe("task-b", [agentSessionRecordFixture("b-old")], "workspace-b");
       const completion = harness.reconcile([event(["task-b"], [], "workspace-b")]);
       await waitForReads(readPort, 1);
 
@@ -878,18 +892,18 @@ describe("AgentSessionViewSync", () => {
     try {
       harness.queryClient.setQueryData(
         agentSessionQueryKeys.list(workspaceRefFixture("closed"), "task-1"),
-        [session("closed")],
+        [agentSessionRecordFixture("closed")],
       );
       harness.queryClient.setQueryData(
         agentSessionQueryKeys.list(workspaceRefFixture("open"), "task-1"),
-        [session("open")],
+        [agentSessionRecordFixture("open")],
       );
 
       await harness.sync.releaseWorkspace(workspaceRefFixture("closed"));
       await harness.reconcile([event(["task-1"], [], "closed")]);
 
       expect(harness.records("task-1", "closed")).toBeUndefined();
-      expect(harness.records("task-1", "open")).toEqual([session("open")]);
+      expect(harness.records("task-1", "open")).toEqual([agentSessionRecordFixture("open")]);
       expect(readPort.agentSessionsListForTasks).not.toHaveBeenCalled();
       expect(harness.refreshLiveSessions).not.toHaveBeenCalled();
     } finally {
@@ -903,7 +917,7 @@ describe("AgentSessionViewSync", () => {
     });
     const harness = createHarness(readPort);
     try {
-      harness.observe("observed-task", [session("loaded")], "other-workspace");
+      harness.observe("observed-task", [agentSessionRecordFixture("loaded")], "other-workspace");
 
       await expect(
         harness.sync.reconcileStreamSnapshot(
@@ -916,20 +930,21 @@ describe("AgentSessionViewSync", () => {
         agentSessionQueryKeys.list(workspaceRefFixture("other-workspace"), "observed-task"),
       );
       expect(state?.status).toBe("error");
-      expect(state?.data).toEqual([session("loaded")]);
+      expect(state?.data).toEqual([agentSessionRecordFixture("loaded")]);
     } finally {
       harness.dispose();
     }
   });
 
   test("a stream snapshot keeps mounted views on their canonical queries", async () => {
-    const readPort = createReadPort(recordsFrom({ survivor: [session("fresh-survivor")] }), [
-      "survivor",
-    ]);
+    const readPort = createReadPort(
+      recordsFrom({ survivor: [agentSessionRecordFixture("fresh-survivor")] }),
+      ["survivor"],
+    );
     const harness = createHarness(readPort);
     try {
-      const survivor = harness.observe("survivor", [session("old-survivor")]);
-      const deleted = harness.observe("deleted", [session("orphan")]);
+      const survivor = harness.observe("survivor", [agentSessionRecordFixture("old-survivor")]);
+      const deleted = harness.observe("deleted", [agentSessionRecordFixture("orphan")]);
 
       await harness.sync.reconcileStreamSnapshot(
         new Map([[workspaceRefFixture("workspace-1"), ["survivor"]]]),
@@ -943,8 +958,10 @@ describe("AgentSessionViewSync", () => {
       expect(harness.removeTaskSessions.mock.calls).toEqual([
         [workspaceRefFixture("workspace-1"), ["deleted"]],
       ]);
-      expect(survivor.getCurrentResult().data).toEqual([session("fresh-survivor")]);
-      expect(harness.records("survivor")).toEqual([session("fresh-survivor")]);
+      expect(survivor.getCurrentResult().data).toEqual([
+        agentSessionRecordFixture("fresh-survivor"),
+      ]);
+      expect(harness.records("survivor")).toEqual([agentSessionRecordFixture("fresh-survivor")]);
       expect(deleted.getCurrentResult()).toMatchObject({ status: "success", data: [] });
       expect(harness.records("deleted")).toEqual([]);
     } finally {
@@ -955,7 +972,7 @@ describe("AgentSessionViewSync", () => {
   test("a stream snapshot keeps an observed list whose new records equal earlier ones", async () => {
     // Each host response has new arrays, as a real response does.
     const readPort = createReadPort(async (_workspace, taskIds) =>
-      taskIds.map((taskId) => ({ taskId, agentSessions: [session("same")] })),
+      taskIds.map((taskId) => ({ taskId, agentSessions: [agentSessionRecordFixture("same")] })),
     );
     const harness = createHarness(readPort);
     try {
@@ -972,7 +989,7 @@ describe("AgentSessionViewSync", () => {
       expect(readPort.agentSessionsListForTasks).toHaveBeenCalledTimes(2);
       expect(observer.getCurrentResult()).toMatchObject({
         status: "success",
-        data: [session("same")],
+        data: [agentSessionRecordFixture("same")],
       });
     } finally {
       harness.dispose();
@@ -980,13 +997,13 @@ describe("AgentSessionViewSync", () => {
   });
 
   test("a stream snapshot reads an observed hidden task that still exists in place", async () => {
-    const readPort = createReadPort(recordsFrom({ hidden: [session("fresh-hidden")] }), [
-      "current",
-      "hidden",
-    ]);
+    const readPort = createReadPort(
+      recordsFrom({ hidden: [agentSessionRecordFixture("fresh-hidden")] }),
+      ["current", "hidden"],
+    );
     const harness = createHarness(readPort);
     try {
-      const hidden = harness.observe("hidden", [session("old-hidden")]);
+      const hidden = harness.observe("hidden", [agentSessionRecordFixture("old-hidden")]);
 
       await harness.sync.reconcileStreamSnapshot(
         new Map([[workspaceRefFixture("workspace-1"), ["current"]]]),
@@ -1000,7 +1017,7 @@ describe("AgentSessionViewSync", () => {
       expect(harness.removeTaskSessions.mock.calls).toEqual([
         [workspaceRefFixture("workspace-1"), []],
       ]);
-      expect(hidden.getCurrentResult().data).toEqual([session("fresh-hidden")]);
+      expect(hidden.getCurrentResult().data).toEqual([agentSessionRecordFixture("fresh-hidden")]);
     } finally {
       harness.dispose();
     }
@@ -1011,7 +1028,7 @@ describe("AgentSessionViewSync", () => {
     const readPort = createReadPort(async (workspace, taskIds) =>
       readPort.agentSessionsListForTasks.mock.calls.length === 1
         ? sharedRead.promise
-        : recordsFrom({ "task-b": [session("b")] })(workspace, taskIds),
+        : recordsFrom({ "task-b": [agentSessionRecordFixture("b")] })(workspace, taskIds),
     );
     const harness = createHarness(readPort);
     try {
@@ -1031,7 +1048,7 @@ describe("AgentSessionViewSync", () => {
       ]);
       expect(survivor.getCurrentResult()).toMatchObject({
         status: "success",
-        data: [session("b")],
+        data: [agentSessionRecordFixture("b")],
       });
       expect(harness.records("task-a")).toEqual([]);
     } finally {
@@ -1042,7 +1059,7 @@ describe("AgentSessionViewSync", () => {
   test("a deletion after a shared read failed reads the other lists again", async () => {
     const readPort = createReadPort(async (workspace, taskIds) => {
       if (taskIds.includes("task-a")) throw new Error("Task not found: task-a");
-      return recordsFrom({ "task-b": [session("b")] })(workspace, taskIds);
+      return recordsFrom({ "task-b": [agentSessionRecordFixture("b")] })(workspace, taskIds);
     });
     const harness = createHarness(readPort);
     try {
@@ -1060,7 +1077,7 @@ describe("AgentSessionViewSync", () => {
       ]);
       expect(survivor.getCurrentResult()).toMatchObject({
         status: "success",
-        data: [session("b")],
+        data: [agentSessionRecordFixture("b")],
       });
       expect(harness.records("task-a")).toEqual([]);
     } finally {
@@ -1069,13 +1086,15 @@ describe("AgentSessionViewSync", () => {
   });
 
   test("refetches observed session lists of an inactive workspace after a stream snapshot", async () => {
-    const readPort = createReadPort(recordsFrom({ "observed-task": [session("fresh")] }));
+    const readPort = createReadPort(
+      recordsFrom({ "observed-task": [agentSessionRecordFixture("fresh")] }),
+    );
     const harness = createHarness(readPort);
     try {
       harness.observe("observed-task", [], "other-workspace");
       harness.queryClient.setQueryData(
         agentSessionQueryKeys.list(workspaceRefFixture("other-workspace"), "unobserved"),
-        [session("unobserved")],
+        [agentSessionRecordFixture("unobserved")],
       );
 
       await harness.sync.reconcileStreamSnapshot(
@@ -1086,7 +1105,9 @@ describe("AgentSessionViewSync", () => {
       expect(readPort.agentSessionsListForTasks.mock.calls).toEqual([
         [workspaceRefFixture("other-workspace"), ["observed-task"]],
       ]);
-      expect(harness.records("observed-task", "other-workspace")).toEqual([session("fresh")]);
+      expect(harness.records("observed-task", "other-workspace")).toEqual([
+        agentSessionRecordFixture("fresh"),
+      ]);
       expect(harness.records("unobserved", "other-workspace")).toBeUndefined();
     } finally {
       harness.dispose();

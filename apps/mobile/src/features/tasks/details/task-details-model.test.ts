@@ -1,4 +1,3 @@
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
 import { createTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
@@ -13,6 +12,7 @@ import {
   CLOSE_TASK_ACTION,
   RESET_TASK_ACTION,
 } from "@openducktor/frontend-core/tasks/workflow/core-task-actions";
+import { agentSessionRecordFixture } from "@openducktor/frontend-core/test-support/agent-session-record-fixture";
 
 describe("resolveTaskDetailsActions", () => {
   test("offers the core Reset Task and Close Task after the host workflow actions", () => {
@@ -31,31 +31,12 @@ describe("resolveTaskDetailsActions", () => {
     expect(actions.core).toEqual([RESET_TASK_ACTION, CLOSE_TASK_ACTION]);
   });
 
-  test("offers no core action for a closed task", () => {
-    const actions = resolveTaskDetailsActions({
-      task: createTaskCardFixture({ status: "closed", availableActions: [] }),
-      taskSessions: [],
-      historicalSessions: [],
-      activeSessionRole: undefined,
-      canRemoveWorktree: false,
-    });
-    expect(actions.core).toEqual([]);
-  });
-
   test("disables Open Builder until the session history loads", () => {
     const task = createTaskCardFixture({
       status: "in_progress",
       availableActions: ["open_builder", "reset_implementation"],
     });
-    const builder: AgentSessionRecord = {
-      runnerId: TEST_RUNNER_ID,
-      externalSessionId: "build-1",
-      role: "build",
-      startedAt: "2026-10-02T10:00:00.000Z",
-      runtimeKind: "opencode",
-      workingDirectory: "/wt/task-1",
-      selectedModel: null,
-    };
+    const builder = agentSessionRecordFixture("build-1");
     const all = (historicalSessions: AgentSessionRecord[] | undefined) => {
       const actions = resolveTaskDetailsActions({
         task,

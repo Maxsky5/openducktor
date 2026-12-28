@@ -35,23 +35,9 @@ export const createTerminalOutputSession = ({
   let post: ((message: TerminalPageInbound) => void) | null = null;
   const batcher = createTerminalPageBatcher({ ...frames, post: (message) => post?.(message) });
   const handleFrame = (message: TerminalServerMessage, payload: Uint8Array): void => {
-    if (message.type === "snapshot")
-      batcher.push({ kind: "snapshot", sequenceEnd: message.snapshotSequenceEnd });
-    if (message.type === "screen_restore") {
-      batcher.push({
-        kind: "restore",
-        sequenceEnd: message.sequenceEnd,
-        columns: message.columns,
-        rows: message.rows,
-        precedingJoinState: message.precedingJoinState,
-        payload,
-      });
-      return;
-    }
-    const handled = handleTerminalMetadataFrame(message, {
-      onAttention: (message) => {
-        if (message) onNotice(message);
-      },
+    batcher.pushMessage(message, payload);
+    handleTerminalMetadataFrame(message, {
+      onAttention: onNotice,
       onFailure: onNotice,
       onForgotten: onNotice,
       onTitle: () => {},
@@ -59,13 +45,6 @@ export const createTerminalOutputSession = ({
         if (exit) onNotice(exit);
       },
     });
-    if (!handled && message.type === "output")
-      batcher.push({
-        kind: "output",
-        sequenceStart: message.sequenceStart,
-        sequenceEnd: message.sequenceEnd,
-        payload,
-      });
   };
   const detachPage = (): void => {
     post = null;

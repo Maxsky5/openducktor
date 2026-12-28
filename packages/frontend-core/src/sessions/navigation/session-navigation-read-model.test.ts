@@ -15,6 +15,10 @@ import type {
 import { agentSessionIdentityKey, handoffNativeSessionOf } from "../../lib/agent-session-identity";
 import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import {
+  readySessionNavigationRead as ready,
+  sessionLiveFacts as facts,
+} from "../../test-support/session-navigation-fixtures";
+import {
   buildSessionNavigationModel,
   isSessionGroupFolded,
   scopeSessionNavigationModel,
@@ -24,6 +28,8 @@ import {
   type SessionNavigationWorkspaceSources,
 } from "./session-navigation-read-model";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
+import { agentSessionRecordFixture } from "../../test-support/agent-session-record-fixture";
 import {
   TEST_RUNNER_ID,
   testTwoRunnerWorkspace,
@@ -42,44 +48,20 @@ const workspace = (workspaceId = "alpha"): SessionNavigationWorkspace => ({
 const record = (
   externalSessionId: string,
   overrides: Partial<AgentSessionRecord> = {},
-): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  role: "build",
-  runtimeKind: "codex",
-  workingDirectory: "/repos/alpha",
-  startedAt: "2026-09-30T08:00:00.000Z",
-  selectedModel: null,
-  ...overrides,
-});
+): AgentSessionRecord =>
+  agentSessionRecordFixture(externalSessionId, {
+    runtimeKind: "codex",
+    workingDirectory: "/repos/alpha",
+    startedAt: "2026-09-30T08:00:00.000Z",
+    ...overrides,
+  });
 
-const chat = (id: string, overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
-  runnerId: TEST_RUNNER_ID,
-  id,
-  runtimeKind: "codex",
-  externalSessionId: `native-${id}`,
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repos/alpha" },
-  roleSnapshot: null,
-  selectedModel: null,
-  targetBranch: null,
-  generatedTitle: `Chat ${id}`,
-  manualTitle: null,
-  createdAt: Date.parse("2026-09-30T07:00:00.000Z"),
-  updatedAt: Date.parse("2026-09-30T07:00:00.000Z"),
-  archivedAt: null,
-  ...overrides,
-});
-
-const facts = (overrides: Partial<WorkspaceSessionLiveFacts> = {}): WorkspaceSessionLiveFacts => ({
-  activityState: "idle",
-  waitingOnBackground: false,
-  pendingQuestion: false,
-  pendingPermission: false,
-  pendingInputs: new Set(),
-  fault: null,
-  statusUnavailableReason: null,
-  ...overrides,
-});
+const chat = (id: string, overrides: Partial<WorkspaceSession> = {}): WorkspaceSession =>
+  workspaceSessionRecord(id, {
+    createdAt: Date.parse("2026-09-30T07:00:00.000Z"),
+    updatedAt: Date.parse("2026-09-30T07:00:00.000Z"),
+    ...overrides,
+  });
 
 const key = (externalSessionId: string, workingDirectory = "/repos/alpha") =>
   agentSessionIdentityKey({
@@ -88,12 +70,6 @@ const key = (externalSessionId: string, workingDirectory = "/repos/alpha") =>
     runtimeKind: "codex",
     workingDirectory,
   });
-
-const ready = <Data>(data: Data): SessionNavigationRead<Data> => ({
-  status: "ready",
-  data,
-  refreshError: null,
-});
 
 const liveReady = (
   entries: [string, WorkspaceSessionLiveFacts][] = [],
@@ -825,6 +801,8 @@ describe("buildSessionNavigationModel", () => {
         workflowTone: null,
         attention: ["blocked"],
         time: { kind: "none" },
+        chat: null,
+        snooze: null,
       }),
     ]);
     expect(model.entryCount).toBe(1);
@@ -1176,7 +1154,6 @@ describe("buildSessionNavigationModel", () => {
             [
               "draft-1",
               {
-                startupAttemptId: "attempt-1",
                 isStarting: true,
                 failed: false,
                 submittedComposer: null,
@@ -1569,15 +1546,6 @@ describe("Snoozed group", () => {
       recent: [...recent, "older"].map((id) => `task_session:alpha:${key(id)}`),
       snoozed: [`task_session:alpha:${key("snoozed")}`],
     });
-  });
-
-  test("offers no snooze for drafts and blocked tasks without a session", () => {
-    const task = createTaskCardFixture({ id: "task-1", status: "blocked" });
-    const model = buildSessionNavigationModel([
-      sources({ tasks: [task], sessionsByTask: { "task-1": ready([]) } }),
-    ]);
-
-    expect(model.groups[0]?.entries).toMatchObject([{ chat: null, snooze: null }]);
   });
 });
 

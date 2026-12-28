@@ -29,6 +29,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -88,15 +89,9 @@ const useDiscardConfirmation = (
   confirmDiscard: ConfirmDiscard,
 ): void => {
   const { pendingDiscardIntent } = controller;
-  const discardActions = useRef({
-    confirmDiscard: controller.confirmDiscard,
-    clearPendingDiscardIntent: controller.clearPendingDiscardIntent,
-  });
-  useEffect(() => {
-    discardActions.current = {
-      confirmDiscard: controller.confirmDiscard,
-      clearPendingDiscardIntent: controller.clearPendingDiscardIntent,
-    };
+  const settleDiscard = useEffectEvent((confirmed: boolean) => {
+    if (confirmed) void controller.confirmDiscard();
+    else controller.clearPendingDiscardIntent();
   });
   useEffect(() => {
     if (!pendingDiscardIntent) return;
@@ -106,10 +101,7 @@ const useDiscardConfirmation = (
         pendingDiscardIntent.type === "close-modal"
           ? "Your changes have not been saved."
           : "Your changes to this document have not been saved.",
-    }).then((confirmed) => {
-      if (confirmed) void discardActions.current.confirmDiscard();
-      else discardActions.current.clearPendingDiscardIntent();
-    });
+    }).then(settleDiscard);
   }, [confirmDiscard, pendingDiscardIntent]);
 };
 

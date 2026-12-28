@@ -215,8 +215,6 @@ export const routes = {
   /** The QR scan of the first screen, while no host is active. */
   setupScan: () => ({ pathname: "/scan" }) as const,
   // Task workflow sheets. Each sheet runs the action that its params name.
-  startSession: (workspaceId: string, taskId: string, action: StartSessionSheetAction) =>
-    ({ pathname: "/start-session", params: { workspaceId, taskId, action } }) as const,
   /** The start sheet of a desktop quick action, which names its session launch action. */
   quickAction: (workspaceId: string, taskId: string, launch: SessionLaunchActionId) =>
     ({ pathname: "/start-session", params: { workspaceId, taskId, launch } }) as const,
@@ -249,9 +247,6 @@ export const routes = {
   forkChat: (workspaceId: string, sessionId: string, messageId: string) =>
     ({ pathname: "/fork-chat", params: { workspaceId, sessionId, messageId } }) as const,
 };
-
-/** The task workflow actions that the start sheet runs. */
-export type StartSessionSheetAction = string;
 
 /** The session whose message options the composer options sheet changes. */
 export type ComposerOptionsParams = AgentSessionIdentity & { workspaceId: string };

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { AgentSessionRecord, AgentWorkflowSessionForkInput } from "@openducktor/contracts";
+import type { AgentWorkflowSessionForkInput } from "@openducktor/contracts";
 import { HostInvokeError } from "@openducktor/host-client";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
@@ -25,20 +25,18 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { useTaskSessionFork } from "./use-task-session-fork";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { agentSessionRecordFixture } from "@openducktor/frontend-core/test-support/agent-session-record-fixture";
 
 setupTestingLibraryFakeTimers();
 
 const SOURCE_HREF = "/sessions?workspace=workspace&kind=task&task=task&session=source&agent=build";
 const CHILD_HREF = "/sessions?workspace=workspace&kind=task&task=task&session=child&agent=build";
-const childRecord = (): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: "child",
-  runtimeKind: "codex",
-  workingDirectory: "/repo/worktrees/task",
-  role: "build",
-  startedAt: "2026-10-26T00:00:00.000Z",
-  selectedModel: null,
-});
+const childRecord = () =>
+  agentSessionRecordFixture("child", {
+    runtimeKind: "codex",
+    workingDirectory: "/repo/worktrees/task",
+    startedAt: "2026-10-26T00:00:00.000Z",
+  });
 
 function createForkHarness({
   failPreparation = false,

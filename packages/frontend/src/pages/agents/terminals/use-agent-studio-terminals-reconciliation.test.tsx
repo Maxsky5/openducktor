@@ -429,7 +429,7 @@ describe("useAgentStudioTerminals reconciliation", () => {
       });
 
       showTask("task-b");
-      act(() => taskAProbe.input.onForgotten("Task A terminal was forgotten.", null));
+      act(() => taskAProbe.input.onForgotten("Task A terminal was forgotten."));
       await waitFor(() => expect(taskAProbe.disposals).toBe(1));
 
       showTask("task-a");

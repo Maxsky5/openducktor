@@ -18,16 +18,15 @@ import { GroupedSheet } from "@/navigation/grouped-sheet";
 import { requestChangesRemove } from "./request-changes-remove";
 
 /**
- * Keeps typed feedback when a sheet or its start form is dismissed. `leaveSheet` closes a sheet
- * whose only step is the feedback form: Cancel then closes the route at once, as Back does, with
- * the form in place during the exit. Without it, Cancel closes the form and the sheet shows its
- * previous step.
+ * Keeps typed feedback when a sheet or its start form is dismissed. The feedback form is the only
+ * step of its sheet, so Cancel closes the route at once with `leaveSheet`, as Back does, with the
+ * form in place during the exit.
  */
 export function useFeedbackSheetClose(
   feedback: HumanReviewFeedbackModalModel | null,
   start: SessionStartModalModel | null,
-  transferredToBackground = false,
-  leaveSheet?: () => void,
+  transferredToBackground: boolean,
+  leaveSheet: () => void,
 ) {
   const confirmDiscard = useConfirmDiscard();
   const remove = requestChangesRemove(feedback, start, transferredToBackground);
@@ -35,10 +34,6 @@ export function useFeedbackSheetClose(
   // The removal guard is read through a ref, because the dismiss that lifts it also runs from it.
   const allowRemovalRef = useRef<() => void>(() => {});
   const dismissFeedback = () => {
-    if (!leaveSheet) {
-      feedback?.onOpenChange(false);
-      return;
-    }
     allowRemovalRef.current();
     leaveSheet();
   };
@@ -62,7 +57,6 @@ export function useFeedbackSheetClose(
   return hasUnsentFeedback ? discardFeedback : dismissFeedback;
 }
 
-/** The feedback form also serves following launches in the approval sheet. */
 export function HumanFeedbackSheet({
   task,
   feedback,

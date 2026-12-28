@@ -566,8 +566,6 @@ export function useSessionStartModalRunner({
       onSelectRuntimeProfile: handleSelectRuntimeProfile,
       onSelectModelPair: handleSelectModelPair,
       onSelectVariant: handleSelectVariant,
-      allowRunInBackground: true,
-      backgroundConfirmLabel: "Run in background",
       isStarting,
       onOpenChange: (nextOpen: boolean) => {
         if (!nextOpen) {

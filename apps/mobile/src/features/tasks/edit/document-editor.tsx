@@ -7,20 +7,11 @@ import { MarkdownView } from "@/rich-content/markdown/markdown-view";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { withAlpha } from "@/theme/color-alpha";
 import { fieldShadow, monoWeight, multilineInputType, SKELETON_PULSE } from "@/theme/tokens";
-import { haptics } from "@/ui/haptics";
 import { Text } from "@/ui/text";
 import { UncontrolledTextInput } from "@/ui/uncontrolled-text-input";
 import { useAnnounce } from "@/ui/use-announce";
 import { useEndlessAnimation } from "@/ui/use-endless-animation";
-import { ToolbarButton, ViewSwitch } from "./form-parts";
-
-/** A phone shows the Markdown text or its preview, one at a time. */
-export type DocumentPaneView = "write" | "preview";
-
-const VIEWS = [
-  { value: "write", label: "Write", icon: "file-pen-line" },
-  { value: "preview", label: "Preview", icon: "eye" },
-] as const;
+import { type EditorView, ToolbarButton, ViewSwitch } from "./form-parts";
 
 const SKELETON_WIDTHS = ["40%", "100%", "84%"] as const;
 
@@ -63,7 +54,7 @@ type DocumentPaneProps = {
   title: string;
   placeholder: string;
   markdown: string;
-  view: DocumentPaneView;
+  view: EditorView;
   showSkeleton: boolean;
   editable: boolean;
   onMarkdownChange: (markdown: string) => void;
@@ -132,8 +123,8 @@ export function DocumentEditor({
   subtitle: string;
   placeholder: string;
   markdown: string;
-  view: DocumentPaneView;
-  onViewChange: (view: DocumentPaneView) => void;
+  view: EditorView;
+  onViewChange: (view: EditorView) => void;
   updatedAt: string | null;
   isLoading: boolean;
   editable: boolean;
@@ -159,15 +150,7 @@ export function DocumentEditor({
           </View>
         </View>
         <View style={styles.headerRow}>
-          <ViewSwitch
-            label={`${title} view`}
-            options={VIEWS}
-            value={view}
-            onChange={(next) => {
-              haptics.selection();
-              onViewChange(next);
-            }}
-          />
+          <ViewSwitch label={`${title} view`} value={view} onChange={onViewChange} />
           <View style={styles.grow} />
           <ToolbarButton
             label="Revert"

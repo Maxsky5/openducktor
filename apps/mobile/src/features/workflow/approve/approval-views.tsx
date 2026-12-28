@@ -93,54 +93,23 @@ const errorNotice = (model: TaskApprovalModalModel, title: string): ReactElement
     />
   ) : null;
 
-/**
- * A desktop status panel: a tinted card with an icon tile, a title, and a body. `info` is a step
- * that is done; `warning` a state that needs a choice.
- */
-function TonePanel({
-  tone,
-  icon,
-  title,
-  message,
-  children,
-}: {
-  tone: "info" | "warning";
-  icon: IconName;
-  title: string;
-  message?: string | undefined;
-  children?: ReactNode;
-}): ReactElement {
-  const theme = useAppTheme();
-  const colors =
-    tone === "info"
-      ? {
-          border: theme.desktop.infoBorder,
-          surface: theme.desktop.infoSurface,
-          muted: theme.desktop.infoMuted,
-          text: theme.desktop.infoSurfaceForeground,
-        }
-      : {
-          border: theme.desktop.warningBorder,
-          surface: theme.desktop.warningSurface,
-          muted: theme.desktop.warningMuted,
-          text: theme.desktop.warningSurfaceForeground,
-        };
+/** The desktop status panel of a step that is done: a tinted card with an icon, a title, and a body. */
+function TonePanel({ title, children }: { title: string; children: ReactNode }): ReactElement {
+  const { desktop } = useAppTheme();
   return (
     <View
-      style={[styles.tonePanel, { borderColor: colors.border, backgroundColor: colors.surface }]}
+      style={[
+        styles.tonePanel,
+        { borderColor: desktop.infoBorder, backgroundColor: desktop.infoSurface },
+      ]}
     >
-      <View style={[styles.toneIcon, { borderColor: withAlpha(colors.border, 0.6) }]}>
-        <Icon name={icon} size={20} colorValue={colors.muted} />
+      <View style={[styles.toneIcon, { borderColor: withAlpha(desktop.infoBorder, 0.6) }]}>
+        <Icon name="check" size={20} colorValue={desktop.infoMuted} />
       </View>
       <View style={styles.toneText}>
-        <Text variant="subhead" weight="semibold" style={{ color: colors.text }}>
+        <Text variant="subhead" weight="semibold" style={{ color: desktop.infoSurfaceForeground }}>
           {title}
         </Text>
-        {message ? (
-          <Text variant="subhead" style={{ color: colors.text }}>
-            {message}
-          </Text>
-        ) : null}
         {children}
       </View>
     </View>
@@ -473,23 +442,6 @@ function BranchBox({
   );
 }
 
-/** A completion that failed, or whose result the connection lost. */
-function CompletionFailure({
-  message,
-  outcomeUnknown,
-}: {
-  message: string;
-  outcomeUnknown: boolean;
-}): ReactElement {
-  return (
-    <Callout
-      tone={outcomeUnknown ? "warning" : "destructive"}
-      title={outcomeUnknown ? RESULT_UNKNOWN_TITLE : COPY.completionFailedTitle}
-      message={message}
-    />
-  );
-}
-
 /** The remote branch that the completion updates, with the commit and the remotes it pushes to. */
 function PublishTarget({
   target,
@@ -535,7 +487,6 @@ export function CompletionStep({
 }): ReactElement {
   const busy = model.isSubmitting;
   const contextError = getDirectMergeCompletionContextError(model);
-  const failure = contextError ?? model.errorMessage;
   const localBranch = model.targetBranch?.branch ?? "";
   return (
     <ActionForm
@@ -565,17 +516,16 @@ export function CompletionStep({
       }
     >
       <Notices>
-        {failure ? (
-          <CompletionFailure
-            message={failure}
-            outcomeUnknown={contextError === null && model.errorOutcomeUnknown}
-          />
-        ) : null}
+        {contextError ? (
+          <Callout tone="destructive" title={COPY.completionFailedTitle} message={contextError} />
+        ) : (
+          errorNotice(model, COPY.completionFailedTitle)
+        )}
       </Notices>
       <FormBody>
         {contextError || isPreparing ? null : (
           <>
-            <TonePanel tone="info" icon="check" title={COPY.localMergeReadyTitle}>
+            <TonePanel title={COPY.localMergeReadyTitle}>
               <CodeText text={taskApprovalLocalMergeReadyText(localBranch)} tone="label" />
             </TonePanel>
             <FormPanel>

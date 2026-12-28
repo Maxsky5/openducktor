@@ -548,7 +548,7 @@ export function SessionsScreen(): ReactElement {
                 extraData={rowState}
                 ListHeaderComponent={header}
                 contentInsetAdjustmentBehavior="automatic"
-                contentContainerStyle={[styles.listContent, { paddingBottom: tabBarSpace }]}
+                contentContainerStyle={{ paddingBottom: tabBarSpace }}
                 // New rows above show at once while the list is at the top, and keep their place below.
                 maintainVisibleContentPosition={KEEP_TOP_VISIBLE}
                 keyboardDismissMode="on-drag"
@@ -725,11 +725,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   searchInput: { flex: 1, minHeight: theme.touchTarget, justifyContent: "center" },
   searchFeedback: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
+    ...StyleSheet.absoluteFillObject,
     borderWidth: 1,
     borderColor: theme.colors.secondaryLabel,
     borderRadius: theme.radius.md,
@@ -742,7 +738,6 @@ const styles = StyleSheet.create((theme) => ({
   },
   headerActions: { flexDirection: "row", alignItems: "center", gap: theme.space.xs },
   issue: { paddingHorizontal: theme.layout.screenPadding, paddingTop: theme.space.md },
-  listContent: { paddingBottom: theme.space.xxxl },
   // The desktop status line: a turning loader and `text-sidebar-muted-foreground`.
   footer: {
     flexDirection: "row",

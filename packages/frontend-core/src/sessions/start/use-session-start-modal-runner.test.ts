@@ -829,8 +829,8 @@ test("blocks confirmation while prompt settings load and uses the current branch
     });
     await harness.waitFor((runner) => runner.sessionStartModal?.isKickoffPromptLoading === true);
     await harness.run((runner) => {
-      runner.sessionStartModal?.onSelectTargetBranch?.("refs/remotes/origin/one");
-      runner.sessionStartModal?.onSelectTargetBranch?.("refs/remotes/origin/two");
+      runner.sessionStartModal?.onSelectTargetBranch("refs/remotes/origin/one");
+      runner.sessionStartModal?.onSelectTargetBranch("refs/remotes/origin/two");
       runner.sessionStartModal?.onConfirm({
         startMode: "fresh",
         sourceSessionOptionValue: null,
@@ -845,7 +845,7 @@ test("blocks confirmation while prompt settings load and uses the current branch
     );
     expect(harness.getLatest().sessionStartModal?.kickoffPromptError).toBeNull();
     await harness.run((runner) =>
-      runner.sessionStartModal?.onSelectTargetBranch?.("refs/remotes/origin/one"),
+      runner.sessionStartModal?.onSelectTargetBranch("refs/remotes/origin/one"),
     );
     expect(harness.getLatest().sessionStartModal?.kickoffPrompt).toContain(
       "Pull request base:\none",

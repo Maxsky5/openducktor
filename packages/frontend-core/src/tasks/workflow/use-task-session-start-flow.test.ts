@@ -164,7 +164,6 @@ describe("useTaskSessionStartFlow", () => {
       expect(harness.getLatest().sessionStartModal).toMatchObject({
         open: true,
         title: "Start QA session",
-        allowRunInBackground: true,
       });
       expect(args.runSessionStartWorkflow).not.toHaveBeenCalled();
     } finally {

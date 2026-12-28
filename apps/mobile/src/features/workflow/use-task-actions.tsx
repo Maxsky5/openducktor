@@ -1,7 +1,4 @@
-import {
-  useTaskWorkflowContinuation,
-  type OnTaskCommitted,
-} from "@openducktor/frontend-core/tasks/workflow/task-workflow-continuation";
+import { useTaskWorkflowContinuation } from "@openducktor/frontend-core/tasks/workflow/task-workflow-continuation";
 import { createTaskActionRunner } from "@openducktor/frontend-core/tasks/workflow/task-action-runner";
 import { useTaskActionTasks } from "@openducktor/frontend-core/queries/use-task-action-tasks";
 import { useWorkflowEventActions } from "@openducktor/frontend-core/tasks/workflow/use-workflow-event-actions";
@@ -20,7 +17,7 @@ import {
 import type { SessionTargetOptions } from "@openducktor/frontend-core/tasks/board/session-target-resolution";
 import { useTaskResetFlow } from "@openducktor/frontend-core/tasks/workflow/use-task-reset-flow";
 import { useRouter } from "expo-router";
-import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactElement, useCallback, useMemo, useRef, useState } from "react";
 import { routes, SINGLE_SHEET, sessionParams } from "@/navigation/routes";
 import {
   ResetImplementationConfirmation,
@@ -40,7 +37,7 @@ export type TaskActions = {
     action: TaskWorkflowAction,
     sessionOptionsOf: (role: AgentRole) => SessionTargetOptions | undefined,
   ) => void;
-  openSession: (task: TaskCard, role: AgentRole, options: SessionTargetOptions) => void;
+  openSession: (task: TaskCard, options: SessionTargetOptions) => void;
   /** Asks for the confirmation of an action that has no workflow action ID, such as Delete. */
   confirm: (
     task: TaskCard,
@@ -76,7 +73,7 @@ export function useTaskActions({
   const nextRequestId = useRef(0);
   const workspaceIdentity = useMemo(() => ({ workspaceId }), [workspaceId]);
   const openSession = useCallback(
-    (task: TaskCard, _role: AgentRole, options: SessionTargetOptions) => {
+    (task: TaskCard, options: SessionTargetOptions) => {
       router.push(
         routes.session({
           ...sessionParams(workspaceId, options.session),
@@ -112,21 +109,11 @@ export function useTaskActions({
     resetTaskImplementation,
     closeTaskDetails: (taskId) => outcome.onSucceeded?.({ taskId, action: "reset_implementation" }),
   });
-  // The reset flow makes a new opener for each task list. Confirm reads the latest one, so the
-  // board rows keep their action handlers when a task changes.
-  const openReset = useRef(openResetImplementation);
-  useEffect(() => {
-    openReset.current = openResetImplementation;
-  }, [openResetImplementation]);
 
   const confirm = useCallback(
-    (
-      task: TaskCard,
-      action: Exclude<TaskConfirmationAction, "reset_implementation">,
-      onCommitted?: OnTaskCommitted,
-    ) => {
+    (task: TaskCard, action: Exclude<TaskConfirmationAction, "reset_implementation">) => {
       nextRequestId.current += 1;
-      setRequest({ id: nextRequestId.current, taskId: task.id, action, onCommitted });
+      setRequest({ id: nextRequestId.current, taskId: task.id, action });
     },
     [],
   );
@@ -139,7 +126,7 @@ export function useTaskActions({
         onApplyEvent: events.onApplyEvent,
         onOpenTaskDetails: (taskId) => router.push(routes.task(workspaceId, taskId)),
         onOpenSession: (taskId, role, options) => {
-          if (options) return openSession(task, role, options);
+          if (options) return openSession(task, options);
           // As a step of the workflow rail, a role without a session starts one.
           const launchActionId = roleStartLaunchAction(role, task);
           if (launchActionId) return launch(taskId, launchActionId, task);
@@ -153,12 +140,21 @@ export function useTaskActions({
             SINGLE_SHEET,
           ),
         // The only workflow confirmation is the worktree reset of an event.
-        onConfirm: (taskId, _confirmation, eventId, onCommitted) =>
-          openReset.current(taskId, eventId, { closeDetailsAfterReset: true, onCommitted }),
+        onConfirm: (taskId, eventId, onCommitted) =>
+          openResetImplementation(taskId, eventId, { closeDetailsAfterReset: true, onCommitted }),
         continueTaskWorkflow,
         showError: (title, description) => feedback.show("error", title, { description }),
       })(task, action, { sessionOptionsOf }),
-    [launch, events, router, workspaceId, openSession, feedback, continueTaskWorkflow],
+    [
+      launch,
+      events,
+      router,
+      workspaceId,
+      openSession,
+      feedback,
+      openResetImplementation,
+      continueTaskWorkflow,
+    ],
   );
 
   // A Delete from the task details pops the details. The confirmation is its own native window, so

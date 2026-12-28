@@ -2,34 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { decodeBase64 } from "@/rich-content/isolated-page/terminal-bytes";
 import { createTerminalPageBatcher } from "./terminal-page-batcher";
 import type { TerminalPageInbound } from "@/rich-content/isolated-page/terminal-page-messages";
-import type { TerminalFrameScheduler } from "@openducktor/frontend-core/terminals/terminal-viewport-policy";
-
-/** A display frame clock that a test advances by hand. */
-const createManualFrames = (): TerminalFrameScheduler & {
-  pending(): number;
-  run(): void;
-} => {
-  const callbacks = new Map<number, (time: number) => void>();
-  let nextId = 1;
-  let time = 0;
-  return {
-    requestFrame: (callback) => {
-      const id = nextId++;
-      callbacks.set(id, callback);
-      return id;
-    },
-    cancelFrame: (id) => {
-      callbacks.delete(id);
-    },
-    pending: () => callbacks.size,
-    run: () => {
-      time += 16;
-      const due = [...callbacks.values()];
-      callbacks.clear();
-      for (const callback of due) callback(time);
-    },
-  };
-};
+import { createManualFrames } from "@/test-support/manual-frames";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 const text = (base64: string) => new TextDecoder().decode(decodeBase64(base64));

@@ -1,4 +1,3 @@
-import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
 import {
@@ -6,17 +5,10 @@ import {
   getManagedTaskCleanupImpactFromTasks,
   getTaskCleanupImpactFromSessionQueries,
 } from "./use-task-cleanup-impact";
+import { agentSessionRecordFixture } from "../../test-support/agent-session-record-fixture";
 
-const makeSession = (overrides: Partial<AgentSessionRecord> = {}): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "opencode",
-  externalSessionId: overrides.externalSessionId ?? "session-1",
-  role: overrides.role ?? "build",
-  startedAt: overrides.startedAt ?? "2026-03-06T10:00:00.000Z",
-  workingDirectory: overrides.workingDirectory ?? "/repo",
-  selectedModel: null,
-  ...overrides,
-});
+const makeSession = (overrides: Partial<AgentSessionRecord> = {}) =>
+  agentSessionRecordFixture("session-1", { workingDirectory: "/repo", ...overrides });
 
 describe("getManagedTaskCleanupImpact", () => {
   test("counts unique workflow worktrees outside the repo root", () => {

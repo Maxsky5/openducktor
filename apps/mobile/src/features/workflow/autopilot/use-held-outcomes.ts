@@ -36,7 +36,6 @@ export type HeldOutcomes = {
   /** Why Autopilot cannot evaluate task changes, for all workspaces of the host. */
   failure: string | null;
   error: string | null;
-  isLoading: boolean;
   retry: (outcomeId: string) => void;
   reload: () => void;
 };
@@ -164,7 +163,6 @@ export function useHeldOutcomes(workspaceId: string, taskId: string): HeldOutcom
     items,
     failure: query.data?.failure ?? null,
     error: query.error ? errorMessage(query.error) : null,
-    isLoading: query.isPending,
     retry,
     reload,
   };

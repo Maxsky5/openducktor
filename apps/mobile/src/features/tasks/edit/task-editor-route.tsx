@@ -1,3 +1,4 @@
+import type { WorkspaceRecord } from "@openducktor/contracts";
 import {
   TasksStateContext,
   useRequiredContext,
@@ -40,7 +41,7 @@ export function EditTaskRoute(): ReactElement {
   const taskId = routeParam(params.taskId);
   const { selectedWorkspace } = useMobileWorkspaces();
   if (selectedWorkspace && selectedWorkspace.workspaceId === workspaceId && taskId) {
-    return <EditTaskContent taskId={taskId} />;
+    return <EditTaskContent workspace={selectedWorkspace} taskId={taskId} />;
   }
   return (
     <GroupedSheet title="Edit task">
@@ -49,17 +50,15 @@ export function EditTaskRoute(): ReactElement {
   );
 }
 
-function EditTaskContent({ taskId }: { taskId: string }): ReactElement {
-  const { selectedWorkspace } = useMobileWorkspaces();
+function EditTaskContent({
+  workspace,
+  taskId,
+}: {
+  workspace: WorkspaceRecord;
+  taskId: string;
+}): ReactElement {
   const { tasks, isLoadingTasks } = useRequiredContext(TasksStateContext, "EditTaskContent");
   const task = useEditedTask(tasks.find((entry) => entry.id === taskId) ?? null);
-  if (!selectedWorkspace) {
-    return (
-      <GroupedSheet title="Edit task">
-        <OtherWorkspaceState />
-      </GroupedSheet>
-    );
-  }
   if (!task) {
     return (
       <GroupedSheet title="Edit task">
@@ -75,5 +74,5 @@ function EditTaskContent({ taskId }: { taskId: string }): ReactElement {
       </GroupedSheet>
     );
   }
-  return <TaskEditorSheet key={task.id} workspace={selectedWorkspace} task={task} />;
+  return <TaskEditorSheet key={task.id} workspace={workspace} task={task} />;
 }

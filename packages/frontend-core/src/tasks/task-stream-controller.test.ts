@@ -33,6 +33,7 @@ import { taskQueryKeys } from "../queries/tasks";
 import { createTaskCardFixture } from "../test-support/shared-test-fixtures";
 import { createTaskStreamController } from "./task-stream-controller";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { agentSessionRecordFixture } from "../test-support/agent-session-record-fixture";
 
 const epoch = "11111111-1111-4111-8111-111111111111";
 const cursor = (sequence: number): TaskEventCursor => ({ epoch, sequence });
@@ -555,16 +556,6 @@ describe("task stream controller recovery", () => {
     }
   });
 
-  const recordFixture = (externalSessionId: string): AgentSessionRecord => ({
-    runnerId: TEST_RUNNER_ID,
-    externalSessionId,
-    role: "build",
-    runtimeKind: "opencode",
-    workingDirectory: "/repo",
-    startedAt: "2026-04-10T13:10:00.000Z",
-    selectedModel: null,
-  });
-
   test("a change batch starts no live refresh for a workspace that closed while it waited", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
@@ -573,7 +564,10 @@ describe("task stream controller recovery", () => {
       agentSessionsListForTasks: mock(async ({ workspaceId }: WorkspaceRef, taskIds: string[]) =>
         workspaceId === "workspace-a"
           ? pendingRead.promise
-          : taskIds.map((taskId) => ({ taskId, agentSessions: [recordFixture("b-new")] })),
+          : taskIds.map((taskId) => ({
+              taskId,
+              agentSessions: [agentSessionRecordFixture("b-new")],
+            })),
       ),
       taskIdsList: async () => [],
     };
@@ -594,7 +588,7 @@ describe("task stream controller recovery", () => {
       ] as const
     ).map(([workspace, taskId, record]) => {
       queryClient.setQueryData(agentSessionQueryKeys.list(workspace, taskId), [
-        recordFixture(record),
+        agentSessionRecordFixture(record),
       ]);
       return new QueryObserver(
         queryClient,
@@ -609,7 +603,9 @@ describe("task stream controller recovery", () => {
       await flush();
       openWorkspaces = [workspaceRefFixture("workspace-a")];
       await harness.controller.releaseWorkspace(workspaceRefFixture("workspace-b"));
-      pendingRead.resolve([{ taskId: "task-a", agentSessions: [recordFixture("a-new")] }]);
+      pendingRead.resolve([
+        { taskId: "task-a", agentSessions: [agentSessionRecordFixture("a-new")] },
+      ]);
       await flush();
 
       expect(refreshLiveSessions.mock.calls).toEqual([[workspaceRefFixture("workspace-a")]]);
@@ -656,7 +652,9 @@ describe("task stream controller recovery", () => {
         await harness.controller.start();
         await flush();
         expect(loadSessionBatch).toHaveBeenCalledTimes(1);
-        olderRead.resolve([{ taskId: "task-1", agentSessions: [recordFixture("superseded-old")] }]);
+        olderRead.resolve([
+          { taskId: "task-1", agentSessions: [agentSessionRecordFixture("superseded-old")] },
+        ]);
         for (let tick = 0; tick < microtasks; tick += 1) await Promise.resolve();
         const coldAtArrival = queryClient.getQueryData(listKey) === undefined;
         snapshotArrived = true;
@@ -702,7 +700,9 @@ describe("task stream controller recovery", () => {
           { readPort },
         );
         await flush();
-        olderRead.resolve([{ taskId: "task-1", agentSessions: [recordFixture("old")] }]);
+        olderRead.resolve([
+          { taskId: "task-1", agentSessions: [agentSessionRecordFixture("old")] },
+        ]);
         for (let tick = 0; tick < microtasks; tick += 1) await Promise.resolve();
         harness.emit(0, { type: "change", cursor: cursor(0), event: event("task-1") });
         await flush();
@@ -710,8 +710,10 @@ describe("task stream controller recovery", () => {
         // A second read means that a pending read needs current records. The change waits too.
         if (loadSessionBatch.mock.calls.length === 2) {
           expect(harness.records[0]?.acknowledge).not.toHaveBeenCalled();
-          currentRead.resolve([{ taskId: "task-1", agentSessions: [recordFixture("current")] }]);
-          expect(await loading).toEqual([recordFixture("current")]);
+          currentRead.resolve([
+            { taskId: "task-1", agentSessions: [agentSessionRecordFixture("current")] },
+          ]);
+          expect(await loading).toEqual([agentSessionRecordFixture("current")]);
           await flush();
         }
         expect(harness.records[0]?.acknowledge.mock.calls).toEqual([[cursor(0)]]);
@@ -754,7 +756,9 @@ describe("task stream controller recovery", () => {
         },
       });
       await flush();
-      heldRead.resolve([{ taskId: "task-1", agentSessions: [recordFixture("deleted")] }]);
+      heldRead.resolve([
+        { taskId: "task-1", agentSessions: [agentSessionRecordFixture("deleted")] },
+      ]);
       await flush();
 
       expect(await loading).toEqual([]);
@@ -773,7 +777,7 @@ describe("task stream controller recovery", () => {
     const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
       taskIds.includes("unrelated")
         ? busyRead.promise
-        : taskIds.map((taskId) => ({ taskId, agentSessions: [recordFixture(taskId)] })),
+        : taskIds.map((taskId) => ({ taskId, agentSessions: [agentSessionRecordFixture(taskId)] })),
     );
     const refreshLiveSessions = mock(async (_workspace: WorkspaceRef) => {});
     const readPort = { agentSessionsListForTasks: loadSessionBatch, taskIdsList: async () => [] };
@@ -849,7 +853,9 @@ describe("task stream controller recovery", () => {
       expect(loadSessionBatch).toHaveBeenCalledTimes(1);
 
       await harness.controller.stop();
-      heldRead.resolve([{ taskId: "task-1", agentSessions: [recordFixture("current")] }]);
+      heldRead.resolve([
+        { taskId: "task-1", agentSessions: [agentSessionRecordFixture("current")] },
+      ]);
       await flush();
 
       expect(refreshLiveSessions).not.toHaveBeenCalled();
@@ -870,7 +876,10 @@ describe("task stream controller recovery", () => {
       const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
         loadSessionBatch.mock.calls.length === 2
           ? olderRead.promise
-          : taskIds.map((taskId) => ({ taskId, agentSessions: [recordFixture("loaded")] })),
+          : taskIds.map((taskId) => ({
+              taskId,
+              agentSessions: [agentSessionRecordFixture("loaded")],
+            })),
       );
       const readPort = { agentSessionsListForTasks: loadSessionBatch, taskIdsList: async () => [] };
       const harness = createHarness({
@@ -885,11 +894,13 @@ describe("task stream controller recovery", () => {
       try {
         await harness.controller.start();
         await flush();
-        expect(observer.getCurrentResult().data).toEqual([recordFixture("loaded")]);
+        expect(observer.getCurrentResult().data).toEqual([agentSessionRecordFixture("loaded")]);
         harness.emit(0, { type: "change", cursor: cursor(0), event: event("task-1") });
         await flush();
         expect(loadSessionBatch).toHaveBeenCalledTimes(2);
-        olderRead.resolve([{ taskId: "task-1", agentSessions: [recordFixture("superseded-old")] }]);
+        olderRead.resolve([
+          { taskId: "task-1", agentSessions: [agentSessionRecordFixture("superseded-old")] },
+        ]);
         for (let tick = 0; tick < microtasks; tick += 1) await Promise.resolve();
         harness.emit(0, { type: "snapshot_required", cursor: cursor(5), reason: "buffer_gap" });
         await flush();
@@ -903,7 +914,7 @@ describe("task stream controller recovery", () => {
 
         expect(observer.getCurrentResult()).toMatchObject({
           status: "success",
-          data: [recordFixture("loaded")],
+          data: [agentSessionRecordFixture("loaded")],
         });
       } finally {
         stopObserving();
@@ -935,12 +946,14 @@ describe("task stream controller recovery", () => {
       expect(loadSessionBatch).toHaveBeenCalledTimes(1);
 
       await harness.controller.stop();
-      heldRead.resolve([{ taskId: "task-1", agentSessions: [recordFixture("new-session")] }]);
+      heldRead.resolve([
+        { taskId: "task-1", agentSessions: [agentSessionRecordFixture("new-session")] },
+      ]);
       await flush();
 
       // The shared record read still serves its view. The stopped stream does no more work.
       expect(queryClient.getQueryData<AgentSessionRecord[]>(listKey)).toEqual([
-        recordFixture("new-session"),
+        agentSessionRecordFixture("new-session"),
       ]);
       expect(refreshLiveSessions).not.toHaveBeenCalled();
       expect(harness.records[0]?.acknowledge).not.toHaveBeenCalled();
@@ -1277,7 +1290,7 @@ describe("task stream controller recovery", () => {
     const secondRefresh = deferred<void>();
     const readPort = {
       agentSessionsListForTasks: async (_workspace: WorkspaceRef, taskIds: string[]) =>
-        taskIds.map((taskId) => ({ taskId, agentSessions: [recordFixture(taskId)] })),
+        taskIds.map((taskId) => ({ taskId, agentSessions: [agentSessionRecordFixture(taskId)] })),
       taskIdsList: async () => [],
     };
     const refreshLiveSessions = mock(async ({ workspaceId }: WorkspaceRef) => {

@@ -1,7 +1,5 @@
 import { workspaceRefFixture } from "@openducktor/frontend-core/test-support/workspace-ref-fixture";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionRecord } from "@openducktor/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { waitFor } from "@testing-library/react";
 import { createElement, type PropsWithChildren } from "react";
@@ -13,18 +11,11 @@ import { createHookHarness } from "@openducktor/frontend-core/test-support/react
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { withMockedToast } from "@/test-utils/mock-toast";
 import { useTaskDetailsHistoricalSessions } from "./use-task-details-historical-sessions";
+import { agentSessionRecordFixture } from "@openducktor/frontend-core/test-support/agent-session-record-fixture";
 
 setupTestingLibraryFakeTimers();
 
-const sessionFixture: AgentSessionRecord = {
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: "external-1",
-  role: "build",
-  runtimeKind: "opencode",
-  workingDirectory: "/tmp/repo/worktree",
-  startedAt: "2026-03-22T12:00:00.000Z",
-  selectedModel: null,
-};
+const sessionFixture = agentSessionRecordFixture("external-1");
 
 type HarnessProps = Parameters<typeof useTaskDetailsHistoricalSessions>[0];
 

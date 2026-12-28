@@ -91,7 +91,6 @@ export type SessionStartModalModel = {
   goalMode?: SessionStartGoalMode | undefined;
   title: string;
   confirmLabel: string;
-  backgroundConfirmLabel?: string;
   cancelLabel?: string;
   selectedModelSelection: AgentModelSelection | null;
   /** Uncoerced initial fresh-session speed from explicit launch intent or saved repo/role defaults. */
@@ -128,11 +127,10 @@ export type SessionStartModalModel = {
   targetBranchError?: string | null;
   onSelectStartMode: (startMode: AgentSessionStartMode) => void;
   onSelectSourceSessionValue: (sourceSessionValue: string) => void;
-  onSelectTargetBranch?: (branch: string) => void;
+  onSelectTargetBranch: (branch: string) => void;
   onSelectRuntimeProfile: (profileId: string) => void;
   onSelectModelPair: (value: ModelPickerValue) => void;
   onSelectVariant: (variant: string) => void;
-  allowRunInBackground?: boolean;
   isStarting: boolean;
   onOpenChange: (nextOpen: boolean) => void;
   onConfirm: (input?: SessionStartModalConfirmInput) => void;

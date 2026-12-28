@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useDevicePreferences, useDevicePreferencesActions } from "@/app-shell/app-services";
-import type { ThemePreference } from "@/device-data/device-records";
+import { type ThemePreference, themePreferenceSchema } from "@/device-data/device-records";
 import { Callout } from "@/ui/callout";
 import {
   AppVersionFooter,
@@ -11,7 +11,6 @@ import {
   SettingsSection,
   SettingsSwitchRow,
 } from "@/ui/settings-layout";
-import { THEME_PREFERENCES } from "@/features/settings/theme-preference";
 import { ConnectionBanner } from "@/host-session/connection-banner";
 import { Button } from "@/ui/button";
 import { SegmentedControl } from "@/ui/fields";
@@ -29,7 +28,7 @@ const THEME_SEGMENT_LABELS = {
   midnight: "Midnight",
 } satisfies Record<ThemePreference, string>;
 
-const THEME_OPTIONS = THEME_PREFERENCES.map((value) => ({
+const THEME_OPTIONS = themePreferenceSchema.options.map((value) => ({
   value,
   label: THEME_SEGMENT_LABELS[value],
 }));

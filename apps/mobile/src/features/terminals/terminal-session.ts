@@ -44,14 +44,18 @@ export type TerminalSessionState = {
   hasSelection: boolean;
 };
 
-export type TerminalSessionOptions = {
-  /** The runner of the terminal. */
-  runnerId: RunnerId;
-  terminalId: string;
-  transport: TerminalSessionTransport;
-  frames: TerminalFrameScheduler;
-  /** Host commands are open. Terminal input follows the command gate. */
-  commandsOpen: boolean;
+export const INITIAL_TERMINAL_STATE: TerminalSessionState = {
+  hydrated: false,
+  lifecycle: null,
+  exit: null,
+  attention: null,
+  forgotten: null,
+  inputNotice: null,
+  inputEnabled: false,
+  hasSelection: false,
+};
+
+export type TerminalSessionHandlers = {
   onLifecycle: (lifecycle: TerminalLifecycle) => void;
   onTitle: (title: string) => void;
   onForgotten: (message: string) => void;
@@ -60,6 +64,16 @@ export type TerminalSessionOptions = {
   onLink: (url: string) => void;
   /** The page used the held touch modifiers for typed text. */
   onModifiersConsumed: () => void;
+};
+
+export type TerminalSessionOptions = TerminalSessionHandlers & {
+  /** The runner of the terminal. */
+  runnerId: RunnerId;
+  terminalId: string;
+  transport: TerminalSessionTransport;
+  frames: TerminalFrameScheduler;
+  /** Host commands are open. Terminal input follows the command gate. */
+  commandsOpen: boolean;
 };
 
 export const INPUT_DELIVERY_UNKNOWN = "Input delivery unknown";
@@ -93,16 +107,7 @@ export const createTerminalSession = (options: TerminalSessionOptions) => {
   const terminal = { runnerId: options.runnerId, terminalId };
   const listeners = new Set<() => void>();
   let commandsOpen = options.commandsOpen;
-  let state: TerminalSessionState = {
-    hydrated: false,
-    lifecycle: null,
-    exit: null,
-    attention: null,
-    forgotten: null,
-    inputNotice: null,
-    inputEnabled: commandsOpen,
-    hasSelection: false,
-  };
+  let state: TerminalSessionState = { ...INITIAL_TERMINAL_STATE, inputEnabled: commandsOpen };
   let unsubscribe: (() => void) | null = null;
   let disposed = false;
   // The host sends its failure again on each attach. A dismissed problem stays hidden.
@@ -147,21 +152,8 @@ export const createTerminalSession = (options: TerminalSessionOptions) => {
   });
 
   const handleFrame = (message: TerminalServerMessage, payload: Uint8Array): void => {
-    if (message.type === "snapshot") {
-      batcher.push({ kind: "snapshot", sequenceEnd: message.snapshotSequenceEnd });
-    }
-    if (message.type === "screen_restore") {
-      batcher.push({
-        kind: "restore",
-        sequenceEnd: message.sequenceEnd,
-        columns: message.columns,
-        rows: message.rows,
-        precedingJoinState: message.precedingJoinState,
-        payload,
-      });
-      return;
-    }
-    const handled = handleTerminalMetadataFrame(message, {
+    batcher.pushMessage(message, payload);
+    handleTerminalMetadataFrame(message, {
       onAttention: showAttention,
       onLifecycle: (lifecycle, exit) => {
         update(exit === null ? { lifecycle } : { lifecycle, exit });
@@ -173,13 +165,6 @@ export const createTerminalSession = (options: TerminalSessionOptions) => {
         options.onForgotten(forgotten);
       },
       onFailure: showAttention,
-    });
-    if (handled || message.type !== "output") return;
-    batcher.push({
-      kind: "output",
-      sequenceStart: message.sequenceStart,
-      sequenceEnd: message.sequenceEnd,
-      payload,
     });
   };
 

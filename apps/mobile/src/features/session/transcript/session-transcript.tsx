@@ -144,7 +144,6 @@ export const SessionTranscript = memo(function SessionTranscript({
                 rows={rows}
                 managed={managed}
                 activeStreamingMessageId={transcriptState.activeStreamingAssistantMessageId}
-                messagesVersion={body.session.messages.version}
                 notice={notice}
                 startupAttemptId={startupAttemptId}
                 presentToolCall={runtimePresentation.presentToolCall}

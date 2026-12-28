@@ -31,6 +31,7 @@ import {
   type WorkOwnerRef,
   workOwnerRefKey,
 } from "./work-owner-params";
+import { agentSessionRecordFixture } from "@openducktor/frontend-core/test-support/agent-session-record-fixture";
 
 const workspace: WorkspaceRecord = {
   workspaceId: "ws-1",
@@ -73,19 +74,11 @@ const failed = <Data>(message: string): OwnerRead<Data> => ({
   isPending: false,
 });
 
-const session = (
-  externalSessionId: string,
-  overrides: Partial<AgentSessionRecord> = {},
-): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  role: "build",
-  startedAt: "2026-10-01T10:00:00.000Z",
-  runtimeKind: "opencode",
-  workingDirectory: "/repos/repo/.worktrees/task-1",
-  selectedModel: null,
-  ...overrides,
-});
+const session = (externalSessionId: string, overrides: Partial<AgentSessionRecord> = {}) =>
+  agentSessionRecordFixture(externalSessionId, {
+    workingDirectory: "/repos/repo/.worktrees/task-1",
+    ...overrides,
+  });
 
 describe("work owner params", () => {
   test("reads a task owner and a chat owner from route params", () => {
@@ -152,7 +145,6 @@ describe("task owner resolution", () => {
     expect(resolveTaskOwner(ref, ready([workspace]), ready([task]))).toEqual({
       status: "ready",
       owner: {
-        kind: "task",
         workspace,
         task,
         commentOwner: { kind: "task", workspaceId: "ws-1", taskId: "task-1" },
@@ -297,6 +289,7 @@ describe("repository folder of an owner", () => {
 
 describe("task feedback target", () => {
   const worktree = "/repos/repo/.worktrees/task-1";
+  const buildRole = specPlanBuildWorkflow.roles.find(({ id }) => id === "build")!;
 
   test("picks the latest Builder in the task worktree", () => {
     const sessions = [
@@ -319,15 +312,7 @@ describe("task feedback target", () => {
 
   test("opens the Builder session or tells why it cannot", () => {
     const retry = () => {};
-    expect(
-      taskFeedbackTarget(
-        "ws-1",
-        ready([session("b1")]),
-        worktree,
-        retry,
-        specPlanBuildWorkflow.roles.find(({ id }) => id === "build")!,
-      ),
-    ).toEqual({
+    expect(taskFeedbackTarget("ws-1", ready([session("b1")]), worktree, retry, buildRole)).toEqual({
       session: {
         workspaceId: "ws-1",
         runnerId: TEST_RUNNER_ID,
@@ -338,28 +323,12 @@ describe("task feedback target", () => {
       blockedReason: null,
       retry: null,
     });
-    expect(
-      taskFeedbackTarget(
-        "ws-1",
-        ready([]),
-        worktree,
-        retry,
-        specPlanBuildWorkflow.roles.find(({ id }) => id === "build")!,
-      ),
-    ).toEqual({
+    expect(taskFeedbackTarget("ws-1", ready([]), worktree, retry, buildRole)).toEqual({
       session: null,
       blockedReason: "Start the Builder for this task, then send the feedback.",
       retry: null,
     });
-    expect(
-      taskFeedbackTarget(
-        "ws-1",
-        loading(),
-        worktree,
-        retry,
-        specPlanBuildWorkflow.roles.find(({ id }) => id === "build")!,
-      ),
-    ).toEqual({
+    expect(taskFeedbackTarget("ws-1", loading(), worktree, retry, buildRole)).toEqual({
       session: null,
       blockedReason: "Loading the task sessions.",
       retry: null,
@@ -368,15 +337,7 @@ describe("task feedback target", () => {
 
   test("offers a retry after the session list read fails", () => {
     const retry = () => {};
-    expect(
-      taskFeedbackTarget(
-        "ws-1",
-        failed("Read failed."),
-        worktree,
-        retry,
-        specPlanBuildWorkflow.roles.find(({ id }) => id === "build")!,
-      ),
-    ).toEqual({
+    expect(taskFeedbackTarget("ws-1", failed("Read failed."), worktree, retry, buildRole)).toEqual({
       session: null,
       blockedReason: "Could not load the task sessions: Read failed.",
       retry,

@@ -283,7 +283,7 @@ function OutputText({ text }: { text: string }): ReactElement {
   const { desktop } = useAppTheme();
   // The output shows on the surface of the integrated terminal, so it takes the terminal colors.
   const shown = useMemo(() => {
-    const cut = truncateForDisplay(text, undefined, "end");
+    const cut = truncateForDisplay(text, "end");
     // A cut can start inside a line or an escape sequence, so the text starts at the next line.
     const start = cut.truncated ? cut.text.indexOf("\n") + 1 : 0;
     const segments = parseTerminalText(cut.text.slice(start)).map((segment, place) => ({

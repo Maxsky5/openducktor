@@ -20,8 +20,8 @@ export type TranscriptFollowState = {
   /** True when content changed while the reader was away from the bottom. */
   readonly hasNewActivity: boolean;
   /**
-   * Names the content that the reader saw when the state last changed: rows, last row, and
-   * message revision. Changes at the bottom keep the previous key.
+   * Names the content that the reader saw when the state last changed. Each change that is not a
+   * pure prepend has a new key. Changes at the bottom keep the previous key.
    */
   readonly contentKey: string | null;
 };
@@ -99,17 +99,6 @@ export const reduceTranscriptFollow = (
       return { ...state, atTop: true, atBottom: false };
   }
 };
-
-/** Names the transcript content, so a change shows as new activity. */
-export const transcriptContentKey = ({
-  rowCount,
-  lastRowKey,
-  messagesVersion,
-}: {
-  rowCount: number;
-  lastRowKey: string | null;
-  messagesVersion: number;
-}): string => `${rowCount}\0${messagesVersion}\0${lastRowKey === null ? "" : `k:${lastRowKey}`}`;
 
 /**
  * True when `nextRows` differs from `previousRows` only by prepending earlier history rows

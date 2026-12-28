@@ -12,20 +12,10 @@ import {
   reviewTaskRoles,
 } from "@openducktor/workflows/test-support";
 import { groupTaskSessions } from "./task-sessions-model";
+import { agentSessionRecordFixture } from "@openducktor/frontend-core/test-support/agent-session-record-fixture";
 
-const record = (
-  id: string,
-  role: AgentSessionRecord["role"],
-  startedAt: string,
-): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: id,
-  role,
-  startedAt,
-  runtimeKind: "opencode",
-  workingDirectory: "/wt/task-1",
-  selectedModel: null,
-});
+const record = (id: string, role: AgentSessionRecord["role"], startedAt: string) =>
+  agentSessionRecordFixture(id, { role, startedAt, workingDirectory: "/wt/task-1" });
 
 const summary = (
   id: string,

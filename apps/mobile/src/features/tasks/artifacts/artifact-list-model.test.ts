@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { FreeTaskArtifact, WorkflowTaskArtifact } from "@openducktor/contracts";
-import { artifactDetail, artifactIcon, workflowDocumentKey } from "./artifact-list-model";
+import { artifactDetail, artifactIcon } from "./artifact-list-model";
 
 const now = Date.parse("2026-10-24T12:00:00.000Z");
 
@@ -27,7 +27,7 @@ describe("artifact list model", () => {
     expect(artifactIcon("text/html")).toBe("file-code-2");
   });
 
-  test("opens each workflow artifact in its Documents view", () => {
+  test("describes a workflow artifact without a size or a date by its format", () => {
     const plan: WorkflowTaskArtifact = {
       artifactId: "workflow:task-1:implementation_plan",
       taskId: "task-1",
@@ -40,10 +40,5 @@ describe("artifact list model", () => {
     };
 
     expect(artifactDetail(plan, now)).toBe("Markdown");
-    expect([
-      workflowDocumentKey("spec"),
-      workflowDocumentKey("plan"),
-      workflowDocumentKey("qaReport"),
-    ]).toEqual(["spec", "plan", "qaReport"]);
   });
 });

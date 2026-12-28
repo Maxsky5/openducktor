@@ -4,7 +4,7 @@ import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/works
 import { repoActionsOf, splitRepoActions } from "@openducktor/frontend-core/terminals/repo-actions";
 import type { TerminalSessionsModel } from "@openducktor/frontend-core/terminals/use-terminals";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactElement, useMemo } from "react";
+import { type ReactElement } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import type { WorkOwner } from "@/features/work-owner/work-owner-context";
@@ -85,8 +85,7 @@ export function TerminalLauncher({
     repoConfigQueryOptions(owner.workspace.workspaceId, owner.checkout?.runnerId),
   );
   const actionsState = repoConfig.data ? repoActionsOf(repoConfig.data) : null;
-  const repoActions = actionsState?.kind === "ready" ? actionsState.actions : undefined;
-  const split = useMemo(() => (repoActions ? splitRepoActions(repoActions) : null), [repoActions]);
+  const split = actionsState?.kind === "ready" ? splitRepoActions(actionsState.actions) : null;
   const blocked = model.startBlockedReason;
   const disabled = blocked !== null || !gate.open;
   const actions = split?.kind === "ready" ? [split.defaultAction, ...split.otherActions] : [];

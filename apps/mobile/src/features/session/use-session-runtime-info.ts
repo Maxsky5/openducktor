@@ -1,6 +1,6 @@
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useSessionRuntimeData } from "@openducktor/frontend-core/sessions/agent-orchestrator/hooks/use-session-runtime-data";
-import { isMatchingFreshCodexSessionAwaitingKickoff } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/fresh-codex-session";
+import { isFreshCodexSessionAwaitingKickoff } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/fresh-codex-session";
 import type { SessionRuntimeDataTarget } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-runtime-data-refs";
 import { useAgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
@@ -21,9 +21,7 @@ const selectRuntimeDataInput = (session: AgentSessionState | null): RuntimeDataI
   session
     ? {
         selectedModel: session.selectedModel,
-        awaitingKickoff: isMatchingFreshCodexSessionAwaitingKickoff(session, session)
-          ? session
-          : null,
+        awaitingKickoff: isFreshCodexSessionAwaitingKickoff(session) ? session : null,
       }
     : ABSENT;
 
@@ -41,15 +39,12 @@ export function useSessionRuntimeInfo(): SelectedSessionRuntimeData {
   const input = useSessionSelector(target.identity, selectRuntimeDataInput);
   const selectedSession = useMemo<SessionRuntimeDataTarget | null>(() => {
     if (target.readOnly) return null;
-    const dataTarget: SessionRuntimeDataTarget = {
+    return {
       identity: target.identity,
       sessionAssociation: target.sessionAssociation,
       selectedModel: input.selectedModel,
+      runtimeProfileId: target.runtimeProfileId,
     };
-    if (target.runtimeProfileId) {
-      dataTarget.runtimeProfileId = target.runtimeProfileId;
-    }
-    return dataTarget;
   }, [
     input.selectedModel,
     target.identity,

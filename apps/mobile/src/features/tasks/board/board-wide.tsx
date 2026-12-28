@@ -1,4 +1,3 @@
-import { laneColors } from "./lane-colors";
 import { memo, type ReactElement } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -25,7 +24,7 @@ const LaneHeader = memo(function LaneHeader({
   loading: boolean;
 }): ReactElement {
   const theme = useAppTheme();
-  const lane = laneColors(theme, column.tone);
+  const lane = theme.lanes[column.tone];
   return (
     <View
       style={[styles.header, { borderBottomColor: lane.border }]}
@@ -55,7 +54,7 @@ const CollapsedLane = memo(function CollapsedLane({
   column: BoardColumn;
 }): ReactElement {
   const theme = useAppTheme();
-  const lane = laneColors(theme, column.tone);
+  const lane = theme.lanes[column.tone];
   return (
     <View
       style={[styles.collapsed, { backgroundColor: lane.wash, borderColor: lane.border }]}
@@ -94,7 +93,7 @@ export function BoardWide({
       {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
       {columns.map((column) => {
         if (column.collapsed) return <CollapsedLane key={column.id} column={column} />;
-        const lane = laneColors(theme, column.tone);
+        const lane = theme.lanes[column.tone];
         return (
           <View
             key={column.id}
@@ -125,7 +124,7 @@ export function BoardWidePlaceholder({
         {/* The board has one column for each of its lanes, as the loaded board. */}
         {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
         {columns.map((column) => {
-          const lane = laneColors(theme, column.tone);
+          const lane = theme.lanes[column.tone];
           return (
             <View
               key={column.id}

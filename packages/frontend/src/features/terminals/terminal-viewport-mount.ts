@@ -2,7 +2,6 @@ import {
   TERMINAL_PROTOCOL_MAX_INPUT_BYTES,
   type AppPlatform,
   type RunnerId,
-  type TerminalFailure,
   type TerminalLifecycle,
   type TerminalServerMessage,
 } from "@openducktor/contracts";
@@ -64,7 +63,7 @@ type MountTerminalViewportInput = {
   writeClipboard: (text: string) => Promise<void>;
   onAttention: (message: string | null) => void;
   onLifecycle: (lifecycle: TerminalLifecycle, exit: string | null) => void;
-  onForgotten: (message: string, failure: TerminalFailure | null) => void;
+  onForgotten: (message: string) => void;
   onTitleChange: (title: string) => void;
   onHydrated: () => void;
   onImageDragActiveChange: (active: boolean) => void;

@@ -10,14 +10,10 @@ const renderDescriptionRows = (source: string) => {
       key: "description",
       title: "Description",
       empty: "No description yet.",
-      updatedAt: null,
       exists: true,
-      isLoading: false,
-      error: null,
       blocks,
       definitions,
       imageContext: null,
-      badge: null,
     },
   ]);
 };
@@ -103,14 +99,10 @@ describe("buildTaskDetailsRows", () => {
         key: "description",
         title: "Description",
         empty: "No description yet.",
-        updatedAt: null,
         exists: true,
-        isLoading: false,
-        error: null,
         chunks: [first, last],
         revision: "task:description",
         imageContext: null,
-        badge: null,
       },
     ]);
     const collapsed = buildTaskDetailsRows({

@@ -1,5 +1,4 @@
 import type { WorkflowTone } from "@openducktor/contracts";
-import { laneColors } from "./lane-colors";
 import { memo, type ReactElement } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -28,7 +27,7 @@ export const LaneCount = memo(function LaneCount({
   maxFontSizeMultiplier?: number;
 }): ReactElement {
   const theme = useAppTheme();
-  const lane = laneColors(theme, tone);
+  const lane = theme.lanes[tone];
   return (
     <View style={[styles.count, { borderColor: lane.border }]}>
       <Text
@@ -54,7 +53,7 @@ export function LaneCountPlaceholder({
 }): ReactElement {
   const theme = useAppTheme();
   return (
-    <View style={[styles.count, { borderColor: laneColors(theme, tone).border }]}>
+    <View style={[styles.count, { borderColor: theme.lanes[tone].border }]}>
       <TextPlaceholder variant="caption2" width={38} maxFontScale={maxFontSizeMultiplier} />
     </View>
   );
@@ -74,7 +73,7 @@ export const LaneEmpty = memo(function LaneEmpty({
   onNewTask: (() => void) | null;
 }): ReactElement {
   const theme = useAppTheme();
-  const lane = laneColors(theme, column.tone);
+  const lane = theme.lanes[column.tone];
   return (
     <View style={[styles.empty, { borderColor: lane.border }]}>
       <View style={styles.emptyIcon}>

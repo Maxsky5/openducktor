@@ -4,7 +4,6 @@ import {
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { RunnerName } from "@/features/runners/runner-field";
 import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
-import type { WorkflowIcon } from "@openducktor/contracts";
 import { workflowRoleIcon } from "@openducktor/workflows";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { useSessionUnread } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
@@ -15,7 +14,6 @@ import {
   ATTENTION_REASON_LABELS,
   visibleAttentionReasons,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-entry-labels";
-import { statusTone } from "@openducktor/frontend-core/tasks/presentation/task-status-presentation";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { memo, type ReactElement, useCallback, useMemo } from "react";
@@ -151,18 +149,6 @@ function StartingSpinner(): ReactElement {
   return <ActivityIndicator size="small" color={theme.desktop.infoAccent} />;
 }
 
-/** The role icon of a task session. A theme change renders only this icon again. */
-function EntryRoleIcon({
-  hint,
-  color,
-}: {
-  hint?: WorkflowIcon | undefined;
-  color: DesktopColorName;
-}): ReactElement {
-  const theme = useAppTheme();
-  return <RoleIcon hint={hint} size={17} color={theme.desktop[color]} />;
-}
-
 /** The role icon of a task session, a chat icon, or a task icon for a blocked task. */
 function EntryIcon({
   entry,
@@ -175,13 +161,14 @@ function EntryIcon({
   const color = sessionEntryIconColor(entry, unread);
   if (entry.target.kind === "task_session") {
     return (
-      <EntryRoleIcon
+      <RoleIcon
         hint={
           entry.context.kind === "task"
             ? workflowRoleIcon(entry.context.task.taskWorkflow, entry.target.role)
             : undefined
         }
-        color={color}
+        size={17}
+        color={theme.desktop[color]}
       />
     );
   }
@@ -199,20 +186,13 @@ function EntryIcon({
   );
 }
 
-/**
- * One session as the desktop sidebar row: the read dot, the workspace, the task status, and what
- * the session asks or when it last worked on the first line; the role or chat icon, the title, and
- * the runtime mark on the second. The row takes the warning color when the session needs you and
- * the running color while it works. A long press opens the session menu. A swipe to the left
- * archives a chat.
- */
 function SessionContextBadge({ entry }: { entry: SessionNavigationEntry }): ReactElement | null {
   if (entry.context.kind === "task") {
     // The desktop row uses the short state label; its attention says the rest.
     return (
       <Badge
         label={entry.context.task.sharedState.shortLabel}
-        tone={statusTone(entry.context.task.sharedState)}
+        tone={entry.context.task.sharedState.tone}
       />
     );
   }
@@ -247,6 +227,13 @@ function resolveSwipeAction(
   };
 }
 
+/**
+ * One session as the desktop sidebar row: the read dot, the workspace, the task status, and what
+ * the session asks or when it last worked on the first line; the role or chat icon, the title, and
+ * the runtime mark on the second. The row takes the warning color when the session needs you and
+ * the running color while it works. A long press opens the session menu. A swipe to the left
+ * archives a chat or discards a draft.
+ */
 export const SessionRow = memo(function SessionRow({
   entry,
   starting,

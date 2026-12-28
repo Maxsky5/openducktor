@@ -9,48 +9,6 @@ import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 
 /**
- * The header of a task details card, as the desktop card headers: an icon and an uppercase muted
- * title, then an optional summary such as a count, and the chevron. A press opens or closes the
- * card.
- */
-function DetailsCardHeader({
-  title,
-  icon,
-  trailing,
-  collapsed,
-  onToggle,
-}: {
-  title: string;
-  icon: IconName;
-  trailing?: ReactNode;
-  collapsed: boolean;
-  onToggle: () => void;
-}): ReactElement {
-  const theme = useAppTheme();
-  return (
-    <Touchable
-      feedback="highlight"
-      radius={theme.radius.lg}
-      onPress={() => {
-        haptics.selection();
-        onToggle();
-      }}
-      accessibilityRole="button"
-      accessibilityLabel={title}
-      accessibilityState={{ expanded: !collapsed }}
-      style={[styles.header, collapsed && styles.closedHeader]}
-    >
-      <Icon name={icon} size={14} colorValue={theme.desktop.mutedForeground} />
-      <Text variant="footnote" weight="semibold" overline numberOfLines={1} style={styles.title}>
-        {title}
-      </Text>
-      {trailing}
-      <CollapseChevron collapsed={collapsed} colorValue={theme.desktop.mutedForeground} />
-    </Touchable>
-  );
-}
-
-/**
  * A card of the task details, as the desktop details cards: a white surface with an outline and
  * a soft shadow, an uppercase header, and its content. The header opens and closes the card, and
  * a closed card shows only its header.
@@ -69,16 +27,35 @@ export function DetailsCard({
   collapsed: boolean;
   onToggle: () => void;
 }>): ReactElement {
+  const theme = useAppTheme();
   return (
     <View style={styles.outer}>
       <View style={styles.card}>
-        <DetailsCardHeader
-          title={title}
-          icon={icon}
-          trailing={trailing}
-          collapsed={collapsed}
-          onToggle={onToggle}
-        />
+        <Touchable
+          feedback="highlight"
+          radius={theme.radius.lg}
+          onPress={() => {
+            haptics.selection();
+            onToggle();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={title}
+          accessibilityState={{ expanded: !collapsed }}
+          style={[styles.header, collapsed && styles.closedHeader]}
+        >
+          <Icon name={icon} size={14} colorValue={theme.desktop.mutedForeground} />
+          <Text
+            variant="footnote"
+            weight="semibold"
+            overline
+            numberOfLines={1}
+            style={styles.title}
+          >
+            {title}
+          </Text>
+          {trailing}
+          <CollapseChevron collapsed={collapsed} colorValue={theme.desktop.mutedForeground} />
+        </Touchable>
         {collapsed ? null : <View style={styles.body}>{children}</View>}
       </View>
     </View>
@@ -125,33 +102,14 @@ export function DetailsItem({
   onPress,
   accessibilityLabel,
   accessibilityHint,
-  chevron,
 }: PropsWithChildren<{
   leading?: ReactNode;
   trailing?: ReactNode;
-  onPress?: (() => void) | undefined;
+  onPress: () => void;
   accessibilityLabel: string;
   accessibilityHint?: string | undefined;
-  chevron?: boolean;
 }>): ReactElement {
   const theme = useAppTheme();
-  const content = (
-    <>
-      {leading}
-      <View style={styles.itemBody}>{children}</View>
-      {trailing}
-      {(chevron ?? onPress !== undefined) ? (
-        <Icon name="chevron-right" size={15} colorValue={theme.desktop.mutedForeground} />
-      ) : null}
-    </>
-  );
-  if (!onPress) {
-    return (
-      <View style={styles.item} accessible accessibilityLabel={accessibilityLabel}>
-        {content}
-      </View>
-    );
-  }
   return (
     <Touchable
       feedback="highlight"
@@ -162,7 +120,10 @@ export function DetailsItem({
       accessibilityHint={accessibilityHint}
       style={styles.item}
     >
-      {content}
+      {leading}
+      <View style={styles.itemBody}>{children}</View>
+      {trailing}
+      <Icon name="chevron-right" size={15} colorValue={theme.desktop.mutedForeground} />
     </Touchable>
   );
 }

@@ -46,13 +46,7 @@ const CARD_VISIBLE_LABEL_COUNT = 2;
  * starts are outlined, a reset is rose, and the control of a live session is sky, amber while
  * the session waits for input, or a calm violet while it waits on background tasks.
  */
-type TaskCardPrimaryAppearance =
-  | "filled"
-  | "outline"
-  | "destructive"
-  | "running"
-  | "waiting"
-  | "background";
+type TaskCardPrimaryAppearance = "filled" | "outline" | "destructive" | TaskCardSessionState;
 
 /** The state of the live session of a card: it writes a reply, needs input, or waits on tasks. */
 export type TaskCardSessionState = KanbanPrimarySessionState;
@@ -97,15 +91,12 @@ type TaskCardShortcut = {
 
 /** The live session that the card shows in its status strip, such as "Builder running". */
 export type TaskCardLiveSession = {
-  role: AgentRole;
   iconHint?: WorkflowIcon | undefined;
   label: string;
   state: TaskCardSessionState;
 };
 
 export type TaskCardModel = {
-  title: string;
-  taskId: string;
   visibleLabels: string[];
   hiddenLabels: string[];
   reviewRejected: boolean;
@@ -147,12 +138,6 @@ const SESSION_MARKS = {
   waiting_input: "play-circle",
   background: "hourglass",
 } as const satisfies Record<TaskCardSessionState, IconName>;
-
-const SESSION_APPEARANCES = {
-  running: "running",
-  waiting_input: "waiting",
-  background: "background",
-} as const satisfies Record<TaskCardSessionState, TaskCardPrimaryAppearance>;
 
 const liveSessionLabel = (roleLabel: string, statusLabel: string, state: TaskCardSessionState) => {
   if (state === "waiting_input") return `${roleLabel} needs input`;
@@ -205,7 +190,6 @@ export const buildTaskCardModel = ({
   const liveSession: TaskCardLiveSession | null =
     activeSession && session
       ? {
-          role: activeSession.role,
           iconHint: workflowRoleIcon(task.taskWorkflow, activeSession.role),
           label: liveSessionLabel(session.roleLabel, session.statusLabel, session.state),
           state: session.state,
@@ -234,7 +218,7 @@ export const buildTaskCardModel = ({
       },
       label: `Open ${session.roleLabel}`,
       icon: "square-arrow-out-up-right",
-      appearance: SESSION_APPEARANCES[session.state],
+      appearance: session.state,
       command: false,
       disabled: false,
       activeSession: session,
@@ -261,11 +245,6 @@ export const buildTaskCardModel = ({
         disabled: disabled.has(action),
         command: taskActionSendsCommand(task, action),
       }));
-  const shortcuts = footer.shortcuts.map((shortcut) => ({
-    role: shortcut.role,
-    label: shortcut.label,
-    options: shortcut.options,
-  }));
   const sessionOptionsByRole: Partial<Record<AgentRole, SessionTargetOptions>> = {};
   for (const entry of footer.sessions) {
     if (entry.options) sessionOptionsByRole[entry.role] = entry.options;
@@ -285,8 +264,6 @@ export const buildTaskCardModel = ({
     liveSession?.label ?? null,
   ].filter((part): part is string => part !== null);
   return {
-    title: task.title,
-    taskId: task.id,
     visibleLabels: labels.slice(0, CARD_VISIBLE_LABEL_COUNT),
     hiddenLabels: labels.slice(CARD_VISIBLE_LABEL_COUNT),
     reviewRejected,
@@ -294,7 +271,7 @@ export const buildTaskCardModel = ({
     frame: hasActiveSession ? kanbanCardSessionTone(taskActivityState, taskSessions) : null,
     primary,
     menu,
-    shortcuts,
+    shortcuts: footer.shortcuts,
     sessionOptionsByRole,
     accessibilityLabel: summary.join(", "),
   };

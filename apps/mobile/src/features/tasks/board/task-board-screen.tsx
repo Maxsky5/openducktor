@@ -189,7 +189,7 @@ function TaskBoardContent({
           confirm(task, action.action.confirmation);
           return;
         case "session":
-          openSession(task, action.role, action.options);
+          openSession(task, action.options);
           return;
         case "workflow":
           runAction(task, action.action, (role: AgentRole) => sessionOptionsByRole[role]);

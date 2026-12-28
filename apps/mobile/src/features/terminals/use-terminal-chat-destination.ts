@@ -45,9 +45,6 @@ const selectSessionEditFacts = (session: AgentSessionState | null): SessionEditF
   };
 };
 
-const sameSessionEditFacts = (a: SessionEditFacts, b: SessionEditFacts): boolean =>
-  a.isWaitingInput === b.isWaitingInput && a.association === b.association;
-
 const resolveHandoffOwner = (
   owner: WorkOwner,
   association: AgentSessionAssociation | null,
@@ -98,11 +95,7 @@ export function useTerminalChatBridge({
   const candidateIdentity = useStableAgentSessionIdentity(
     resolveTerminalCandidateSession(owner.ref, routeContext),
   );
-  const sessionFacts = useSessionSelector(
-    candidateIdentity,
-    selectSessionEditFacts,
-    sameSessionEditFacts,
-  );
+  const sessionFacts = useSessionSelector(candidateIdentity, selectSessionEditFacts);
   const routeReadOnly = routeContext.readOnly;
   const handoffOwner = useMemo(
     () => resolveHandoffOwner(owner, sessionFacts.association, routeReadOnly),

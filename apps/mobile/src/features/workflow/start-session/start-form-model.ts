@@ -100,19 +100,14 @@ export type StartChoiceHandlers = Pick<
 export const reportingChoices = (
   handlers: StartChoiceHandlers,
   onEdit: () => void,
-): StartChoiceHandlers => {
-  const choices: StartChoiceHandlers = {
-    onSelectStartMode: reported(onEdit, handlers.onSelectStartMode),
-    onSelectSourceSessionValue: reported(onEdit, handlers.onSelectSourceSessionValue),
-    onSelectRuntimeProfile: reported(onEdit, handlers.onSelectRuntimeProfile),
-    onSelectModelPair: reported(onEdit, handlers.onSelectModelPair),
-    onSelectVariant: reported(onEdit, handlers.onSelectVariant),
-  };
-  if (handlers.onSelectTargetBranch) {
-    choices.onSelectTargetBranch = reported(onEdit, handlers.onSelectTargetBranch);
-  }
-  return choices;
-};
+): StartChoiceHandlers => ({
+  onSelectStartMode: reported(onEdit, handlers.onSelectStartMode),
+  onSelectSourceSessionValue: reported(onEdit, handlers.onSelectSourceSessionValue),
+  onSelectRuntimeProfile: reported(onEdit, handlers.onSelectRuntimeProfile),
+  onSelectModelPair: reported(onEdit, handlers.onSelectModelPair),
+  onSelectVariant: reported(onEdit, handlers.onSelectVariant),
+  onSelectTargetBranch: reported(onEdit, handlers.onSelectTargetBranch),
+});
 
 /** The speed control with a change handler that calls `onEdit` first. */
 export const reportingSpeed = (

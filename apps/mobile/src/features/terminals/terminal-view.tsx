@@ -42,12 +42,9 @@ import { TERMINAL_PAGE } from "./terminal-page";
 import {
   MAX_TERMINAL_PAGE_TEXT_LENGTH,
   TERMINAL_PAGE_CHANNEL,
-  type TerminalChatActionConfig,
-  type TerminalPageColors,
   type TerminalPageInbound,
   type TerminalPageOutbound,
 } from "@/rich-content/isolated-page/terminal-page-messages";
-import type { AppPlatform } from "@openducktor/contracts";
 import type { WorkOwner } from "@/features/work-owner/work-owner-context";
 import { INPUT_DELIVERY_UNKNOWN, type TerminalSessionState } from "./terminal-session";
 import type { TerminalRouteContext } from "@/navigation/terminal-route-params";
@@ -56,24 +53,6 @@ import { useTerminalChatBridge } from "./use-terminal-chat-destination";
 import { useTerminalSession } from "./use-terminal-session";
 import { KeyboardInsetView } from "@/ui/keyboard-inset-view";
 import { useScreenInView } from "@/navigation/use-screen-in-view";
-
-const buildConfigureMessage = (input: {
-  colors: TerminalPageColors;
-  fontSize: number;
-  platform: AppPlatform | null;
-  inputEnabled: boolean;
-  chatAction: TerminalChatActionConfig | undefined;
-}): Extract<TerminalPageInbound, { type: "terminal_configure" }> => {
-  const message: Extract<TerminalPageInbound, { type: "terminal_configure" }> = {
-    type: "terminal_configure",
-    colors: input.colors,
-    fontSize: input.fontSize,
-    platform: input.platform,
-    inputEnabled: input.inputEnabled,
-  };
-  if (input.chatAction) message.chatAction = input.chatAction;
-  return message;
-};
 
 /**
  * The terminal list members that one terminal view reads. The view takes them one by one, so a
@@ -256,7 +235,15 @@ export const TerminalView = memo(function TerminalView({
   const platform = hostPlatform ?? null;
   useEffect(() => {
     if (!pageReady) return;
-    post(buildConfigureMessage({ colors, fontSize, platform, inputEnabled, chatAction }));
+    const message: Extract<TerminalPageInbound, { type: "terminal_configure" }> = {
+      type: "terminal_configure",
+      colors,
+      fontSize,
+      platform,
+      inputEnabled,
+    };
+    if (chatAction) message.chatAction = chatAction;
+    post(message);
   }, [chatAction, colors, fontSize, inputEnabled, pageReady, platform, post]);
   useEffect(() => {
     if (pageReady) post({ type: "terminal_modifiers", ...modifiers });

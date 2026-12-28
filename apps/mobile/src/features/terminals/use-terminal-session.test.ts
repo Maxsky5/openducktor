@@ -2,8 +2,8 @@ import "@openducktor/frontend-core/test-support/dom-environment";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import type { TerminalSessionTransport } from "./terminal-session";
-import { type TerminalSessionHandlers, useTerminalSession } from "./use-terminal-session";
+import type { TerminalSessionHandlers, TerminalSessionTransport } from "./terminal-session";
+import { useTerminalSession } from "./use-terminal-session";
 
 const handlers: TerminalSessionHandlers = {
   onLifecycle: () => {},

@@ -8,20 +8,16 @@ import {
   toPersistedSelectedModel,
 } from "./persistence";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
+import { agentSessionRecordFixture } from "../../../test-support/agent-session-record-fixture";
 
-const recordFixture: AgentSessionRecord = {
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "opencode",
-  externalSessionId: "external-1",
-  role: "build",
+const recordFixture = agentSessionRecordFixture("external-1", {
   startedAt: "2026-02-22T08:00:00.000Z",
-  workingDirectory: "/tmp/repo/worktree",
   selectedModel: {
     runtimeKind: "opencode",
     providerId: "openai",
     modelId: "gpt-5",
   },
-};
+});
 
 const loadRecordFixture = (record: AgentSessionRecord = recordFixture): AgentSessionState =>
   fromPersistedSessionRecord({ workspaceId: "workspace-1", taskId: "task-1", record });

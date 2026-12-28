@@ -79,5 +79,5 @@ export const taskBoardView = ({
   // When settings hide every lane, the result message replaces the lane container.
   if (filterActive && matchingCount === 0) return { kind: "no_results" };
   // The board hides empty lanes, and no lane can have a task to show.
-  return columnCount === 0 ? { kind: "no_lanes" } : { kind: "board" };
+  return { kind: "no_lanes" };
 };

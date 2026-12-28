@@ -234,17 +234,11 @@ function DocumentBar({
     () => documentMenuItems(sources, selected),
     [selected, sources],
   );
-  const select = useCallback(
-    (id: string) => {
-      if (sources.has(id)) onSelect(id);
-    },
-    [onSelect, sources],
-  );
   const updated = formatDocumentUpdatedAt(sources.get(selected)!.updatedAt);
   return (
     <View style={styles.bar}>
       <View style={styles.picker}>
-        <ActionMenu title="Documents" items={items} onSelect={select}>
+        <ActionMenu title="Documents" items={items} onSelect={onSelect}>
           <Touchable
             feedback="highlight"
             radius={theme.radius.sm}

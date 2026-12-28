@@ -72,7 +72,31 @@ function modelNotice(model: SessionStartModalModel) {
   return null;
 }
 
-/** The read failures of a start, each with Try Again when the read can repeat. */
+/** A failed read of a start, with Retry when the read can repeat. */
+function RetryNotice({
+  title,
+  message,
+  onRetry,
+}: {
+  title: string;
+  message: string | null;
+  onRetry: (() => void) | undefined;
+}): ReactElement {
+  return (
+    <Callout
+      tone="destructive"
+      title={title}
+      message={message}
+      action={
+        onRetry ? (
+          <Button icon="refresh" label="Retry" size="sm" variant="gray" onPress={onRetry} />
+        ) : undefined
+      }
+    />
+  );
+}
+
+/** The read failures of a start. */
 function StartNotices({
   model,
   branchesFailure,
@@ -94,70 +118,32 @@ function StartNotices({
   return (
     <View style={styles.notices}>
       {branchesFailure ? (
-        <Callout
-          tone="destructive"
+        <RetryNotice
           title="Branches did not load"
           message={branchesFailure.message}
-          action={
-            <Button
-              icon="refresh"
-              label="Retry"
-              size="sm"
-              variant="gray"
-              onPress={branchesFailure.retry}
-            />
-          }
+          onRetry={branchesFailure.retry}
         />
       ) : null}
       {model.runtimeDefinitionsError ? (
-        <Callout
-          tone="destructive"
+        <RetryNotice
           title="Runtimes did not load"
           message={model.runtimeDefinitionsError}
-          action={
-            <Button
-              icon="refresh"
-              label="Retry"
-              size="sm"
-              variant="gray"
-              onPress={model.onRetryRuntimeDefinitions}
-            />
-          }
+          onRetry={model.onRetryRuntimeDefinitions}
         />
       ) : null}
       {runtimeSettingsFailed ? (
-        <Callout
-          tone="destructive"
+        <RetryNotice
           title="Runtime settings did not load"
           message={model.runtimeSettingsError}
-          action={
-            <Button
-              icon="refresh"
-              label="Retry"
-              size="sm"
-              variant="gray"
-              onPress={model.onRetryRuntimeSettings}
-            />
-          }
+          onRetry={model.onRetryRuntimeSettings}
         />
       ) : null}
       {selectionNotice}
       {model.kickoffPromptError ? (
-        <Callout
-          tone="destructive"
+        <RetryNotice
           title="Could not load the first message"
           message={model.kickoffPromptError}
-          action={
-            model.onRetryKickoffPrompt ? (
-              <Button
-                label="Retry"
-                icon="refresh"
-                size="sm"
-                variant="gray"
-                onPress={model.onRetryKickoffPrompt}
-              />
-            ) : undefined
-          }
+          onRetry={model.onRetryKickoffPrompt}
         />
       ) : null}
     </View>
@@ -228,20 +214,16 @@ export function SessionStartForm({
     });
   };
 
-  const choosesTargetBranch = sections.targetBranch && model.onSelectTargetBranch !== undefined;
-
   return (
     <ActionForm
       scrollRef={formScroll}
       note={blockedReason ?? (model.runnerChoice?.reason ? null : availability.blockedReason)}
       secondary={
-        model.allowRunInBackground ? (
-          <SessionStartBackgroundButton
-            model={model}
-            disabled={confirmDisabled}
-            onConfirm={() => confirm(true)}
-          />
-        ) : null
+        <SessionStartBackgroundButton
+          model={model}
+          disabled={confirmDisabled}
+          onConfirm={() => confirm(true)}
+        />
       }
       primary={
         <Button
@@ -258,7 +240,10 @@ export function SessionStartForm({
         />
       }
     >
-      <StartNotices model={model} branchesFailure={choosesTargetBranch ? branchesFailure : null} />
+      <StartNotices
+        model={model}
+        branchesFailure={sections.targetBranch ? branchesFailure : null}
+      />
       <FormBody>
         {model.runnerChoice ? (
           <StartRunner choice={model.runnerChoice} busy={busy} onEdit={onEdit} />
@@ -455,9 +440,7 @@ function SessionStartBackgroundButton({
   onConfirm: () => void;
 }): ReactElement {
   const submitted = model.phase.kind === "progress";
-  const label = submitted
-    ? "Continue in background"
-    : (model.backgroundConfirmLabel ?? "Run in background");
+  const label = submitted ? "Continue in background" : "Run in background";
   const blocked = useCommandBlocked(!submitted, label);
   const inactive = !submitted && (disabled || blocked);
   const hint = submitted

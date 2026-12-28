@@ -249,16 +249,12 @@ function TaskDetailsContent({
     [rows, showMetadata],
   );
 
-  const refetchHistory = useCallback(
-    () =>
-      loadAgentSessionListFromQuery(queryClient, { workspaceId }, task.id, {
-        forceFresh: true,
-      }),
-    [queryClient, workspaceId, task.id],
-  );
   const refreshDetails = useCallback(async () => {
-    await Promise.all([refreshTasks(), refetchHistory()]);
-  }, [refetchHistory, refreshTasks]);
+    await Promise.all([
+      refreshTasks(),
+      loadAgentSessionListFromQuery(queryClient, { workspaceId }, task.id, { forceFresh: true }),
+    ]);
+  }, [queryClient, refreshTasks, task.id, workspaceId]);
   const { pulling: refreshing, pull: refresh } = usePullRefresh(refreshDetails);
 
   const pullRequestActions = resolveTaskPullRequestActions(task, provider.data, providerReadError);

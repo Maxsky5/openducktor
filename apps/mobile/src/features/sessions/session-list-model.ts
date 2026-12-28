@@ -1,8 +1,4 @@
 import { SESSION_MENU_LABELS } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
-import {
-  isSessionEntryWaitingOnBackground,
-  sessionEntryAddress,
-} from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
 import { titleCase } from "@/features/workflow/start-session/start-form-model";
 import {
   SESSION_GROUP_LABELS,
@@ -14,6 +10,8 @@ import {
   type SessionEntryDotTone,
   type SessionEntryIconTone,
   type SessionEntryTitleTone,
+  isSessionEntryWaitingOnBackground,
+  sessionEntryAddress,
   sessionEntryDotTone,
   sessionEntryIconTone,
   sessionEntryLocation,
@@ -329,16 +327,20 @@ export const sessionEntryDotColor = (
 /** A snooze choice: until a wake time, indefinitely, or a custom time. */
 export type SessionSnoozeMenuAction = `snooze:${number}` | "snooze:indefinite" | "snooze:custom";
 
-export type SessionMenuAction =
-  | "toggle_read"
-  | "rename"
-  | "copy_working_directory"
-  | "copy_external_session_id"
-  | "copy_session_link"
-  | "archive"
-  | "discard_draft"
-  | "wake"
-  | SessionSnoozeMenuAction;
+const SESSION_MENU_ACTIONS = [
+  "toggle_read",
+  "rename",
+  "copy_working_directory",
+  "copy_external_session_id",
+  "copy_session_link",
+  "archive",
+  "discard_draft",
+  "wake",
+  "snooze:indefinite",
+  "snooze:custom",
+] as const;
+
+export type SessionMenuAction = (typeof SESSION_MENU_ACTIONS)[number] | SessionSnoozeMenuAction;
 
 /**
  * The snooze choices at `now`, in the desktop order, with the wake time under each timed choice.
@@ -459,19 +461,6 @@ export const sessionMenuItems = (
   }
   return items;
 };
-
-const SESSION_MENU_ACTIONS: readonly SessionMenuAction[] = [
-  "toggle_read",
-  "rename",
-  "copy_working_directory",
-  "copy_external_session_id",
-  "copy_session_link",
-  "archive",
-  "discard_draft",
-  "wake",
-  "snooze:indefinite",
-  "snooze:custom",
-];
 
 /** The menu reports the item ID as a string. */
 export const parseSessionMenuAction = (id: string): SessionMenuAction | null => {

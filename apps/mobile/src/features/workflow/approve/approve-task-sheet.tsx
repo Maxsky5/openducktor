@@ -1,5 +1,4 @@
-import { HumanFeedbackSheet, useFeedbackSheetClose } from "../request-changes/human-feedback-sheet";
-import { getGitConflictTitle } from "@openducktor/frontend-core/git/conflicts/conflict-copy";
+import { getGitConflictCopy } from "@openducktor/frontend-core/git/conflicts/conflict-copy";
 import type { PullRequest, WorkspaceRecord } from "@openducktor/contracts";
 import {
   TasksStateContext,
@@ -25,7 +24,6 @@ import { RepoSettingsNotice } from "../start-session/repo-settings-notice";
 import { SessionStartSheet } from "../start-session/session-start-sheet";
 import { useTaskStartFlow } from "../use-task-start-flow";
 import { useWorkflowSheetLifecycle } from "../use-workflow-sheet-lifecycle";
-import { approvalCancel } from "../sheet-cancel";
 import { GroupedSheet } from "@/navigation/grouped-sheet";
 import { useWorkflowSheetParams, WorkflowSheetFrame } from "../workflow-sheet-frame";
 import { ApprovalStep, CompletionStep, ConflictStep, MissingWorktreeStep } from "./approval-views";
@@ -50,16 +48,8 @@ function ApproveTaskContent({
   taskId: string;
 }): ReactElement {
   const { feedback } = useClientConnection();
-  const {
-    flow,
-    navigation,
-    tasks,
-    sessions,
-    settings,
-    branchesFailure,
-    gitProvider,
-    backgroundAttemptId,
-  } = useTaskStartFlow(workspace, taskId);
+  const { flow, navigation, tasks, sessions, settings, branchesFailure, gitProvider } =
+    useTaskStartFlow(workspace, taskId);
   const { closeTask, resetTaskImplementation } = useRequiredContext(
     TasksStateContext,
     "ApproveTaskContent",
@@ -109,16 +99,13 @@ function ApproveTaskContent({
     tasks,
     requestPullRequestGeneration: flow.onPullRequestGenerate,
     closeTask,
-    openResetImplementation: (id, eventId) =>
-      openResetImplementation(id, eventId, { closeDetailsAfterReset: true }),
+    openResetImplementation,
     onResolveGitConflict: resolveConflict,
     showPullRequestCreated,
     showGitProviderContextLoadFailure,
   });
 
   const start = flow.sessionStartModal;
-  const humanFeedback = flow.humanReviewFeedbackModal;
-  const closeFeedback = useFeedbackSheetClose(humanFeedback, start, backgroundAttemptId !== null);
   const conflict = approval.taskGitConflictDialog;
   const modal = approval.taskApprovalModal;
   useWorkflowSheetLifecycle({
@@ -128,7 +115,6 @@ function ApproveTaskContent({
     },
     anyOpen:
       start?.open === true ||
-      humanFeedback !== null ||
       resetImplementationModal !== null ||
       conflict?.open === true ||
       modal !== null,
@@ -151,16 +137,12 @@ function ApproveTaskContent({
       <SessionStartSheet model={start} settings={settings} branchesFailure={branchesFailure} />
     );
   }
-  if (humanFeedback) {
-    return <HumanFeedbackSheet task={task} feedback={humanFeedback} onClose={closeFeedback} />;
-  }
   if (resetImplementationModal) {
     // The confirmation opens above the sheet; the sheet keeps its frame below it.
     return (
       <GroupedSheet
         title={buildTaskResetImplementationConfirmCopy(resetImplementationModal).title}
         onClose={resetImplementationModal.onCancel}
-        closable={!resetImplementationModal.isSubmitting}
       >
         <ResetImplementationConfirmation model={resetImplementationModal} />
       </GroupedSheet>
@@ -210,7 +192,7 @@ function ApprovalFlowSheet({
   if (conflict?.open && conflict.conflict) {
     return (
       <GroupedSheet
-        title={getGitConflictTitle(conflict.conflict)}
+        title={getGitConflictCopy(conflict.conflict.operation).title}
         onClose={() => conflict.onOpenChange(false)}
         closable={!conflict.isHandlingConflict}
       >
@@ -222,12 +204,8 @@ function ApprovalFlowSheet({
     return <GroupedSheet title={TITLE} />;
   }
   // The approval is the last open step here, so its Cancel closes the sheet at once, as Back does,
-  // with the step in place during the exit. An open conflict keeps the sheet.
-  const close =
-    approvalCancel(conflict?.open === true) === "close_step"
-      ? () => modal.onOpenChange(false)
-      : leaveSheet;
-  return <ApprovalStage modal={modal} notice={notice} onClose={close} />;
+  // with the step in place during the exit.
+  return <ApprovalStage modal={modal} notice={notice} onClose={leaveSheet} />;
 }
 
 /** The open step of the approval: the approval, a missing worktree, or the completion. */

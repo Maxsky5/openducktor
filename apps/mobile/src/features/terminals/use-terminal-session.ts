@@ -1,9 +1,11 @@
-import type { RunnerId, TerminalLifecycle } from "@openducktor/contracts";
+import type { RunnerId } from "@openducktor/contracts";
 import type { TerminalFrameScheduler } from "@openducktor/frontend-core/terminals/terminal-viewport-policy";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   createTerminalSession,
+  INITIAL_TERMINAL_STATE,
   type TerminalSession,
+  type TerminalSessionHandlers,
   type TerminalSessionState,
   type TerminalSessionTransport,
 } from "./terminal-session";
@@ -11,15 +13,6 @@ import {
 const DISPLAY_FRAMES: TerminalFrameScheduler = {
   requestFrame: (callback) => requestAnimationFrame(callback),
   cancelFrame: (frameId) => cancelAnimationFrame(frameId),
-};
-
-export type TerminalSessionHandlers = {
-  onLifecycle: (lifecycle: TerminalLifecycle) => void;
-  onTitle: (title: string) => void;
-  onForgotten: (message: string) => void;
-  onCopy: (text: string) => void;
-  onLink: (url: string) => void;
-  onModifiersConsumed: () => void;
 };
 
 export type TerminalViewSession = {
@@ -30,17 +23,7 @@ export type TerminalViewSession = {
 };
 
 const NO_SUBSCRIPTION = () => () => {};
-const DETACHED_STATE: TerminalSessionState = {
-  hydrated: false,
-  lifecycle: null,
-  exit: null,
-  attention: null,
-  forgotten: null,
-  inputNotice: null,
-  inputEnabled: false,
-  hasSelection: false,
-};
-const readDetached = () => DETACHED_STATE;
+const readDetached = () => INITIAL_TERMINAL_STATE;
 
 /**
  * One terminal session for the terminal view while it shows `terminalId` and `active` is true. The

@@ -1,4 +1,3 @@
-import { laneColors } from "./lane-colors";
 import type { KanbanColumnId } from "@openducktor/workflows";
 import {
   type ComponentRef,
@@ -71,7 +70,7 @@ const LaneCell = memo(function LaneCell({
   onSelect: (id: KanbanColumnId) => void;
 }): ReactElement {
   const theme = useAppTheme();
-  const lane = laneColors(theme, column.tone);
+  const lane = theme.lanes[column.tone];
   const count = column.tasks.length;
   return (
     <Touchable
@@ -129,7 +128,7 @@ const LaneTitle = memo(function LaneTitle({
 }): ReactElement {
   const theme = useAppTheme();
   const reducedMotion = useReducedMotion();
-  const lane = laneColors(theme, column.tone);
+  const lane = theme.lanes[column.tone];
   const { scrollX, pageWidth } = position;
   const motionStyle = useAnimatedStyle(() => {
     const progress = pagerProgress(scrollX.get(), pageWidth.get(), fallbackIndex, lastIndex);
@@ -212,7 +211,7 @@ export const BoardLaneSwitcher = memo(function BoardLaneSwitcher({
     });
   }, [columns.length, contentWidth, selectedIndex, viewportWidth]);
   const borders = useMemo(
-    () => columns.map((column) => laneColors(theme, column.tone).border),
+    () => columns.map((column) => theme.lanes[column.tone].border),
     [columns, theme],
   );
   const lastIndex = Math.max(columns.length - 1, 0);

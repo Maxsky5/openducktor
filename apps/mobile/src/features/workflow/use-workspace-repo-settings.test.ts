@@ -46,7 +46,7 @@ describe("useWorkspaceRepoSettings", () => {
     const view = renderHook(
       () => {
         const state = useWorkspaceRepoSettings(workspace);
-        ready.push(state.repoSettingsReady);
+        ready.push(state.repoSettings !== null);
         return state;
       },
       { wrapper },
@@ -83,12 +83,12 @@ describe("useWorkspaceRepoSettings", () => {
     });
     const view = renderHook(() => useWorkspaceRepoSettings(workspace), { wrapper });
     try {
-      expect(view.result.current.repoSettingsReady).toBe(false);
+      expect(view.result.current.repoSettings).toBeNull();
       await act(async () =>
         read.resolve(effectiveRepoConfigFixture({ checkouts: REPO_CHECKOUTS })),
       );
       await waitFor(() => expect(view.result.current.repoSettings).not.toBeNull());
-      expect(view.result.current.repoSettingsReady).toBe(true);
+      expect(view.result.current.repoSettings).not.toBeNull();
     } finally {
       view.unmount();
       await connection.dispose();

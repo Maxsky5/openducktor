@@ -2,19 +2,16 @@ import type { WorkspaceRecord } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
   isPullRequestLaunch,
-  resolveWorkflowAction,
   type ResolvedTaskCard,
   type WorkflowLaunchActionId as SessionLaunchActionId,
 } from "@openducktor/workflows";
 import { usePreventRemove } from "expo-router";
 import { type ReactElement, useCallback, useState } from "react";
 import { useFeedbackStore } from "@/app-shell/app-services";
-import type { StartSessionSheetAction } from "@/navigation/routes";
 import { useConfirmDiscard } from "@/ui/confirm-discard";
 import { EmptyState } from "@/ui/states";
 import { useTaskStartFlow } from "../use-task-start-flow";
 import { useWorkflowSheetLifecycle } from "../use-workflow-sheet-lifecycle";
-import { startChoicesCancel } from "../sheet-cancel";
 import { GroupedSheet } from "@/navigation/grouped-sheet";
 import { useWorkflowSheetParams, WorkflowSheetFrame } from "../workflow-sheet-frame";
 import type { SessionStartModalModel } from "@openducktor/frontend-core/sessions/start/session-start-modal-model";
@@ -22,36 +19,19 @@ import { SessionStartSheet } from "./session-start-sheet";
 
 const TITLE = "Start session";
 
-/** A task workflow action, or the session launch action of a desktop quick action. */
-type StartRequest =
-  | { kind: "action"; action: StartSessionSheetAction }
-  | { kind: "launch"; launch: SessionLaunchActionId };
-
-/** The launch that the sheet starts. The sheet cannot collect feedback or run another action. */
-const sheetLaunch = (task: ResolvedTaskCard, request: StartRequest) => {
-  const operation = request.kind === "action" ? resolveWorkflowAction(task, request.action) : null;
-  if (operation && operation.kind !== "session")
-    throw new Error(
-      "This action does not start a session. Close this sheet and use the task actions.",
-    );
-  const launch = request.kind === "launch" ? request.launch : operation!.launchActionId;
-  const choice = task.taskWorkflow.launchDefinition(launch);
-  if (choice.context === "human_feedback")
+/** The sheet cannot collect feedback for its launch. */
+const assertLaunchNeedsNoFeedback = (task: ResolvedTaskCard, launch: SessionLaunchActionId) => {
+  if (task.taskWorkflow.launchDefinition(launch).context === "human_feedback")
     throw new Error("Use Request Changes to provide feedback before this session.");
-  return { launch };
 };
 
-const startRequestOf = (action: string | null, launch: string | null): StartRequest | null =>
-  action ? { kind: "action", action } : launch ? { kind: "launch", launch } : null;
-
 /**
- * The start sheet of a task workflow action or a quick action. Its params name the workspace,
- * the task, and the action.
+ * The start sheet of a quick action. Its params name the workspace, the task, and the session
+ * launch action.
  */
 export function StartSessionRoute(): ReactElement {
-  const { workspaceId, taskId, action, launch } = useWorkflowSheetParams();
-  const request = startRequestOf(action, launch);
-  if (!request) {
+  const { workspaceId, taskId, launch } = useWorkflowSheetParams();
+  if (!launch) {
     return (
       <GroupedSheet title={TITLE}>
         <EmptyState
@@ -64,9 +44,7 @@ export function StartSessionRoute(): ReactElement {
   }
   return (
     <WorkflowSheetFrame title={TITLE} workspaceId={workspaceId} taskId={taskId}>
-      {(workspace, id) => (
-        <StartSessionContent workspace={workspace} taskId={id} request={request} />
-      )}
+      {(workspace, id) => <StartSessionContent workspace={workspace} taskId={id} launch={launch} />}
     </WorkflowSheetFrame>
   );
 }
@@ -74,11 +52,11 @@ export function StartSessionRoute(): ReactElement {
 function StartSessionContent({
   workspace,
   taskId,
-  request,
+  launch,
 }: {
   workspace: WorkspaceRecord;
   taskId: string;
-  request: StartRequest;
+  launch: SessionLaunchActionId;
 }): ReactElement {
   const { flow, navigation, tasks, settings, branchesFailure } = useTaskStartFlow(
     workspace,
@@ -88,12 +66,12 @@ function StartSessionContent({
   const task = tasks.find((entry) => entry.id === taskId) ?? null;
   const modal = flow.sessionStartModal;
 
-  // The action opens the start choices, or opens an existing session directly. A quick action
-  // starts its launch action as the desktop quick actions do.
+  // The launch opens the start choices, or opens an existing session directly, as the desktop
+  // quick actions do.
   const run = () => {
     if (!task) return;
     try {
-      const { launch } = sheetLaunch(task, request);
+      assertLaunchNeedsNoFeedback(task, launch);
       if (isPullRequestLaunch(launch)) {
         void flow.onPullRequestGenerate(task.id).catch((cause) =>
           feedback.show("error", "Could not start pull request session", {
@@ -155,7 +133,8 @@ const useStartChoicesClose = (modal: SessionStartModalModel | null, closeSheet: 
   // oxlint-disable-next-line react/immutability -- usePreventRemove calls back into the close that needs its result; the hook memoizes by hand
   const allowRemoval = usePreventRemove(asksBeforeClose, () => close());
   const leave = () => {
-    if (modal && startChoicesCancel(modal.phase) === "close_step") modal.onOpenChange(false);
+    // A start in progress closes through its model, which dismisses or keeps its startup attempt.
+    if (modal?.phase.kind === "progress") modal.onOpenChange(false);
     else closeSheet();
   };
   const close = () => {

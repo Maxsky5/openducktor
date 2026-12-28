@@ -21,21 +21,14 @@ import {
   type LoadedWorkflowSessionRecords,
   pruneVanishedWorkflowSessions,
 } from "./agent-session-workflow-records";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
+import { agentSessionRecordFixture } from "../../../test-support/agent-session-record-fixture";
 
-const record = (
-  externalSessionId: string,
-  overrides: Partial<AgentSessionRecord> = {},
-): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  role: "build",
-  runtimeKind: "codex",
-  workingDirectory,
-  startedAt: "2026-07-16T08:00:00.000Z",
-  selectedModel: null,
-  ...overrides,
-});
+const record = (externalSessionId: string, overrides: Partial<AgentSessionRecord> = {}) =>
+  agentSessionRecordFixture(externalSessionId, {
+    runtimeKind: "codex",
+    workingDirectory,
+    ...overrides,
+  });
 
 const loadedRecords = (
   ...entries: Array<{ taskId: string; record: AgentSessionRecord }>

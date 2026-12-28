@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { AgentSessionRecord } from "@openducktor/contracts";
 import type {
   WorkspaceSessionLiveFacts,
@@ -10,20 +9,10 @@ import { createTaskCardFixture } from "@/test-utils/shared-test-fixtures";
 import type { AgentSessionActivityState } from "@openducktor/frontend-core/types/agent-session-activity";
 import { buildPaletteTaskView } from "./command-palette-task-model";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { agentSessionRecordFixture } from "@openducktor/frontend-core/test-support/agent-session-record-fixture";
 
-const record = (
-  externalSessionId: string,
-  role: AgentSessionRecord["role"],
-  startedAt: string,
-): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  role,
-  startedAt,
-  runtimeKind: "opencode",
-  workingDirectory: "/repo/worktree",
-  selectedModel: null,
-});
+const record = (externalSessionId: string, role: AgentSessionRecord["role"], startedAt: string) =>
+  agentSessionRecordFixture(externalSessionId, { role, startedAt });
 
 const liveState = (
   activity: ReadonlyArray<[AgentSessionRecord, AgentSessionActivityState, string?]>,

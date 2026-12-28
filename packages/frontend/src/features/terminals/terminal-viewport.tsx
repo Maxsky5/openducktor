@@ -1,10 +1,5 @@
 import "@xterm/xterm/css/xterm.css";
-import type {
-  AppPlatform,
-  RunnerId,
-  TerminalFailure,
-  TerminalLifecycle,
-} from "@openducktor/contracts";
+import type { AppPlatform, RunnerId, TerminalLifecycle } from "@openducktor/contracts";
 import { MessageSquarePlus } from "lucide-react";
 import {
   type ReactElement,
@@ -38,7 +33,7 @@ type TerminalViewportProps = {
   chatTarget: TerminalChatTarget | null;
   onAttention: (message: string | null) => void;
   onLifecycle: (lifecycle: TerminalLifecycle, exit: string | null) => void;
-  onForgotten: (message: string, failure: TerminalFailure | null) => void;
+  onForgotten: (message: string) => void;
   onTitleChange: (title: string) => void;
 };
 
@@ -126,7 +121,7 @@ export function TerminalViewport({
         writeClipboard: (text) => navigator.clipboard.writeText(text),
         onAttention: (message) => callbacksRef.current.onAttention(message),
         onLifecycle: (lifecycle, exit) => callbacksRef.current.onLifecycle(lifecycle, exit),
-        onForgotten: (message, failure) => callbacksRef.current.onForgotten(message, failure),
+        onForgotten: (message) => callbacksRef.current.onForgotten(message),
         onTitleChange: (title) => callbacksRef.current.onTitleChange(title),
         onHydrated: () => setIsHydrated(true),
         onImageDragActiveChange: setIsImageDragActive,

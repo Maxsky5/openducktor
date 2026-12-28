@@ -1,7 +1,6 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionRecord } from "@openducktor/contracts";
 import { createTaskWorkflow, resolveWorkspaceBoard } from "@openducktor/workflows";
 import {
   createReviewTaskWorkflow,
@@ -13,6 +12,7 @@ import {
 import { CLOSE_TASK_ACTION } from "../workflow/core-task-actions";
 import type { KanbanTaskSession } from "./kanban-task-activity";
 import { getCardLayout, getTaskFooter, kanbanCardSessionTone } from "./kanban-task-footer";
+import { agentSessionRecordFixture } from "../../test-support/agent-session-record-fixture";
 
 const session = (
   externalSessionId: string,
@@ -29,15 +29,12 @@ const session = (
   ...overrides,
 });
 
-const historical = (externalSessionId: string, role: string): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  runtimeKind: "claude",
-  workingDirectory: `/repo/worktrees/${role}`,
-  role,
-  startedAt: "2026-10-01T10:00:00.000Z",
-  selectedModel: null,
-});
+const historical = (externalSessionId: string, role: string) =>
+  agentSessionRecordFixture(externalSessionId, {
+    role,
+    runtimeKind: "claude",
+    workingDirectory: `/repo/worktrees/${role}`,
+  });
 
 const createReviewWorkflow = (extraViews: Array<{ id: string; label: string; stepId: string }>) => {
   if (extraViews.length === 0) return createReviewTaskWorkflow();

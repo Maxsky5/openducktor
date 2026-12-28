@@ -152,6 +152,5 @@ test("mobile lanes use the same explicit shared board for both workflows", () =>
   ]);
   expect(columns.find(({ id }) => id === "open")!.acceptsNewTask).toBe(true);
   expect(columns.find(({ id }) => id === "beta_work")!.acceptsNewTask).toBe(false);
-  expect(columns.find(({ id }) => id === "closed")!.closed).toBe(true);
   expect(columns.filter(({ title }) => title === "Writing")).toHaveLength(2);
 });

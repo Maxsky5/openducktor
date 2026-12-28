@@ -115,14 +115,12 @@ export const TaskChip = memo(function TaskChip({
 export const IssueTypeMark = memo(function IssueTypeMark({
   hint,
   icon,
-  size = 15,
 }: {
   hint?: WorkflowIcon | undefined;
   icon: IconName;
-  size?: number;
 }): ReactElement {
   const painted = paintStyles(useAppTheme(), issueTypeChipPaint(hint));
-  return <Icon name={icon} size={size} colorStyle={painted.icon} />;
+  return <Icon name={icon} size={15} colorStyle={painted.icon} />;
 });
 
 const styles = StyleSheet.create((theme) => ({

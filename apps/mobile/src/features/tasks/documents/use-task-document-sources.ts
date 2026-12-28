@@ -5,7 +5,7 @@ import {
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { TASK_DOCUMENT_SECTION_COPY } from "@openducktor/frontend-core/tasks/details/task-details-sheet-model";
 import { useTaskDocuments } from "@openducktor/frontend-core/tasks/details/use-task-documents";
-import { useCallback, useMemo } from "react";
+import { useMemo } from "react";
 import { taskDescriptionForReading } from "../presentation/task-document-paint";
 import type { ChunkedDocumentSource, DocumentSource, HostDocumentKey } from "./document-rows";
 import type { WorkflowDocumentSource } from "./documents-panel-model";
@@ -39,13 +39,9 @@ export function useTaskDescriptionSource(
     () => ({
       key: "description",
       ...TASK_DOCUMENT_SECTION_COPY.description,
-      updatedAt: null,
       exists: description.trim().length > 0,
-      isLoading: false,
-      error: null,
       ...content,
       imageContext,
-      badge: null,
     }),
     [content, description, imageContext],
   );
@@ -98,11 +94,5 @@ export function useTaskDocumentSources({
       ),
     [task, workspaceId, documents],
   );
-  const reload = useCallback(
-    (key: string) => {
-      reloadDocument(key);
-    },
-    [reloadDocument],
-  );
-  return { sources, reload };
+  return { sources, reload: reloadDocument };
 }

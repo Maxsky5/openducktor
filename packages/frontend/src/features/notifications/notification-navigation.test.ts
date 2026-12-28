@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import type { AgentSessionRecord, NotificationNavigationTarget } from "@openducktor/contracts";
+import type { NotificationNavigationTarget } from "@openducktor/contracts";
 import {
   addNotificationAttention,
   findNotificationAttentionTarget,
@@ -9,16 +9,9 @@ import {
 } from "./notification-navigation-logic";
 import { createTaskCardFixture } from "@/test-utils/shared-test-fixtures";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { agentSessionRecordFixture } from "@openducktor/frontend-core/test-support/agent-session-record-fixture";
 
-const session: AgentSessionRecord = {
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: "session-1",
-  role: "build",
-  startedAt: "2026-08-31T10:00:00.000Z",
-  runtimeKind: "codex",
-  workingDirectory: "/repo/worktree",
-  selectedModel: null,
-};
+const session = agentSessionRecordFixture("session-1", { runtimeKind: "codex" });
 
 const target: Extract<NotificationNavigationTarget, { type: "pending_input" }> = {
   type: "pending_input",

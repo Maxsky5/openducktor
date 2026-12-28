@@ -16,17 +16,9 @@ import {
 } from "./agent-sessions";
 import { sessionDirectoryQueryKeys } from "./session-directory";
 import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
-import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
+import { agentSessionRecordFixture } from "../test-support/agent-session-record-fixture";
 
-const sessionFixture: AgentSessionRecord = {
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: "external-1",
-  role: "build",
-  runtimeKind: "opencode",
-  workingDirectory: "/tmp/repo/worktree",
-  startedAt: "2026-03-22T12:00:00.000Z",
-  selectedModel: null,
-};
+const sessionFixture = agentSessionRecordFixture("external-1");
 
 type BatchRead = (scope: WorkspaceRef, taskIds: string[]) => Promise<TaskAgentSessions[]>;
 

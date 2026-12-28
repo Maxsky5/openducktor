@@ -6,6 +6,7 @@ import {
 } from "@/rich-content/markdown/markdown-document";
 import { markdownBlockGap } from "@/rich-content/markdown/markdown-spacing";
 import type { MarkdownBlock, MarkdownDefinitions } from "@/rich-content/markdown/markdown-view";
+import type { Tone } from "@/ui/tones";
 import type { DocumentSource } from "./document-rows";
 
 export type WorkflowDocumentSource = Omit<
@@ -15,6 +16,11 @@ export type WorkflowDocumentSource = Omit<
   /** Null until the host has loaded the document. */
   markdown: string | null;
   revision: string;
+  updatedAt: string | null;
+  isLoading: boolean;
+  error: string | null;
+  /** A badge next to the title, such as the QA verdict. */
+  badge: { label: string; tone: Tone } | null;
 };
 
 const MONTHS = [

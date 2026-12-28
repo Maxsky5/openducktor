@@ -63,6 +63,7 @@ const createModel = (overrides: Partial<SessionStartModalModel> = {}): SessionSt
   onSelectRuntimeProfile: () => {},
   onSelectModelPair: () => {},
   onSelectVariant: () => {},
+  onSelectTargetBranch: () => {},
   isStarting: false,
   onOpenChange: () => {},
   onConfirm: () => {},

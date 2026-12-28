@@ -124,7 +124,7 @@ const createModel = (overrides: Partial<SessionStartModalModel> = {}): SessionSt
   onSelectRuntimeProfile: noop,
   onSelectModelPair: noop,
   onSelectVariant: noop,
-  allowRunInBackground: true,
+  onSelectTargetBranch: noop,
   isStarting: false,
   onOpenChange: noop,
   onConfirm: noop,

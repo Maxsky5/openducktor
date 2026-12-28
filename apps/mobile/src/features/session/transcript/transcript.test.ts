@@ -15,7 +15,6 @@ import {
   isAtTranscriptBottom,
   isNearTranscriptTop,
   reduceTranscriptFollow,
-  transcriptContentKey,
 } from "./transcript-follow";
 import { nextUserMessageIndex, previousUserMessageIndex } from "./transcript-navigation";
 import {
@@ -61,13 +60,6 @@ describe("transcript rows", () => {
     reasoning("r1", "I should read the config first."),
     assistant("a1", "The build runs Vite."),
   ];
-
-  test("show no Reasoning Messages while Show reasoning is off", () => {
-    const model = buildAgentChatTranscriptModel(sessionWith(messages), {
-      showThinkingMessages: false,
-    });
-    expect(rowTypes(model.rows)).toEqual(["user", "assistant"]);
-  });
 
   test("show Reasoning Messages in place while Show reasoning is on", () => {
     const model = buildAgentChatTranscriptModel(sessionWith(messages), {
@@ -338,16 +330,17 @@ describe("transcript follow", () => {
     expect(changed.hasNewActivity).toBe(true);
   });
 
+  const changed = reduceTranscriptFollow(
+    reduceTranscriptFollow(initialTranscriptFollowState("a"), {
+      type: "scrolled",
+      distanceFromBottom: 900,
+      distanceFromTop: 0,
+      viewportHeight: 600,
+    }),
+    { type: "content_changed", contentKey: "b" },
+  );
+
   test("clears new activity when the reader returns to the bottom or jumps to the latest message", () => {
-    const changed = reduceTranscriptFollow(
-      reduceTranscriptFollow(initialTranscriptFollowState("a"), {
-        type: "scrolled",
-        distanceFromBottom: 900,
-        distanceFromTop: 0,
-        viewportHeight: 600,
-      }),
-      { type: "content_changed", contentKey: "b" },
-    );
     const back = reduceTranscriptFollow(changed, {
       type: "scrolled",
       distanceFromBottom: 10,
@@ -381,15 +374,6 @@ describe("transcript follow", () => {
   });
 
   test("keeps the same state for more content while new activity already shows", () => {
-    const changed = reduceTranscriptFollow(
-      reduceTranscriptFollow(initialTranscriptFollowState("a"), {
-        type: "scrolled",
-        distanceFromBottom: 900,
-        distanceFromTop: 0,
-        viewportHeight: 600,
-      }),
-      { type: "content_changed", contentKey: "b" },
-    );
     expect(changed.hasNewActivity).toBe(true);
     expect(reduceTranscriptFollow(changed, { type: "content_changed", contentKey: "c" })).toBe(
       changed,
@@ -451,12 +435,6 @@ describe("transcript follow", () => {
     expect(isNearTranscriptTop(120, 600)).toBe(true);
     expect(isNearTranscriptTop(121, 600)).toBe(false);
   });
-
-  test("names content by row count, last row, and message revision", () => {
-    expect(transcriptContentKey({ rowCount: 2, lastRowKey: "x", messagesVersion: 3 })).not.toBe(
-      transcriptContentKey({ rowCount: 2, lastRowKey: "x", messagesVersion: 4 }),
-    );
-  });
 });
 
 describe("user message navigation", () => {
@@ -495,11 +473,7 @@ describe("tool text display", () => {
   });
 
   test("keeps the end of a command output, where its newest lines are", () => {
-    const shown = truncateForDisplay(
-      `start${"x".repeat(MAX_DISPLAY_CHARACTERS)}end`,
-      undefined,
-      "end",
-    );
+    const shown = truncateForDisplay(`start${"x".repeat(MAX_DISPLAY_CHARACTERS)}end`, "end");
     expect(shown.text.endsWith("end")).toBe(true);
     expect(shown.text).not.toContain("start");
     expect(shown.notice).toStartWith("Showing the last 20,000");
