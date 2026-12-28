@@ -426,7 +426,6 @@ describe("PierreDiffViewer", () => {
             fileDiff("last.ts"),
           ]}
           expandedFiles={new Set()}
-          limit={12}
         />,
       );
       expect(primeDiffHighlightCache.mock.calls.map(([diff]) => diff.name)).toEqual(["first.ts"]);

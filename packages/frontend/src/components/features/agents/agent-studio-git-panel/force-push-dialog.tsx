@@ -24,14 +24,6 @@ export const ForcePushDialog = memo(function ForcePushDialog({
   return (
     <GitConfirmationDialog
       open={pendingForcePush != null}
-      onOpenChange={(open) => {
-        if (isPushing) {
-          return;
-        }
-        if (!open) {
-          onCancel();
-        }
-      }}
       title="Confirm force push"
       description={
         <>

@@ -20,13 +20,10 @@ import type { AgentChatSurfaceModel } from "./agent-chat.types";
 import type { AgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
 import {
   type AgentChatComposerConfig,
-  invokeStopAgentSession,
   useAgentChatComposerModel,
 } from "./use-agent-chat-composer-model";
 import { useAgentChatLayout } from "./use-agent-chat-layout";
 import { useAgentChatThreadModel } from "./use-agent-chat-thread-model";
-
-export { invokeStopAgentSession };
 
 const EMPTY_CONVERSATION_MESSAGES: readonly AgentChatMessage[] = [];
 
@@ -90,20 +87,6 @@ export function useAgentChatSurfaceModel({
     messagesRef.current = transcript.session?.messages.items ?? EMPTY_CONVERSATION_MESSAGES;
   }, [transcript]);
   const readConversationMessages = useMemo(() => createConversationMessagesReader(messagesRef), []);
-  const hasComposer = composer !== undefined;
-  const composerIsStarting = composer?.isStarting ?? false;
-  const composerIsSending = composer?.isSending ?? false;
-  const composerActivity = useMemo(
-    () =>
-      hasComposer
-        ? {
-            isStarting: composerIsStarting,
-            isSending: composerIsSending,
-          }
-        : null,
-    [composerIsSending, composerIsStarting, hasComposer],
-  );
-
   const composerModel = useAgentChatComposerModel({
     composer,
     interactionEnabled,
@@ -119,7 +102,8 @@ export function useAgentChatSurfaceModel({
     interactionEnabled,
     runtimePresentation,
     isSessionWorking,
-    composerActivity,
+    isStarting: composer?.isStarting ?? false,
+    isSending: composer?.isSending ?? false,
     sessionAuxiliaryError,
     emptyState,
     pendingApprovalRequests,

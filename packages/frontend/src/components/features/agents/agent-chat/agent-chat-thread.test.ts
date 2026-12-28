@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import {
+  MockResizeObserver,
+  mockResizeObserverControllers,
+} from "@/test-utils/mock-resize-observer";
+import {
   fireEvent,
   render as renderElement,
   screen,
@@ -78,38 +82,6 @@ const flush = async (): Promise<void> => {
   await Promise.resolve();
   await Promise.resolve();
 };
-
-type MockResizeObserverController = {
-  callback: ResizeObserverCallback;
-  observer: ResizeObserver;
-  observedElements: Set<Element>;
-};
-
-const mockResizeObserverControllers = new Set<MockResizeObserverController>();
-
-class MockResizeObserver implements ResizeObserver {
-  private readonly observedElements = new Set<Element>();
-
-  constructor(callback: ResizeObserverCallback) {
-    mockResizeObserverControllers.add({
-      callback,
-      observer: this,
-      observedElements: this.observedElements,
-    });
-  }
-
-  disconnect(): void {
-    this.observedElements.clear();
-  }
-
-  observe(target: Element): void {
-    this.observedElements.add(target);
-  }
-
-  unobserve(target: Element): void {
-    this.observedElements.delete(target);
-  }
-}
 
 const buildLongSession = (externalSessionId: string, count = 80) => {
   const messages = Array.from({ length: count }, (_, index) =>

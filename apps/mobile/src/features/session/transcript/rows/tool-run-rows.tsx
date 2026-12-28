@@ -27,7 +27,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { type AppTheme, FADE_IN, monoWeight, RISE_IN, sansWeight } from "@/theme/tokens";
 import { Icon, type IconName } from "@/ui/icon";
-import { useValueAtMount } from "@/ui/use-value-at-mount";
+import { useValueAtMount } from "@openducktor/frontend-core/lib/use-value-at-mount";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import type { ToolRunListItem } from "../transcript-list-items";

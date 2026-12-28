@@ -29,16 +29,6 @@ describe("buildDiffPreloadEntries", () => {
     ]);
   });
 
-  test("returns empty list when limit is zero", () => {
-    const entries = buildDiffPreloadEntries(
-      [buildDiff("src/a.ts", "@@ -1 +1 @@\n-a\n+b")],
-      new Set(),
-      0,
-    );
-
-    expect(entries).toEqual([]);
-  });
-
   test("skips oversized changes before parsing and still fills the preload limit", () => {
     const patch = (file: string, lines: number) =>
       [

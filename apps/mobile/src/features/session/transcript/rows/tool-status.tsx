@@ -11,7 +11,7 @@ import { Icon } from "@/ui/icon";
 import { LoaderSpinner } from "@/ui/loader-spinner";
 import { Text } from "@/ui/text";
 import { useEndlessAnimation } from "@/ui/use-endless-animation";
-import { useValueAtMount } from "@/ui/use-value-at-mount";
+import { useValueAtMount } from "@openducktor/frontend-core/lib/use-value-at-mount";
 import { toolIcon } from "./tool-icon";
 import { TOOL_STATUS } from "./tool-status-presentation";
 

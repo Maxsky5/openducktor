@@ -26,7 +26,7 @@ const appearStyle = (
 });
 
 /**
- * The desktop `ScrollToTopButton` at the top of the transcript: a round card button with an up
+ * The desktop `ScrollToEdgeButton` at the top of the transcript: a round card button with an up
  * arrow. It shows from the first scroll while the reader is away from the first message.
  */
 export const TranscriptTopButton = memo(function TranscriptTopButton({
@@ -65,7 +65,7 @@ export const TranscriptTopButton = memo(function TranscriptTopButton({
 });
 
 /**
- * The desktop `ScrollToBottomButton` at the bottom of the transcript: a round card button with a
+ * The desktop `ScrollToEdgeButton` at the bottom of the transcript: a round card button with a
  * down arrow. It rises in while the reader is away from the latest message. When content arrived
  * meanwhile, it turns into a violet "New activity" pill, so the reader knows that the agent moved
  * on.

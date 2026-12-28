@@ -8,30 +8,21 @@ export function useForkNavigation(ownerKey: string, visible = true) {
   const navigate = useNavigate();
   const location = useLocation();
   const active = useSessionViewActive() && visible;
-  const current = useRef({ key: "", active: false, revision: 0, mounted: true });
+  const current = useRef({ active: false, revision: 0 });
   const key = JSON.stringify([location.key, ownerKey]);
   useLayoutEffect(() => {
-    if (current.current.key !== key || current.current.active !== active)
-      current.current.revision += 1;
-    current.current.key = key;
-    current.current.active = active;
-    current.current.mounted = true;
+    void key;
+    const state = current.current;
+    state.active = active;
+    // A new owner, a hidden view, or an unmount ends every navigation that started before it.
+    return () => {
+      state.revision += 1;
+    };
   }, [key, active]);
-  useLayoutEffect(
-    () => () => {
-      current.current.mounted = false;
-    },
-    [],
-  );
   return useCallback(() => {
     const revision = current.current.revision;
     return (target: SessionNavigationTarget, workspaceId: string) => {
-      if (
-        !current.current.mounted ||
-        !current.current.active ||
-        current.current.revision !== revision
-      )
-        return false;
+      if (!current.current.active || current.current.revision !== revision) return false;
       void navigate(buildSessionNavigationHref(target), {
         state:
           target.kind === "task_session"

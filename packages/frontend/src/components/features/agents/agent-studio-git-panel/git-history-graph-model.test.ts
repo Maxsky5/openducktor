@@ -10,7 +10,7 @@ import {
 } from "./git-history-graph-model";
 
 const oid = (name: string) => name.padEnd(40, "0");
-const DEDICATED = { tipLane: "dedicated" } as const;
+const NO_MAIN_TIPS: ReadonlySet<string> = new Set();
 /** The lane and side of each edge. Color tests check colors on their own. */
 const lines = (edges: readonly GraphEdge[] | undefined) =>
   edges?.map(({ lane, tone }) => ({ lane, tone }));
@@ -41,7 +41,7 @@ describe("layoutHistoryGraph", () => {
         commit("c1", ["base"], "current"),
         commit("base", ["old"], "boundary", ["old"]),
       ],
-      DEDICATED,
+      NO_MAIN_TIPS,
     );
 
     expect(layout.laneCount).toBe(1);
@@ -59,7 +59,7 @@ describe("layoutHistoryGraph", () => {
         commit("target", ["base"], "target"),
         commit("base", [], "boundary"),
       ],
-      DEDICATED,
+      NO_MAIN_TIPS,
     );
 
     const [current, target, base] = layout.rows;
@@ -85,7 +85,7 @@ describe("layoutHistoryGraph", () => {
         commit("main", ["base"], "boundary"),
         commit("base", [], "boundary"),
       ],
-      DEDICATED,
+      NO_MAIN_TIPS,
     );
 
     const [merge, feature, main] = layout.rows;
@@ -108,7 +108,7 @@ describe("layoutHistoryGraph", () => {
         commit("c1", ["base"], "current"),
         commit("base", [], "boundary"),
       ],
-      DEDICATED,
+      NO_MAIN_TIPS,
     );
 
     // The branch tip starts right of the merged commits, and every line reaches the base.
@@ -126,11 +126,8 @@ describe("layoutHistoryGraph", () => {
     expect(layout.laneCount).toBe(3);
   });
 
-  test.each([
-    ["dedicated", [0, 1, 0, 2, 0], 3],
-    ["firstFree", [0, 1, 0, 1, 0], 2],
-  ] as const)("starts a branch tip in a %s lane", (tipLane, expectedLanes, laneCount) => {
-    // The merged branch ends at m1, so lane 1 is free when the branch tip comes.
+  test("starts a branch tip right of every lane above it", () => {
+    // The merged branch ends at m1, so lane 1 is free when the branch tip comes, but it stays empty.
     const layout = layoutHistoryGraph(
       [
         commit("main", ["m1", "pr1"], "target"),
@@ -139,11 +136,11 @@ describe("layoutHistoryGraph", () => {
         commit("c1", ["base"], "current"),
         commit("base", [], "boundary"),
       ],
-      { tipLane },
+      NO_MAIN_TIPS,
     );
 
-    expect(layout.rows.map((row) => row.lane)).toEqual([...expectedLanes]);
-    expect(layout.laneCount).toBe(laneCount);
+    expect(layout.rows.map((row) => row.lane)).toEqual([0, 1, 0, 2, 0]);
+    expect(layout.laneCount).toBe(3);
   });
 
   test("keeps the main line in its lane when a branch tip waits for the same base", () => {
@@ -156,7 +153,7 @@ describe("layoutHistoryGraph", () => {
         commit("pr2", ["base"], "target"),
         commit("base", [], "boundary"),
       ],
-      DEDICATED,
+      NO_MAIN_TIPS,
     );
 
     // The branch tip takes lane 2, and the second merge uses the free lane 1 again.
@@ -172,6 +169,10 @@ describe("layoutHistoryGraph", () => {
       { lane: 2, tone: "current" },
     ]);
     expect(layout.laneCount).toBe(3);
+    // Only a merge leaves its commit to the side. A first parent continues the commit's lane.
+    for (const row of layout.rows.filter((entry) => entry.outgoing.length > 0)) {
+      expect(row.outgoing[0]?.lane).toBe(row.lane);
+    }
   });
 
   test("keeps the color of every line when a new commit moves the lanes", () => {
@@ -182,9 +183,12 @@ describe("layoutHistoryGraph", () => {
       commit("c1", ["base"], "current"),
       commit("base", [], "boundary"),
     ];
-    const before = layoutHistoryGraph(merged, DEDICATED);
+    const before = layoutHistoryGraph(merged, new Set([oid("main"), oid("c1")]));
     // A new branch commit, newer than the target tip, moves the branch to lane 0.
-    const after = layoutHistoryGraph([commit("c2", ["c1"], "current"), ...merged], DEDICATED);
+    const after = layoutHistoryGraph(
+      [commit("c2", ["c1"], "current"), ...merged],
+      new Set([oid("main"), oid("c2")]),
+    );
 
     const colorOf = (layout: typeof before, name: string) =>
       layout.rows.find((row) => row.commit.subject === name)?.color;
@@ -200,25 +204,6 @@ describe("layoutHistoryGraph", () => {
     expect(colorOf(after, "pr2")).toBeGreaterThan(0);
   });
 
-  test("leaves every commit from below toward its first parent", () => {
-    const layout = layoutHistoryGraph(
-      [
-        commit("main", ["m1", "pr1"], "target"),
-        commit("pr1", ["m1"], "target"),
-        commit("c1", ["base"], "current"),
-        commit("m1", ["base", "pr2"], "target"),
-        commit("pr2", ["base"], "target"),
-        commit("base", [], "boundary"),
-      ],
-      DEDICATED,
-    );
-
-    // Only a merge leaves its commit to the side. A first parent continues the commit's lane.
-    for (const row of layout.rows.filter((entry) => entry.outgoing.length > 0)) {
-      expect(row.outgoing[0]?.lane).toBe(row.lane);
-    }
-  });
-
   test("gives a tip outside the compared branches its own stable color", () => {
     // A rebase in progress: HEAD holds the replayed commit, and the branch keeps its old commit.
     const commits = [
@@ -228,8 +213,8 @@ describe("layoutHistoryGraph", () => {
       commit("base", [], "boundary"),
     ];
     const mainTips = new Set([oid("replayed"), oid("main")]);
-    const layout = layoutHistoryGraph(commits, { tipLane: "dedicated", mainTips });
-    const again = layoutHistoryGraph(commits, { tipLane: "dedicated", mainTips });
+    const layout = layoutHistoryGraph(commits, mainTips);
+    const again = layoutHistoryGraph(commits, mainTips);
 
     const colorOf = (name: string) => layout.rows.find((row) => row.commit.subject === name)?.color;
     expect(colorOf("replayed")).toBe(0);
@@ -241,8 +226,8 @@ describe("layoutHistoryGraph", () => {
     const firstPage = [commit("c3", ["c2"], "current"), commit("c2", ["c1"], "current")];
     const secondPage = [commit("c1", ["base"], "current"), commit("base", [], "boundary")];
 
-    const partial = layoutHistoryGraph(firstPage, DEDICATED);
-    const complete = layoutHistoryGraph([...firstPage, ...secondPage], DEDICATED);
+    const partial = layoutHistoryGraph(firstPage, NO_MAIN_TIPS);
+    const complete = layoutHistoryGraph([...firstPage, ...secondPage], NO_MAIN_TIPS);
 
     expect(complete.rows.slice(0, 2)).toEqual(partial.rows);
     // A lane that waits for an unloaded parent continues to the bottom of the loaded rows.

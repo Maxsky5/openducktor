@@ -833,14 +833,16 @@ describe("useAgentStudioPageModels", () => {
     const state = harness.getLatest();
     state.agentChatModel.composer!.scrollToBottomOnSendRef.current = scrollToBottomOnSend;
 
+    const draft = createComposerDraft("message");
     let sendPromise: Promise<AgentChatSendResult> | null = null;
     await act(async () => {
-      sendPromise = state.agentChatModel.composer!.onSend(createComposerDraft("message"), "steer");
+      sendPromise = state.agentChatModel.composer!.onSend(draft, "steer");
       await Promise.resolve();
     });
 
     expect(scrollToBottomOnSend).toHaveBeenCalledTimes(1);
     expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith(draft, "steer");
 
     if (!sendResolver.current) {
       throw new Error("Expected pending send resolver");

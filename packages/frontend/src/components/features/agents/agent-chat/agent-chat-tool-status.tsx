@@ -16,7 +16,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { toolIcon } from "./agent-chat-tool-icon";
 import { ToolRunningBars } from "./agent-chat-tool-message-timing";
-import { useValueAtMount } from "./use-value-at-mount";
+import { useValueAtMount } from "@openducktor/frontend-core/lib/use-value-at-mount";
 import "./agent-chat-tool-run.css";
 
 type ToolStatus = {

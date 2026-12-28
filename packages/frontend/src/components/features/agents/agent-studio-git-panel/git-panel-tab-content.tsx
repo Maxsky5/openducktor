@@ -4,7 +4,6 @@ import { type ReactElement, useCallback, useMemo } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { collectUnmergedFilePaths } from "@openducktor/frontend-core/git/model/unmerged-file-paths";
 import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
-import { PRELOAD_DIFF_LIMIT } from "./constants";
 import { DiffLoadFailedState, EmptyDiffState, NoWorktreeState } from "./empty-diff-state";
 import { FileDiffListWithHeader } from "./file-diff-list";
 import { type FileListViewMode, useFileListViewModeStore } from "./file-list-view-preference";
@@ -12,7 +11,6 @@ import { listFileKey } from "./git-file-row-actions";
 import { GitHistoryView } from "./git-history-view";
 import { GitLocalChangesView } from "./git-local-changes-view";
 import type { AgentStudioGitPanelModel, GitPanelView } from "./types";
-import type { FileListState } from "./use-file-list-state";
 
 export function AgentStudioGitTabContent({
   model: source,
@@ -36,10 +34,7 @@ export function AgentStudioGitTabContent({
   );
   const scopeStatesByScope = useGitFilePatches(source, view.activeTab, expanded);
   const model = { ...source, scopeStatesByScope };
-  const commentOwnerKey = useMemo(
-    () => (model.commentOwner ? toInlineCommentDraftOwnerKey(model.commentOwner) : null),
-    [model.commentOwner],
-  );
+  const commentOwnerKey = toInlineCommentDraftOwnerKey(model.commentOwner ?? null);
   const viewMode = useFileListViewModeStore((store) => store.viewMode);
   const setViewMode = useFileListViewModeStore((store) => store.setViewMode);
 
@@ -85,7 +80,6 @@ export function AgentStudioGitTabContent({
       ownerKey={commentOwnerKey}
       viewMode={viewMode}
       onViewModeChange={setViewMode}
-      listState={view.lists.target}
     />
   );
 }
@@ -138,7 +132,6 @@ function UncommittedTabContent({
       onViewFile={model.onViewFile ?? null}
       collapsedGroups={view.collapsedGroups}
       onToggleGroup={view.onToggleGroup}
-      preloadLimit={PRELOAD_DIFF_LIMIT}
       changeDisabledReason={model.changeDisabledReason ?? null}
       changingKey={model.changingKey ?? null}
       onChange={model.changeSelection ?? null}
@@ -157,14 +150,12 @@ function TargetChangesView({
   ownerKey,
   viewMode,
   onViewModeChange,
-  listState,
 }: {
   model: AgentStudioGitPanelModel;
   view: GitPanelView;
   ownerKey: string | null;
   viewMode: FileListViewMode;
   onViewModeChange: (mode: FileListViewMode) => void;
-  listState: FileListState;
 }): ReactElement {
   const target = model.scopeStatesByScope.target;
   const expandedFiles = useMemo(() => {
@@ -214,11 +205,10 @@ function TargetChangesView({
         setDiffStyle={view.setDiffStyle}
         viewMode={viewMode}
         onViewModeChange={onViewModeChange}
-        listState={listState}
+        listState={view.lists.target}
         expandedFiles={expandedFiles}
         onToggleFile={toggleFile}
         onViewFile={model.onViewFile ?? null}
-        preloadLimit={PRELOAD_DIFF_LIMIT}
         rowActions={null}
         changingKey={null}
       />

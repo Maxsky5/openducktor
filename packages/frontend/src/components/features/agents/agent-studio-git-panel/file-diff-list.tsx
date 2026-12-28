@@ -48,7 +48,6 @@ export const FileDiffList = memo(function FileDiffList({
   expandedFiles,
   onToggleFile,
   onViewFile,
-  preloadLimit,
   rowActions,
   changingKey,
 }: FileDiffListProps): ReactElement {
@@ -127,11 +126,7 @@ export const FileDiffList = memo(function FileDiffList({
 
   return (
     <div className="flex h-full min-h-0 w-0 min-w-full max-w-full flex-1 flex-col overflow-hidden">
-      <DiffPreloadQueue
-        fileDiffs={shownFileDiffs}
-        expandedFiles={expandedFiles}
-        limit={preloadLimit}
-      />
+      <DiffPreloadQueue fileDiffs={shownFileDiffs} expandedFiles={expandedFiles} />
 
       {rows.length === 0 ? (
         <p
@@ -234,7 +229,6 @@ type FileDiffListProps = {
   expandedFiles: ReadonlySet<string>;
   onToggleFile: (filePath: string) => void;
   onViewFile: ((filePath: string) => void) | null;
-  preloadLimit: number;
   rowActions: GitFileRowActions | null;
   /** The key of the change that runs now, or null. Its row shows the change as busy. */
   changingKey: string | null;

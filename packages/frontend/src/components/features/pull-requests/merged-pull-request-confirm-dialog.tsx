@@ -53,14 +53,6 @@ export const MergedPullRequestConfirmDialog = memo(function MergedPullRequestCon
   return (
     <GitConfirmationDialog
       open={pullRequest != null}
-      onOpenChange={(open) => {
-        if (isLinking) {
-          return;
-        }
-        if (!open) {
-          onCancel();
-        }
-      }}
       title={COPY.title}
       description={<>{COPY.description}</>}
       closeLabel={COPY.cancelLabel}

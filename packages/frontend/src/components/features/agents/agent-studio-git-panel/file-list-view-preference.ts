@@ -13,11 +13,7 @@ export function readFileListViewMode(): FileListViewMode {
     if (saved === null) {
       return DEFAULT_FILE_LIST_VIEW_MODE;
     }
-    const parsed = fileListViewModeSchema.safeParse(saved);
-    if (!parsed.success) {
-      throw new Error("The saved git panel file list view is invalid.");
-    }
-    return parsed.data;
+    return fileListViewModeSchema.parse(saved);
   } catch (error) {
     console.error("[git-panel] Failed to read the file list view.", { error });
     return DEFAULT_FILE_LIST_VIEW_MODE;

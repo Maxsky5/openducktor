@@ -50,7 +50,7 @@ import { ToolMessageTiming } from "./agent-chat-tool-message-timing";
 import { TOOL_ROW_HOVER, TOOL_ROW_SELECTED } from "./agent-chat-tool-row-states";
 import { ToolCallIcon } from "./agent-chat-tool-status";
 import type { AgentChatThreadModel } from "./agent-chat.types";
-import { useValueAtMount } from "./use-value-at-mount";
+import { useValueAtMount } from "@openducktor/frontend-core/lib/use-value-at-mount";
 import "./agent-chat-tool-run.css";
 
 type RuntimePresentation = AgentChatThreadModel["runtimePresentation"];

@@ -1,12 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createElement, createRef, type MutableRefObject, type PropsWithChildren } from "react";
-import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 import { createHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
 import { AgentChatSettingsProvider } from "./agent-chat-settings-context";
-import { presentRegularToolCall } from "./agent-chat-test-fixtures";
+import { buildSessionTranscript, presentRegularToolCall } from "./agent-chat-test-fixtures";
 import { createToolRunFoldStore } from "./agent-chat-tool-run-folds";
 
 const toolRunFolds = createToolRunFoldStore();
@@ -21,23 +20,6 @@ import {
   buildSession,
 } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
 import { useAgentChatRenderedTranscript } from "./use-agent-chat-rendered-transcript";
-
-const actEnvironment: typeof globalThis & {
-  IS_REACT_ACT_ENVIRONMENT?: boolean;
-} = globalThis;
-const previousActEnvironment = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
-
-beforeEach(() => {
-  actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
-});
-
-afterEach(() => {
-  if (previousActEnvironment === undefined) {
-    delete actEnvironment.IS_REACT_ACT_ENVIRONMENT;
-    return;
-  }
-  actEnvironment.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
-});
 
 const settingsWrapper = ({ children }: PropsWithChildren) =>
   createElement(
@@ -65,20 +47,11 @@ describe("getTurnActiveStreamingAssistantMessageId", () => {
         }),
       ],
     });
-    const displayedSessionKey = agentSessionIdentityKey(session);
     const scrollToBottomOnSendRef: MutableRefObject<(() => void) | null> = { current: null };
     const harness = createHookHarness(
       () =>
         useAgentChatRenderedTranscript({
-          transcript: {
-            kind: "session",
-            session,
-            target: session,
-            workspaceId: "workspace-1",
-            displayedSessionKey,
-            shouldResetWindow: false,
-            notice: null,
-          },
+          transcript: buildSessionTranscript(session),
           runtimePresentation: RUNTIME_PRESENTATION,
           messagesContainerRef: createRef<HTMLDivElement>(),
           scrollToBottomOnSendRef,
@@ -115,20 +88,11 @@ describe("getTurnActiveStreamingAssistantMessageId", () => {
         }),
       ],
     });
-    const displayedSessionKey = agentSessionIdentityKey(session);
     const scrollToBottomOnSendRef: MutableRefObject<(() => void) | null> = { current: null };
     const harness = createHookHarness(
       () =>
         useAgentChatRenderedTranscript({
-          transcript: {
-            kind: "session",
-            session,
-            target: session,
-            workspaceId: "workspace-1",
-            displayedSessionKey,
-            shouldResetWindow: false,
-            notice: null,
-          },
+          transcript: buildSessionTranscript(session),
           runtimePresentation: RUNTIME_PRESENTATION,
           messagesContainerRef: createRef<HTMLDivElement>(),
           scrollToBottomOnSendRef,
@@ -167,21 +131,12 @@ describe("getTurnActiveStreamingAssistantMessageId", () => {
       status: "running",
       messages,
     });
-    const displayedSessionKey = agentSessionIdentityKey(session);
     const messagesContainerRef = createRef<HTMLDivElement>();
     const scrollToBottomOnSendRef: MutableRefObject<(() => void) | null> = { current: null };
     const harness = createHookHarness(
       (_props: { tick: number }) =>
         useAgentChatRenderedTranscript({
-          transcript: {
-            kind: "session",
-            session,
-            target: session,
-            workspaceId: "workspace-1",
-            displayedSessionKey,
-            shouldResetWindow: false,
-            notice: null,
-          },
+          transcript: buildSessionTranscript(session),
           runtimePresentation: RUNTIME_PRESENTATION,
           messagesContainerRef,
           scrollToBottomOnSendRef,
@@ -222,15 +177,7 @@ describe("getTurnActiveStreamingAssistantMessageId", () => {
     const harness = createHookHarness(
       (props: { session: ReturnType<typeof buildSession> }) =>
         useAgentChatRenderedTranscript({
-          transcript: {
-            kind: "session",
-            session: props.session,
-            target: props.session,
-            workspaceId: "workspace-1",
-            displayedSessionKey: agentSessionIdentityKey(props.session),
-            shouldResetWindow: false,
-            notice: null,
-          },
+          transcript: buildSessionTranscript(props.session),
           runtimePresentation: RUNTIME_PRESENTATION,
           messagesContainerRef,
           scrollToBottomOnSendRef,
@@ -278,15 +225,7 @@ describe("getTurnActiveStreamingAssistantMessageId", () => {
     const harness = createHookHarness(
       ({ session }: { session: ReturnType<typeof makeSession> }) => {
         const rendered = useAgentChatRenderedTranscript({
-          transcript: {
-            kind: "session",
-            session,
-            target: session,
-            workspaceId: "workspace-1",
-            displayedSessionKey: agentSessionIdentityKey(session),
-            shouldResetWindow: false,
-            notice: null,
-          },
+          transcript: buildSessionTranscript(session),
           runtimePresentation: RUNTIME_PRESENTATION,
           messagesContainerRef,
           scrollToBottomOnSendRef,

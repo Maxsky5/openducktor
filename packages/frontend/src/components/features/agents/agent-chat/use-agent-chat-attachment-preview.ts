@@ -3,7 +3,7 @@ import { embeddedRunner } from "@openducktor/frontend-core/connection/runner-sel
 import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import type { AgentChatComposerAttachment } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { AgentAttachmentReference } from "@openducktor/core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { resolveLocalAttachmentPreview, toBrowserFile } from "@/lib/local-attachment-files";
 import { useResourceSource } from "@/lib/use-resource-source";
@@ -87,30 +87,24 @@ export const useAgentChatAttachmentPreview = ({
 
   const { src: resolvedPreviewSrc, error: previewError } = previewSource(
     attachment,
+    previewable,
     fileSource,
     resource,
     failure,
   );
-  const latestPreviewSrc = useRef<string | null>(null);
-  useEffect(() => {
-    latestPreviewSrc.current = resolvedPreviewSrc;
-  }, [resolvedPreviewSrc]);
-  const markPreviewUnavailable = useCallback(
-    (failingSrc?: string) => {
-      if (failingSrc && latestPreviewSrc.current && failingSrc !== latestPreviewSrc.current) return;
-      setFailure({
-        id: attachment.id,
-        src: latestPreviewSrc.current,
-        message: readAttachmentPreviewLoadFailureMessage(attachment.name),
-      });
-      setDialogOpen(false);
-    },
-    [attachment.id, attachment.name],
-  );
+  const markPreviewUnavailable = (failingSrc?: string): void => {
+    if (failingSrc && resolvedPreviewSrc && failingSrc !== resolvedPreviewSrc) return;
+    setFailure({
+      id: attachment.id,
+      src: resolvedPreviewSrc,
+      message: readAttachmentPreviewLoadFailureMessage(attachment.name),
+    });
+    setDialogOpen(false);
+  };
   const isResolvingPreview =
     previewable && (attachment.file ? resolvedPreviewSrc === null : resource.isLoading);
   const showResolvedPreview = Boolean(resolvedPreviewSrc) && !previewError;
-  const requestPreviewOpen = useCallback((): string | null => {
+  const requestPreviewOpen = (): string | null => {
     if (isResolvingPreview) return null;
     if (showResolvedPreview) {
       setDialogOpen(true);
@@ -120,7 +114,7 @@ export const useAgentChatAttachmentPreview = ({
       previewError ??
       "The attachment preview is not available because the local file could not be resolved."
     );
-  }, [isResolvingPreview, showResolvedPreview, previewError]);
+  };
   return {
     dialogOpen,
     setDialogOpen,
@@ -138,12 +132,11 @@ export const readAttachmentPreviewLoadFailureMessage = (attachmentName: string):
 
 function previewSource(
   attachment: AgentChatAttachmentPreviewTarget,
+  previewable: boolean,
   fileSource: FileSource | null,
   resource: Pick<ReturnType<typeof useResourceSource>, "src" | "error">,
   failure: PreviewFailure | null,
 ) {
-  const previewable =
-    isPreviewableAttachmentKind(attachment.kind) && attachment.localPreviewAvailable !== false;
   let src = resource.src;
   if (!previewable) src = null;
   else if (attachment.file) src = fileSource?.file === attachment.file ? fileSource.src : null;

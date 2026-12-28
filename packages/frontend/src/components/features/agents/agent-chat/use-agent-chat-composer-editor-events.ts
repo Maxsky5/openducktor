@@ -6,14 +6,7 @@ import {
 } from "@openducktor/frontend-core/drafts/session-link-paste";
 import { toast } from "sonner";
 import type { AgentSkillReference, AgentSlashCommand } from "@openducktor/core";
-import {
-  type MutableRefObject,
-  type FocusEvent as ReactFocusEvent,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-  useCallback,
-} from "react";
-import { z } from "zod";
+import type { MutableRefObject, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { classifyAttachment } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
 import {
   type AgentChatComposerDraft,
@@ -25,14 +18,12 @@ import {
   handleComposerEditorKeyDown,
   type PullRequestMenuKeyboard,
 } from "./agent-chat-composer-editor-keydown";
-import { closeComposerAutocompleteMenus } from "./agent-chat-composer-menu-state";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { replaceComposerSelectionWithText } from "./agent-chat-composer-selection";
 import {
   AUTOCOMPLETE_NAVIGATION_KEYS,
   type ReferenceMenuState,
-  type SkillMenuState,
-  type SlashMenuState,
+  type TextMenuState,
 } from "./use-agent-chat-composer-editor-autocomplete";
 import type { ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
 import {
@@ -47,17 +38,13 @@ import {
 
 type ApplyEditResult = (result: ReturnType<typeof applyComposerDraftEdit>) => boolean;
 
-type ComposerBeforeInputEvent = {
+type ComposerEditorEvent = {
   currentTarget: HTMLDivElement;
   target: EventTarget;
-  nativeEvent: Event;
-  preventDefault(): void;
 };
 
-type ComposerPasteEvent = {
+type ComposerPasteEvent = ComposerEditorEvent & {
   clipboardData: DataTransfer;
-  currentTarget: HTMLDivElement;
-  target: EventTarget;
   preventDefault(): void;
 };
 
@@ -65,44 +52,14 @@ const isPastedImageFile = (file: File, mime?: string): boolean => {
   return classifyAttachment({ name: file.name, mime: mime || file.type }) === "image";
 };
 
-const readPastedImageFilesFromItems = (clipboardData: DataTransfer): File[] => {
-  const files: File[] = [];
-  for (const item of Array.from(clipboardData.items ?? [])) {
-    if (item.kind !== "file") {
-      continue;
-    }
-
-    const file = item.getAsFile();
-    if (!file || !isPastedImageFile(file, item.type)) {
-      continue;
-    }
-
-    files.push(file);
-  }
-
-  return files;
-};
-
-const readPastedImageFilesFromFiles = (clipboardData: DataTransfer): File[] => {
-  const files: File[] = [];
-  for (const file of Array.from(clipboardData.files ?? [])) {
-    if (!isPastedImageFile(file)) {
-      continue;
-    }
-
-    files.push(file);
-  }
-
-  return files;
-};
-
 const readPastedImageFiles = (clipboardData: DataTransfer): File[] => {
-  const itemFiles = readPastedImageFilesFromItems(clipboardData);
-  if (itemFiles.length > 0) {
-    return itemFiles;
-  }
-
-  return readPastedImageFilesFromFiles(clipboardData);
+  const itemFiles = Array.from(clipboardData.items).flatMap((item) => {
+    const file = item.getAsFile();
+    return file && isPastedImageFile(file, item.type) ? [file] : [];
+  });
+  return itemFiles.length > 0
+    ? itemFiles
+    : Array.from(clipboardData.files).filter((file) => isPastedImageFile(file));
 };
 
 const selectComposerContents = (root: HTMLElement): boolean => {
@@ -156,9 +113,9 @@ type UseAgentChatComposerEditorEventsArgs = {
     | "resolveSelectionTargetForLineBreak"
     | "focusTextSegmentWithMemory"
   >;
-  slashMenuState: SlashMenuState | null;
+  slashMenuState: TextMenuState | null;
   referenceMenuState: ReferenceMenuState | null;
-  skillMenuState: SkillMenuState | null;
+  skillMenuState: TextMenuState | null;
   pullRequestMenu: PullRequestMenuKeyboard;
   filteredSlashCommands: AgentSlashCommand[];
   filteredSkills: AgentSkillReference[];
@@ -166,10 +123,7 @@ type UseAgentChatComposerEditorEventsArgs = {
   activeSlashIndex: number;
   activeSkillIndex: number;
   activeReferenceIndex: number;
-  closeSlashMenu: () => void;
-  closeReferenceMenu: () => void;
-  closeSkillMenu: () => void;
-  closePullRequestMenu: () => void;
+  closeMenus: () => void;
   syncMenusForSelectionTarget: (
     sourceDraft: AgentChatComposerDraft,
     selectionTarget: TextSelectionTarget | null,
@@ -178,8 +132,8 @@ type UseAgentChatComposerEditorEventsArgs = {
   moveActiveSlashIndex: (direction: 1 | -1) => boolean;
   moveActiveSkillIndex: (direction: 1 | -1) => boolean;
   applyEditResult: ApplyEditResult;
-  clearComposerContents: () => boolean;
-  insertNewlineAtSelectionTarget: (selectionTarget: TextSelectionTarget | null) => boolean;
+  clearComposerContents: () => void;
+  insertNewlineAtSelectionTarget: (selectionTarget: TextSelectionTarget | null) => void;
   selectSlashCommand: (command: AgentSlashCommand) => void;
   selectSkillReference: (skill: AgentSkillReference) => void;
   selectReference: (item: ReferenceMenuItem) => void;
@@ -208,10 +162,7 @@ export const useAgentChatComposerEditorEvents = ({
   activeSlashIndex,
   activeSkillIndex,
   activeReferenceIndex,
-  closeSlashMenu,
-  closeReferenceMenu,
-  closeSkillMenu,
-  closePullRequestMenu,
+  closeMenus,
   syncMenusForSelectionTarget,
   moveActiveReferenceIndex,
   moveActiveSlashIndex,
@@ -226,364 +177,186 @@ export const useAgentChatComposerEditorEvents = ({
   promptRecall,
   prediction,
 }: UseAgentChatComposerEditorEventsArgs) => {
-  const handleEditorInput = useCallback(
-    (root: HTMLDivElement) => {
-      const activeSelection = readActiveTextSelection(root);
-      const nextDraft = parseComposerDraftFromRoot(root, latestDraftRef.current);
-      const activeSelectionTarget = resolveSelectionTargetFromActiveSelection(
+  const handleEditorInput = (root: HTMLDivElement): void => {
+    const activeSelection = readActiveTextSelection(root);
+    const nextDraft = parseComposerDraftFromRoot(root, latestDraftRef.current);
+    const activeSelectionTarget = resolveSelectionTargetFromActiveSelection(
+      nextDraft,
+      activeSelection,
+    );
+    const nextSelectionTarget =
+      activeSelectionTarget ??
+      deriveTextSelectionTargetAfterInput(
         nextDraft,
-        activeSelection,
+        selection.getPendingInputState(),
+        selection.getRememberedSelectionTarget(),
       );
-      const nextSelectionTarget =
-        activeSelectionTarget ??
-        deriveTextSelectionTargetAfterInput(
-          nextDraft,
-          selection.getPendingInputState(),
-          selection.getRememberedSelectionTarget(),
-        );
 
-      selection.rememberSelectionTarget(nextDraft, nextSelectionTarget);
-      latestDraftRef.current = nextDraft;
-      if (activeSelectionTarget) {
-        selection.setPendingFocusTarget(null);
-      } else if (nextSelectionTarget) {
-        const didFocusSelectionTarget = selection.focusTextSegment(
-          nextSelectionTarget.segmentId,
-          nextSelectionTarget.offset,
-        );
-        selection.setPendingFocusTarget(didFocusSelectionTarget ? null : nextSelectionTarget);
-      } else {
-        selection.setPendingFocusTarget(null);
-      }
-      selection.clearPendingInputState();
-      onDraftChange(nextDraft);
-      onEditorInput();
-      syncMenusForSelectionTarget(nextDraft, nextSelectionTarget);
-    },
-    [latestDraftRef, onDraftChange, onEditorInput, selection, syncMenusForSelectionTarget],
-  );
+    selection.rememberSelectionTarget(nextDraft, nextSelectionTarget);
+    latestDraftRef.current = nextDraft;
+    if (activeSelectionTarget) {
+      selection.setPendingFocusTarget(null);
+    } else if (nextSelectionTarget) {
+      const didFocusSelectionTarget = selection.focusTextSegment(
+        nextSelectionTarget.segmentId,
+        nextSelectionTarget.offset,
+      );
+      selection.setPendingFocusTarget(didFocusSelectionTarget ? null : nextSelectionTarget);
+    } else {
+      selection.setPendingFocusTarget(null);
+    }
+    selection.clearPendingInputState();
+    onDraftChange(nextDraft);
+    onEditorInput();
+    syncMenusForSelectionTarget(nextDraft, nextSelectionTarget);
+  };
 
   /**
    * Turns the session links of text that the user just pasted into the chips that the host
    * confirms. The text is already in the draft, so a send during the check sends it as text.
    */
-  const convertPastedText = useCallback(
-    (text: string, resolve: (text: string) => Promise<AgentChatComposerSegment[] | null>) => {
-      const caretAtPaste = resolveTextSelectionTarget(
-        latestDraftRef.current,
-        selection.getRememberedSelectionTarget(),
-      );
-      if (!caretAtPaste) return;
-      void convertPastedSessionLinks({
-        text,
-        draftAtPaste: latestDraftRef.current,
-        caretAtPaste,
-        resolve,
-        readCurrent: () => ({
-          draft: latestDraftRef.current,
-          caret: resolveTextSelectionTarget(
-            latestDraftRef.current,
-            selection.getRememberedSelectionTarget(),
-          ),
-        }),
-      }).then(
-        (result) => {
-          if (result) applyEditResult(result);
-        },
-        (error) => {
-          toast.error(SESSION_LINK_CHECK_FAILED_TITLE, {
-            description: sessionLinkCheckFailedDescription(error),
-          });
-        },
-      );
-    },
-    [applyEditResult, latestDraftRef, selection],
-  );
-
-  const handleEditorPaste = useCallback(
-    (event: ComposerPasteEvent) => {
-      if (disabled) {
-        return;
-      }
-
-      const imageFiles = readPastedImageFiles(event.clipboardData);
-      if (imageFiles.length > 0) {
-        event.preventDefault();
-        selection.clearPendingInputState();
-        closeComposerAutocompleteMenus({
-          closeSlashMenu,
-          closeReferenceMenu,
-          closeSkillMenu,
-          closePullRequestMenu,
+  const convertPastedText = (
+    text: string,
+    resolve: (text: string) => Promise<AgentChatComposerSegment[] | null>,
+  ): void => {
+    const readCaret = () =>
+      resolveTextSelectionTarget(latestDraftRef.current, selection.getRememberedSelectionTarget());
+    const caretAtPaste = readCaret();
+    if (!caretAtPaste) return;
+    void convertPastedSessionLinks({
+      text,
+      draftAtPaste: latestDraftRef.current,
+      caretAtPaste,
+      resolve,
+      readCurrent: () => ({ draft: latestDraftRef.current, caret: readCaret() }),
+    }).then(
+      (result) => {
+        if (result) applyEditResult(result);
+      },
+      (error) => {
+        toast.error(SESSION_LINK_CHECK_FAILED_TITLE, {
+          description: sessionLinkCheckFailedDescription(error),
         });
-        onAddFiles(imageFiles);
-        return;
-      }
+      },
+    );
+  };
 
-      const clipboardTypes = Array.from(event.clipboardData.types ?? []);
-      const hasPlainText = clipboardTypes.includes("text/plain");
-      if (!hasPlainText) {
-        event.preventDefault();
-        selection.clearPendingInputState();
-        return;
-      }
+  /** The caret of an event in the editor, which it repairs when the browser lost it. */
+  const resolveCaret = (event: ComposerEditorEvent): TextSelectionTarget | null => {
+    const sourceDraft = latestDraftRef.current;
+    return resolveSelectionTargetFromActiveSelection(
+      sourceDraft,
+      selection.resolveActiveTextSelection(event.currentTarget, sourceDraft, event.target),
+    );
+  };
 
-      event.preventDefault();
+  const handleEditorPaste = (event: ComposerPasteEvent): void => {
+    if (disabled) {
+      return;
+    }
 
-      const plainText = event.clipboardData.getData("text/plain");
-      const sourceDraft = latestDraftRef.current;
-      const activeSelection = selection.resolveActiveTextSelection(
-        event.currentTarget,
-        sourceDraft,
-        event.target,
-      );
-      const selectionTarget = resolveSelectionTargetFromActiveSelection(
-        sourceDraft,
-        activeSelection,
-      );
-      selection.rememberSelectionTarget(sourceDraft, selectionTarget);
-      selection.setPendingInputState(
-        selectionTarget
-          ? {
-              ...selectionTarget,
-              inputType: "insertFromPaste",
-              data: plainText,
-            }
-          : null,
-      );
+    event.preventDefault();
+    const imageFiles = readPastedImageFiles(event.clipboardData);
+    if (imageFiles.length > 0) {
+      selection.clearPendingInputState();
+      closeMenus();
+      onAddFiles(imageFiles);
+      return;
+    }
 
-      if (!replaceComposerSelectionWithText(event.currentTarget, plainText)) {
-        return;
-      }
+    if (!event.clipboardData.types.includes("text/plain")) {
+      selection.clearPendingInputState();
+      return;
+    }
 
-      closeComposerAutocompleteMenus({
-        closeSlashMenu,
-        closeReferenceMenu,
-        closeSkillMenu,
-        closePullRequestMenu,
-      });
-      handleEditorInput(event.currentTarget);
-      if (resolvePastedText) {
-        convertPastedText(plainText, resolvePastedText);
-      }
-    },
-    [
-      closeReferenceMenu,
-      closeSkillMenu,
-      closePullRequestMenu,
-      closeSlashMenu,
-      convertPastedText,
+    const plainText = event.clipboardData.getData("text/plain");
+    const caret = resolveCaret(event);
+    selection.rememberSelectionTarget(latestDraftRef.current, caret);
+    selection.setPendingInputState(caret && { ...caret, data: plainText });
+
+    if (!replaceComposerSelectionWithText(event.currentTarget, plainText)) {
+      return;
+    }
+
+    closeMenus();
+    handleEditorInput(event.currentTarget);
+    if (resolvePastedText) {
+      convertPastedText(plainText, resolvePastedText);
+    }
+  };
+
+  const handleEditorBeforeInput = (event: ComposerEditorEvent): void => {
+    const caret = resolveCaret(event);
+    selection.clearPendingInputState();
+    if (caret) {
+      selection.rememberSelectionTarget(latestDraftRef.current, caret);
+    }
+  };
+
+  const syncMenusFromEvent = (event: ComposerEditorEvent): void => {
+    const caret = resolveCaret(event);
+    selection.rememberSelectionTarget(latestDraftRef.current, caret);
+    syncMenusForSelectionTarget(latestDraftRef.current, caret);
+  };
+
+  const handleEditorKeyUp = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (AUTOCOMPLETE_NAVIGATION_KEYS.has(event.key)) {
+      return;
+    }
+
+    const sourceDraft = latestDraftRef.current;
+    const activeSelection = readActiveTextSelection(event.currentTarget, event.target);
+    const selectionTarget =
+      resolveSelectionTargetFromActiveSelection(sourceDraft, activeSelection) ??
+      resolveTextSelectionTarget(sourceDraft, selection.getRememberedSelectionTarget());
+
+    selection.rememberSelectionTarget(sourceDraft, selectionTarget);
+    syncMenusForSelectionTarget(sourceDraft, selectionTarget);
+  };
+
+  const handleEditorKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    handleComposerEditorKeyDown({
+      event,
+      root: event.currentTarget,
+      sourceDraft: latestDraftRef.current,
+      activeSelection: readActiveTextSelection(event.currentTarget, event.target),
       disabled,
-      handleEditorInput,
-      latestDraftRef,
-      onAddFiles,
-      resolvePastedText,
       selection,
-    ],
-  );
-
-  const handleEditorBeforeInput = useCallback(
-    (event: ComposerBeforeInputEvent) => {
-      const sourceDraft = latestDraftRef.current;
-      const activeSelection = selection.resolveActiveTextSelection(
-        event.currentTarget,
-        sourceDraft,
-        event.target,
-      );
-      const inputTypeResult = z
-        .string()
-        .safeParse("inputType" in event.nativeEvent ? event.nativeEvent.inputType : null);
-      const dataResult = z
-        .string()
-        .safeParse("data" in event.nativeEvent ? event.nativeEvent.data : null);
-      const inputType = inputTypeResult.success ? inputTypeResult.data : null;
-      const data = dataResult.success ? dataResult.data : null;
-      const selectionTarget = resolveSelectionTargetFromActiveSelection(
-        sourceDraft,
-        activeSelection,
-      );
-
-      if (selectionTarget) {
-        selection.rememberSelectionTarget(sourceDraft, selectionTarget);
-        selection.setPendingInputState({
-          ...selectionTarget,
-          inputType,
-          data,
-        });
-      } else {
-        selection.clearPendingInputState();
-      }
-
-      if (inputType !== "insertLineBreak" && inputType !== "insertParagraph") {
-        if (
-          (inputType === "deleteContentBackward" ||
-            inputType === "deleteContentForward" ||
-            inputType === "deleteByCut") &&
-          isComposerContentFullySelected(event.currentTarget)
-        ) {
-          event.preventDefault();
-          void clearComposerContents();
-        }
-        return;
-      }
-
-      event.preventDefault();
-      closeComposerAutocompleteMenus({
-        closeSlashMenu,
-        closeReferenceMenu,
-        closeSkillMenu,
-        closePullRequestMenu,
-      });
-
-      void insertNewlineAtSelectionTarget(
-        selection.resolveSelectionTargetForLineBreak(
-          event.currentTarget,
-          sourceDraft,
-          activeSelection,
-        ),
-      );
-    },
-    [
-      clearComposerContents,
-      closeReferenceMenu,
-      closeSkillMenu,
-      closePullRequestMenu,
-      closeSlashMenu,
-      insertNewlineAtSelectionTarget,
-      latestDraftRef,
-      selection,
-    ],
-  );
-
-  const syncMenusFromRoot = useCallback(
-    (
-      root: HTMLDivElement,
-      sourceDraft: AgentChatComposerDraft,
-      eventTarget?: EventTarget | null,
-    ) => {
-      const activeSelection = selection.resolveActiveTextSelection(root, sourceDraft, eventTarget);
-      const selectionTarget = resolveSelectionTargetFromActiveSelection(
-        sourceDraft,
-        activeSelection,
-      );
-      selection.rememberSelectionTarget(sourceDraft, selectionTarget);
-      syncMenusForSelectionTarget(sourceDraft, selectionTarget);
-    },
-    [selection, syncMenusForSelectionTarget],
-  );
-
-  const handleEditorFocus = useCallback(
-    (event: ReactFocusEvent<HTMLDivElement>) => {
-      syncMenusFromRoot(event.currentTarget, latestDraftRef.current, event.target);
-    },
-    [latestDraftRef, syncMenusFromRoot],
-  );
-
-  const handleEditorClick = useCallback(
-    (event: ReactMouseEvent<HTMLDivElement>) => {
-      syncMenusFromRoot(event.currentTarget, latestDraftRef.current, event.target);
-    },
-    [latestDraftRef, syncMenusFromRoot],
-  );
-
-  const handleEditorKeyUp = useCallback(
-    (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (AUTOCOMPLETE_NAVIGATION_KEYS.has(event.key)) {
-        return;
-      }
-
-      const sourceDraft = latestDraftRef.current;
-      const activeSelection = readActiveTextSelection(event.currentTarget, event.target);
-      const selectionTarget =
-        resolveSelectionTargetFromActiveSelection(sourceDraft, activeSelection) ??
-        resolveTextSelectionTarget(sourceDraft, selection.getRememberedSelectionTarget());
-
-      selection.rememberSelectionTarget(sourceDraft, selectionTarget);
-      syncMenusForSelectionTarget(sourceDraft, selectionTarget);
-    },
-    [latestDraftRef, selection, syncMenusForSelectionTarget],
-  );
-
-  const handleEditorKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      handleComposerEditorKeyDown({
-        event,
-        root: event.currentTarget,
-        sourceDraft: latestDraftRef.current,
-        activeSelection: readActiveTextSelection(event.currentTarget, event.target),
-        disabled,
-        selection,
-        selectComposerContents,
-        isComposerContentFullySelected,
-        referenceMenuState,
-        slashMenuState,
-        skillMenuState,
-        pullRequestMenu,
-        filteredSlashCommands,
-        filteredSkills,
-        referenceMenuItems,
-        activeSlashIndex,
-        activeSkillIndex,
-        activeReferenceIndex,
-        moveActiveReferenceIndex,
-        moveActiveSlashIndex,
-        moveActiveSkillIndex,
-        closeSlashMenu,
-        closeReferenceMenu,
-        closeSkillMenu,
-        closePullRequestMenu,
-        primaryMode,
-        onSend,
-        clearComposerContents,
-        insertNewlineAtSelectionTarget,
-        selectSlashCommand,
-        selectSkillReference,
-        selectReference,
-        applyEditResult,
-        promptRecall,
-        prediction,
-      });
-    },
-    [
-      prediction,
-      activeReferenceIndex,
-      activeSlashIndex,
-      activeSkillIndex,
-      applyEditResult,
-      clearComposerContents,
-      closeReferenceMenu,
-      closeSlashMenu,
-      closeSkillMenu,
-      closePullRequestMenu,
-      disabled,
+      selectComposerContents,
+      isComposerContentFullySelected,
       referenceMenuState,
+      slashMenuState,
+      skillMenuState,
+      pullRequestMenu,
       filteredSlashCommands,
       filteredSkills,
       referenceMenuItems,
-      insertNewlineAtSelectionTarget,
-      latestDraftRef,
+      activeSlashIndex,
+      activeSkillIndex,
+      activeReferenceIndex,
       moveActiveReferenceIndex,
       moveActiveSlashIndex,
       moveActiveSkillIndex,
+      closeMenus,
       primaryMode,
       onSend,
-      promptRecall,
-      pullRequestMenu,
-      selectReference,
+      clearComposerContents,
+      insertNewlineAtSelectionTarget,
       selectSlashCommand,
       selectSkillReference,
-      selection,
-      skillMenuState,
-      slashMenuState,
-    ],
-  );
+      selectReference,
+      applyEditResult,
+      promptRecall,
+      prediction,
+    });
+  };
 
   return {
     handleEditorInput,
     handleEditorPaste,
     handleEditorBeforeInput,
-    handleEditorFocus,
-    handleEditorClick,
+    handleEditorFocus: syncMenusFromEvent,
+    handleEditorClick: syncMenusFromEvent,
     handleEditorKeyUp,
     handleEditorKeyDown,
   };

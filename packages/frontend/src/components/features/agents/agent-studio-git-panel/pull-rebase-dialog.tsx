@@ -25,14 +25,6 @@ export const PullRebaseDialog = memo(function PullRebaseDialog({
   return (
     <GitConfirmationDialog
       open={pendingPullRebase != null}
-      onOpenChange={(open) => {
-        if (isRebasing) {
-          return;
-        }
-        if (!open) {
-          onCancel();
-        }
-      }}
       title="Confirm pull with rebase"
       description={
         <>

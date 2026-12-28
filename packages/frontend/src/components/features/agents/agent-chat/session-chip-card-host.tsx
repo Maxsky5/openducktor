@@ -43,14 +43,14 @@ const readCard = async (
   return { anchor: chip, entry, branch: branch.name ?? null };
 };
 
-/**
- * Listens to the pointer over session chips of the document. It opens the card of a chip when the
- * pointer rested on it for the open delay and its facts are read, and closes the card a moment
- * after the pointer leaves the chip or the card. It returns the function that stops listening.
- */
 /** The listener of the session cards: it stops, or keeps the open card while the pointer is on it. */
 type SessionCardListener = { stop: () => void; keepOpen: () => void; closeSoon: () => void };
 
+/**
+ * Listens to the pointer over session chips of the document. It opens the card of a chip when the
+ * pointer rested on it for the open delay and its facts are read, and closes the card a moment
+ * after the pointer leaves the chip or the card.
+ */
 const listenForSessionCards = (
   queryClient: QueryClient,
   setCard: (card: OpenCard | null) => void,

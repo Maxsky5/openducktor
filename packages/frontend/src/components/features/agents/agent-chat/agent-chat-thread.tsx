@@ -54,8 +54,7 @@ import {
   getVisibleSessionTodos,
 } from "@openducktor/frontend-core/sessions/session-view/agent-session-todo-panel-model";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
-import { ScrollToBottomButton } from "./scroll-to-bottom-button";
-import { ScrollToTopButton } from "./scroll-to-top-button";
+import { ScrollToEdgeButton } from "./scroll-to-edge-button";
 import {
   type AgentChatRenderedTurn,
   type AgentChatTranscriptView,
@@ -268,8 +267,13 @@ export function AgentChatThread({
                           </TranscriptSessionsContext>
                           {session ? (
                             <div className="[@container_transcript_(height<7rem)]:hidden">
-                              <ScrollToTopButton visible={!isNearTop} onClick={scrollToTop} />
-                              <ScrollToBottomButton
+                              <ScrollToEdgeButton
+                                edge="top"
+                                visible={!isNearTop}
+                                onClick={scrollToTop}
+                              />
+                              <ScrollToEdgeButton
+                                edge="bottom"
                                 visible={!isNearBottom}
                                 onClick={scrollToBottom}
                               />

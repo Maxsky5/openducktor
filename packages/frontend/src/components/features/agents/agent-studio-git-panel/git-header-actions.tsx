@@ -209,34 +209,24 @@ export function GitActionRow({
       },
       {
         id: "git-pull" as const,
-        run: () => {
-          void pullFromUpstream?.();
-        },
-        disabledReason: canPull && pullFromUpstream ? null : pullTooltip,
+        run: () => void pullFromUpstream?.(),
+        disabledReason: canPull ? null : pullTooltip,
       },
       {
         id: "git-push" as const,
-        run: () => {
-          void pushBranch?.();
-        },
-        disabledReason: canPush && pushBranch ? null : pushTooltip,
+        run: () => void pushBranch?.(),
+        disabledReason: canPush ? null : pushTooltip,
       },
       {
         id: "git-rebase" as const,
-        run: () => {
-          void rebaseOntoTarget?.();
-        },
-        disabledReason: canRebase && !isRepositoryMode && rebaseOntoTarget ? null : rebaseTooltip,
+        run: () => void rebaseOntoTarget?.(),
+        disabledReason: canRebase ? null : rebaseTooltip,
       },
       {
         id: "git-detect-pr" as const,
-        run: () => {
-          void onDetectPullRequest?.();
-        },
+        run: () => void onDetectPullRequest?.(),
         disabledReason:
-          actionState.showDetectPullRequest &&
-          !actionState.isDetectingPullRequest &&
-          onDetectPullRequest
+          actionState.showDetectPullRequest && !actionState.isDetectingPullRequest
             ? actionState.detectPullRequestDisabledReason
             : "PR detection is unavailable.",
       },
@@ -268,23 +258,17 @@ export function GitActionRow({
             wrapTrigger
           />
         )}
-        <span className="inline-flex" data-testid="agent-studio-git-pull-tooltip-trigger">
-          <GitActionIconButton
-            shortcutId="git-pull"
-            testId="agent-studio-git-pull-button"
-            srLabel="Pull from upstream"
-            icon={ArrowDown}
-            onClick={runAction(pullFromUpstream)}
-            disabled={!canPull}
-            tooltip={pullTooltip}
-            badge={countBadge(
-              "agent-studio-git-upstream-behind-count",
-              pushBehindCount,
-              BEHIND_TONE,
-            )}
-            wrapTrigger
-          />
-        </span>
+        <GitActionIconButton
+          shortcutId="git-pull"
+          testId="agent-studio-git-pull-button"
+          srLabel="Pull from upstream"
+          icon={ArrowDown}
+          onClick={runAction(pullFromUpstream)}
+          disabled={!canPull}
+          tooltip={pullTooltip}
+          badge={countBadge("agent-studio-git-upstream-behind-count", pushBehindCount, BEHIND_TONE)}
+          wrapTrigger
+        />
         <GitActionIconButton
           shortcutId="git-push"
           testId="agent-studio-git-push-button"

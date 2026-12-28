@@ -92,9 +92,7 @@ function readHistoryColumns(): HistoryColumnsState {
   try {
     const saved = globalThis.localStorage.getItem(HISTORY_COLUMNS_STORAGE_KEY);
     if (saved === null) return DEFAULT_HISTORY_COLUMNS;
-    const parsed = savedColumnsSchema.safeParse(JSON.parse(saved));
-    if (!parsed.success) throw new Error("The saved History columns are invalid.");
-    return normalizeHistoryColumns(parsed.data);
+    return normalizeHistoryColumns(savedColumnsSchema.parse(JSON.parse(saved)));
   } catch (error) {
     console.error("[git-panel] Failed to read the History columns.", { error });
     return DEFAULT_HISTORY_COLUMNS;

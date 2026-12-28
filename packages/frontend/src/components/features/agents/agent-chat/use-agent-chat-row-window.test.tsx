@@ -29,7 +29,6 @@ function WindowedTranscript({ rows }: { rows: AgentChatTranscriptRow[] }): React
       rows,
       turnAnchors: [],
       displayedSessionKey: "session-1",
-      shouldResetForTranscriptLoad: false,
       isFollowingLatestWindow: () => false,
       messagesContainerRef: containerRef,
     });
@@ -101,7 +100,6 @@ describe("useAgentChatRowWindow", () => {
           rows,
           turnAnchors: [],
           displayedSessionKey: "session-1",
-          shouldResetForTranscriptLoad: false,
           isFollowingLatestWindow: () => false,
           messagesContainerRef: containerRef,
         }),

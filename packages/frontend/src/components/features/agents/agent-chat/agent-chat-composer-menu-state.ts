@@ -1,12 +1,5 @@
 import type { ModelMentionResults } from "@openducktor/frontend-core/sessions/composer/model-mentions";
 
-type ComposerMenuClosers = {
-  closeSlashMenu: () => void;
-  closeReferenceMenu: () => void;
-  closeSkillMenu: () => void;
-  closePullRequestMenu: () => void;
-};
-
 type ReferenceMenuVisibilityState = {
   itemCount: number;
   modelResults: ModelMentionResults | undefined;
@@ -71,15 +64,3 @@ export const resolveAgentChatComposerReferenceMenuVisibility = ({
     shouldRenderMenu,
   };
 };
-
-export function closeComposerAutocompleteMenus({
-  closeSlashMenu,
-  closeReferenceMenu,
-  closeSkillMenu,
-  closePullRequestMenu,
-}: ComposerMenuClosers): void {
-  closeSlashMenu();
-  closeReferenceMenu();
-  closeSkillMenu();
-  closePullRequestMenu();
-}

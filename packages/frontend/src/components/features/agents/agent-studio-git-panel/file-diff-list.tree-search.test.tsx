@@ -32,12 +32,10 @@ function NavigableFileDiffListHarness({
   files = TREE_FILES,
   initialViewMode = "tree",
   initialExpandedFiles = [],
-  preloadLimit = 0,
 }: {
   files?: readonly string[];
   initialViewMode?: FileListViewMode;
   initialExpandedFiles?: readonly string[];
-  preloadLimit?: number;
 }): ReactElement {
   const fileDiffs = useMemo(() => files.map(toFileDiff), [files]);
   const [viewMode, setViewMode] = useState<FileListViewMode>(initialViewMode);
@@ -80,7 +78,6 @@ function NavigableFileDiffListHarness({
           expandedFiles={expandedFiles}
           onToggleFile={toggleFile}
           onViewFile={null}
-          preloadLimit={preloadLimit}
           rowActions={null}
           changingKey={null}
         />
@@ -290,7 +287,7 @@ describe("FileDiffList tree view and search", () => {
   });
 
   test("preloads the files that the list shows, in their order", () => {
-    render(<NavigableFileDiffListHarness files={["z.ts", "src/a.ts"]} preloadLimit={1} />);
+    render(<NavigableFileDiffListHarness files={["z.ts", "src/a.ts"]} />);
     // The tree lists directories before files.
     expect(preloadedFiles()).toEqual(["src/a.ts"]);
 

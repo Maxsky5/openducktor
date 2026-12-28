@@ -16,21 +16,14 @@ import type {
 import type { AgentChatThreadModel } from "./agent-chat.types";
 import type { AgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
 
-const EMPTY_SUBAGENT_PENDING_APPROVAL_COUNTS = Object.freeze<Record<string, number>>({});
-const EMPTY_SUBAGENT_PENDING_QUESTION_COUNTS = Object.freeze<Record<string, number>>({});
-
-type AgentChatThreadComposerActivity = {
-  isStarting: boolean;
-  isSending: boolean;
-} | null;
-
 type UseAgentChatThreadModelArgs = {
   modelCatalog: AgentModelCatalog | null;
   transcript: AgentChatTranscriptPresentation;
   interactionEnabled: boolean;
   runtimePresentation: AgentChatRuntimePresentation;
   isSessionWorking: boolean;
-  composerActivity: AgentChatThreadComposerActivity;
+  isStarting: boolean;
+  isSending: boolean;
   sessionAuxiliaryError: string | null;
   emptyState: AgentChatEmptyStateModel | null;
   pendingApprovalRequests: readonly AgentApprovalRequest[];
@@ -53,7 +46,8 @@ export function useAgentChatThreadModel({
   interactionEnabled,
   runtimePresentation,
   isSessionWorking,
-  composerActivity,
+  isStarting,
+  isSending,
   sessionAuxiliaryError,
   emptyState,
   pendingApprovalRequests,
@@ -98,14 +92,12 @@ export function useAgentChatThreadModel({
       isSessionWorking,
       isInteractionEnabled: interactionEnabled,
       emptyState,
-      isStarting: composerActivity?.isStarting ?? false,
-      isSending: composerActivity?.isSending ?? false,
+      isStarting,
+      isSending,
       pendingApprovalRequests,
       pendingQuestionRequests,
-      subagentPendingApprovalCountBySessionKey:
-        subagentPendingApprovalCountBySessionKey ?? EMPTY_SUBAGENT_PENDING_APPROVAL_COUNTS,
-      subagentPendingQuestionCountBySessionKey:
-        subagentPendingQuestionCountBySessionKey ?? EMPTY_SUBAGENT_PENDING_QUESTION_COUNTS,
+      subagentPendingApprovalCountBySessionKey,
+      subagentPendingQuestionCountBySessionKey,
       todos,
       sessionAccentColor,
       canSubmitQuestionAnswers,
@@ -128,12 +120,13 @@ export function useAgentChatThreadModel({
       approvals,
       canReplyToApprovalRequests,
       canSubmitQuestionAnswers,
-      composerActivity,
       emptyState,
       handleToggleTodoPanel,
       interactionEnabled,
       interruptedTurnResume,
+      isSending,
       isSessionWorking,
+      isStarting,
       messagesContainerRef,
       modelCatalog,
       onLoadEarlierHistory,

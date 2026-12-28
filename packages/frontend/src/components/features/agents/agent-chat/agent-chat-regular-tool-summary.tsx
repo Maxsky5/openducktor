@@ -18,7 +18,7 @@ import { SessionToolStatusIcon } from "./agent-chat-session-tool-status";
 import { SessionToolTargetChip } from "./agent-chat-session-tool-target";
 import { ToolMessageTiming } from "./agent-chat-tool-message-timing";
 import { ToolCallIcon } from "./agent-chat-tool-status";
-import { useValueAtMount } from "./use-value-at-mount";
+import { useValueAtMount } from "@openducktor/frontend-core/lib/use-value-at-mount";
 
 type RegularToolSummaryProps = {
   meta: ToolMeta;

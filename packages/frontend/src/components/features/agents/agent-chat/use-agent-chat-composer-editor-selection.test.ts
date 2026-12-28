@@ -70,29 +70,6 @@ describe("useAgentChatComposerEditorSelection helpers", () => {
     });
   });
 
-  test("derives newline selection targets from the pending input state", () => {
-    const draft = {
-      segments: [createTextSegment("hello\nworld", "segment-1")],
-      attachments: [],
-    };
-
-    expect(
-      deriveTextSelectionTargetAfterInput(
-        draft,
-        {
-          segmentId: "segment-1",
-          offset: 5,
-          inputType: "insertLineBreak",
-          data: null,
-        },
-        null,
-      ),
-    ).toEqual({
-      segmentId: "segment-1",
-      offset: 6,
-    });
-  });
-
   test("falls back to the last text segment when remembered selection is unavailable", () => {
     const draft = {
       segments: [

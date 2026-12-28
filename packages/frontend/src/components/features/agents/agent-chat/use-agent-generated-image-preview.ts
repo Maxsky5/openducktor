@@ -27,9 +27,7 @@ export const useAgentGeneratedImagePreview = (
     // react-doctor-disable-next-line react-doctor/no-create-object-url-without-revoke
     const src = URL.createObjectURL(blob);
     const image = new Image();
-    let active = true;
     image.onload = () => {
-      if (!active) return;
       setPreview(
         image.naturalWidth > 0 && image.naturalHeight > 0
           ? { blob, src, error: null }
@@ -37,11 +35,10 @@ export const useAgentGeneratedImagePreview = (
       );
     };
     image.onerror = () => {
-      if (active) setPreview({ blob, src: null, error: DECODE_ERROR });
+      setPreview({ blob, src: null, error: DECODE_ERROR });
     };
     image.src = src;
     return () => {
-      active = false;
       image.onload = null;
       image.onerror = null;
       image.src = "";

@@ -16,25 +16,25 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type RefObject,
-  useCallback,
   useLayoutEffect,
-  useMemo,
   useRef,
 } from "react";
 import {
   type AgentChatComposerDraft,
+  type AgentChatComposerDraftEdit,
   type AgentChatComposerSegment,
   applyComposerDraftEdit,
   createTextSegment,
   acceptedPredictionDraft,
-  normalizeComposerDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import type { SessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import type { PullRequestMenuKeyboard } from "./agent-chat-composer-editor-keydown";
-import { closeComposerAutocompleteMenus } from "./agent-chat-composer-menu-state";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
-import { useAgentChatComposerEditorAutocomplete } from "./use-agent-chat-composer-editor-autocomplete";
+import {
+  type TextMenuState,
+  useAgentChatComposerEditorAutocomplete,
+} from "./use-agent-chat-composer-editor-autocomplete";
 import {
   referenceDraftEdit,
   type ReferenceMenuItem,
@@ -149,7 +149,6 @@ export const useAgentChatComposerEditor = ({
     clearPendingInputState,
     focusTextSegment,
     setPendingFocusTarget,
-    focusLastTextSegment: focusLastTextSegmentFromSelection,
   } = selection;
   const autocomplete = useAgentChatComposerEditorAutocomplete({
     disabled,
@@ -190,9 +189,7 @@ export const useAgentChatComposerEditor = ({
     activePullRequestIndex,
     dismissPullRequestMenu,
     moveActivePullRequestIndex,
-    closeSlashMenu,
-    closeReferenceMenu,
-    closeSkillMenu,
+    closeMenus,
     closePullRequestMenu,
     syncMenusForSelectionTarget,
     moveActiveReferenceIndex,
@@ -200,108 +197,55 @@ export const useAgentChatComposerEditor = ({
     moveActiveSkillIndex,
   } = autocomplete;
 
-  const applyEditResult = useCallback(
-    (result: ReturnType<typeof applyComposerDraftEdit>) => {
-      if (!result) {
-        return false;
-      }
-
-      clearPendingInputState();
-      latestDraftRef.current = result.draft;
-      rememberSelectionTarget(result.draft, result.focusTarget);
-
-      onDraftChange(result.draft);
-      onEditorInput();
-
-      if (result.focusTarget) {
-        focusTextSegment(result.focusTarget.segmentId, result.focusTarget.offset);
-        setPendingFocusTarget(result.focusTarget);
-      } else {
-        setPendingFocusTarget(null);
-      }
-      return true;
-    },
-    [
-      clearPendingInputState,
-      focusTextSegment,
-      onDraftChange,
-      onEditorInput,
-      rememberSelectionTarget,
-      setPendingFocusTarget,
-    ],
-  );
-
-  const insertNewlineAtSelectionTarget = useCallback(
-    (selectionTarget: TextSelectionTarget | null) => {
-      const resolvedSelectionTarget = resolveTextSelectionTarget(
-        latestDraftRef.current,
-        selectionTarget ?? getRememberedSelectionTarget(),
-      );
-      if (!resolvedSelectionTarget) {
-        return false;
-      }
-
-      const didApply = applyEditResult(
-        applyComposerDraftEdit(latestDraftRef.current, {
-          type: "insert_newline",
-          segmentId: resolvedSelectionTarget.segmentId,
-          caretOffset: resolvedSelectionTarget.offset,
-        }),
-      );
-      if (!didApply) {
-        return false;
-      }
-
-      closeComposerAutocompleteMenus({
-        closeSlashMenu,
-        closeReferenceMenu,
-        closeSkillMenu,
-        closePullRequestMenu,
-      });
-      return true;
-    },
-    [
-      applyEditResult,
-      closeReferenceMenu,
-      closeSkillMenu,
-      closePullRequestMenu,
-      closeSlashMenu,
-      getRememberedSelectionTarget,
-    ],
-  );
-
-  const clearComposerContents = useCallback(() => {
-    const nextDraft = normalizeComposerDraft({
-      ...latestDraftRef.current,
-      segments: [createTextSegment("")],
-    });
-    const firstSegment = nextDraft.segments[0];
-    if (firstSegment?.kind !== "text") {
+  const applyEditResult = (result: ReturnType<typeof applyComposerDraftEdit>): boolean => {
+    if (!result) {
       return false;
     }
 
-    const didApply = applyEditResult({
-      draft: nextDraft,
-      focusTarget: {
-        segmentId: firstSegment.id,
-        offset: 0,
-      },
-    });
-    if (!didApply) {
-      return false;
-    }
+    clearPendingInputState();
+    latestDraftRef.current = result.draft;
+    rememberSelectionTarget(result.draft, result.focusTarget);
 
-    closeComposerAutocompleteMenus({
-      closeSlashMenu,
-      closeReferenceMenu,
-      closeSkillMenu,
-      closePullRequestMenu,
-    });
+    onDraftChange(result.draft);
+    onEditorInput();
+
+    if (result.focusTarget) {
+      focusTextSegment(result.focusTarget.segmentId, result.focusTarget.offset);
+    }
+    setPendingFocusTarget(result.focusTarget);
     return true;
-  }, [applyEditResult, closePullRequestMenu, closeReferenceMenu, closeSkillMenu, closeSlashMenu]);
+  };
+
+  const insertNewlineAtSelectionTarget = (selectionTarget: TextSelectionTarget | null): void => {
+    const target = resolveTextSelectionTarget(
+      latestDraftRef.current,
+      selectionTarget ?? getRememberedSelectionTarget(),
+    );
+    if (!target) {
+      return;
+    }
+
+    const result = applyComposerDraftEdit(latestDraftRef.current, {
+      type: "insert_newline",
+      segmentId: target.segmentId,
+      caretOffset: target.offset,
+    });
+    if (applyEditResult(result)) {
+      closeMenus();
+    }
+  };
+
+  const clearComposerContents = (): void => {
+    const segment = createTextSegment("");
+    applyEditResult({
+      draft: { ...latestDraftRef.current, segments: [segment] },
+      focusTarget: { segmentId: segment.id, offset: 0 },
+    });
+    closeMenus();
+  };
 
   const predictionText = prediction?.text ?? null;
-  const acceptPrediction = useCallback(() => {
+  const acceptPrediction = (): void => {
     if (predictionText === null) return;
     // A key or a click can come after the user typed, so the prediction never joins other content.
     const draft = acceptedPredictionDraft(latestDraftRef.current, predictionText);
@@ -311,108 +255,58 @@ export const useAgentChatComposerEditor = ({
         draft,
         focusTarget: { segmentId: segment.id, offset: predictionText.length },
       });
-  }, [applyEditResult, predictionText]);
-  const predictionKeyboard = useMemo(
-    () => (prediction ? { accept: acceptPrediction, dismiss: prediction.suppress } : null),
-    [acceptPrediction, prediction],
-  );
+  };
 
-  const selectSlashCommand = useCallback(
-    (command: AgentSlashCommand) => {
-      if (!slashMenuState) {
-        return;
-      }
+  /** Replaces the trigger text of an open menu with the row that the user picked. */
+  const insertFromMenu = (
+    menu: TextMenuState | null,
+    toEdit: (
+      range: Pick<TextMenuState, "textSegmentId" | "rangeStart" | "rangeEnd">,
+    ) => AgentChatComposerDraftEdit,
+  ): void => {
+    if (!menu) {
+      return;
+    }
 
-      const sourceDraft = latestDraftRef.current;
+    const { textSegmentId, rangeStart, rangeEnd } = menu;
+    const edit = toEdit({ textSegmentId, rangeStart, rangeEnd });
+    if (applyEditResult(applyComposerDraftEdit(latestDraftRef.current, edit))) {
+      closeMenus();
+    }
+  };
 
-      const didApply = applyEditResult(
-        applyComposerDraftEdit(sourceDraft, {
-          type: "insert_slash_command",
-          textSegmentId: slashMenuState.textSegmentId,
-          rangeStart: slashMenuState.rangeStart,
-          rangeEnd: slashMenuState.rangeEnd,
-          command,
-        }),
-      );
-      if (didApply) {
-        closeSlashMenu();
-      }
-    },
-    [applyEditResult, closeSlashMenu, slashMenuState],
-  );
+  const selectSlashCommand = (command: AgentSlashCommand): void =>
+    insertFromMenu(slashMenuState, (range) => ({
+      ...range,
+      type: "insert_slash_command",
+      command,
+    }));
 
-  const selectReference = useCallback(
-    (item: ReferenceMenuItem) => {
-      if (!referenceMenuState) return;
-      const { textSegmentId, rangeStart, rangeEnd } = referenceMenuState;
-      const edit = referenceDraftEdit(item, { textSegmentId, rangeStart, rangeEnd });
-      if (applyEditResult(applyComposerDraftEdit(latestDraftRef.current, edit)))
-        closeReferenceMenu();
-    },
-    [applyEditResult, closeReferenceMenu, referenceMenuState],
-  );
-  const selectSkillReference = useCallback(
-    (skill: AgentSkillReference) => {
-      if (!skillMenuState) {
-        return;
-      }
+  const selectReference = (item: ReferenceMenuItem): void =>
+    insertFromMenu(referenceMenuState, (range) => referenceDraftEdit(item, range));
 
-      const didApply = applyEditResult(
-        applyComposerDraftEdit(latestDraftRef.current, {
-          type: "insert_skill_reference",
-          textSegmentId: skillMenuState.textSegmentId,
-          rangeStart: skillMenuState.rangeStart,
-          rangeEnd: skillMenuState.rangeEnd,
-          skill,
-        }),
-      );
-      if (didApply) {
-        closeSkillMenu();
-      }
-    },
-    [applyEditResult, closeSkillMenu, skillMenuState],
-  );
+  const selectSkillReference = (skill: AgentSkillReference): void =>
+    insertFromMenu(skillMenuState, (range) => ({
+      ...range,
+      type: "insert_skill_reference",
+      skill,
+    }));
 
-  const selectPullRequest = useCallback(
-    (item: PullRequestSearchItem) => {
-      if (!pullRequestMenuState) {
-        return;
-      }
+  const selectPullRequest = ({ number, title, url }: PullRequestSearchItem): void =>
+    insertFromMenu(pullRequestMenuState, (range) => ({
+      ...range,
+      type: "insert_pull_request_reference",
+      pullRequest: { number, title, url },
+    }));
 
-      const didApply = applyEditResult(
-        applyComposerDraftEdit(latestDraftRef.current, {
-          type: "insert_pull_request_reference",
-          textSegmentId: pullRequestMenuState.textSegmentId,
-          rangeStart: pullRequestMenuState.rangeStart,
-          rangeEnd: pullRequestMenuState.rangeEnd,
-          pullRequest: { number: item.number, title: item.title, url: item.url },
-        }),
-      );
-      if (didApply) {
-        closePullRequestMenu();
-      }
-    },
-    [applyEditResult, closePullRequestMenu, pullRequestMenuState],
-  );
-
-  const pullRequestMenu = useMemo<PullRequestMenuKeyboard>(
-    () => ({
-      state: pullRequestMenuState,
-      items: pullRequestItems,
-      activeIndex: activePullRequestIndex,
-      moveActiveIndex: moveActivePullRequestIndex,
-      select: selectPullRequest,
-      dismiss: dismissPullRequestMenu,
-    }),
-    [
-      activePullRequestIndex,
-      dismissPullRequestMenu,
-      moveActivePullRequestIndex,
-      pullRequestItems,
-      pullRequestMenuState,
-      selectPullRequest,
-    ],
-  );
+  const pullRequestMenu: PullRequestMenuKeyboard = {
+    state: pullRequestMenuState,
+    items: pullRequestItems,
+    activeIndex: activePullRequestIndex,
+    moveActiveIndex: moveActivePullRequestIndex,
+    select: selectPullRequest,
+    dismiss: dismissPullRequestMenu,
+  };
 
   const {
     handleEditorInput,
@@ -441,10 +335,7 @@ export const useAgentChatComposerEditor = ({
     activeSlashIndex,
     activeSkillIndex,
     activeReferenceIndex,
-    closeSlashMenu,
-    closeReferenceMenu,
-    closeSkillMenu,
-    closePullRequestMenu,
+    closeMenus,
     syncMenusForSelectionTarget,
     moveActiveReferenceIndex,
     moveActiveSlashIndex,
@@ -457,19 +348,12 @@ export const useAgentChatComposerEditor = ({
     selectReference,
     resolvePastedText,
     promptRecall,
-    prediction: predictionKeyboard,
+    prediction: prediction && { accept: acceptPrediction, dismiss: prediction.suppress },
   });
 
-  const focusLastTextSegment = useCallback(() => {
-    focusLastTextSegmentFromSelection(latestDraftRef.current);
-  }, [focusLastTextSegmentFromSelection]);
-
-  const focusTextSegmentAt = useCallback(
-    (segmentId: string, offset: number) => {
-      selection.focusTextSegmentWithMemory(segmentId, offset, latestDraftRef.current);
-    },
-    [selection],
-  );
+  const focusTextSegmentAt = (segmentId: string, offset: number): void => {
+    selection.focusTextSegmentWithMemory(segmentId, offset, latestDraftRef.current);
+  };
 
   const retryModels = modelResults.retry;
   return {
@@ -503,7 +387,7 @@ export const useAgentChatComposerEditor = ({
     activePullRequestIndex,
     closePullRequestMenu,
     dismissPullRequestMenu,
-    focusLastTextSegment,
+    focusLastTextSegment: () => selection.focusLastTextSegment(latestDraftRef.current),
     focusTextSegmentAt,
     removeChip: (segmentId) => {
       applyEditResult(

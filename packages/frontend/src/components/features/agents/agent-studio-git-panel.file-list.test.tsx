@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { fireEvent, type RenderResult, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { act, createElement, Fragment } from "react";
 import type { GitChangeIntent } from "@openducktor/frontend-core/git/contracts";
 import { gitChangeIntentKey } from "@openducktor/frontend-core/git/model/git-change-intent";
@@ -7,11 +7,12 @@ import { AgentStudioGitPanel } from "./agent-studio-git-panel";
 import { FILE_LIST_VIEW_MODE_STORAGE_KEY } from "./agent-studio-git-panel/file-list-view-preference";
 import {
   baseModel,
-  ensureRenderer,
   flush,
   type PanelModelInput,
   render,
-  renderAgentStudioGitPanelElement,
+  renderPanel,
+  renderPanelModel,
+  rerenderPanel,
   setupAgentStudioGitPanelTests,
   toFileDiff,
   toLocalChanges,
@@ -23,9 +24,8 @@ describe("AgentStudioGitPanel file list", () => {
 
   test("opens in tree view and shares the remembered view between panels", async () => {
     const fileDiffs = [toFileDiff("src/a.ts"), toFileDiff("README.md")];
-    let renderer: RenderResult | null = null;
     await act(async () => {
-      renderer = render(
+      render(
         createElement(
           Fragment,
           null,
@@ -50,11 +50,6 @@ describe("AgentStudioGitPanel file list", () => {
     expect(pressedViews("List view")).toEqual(["true", "true"]);
     expect(screen.queryByRole("button", { name: "src" })).toBeNull();
     expect(globalThis.localStorage.getItem(FILE_LIST_VIEW_MODE_STORAGE_KEY)).toBe("list");
-
-    await act(async () => {
-      ensureRenderer(renderer).unmount();
-      await flush();
-    });
   });
 
   test("keeps the search text across scope switches and clears it for another task", async () => {
@@ -84,11 +79,7 @@ describe("AgentStudioGitPanel file list", () => {
         },
         ...overrides,
       });
-    let renderer: RenderResult | null = null;
-    await act(async () => {
-      renderer = render(createElement(AgentStudioGitPanel, { model: modelFor({}) }));
-      await flush();
-    });
+    const view = await renderPanelModel(modelFor({}));
     const searchField = () => screen.getByRole("textbox", { name: "Search files" });
     const fileCount = () =>
       screen.queryByTestId("agent-studio-git-file-count")?.textContent ?? null;
@@ -114,34 +105,14 @@ describe("AgentStudioGitPanel file list", () => {
     expect(fileCount()).toBe("0/2");
 
     // A scope with no files shows the empty state without the file list.
-    await act(async () => {
-      ensureRenderer(renderer).rerender(
-        renderAgentStudioGitPanelElement(modelFor({ diffScope: "target" }, [])),
-      );
-      await flush();
-    });
+    await rerenderPanel(view, modelFor({ diffScope: "target" }, []));
     expect(screen.queryByRole("textbox", { name: "Search files" })).toBeNull();
-    await act(async () => {
-      ensureRenderer(renderer).rerender(
-        renderAgentStudioGitPanelElement(modelFor({ diffScope: "target" })),
-      );
-      await flush();
-    });
+    await rerenderPanel(view, modelFor({ diffScope: "target" }));
     expect(searchField()).toHaveProperty("value", "b.ts");
 
-    await act(async () => {
-      ensureRenderer(renderer).rerender(
-        renderAgentStudioGitPanelElement(modelFor({ diffScope: "target", subjectKey: "task-12" })),
-      );
-      await flush();
-    });
+    await rerenderPanel(view, modelFor({ diffScope: "target", subjectKey: "task-12" }));
     expect(searchField()).toHaveProperty("value", "");
     expect(fileCount()).toBeNull();
-
-    await act(async () => {
-      ensureRenderer(renderer).unmount();
-      await flush();
-    });
   });
 
   test("renders unstaged and staged groups with their files and counts", async () => {
@@ -155,11 +126,7 @@ describe("AgentStudioGitPanel file list", () => {
         ],
         fileDiffs: ["src/a.ts", "src/b.ts", ...stagedPaths].map(toFileDiff),
       });
-    let renderer: RenderResult | null = null;
-    await act(async () => {
-      renderer = render(createElement(AgentStudioGitPanel, { model: modelFor(["src/c.ts"]) }));
-      await flush();
-    });
+    const view = await renderPanelModel(modelFor(["src/c.ts"]));
 
     const unstaged = screen.getByTestId("agent-studio-git-group-unstaged");
     const staged = screen.getByTestId("agent-studio-git-group-staged");
@@ -196,20 +163,12 @@ describe("AgentStudioGitPanel file list", () => {
       within(unstaged).getByRole("button", { name: /^Unstaged/, expanded: false }),
     ).toBeDefined();
 
-    await act(async () => {
-      ensureRenderer(renderer).rerender(renderAgentStudioGitPanelElement(modelFor([])));
-      await flush();
-    });
+    await rerenderPanel(view, modelFor([]));
     expect(screen.getByTestId("agent-studio-git-staged-count").textContent).toBe("0");
     expect(screen.getByTestId("agent-studio-git-staged-empty").textContent).toBe(
       "No staged changes",
     );
     expect(screen.queryByTestId("agent-studio-git-unstage-all-button")).toBeNull();
-
-    await act(async () => {
-      ensureRenderer(renderer).unmount();
-      await flush();
-    });
   });
 
   test("shows a Stage or Unstage request at once and keeps the Git snapshots", async () => {
@@ -228,63 +187,40 @@ describe("AgentStudioGitPanel file list", () => {
       within(screen.getByTestId(`agent-studio-git-group-${group}`))
         .queryAllByTestId("agent-studio-git-file-toggle-button")
         .map((button) => button.getAttribute("aria-label"));
-    let renderer: RenderResult | null = null;
-    await act(async () => {
-      renderer = render(
-        createElement(AgentStudioGitPanel, {
-          model: modelFor([
-            {
-              action: "stage",
-              group: "unstaged",
-              selection: { kind: "file", filePath: "src/a.ts" },
-            },
-          ]),
-        }),
-      );
-      await flush();
-    });
+    const view = await renderPanelModel(
+      modelFor([
+        {
+          action: "stage",
+          group: "unstaged",
+          selection: { kind: "file", filePath: "src/a.ts" },
+        },
+      ]),
+    );
 
     expect(rows("unstaged")).toEqual(["Toggle diff for src/b.ts"]);
     expect(rows("staged")).toEqual(["Toggle diff for src/a.ts", "Toggle diff for src/c.ts"]);
     expect(screen.getByTestId("agent-studio-git-staged-count").textContent).toBe("2");
 
-    await act(async () => {
-      ensureRenderer(renderer).rerender(
-        renderAgentStudioGitPanelElement(
-          modelFor([{ action: "unstage", group: "staged", selection: { kind: "all" } }]),
-        ),
-      );
-      await flush();
-    });
+    await rerenderPanel(
+      view,
+      modelFor([{ action: "unstage", group: "staged", selection: { kind: "all" } }]),
+    );
     expect(rows("staged")).toEqual([]);
     expect(rows("unstaged")).toEqual([
       "Toggle diff for src/a.ts",
       "Toggle diff for src/b.ts",
       "Toggle diff for src/c.ts",
     ]);
-
-    await act(async () => {
-      ensureRenderer(renderer).unmount();
-      await flush();
-    });
   });
 
   test("splits the height between unstaged and staged and lets the user move the split", async () => {
-    let renderer: RenderResult | null = null;
-    await act(async () => {
-      renderer = render(
-        createElement(AgentStudioGitPanel, {
-          model: baseModel({
-            diffScope: "uncommitted",
-            fileStatuses: [
-              { path: "src/a.ts", staged: false, status: "modified" },
-              { path: "src/c.ts", staged: true, status: "modified" },
-            ],
-            fileDiffs: ["src/a.ts", "src/c.ts"].map(toFileDiff),
-          }),
-        }),
-      );
-      await flush();
+    await renderPanel({
+      diffScope: "uncommitted",
+      fileStatuses: [
+        { path: "src/a.ts", staged: false, status: "modified" },
+        { path: "src/c.ts", staged: true, status: "modified" },
+      ],
+      fileDiffs: ["src/a.ts", "src/c.ts"].map(toFileDiff),
     });
     const pane = (group: "unstaged" | "staged") =>
       screen.getByTestId(`agent-studio-git-group-${group}`).parentElement?.style.flex;
@@ -316,11 +252,6 @@ describe("AgentStudioGitPanel file list", () => {
     });
     expect(screen.queryByRole("separator")).toBeNull();
     expect([pane("unstaged"), pane("staged")]).toEqual(["0 0 auto", "1 1 0%"]);
-
-    await act(async () => {
-      ensureRenderer(renderer).unmount();
-      await flush();
-    });
   });
 
   test("Stage all and Unstage all send whole-group intents that include hidden files", async () => {
@@ -342,11 +273,7 @@ describe("AgentStudioGitPanel file list", () => {
         ],
         fileDiffs: ["src/a.ts", "src/b.ts", "src/c.ts"].map(toFileDiff),
       });
-    let renderer: RenderResult | null = null;
-    await act(async () => {
-      renderer = render(createElement(AgentStudioGitPanel, { model: modelFor(null) }));
-      await flush();
-    });
+    const view = await renderPanelModel(modelFor(null));
 
     await act(async () => {
       fireEvent.change(screen.getByRole("textbox", { name: "Search files" }), {
@@ -369,22 +296,12 @@ describe("AgentStudioGitPanel file list", () => {
       [{ action: "unstage", group: "staged", selection: { kind: "all" } }],
     ]);
 
-    await act(async () => {
-      ensureRenderer(renderer).rerender(
-        renderAgentStudioGitPanelElement(modelFor(gitChangeIntentKey(stageAll))),
-      );
-      await flush();
-    });
+    await rerenderPanel(view, modelFor(gitChangeIntentKey(stageAll)));
     expect(screen.getByTestId("agent-studio-git-stage-all-button").innerHTML).toContain(
       "animate-spin",
     );
     expect(screen.getByTestId("agent-studio-git-unstage-all-button").innerHTML).not.toContain(
       "animate-spin",
     );
-
-    await act(async () => {
-      ensureRenderer(renderer).unmount();
-      await flush();
-    });
   });
 });

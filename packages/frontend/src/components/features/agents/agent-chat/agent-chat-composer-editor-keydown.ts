@@ -8,14 +8,12 @@ import {
   applyComposerDraftEdit,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
-import { closeComposerAutocompleteMenus } from "./agent-chat-composer-menu-state";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { isComposerCaretOnEdgeLine } from "./agent-chat-composer-caret-line";
 import type { PullRequestSearchItem } from "@openducktor/contracts";
 import type {
   ReferenceMenuState,
-  SkillMenuState,
-  SlashMenuState,
+  TextMenuState,
 } from "./use-agent-chat-composer-editor-autocomplete";
 import type { ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
 import {
@@ -77,8 +75,8 @@ type HandleComposerEditorKeyDownArgs = {
   selectComposerContents: (root: HTMLDivElement) => boolean;
   isComposerContentFullySelected: (root: HTMLDivElement) => boolean;
   referenceMenuState: ReferenceMenuState | null;
-  slashMenuState: SlashMenuState | null;
-  skillMenuState: SkillMenuState | null;
+  slashMenuState: TextMenuState | null;
+  skillMenuState: TextMenuState | null;
   pullRequestMenu: PullRequestMenuKeyboard;
   filteredSlashCommands: AgentSlashCommand[];
   filteredSkills: AgentSkillReference[];
@@ -89,14 +87,11 @@ type HandleComposerEditorKeyDownArgs = {
   moveActiveReferenceIndex: (direction: 1 | -1) => boolean;
   moveActiveSlashIndex: (direction: 1 | -1) => boolean;
   moveActiveSkillIndex: (direction: 1 | -1) => boolean;
-  closeSlashMenu: () => void;
-  closeReferenceMenu: () => void;
-  closeSkillMenu: () => void;
-  closePullRequestMenu: () => void;
+  closeMenus: () => void;
   primaryMode?: AgentMessageSubmitMode;
   onSend: ((mode: AgentMessageSubmitMode) => void) | null;
-  clearComposerContents: () => boolean;
-  insertNewlineAtSelectionTarget: (selectionTarget: TextSelectionTarget | null) => boolean;
+  clearComposerContents: () => void;
+  insertNewlineAtSelectionTarget: (selectionTarget: TextSelectionTarget | null) => void;
   selectSlashCommand: (command: AgentSlashCommand) => void;
   selectSkillReference: (skill: AgentSkillReference) => void;
   selectReference: (item: ReferenceMenuItem) => void;
@@ -402,10 +397,7 @@ export const handleComposerEditorKeyDown = ({
   moveActiveReferenceIndex,
   moveActiveSlashIndex,
   moveActiveSkillIndex,
-  closeSlashMenu,
-  closeReferenceMenu,
-  closeSkillMenu,
-  closePullRequestMenu,
+  closeMenus,
   primaryMode = "default",
   onSend,
   clearComposerContents,
@@ -450,7 +442,7 @@ export const handleComposerEditorKeyDown = ({
     isComposerContentFullySelected(root)
   ) {
     event.preventDefault();
-    void clearComposerContents();
+    clearComposerContents();
     return true;
   }
 
@@ -465,7 +457,7 @@ export const handleComposerEditorKeyDown = ({
       activeIndex: activeReferenceIndex,
       moveActiveIndex: moveActiveReferenceIndex,
       select: selectReference,
-      dismiss: closeReferenceMenu,
+      dismiss: closeMenus,
     }) ||
     handleMenuKeyDown(event, {
       state: slashMenuState,
@@ -473,7 +465,7 @@ export const handleComposerEditorKeyDown = ({
       activeIndex: activeSlashIndex,
       moveActiveIndex: moveActiveSlashIndex,
       select: selectSlashCommand,
-      dismiss: closeSlashMenu,
+      dismiss: closeMenus,
     }) ||
     handleMenuKeyDown(event, {
       state: skillMenuState,
@@ -481,7 +473,7 @@ export const handleComposerEditorKeyDown = ({
       activeIndex: activeSkillIndex,
       moveActiveIndex: moveActiveSkillIndex,
       select: selectSkillReference,
-      dismiss: closeSkillMenu,
+      dismiss: closeMenus,
     })
   ) {
     return true;
@@ -517,7 +509,7 @@ export const handleComposerEditorKeyDown = ({
 
   if (event.key === "Enter") {
     event.preventDefault();
-    void insertNewlineAtSelectionTarget(
+    insertNewlineAtSelectionTarget(
       selection.resolveSelectionTargetForLineBreak(root, sourceDraft, activeSelection),
     );
     return true;
@@ -525,12 +517,7 @@ export const handleComposerEditorKeyDown = ({
 
   const applyEdit: ApplyEdit = (edit) => {
     if (applyEditResult(applyComposerDraftEdit(sourceDraft, edit))) {
-      closeComposerAutocompleteMenus({
-        closeSlashMenu,
-        closeReferenceMenu,
-        closeSkillMenu,
-        closePullRequestMenu,
-      });
+      closeMenus();
     }
   };
 

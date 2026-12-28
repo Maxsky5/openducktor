@@ -52,9 +52,6 @@ export function AgentStudioGitPanelDialogs({
       />
       <GitConfirmationDialog
         open={pendingDiscard != null}
-        onOpenChange={(open) => {
-          if (!open) model.cancelDiscard?.();
-        }}
         title={discardDialog.title}
         description={discardDialog.description}
         closeLabel="Keep changes"

@@ -1,8 +1,7 @@
-import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useMemo, useRef } from "react";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import { prefersReducedMotion } from "@/components/ui/motion";
 import {
-  createTranscriptSlideController,
   ENTRY_TIMING,
   type TranscriptSlideController,
   type TranscriptSlideElements,
@@ -47,6 +46,20 @@ const ENTRY_KEYFRAMES: Keyframe[] = [
 ];
 const ENTRY_FADE_KEYFRAMES: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }];
 
+const enteringRowsBetween = (
+  mode: EnteringRows["mode"],
+  known: KnownRows,
+  rows: readonly AgentChatTranscriptRow[],
+  start: number,
+  end: number,
+): EnteringRows => {
+  const keys = rows
+    .slice(start, end)
+    .map((row) => row.key)
+    .filter((key) => !known.keys.has(key));
+  return keys.length > 0 ? { mode, keys } : NO_ENTERING_ROWS;
+};
+
 /**
  * The rows that a live update added at the end of the transcript. A row that a session load gives,
  * a row of history that the transcript loads above the others, and a row whose message changed its
@@ -65,16 +78,10 @@ const readEnteringRows = (
 
   // Pure tail append: previous last row stayed at its exact index.
   if (rows[known.count - 1]?.key === known.lastKey) {
-    const keys: string[] = [];
-    for (let index = known.count; index < rows.length; index += 1) {
-      const key = rows[index]?.key;
-      if (key !== undefined && !known.keys.has(key)) keys.push(key);
-    }
-    return keys.length > 0 ? { mode: "append", keys } : NO_ENTERING_ROWS;
+    return enteringRowsBetween("append", known, rows, known.count, rows.length);
   }
 
   // Do not animate history prepended above the previously known start of the transcript.
-  if (known.firstKey === null) return NO_ENTERING_ROWS;
   if (rows[0]?.key !== known.firstKey) {
     // A history prepend shifts the previous first row to a later index.
     const movedFirstRowForward = rows.some((row, index) => index > 0 && row.key === known.firstKey);
@@ -89,22 +96,12 @@ const readEnteringRows = (
   // Rows inserted before an already-mounted final row (e.g., turn duration separator or a
   // timestamp-ordered tool row arriving after the current tail row).
   if (rows.at(-1)?.key === known.lastKey) {
-    const keys: string[] = [];
-    for (let index = 1; index < rows.length - 1; index += 1) {
-      const key = rows[index]?.key;
-      if (key !== undefined && !known.keys.has(key)) keys.push(key);
-    }
-    return keys.length > 0 ? { mode: "inserted-before-tail", keys } : NO_ENTERING_ROWS;
+    return enteringRowsBetween("inserted-before-tail", known, rows, 1, rows.length - 1);
   }
 
   // Tail append coinciding with an in-place id swap earlier in the transcript (e.g., a streaming
   // assistant message adopting part identity or a confirmed optimistic user message).
-  const appendedKeys: string[] = [];
-  for (let index = known.count; index < rows.length; index += 1) {
-    const key = rows[index]?.key;
-    if (key !== undefined && !known.keys.has(key)) appendedKeys.push(key);
-  }
-  return appendedKeys.length > 0 ? { mode: "append", keys: appendedKeys } : NO_ENTERING_ROWS;
+  return enteringRowsBetween("append", known, rows, known.count, rows.length);
 };
 
 const rememberRows = (
@@ -207,7 +204,7 @@ type UseAgentChatRowEntryMotionInput = {
   isPinned: () => boolean;
   isLatestWindow: boolean;
   syncScrollPosition: () => void;
-  slideController?: TranscriptSlideController;
+  slideController: TranscriptSlideController;
 };
 
 /**
@@ -227,10 +224,8 @@ export function useAgentChatRowEntryMotion({
   isPinned,
   isLatestWindow,
   syncScrollPosition,
-  slideController: externalSlideController,
-}: UseAgentChatRowEntryMotionInput): TranscriptSlideController {
-  const [ownSlideController] = useState(createTranscriptSlideController);
-  const slideController = externalSlideController ?? ownSlideController;
+  slideController,
+}: UseAgentChatRowEntryMotionInput): void {
   const knownRef = useRef<KnownRows | null>(null);
   // The known rows change only after a commit, so a render reads the rows of the last commit.
   const entering = useMemo(
@@ -286,6 +281,14 @@ export function useAgentChatRowEntryMotion({
     previousTailOpenRunRef.current = tailOpenRun ? { sessionKey, ...tailOpenRun } : null;
     const previousLastRow = previousLastRowRef.current;
     const currentLastRow = rows.at(-1) ?? null;
+    // The last commit, when its last row is still the last row.
+    const previousTailRow =
+      previousLastRow?.sessionKey === sessionKey &&
+      previousLastRow.isGrouped === isGrouped &&
+      currentLastRow !== null &&
+      previousLastRow.row?.key === currentLastRow.key
+        ? previousLastRow
+        : null;
 
     const elements: TranscriptSlideElements = {
       container: containerRef.current,
@@ -335,15 +338,10 @@ export function useAgentChatRowEntryMotion({
         const insertedSpanPx = measureVerticalSpan(newlyMounted);
         const netGrowthPx = slideController.readGrowthPx(elements.container, firstMountedKey);
         const measuredTailGrowthPx =
-          previousLastRow &&
-          previousLastRow.sessionKey === sessionKey &&
-          previousLastRow.isGrouped === isGrouped &&
-          previousLastRow.row !== null &&
-          currentLastRow !== null &&
-          previousLastRow.row.key === currentLastRow.key &&
-          previousLastRow.heightPx !== null &&
+          previousTailRow !== null &&
+          previousTailRow.heightPx !== null &&
           currentLastRowHeightPx !== null
-            ? Math.max(0, currentLastRowHeightPx - previousLastRow.heightPx)
+            ? Math.max(0, currentLastRowHeightPx - previousTailRow.heightPx)
             : 0;
         const rawTailGrowthPx =
           netGrowthPx !== null ? Math.max(0, netGrowthPx - insertedSpanPx) : measuredTailGrowthPx;
@@ -411,15 +409,7 @@ export function useAgentChatRowEntryMotion({
       previousTailRun.runKey === tailOpenRun.runKey &&
       tailOpenRun.callCount > previousTailRun.callCount,
     );
-    const didTailRowUpdate = Boolean(
-      previousLastRow &&
-      previousLastRow.sessionKey === sessionKey &&
-      previousLastRow.isGrouped === isGrouped &&
-      previousLastRow.row !== null &&
-      currentLastRow !== null &&
-      previousLastRow.row.key === currentLastRow.key &&
-      previousLastRow.row !== currentLastRow,
-    );
+    const didTailRowUpdate = previousTailRow !== null && previousTailRow.row !== currentLastRow;
 
     syncScrollPosition();
     if (didTailOpenRunGrow || didTailRowUpdate || slideController.isActive()) {
@@ -446,6 +436,4 @@ export function useAgentChatRowEntryMotion({
     turnsClipRef,
     turnsRef,
   ]);
-
-  return slideController;
 }

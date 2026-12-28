@@ -2,15 +2,12 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { render } from "@testing-library/react";
 import { Activity, act, createElement, useRef } from "react";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
-import { enableReactActEnvironment } from "@openducktor/frontend-core/test-support/react-act-environment";
 import { restoreAfterTestBody } from "@/test-utils/restore-after-test-body";
 import { createTranscriptSlideController } from "./agent-chat-transcript-slide-controller";
 import {
   type TailOpenToolRun,
   useAgentChatRowEntryMotion,
 } from "./use-agent-chat-row-entry-motion";
-
-enableReactActEnvironment();
 
 type RecordedAnimation = {
   element: HTMLElement;
@@ -281,7 +278,11 @@ const mountMotionHarness = async ({
     };
   };
 
-  const rerender = async (nextProps: MotionHarnessProps) => {
+  let latest = initialProps;
+  /** Changes only the given props. The window mounts all new rows unless `mountedRows` says else. */
+  const rerender = async (changes: Partial<MotionHarnessProps>) => {
+    const nextProps = { ...latest, mountedRows: changes.rows ?? latest.mountedRows, ...changes };
+    latest = nextProps;
     const previousMountedCount = mountedRowsRef.length;
     const previousFirstKey = mountedRowsRef[0]?.key ?? null;
     mountedRowsRef = nextProps.mountedRows;
@@ -502,12 +503,7 @@ describe("useAgentChatRowEntryMotion", () => {
     try {
       // 1. Tall 300px append in a 400px viewport starts at the full 300px displacement.
       const withTall = [...initialRows, createMessageRow("tall")];
-      await harness.rerender({
-        sessionKey: "session-slide-stream",
-        isGrouped: false,
-        rows: withTall,
-        mountedRows: withTall,
-      });
+      await harness.rerender({ rows: withTall });
 
       const tallSlide = harness.recorded.find((entry) => entry.element === turns);
       const tallRowFade = harness.recorded.find(
@@ -526,12 +522,7 @@ describe("useAgentChatRowEntryMotion", () => {
 
       // 2. Streaming reply starts a 58px slide, then grows +102px mid-slide (42px remaining -> 144px).
       const withStream = [...withTall, createMessageRow("stream", "assistant", "Paragraph one")];
-      await harness.rerender({
-        sessionKey: "session-slide-stream",
-        isGrouped: false,
-        rows: withStream,
-        mountedRows: withStream,
-      });
+      await harness.rerender({ rows: withStream });
       const initialStreamSlide = harness.recorded.find((entry) => entry.element === turns);
       expect(initialStreamSlide?.keyframes).toEqual([
         { transform: "translateY(58px)" },
@@ -542,12 +533,7 @@ describe("useAgentChatRowEntryMotion", () => {
       harness.recorded.length = 0;
       streamHeight = 160;
       const grownStream = [...withTall, createMessageRow("stream", "assistant", "Four paragraphs")];
-      await harness.rerender({
-        sessionKey: "session-slide-stream",
-        isGrouped: false,
-        rows: grownStream,
-        mountedRows: grownStream,
-      });
+      await harness.rerender({ rows: grownStream });
       turns.style.transform = "";
 
       expect(initialStreamSlide?.cancelled).toBe(true);
@@ -562,12 +548,7 @@ describe("useAgentChatRowEntryMotion", () => {
       harness.recorded.length = 0;
       priorHeight = 40;
       const withNextUser = [...grownStream, createMessageRow("next-user", "user")];
-      await harness.rerender({
-        sessionKey: "session-slide-stream",
-        isGrouped: false,
-        rows: withNextUser,
-        mountedRows: withNextUser,
-      });
+      await harness.rerender({ rows: withNextUser });
       turns.style.transform = "";
 
       expect(extendedSlide?.cancelled).toBe(true);
@@ -584,12 +565,7 @@ describe("useAgentChatRowEntryMotion", () => {
       tallHeight = 360;
       harness.syncScrollPosition();
       const updatedAfterSettle = [...withNextUser];
-      await harness.rerender({
-        sessionKey: "session-slide-stream",
-        isGrouped: false,
-        rows: updatedAfterSettle,
-        mountedRows: updatedAfterSettle,
-      });
+      await harness.rerender({ rows: updatedAfterSettle });
       expect(harness.recorded.some((entry) => entry.element === turns)).toBe(false);
       expect(turnsClip.style.overflowY).toBe("");
       expect(container.scrollTop).toBe(container.scrollHeight - container.clientHeight);
@@ -618,12 +594,7 @@ describe("useAgentChatRowEntryMotion", () => {
       // Appending r-25 (60px) while evicting r-5 (60px) leaves scrollHeight unchanged (delta = 0),
       // so the hook must measure r-25 directly to slide by 60px.
       const rows26 = [...allRows, createMessageRow("r-25")];
-      await harness.rerender({
-        sessionKey: "session-eviction",
-        isGrouped: false,
-        rows: rows26,
-        mountedRows: rows26.slice(6),
-      });
+      await harness.rerender({ rows: rows26, mountedRows: rows26.slice(6) });
 
       const firstSlide = harness.recorded.find((entry) => entry.element === turns);
       expect(firstSlide?.keyframes).toEqual([
@@ -636,12 +607,7 @@ describe("useAgentChatRowEntryMotion", () => {
       turns.style.transform = "matrix(1, 0, 0, 1, 0, 30)";
       harness.recorded.length = 0;
       const rows27 = [...rows26, createMessageRow("r-26")];
-      await harness.rerender({
-        sessionKey: "session-eviction",
-        isGrouped: false,
-        rows: rows27,
-        mountedRows: rows27.slice(7),
-      });
+      await harness.rerender({ rows: rows27, mountedRows: rows27.slice(7) });
       turns.style.transform = "";
 
       expect(firstSlide?.cancelled).toBe(true);
@@ -675,12 +641,7 @@ describe("useAgentChatRowEntryMotion", () => {
       const lastRow = allRows.at(-1);
       if (!lastRow) throw new Error("Expected last row");
       const withDuration = [...allRows.slice(0, -1), createDurationRow("r-24:duration"), lastRow];
-      await harness.rerender({
-        sessionKey: "session-duration",
-        isGrouped: false,
-        rows: withDuration,
-        mountedRows: withDuration.slice(6),
-      });
+      await harness.rerender({ rows: withDuration, mountedRows: withDuration.slice(6) });
 
       expect(harness.recorded.some((entry) => entry.element === turns)).toBe(false);
       expect(turnsClip.style.overflowY).toBe("");
@@ -724,23 +685,13 @@ describe("useAgentChatRowEntryMotion", () => {
         createMessageRow("tool-call-2"),
         createMessageRow("tool-call-3"),
       ];
-      await harness.rerender({
-        sessionKey: "session-group-toggle",
-        isGrouped: false,
-        rows: ungroupedRows,
-        mountedRows: ungroupedRows,
-      });
+      await harness.rerender({ isGrouped: false, rows: ungroupedRows });
 
       expect(harness.recorded).toEqual([]);
 
       // Subsequent genuine live appends in ungrouped mode still slide normally.
       const withLiveAnswer = [...ungroupedRows, createMessageRow("live-answer")];
-      await harness.rerender({
-        sessionKey: "session-group-toggle",
-        isGrouped: false,
-        rows: withLiveAnswer,
-        mountedRows: withLiveAnswer,
-      });
+      await harness.rerender({ rows: withLiveAnswer });
 
       expect(harness.recorded.find((entry) => entry.element === turns)?.keyframes).toEqual([
         { transform: "translateY(60px)" },
@@ -770,25 +721,13 @@ describe("useAgentChatRowEntryMotion", () => {
     try {
       // Start an active slide while visible.
       const withLiveOne = [...initialRows, createMessageRow("live-1")];
-      await harness.rerender({
-        sessionKey: "session-activity",
-        isGrouped: false,
-        rows: withLiveOne,
-        mountedRows: withLiveOne,
-        activityMode: "visible",
-      });
+      await harness.rerender({ rows: withLiveOne });
       const activeSlide = harness.recorded.find((entry) => entry.element === turns);
       expect(activeSlide).toBeDefined();
       expect(turnsClip.style.overflowY).toBe("clip");
 
       // Hiding via <Activity mode="hidden"> cancels the slide and clears overflowY.
-      await harness.rerender({
-        sessionKey: "session-activity",
-        isGrouped: false,
-        rows: withLiveOne,
-        mountedRows: withLiveOne,
-        activityMode: "hidden",
-      });
+      await harness.rerender({ activityMode: "hidden" });
       expect(activeSlide?.cancelled).toBe(true);
       expect(turnsClip.style.overflowY).toBe("");
 
@@ -799,24 +738,12 @@ describe("useAgentChatRowEntryMotion", () => {
         createMessageRow("bg-1"),
         createMessageRow("bg-2"),
       ];
-      await harness.rerender({
-        sessionKey: "session-activity",
-        isGrouped: false,
-        rows: withBackgroundRows,
-        mountedRows: withBackgroundRows,
-        activityMode: "visible",
-      });
+      await harness.rerender({ rows: withBackgroundRows, activityMode: "visible" });
       expect(harness.recorded).toEqual([]);
 
       // Live messages after returning to visible slide normally again.
       const withLiveAfterReturn = [...withBackgroundRows, createMessageRow("live-2")];
-      await harness.rerender({
-        sessionKey: "session-activity",
-        isGrouped: false,
-        rows: withLiveAfterReturn,
-        mountedRows: withLiveAfterReturn,
-        activityMode: "visible",
-      });
+      await harness.rerender({ rows: withLiveAfterReturn });
       expect(harness.recorded.find((entry) => entry.element === turns)?.keyframes).toEqual([
         { transform: "translateY(60px)" },
         { transform: "none" },
@@ -849,12 +776,7 @@ describe("useAgentChatRowEntryMotion", () => {
     try {
       // First append (150px <= 200px) enters as pending.
       const withFirst = [...initialRows, createMessageRow("append-1")];
-      await harness.rerender({
-        sessionKey: "session-pending-overflow",
-        isGrouped: false,
-        rows: withFirst,
-        mountedRows: withFirst,
-      });
+      await harness.rerender({ rows: withFirst });
       const firstAnim = harness.recorded.find(
         (entry) => entry.element.getAttribute("data-row-key") === "append-1",
       );
@@ -865,12 +787,7 @@ describe("useAgentChatRowEntryMotion", () => {
 
       // Second rapid append (180px <= 200px) replaces pending entry tracking.
       const withSecond = [...withFirst, createMessageRow("append-2")];
-      await harness.rerender({
-        sessionKey: "session-pending-overflow",
-        isGrouped: false,
-        rows: withSecond,
-        mountedRows: withSecond,
-      });
+      await harness.rerender({ rows: withSecond });
 
       // Finishing the first row's animation does not drop tracking of append-2.
       firstAnim?.finish();
@@ -880,12 +797,7 @@ describe("useAgentChatRowEntryMotion", () => {
       // Streaming append-2 past the 200px viewport (240px -> 40px overflow) starts a 40px slide.
       secondRowHeight = 90;
       const grownSecond = [...withFirst, createMessageRow("append-2", "assistant", "Longer text")];
-      await harness.rerender({
-        sessionKey: "session-pending-overflow",
-        isGrouped: false,
-        rows: grownSecond,
-        mountedRows: grownSecond,
-      });
+      await harness.rerender({ rows: grownSecond });
 
       expect(harness.recorded.find((entry) => entry.element === turns)?.keyframes).toEqual([
         { transform: "translateY(40px)" },
@@ -931,13 +843,7 @@ describe("useAgentChatRowEntryMotion", () => {
     try {
       // Growing the tail open run by one call (+26px) syncs scrollTop and slides 26px.
       extraHeightPx.current = 52;
-      await harness.rerender({
-        sessionKey: "session-tail-run",
-        isGrouped: true,
-        rows: initialRows,
-        mountedRows: initialRows,
-        tailOpenRun: { runKey: "run-1", callCount: 2 },
-      });
+      await harness.rerender({ tailOpenRun: { runKey: "run-1", callCount: 2 } });
 
       expect(container.scrollTop).toBe(container.scrollHeight - container.clientHeight);
       const runSlide = harness.recorded.find((entry) => entry.element === turns);
@@ -954,10 +860,7 @@ describe("useAgentChatRowEntryMotion", () => {
       reducedMotion = true;
       extraHeightPx.current = 78;
       await harness.rerender({
-        sessionKey: "session-tail-run",
-        isGrouped: true,
         rows: [...initialRows, createMessageRow("r-6")],
-        mountedRows: [...initialRows, createMessageRow("r-6")],
         tailOpenRun: { runKey: "run-1", callCount: 3 },
       });
 
@@ -994,12 +897,7 @@ describe("useAgentChatRowEntryMotion", () => {
         createMessageRow("r-7:part-1"),
         createMessageRow("tool-after"),
       ];
-      await harness.rerender({
-        sessionKey: "session-live-variants",
-        isGrouped: false,
-        rows: swappedAndAppended,
-        mountedRows: swappedAndAppended,
-      });
+      await harness.rerender({ rows: swappedAndAppended });
 
       const swapSlide = harness.recorded.find((entry) => entry.element === turns);
       expect(swapSlide?.keyframes).toEqual([
@@ -1022,12 +920,7 @@ describe("useAgentChatRowEntryMotion", () => {
         ...swappedAndAppended.slice(0, -1),
         createMessageRow("tool-after", "assistant", "diff"),
       ];
-      await harness.rerender({
-        sessionKey: "session-live-variants",
-        isGrouped: false,
-        rows: expandedTail,
-        mountedRows: expandedTail,
-      });
+      await harness.rerender({ rows: expandedTail });
 
       const tailGrowthSlide = harness.recorded.find((entry) => entry.element === turns);
       expect(tailGrowthSlide?.keyframes).toEqual([
@@ -1047,12 +940,7 @@ describe("useAgentChatRowEntryMotion", () => {
         createMessageRow("tool-earlier"),
         expandedTail.at(-1)!,
       ];
-      await harness.rerender({
-        sessionKey: "session-live-variants",
-        isGrouped: false,
-        rows: insertedBeforeTail,
-        mountedRows: insertedBeforeTail,
-      });
+      await harness.rerender({ rows: insertedBeforeTail });
 
       expect(harness.recorded.some((entry) => entry.element === turns)).toBe(false);
       expect(
@@ -1065,12 +953,7 @@ describe("useAgentChatRowEntryMotion", () => {
 
       // 4. History prepended before the first known row never animates or slides.
       const withPrependedHistory = [createMessageRow("older-0"), ...insertedBeforeTail];
-      await harness.rerender({
-        sessionKey: "session-live-variants",
-        isGrouped: false,
-        rows: withPrependedHistory,
-        mountedRows: withPrependedHistory,
-      });
+      await harness.rerender({ rows: withPrependedHistory });
 
       expect(harness.recorded).toEqual([]);
     } finally {
@@ -1099,12 +982,7 @@ describe("useAgentChatRowEntryMotion", () => {
         createMessageRow("confirmed-u1", "user"),
         createMessageRow("reply-1"),
       ];
-      await harness.rerender({
-        sessionKey: "session-first-row-swap",
-        isGrouped: false,
-        rows: confirmedWithReply,
-        mountedRows: confirmedWithReply,
-      });
+      await harness.rerender({ rows: confirmedWithReply });
 
       const replySlide = harness.recorded.find((entry) => entry.element === turns);
       expect(replySlide?.keyframes).toEqual([
@@ -1127,12 +1005,7 @@ describe("useAgentChatRowEntryMotion", () => {
         createMessageRow("other-2"),
         createMessageRow("other-3"),
       ];
-      await harness.rerender({
-        sessionKey: "session-first-row-swap",
-        isGrouped: false,
-        rows: replacedTranscript,
-        mountedRows: replacedTranscript,
-      });
+      await harness.rerender({ rows: replacedTranscript });
       expect(harness.recorded).toEqual([]);
     } finally {
       harness.dispose();
@@ -1152,12 +1025,7 @@ describe("useAgentChatRowEntryMotion", () => {
     });
     try {
       const prepended = [createMessageRow("h-0", "user"), createMessageRow("u-1", "user")];
-      await prependHarness.rerender({
-        sessionKey: "session-single-prepend",
-        isGrouped: false,
-        rows: prepended,
-        mountedRows: prepended,
-      });
+      await prependHarness.rerender({ rows: prepended });
       expect(prependHarness.recorded).toEqual([]);
     } finally {
       prependHarness.dispose();
@@ -1194,12 +1062,7 @@ describe("useAgentChatRowEntryMotion", () => {
         createDurationRow("r-20:duration"),
         updatedTail,
       ];
-      await harness.rerender({
-        sessionKey: "session-duration-tail-growth",
-        isGrouped: false,
-        rows: withDuration,
-        mountedRows: withDuration.slice(2),
-      });
+      await harness.rerender({ rows: withDuration, mountedRows: withDuration.slice(2) });
 
       const turnsSlide = harness.recorded.find((entry) => entry.element === turns);
       expect(turnsSlide?.keyframes).toEqual([

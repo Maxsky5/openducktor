@@ -154,10 +154,10 @@ function GitHistoryComparisonView({
   // The compared branches use the main colors. A branch that a rebase rewrites gets its own.
   const layout = useMemo(
     () =>
-      layoutHistoryGraph(commits, {
-        tipLane: "dedicated",
-        mainTips: new Set(comparison ? [comparison.currentTip, comparison.targetTip] : []),
-      }),
+      layoutHistoryGraph(
+        commits,
+        new Set(comparison ? [comparison.currentTip, comparison.targetTip] : []),
+      ),
     [commits, comparison],
   );
   const currentLabel = checkout.detached ? "Detached HEAD" : (checkout.name ?? "Current branch");

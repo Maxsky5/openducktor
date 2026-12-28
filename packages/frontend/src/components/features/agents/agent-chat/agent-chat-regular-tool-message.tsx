@@ -15,7 +15,6 @@ import { AgentChatImageStrip } from "./agent-chat-image-strip";
 import { QuestionToolAnswers } from "./agent-chat-question-tool-answers";
 import { RegularToolSummary } from "./agent-chat-regular-tool-summary";
 import { readSessionToolLine } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
-import { hasSessionToolChip } from "./session-tool-chip";
 import { ToolDenialNotice } from "./agent-chat-tool-denial";
 import { useToolDetailsRow } from "./agent-chat-tool-details-store";
 import { TOOL_ROW_HOVER, TOOL_ROW_SELECTED } from "./agent-chat-tool-row-states";
@@ -47,7 +46,9 @@ export const RegularToolMessage = ({
   displayName,
 }: RegularToolMessageProps): ReactElement => {
   const details = useToolDetailsRow(messageId);
-  const sessionLine = readSessionToolLine(meta);
+  const sessionTarget = readSessionToolLine(meta)?.target;
+  // The session of the call shows as a chip that takes clicks.
+  const hasSessionChip = sessionTarget?.address != null || sessionTarget?.sessionId != null;
   const hasDetails = hasExpandableToolDetails(readToolDetailAvailability(meta));
   const { edits: fileEditData, diffUnavailable: fileDiffUnavailable } = readToolFileEdits(
     meta,
@@ -75,7 +76,7 @@ export const RegularToolMessage = ({
         <ToolLinePress
           details={details}
           hasDetails={hasDetails}
-          coverChips={hasSessionToolChip(sessionLine?.target ?? null)}
+          coverChips={hasSessionChip}
           label={`${displayName} details`}
         >
           {summaryRow}
