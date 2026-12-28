@@ -153,7 +153,6 @@ const directoriesMatch = createCodexDirectoryMatcher({
 });
 
 const mcpServerConfigFor = (workspaceId: string) => ({
-  command: ["odt-mcp", "--stdio"] as const,
   environment: {
     ODT_WORKSPACE_ID: workspaceId,
     ODT_HOST_URL: "http://127.0.0.1:4000",

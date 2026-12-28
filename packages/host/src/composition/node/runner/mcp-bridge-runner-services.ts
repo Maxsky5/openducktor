@@ -59,6 +59,8 @@ export type NodeRunnerMcpBridgePorts = {
 
 /** The parts of the bridge that the runtimes of the runner use. */
 export type NodeRunnerMcpRuntimeParts = {
+  /** The address of the bridge, or null while it does not run. */
+  readUrl: () => string | null;
   /** OpenCode approval replies record into it. The bridge consumes it. */
   designerApprovals: WorkflowDesignerApprovalLedger;
   /** The bridge records `openducktor_workflows` ready calls. Antigravity waits for them. */
@@ -148,6 +150,7 @@ export const createMcpBridgeRunnerServices = ({
       designerApprovals,
       workflowsReadiness,
       ensureConnection: (input) => bridge.ensureConnection(input),
+      readUrl: () => bridge.status().hostUrl,
     } satisfies NodeRunnerMcpRuntimeParts,
     /**
      * Starts the bridge for external clients. A start failure stays visible in the bridge status

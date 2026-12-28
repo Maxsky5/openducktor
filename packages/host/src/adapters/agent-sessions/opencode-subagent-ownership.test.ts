@@ -114,7 +114,9 @@ describe("OpenCode subagent ownership", () => {
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         resolveCreationSettings: async () => ({ defaults: [], role: [] }),
         globalConfigDirectory: "/home/user/.config/opencode",
-        resolveMcpServerConfig: async () => ({ command: ["test-bridge"], environment: {} }),
+        resolveMcpServerConfig: async () => ({
+          environment: { ODT_HOST_URL: "http://127.0.0.1:4100", ODT_HOST_TOKEN: "token-1" },
+        }),
         readDirectory: async (_directory, read) => read(),
       });
       const changes: AgentSessionLiveAdapterChange[] = [];

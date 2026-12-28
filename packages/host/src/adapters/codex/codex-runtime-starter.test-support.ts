@@ -153,6 +153,7 @@ const runtimePidPath = ${JSON.stringify(runtimePidPath ?? null)};
 const fatalMessagePath = ${JSON.stringify(fatalMessagePath ?? null)};
 const capture = {
   args: process.argv.slice(2),
+  noProxy: [process.env.NO_PROXY, process.env.no_proxy],
   cwd: process.cwd(),
   env: {
     ODT_WORKSPACE_ID: process.env.ODT_WORKSPACE_ID,

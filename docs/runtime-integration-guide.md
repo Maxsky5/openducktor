@@ -61,20 +61,20 @@ Codex can report the real path of a session directory, such as `/private/tmp` fo
 
 ### Workspace binding of OpenDucktor tools
 
-A shared process must not give every workspace the same workspace ID. Bind the managed OpenDucktor MCP server to the workspace of each session, and keep `ODT_FORBID_WORKSPACE_ID_INPUT=true`. A failed binding fails the operation that needs it, with its cause.
+A shared process must not give every workspace the same workspace ID. Bind the managed OpenDucktor MCP server to the workspace of each session, and keep `ODT_FORBID_WORKSPACE_ID_INPUT=true`. `toManagedMcpHttpServer` in `packages/core` turns these variables into the URL and the headers of the server. [MCP runtime security](mcp-runtime-security.md#mcp-endpoint-of-agent-sessions) has the rules for the token and for proxies. A failed binding fails the operation that needs it, with its cause.
 
 | Runtime | Binding |
 |---|---|
-| OpenCode | Before a session uses workflow tools, `mcp.add` for the session directory with the bridge environment of its workspace. A directory keeps one binding, and a conflicting workspace fails the operation. |
-| Codex | Each `thread/start`, `thread/resume`, and `thread/fork` request sends `mcp_servers.openducktor.*` overrides with the bridge environment of the session workspace. |
+| OpenCode | Before a session uses workflow tools, `mcp.add` of a remote server for the session directory and its workspace. A directory keeps one binding, and a conflicting workspace fails the operation. |
+| Codex | Each `thread/start`, `thread/resume`, and `thread/fork` request sends `mcp_servers.openducktor.*` overrides with the URL and the headers for the session workspace. |
 | Claude | Each session resolves the bridge from its own repository. |
-| Antigravity | Each `session/new`, `session/fork`, and `session/load` request sends a stdio MCP server named `openducktor` with the bridge environment of the session workspace. `ODT_ALLOWED_TOOLS` holds the tools of the session role, or all managed tools for a Workspace Session. `_meta.antigravity.eagerMcpServers` names each server of the request. Since Antigravity 1.5.26, the model otherwise reaches these tools only through `call_mcp_tool`. |
+| Antigravity | Each `session/new`, `session/fork`, and `session/load` request sends an HTTP MCP server named `openducktor` for the session workspace. `ODT_ALLOWED_TOOLS` holds the tools of the session role, or all managed tools for a Workspace Session. `_meta.antigravity.eagerMcpServers` names each server of the request. Since Antigravity 1.5.26, the model otherwise reaches these tools only through `call_mcp_tool`. |
 
 ### Calling session of browser tools
 
 The managed OpenDucktor MCP server gets `ODT_RUNTIME_KIND`. Browser tools read the runtime session that made each call from the native runtime, never from tool input. [External MCP](external-mcp.md#browser-tools) lists the source of the calling session for each runtime and describes the owner rules.
 
-A runtime with the `mcpCaller.source` host trait `process_binding` starts the MCP process of a session before the session has an ID. Its adapter gives each activation a new caller binding ID in `ODT_RUNTIME_CALLER_BINDING_ID` and implements `resolveCallerBinding`. The MCP server sends the binding, and the host asks the live adapters of that runtime kind for the session that holds it. The binding lives in memory until the session release, the next activation, or the runtime stop.
+A runtime with the `mcpCaller.source` host trait `process_binding` connects the MCP server of a session before the session has an ID. Its adapter gives each activation a new caller binding ID in `ODT_RUNTIME_CALLER_BINDING_ID` and implements `resolveCallerBinding`. The MCP server sends the binding, and the host asks the live adapters of that runtime kind for the session that holds it. The binding lives in memory until the session release, the next activation, or the runtime stop.
 
 Give each new, resumed, or forked Claude session its ID before the query starts. A subagent session calls with its own ID, and the host follows its live parent links to the root session. Keep `parentExternalSessionId` in the live snapshot of each child session.
 
@@ -84,7 +84,7 @@ A Workflow designer session gets a second managed server, `openducktor_workflows
 
 Each adapter must:
 
-- Attach the server only to a marked session, with the command of `openducktor` and the environment of `toOpenDucktorWorkflowsMcpEnvironment`.
+- Attach the server only to a marked session, with the variables of `toWorkflowsMcpEnvironment`.
 - Admit the session only after the server connects. Otherwise fail with an error that names the server.
 - Run the read and draft tools without a prompt.
 - Ask the user for each call of an approval tool, with Approve once and Reject only. No OpenDucktor setting approves these calls.
@@ -92,10 +92,10 @@ Each adapter must:
 
 | Runtime | Attachment | Approval tools |
 |---|---|---|
-| Claude | A stdio server in `buildClaudeMcpServers`. | `permissions.ask` rules, and `setMcpPermissionModeOverride("openducktor_workflows", "default")` so that `auto` and `bypassPermissions` still ask. `dontAsk` and `denyInsteadOfPrompting` deny them. |
+| Claude | An HTTP server in `buildClaudeMcpServers`. | `permissions.ask` rules, and `setMcpPermissionModeOverride("openducktor_workflows", "default")` so that `auto` and `bypassPermissions` still ask. `dontAsk` and `denyInsteadOfPrompting` deny them. |
 | Codex | Per-thread `mcp_servers.openducktor_workflows.*` overrides with `required = true`. | `approval_mode = "prompt"`. The thread runs with approval policy `on-request` and reviewer `user`. A thread that reports other values, or a model that a managed `auto_review.required_on_models` lists, fails. |
 | OpenCode | `mcp.add` for the session directory. Mandatory permission rules deny the tools in every other session of the directory. Needs OpenCode 2.0.30 or later. | `ask` rules. A saved grant or a plugin can settle `ask` without a prompt, so the host records each Approve once reply, and the bridge runs a call only with a matching approval. |
-| Antigravity | A second stdio server in `session/new` and `session/load`, with the caller binding of `openducktor`. The start waits for `odt_workflows_mcp_connected`. | The adapter never approves them, also in `bypass-permissions`. A native `always-proceed` or `mcp(...)` allow rule skips the prompt. |
+| Antigravity | A second HTTP server in `session/new` and `session/load`, with the caller binding of `openducktor`. The start waits for `odt_workflows_mcp_connected`. | The adapter never approves them, also in `bypass-permissions`. A native `always-proceed` or `mcp(...)` allow rule skips the prompt. |
 
 ## Model availability
 
@@ -391,7 +391,7 @@ Shared code reads runtime behavior from the descriptor or the host traits, never
 |---|---|---|
 | `enableOnDiscovery` | Descriptor | A discovery that finds a valid executable turns the runtime on. When it is `false`, a discovery only fills the executable path. |
 | `sessionTitleSync` | Host traits | When the host pushes a Workspace Session title to the native session: `immediate`, `after_turn`, or `none` for a runtime without rename. |
-| `mcpCaller` | Host traits | How the managed MCP process names the calling session: `call_meta` with the `_meta` key of each call, `process_session` in `ODT_RUNTIME_SESSION_ID`, or `process_binding` in `ODT_RUNTIME_CALLER_BINDING_ID`. |
+| `mcpCaller` | Host traits | How the managed MCP server knows the calling session: `call_meta` with the `_meta` key of each call, `process_session` in `ODT_RUNTIME_SESSION_ID`, or `process_binding` in `ODT_RUNTIME_CALLER_BINDING_ID`. |
 | `LOCAL_HISTORY_IN_PAGES` | Frontend core | A local host reads the chats of the runtime in pages. It stays in the client, so it is not a part of the remote protocol. See [History](#history). |
 | `serverProcess` | Host traits | The program, subcommand, or option of the runtime process that serves another app. Process lists mark it as an agent runtime server. |
 

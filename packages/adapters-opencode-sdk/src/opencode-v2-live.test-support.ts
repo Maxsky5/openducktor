@@ -25,8 +25,11 @@ export const OPENCODE_GLOBAL_CONFIG_DIRECTORY = "/home/user/.config/opencode";
 export const prepareFixture = (
   override?: (request: NativeRequest) => Response | Promise<Response> | undefined,
   resolveMcpServerConfig: ManagedMcpServerResolver = async () => ({
-    command: ["odt-mcp"],
-    environment: { OPENDUCKTOR_WORKSPACE_ID: "workspace-1" },
+    environment: {
+      ODT_WORKSPACE_ID: "workspace-1",
+      ODT_HOST_URL: "http://127.0.0.1:4100",
+      ODT_HOST_TOKEN: "token-1",
+    },
   }),
 ): Fixture => {
   const channel = eventChannel();

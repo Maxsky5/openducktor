@@ -51,14 +51,13 @@ const designerRef = (
 });
 
 const designerThreadConfig = async () => {
-  const server = await testManagedMcpServer("repo");
+  const session = expectedThreadConfig("repo", ODT_MCP_TOOL_NAMES);
   return {
-    ...expectedThreadConfig("repo", ODT_MCP_TOOL_NAMES),
-    "mcp_servers.openducktor_workflows.command": "odt-mcp",
-    "mcp_servers.openducktor_workflows.args": ["--stdio"],
-    "mcp_servers.openducktor_workflows.env": {
-      ...server.environment,
-      ODT_MCP_SERVER_MODE: "workflows",
+    ...session,
+    "mcp_servers.openducktor_workflows.url": session["mcp_servers.openducktor.url"],
+    "mcp_servers.openducktor_workflows.http_headers": {
+      ...session["mcp_servers.openducktor.http_headers"],
+      "x-odt-mcp-server-mode": "workflows",
     },
     "mcp_servers.openducktor_workflows.enabled": true,
     "mcp_servers.openducktor_workflows.required": true,

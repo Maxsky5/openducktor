@@ -9,6 +9,7 @@ import {
 import {
   type ManagedMcpServer,
   type ManagedMcpServerResolver,
+  toManagedMcpHttpServer,
   toWorkflowsMcpEnvironment,
 } from "@openducktor/core";
 
@@ -20,9 +21,8 @@ export type CodexSessionMcpOverride = {
 export type CodexThreadConfig = NonNullable<CodexThreadStartParams["config"]>;
 
 type ManagedServer = {
-  command: string;
-  args: string[];
-  env: Record<string, string>;
+  url: string;
+  http_headers: Record<string, string>;
   enabled: true;
   required: true;
   default_tools_approval_mode: "approve";
@@ -56,25 +56,29 @@ export const resolveCodexThreadConfig = async (
   mode: "session" | "designer" | "delegated",
   overrides: readonly CodexSessionMcpOverride[] = [],
 ): Promise<CodexThreadConfig> => {
-  const {
-    command: [command, ...args],
-    environment,
-  } = await resolveServer(resolveManagedMcpServer, workspaceId);
+  const { environment } = await resolveServer(resolveManagedMcpServer, workspaceId);
+  const endpoint = ({ url, headers }: ReturnType<typeof toManagedMcpHttpServer>) => ({
+    url,
+    http_headers: headers,
+  });
   const openducktor: ManagedServer = {
-    command,
-    args,
-    env: { ...environment },
+    ...endpoint(
+      toManagedMcpHttpServer(
+        mode === "delegated"
+          ? { ...environment, ODT_ALLOWED_TOOLS: enabledTools.join(",") }
+          : environment,
+      ),
+    ),
     enabled: true,
     required: true,
     default_tools_approval_mode: "approve",
     enabled_tools: [...enabledTools],
   };
-  if (mode === "delegated") openducktor.env.ODT_ALLOWED_TOOLS = enabledTools.join(",");
   const workflows: ManagedServer | undefined =
     mode === "designer"
       ? {
           ...openducktor,
-          env: toWorkflowsMcpEnvironment(environment),
+          ...endpoint(toManagedMcpHttpServer(toWorkflowsMcpEnvironment(environment))),
           enabled_tools: [...ODT_WORKFLOW_DESIGNER_TOOL_NAMES],
         }
       : undefined;

@@ -1,4 +1,5 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { readMcpServerVariables } from "../../test-support/mcp-server-variables";
 import {
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   GOAL_SLASH_COMMAND,
@@ -93,9 +94,11 @@ const startWorkspaceSession = async (
 const mcpServerEnvs = (servers: McpServer[] | undefined) =>
   (servers ?? []).map((server) => ({
     name: server.name,
-    command: "command" in server ? server.command : null,
-    env: Object.fromEntries(
-      ("env" in server ? server.env : []).map((entry) => [entry.name, entry.value]),
+    url: "url" in server ? server.url : null,
+    env: readMcpServerVariables(
+      Object.fromEntries(
+        ("headers" in server ? server.headers : []).map((entry) => [entry.name, entry.value]),
+      ),
     ),
   }));
 
@@ -317,11 +320,9 @@ describe("AntigravitySessionController", () => {
         eagerMcpServers: ["openducktor"],
       },
     });
-    const server = request?.mcpServers[0];
-    expect(server && "command" in server ? server.command : null).toBe("/bin/odt-mcp");
-    const env = Object.fromEntries(
-      (server && "env" in server ? server.env : []).map((entry) => [entry.name, entry.value]),
-    );
+    const [server] = mcpServerEnvs(request?.mcpServers);
+    expect(server?.url).toBe("http://127.0.0.1:1/mcp");
+    const env = server?.env ?? {};
     expect(env.ODT_ALLOWED_TOOLS).toBe("odt_read_task,odt_set_task_artifact");
     expect(env.ODT_WORKSPACE_ID).toBe("workspace-1");
     expect(
@@ -952,10 +953,9 @@ describe("AntigravitySessionController", () => {
     expect(others).toEqual([]);
     expect(session?.name).toBe("openducktor");
     expect(workflows?.name).toBe("openducktor_workflows");
-    expect(workflows?.command).toBe("/bin/odt-mcp");
+    expect(workflows?.url).toBe("http://127.0.0.1:1/mcp");
     expect(workflows?.env).toEqual({
       ODT_WORKSPACE_ID: "workspace-1",
-      ODT_HOST_URL: "http://127.0.0.1:1",
       ODT_HOST_TOKEN: "token",
       ODT_FORBID_WORKSPACE_ID_INPUT: "true",
       ODT_RUNTIME_KIND: "antigravity",

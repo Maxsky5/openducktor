@@ -26,7 +26,7 @@ import {
 import { prepareFixture } from "./opencode-v2-live.test-support";
 import { z } from "zod";
 
-const mcpConfigSchema = z.object({ environment: z.record(z.string(), z.string()) });
+const mcpConfigSchema = z.object({ headers: z.record(z.string(), z.string()) });
 
 const designerScope: AgentSessionScope = {
   kind: "repository",
@@ -177,7 +177,7 @@ describe("OpenCode Workflow designer sessions", () => {
       .map(({ url, body }) => ({
         server: url.pathname.slice("/api/experimental/mcp/".length),
         directory: url.searchParams.get("location[directory]"),
-        environment: mcpConfigSchema.parse(body.config).environment,
+        headers: mcpConfigSchema.parse(body.config).headers,
       }));
 
   test("install the workflows server only for a designer session, after the main server", async () => {
@@ -194,8 +194,12 @@ describe("OpenCode Workflow designer sessions", () => {
       await plainRuntime.release();
     }
     const fixture = designerFixture(undefined, async () => ({
-      command: ["odt-mcp"],
-      environment: { OPENDUCKTOR_WORKSPACE_ID: "workspace-1", ODT_ALLOWED_TOOLS: "odt_read_task" },
+      environment: {
+        ODT_WORKSPACE_ID: "workspace-1",
+        ODT_HOST_URL: "http://127.0.0.1:4100",
+        ODT_HOST_TOKEN: "token-1",
+        ODT_ALLOWED_TOOLS: "odt_read_task",
+      },
     }));
     const runtime = await fixture.prepare();
     try {
@@ -205,17 +209,19 @@ describe("OpenCode Workflow designer sessions", () => {
         {
           server: "openducktor",
           directory: "/repo",
-          environment: {
-            OPENDUCKTOR_WORKSPACE_ID: "workspace-1",
-            ODT_ALLOWED_TOOLS: "odt_read_task",
+          headers: {
+            "x-openducktor-app-token": "token-1",
+            "x-odt-workspace-id": "workspace-1",
+            "x-odt-allowed-tools": "odt_read_task",
           },
         },
         {
           server: "openducktor_workflows",
           directory: "/repo",
-          environment: {
-            OPENDUCKTOR_WORKSPACE_ID: "workspace-1",
-            ODT_MCP_SERVER_MODE: "workflows",
+          headers: {
+            "x-openducktor-app-token": "token-1",
+            "x-odt-workspace-id": "workspace-1",
+            "x-odt-mcp-server-mode": "workflows",
           },
         },
       ]);
@@ -234,7 +240,7 @@ describe("OpenCode Workflow designer sessions", () => {
     {
       label: "a failed connection",
       listed: null,
-      message: "spawn odt-mcp ENOENT",
+      message: "fetch failed",
     },
   ])("fail designer attachment for $label", async ({ listed, message }) => {
     const servers = new Map<string, unknown>();
@@ -253,7 +259,7 @@ describe("OpenCode Workflow designer sessions", () => {
           added,
           added === "openducktor"
             ? { status: "connected" }
-            : { status: "failed", error: "spawn odt-mcp ENOENT" },
+            : { status: "failed", error: "fetch failed" },
         );
         return noContent();
       }

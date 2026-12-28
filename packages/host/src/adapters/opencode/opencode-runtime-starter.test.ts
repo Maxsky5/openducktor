@@ -37,6 +37,7 @@ type OpenCodeRuntimeStarterTestInput = Omit<
   | "toolDiscovery"
   | "onConnectionReady"
   | "onConnectionClosed"
+  | "readMcpBridgeUrl"
 > &
   Partial<
     Pick<
@@ -114,6 +115,7 @@ const createOpenCodeRuntimeStarter = (input: OpenCodeRuntimeStarterTestInput) =>
     // Fresh fake-runtime wrappers took up to 2,004 ms to become ready on macOS.
     startupTimeoutMs: 4_000,
     onConnectionReady: () => {},
+    readMcpBridgeUrl: () => "http://127.0.0.1:4100",
     onConnectionClosed: () => {},
     launchDirectory: launchDirectory ?? tmpdir(),
     toolDiscovery: effectiveToolDiscovery,
@@ -287,6 +289,7 @@ if (environmentCapturePath) {
     username: process.env.OPENCODE_SERVER_USERNAME ?? null,
     configContent: process.env.OPENCODE_CONFIG_CONTENT ?? null,
     odtNames: Object.keys(process.env).filter((name) => name.startsWith("ODT_")).sort(),
+    noProxy: [process.env.NO_PROXY, process.env.no_proxy],
     cwd: process.cwd(),
   }));
   renameSync(environmentCapturePath + ".tmp", environmentCapturePath);
@@ -384,6 +387,8 @@ describe("createOpenCodeRuntimeStarter", () => {
           ...Object.fromEntries(
             Object.entries(process.env).filter(([name]) => !name.startsWith("ODT_")),
           ),
+          NO_PROXY: "corp.example",
+          no_proxy: undefined,
           OPENCODE_SERVER_PASSWORD: "inherited-password",
           OPENCODE_SERVER_USERNAME: "inherited-username",
           OPENCODE_CONFIG_CONTENT:
@@ -427,6 +432,7 @@ describe("createOpenCodeRuntimeStarter", () => {
         username: null,
         configContent: expect.any(String),
         odtNames: [],
+        noProxy: ["corp.example,127.0.0.1:4100", "corp.example,127.0.0.1:4100"],
       });
       expect(environment.configContent).toBe(
         '{ // Native JSONC.\n "logLevel":"WARN", "plugins":["native-plugin", "-removed-native-plugin"],\n}',

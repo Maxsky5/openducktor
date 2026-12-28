@@ -122,8 +122,8 @@ describe("CodexAppServerAdapter managed MCP binding", () => {
       { method: "thread/resume", config: expectedThreadConfig("repo-b", ODT_MCP_TOOL_NAMES) },
       { method: "thread/resume", config: workflowA },
     ]);
-    expect(workflowA["mcp_servers.openducktor.env"].ODT_WORKSPACE_ID).not.toBe(
-      workflowB["mcp_servers.openducktor.env"].ODT_WORKSPACE_ID,
+    expect(workflowA["mcp_servers.openducktor.http_headers"]["x-odt-workspace-id"]).not.toBe(
+      workflowB["mcp_servers.openducktor.http_headers"]["x-odt-workspace-id"],
     );
     await adapter.releaseRuntime("runtime-live");
   });
@@ -137,13 +137,12 @@ describe("CodexAppServerAdapter managed MCP binding", () => {
     const [start] = threadConfigs(transport);
     expect(Object.keys(start?.config ?? {}).sort()).toEqual([
       "features.step_model_switching",
-      "mcp_servers.openducktor.args",
-      "mcp_servers.openducktor.command",
       "mcp_servers.openducktor.default_tools_approval_mode",
       "mcp_servers.openducktor.enabled",
       "mcp_servers.openducktor.enabled_tools",
-      "mcp_servers.openducktor.env",
+      "mcp_servers.openducktor.http_headers",
       "mcp_servers.openducktor.required",
+      "mcp_servers.openducktor.url",
       "model_reasoning_effort",
     ]);
     await adapter.releaseRuntime("runtime-live");

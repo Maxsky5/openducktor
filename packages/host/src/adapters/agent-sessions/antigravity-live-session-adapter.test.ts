@@ -80,7 +80,6 @@ const prepareAdapter = async ({
       },
       resolveMcpServerConfig: (workspaceId) =>
         Effect.succeed({
-          command: ["/bin/odt-mcp"],
           environment: {
             ODT_WORKSPACE_ID: workspaceId,
             ODT_HOST_URL: "http://127.0.0.1:1",

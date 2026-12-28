@@ -110,9 +110,7 @@ export const createRunnerRuntimeComposition = ({
   const mcpServerConfigFor = (runtimeKind: RuntimeKind) =>
     createOpenDucktorMcpServerConfigResolver({
       resolveBridge,
-      runtimeDistribution,
       runtimeKind,
-      toolDiscovery,
     });
   // Shared runtimes start in the user home directory. Each operation names its own directory.
   const launchDirectory = homedir();
@@ -180,6 +178,7 @@ export const createRunnerRuntimeComposition = ({
     launchDirectory,
     liveSessionLifecycle: liveState,
     readEnv,
+    readMcpBridgeUrl: mcpBridge.readUrl,
     resolveMcpServerConfig: mcpServerConfigFor("opencode"),
     resolveWorkflowRolePolicy,
     runtimeProfileService,

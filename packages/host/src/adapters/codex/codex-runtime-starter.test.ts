@@ -159,6 +159,8 @@ describe("createCodexRuntimeStarter", () => {
           readEnv: () => ({
             ...process.env,
             CODEX_CAPTURE_PATH: capturePath,
+            NO_PROXY: "corp.example",
+            no_proxy: undefined,
             ODT_WORKSPACE_ID: "inherited-workspace",
             ODT_HOST_URL: "http://127.0.0.1:14327",
             ODT_HOST_TOKEN: "inherited-token",
@@ -204,7 +206,9 @@ describe("createCodexRuntimeStarter", () => {
           env: {},
           cwd: launchDirectory,
           initializeVersion: "0.3.1-test",
+          // An override of `shell_environment_policy` would win over the config.toml of the user.
           args: ["app-server"],
+          noProxy: ["corp.example,127.0.0.1", "corp.example,127.0.0.1"],
         });
 
         await Effect.runPromise(handle.stop());

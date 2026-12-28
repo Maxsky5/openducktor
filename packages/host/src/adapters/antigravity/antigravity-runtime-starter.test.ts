@@ -111,7 +111,6 @@ const createStarter = (
       resolveSessionMode: () => Effect.succeed("auto"),
       resolveMcpServerConfig: () =>
         Effect.succeed({
-          command: ["/bin/odt-mcp"],
           environment: {
             ODT_WORKSPACE_ID: "workspace-1",
             ODT_HOST_URL: "http://127.0.0.1:1",

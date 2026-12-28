@@ -710,7 +710,6 @@ export const defaultCodexEffectivePolicy = (): CodexEffectivePolicy => ({
 
 /** Fake managed MCP server whose workspace identity comes from the workspace ID. */
 export const testManagedMcpServer = async (workspaceId: string): Promise<ManagedMcpServer> => ({
-  command: ["odt-mcp", "--stdio"],
   environment: {
     ODT_WORKSPACE_ID: `workspace:${workspaceId}`,
     ODT_HOST_URL: "http://127.0.0.1:4000",
@@ -721,12 +720,10 @@ export const testManagedMcpServer = async (workspaceId: string): Promise<Managed
 /** Thread config that `testManagedMcpServer` produces for one workspace and tool list. */
 export const expectedThreadConfig = (workspaceId: string, enabledTools: readonly string[]) => ({
   "features.step_model_switching": true,
-  "mcp_servers.openducktor.command": "odt-mcp",
-  "mcp_servers.openducktor.args": ["--stdio"],
-  "mcp_servers.openducktor.env": {
-    ODT_WORKSPACE_ID: `workspace:${workspaceId}`,
-    ODT_HOST_URL: "http://127.0.0.1:4000",
-    ODT_HOST_TOKEN: "host-token",
+  "mcp_servers.openducktor.url": "http://127.0.0.1:4000/mcp",
+  "mcp_servers.openducktor.http_headers": {
+    "x-openducktor-app-token": "host-token",
+    "x-odt-workspace-id": `workspace%3A${workspaceId}`,
   },
   "mcp_servers.openducktor.enabled": true,
   "mcp_servers.openducktor.required": true,

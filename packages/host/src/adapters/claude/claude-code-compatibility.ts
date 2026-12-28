@@ -7,8 +7,11 @@ import {
 
 type Version = readonly [major: number, minor: number, patch: number];
 
-/** OpenDucktor needs this Claude Code release to track background work. */
-const CLAUDE_CODE_MINIMUM_VERSION: Version = [2, 1, 306];
+/**
+ * Older releases read MCP servers only from the command line. The managed servers hold the bridge
+ * token, which must not be there.
+ */
+const CLAUDE_CODE_MINIMUM_VERSION: Version = [2, 1, 332];
 export const CLAUDE_CODE_MINIMUM_VERSION_TEXT = CLAUDE_CODE_MINIMUM_VERSION.join(".");
 
 export const CLAUDE_CODE_GUIDANCE: RuntimeExecutableGuidance = {

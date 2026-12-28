@@ -9,8 +9,7 @@ import { resolveCodexThreadConfig } from "./codex-managed-mcp";
 
 describe("resolveCodexThreadConfig per-session MCP overrides", () => {
   const resolveManaged = async () => ({
-    command: ["odt-mcp", "--stdio"] as const,
-    environment: { ODT_HOST_URL: "http://127.0.0.1:4321" },
+    environment: { ODT_HOST_URL: "http://127.0.0.1:4321", ODT_HOST_TOKEN: "token-1" },
   });
 
   test("sends a single table so dotted server names cannot overwrite the managed server", async () => {
@@ -32,7 +31,8 @@ describe("resolveCodexThreadConfig per-session MCP overrides", () => {
       openducktor: expect.objectContaining({
         enabled: true,
         required: true,
-        env: { ODT_HOST_URL: "http://127.0.0.1:4321" },
+        url: "http://127.0.0.1:4321/mcp",
+        http_headers: { "x-openducktor-app-token": "token-1" },
       }),
       "my.dotted.server": { enabled: false },
       linear: { enabled: true },

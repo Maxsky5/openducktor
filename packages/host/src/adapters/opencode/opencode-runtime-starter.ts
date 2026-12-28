@@ -9,6 +9,7 @@ import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-l
 import type { RuntimeStarterPort } from "../../ports/runtime-registry-port";
 import { type ToolDiscoveryPort, validateExactToolPath } from "../../ports/tool-discovery-port";
 import type { OpenCodeLiveSessionAdapterPreparer } from "../agent-sessions/opencode-live-session-adapter";
+import { withNoProxyEntry } from "../../domain/runtimes/loopback-no-proxy";
 import { withoutOpenDucktorMcpEnvironment } from "../mcp/openducktor-mcp-environment";
 import { createRuntimeCleanup } from "../runtimes/runtime-cleanup";
 import {
@@ -28,6 +29,8 @@ export type CreateOpenCodeRuntimeStarterInput = OpenCodeStandaloneOptions & {
   prepareLiveSessionAdapter: OpenCodeLiveSessionAdapterPreparer;
   runtimeProfileService: Pick<RuntimeProfileLaunchResolver, "resolveLaunchSettings">;
   launchDirectory: string;
+  /** The MCP host bridge, or null while it does not run. */
+  readMcpBridgeUrl: () => string | null;
   onConnectionReady: (connection: OpenCodeRuntimeConnection) => void;
   onConnectionClosed: (runtimeId: string) => void;
   now?: () => Date;
@@ -53,7 +56,13 @@ export const createOpenCodeRuntimeStarter = (
         const runtimeId = (options.runtimeId ?? randomUUID)();
         const startedAtMs = yield* Clock.currentTimeMillis;
         const startupTimeoutMs = options.startupTimeoutMs ?? 30_000;
-        const processEnv = withoutOpenDucktorMcpEnvironment(launch.env);
+        const launchEnv = withoutOpenDucktorMcpEnvironment(launch.env);
+        const bridgeUrl = options.readMcpBridgeUrl();
+        // OpenCode before 2.6 sends requests for 127.0.0.1 to the proxy of the user. The port
+        // keeps the entry without an effect on the other requests of the agent and its commands.
+        const processEnv = bridgeUrl
+          ? { ...launchEnv, ...withNoProxyEntry(launchEnv, new URL(bridgeUrl).host) }
+          : launchEnv;
         const owned = yield* acquireOpenCodeStandalone({
           ...options,
           executablePath: binary,

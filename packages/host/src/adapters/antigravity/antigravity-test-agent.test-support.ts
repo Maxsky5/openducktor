@@ -56,8 +56,8 @@ type OpenPrompt = {
 /** The caller binding of the `openducktor_workflows` server of a session request. */
 export const workflowsServerBinding = (servers: McpServer[]): string | undefined => {
   const server = servers.find(({ name }) => name === ODT_WORKFLOWS_MCP_SERVER_NAME);
-  return server && "env" in server
-    ? server.env.find(({ name }) => name === "ODT_RUNTIME_CALLER_BINDING_ID")?.value
+  return server && "headers" in server
+    ? server.headers.find(({ name }) => name === "x-odt-runtime-caller-binding-id")?.value
     : undefined;
 };
 
@@ -248,7 +248,6 @@ export const createFakeAntigravityAgent = (
 };
 
 const managedMcpServer = (workspaceId: string): AntigravityMcpServerConfig => ({
-  command: ["/bin/odt-mcp", "--stdio"],
   environment: {
     ODT_WORKSPACE_ID: workspaceId,
     ODT_HOST_URL: "http://127.0.0.1:1",

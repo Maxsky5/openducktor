@@ -37,6 +37,7 @@ export type CreateOpenCodeRuntimeCompositionInput = {
   launchDirectory: string;
   liveSessionLifecycle: RuntimeLiveSessionLifecyclePort;
   readEnv: () => NodeJS.ProcessEnv;
+  readMcpBridgeUrl: () => string | null;
   resolveMcpServerConfig: OpenDucktorMcpServerConfigResolver;
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   runtimeProfileService: Pick<RuntimeProfileService, "resolveLaunchSettings">;
@@ -57,6 +58,7 @@ export const createOpenCodeRuntimeComposition = ({
   launchDirectory,
   liveSessionLifecycle,
   readEnv,
+  readMcpBridgeUrl,
   resolveMcpServerConfig,
   resolveWorkflowRolePolicy,
   runtimeProfileService,
@@ -114,6 +116,7 @@ export const createOpenCodeRuntimeComposition = ({
     },
     toolDiscovery,
     readEnv,
+    readMcpBridgeUrl,
     launchDirectory,
     liveSessionLifecycle,
     runtimeProfileService,

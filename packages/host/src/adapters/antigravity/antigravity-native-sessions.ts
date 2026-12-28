@@ -8,7 +8,12 @@ import {
   ODT_MCP_TOOL_NAMES,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
 } from "@openducktor/contracts";
-import { toWorkflowsMcpEnvironment, type WorkflowRolePolicyResolver } from "@openducktor/core";
+import {
+  type ManagedMcpServerEnvironment,
+  toManagedMcpHttpServer,
+  toWorkflowsMcpEnvironment,
+  type WorkflowRolePolicyResolver,
+} from "@openducktor/core";
 import {
   OPENDUCKTOR_MCP_CALLER_BINDING_ID_ENV,
   type OpenDucktorMcpBridgeEnvironment,
@@ -17,23 +22,18 @@ import type { AntigravityAgentConnection } from "./antigravity-agent-connection"
 import type { AntigravitySessionRegistry } from "./antigravity-session-registry";
 import type { AntigravityTranscript } from "./antigravity-transcript";
 
-/** The launch values of the OpenDucktor MCP servers of one workspace. */
+/** The settings of the OpenDucktor MCP servers of one workspace. */
 export type AntigravityMcpServerConfig = {
-  readonly command: readonly [string, ...string[]];
   readonly environment: OpenDucktorMcpBridgeEnvironment;
 };
 
-const toStdioMcpServer = (
-  name: string,
-  command: AntigravityMcpServerConfig["command"],
-  env: Readonly<Record<string, string>>,
-): McpServer => {
-  const [binary, ...args] = command;
+const toHttpMcpServer = (name: string, environment: ManagedMcpServerEnvironment): McpServer => {
+  const { url, headers } = toManagedMcpHttpServer(environment);
   return {
+    type: "http",
     name,
-    command: binary,
-    args,
-    env: Object.entries(env).map(([envName, value]) => ({ name: envName, value })),
+    url,
+    headers: Object.entries(headers).map(([headerName, value]) => ({ name: headerName, value })),
   };
 };
 
@@ -57,7 +57,7 @@ export const antigravityManagedMcpServers = (
       ? resolveWorkflowRolePolicy({ ...sessionScope, externalSessionId }).tools
       : ODT_MCP_TOOL_NAMES);
   const servers = [
-    toStdioMcpServer(ODT_MCP_SERVER_NAME, server.command, {
+    toHttpMcpServer(ODT_MCP_SERVER_NAME, {
       ...server.environment,
       ODT_ALLOWED_TOOLS: tools.join(","),
       [OPENDUCKTOR_MCP_CALLER_BINDING_ID_ENV]: callerBindingId,
@@ -65,7 +65,7 @@ export const antigravityManagedMcpServers = (
   ];
   if (!sessionScope.subagent && isWorkflowDesignerSessionScope(sessionScope)) {
     servers.push(
-      toStdioMcpServer(ODT_WORKFLOWS_MCP_SERVER_NAME, server.command, {
+      toHttpMcpServer(ODT_WORKFLOWS_MCP_SERVER_NAME, {
         ...toWorkflowsMcpEnvironment(server.environment),
         [OPENDUCKTOR_MCP_CALLER_BINDING_ID_ENV]: callerBindingId,
       }),

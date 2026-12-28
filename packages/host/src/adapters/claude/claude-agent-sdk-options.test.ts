@@ -3,7 +3,7 @@ import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-poli
 import { describe, expect, spyOn, test } from "bun:test";
 import * as realClaudeSdk from "@anthropic-ai/claude-agent-sdk";
 import * as fsPromises from "node:fs/promises";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -22,6 +22,7 @@ import {
   ODT_WORKFLOWS_MCP_SERVER_NAME,
   toClaudeOdtToolId,
 } from "@openducktor/contracts";
+import { readMcpServerVariables } from "../../test-support/mcp-server-variables";
 import type { AgentEvent, AgentModelSelection, AgentRole } from "@openducktor/core";
 import { normalizePathForComparison } from "@openducktor/path-support";
 import { Effect } from "effect";
@@ -189,7 +190,6 @@ const buildOptions = async (
         hostUrl: "http://127.0.0.1:1",
         hostToken: "bridge-secret-value",
       },
-      mcpCommand: [process.execPath],
     },
     serviceInput: createServiceInput(events),
     now: events?.now ?? (() => "2026-06-25T20:00:00.000Z"),
@@ -408,7 +408,6 @@ test.each(["repository", "workflow"] as const)(
           hostUrl: "http://127.0.0.1:1",
           hostToken: "test-token",
         },
-        mcpCommand: [process.execPath],
       },
     });
     expect(options.resume).toBe("session-1");
@@ -449,7 +448,6 @@ test("a materialized repository fork replaces the source directory prompt withou
         hostUrl: "http://127.0.0.1:1",
         hostToken: "token",
       },
-      mcpCommand: [process.execPath],
     },
   });
   expect(options.systemPrompt).toEqual({
@@ -459,6 +457,17 @@ test("a materialized repository fork replaces the source directory prompt withou
   });
   session.abortController.abort();
 });
+
+const mcpVariables = (options: realClaudeSdk.Options, serverName: string) => {
+  const server = options.mcpServers?.[serverName];
+  if (server?.type !== "http" || !server.headers)
+    throw new Error(`Expected the HTTP MCP server ${serverName}.`);
+  return readMcpServerVariables(server.headers);
+};
+const anyNoProxy = {
+  NO_PROXY: expect.stringMatching(/127\.0\.0\.1:1$/),
+  no_proxy: expect.stringMatching(/127\.0\.0\.1:1$/),
+};
 
 describe("Claude subagents of a Codex session", () => {
   const delegated = (readOnly = false) => {
@@ -830,7 +839,10 @@ describe("buildClaudeAgentSdkOptions", () => {
     try {
       const options = await buildOptions(session, undefined, policy);
       expect(options.permissionMode).toBe("auto");
-      expect<unknown>(options.settings).toEqual({ permissions: policy.permissions });
+      expect<unknown>(options.settings).toEqual({
+        permissions: policy.permissions,
+        env: anyNoProxy,
+      });
       expect(options).not.toHaveProperty("allowedTools");
       expect(options.sandbox).toEqual({
         ...policy.sandbox,
@@ -873,13 +885,9 @@ describe("buildClaudeAgentSdkOptions", () => {
       const options = await buildOptions(session, undefined, null, {
         resume: "00000000-0000-4000-8000-000000000001",
       });
-      for (const field of [
-        "permissionMode",
-        "settings",
-        "sandbox",
-        "allowDangerouslySkipPermissions",
-      ])
+      for (const field of ["permissionMode", "sandbox", "allowDangerouslySkipPermissions"])
         expect(options).not.toHaveProperty(field);
+      expect(options.settings).toEqual({ env: anyNoProxy });
       const args = captureSdkLaunchArgs(options);
       expect(args).toContain("--resume=00000000-0000-4000-8000-000000000001");
       expect(args).not.toContainEqual(expect.stringMatching(/^--permission-mode=/));
@@ -919,6 +927,26 @@ describe("buildClaudeAgentSdkOptions", () => {
       }
     },
   );
+
+  test("keeps the requests to the MCP bridge away from a proxy of the user", async () => {
+    const session = createSession();
+    const resolve = spyOn(realClaudeSdk, "resolveSettings").mockResolvedValue({
+      effective: { env: { HTTPS_PROXY: "http://proxy.example:8080", NO_PROXY: "corp.example" } },
+      provenance: {},
+      sources: [],
+    });
+    try {
+      const options = await buildOptions(session);
+      // The port limits the entry to the bridge. The list can name hosts of a company.
+      expect(options.settings).toMatchObject({
+        env: { NO_PROXY: "corp.example,127.0.0.1:1", no_proxy: "corp.example,127.0.0.1:1" },
+      });
+      expect(captureSdkLaunchArgs(options).join(" ")).not.toContain("corp.example");
+    } finally {
+      resolve.mockRestore();
+      session.abortController.abort();
+    }
+  });
 
   test("adds delegation guidance only to repository prompts with model mentions", async () => {
     const session = createRepositorySession();
@@ -965,19 +993,20 @@ describe("buildClaudeAgentSdkOptions", () => {
     expect(options.disallowedTools).toBeUndefined();
     expect(options.canUseTool).toBeFunction();
     const openducktorServer = options.mcpServers?.openducktor;
-    expect(openducktorServer).toMatchObject({ alwaysLoad: true, type: "stdio" });
-    if (!openducktorServer || !("env" in openducktorServer)) {
-      throw new Error("Expected OpenDucktor MCP server to use stdio env config.");
-    }
-    expect(openducktorServer.env).toMatchObject({
+    expect(openducktorServer).toMatchObject({
+      alwaysLoad: true,
+      type: "http",
+      url: "http://127.0.0.1:1/mcp",
+    });
+    const variables = mcpVariables(options, "openducktor");
+    expect(variables).toMatchObject({
       ODT_WORKSPACE_ID: "workspace-1",
-      ODT_HOST_URL: "http://127.0.0.1:1",
       ODT_FORBID_WORKSPACE_ID_INPUT: "true",
       ODT_RUNTIME_KIND: "claude",
       ODT_RUNTIME_SESSION_ID: session.externalSessionId,
     });
-    expect(openducktorServer.env?.ODT_ALLOWED_TOOLS).toBe(ODT_MCP_TOOL_NAMES.join(","));
-    expect(openducktorServer.env?.ODT_ALLOWED_TOOLS?.split(",")).toEqual(
+    expect(variables.ODT_ALLOWED_TOOLS).toBe(ODT_MCP_TOOL_NAMES.join(","));
+    expect(variables.ODT_ALLOWED_TOOLS?.split(",")).toEqual(
       expect.arrayContaining(["odt_create_task", "odt_search_tasks"]),
     );
     session.abortController.abort();
@@ -991,14 +1020,10 @@ describe("buildClaudeAgentSdkOptions", () => {
     expect(Object.keys(options.mcpServers ?? {})).toEqual(["openducktor"]);
     const openducktorServer = options.mcpServers?.openducktor;
     expect(openducktorServer).toMatchObject({ alwaysLoad: true });
-    if (!openducktorServer || !("env" in openducktorServer)) {
-      throw new Error("Expected OpenDucktor MCP server to use stdio env config.");
-    }
-    const openducktorEnv = openducktorServer.env;
-    const workflowAllowedTools = openducktorEnv?.ODT_ALLOWED_TOOLS;
-    expect(openducktorEnv).toMatchObject({
+    const variables = mcpVariables(options, "openducktor");
+    const workflowAllowedTools = variables.ODT_ALLOWED_TOOLS;
+    expect(variables).toMatchObject({
       ODT_WORKSPACE_ID: "workspace-1",
-      ODT_HOST_URL: "http://127.0.0.1:1",
       ODT_FORBID_WORKSPACE_ID_INPUT: "true",
       ODT_ALLOWED_TOOLS: expect.stringContaining("odt_read_task"),
       ODT_RUNTIME_KIND: "claude",
@@ -1010,13 +1035,9 @@ describe("buildClaudeAgentSdkOptions", () => {
     expect(workflowAllowedTools.split(",")).toEqual(
       expect.arrayContaining(["odt_create_task", "odt_search_tasks"]),
     );
-    expect(openducktorEnv).not.toHaveProperty("ODT_HOST_TOKEN");
-    const hostTokenFile = openducktorEnv?.ODT_HOST_TOKEN_FILE;
-    if (!hostTokenFile) {
-      throw new Error("Expected Claude MCP setup to create a host token file.");
-    }
-    expect(await readFile(hostTokenFile, "utf8")).toBe("bridge-secret-value");
-    expect(JSON.stringify(options.mcpServers)).not.toContain("bridge-secret-value");
+    // The headers hold the token, so the server must never reach the command line.
+    expect(variables.ODT_HOST_TOKEN).toBe("bridge-secret-value");
+    expect(captureSdkLaunchArgs(options).join(" ")).not.toContain("bridge-secret-value");
     session.abortController.abort();
     expect(options).not.toHaveProperty("managedSettings");
     expect(options.sandbox).toEqual({ failIfUnavailable: true });
@@ -1077,11 +1098,8 @@ describe("buildClaudeAgentSdkOptions", () => {
     const options = await buildOptions(session);
 
     expect(options).not.toHaveProperty("allowedTools");
-    const openducktorServer = options.mcpServers?.openducktor;
-    if (!openducktorServer || !("env" in openducktorServer)) {
-      throw new Error("Expected OpenDucktor MCP server to use stdio env config.");
-    }
-    expect(openducktorServer.env?.ODT_ALLOWED_TOOLS).toBe(
+    const variables = mcpVariables(options, "openducktor");
+    expect(variables.ODT_ALLOWED_TOOLS).toBe(
       [
         "odt_read_task",
         "odt_read_task_assets",
@@ -1110,12 +1128,9 @@ describe("buildClaudeAgentSdkOptions", () => {
       sessionId: "fork-1",
     });
 
-    const openducktorServer = options.mcpServers?.openducktor;
-    if (!openducktorServer || !("env" in openducktorServer)) {
-      throw new Error("Expected OpenDucktor MCP server to use stdio env config.");
-    }
-    expect(openducktorServer.env?.ODT_RUNTIME_SESSION_ID).toBe("fork-1");
-    expect(openducktorServer.env?.ODT_RUNTIME_KIND).toBe("claude");
+    const variables = mcpVariables(options, "openducktor");
+    expect(variables.ODT_RUNTIME_SESSION_ID).toBe("fork-1");
+    expect(variables.ODT_RUNTIME_KIND).toBe("claude");
     session.abortController.abort();
   });
 
@@ -1149,7 +1164,6 @@ describe("buildClaudeAgentSdkOptions", () => {
           hostUrl: "http://127.0.0.1:1",
           hostToken: "bridge-secret-value",
         },
-        mcpCommand: [process.execPath],
       },
       serviceInput: createServiceInput(),
       now: () => "2026-06-25T20:00:00.000Z",
@@ -1418,7 +1432,6 @@ describe("buildClaudeAgentSdkOptions", () => {
             hostUrl: "http://127.0.0.1:1",
             hostToken: "test-token",
           },
-          mcpCommand: [process.execPath],
         },
       });
       expect(options.promptSuggestions).toBe(enabled);
@@ -1442,7 +1455,7 @@ describe("buildClaudeAgentSdkOptions", () => {
 
     const options = await buildOptions(session);
 
-    expect<unknown>(options.settings).toEqual({ fastMode });
+    expect<unknown>(options.settings).toEqual({ fastMode, env: anyNoProxy });
   });
 
   test("rejects a Claude effort variant that the SDK does not support", async () => {
@@ -1457,130 +1470,6 @@ describe("buildClaudeAgentSdkOptions", () => {
     await expect(buildOptions(session)).rejects.toThrow(
       "Claude Agent SDK does not support effort 'turbo'.",
     );
-  });
-
-  test("removes the session-scoped MCP token directory when the session is aborted", async () => {
-    const cleanupCompleted = Promise.withResolvers<void>();
-    const backgroundFailures: HostOperationErrorAggregate[] = [];
-    const removeDirectory = rm;
-    const removeSpy = spyOn(fsPromises, "rm").mockImplementation(async (path, options) => {
-      await removeDirectory(path, options);
-      if (String(path).includes("openducktor-claude-mcp-")) {
-        cleanupCompleted.resolve();
-      }
-    });
-    const session = createSession();
-    let tokenDirectory: string | undefined;
-
-    try {
-      const { options } = await buildClaudeAgentSdkOptions({
-        input: session.input,
-        session,
-        resolvedDependencies: {
-          claudeExecutablePath: process.execPath,
-          mcpBridgeConnection: {
-            workspaceId: "workspace-1",
-            hostUrl: "http://127.0.0.1:1",
-            hostToken: "bridge-secret-value",
-          },
-          mcpCommand: [process.execPath],
-        },
-        serviceInput: createServiceInput({ backgroundFailures }),
-        now: () => "2026-06-25T20:00:00.000Z",
-        randomId: () => "id",
-        emit: () => {},
-        sessionOptions: {},
-      });
-      const server = options.mcpServers?.openducktor;
-      if (!server || !("env" in server)) {
-        throw new Error("Expected OpenDucktor MCP server to use stdio env config.");
-      }
-      const tokenPath = server.env?.ODT_HOST_TOKEN_FILE;
-      if (!tokenPath) {
-        throw new Error("Expected a session-scoped Claude MCP token file.");
-      }
-      tokenDirectory = join(tokenPath, "..");
-      expect(await readFile(tokenPath, "utf8")).toBe("bridge-secret-value");
-
-      session.abortController.abort();
-      await cleanupCompleted.promise;
-
-      await expect(fsPromises.access(tokenDirectory)).rejects.toMatchObject({ code: "ENOENT" });
-      expect(backgroundFailures).toEqual([]);
-    } finally {
-      removeSpy.mockRestore();
-      if (tokenDirectory) {
-        await removeDirectory(tokenDirectory, { recursive: true, force: true });
-      }
-    }
-  });
-
-  test("reports abort cleanup failures through the host background failure boundary", async () => {
-    const cleanupError = new Error("cleanup denied");
-    const backgroundFailures: HostOperationErrorAggregate[] = [];
-    const backgroundFailureReported = Promise.withResolvers<void>();
-    const removeDirectory = rm;
-    const removeSpy = spyOn(fsPromises, "rm").mockImplementation(async (path, options) => {
-      if (String(path).includes("openducktor-claude-mcp-")) {
-        throw cleanupError;
-      }
-      await removeDirectory(path, options);
-    });
-    const session = createSession();
-    let tokenDirectory: string | undefined;
-
-    try {
-      const { options } = await buildClaudeAgentSdkOptions({
-        input: session.input,
-        session,
-        resolvedDependencies: {
-          claudeExecutablePath: process.execPath,
-          mcpBridgeConnection: {
-            workspaceId: "workspace-1",
-            hostUrl: "http://127.0.0.1:1",
-            hostToken: "bridge-secret-value",
-          },
-          mcpCommand: [process.execPath],
-        },
-        serviceInput: createServiceInput({
-          backgroundFailures,
-          onBackgroundFailure: () => backgroundFailureReported.resolve(),
-        }),
-        now: () => "2026-06-25T20:00:00.000Z",
-        randomId: () => "id",
-        emit: () => {},
-        sessionOptions: {},
-      });
-      const server = options.mcpServers?.openducktor;
-      if (!server || !("env" in server)) {
-        throw new Error("Expected OpenDucktor MCP server to use stdio env config.");
-      }
-      const tokenPath = server.env?.ODT_HOST_TOKEN_FILE;
-      if (!tokenPath) {
-        throw new Error("Expected a session-scoped Claude MCP token file.");
-      }
-      tokenDirectory = join(tokenPath, "..");
-
-      session.abortController.abort();
-      await backgroundFailureReported.promise;
-
-      expect(backgroundFailures).toEqual([
-        expect.objectContaining({
-          operation: "claudeRuntime.cleanupMcpTokenDirectory",
-          message: expect.stringContaining("session 'session-1'"),
-          details: expect.objectContaining({
-            directory: tokenDirectory,
-            externalSessionId: "session-1",
-          }),
-        }),
-      ]);
-      expect(JSON.stringify(backgroundFailures)).not.toContain("bridge-secret-value");
-    } finally {
-      removeSpy.mockRestore();
-      if (tokenDirectory) {
-        await removeDirectory(tokenDirectory, { recursive: true, force: true });
-      }
-    }
   });
 });
 
@@ -1600,16 +1489,8 @@ describe("Workflow designer sessions", () => {
   };
   const workflowsToolId = (tool: string) => toClaudeOdtToolId(ODT_WORKFLOWS_MCP_SERVER_NAME, tool);
   const approvalToolNames = ODT_WORKFLOW_DESIGNER_APPROVAL_TOOL_NAMES.map(workflowsToolId);
-  const stdioEnv = (
-    options: realClaudeSdk.Options,
-    serverName: string,
-  ): Record<string, string> | undefined => {
-    const server = options.mcpServers?.[serverName];
-    if (!server || !("env" in server)) throw new Error(`Expected stdio MCP server ${serverName}.`);
-    return server.env;
-  };
 
-  test("attaches the workflows server with the session caller and the shared token file", async () => {
+  test("attaches the workflows server with the session caller", async () => {
     const session = createDesignerSession();
     try {
       const options = await buildOptions(session);
@@ -1617,25 +1498,22 @@ describe("Workflow designer sessions", () => {
         "openducktor",
         ODT_WORKFLOWS_MCP_SERVER_NAME,
       ]);
-      const main = options.mcpServers?.openducktor;
-      const workflows = options.mcpServers?.[ODT_WORKFLOWS_MCP_SERVER_NAME];
-      expect(workflows).toMatchObject({ type: "stdio", alwaysLoad: true });
-      if (!main || !workflows || !("command" in main) || !("command" in workflows))
-        throw new Error("Expected stdio MCP servers.");
-      expect([workflows.command, workflows.args]).toEqual([main.command, main.args]);
-      const mainEnv = stdioEnv(options, "openducktor");
-      expect(stdioEnv(options, ODT_WORKFLOWS_MCP_SERVER_NAME)).toEqual({
+      expect(options.mcpServers?.[ODT_WORKFLOWS_MCP_SERVER_NAME]).toMatchObject({
+        type: "http",
+        url: "http://127.0.0.1:1/mcp",
+        alwaysLoad: true,
+      });
+      expect(mcpVariables(options, ODT_WORKFLOWS_MCP_SERVER_NAME)).toEqual({
+        ODT_HOST_TOKEN: "bridge-secret-value",
         ODT_WORKSPACE_ID: "workspace-1",
-        ODT_HOST_URL: "http://127.0.0.1:1",
         ODT_FORBID_WORKSPACE_ID_INPUT: "true",
         ODT_RUNTIME_KIND: "claude",
         ODT_MCP_SERVER_MODE: "workflows",
         ODT_RUNTIME_SESSION_ID: session.externalSessionId,
-        ODT_HOST_TOKEN_FILE: mainEnv?.ODT_HOST_TOKEN_FILE ?? "missing",
       });
-      expect(mainEnv?.ODT_ALLOWED_TOOLS).toBe(ODT_MCP_TOOL_NAMES.join(","));
-      expect(mainEnv).not.toHaveProperty("ODT_MCP_SERVER_MODE");
-      expect(JSON.stringify(options.mcpServers)).not.toContain("bridge-secret-value");
+      const main = mcpVariables(options, "openducktor");
+      expect(main.ODT_ALLOWED_TOOLS).toBe(ODT_MCP_TOOL_NAMES.join(","));
+      expect(main).not.toHaveProperty("ODT_MCP_SERVER_MODE");
     } finally {
       session.abortController.abort();
     }
@@ -1651,7 +1529,7 @@ describe("Workflow designer sessions", () => {
       try {
         const options = await buildOptions(session, undefined, {});
         expect(Object.keys(options.mcpServers ?? {})).toEqual(["openducktor"]);
-        expect(options.settings).toBeUndefined();
+        expect(options.settings).toEqual({ env: anyNoProxy });
         expect(options.systemPrompt).not.toHaveProperty("snapshot");
       } finally {
         session.abortController.abort();
@@ -1678,6 +1556,7 @@ describe("Workflow designer sessions", () => {
           permissions: {
             ask: claudePolicy === null ? approvalToolNames : ["WebFetch", ...approvalToolNames],
           },
+          env: anyNoProxy,
         });
         expect(options.systemPrompt).toEqual({
           type: "preset",
@@ -1710,7 +1589,6 @@ describe("Workflow designer sessions", () => {
             hostUrl: "http://127.0.0.1:1",
             hostToken: "test-token",
           },
-          mcpCommand: [process.execPath],
         },
       });
       expect(options.systemPrompt).toEqual({
@@ -1815,7 +1693,6 @@ describe("buildClaudeAgentSdkOptions per-session MCP overrides", () => {
           hostUrl: "http://127.0.0.1:1",
           hostToken: "bridge-secret-value",
         },
-        mcpCommand: [process.execPath],
       },
       serviceInput,
       now: () => "2026-06-25T20:00:00.000Z",

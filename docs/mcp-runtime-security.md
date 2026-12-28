@@ -1,22 +1,63 @@
 # MCP runtime security
 
-This document defines the allowed transport and threat model for `@openducktor/mcp` version 1.
+This document defines the allowed transports and the threat model of the OpenDucktor MCP servers.
 
-## Allowed transport
+## Allowed transports
 
-Use MCP `stdio` only. `packages/openducktor-mcp/src/index.ts` uses `StdioServerTransport`.
+| Client | Transport |
+|---|---|
+| External client | MCP `stdio` only. `packages/mcp-server/src/connect-server.ts` uses `StdioServerTransport`. |
+| Agent session that OpenDucktor starts | MCP Streamable HTTP, only on `127.0.0.1` and only with the bridge token. The MCP host bridge serves it on `/mcp`. |
 
-Do not expose MCP on `streamable-http`, SSE, WebSocket, Lambda or a reverse proxy. The [runner WebSocket](remote-host-protocol.md#runner-registration) carries typed operations between trusted processes. It cannot accept a direct MCP client.
+Do not expose an MCP endpoint on another address, through a reverse proxy, or without the bridge token. Do not add another transport, such as WebSocket or Lambda. The [runner WebSocket](remote-host-protocol.md#runner-registration) carries typed operations between trusted processes. It cannot accept a direct MCP client.
+
+Each embedded or standalone runner serves `/mcp` only to the runtimes on its own machine. A headless server has no bridge and no MCP endpoint, also when runners on other machines connect to it.
 
 ## Threat model
 
-- A trusted local OpenDucktor runtime starts the MCP server as a child process.
-- The transport is process-local stdio and cannot accept an Internet connection.
-- External network headers such as `x-forwarded-for` do not take part in version 1 access decisions.
+- An external client starts `@openducktor/mcp` as a child process. Its transport is process-local stdio and cannot accept an Internet connection.
+- The runner runs the MCP servers of the agent sessions. Each runtime connects to `/mcp` of the MCP host bridge. The bridge listens only on `127.0.0.1`, so another machine cannot connect.
+- A web page in a browser of the machine can send requests to `127.0.0.1`. `/mcp` refuses each request with an `Origin` header, and each request whose `Host` header is not `127.0.0.1` with the port of the bridge. The second check stops DNS rebinding.
+- A local process with the bridge token can name any session. The headers of a request are not a border between processes of the same user.
+- External network headers such as `x-forwarded-for` do not take part in access decisions.
+
+## MCP endpoint of agent sessions
+
+`packages/host/src/adapters/mcp/mcp-http-endpoint.ts` serves `POST /mcp` with the transport of the MCP SDK.
+
+- Each request gets its own MCP server, and the endpoint gives no MCP session ID. The host keeps nothing for a session, so there is no state to steal, to guess, or to free.
+- The headers of a request select the server: `x-openducktor-app-token` holds the bridge token, and the `x-odt-*` headers hold the workspace, the allowed tools, the runtime, and the calling session of Claude and Antigravity. The runtime takes them from the settings of the session. No message can change them. Codex and OpenCode name the calling session in the `_meta` of each call.
+- A message can have up to 64 MiB. The body limits of `/invoke` apply to each tool call after that.
+- When a runtime closes the request of a call, the runner stops the work of the call.
+
+The token must never be in a URL, on a command line, or in a log:
+
+- Claude gets the servers in its `initialize` request, which goes through the standard input. OpenDucktor needs Claude Code 2.1.332 or later for it. Never deliver the servers on the command line.
+- Codex, OpenCode, and Antigravity get the headers in a request on their private connection. Antigravity saves the MCP servers of a session, with their headers, in its conversation database. It did the same with the environment of an MCP process. The token changes at each host start.
+
+### Proxies
+
+A runtime can send requests for `127.0.0.1` to the proxy of the user. The request then fails, and the proxy sees the token. OpenDucktor adds the bridge to the `NO_PROXY` list of each runtime that needs it:
+
+| Runtime | Rule |
+|---|---|
+| Claude | `NO_PROXY` and `no_proxy` in the settings of the session, with the port of the bridge. They apply after the settings of the user. |
+| Codex | `NO_PROXY` of the process, with 127.0.0.1 and no port, because Codex reads no port. The commands of the agent see it too, unless `shell_environment_policy` in the `config.toml` of the user sets another list. Do not override that policy. |
+| OpenCode | `NO_PROXY` of the process, with the port of the bridge. OpenCode 2.6 adds its own entry for `127.0.0.1`. |
+| Antigravity | None. It never uses a proxy for a loopback address. |
+
+Two rare cases stay open, because another list replaces ours:
+
+- Managed Claude settings that set both `NO_PROXY` and `no_proxy` without 127.0.0.1.
+- A `.env` file in the Codex home that sets `NO_PROXY` without 127.0.0.1. OpenDucktor does not read this file.
+
+A proxy of the user then gets the MCP requests with the bridge token. The token is valid only on this machine and only until the host stops. A proxy on another machine cannot reach the bridge, so the OpenDucktor tools do not connect. A proxy on this machine can forward the requests, so the session works.
+
+Test this again with a recording proxy after a change of a runtime adapter.
 
 ## Browser tool callers
 
-Managed sessions get the `odt_browser_*` tools. The MCP process sends the runtime session ID of each browser call to the host bridge. [External MCP](external-mcp.md#browser-tools) lists the source of this ID for each runtime.
+Managed sessions get the `odt_browser_*` tools. The MCP server sends the runtime session ID of each browser call to the host bridge. [External MCP](external-mcp.md#browser-tools) lists the source of this ID for each runtime.
 
 - The bridge trusts this ID as it trusts `workspaceId`, because only a process with the bridge token can call the bridge.
 - The host resolves the ID only to a task or an active Workspace Session of the same workspace and runtime kind.
@@ -27,10 +68,10 @@ Managed sessions get the `odt_browser_*` tools. The MCP process sends the runtim
 The runner of a machine serves the MCP host bridge. The server owns the tasks, the workflows, and the saved owners of the sessions. [External MCP](external-mcp.md#runner-and-server) lists where each tool runs.
 
 - The bridge listens only on `127.0.0.1`, on an ephemeral port.
-- Each `/invoke` request needs the bridge token header. The bridge answers 401 to a request without a token and 403 to a wrong token.
+- Each `/invoke` request and each `/mcp` request needs the bridge token header. The bridge answers 401 to a request without a token and 403 to a wrong token.
 - The runner checks the body limits of a request before it forwards the call.
 - The runner sends a forwarded call with the `mcp.toolInvoke` server request and reads a saved owner with `owner.read`. Only the runner link carries these requests. No client host command reaches them.
-- The agent environment gets only `ODT_HOST_URL` and `ODT_HOST_TOKEN` of the bridge. It receives no registration token, runner credential, server credential or headless encryption key. Only the intended runtime receives its profile secrets.
+- A runtime gets the address and the token of the bridge only in the settings of its MCP servers. The environment of an agent has neither of them. A runtime receives no registration token, runner credential, server credential or headless encryption key. Only the intended runtime receives its profile secrets.
 
 The server checks a caller chain of a runner as follows:
 
@@ -76,7 +117,7 @@ The [session tools](external-mcp.md#session-tools) can use a session link to rea
 The Electron app connects the bundled DevTools frontend of each browser tab through a WebSocket endpoint. It is the only network endpoint of the browser feature in Electron.
 
 - It listens only on `127.0.0.1`, on an ephemeral port.
-- Its path requires a random secret that Electron main creates at each start. No agent, MCP process, or bridge client receives the secret. Only the DevTools frontend URL of a browser tab holds it.
+- Its path requires a random secret that Electron main creates at each start. No agent, MCP server, or bridge client receives the secret. Only the DevTools frontend URL of a browser tab holds it.
 - It accepts a connection only with the origin `devtools://devtools` and only for a live browser tab.
 - Each connection is a `devtools` client of the CDP proxy. It reaches only its linked tab and the child targets of that tab. It cannot reach other targets, change the whole browser, or pass certificate errors.
 - No engine opens a Chromium remote debugging port, so no other CDP endpoint exists on the machine.
@@ -103,7 +144,7 @@ The same route also checks the frame rules of a site outside the host.
 ## Supply chain
 
 - Follow [dependency hygiene](dependency-hygiene.md#security-checks) for the WebSocket implementation that accepts runner traffic.
-
+- The MCP endpoint uses `webStandardStreamableHttp.js` of the MCP SDK. Do not import `streamableHttp.js`, because it loads `@hono/node-server`. No Hono code runs or ships.
 - The root `package.json` override must resolve `hono` to `>=4.12.7`.
 - CI applies the Hono policy through the single-request `bun run deps:audit` step in `bun run deps:check`. It rejects GHSA-`xh87-mx6m-69f3` or GHSA-`v8w9-8mx6-g223`.
 
