@@ -46,7 +46,7 @@ function StartCard({ paired }: { paired: boolean }): ReactElement {
         <span>
           {paired
             ? "It is connected now and appears in Paired devices."
-            : "Get a one-time code that works for 5 minutes. A paired device can use this computer's workspaces, agents, and terminals."}
+            : "The one-time code expires in 5 minutes. Pairing grants access to agents, terminals, and files, even outside workspaces."}
         </span>
       </span>
       <Button variant={paired ? "outline" : "default"} data-add-device={paired ? undefined : ""}>

@@ -227,7 +227,7 @@ Hermes has no `Intl.ListFormat`, `Intl.PluralRules`, `Intl.RelativeTimeFormat`, 
 - Share file asks the host for a download link, writes the file into a device cache file with the same name, and opens the share sheet. A notice shows until the download ends. A failure shows its reason.
 - Share file reads the stream through the HTTP transport of the app (`OpenDucktorNetwork`), which never follows a redirect and sends no `Origin` header or credentials, so the host accepts it as a native client. It appends each chunk to a part file of the resource cache.
 - Share file is off, with its reason, on a host without `filesystem.file_download.v1`.
-- The phone opens only files of the working directory, so each file has a relative path.
+- A transcript link can open a file outside the working directory. The preview and Share file use the file's directory and the `local` scope. The menu omits Copy relative path for this file.
 - The demo shows a notice for Share file, because its files are sample data.
 
 ### Demo mode

@@ -412,10 +412,7 @@ function FilePreview({
   return (
     <FileViewer
       key={selectedPath}
-      runnerId={runnerId}
-      rootPath={rootPath}
-      relativePath={selectedPath}
-      scope={scope}
+      target={{ runnerId, file: { rootPath, relativePath: selectedPath }, scope }}
       showsPath
       onClose={onClose}
     />

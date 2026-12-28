@@ -132,6 +132,24 @@ describe("FileMenuItems", () => {
     ).not.toBeNull();
   });
 
+  test("enables remote downloads for a file outside the working directory", async () => {
+    const { menu } = await renderMenu({
+      remote: true,
+      menuSource: {
+        kind: "file",
+        target: {
+          runnerId: TEST_RUNNER_ID,
+          file: { rootPath: "/exports", relativePath: "story.jpg", access: "local" },
+          scope: { kind: "local" },
+        },
+      },
+    });
+    expect(labels(menu)).toEqual(["Download", "Copy file name", "Copy full path"]);
+    expect(menu.getByRole("menuitem", { name: "Download" }).hasAttribute("data-disabled")).toBe(
+      false,
+    );
+  });
+
   test("offers only the copy items of a deleted file", async () => {
     const deleted = await renderMenu({ menuSource: { ...source, deleted: true } });
     expect(labels(deleted.menu)).toEqual([

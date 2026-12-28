@@ -21,8 +21,6 @@ import { copyWithToast } from "@/lib/use-copy-to-clipboard";
 import type { FileActionTarget, FileMenuSource } from "./file-action-target";
 import { downloadFile } from "./file-download";
 
-const REMOTE_LOCAL_DOWNLOAD_REASON =
-  "Files outside the working directory cannot be downloaded remotely.";
 const OUTSIDE_WORKING_DIRECTORY = "The file is outside the working directory.";
 
 /** The file manager that reveals a file on each host platform. */
@@ -100,11 +98,6 @@ export function useFileMenu(source: FileMenuSource) {
       }),
     );
 
-  let downloadDisabledReason: string | null = null;
-  if (!canDownloadFromHost) downloadDisabledReason = FILE_DOWNLOAD_UPDATE_REASON;
-  else if (remoteConnection && knownFile?.access === "local")
-    downloadDisabledReason = REMOTE_LOCAL_DOWNLOAD_REASON;
-
   return {
     /** Open, Open with, and Reveal show only on a local connection and for a file on disk. */
     showsLocalApps: opensLocalApps && !deleted,
@@ -112,7 +105,7 @@ export function useFileMenu(source: FileMenuSource) {
     otherTools: { ...tools, tools: others },
     revealLabel: `Reveal in ${fileManager}`,
     showsDownload: !deleted,
-    downloadDisabledReason,
+    downloadDisabledReason: canDownloadFromHost ? null : FILE_DOWNLOAD_UPDATE_REASON,
     showsRelativePath: knownFile?.access !== "local",
     openInTool: (tool: SystemOpenInToolInfo) => {
       const label = getOpenInToolLabel(tool.toolId);

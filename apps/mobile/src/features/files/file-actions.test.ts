@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceFileDownloadInput } from "@openducktor/contracts";
 import {
+  fileActionTarget,
   FILE_DOWNLOAD_UPDATE_REASON,
   type FileActionTarget,
 } from "@openducktor/frontend-core/files/file-actions";
+import { resolveChatFilePath } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import type { ClientFeedback } from "@openducktor/frontend-core/platform/client-feedback";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
@@ -72,7 +74,7 @@ const setup = ({
 
 describe("file menu items", () => {
   test("offers Share file and the three copy actions", () => {
-    const items = fileMenuItems(true);
+    const items = fileMenuItems(taskFile.file, true);
     expect(items.map((item) => [item.title, item.disabled ?? false])).toEqual([
       ["Share file", false],
       ["Copy file name", false],
@@ -82,7 +84,7 @@ describe("file menu items", () => {
   });
 
   test("turns Share file off with its reason on a host without file downloads", () => {
-    const [share] = fileMenuItems(false);
+    const [share] = fileMenuItems(taskFile.file, false);
     expect(share).toMatchObject({ disabled: true, detail: FILE_DOWNLOAD_UPDATE_REASON });
   });
 });
@@ -167,6 +169,31 @@ describe("download to a part file", () => {
 });
 
 describe("share host file", () => {
+  test("shares an external chat link from the same directory as its preview", async () => {
+    const link = resolveChatFilePath("../out/story.jpg", "/repo/worktree", "workspace");
+    if (link.kind !== "file") throw new Error("Expected a file link.");
+    const target = fileActionTarget(TEST_RUNNER_ID, link.file, {
+      workspaceId: "ws-1",
+      sessionId: "chat-1",
+    });
+    expect(fileMenuItems(target.file, true).map((item) => item.id)).toEqual([
+      "share",
+      "copy-name",
+      "copy-full",
+    ]);
+    const run = setup();
+    await shareHostFile(target, run.dependencies);
+    expect(run.prepared).toEqual([
+      {
+        runnerId: TEST_RUNNER_ID,
+        rootPath: "/repo/out",
+        relativePath: "story.jpg",
+        scope: { kind: "local" },
+      },
+    ]);
+    expect(run.shared).toEqual([{ uri: "file:///cache/1/story.jpg", title: "story.jpg" }]);
+  });
+
   test("downloads the stream of the prepared file under its name and opens the share sheet", async () => {
     const run = setup();
     await shareHostFile(taskFile, run.dependencies);
@@ -189,9 +216,9 @@ describe("share host file", () => {
 
   test("sends the chat scope of a chat folder file", async () => {
     const run = setup();
-    const scope = { kind: "chat", session: { workspaceId: "ws-1", sessionId: "chat-1" } } as const;
-    await shareHostFile({ ...taskFile, scope }, run.dependencies);
-    expect(run.prepared[0]?.scope).toEqual(scope);
+    const session = { workspaceId: "ws-1", sessionId: "chat-1" };
+    await shareHostFile(fileActionTarget(TEST_RUNNER_ID, taskFile.file, session), run.dependencies);
+    expect(run.prepared[0]?.scope).toEqual({ kind: "chat", session });
   });
 
   test("replaces the download notice with the reason of a failed download", async () => {

@@ -72,7 +72,7 @@ const useFileMenu = (target: FileActionTarget) => {
         return;
     }
   };
-  return { items: fileMenuItems(canDownload), select };
+  return { items: fileMenuItems(target.file, canDownload), select };
 };
 
 /** The More control of a file view, which opens the file menu. */

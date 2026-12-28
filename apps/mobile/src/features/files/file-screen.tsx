@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import { WorkHeaderTitle } from "@/features/work-owner/work-header-title";
 import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
 import { EmptyState, LoadingState } from "@/ui/states";
-import type { FileActionTarget } from "@openducktor/frontend-core/files/file-actions";
+import { fileActionTarget } from "@openducktor/frontend-core/files/file-actions";
 import { FileMenuButton } from "./file-menu";
 import { FileViewer } from "./file-viewer";
 import { fileScopeOf } from "./file-scope";
@@ -32,46 +32,31 @@ export function FileScreen(): ReactElement {
           );
         }
         const rootPath = owner.git.workingDirectory;
-        if (!rootPath && owner.git.workingDirectoryPending) {
-          return <LoadingState label="Resolving the task worktree" />;
-        }
-        if (!rootPath) {
+        const link = resolveChatFilePath(
+          path,
+          rootPath,
+          owner.ref.kind === "task" ? "task" : "workspace",
+        );
+        if (link.kind !== "file") {
+          if (!rootPath && owner.git.workingDirectoryPending)
+            return <LoadingState label="Resolving the task worktree" />;
           return (
             <EmptyState
               icon="folder-x"
               title="File Unavailable"
               message={
                 owner.git.workingDirectoryUnavailableReason ??
-                "The working directory is unavailable."
+                (link.kind === "invalid" ? link.message : "The link does not name a file.")
               }
             />
           );
         }
-        // A transcript link can name an absolute path. It opens only inside the owner directory.
-        const link = resolveChatFilePath(
-          path,
-          rootPath,
-          owner.ref.kind === "task" ? "task" : "workspace",
+        const target = fileActionTarget(
+          owner.checkout.runnerId,
+          link.file,
+          fileScopeOf(owner)?.session,
         );
-        if (link.kind !== "file" || link.file.access === "local") {
-          return (
-            <EmptyState
-              icon="folder-x"
-              title="File Unavailable"
-              message={
-                link.kind === "invalid"
-                  ? link.message
-                  : `${path} is outside ${owner.ref.kind === "task" ? "the task worktree" : "the session directory"}. The app opens only files inside it.`
-              }
-            />
-          );
-        }
-        const relativePath = link.file.relativePath;
-        const target: FileActionTarget = {
-          runnerId: owner.checkout.runnerId,
-          file: link.file,
-          scope: fileScopeOf(owner),
-        };
+        const { relativePath, access } = target.file;
         return (
           <>
             <Stack.Screen
@@ -80,18 +65,13 @@ export function FileScreen(): ReactElement {
                 headerTitle: () => (
                   <WorkHeaderTitle
                     title={fileName(relativePath)}
-                    subtitle={directoryOf(relativePath)}
+                    subtitle={access === "local" ? target.file.rootPath : directoryOf(relativePath)}
                   />
                 ),
                 headerRight: () => <FileMenuButton target={target} />,
               }}
             />
-            <FileViewer
-              runnerId={target.runnerId}
-              rootPath={rootPath}
-              relativePath={relativePath}
-              scope={fileScopeOf(owner)}
-            />
+            <FileViewer target={target} />
           </>
         );
       }}

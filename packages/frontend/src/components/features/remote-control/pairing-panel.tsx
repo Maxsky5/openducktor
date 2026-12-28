@@ -147,7 +147,7 @@ const START_TEXT = {
   none: {
     title: "Add a phone or another computer",
     detail:
-      "Get a one-time code that works for 5 minutes. A paired device can use this computer's workspaces, agents, and terminals.",
+      "The one-time code expires in 5 minutes. Pairing grants access to agents, terminals, and files, even outside workspaces.",
   },
   paired: {
     title: "Device paired",
