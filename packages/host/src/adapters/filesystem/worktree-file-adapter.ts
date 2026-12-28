@@ -1,6 +1,5 @@
 import { resolveWorktreeRemovalPath } from "./worktree-removal-path";
 import { prepareWorktreeAliasRemoval } from "./worktree-alias-removal";
-import { cp, lstat, mkdir, readlink, realpath, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 import { copyPathProblem } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -15,6 +14,7 @@ import { retryWhilePathIsHeld } from "./held-path-retry";
 import { ensureCopiedLinkStaysInWorktree, validateSourceTree } from "./worktree-copy-checks";
 import { copyFolder } from "./worktree-folder-copy";
 import { countLeftoverFiles } from "./worktree-leftover-files";
+import { plainFiles } from "./plain-files";
 
 const normalizeMissingPath = (inputPath: string): string => path.resolve(inputPath);
 const resolvePathThroughExistingAncestor = (
@@ -22,7 +22,7 @@ const resolvePathThroughExistingAncestor = (
   missingSegments: string[] = [],
 ): Promise<string> => {
   const absolutePath = path.resolve(inputPath);
-  return realpath(absolutePath).then(
+  return plainFiles.realpath(absolutePath).then(
     (canonicalAncestor) => path.join(canonicalAncestor, ...missingSegments),
     (cause: unknown) => {
       if (!hasErrorCode(cause, "ENOENT")) {
@@ -64,7 +64,7 @@ const pathUsesSymlinkedComponent = async (
   let current = scanRoot;
   for (const component of relativeCandidate.split(path.sep)) {
     current = path.join(current, component);
-    const stats = await lstat(current).catch((cause: unknown) => {
+    const stats = await plainFiles.lstat(current).catch((cause: unknown) => {
       if (hasErrorCode(cause, "ENOENT")) {
         return null;
       }
@@ -81,7 +81,7 @@ const pathUsesSymlinkedComponent = async (
 };
 const normalizeForComparison = (inputPath: string) =>
   Effect.tryPromise({
-    try: () => realpath(inputPath),
+    try: () => plainFiles.realpath(inputPath),
     catch: (cause) =>
       toHostOperationError(cause, "worktreeFile.normalizeForComparison", {
         path: inputPath,
@@ -143,7 +143,7 @@ const ensureNoSymlinkedDestinationComponents = (
     for (const component of components.slice(0, -1)) {
       current = path.join(current, component);
       const stats = yield* Effect.tryPromise({
-        try: () => lstat(current),
+        try: () => plainFiles.lstat(current),
         catch: (cause) =>
           toHostOperationError(cause, "worktreeFile.lstatDestinationComponent", { path: current }),
       }).pipe(
@@ -175,7 +175,7 @@ const copyPath = (
     const sourcePath = path.join(repoPath, relativePath);
     const destinationPath = path.join(worktreePath, relativePath);
     const stats = yield* Effect.tryPromise({
-      try: () => lstat(sourcePath),
+      try: () => plainFiles.lstat(sourcePath),
       catch: (cause) =>
         toHostOperationError(cause, "worktreeFile.lstatCopySource", { path: sourcePath }),
     }).pipe(
@@ -202,7 +202,7 @@ const copyPath = (
       return;
     }
     yield* Effect.tryPromise({
-      try: () => mkdir(path.dirname(destinationPath), { recursive: true }),
+      try: () => plainFiles.mkdir(path.dirname(destinationPath), { recursive: true }),
       catch: (cause) =>
         toHostOperationError(cause, "worktreeFile.ensureDestinationDirectory", {
           destinationPath,
@@ -210,19 +210,19 @@ const copyPath = (
     }).pipe(Effect.asVoid);
     if (stats.isSymbolicLink()) {
       yield* Effect.tryPromise({
-        try: () => rm(destinationPath, { force: true, recursive: true }),
+        try: () => plainFiles.rm(destinationPath, { force: true, recursive: true }),
         catch: (cause) =>
           toHostOperationError(cause, "worktreeFile.removeExistingSymlinkDestination", {
             destinationPath,
           }),
       });
       const linkTarget = yield* Effect.tryPromise({
-        try: () => readlink(sourcePath),
+        try: () => plainFiles.readlink(sourcePath),
         catch: (cause) =>
           toHostOperationError(cause, "worktreeFile.readCopySymlink", { sourcePath }),
       });
       yield* Effect.tryPromise({
-        try: () => symlink(linkTarget, destinationPath),
+        try: () => plainFiles.symlink(linkTarget, destinationPath),
         catch: (cause) =>
           toHostOperationError(cause, "worktreeFile.createSymlink", {
             sourcePath,
@@ -242,7 +242,7 @@ const copyPath = (
     }
     yield* Effect.tryPromise({
       try: () =>
-        cp(sourcePath, destinationPath, {
+        plainFiles.cp(sourcePath, destinationPath, {
           dereference: false,
           errorOnExist: false,
           force: true,
@@ -263,7 +263,7 @@ export const createWorktreeFileAdapter = (): MachineWorktreeFilePort => ({
   resolveWorktreeRemovalPath,
   ensureDirectory(inputPath) {
     return Effect.tryPromise({
-      try: () => mkdir(inputPath, { recursive: true }),
+      try: () => plainFiles.mkdir(inputPath, { recursive: true }),
       catch: (cause) =>
         toHostOperationError(cause, "worktreeFile.ensureDirectory", { path: inputPath }),
     }).pipe(Effect.asVoid);
@@ -271,7 +271,7 @@ export const createWorktreeFileAdapter = (): MachineWorktreeFilePort => ({
   copyConfiguredPaths(repoPath, worktreePath, relativePaths) {
     return Effect.gen(function* () {
       const worktreeRoot = yield* Effect.tryPromise({
-        try: () => realpath(worktreePath),
+        try: () => plainFiles.realpath(worktreePath),
         catch: (cause) =>
           toHostOperationError(cause, "worktreeFile.resolveWorktreePathForCopy", { worktreePath }),
       }).pipe(
@@ -286,7 +286,7 @@ export const createWorktreeFileAdapter = (): MachineWorktreeFilePort => ({
         ),
       );
       const repoRoot = yield* Effect.tryPromise({
-        try: () => realpath(repoPath),
+        try: () => plainFiles.realpath(repoPath),
         catch: (cause) =>
           toHostOperationError(cause, "worktreeFile.resolveRepoPathForCopy", { repoPath }),
       }).pipe(
@@ -326,7 +326,7 @@ export const createWorktreeFileAdapter = (): MachineWorktreeFilePort => ({
   },
   removePathIfPresent(inputPath) {
     const removal = Effect.tryPromise({
-      try: () => rm(inputPath, { force: true, recursive: true }),
+      try: () => plainFiles.rm(inputPath, { force: true, recursive: true }),
       catch: (cause) =>
         toHostOperationError(cause, "worktreeFile.removePathIfPresent", { path: inputPath }),
     });

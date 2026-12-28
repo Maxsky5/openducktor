@@ -1,4 +1,3 @@
-import { lstat, readdir, realpath, rm } from "node:fs/promises";
 import path from "node:path";
 import { pathStartsWith } from "@openducktor/path-support";
 import { Effect } from "effect";
@@ -9,6 +8,7 @@ import {
 } from "../../effect/host-errors";
 import type { WorktreeFileError } from "../../ports/worktree-file-port";
 import { hasErrorCode } from "./filesystem-error-code";
+import { plainFiles } from "./plain-files";
 
 const isMetadataName = (name: string): boolean => name.toLowerCase() === ".git";
 /** True when a path inside the repository enters Git metadata, such as a nested checkout. */
@@ -32,7 +32,7 @@ const ensureCanonicalCopyPath = (
 ): Effect.Effect<void, WorktreeFileError> =>
   Effect.gen(function* () {
     const canonical = yield* Effect.tryPromise({
-      try: () => realpath(entryPath),
+      try: () => plainFiles.realpath(entryPath),
       catch: (cause) =>
         hasErrorCode(cause, "ENOENT")
           ? new HostValidationError({
@@ -65,7 +65,7 @@ const validateFolderEntries = (
 ): Effect.Effect<void, WorktreeFileError> =>
   Effect.gen(function* () {
     const entries = yield* Effect.tryPromise({
-      try: () => readdir(folderPath, { withFileTypes: true }),
+      try: () => plainFiles.readdir(folderPath, { withFileTypes: true }),
       catch: (cause) =>
         toHostOperationError(cause, "worktreeFile.readSourceDirectory", { path: folderPath }),
     });
@@ -92,7 +92,7 @@ export const validateSourceTree = (
       return yield* Effect.fail(metadataCopyError(repoRoot, sourcePath, original));
     yield* ensureCanonicalCopyPath(repoRoot, sourcePath, original, "source");
     const stats = yield* Effect.tryPromise({
-      try: () => lstat(sourcePath),
+      try: () => plainFiles.lstat(sourcePath),
       catch: (cause) =>
         toHostOperationError(cause, "worktreeFile.lstatSource", {
           path: sourcePath,
@@ -123,7 +123,7 @@ export const ensureCopiedLinkStaysInWorktree = (worktreeRoot: string, link: stri
   return ensureCanonicalCopyPath(worktreeRoot, linkPath, link, "destination").pipe(
     Effect.catch((error) =>
       Effect.tryPromise({
-        try: () => rm(linkPath, { force: true }),
+        try: () => plainFiles.rm(linkPath, { force: true }),
         catch: (cause) =>
           toHostOperationError(cause, "worktreeFile.removeUnsafeCopiedLink", { path: linkPath }),
       }).pipe(Effect.andThen(Effect.fail(error))),
