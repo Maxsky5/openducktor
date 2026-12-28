@@ -7,10 +7,8 @@ import type {
 import { Effect } from "effect";
 import { HostOperationError, HostPathNotFoundError } from "../../effect/host-errors";
 import type { OpenInToolsPort } from "../../ports/open-in-tools-port";
-import { createOpenInToolsService as createEffectOpenInToolsService } from "./open-in-tools-service";
+import { createOpenInToolsService } from "./open-in-tools-service";
 
-const createOpenInToolsService = (...args: Parameters<typeof createEffectOpenInToolsService>) =>
-  createEffectOpenInToolsService(...args);
 type FakeOpenInToolsPortInput = {
   canonicalPaths?: Record<string, string>;
   directories?: string[];
@@ -40,82 +38,37 @@ const createFakeOpenInToolsPort = ({
             message: "ENOENT",
           }),
         );
-      return Effect.tryPromise({
-        try: async () => {
-          const canonicalPath = canonicalPaths[directoryPath];
-          if (!canonicalPath) {
-            throw new Error(`missing directory fixture: ${directoryPath}`);
-          }
-          return canonicalPath;
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
+      const canonicalPath = canonicalPaths[directoryPath];
+      return canonicalPath
+        ? Effect.succeed(canonicalPath)
+        : Effect.fail(
+            new HostOperationError({
+              operation: "test.effect",
+              message: `missing directory fixture: ${directoryPath}`,
+            }),
+          );
     },
-    isDirectory(directoryPath) {
-      return Effect.tryPromise({
-        try: async () => {
-          return directories.includes(directoryPath);
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
+    isDirectory: (directoryPath) => Effect.succeed(directories.includes(directoryPath)),
     isFile(filePath) {
       return Effect.succeed(files.includes(filePath));
     },
     openFile(filePath, target) {
       return Effect.sync(() => void openedFiles.push({ filePath, target }));
     },
-    discoverOpenInTools() {
-      return Effect.tryPromise({
-        try: async () => {
-          const result = discoveredTools[discoveryCount] ?? [];
-          discoveryCount += 1;
-          return result;
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    openDirectoryInTool(directoryPath, toolId) {
-      return Effect.tryPromise({
-        try: async () => {
-          launches.push({ directoryPath, toolId });
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    openExternalUrl(url) {
-      return Effect.tryPromise({
-        try: async () => {
-          externalUrls.push(url);
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
+    discoverOpenInTools: () =>
+      Effect.sync(() => {
+        const result = discoveredTools[discoveryCount] ?? [];
+        discoveryCount += 1;
+        return result;
+      }),
+    openDirectoryInTool: (directoryPath, toolId) =>
+      Effect.sync(() => {
+        launches.push({ directoryPath, toolId });
+      }),
+    openExternalUrl: (url) =>
+      Effect.sync(() => {
+        externalUrls.push(url);
+      }),
   };
   return {
     get discoveryCount() {
@@ -135,7 +88,7 @@ describe("createOpenInToolsService", () => {
         [{ toolId: "ghostty", iconDataUrl: null }],
       ],
     });
-    const service = createOpenInToolsService(fake.port, { clock: () => 1000 });
+    const service = createOpenInToolsService(fake.port);
     await expect(
       Effect.runPromise(service.listOpenInTools({ runnerId: TEST_RUNNER_ID })),
     ).resolves.toEqual([{ toolId: "finder", iconDataUrl: null }]);

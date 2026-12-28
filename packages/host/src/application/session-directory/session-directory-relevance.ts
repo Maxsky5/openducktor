@@ -169,14 +169,13 @@ const scopeTierOf = (
   entry: SessionDirectoryEntry,
   workspaceId: string,
   context: SessionDirectorySearchContext | undefined,
-  workspaceFamilyRootId: string | undefined,
+  familyRootId: string | undefined,
 ): 0 | 1 | 2 => {
   if (entry.address.workspaceId !== workspaceId) return 2;
   if (!context) return 1;
   if (context.kind === "task") {
     return entry.taskId === context.taskId ? 0 : 1;
   }
-  const familyRootId = workspaceFamilyRootId ?? context.workspaceSessionId;
   const inFamily =
     (entry.address.kind === "workspace" && entry.address.workspaceSessionId === familyRootId) ||
     (entry.sideChat?.parent.kind === "workspace" &&
@@ -257,30 +256,24 @@ export const rankSessionDirectorySources = (
     });
   }
 
-  let accepted: RankedCandidate[];
-  if (maxFuzzyScore > 0) {
-    const fuzzyCutoff = maxFuzzyScore * RELATIVE_FUZZY_CUTOFF;
-    accepted = [];
-    for (const candidate of ranked) {
-      if (candidate.match.matchClass === 0 || candidate.match.score >= fuzzyCutoff) {
-        accepted.push(candidate);
-        continue;
-      }
-      if (candidate.secondaryFields) {
-        const fallback = bestFuzzyAcrossFields(candidate.secondaryFields, queryChars, 1);
-        if (fallback && fallback.score >= fuzzyCutoff) {
-          accepted.push({ ...candidate, match: fallback });
-        }
+  const accepted: RankedCandidate[] = [];
+  const fuzzyCutoff = maxFuzzyScore * RELATIVE_FUZZY_CUTOFF;
+  for (const candidate of ranked) {
+    if (candidate.match.matchClass === 0 || candidate.match.score >= fuzzyCutoff) {
+      accepted.push(candidate);
+      continue;
+    }
+    if (candidate.secondaryFields) {
+      const fallback = bestFuzzyAcrossFields(candidate.secondaryFields, queryChars, 1);
+      if (fallback && fallback.score >= fuzzyCutoff) {
+        accepted.push({ ...candidate, match: fallback });
       }
     }
-  } else {
-    accepted = ranked;
   }
 
-  const hasContext = searchContext.context !== undefined;
   return accepted
     .toSorted(compareRankedCandidates)
     .map(({ entry, scopeTier }) =>
-      hasContext && scopeTier === 0 ? { ...entry, inCurrentContext: true } : entry,
+      scopeTier === 0 ? { ...entry, inCurrentContext: true } : entry,
     );
 };

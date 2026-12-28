@@ -11,7 +11,7 @@ import { Effect } from "effect";
 import { fileTypeFromBuffer } from "file-type";
 import { decodeStrictBase64 } from "../../domain/strict-base64";
 import type { TaskAssetFilePort } from "../../ports/task-asset-file-port";
-import { TaskAssetError, taskAssetValidationError } from "./task-asset-error";
+import { TaskAssetError, taskAssetValidationError } from "../../effect/task-asset-error";
 
 export type StagedTaskAsset = TaskAssetStageResult & { workspaceId: string };
 

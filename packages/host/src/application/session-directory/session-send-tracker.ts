@@ -67,11 +67,6 @@ const SESSION_SEND_TRACKER_LIMIT = 500;
 const ACCEPTED: ReadonlySet<TrackedSend["state"]> = new Set(["accepted"]);
 const RUNNING: ReadonlySet<TrackedSend["state"]> = new Set(["accepted", "inbox"]);
 const OPEN: ReadonlySet<TrackedSend["state"]> = new Set(["pending", "accepted", "inbox"]);
-const DELIVERING: ReadonlySet<AgentQueuedMessageState> = new Set([
-  "sending",
-  "steering",
-  "acceptance_unknown",
-]);
 
 export const createSessionSendTracker = (
   limit: number = SESSION_SEND_TRACKER_LIMIT,
@@ -259,8 +254,7 @@ export const createSessionSendTracker = (
         // its live user message follows, except for a command.
         else if (send.queueState === "queued" || send.queueState === "editing")
           setSend(sendId, { state: "removed", target });
-        else if (send.queueState !== null && DELIVERING.has(send.queueState))
-          acceptCommand(sendId, send);
+        else if (send.queueState !== null) acceptCommand(sendId, send);
       }
       notify(target);
       return;

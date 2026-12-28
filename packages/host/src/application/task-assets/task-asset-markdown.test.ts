@@ -51,14 +51,17 @@ describe("task description asset references", () => {
   });
 
   test("enforces the distinct description asset limit", () => {
-    const markdown = Array.from(
+    const assetIds = Array.from(
       { length: 51 },
-      (_, index) =>
-        `![${index}](odt-asset:550e8400-e29b-41d4-a716-${String(index).padStart(12, "0")})`,
-    ).join("\n");
+      (_, index) => `550e8400-e29b-41d4-a716-${String(index).padStart(12, "0")}`,
+    );
+    const markdown = assetIds.map((id) => `![image](odt-asset:${id})`).join("\n");
 
     expect(() => collectTaskDescriptionAssetIds(markdown)).toThrow(
-      "at most 50 distinct task assets",
+      expect.objectContaining({
+        message: "A task description may reference at most 50 distinct task assets.",
+        assetIds,
+      }),
     );
   });
 });

@@ -22,16 +22,7 @@ export const createTaskCleanupProgressState = (): TaskCleanupProgressState => ({
   completedSteps: [],
 });
 
-const recordStoppedAgentSessionCount = (
-  progress: TaskCleanupProgressState,
-  stoppedSessionCount: number,
-): void => {
-  if (stoppedSessionCount > 0) {
-    progress.completedSteps.push(
-      `stopped ${stoppedSessionCount} session${stoppedSessionCount === 1 ? "" : "s"}`,
-    );
-  }
-};
+const sessionCount = (count: number) => `${count} session${count === 1 ? "" : "s"}`;
 
 export const stopTaskSessionsWithProgress = <E, R>(
   progress: TaskCleanupProgressState,
@@ -43,12 +34,12 @@ export const stopTaskSessionsWithProgress = <E, R>(
       cleanup,
       ({ stoppedSessionCount }) =>
         stoppedSessionCount > 0 && {
-          details: [
-            `Stopped ${stoppedSessionCount} session${stoppedSessionCount === 1 ? "" : "s"}.`,
-          ],
+          details: [`Stopped ${sessionCount(stoppedSessionCount)}.`],
         },
     );
-    recordStoppedAgentSessionCount(progress, stoppedSessionCount);
+    if (stoppedSessionCount > 0) {
+      progress.completedSteps.push(`stopped ${sessionCount(stoppedSessionCount)}`);
+    }
   });
 
 const retryTexts = {
@@ -61,16 +52,14 @@ const retryTexts = {
 
 export type TaskCleanupOperation = keyof typeof retryTexts;
 
-type TaskCleanupProgressInput = {
-  operation: TaskCleanupOperation;
-  removedWorktrees: string[];
-  deletedBranches: string[];
-  completedSteps?: string[];
-};
-
 export const appendTaskCleanupProgress = <E>(
   error: E,
-  { operation, removedWorktrees, deletedBranches, completedSteps = [] }: TaskCleanupProgressInput,
+  {
+    operation,
+    removedWorktrees,
+    deletedBranches,
+    completedSteps,
+  }: TaskCleanupProgressState & { operation: TaskCleanupOperation },
 ): E | HostOperationError => {
   const progress: string[] = [];
   if (removedWorktrees.length > 0) {
@@ -80,8 +69,7 @@ export const appendTaskCleanupProgress = <E>(
     progress.push(`Already deleted branches: ${deletedBranches.join(", ")}.`);
   }
   if (completedSteps.length > 0) {
-    const completedStepList = completedSteps.map((step) => step.replace(/\.$/, "")).join(", ");
-    progress.push(`Already done: ${completedStepList}.`);
+    progress.push(`Already done: ${completedSteps.join(", ")}.`);
   }
   if (progress.length === 0) {
     return error;

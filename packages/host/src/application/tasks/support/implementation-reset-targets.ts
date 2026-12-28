@@ -3,18 +3,6 @@ import type { ResetSessionsRequest } from "@openducktor/contracts/runner-link";
 import type { TaskWorkflow } from "@openducktor/workflows";
 import { Effect } from "effect";
 import { HostValidationError } from "../../../effect/host-errors";
-import { appendTaskCleanupProgress, type TaskCleanupProgressState } from "./task-cleanup-progress";
-
-export const appendImplementationResetCleanupProgress = <E>(
-  error: E,
-  progress: TaskCleanupProgressState,
-) =>
-  appendTaskCleanupProgress(error, {
-    operation: "worktree_reset",
-    removedWorktrees: progress.removedWorktrees,
-    deletedBranches: progress.deletedBranches,
-    completedSteps: progress.completedSteps,
-  });
 
 /**
  * The roles whose sessions a Reset Implementation preview clears: the `worktree.reset` effect of

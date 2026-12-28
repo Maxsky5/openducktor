@@ -1,4 +1,7 @@
-import { createExistingPathsFilesystemTestDouble } from "../../test-support/service-test-doubles";
+import {
+  createExistingPathsFilesystemTestDouble,
+  noTaskSessionsGuard,
+} from "../../test-support/service-test-doubles";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { workflowDefinitionSchema } from "@openducktor/contracts";
 import { BUILTIN_ROLES, createTaskWorkflow, specPlanBuildWorkflow } from "@openducktor/workflows";
@@ -48,8 +51,7 @@ const service = () =>
     settingsConfig: createBuildSettingsConfig(harness.repoPath),
     filesystem: createExistingPathsFilesystemTestDouble(new Set([harness.repoPath])),
     taskActivityGuard: {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
+      ...noTaskSessionsGuard,
       cleanupTaskSessions: () =>
         Effect.promise(async () => {
           await options.onSessionCleanup?.();

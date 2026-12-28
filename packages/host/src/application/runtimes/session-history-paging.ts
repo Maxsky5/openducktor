@@ -49,9 +49,7 @@ const stripOversizedToolPart = (part: AgentToolPart): AgentToolPart => {
 /** Bounds one oversized compacted message within `MAX_SINGLE_PAGED_MESSAGE_BYTES`. */
 const boundSingleOversizedMessage = (
   message: AgentSessionHistoryMessage,
-  measuredBytes: number,
 ): AgentSessionHistoryMessage => {
-  if (measuredBytes <= MAX_SINGLE_PAGED_MESSAGE_BYTES) return message;
   if (message.role === "system") {
     return { ...message, text: clipText(message.text, 64 * 1024) };
   }
@@ -217,14 +215,9 @@ export const sliceSessionHistoryPageResult = (
     if (!raw) continue;
     let compacted = compactHistoryMessage(raw);
     const bytes = measureJsonBytes(compacted);
-    if (
-      reversed.length > 0 &&
-      (reversed.length >= maxMessages || usedBytes + bytes > budgetBytes)
-    ) {
-      break;
-    }
+    if (reversed.length > 0 && usedBytes + bytes > budgetBytes) break;
     if (reversed.length === 0 && bytes > MAX_SINGLE_PAGED_MESSAGE_BYTES) {
-      compacted = boundSingleOversizedMessage(compacted, bytes);
+      compacted = boundSingleOversizedMessage(compacted);
     }
     reversed.push(compacted);
     usedBytes += bytes;

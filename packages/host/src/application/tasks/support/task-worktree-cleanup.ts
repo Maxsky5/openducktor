@@ -107,12 +107,11 @@ export const cleanupKeptTaskWorktree = (
   taskStore: Pick<TaskStorePort, "getTaskMetadata">,
   taskId: string,
   workspaceId: string,
-  progress = createTaskCleanupProgressState(),
 ) =>
   Effect.gen(function* () {
     yield* runTaskRuntimeCleanup({
       workspaceId,
-      progress,
+      progress: createTaskCleanupProgressState(),
       taskIds: [taskId],
       terminalService: dependencies.terminalService,
     });

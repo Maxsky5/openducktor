@@ -36,7 +36,6 @@ export const loadLiveApprovalPreparation = (
       Effect.gen(function* () {
         const liveTarget = yield* loadTaskTargetBranch(repoConfig, { repoPath, task: current });
         const targetBranch = normalizeApprovalTargetBranch(liveTarget.branch);
-        // A task without its own target reads the repository default only here.
         const publishTarget = publishTargetFromTargetBranch(liveTarget.branch);
         return { targetBranch, publishTarget, targetRef: canonicalTargetBranch(targetBranch) };
       }),

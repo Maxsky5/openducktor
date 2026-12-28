@@ -1,6 +1,6 @@
 import { taskAssetRenderContextSchema, workspaceIdSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { TaskAssetError } from "../../application/task-assets/task-asset-error";
+import { TaskAssetError } from "../../effect/task-asset-error";
 
 type TaskAssetMutationOperation = "create" | "update";
 type TaskAssetFileOperation = TaskAssetMutationOperation | "delete" | "serve" | "startup_sweep";

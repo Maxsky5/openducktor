@@ -4,11 +4,10 @@ import {
   type SystemOpenDirectoryInToolRequest,
   type SystemOpenFileRequest,
   type SystemOpenInToolInfo,
-  systemOpenInToolListSchema,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
-  HostOperationError,
+  errorMessage,
   type HostOperationErrorAggregate,
   HostPathNotFoundError,
   HostValidationError,
@@ -38,9 +37,6 @@ type OpenExternalUrlInput = {
 type CachedOpenInTools = {
   checkedAtMs: number;
   tools: SystemOpenInToolInfo[];
-};
-export type CreateOpenInToolsServiceInput = {
-  clock?: () => number;
 };
 const resolveDirectory = (port: OpenInToolsPort, directoryPath: string) =>
   Effect.gen(function* () {
@@ -85,47 +81,28 @@ const resolveFile = (port: OpenInToolsPort, filePath: string) =>
       });
     return canonicalPath;
   });
-const validateExternalUrl = (url: string): string => {
-  const trimmed = url.trim();
-  if (!trimmed) {
-    throw new HostValidationError({ field: "url", message: "Cannot open an empty URL." });
-  }
-  const parsed = new URL(trimmed);
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new HostValidationError({
-      field: "url",
-      message: "Only http and https URLs can be opened from OpenDucktor.",
-    });
-  }
-  return parsed.href;
-};
-export const createOpenInToolsService = (
-  port: OpenInToolsPort,
-  { clock = Date.now }: CreateOpenInToolsServiceInput = {},
-): OpenInToolsService => {
+/** Only web pages open outside the app. Another scheme can start a local program. */
+const parseExternalUrl = (url: string) =>
+  Effect.try({
+    try: () => {
+      const { protocol, href } = new URL(url);
+      if (protocol !== "http:" && protocol !== "https:")
+        throw new Error("Only http and https URLs can be opened from OpenDucktor.");
+      return href;
+    },
+    catch: (cause) =>
+      new HostValidationError({ field: "url", message: errorMessage(cause), cause }),
+  });
+export const createOpenInToolsService = (port: OpenInToolsPort): OpenInToolsService => {
   let cache: CachedOpenInTools | null = null;
   return {
     listOpenInTools(input) {
       return Effect.gen(function* () {
-        const now = clock();
+        const now = Date.now();
         if (!input.forceRefresh && cache && now - cache.checkedAtMs <= OPEN_IN_TOOL_CACHE_TTL_MS) {
           return cache.tools;
         }
-        const tools = yield* port.discoverOpenInTools().pipe(
-          Effect.flatMap((value) =>
-            Effect.try({
-              try: () => systemOpenInToolListSchema.parse(value),
-              catch: (cause) =>
-                new HostValidationError({
-                  message: cause instanceof Error ? cause.message : String(cause),
-                  cause,
-                  details: {
-                    operation: "open_in_tools.list.parse",
-                  },
-                }),
-            }),
-          ),
-        );
+        const tools = yield* port.discoverOpenInTools();
         cache = {
           checkedAtMs: now,
           tools,
@@ -154,27 +131,7 @@ export const createOpenInToolsService = (
     },
     openExternalUrl(input) {
       return Effect.gen(function* () {
-        const url = yield* Effect.try({
-          try: () => validateExternalUrl(input.url),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-              details: {
-                field: "url",
-              },
-            }),
-        }).pipe(
-          Effect.mapError(
-            (error) =>
-              new HostOperationError({
-                operation: "open_in_tools.validate_external_url",
-                message: error.message,
-                cause: error,
-              }),
-          ),
-        );
-        yield* port.openExternalUrl(url);
+        yield* port.openExternalUrl(yield* parseExternalUrl(input.url));
       });
     },
   };

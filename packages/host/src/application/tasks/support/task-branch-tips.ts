@@ -8,7 +8,13 @@ import {
 import type { GitPort, GitRefTip, MachineGitPort } from "../../../ports/git-port";
 import { Effect } from "effect";
 import { HostValidationError } from "../../../effect/host-errors";
-import { ownsTaskBranch } from "./task-branch-ownership";
+import { ownsTaskBranch, type TaskBranchOwner } from "./task-branch-ownership";
+
+/**
+ * The owner facts that select every branch of a task. Each one is required: without the target
+ * branch, a cleanup could delete it, and without the worktree, a model-named branch is not found.
+ */
+type TaskCheckout = Required<TaskBranchOwner>;
 
 /**
  * Lists every local branch of a repository with its worktree, in one Git call. A task branch can
@@ -17,17 +23,14 @@ import { ownsTaskBranch } from "./task-branch-ownership";
 export const listLocalBranchTips = (gitPort: GitPort, repoPath: string) =>
   gitPort.listRefTips(repoPath, [LOCAL_BRANCH_REF_PREFIX]);
 
-/**
- * The tips of a task: the branch that its canonical worktree has checked out, and the branches
- * under the task branch prefix that an earlier version named from the task ID.
- */
+/** The tips of the branches that `ownsTaskBranch` gives to a task. */
 export const relatedTaskBranchTips = (
   tips: readonly GitRefTip[],
   branchPrefix: string,
-  checkout: TaskCheckout,
+  owner: TaskCheckout,
 ): GitRefTip[] =>
   tips.filter((tip) =>
-    ownsTaskBranch(branchPrefix, checkout, localBranchName(tip.ref), tip.worktreePath),
+    ownsTaskBranch(branchPrefix, owner, localBranchName(tip.ref), tip.worktreePath),
   );
 
 /**
@@ -48,34 +51,6 @@ export const findTaskBranch = (
     })),
   );
 };
-
-/**
- * The checkout of a task: its canonical worktree, the name of its target branch, and the branches
- * that its worktree setup created.
- */
-export type TaskCheckout = {
-  taskId: string;
-  worktreePath: string;
-  /** The name of the target branch, or null when the target is unknown. */
-  targetBranch: string | null;
-  branchClaims: readonly string[];
-};
-
-/**
- * The checkout of a task with its task worktree. The worktree path must be in the canonical
- * worktree base, as from `canonicalWorktreeBase`, because Git reports the real path of each
- * worktree.
- */
-export const taskCheckout = (
-  worktreePath: string,
-  task: { readonly id: string; readonly branchClaims: readonly string[] },
-  targetBranch: string | null,
-): TaskCheckout => ({
-  taskId: task.id,
-  worktreePath,
-  targetBranch,
-  branchClaims: task.branchClaims,
-});
 
 /** A local branch that a task owns, with the worktree that has it checked out. */
 type RelatedTaskBranch = { name: string; worktreePath: string | null };
@@ -123,7 +98,7 @@ export const listRelatedTaskBranches = (
   gitPort: Pick<MachineGitPort, "listBranches">,
   repoPath: string,
   branchPrefix: string,
-  checkout: TaskCheckout,
+  owner: TaskCheckout,
 ) =>
   gitPort
     .listBranches(repoPath)
@@ -131,7 +106,7 @@ export const listRelatedTaskBranches = (
       Effect.map((branches) =>
         branches.flatMap((branch): RelatedTaskBranch[] =>
           !branch.isRemote &&
-          ownsTaskBranch(branchPrefix, checkout, branch.name, branch.worktreePath ?? null)
+          ownsTaskBranch(branchPrefix, owner, branch.name, branch.worktreePath ?? null)
             ? [{ name: branch.name, worktreePath: branch.worktreePath ?? null }]
             : [],
         ),

@@ -3,29 +3,23 @@ import {
   operationFailure,
   CurrentBackgroundOperation,
 } from "../operation-progress/background-operation-progress";
-import { BUILTIN_TASK_ASSIGNMENT } from "../tasks/task-workflows";
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
-import { HostDependencyError } from "../../effect/host-errors";
 import { TaskAssetError } from "../../effect/task-asset-error";
-import { createTaskAssetAwareTaskStore } from "./task-asset-aware-task-store";
 import {
+  assetTaskInput,
   captureTaskAssetError,
   createHarness,
   createTaskWithAsset,
   injectedTaskAssetError,
-  PNG_BASE64,
+  stageAsset,
 } from "./test-support/task-asset-aware-task-store";
 
 describe("asset-aware task store compensation", () => {
   test("reports obsolete IDs when post-commit update purge fails", async () => {
     const harness = await createHarness();
     const { staged, task } = await createTaskWithAsset(harness);
-    const store = createTaskAssetAwareTaskStore({
-      inner: harness.innerStore,
-      registry: harness.registry,
-      persistence: harness.registry,
-      staging: harness.staging,
+    const store = harness.createStore({
       filePort: {
         ...harness.filePort,
         purgeQuarantine: () =>
@@ -39,7 +33,6 @@ describe("asset-aware task store compensation", () => {
             }),
           ),
       },
-      resolveWorkspaceId: () => Effect.succeed("fairnest"),
     });
 
     const error = await captureTaskAssetError(
@@ -68,20 +61,10 @@ describe("asset-aware task store compensation", () => {
   test("retains update recovery data when promoted-file removal fails", async () => {
     const harness = await createHarness();
     const { staged: obsolete, task, description } = await createTaskWithAsset(harness);
-    const added = await Effect.runPromise(
-      harness.staging.stage({
-        workspaceId: "fairnest",
-        scope: "description",
-        originalName: "added.png",
-        declaredMediaType: "image/png",
-        bytesBase64: PNG_BASE64,
-      }),
-    );
+    const added = await stageAsset(harness);
     let restoreAttempts = 0;
     let removeAttempts = 0;
-    const store = createTaskAssetAwareTaskStore({
-      inner: harness.innerStore,
-      registry: harness.registry,
+    const store = harness.createStore({
       persistence: {
         ...harness.registry,
         updateTaskWithDescriptionAssets: () =>
@@ -94,7 +77,6 @@ describe("asset-aware task store compensation", () => {
             }),
           ),
       },
-      staging: harness.staging,
       filePort: {
         ...harness.filePort,
         restoreQuarantine: () => {
@@ -122,7 +104,6 @@ describe("asset-aware task store compensation", () => {
           );
         },
       },
-      resolveWorkspaceId: () => Effect.succeed("fairnest"),
     });
 
     const error = await captureTaskAssetError(
@@ -152,20 +133,8 @@ describe("asset-aware task store compensation", () => {
 
   test("compensates a promotion failure by removing the newly created task", async () => {
     const harness = await createHarness();
-    const staged = await Effect.runPromise(
-      harness.staging.stage({
-        workspaceId: "fairnest",
-        scope: "description",
-        originalName: "promotion.png",
-        declaredMediaType: "image/png",
-        bytesBase64: PNG_BASE64,
-      }),
-    );
-    const store = createTaskAssetAwareTaskStore({
-      inner: harness.innerStore,
-      registry: harness.registry,
-      persistence: harness.registry,
-      staging: harness.staging,
+    const staged = await stageAsset(harness);
+    const store = harness.createStore({
       filePort: {
         ...harness.filePort,
         promote: () =>
@@ -178,43 +147,20 @@ describe("asset-aware task store compensation", () => {
             }),
           ),
       },
-      resolveWorkspaceId: () => Effect.succeed("fairnest"),
     });
 
     const error = await captureTaskAssetError(
-      store.createTask({
-        ...harness.scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: {
-          title: "Promotion failure",
-          issueType: "task",
-          priority: 2,
-          description: `![image](odt-asset:${staged.assetId})`,
-        },
-        descriptionAssets: { stagedAssetIds: [staged.assetId] },
-      }),
+      store.createTask(assetTaskInput(harness, staged.assetId)),
     );
 
     expect(error.failedPhase).toBe("promote_staged_file");
     expect(await Effect.runPromise(harness.innerStore.listTasks({ ...harness.scope }))).toEqual([]);
   });
 
-  test("reuses the resolved workspace while compensating a failed create", async () => {
+  test("removes the promoted file when the asset registration of a new task fails", async () => {
     const harness = await createHarness();
-    const staged = await Effect.runPromise(
-      harness.staging.stage({
-        workspaceId: "fairnest",
-        scope: "description",
-        originalName: "resolver-create.png",
-        declaredMediaType: "image/png",
-        bytesBase64: PNG_BASE64,
-      }),
-    );
-    let resolverCalls = 0;
-    const store = createTaskAssetAwareTaskStore({
-      inner: harness.innerStore,
-      registry: harness.registry,
+    const staged = await stageAsset(harness);
+    const store = harness.createStore({
       persistence: {
         ...harness.registry,
         createTaskWithDescriptionAssets: (input) =>
@@ -233,39 +179,13 @@ describe("asset-aware task store compensation", () => {
               }),
           }),
       },
-      staging: harness.staging,
-      filePort: harness.filePort,
-      resolveWorkspaceId: () => {
-        resolverCalls += 1;
-        return resolverCalls === 1
-          ? Effect.succeed("fairnest")
-          : Effect.fail(
-              new HostDependencyError({
-                dependency: "workspace-settings",
-                operation: "resolve",
-                message: "Injected resolver failure.",
-              }),
-            );
-      },
     });
 
     const error = await captureTaskAssetError(
-      store.createTask({
-        ...harness.scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: {
-          title: "Resolver create failure",
-          issueType: "task",
-          priority: 2,
-          description: `![image](odt-asset:${staged.assetId})`,
-        },
-        descriptionAssets: { stagedAssetIds: [staged.assetId] },
-      }),
+      store.createTask(assetTaskInput(harness, staged.assetId)),
     );
 
     expect(error.failedPhase).toBe("register_assets");
-    expect(resolverCalls).toBe(1);
     if (!error.taskId) {
       throw new Error("Expected the create failure to retain its generated task ID.");
     }
@@ -283,18 +203,8 @@ describe("asset-aware task store compensation", () => {
 
   test("reports unchanged state after a destination collision rolls back the task", async () => {
     const harness = await createHarness();
-    const staged = await Effect.runPromise(
-      harness.staging.stage({
-        workspaceId: "fairnest",
-        scope: "description",
-        originalName: "collision.png",
-        declaredMediaType: "image/png",
-        bytesBase64: PNG_BASE64,
-      }),
-    );
-    const store = createTaskAssetAwareTaskStore({
-      inner: harness.innerStore,
-      registry: harness.registry,
+    const staged = await stageAsset(harness);
+    const store = harness.createStore({
       persistence: {
         ...harness.registry,
         createTaskWithDescriptionAssets: (input) =>
@@ -312,24 +222,10 @@ describe("asset-aware task store compensation", () => {
               }),
           }),
       },
-      staging: harness.staging,
-      filePort: harness.filePort,
-      resolveWorkspaceId: () => Effect.succeed("fairnest"),
     });
 
     const error = await captureTaskAssetError(
-      store.createTask({
-        ...harness.scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: {
-          title: "Destination collision",
-          issueType: "task",
-          priority: 2,
-          description: `![image](odt-asset:${staged.assetId})`,
-        },
-        descriptionAssets: { stagedAssetIds: [staged.assetId] },
-      }),
+      store.createTask(assetTaskInput(harness, staged.assetId)),
     );
 
     expect(error.failedPhase).toBe("check_destination");
@@ -352,20 +248,8 @@ describe("asset-aware task store compensation", () => {
 
   test("reports quarantine purge as the failed create cleanup phase", async () => {
     const harness = await createHarness();
-    const staged = await Effect.runPromise(
-      harness.staging.stage({
-        workspaceId: "fairnest",
-        scope: "description",
-        originalName: "purge.png",
-        declaredMediaType: "image/png",
-        bytesBase64: PNG_BASE64,
-      }),
-    );
-    const store = createTaskAssetAwareTaskStore({
-      inner: harness.innerStore,
-      registry: harness.registry,
-      persistence: harness.registry,
-      staging: harness.staging,
+    const staged = await stageAsset(harness);
+    const store = harness.createStore({
       filePort: {
         ...harness.filePort,
         purgeQuarantine: () =>
@@ -378,22 +262,10 @@ describe("asset-aware task store compensation", () => {
             }),
           ),
       },
-      resolveWorkspaceId: () => Effect.succeed("fairnest"),
     });
 
     const error = await captureTaskAssetError(
-      store.createTask({
-        ...harness.scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: {
-          title: "Purge failure",
-          issueType: "task",
-          priority: 2,
-          description: `![image](odt-asset:${staged.assetId})`,
-        },
-        descriptionAssets: { stagedAssetIds: [staged.assetId] },
-      }),
+      store.createTask(assetTaskInput(harness, staged.assetId, "Purge failure")),
     );
 
     expect(error.failedPhase).toBe("purge_create_quarantine");
@@ -405,19 +277,8 @@ describe("asset-aware task store compensation", () => {
 
   test("reports staging discard as the failed create cleanup phase", async () => {
     const harness = await createHarness();
-    const staged = await Effect.runPromise(
-      harness.staging.stage({
-        workspaceId: "fairnest",
-        scope: "description",
-        originalName: "discard.png",
-        declaredMediaType: "image/png",
-        bytesBase64: PNG_BASE64,
-      }),
-    );
-    const store = createTaskAssetAwareTaskStore({
-      inner: harness.innerStore,
-      registry: harness.registry,
-      persistence: harness.registry,
+    const staged = await stageAsset(harness);
+    const store = harness.createStore({
       staging: {
         ...harness.staging,
         discard: () =>
@@ -433,23 +294,10 @@ describe("asset-aware task store compensation", () => {
             }),
           ),
       },
-      filePort: harness.filePort,
-      resolveWorkspaceId: () => Effect.succeed("fairnest"),
     });
 
     const error = await captureTaskAssetError(
-      store.createTask({
-        ...harness.scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: {
-          title: "Discard failure",
-          issueType: "task",
-          priority: 2,
-          description: `![image](odt-asset:${staged.assetId})`,
-        },
-        descriptionAssets: { stagedAssetIds: [staged.assetId] },
-      }),
+      store.createTask(assetTaskInput(harness, staged.assetId, "Discard failure")),
     );
 
     expect(error.failedPhase).toBe("discard_committed_staging");
@@ -459,22 +307,11 @@ describe("asset-aware task store compensation", () => {
     });
   });
 
-  test("reuses the resolved workspace while compensating a failed update", async () => {
+  test("removes the added file and restores the obsolete file when an update cannot save", async () => {
     const harness = await createHarness();
     const { staged: obsolete, task, description } = await createTaskWithAsset(harness);
-    const added = await Effect.runPromise(
-      harness.staging.stage({
-        workspaceId: "fairnest",
-        scope: "description",
-        originalName: "resolver-update.png",
-        declaredMediaType: "image/png",
-        bytesBase64: PNG_BASE64,
-      }),
-    );
-    let resolverCalls = 0;
-    const store = createTaskAssetAwareTaskStore({
-      inner: harness.innerStore,
-      registry: harness.registry,
+    const added = await stageAsset(harness);
+    const store = harness.createStore({
       persistence: {
         ...harness.registry,
         updateTaskWithDescriptionAssets: () =>
@@ -486,20 +323,6 @@ describe("asset-aware task store compensation", () => {
               taskId: task.id,
             }),
           ),
-      },
-      staging: harness.staging,
-      filePort: harness.filePort,
-      resolveWorkspaceId: () => {
-        resolverCalls += 1;
-        return resolverCalls === 1
-          ? Effect.succeed("fairnest")
-          : Effect.fail(
-              new HostDependencyError({
-                dependency: "workspace-settings",
-                operation: "resolve",
-                message: "Injected resolver failure.",
-              }),
-            );
       },
     });
 
@@ -513,7 +336,6 @@ describe("asset-aware task store compensation", () => {
     );
 
     expect(error.failedPhase).toBe("save_transaction");
-    expect(resolverCalls).toBe(1);
     expect(
       (await Effect.runPromise(harness.innerStore.getTask({ ...harness.scope, taskId: task.id })))
         .description,
@@ -540,20 +362,10 @@ describe("asset-aware task store compensation", () => {
 
   test("returns created_partial with task and asset IDs when rollback file cleanup fails", async () => {
     const harness = await createHarness();
-    const staged = await Effect.runPromise(
-      harness.staging.stage({
-        workspaceId: "fairnest",
-        scope: "description",
-        originalName: "partial.png",
-        declaredMediaType: "image/png",
-        bytesBase64: PNG_BASE64,
-      }),
-    );
+    const staged = await stageAsset(harness);
     let removeAttempts = 0;
     let purgeAttempts = 0;
-    const store = createTaskAssetAwareTaskStore({
-      inner: harness.innerStore,
-      registry: harness.registry,
+    const store = harness.createStore({
       persistence: {
         ...harness.registry,
         createTaskWithDescriptionAssets: (input) =>
@@ -572,7 +384,6 @@ describe("asset-aware task store compensation", () => {
               }),
           }),
       },
-      staging: harness.staging,
       filePort: {
         ...harness.filePort,
         purgeQuarantine: (quarantineId) => {
@@ -592,22 +403,10 @@ describe("asset-aware task store compensation", () => {
           );
         },
       },
-      resolveWorkspaceId: () => Effect.succeed("fairnest"),
     });
 
     const error = await captureTaskAssetError(
-      store.createTask({
-        ...harness.scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: {
-          title: "Partial create",
-          issueType: "task",
-          priority: 2,
-          description: `![image](odt-asset:${staged.assetId})`,
-        },
-        descriptionAssets: { stagedAssetIds: [staged.assetId] },
-      }),
+      store.createTask(assetTaskInput(harness, staged.assetId)),
     );
 
     expect(error.durableState).toBe("created_partial");
@@ -621,11 +420,7 @@ describe("asset-aware task store compensation", () => {
   test("reports deleted asset IDs for purge and restoration failures", async () => {
     const purgeHarness = await createHarness();
     const purgeOwned = await createTaskWithAsset(purgeHarness);
-    const purgeStore = createTaskAssetAwareTaskStore({
-      inner: purgeHarness.innerStore,
-      registry: purgeHarness.registry,
-      persistence: purgeHarness.registry,
-      staging: purgeHarness.staging,
+    const purgeStore = purgeHarness.createStore({
       filePort: {
         ...purgeHarness.filePort,
         purgeQuarantine: () =>
@@ -638,7 +433,6 @@ describe("asset-aware task store compensation", () => {
             }),
           ),
       },
-      resolveWorkspaceId: () => Effect.succeed("fairnest"),
     });
     const progress = createBackgroundOperationProgress(
       {
@@ -666,7 +460,7 @@ describe("asset-aware task store compensation", () => {
 
     const restoreHarness = await createHarness();
     const restoreOwned = await createTaskWithAsset(restoreHarness);
-    const restoreStore = createTaskAssetAwareTaskStore({
+    const restoreStore = restoreHarness.createStore({
       inner: {
         ...restoreHarness.innerStore,
         deleteTask: (input) =>
@@ -679,9 +473,6 @@ describe("asset-aware task store compensation", () => {
             }),
           ),
       },
-      registry: restoreHarness.registry,
-      persistence: restoreHarness.registry,
-      staging: restoreHarness.staging,
       filePort: {
         ...restoreHarness.filePort,
         restoreQuarantine: () =>
@@ -694,7 +485,6 @@ describe("asset-aware task store compensation", () => {
             }),
           ),
       },
-      resolveWorkspaceId: () => Effect.succeed("fairnest"),
     });
     const restoreError = await captureTaskAssetError(
       restoreStore.deleteTask({

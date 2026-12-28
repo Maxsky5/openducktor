@@ -16,9 +16,7 @@ const run = runOnTestRunner;
 test("RPC receipts can precede both live turn starts without losing their relationships", async () => {
   const h = await fixture();
   h.control.rpcFirst = true;
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const child = h.sent[0]!;
   expect((await h.get(first.subagentId)).status).toBe("active");
   expect(await run(h.deps.turns.listTurns(child))).toEqual([]);
@@ -45,9 +43,7 @@ test.each(["turn end", "new message", "stale queued receipt"])(
   "the parent reads a result before the notice RPC returns (%s)",
   async (scenario) => {
     const h = await fixture();
-    const first = await h.start();
-    if (first.returned !== "started") throw new Error("Missing admission");
-    await h.flush();
+    const first = await h.startAndFlush();
     if (scenario === "stale queued receipt") h.control.inbox = "result";
     else h.control.rpcFirst = true;
     h.control.beforeNoticeReceipt = async (input) => {
@@ -82,7 +78,7 @@ test.each(["new_turn", "steer"] as const)(
   "a nested parent finishes when the %s RPC outlives its result turn",
   async (delivery) => {
     const h = await fixture();
-    const first = await h.start({
+    const first = await h.startAndFlush({
       ...request,
       model: {
         runtimeKind: "codex",
@@ -91,12 +87,8 @@ test.each(["new_turn", "steer"] as const)(
         modelId: "gpt",
       },
     });
-    if (first.returned !== "started") throw new Error("Missing admission");
-    await h.flush();
     const parent = h.child(first.subagentId);
-    const nested = await h.start(request, h.childCaller(first.subagentId));
-    if (nested.returned !== "started") throw new Error("Missing nested admission");
-    await h.flush();
+    const nested = await h.startAndFlush(request, h.childCaller(first.subagentId));
     if (delivery === "new_turn") await h.end(parent, "Waiting");
     else h.snapshot(parent).activity = "running";
     h.control.inbox = "result";
@@ -126,9 +118,7 @@ test.each(["defect", "interruption"])(
   "a notice %s before send retires its submission",
   async (failure) => {
     const h = await fixture();
-    const first = await h.start();
-    if (first.returned !== "started") throw new Error("Missing admission");
-    await h.flush();
+    const first = await h.startAndFlush();
     const send = spyOn(h.deps.messages, "sendNotice").mockImplementation(() => {
       if (failure === "defect") throw new Error("Failed before send");
       return Effect.interrupt;
@@ -142,9 +132,7 @@ test.each(["defect", "interruption"])(
 
 test("a result stays delivered when the host fails to record the accepted message", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
 
   h.control.rpcFirst = true;
   const { sendNotice } = h.deps.messages;
@@ -173,9 +161,7 @@ test("a result stays delivered when the host fails to record the accepted messag
 
 test("a broken notice RPC exposes uncertainty and a later read resolves it without a second wake", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   h.control.inbox = "result";
   h.control.beforeNoticeReceipt = async () => {
     throw new Error("Link closed during send");
@@ -197,9 +183,7 @@ test("a broken notice RPC exposes uncertainty and a later read resolves it witho
 test("a result left unread in a closed inbox keeps its outcome and accepts a late read", async () => {
   const h = await fixture();
   h.control.inbox = "result";
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   await h.end(h.child(first.subagentId), "Result");
   await h.flush();
   expect((await h.get(first.subagentId)).delivery).toBe("inbox");
@@ -251,9 +235,7 @@ test("sibling outcomes wait through required input and pause, then wake once in 
 
 test("after a handoff only the new parent session can release a pending result", async () => {
   const h = await fixture();
-  const started = await h.start();
-  if (started.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const started = await h.startAndFlush();
   h.control.paused = true;
   await h.end(h.child(started.subagentId), "Done");
   await h.flush();
@@ -271,9 +253,7 @@ test("after a handoff only the new parent session can release a pending result",
 
 test("an unissued steer waits for the live turn change and sends both sorts of notice", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   h.control.missSteer = true;
   const ref = h.sent[0]!;
   h.snapshot(h.parent).activity = "running";
@@ -294,9 +274,7 @@ test("an unissued steer waits for the live turn change and sends both sorts of n
 
 test("a parent availability failure keeps the outcome and waits for live recovery", async () => {
   const h = await fixture();
-  const reply = await h.start();
-  if (reply.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const reply = await h.startAndFlush();
   const state = h.snapshot(h.parent);
   state.statusUnavailableReason = "Cannot reach the runner.";
   await h.end(h.child(reply.subagentId), "Saved answer");
@@ -335,12 +313,10 @@ const inlineResponse = (parent: AgentSessionLiveRef, reply: SubagentStartReply) 
 
 test("OpenCode can return multiple wait results in one execute call", async () => {
   const h = await fixture();
-  const first = await h.start({
+  const first = await h.startAndFlush({
     ...request,
     model: { runtimeKind: "opencode", providerId: "openai", modelId: "luna" },
   });
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
   const parent = h.child(first.subagentId);
   const caller = h.childCaller(first.subagentId);
   const launch = async (clientRequestId: string) => {
@@ -398,9 +374,7 @@ test("OpenCode can return multiple wait results in one execute call", async () =
 
 test("a late inline receipt settles the nested parent that processed it", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const parent = h.child(first.subagentId);
   const sent = Deferred.makeUnsafe<void>();
   h.control.beforeSend = Deferred.succeed(sent, undefined).pipe(Effect.asVoid);
@@ -497,9 +471,7 @@ test.each(["session_removed", "session_finished"] as const)(
   "%s ends a delegating session even while it waits on a child",
   async (close) => {
     const h = await fixture();
-    const first = await h.start();
-    if (first.returned !== "started") throw new Error("Missing admission");
-    await h.flush();
+    const first = await h.startAndFlush();
     const ref = h.child(first.subagentId);
     await h.start(request, h.childCaller(first.subagentId));
     await h.flush();
@@ -563,14 +535,10 @@ test("a delayed root completion cannot close an inline result on the next turn",
 
 test("nested delegation holds the enclosing run until the child result turn completes", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const child = h.child(first.subagentId);
   const caller = h.childCaller(first.subagentId);
-  const nested = await h.start(request, caller);
-  if (nested.returned !== "started") throw new Error("Missing nested admission");
-  await h.flush();
+  const nested = await h.startAndFlush(request, caller);
   await expect(h.get(nested.subagentId)).rejects.toThrow("direct parent");
   await h.end(child, "Waiting");
   await h.flush();
@@ -589,9 +557,7 @@ test("nested delegation holds the enclosing run until the child result turn comp
 test("a lost result receipt does not wake twice and late evidence cancels the offered resend", async () => {
   const h = await fixture();
   h.control.noticeUnknown = true;
-  const reply = await h.start();
-  if (reply.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const reply = await h.startAndFlush();
   await h.end(h.child(reply.subagentId), "Delivered?");
   await h.flush();
   h.upsert(h.parent);

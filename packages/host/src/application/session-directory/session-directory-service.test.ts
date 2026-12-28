@@ -69,6 +69,18 @@ const native = (externalSessionId: string) => ({
   workingDirectory: "/repo/wt",
 });
 
+const handoff = (from: string, to: string): NonNullable<AgentSessionRecord["handoff"]> => ({
+  links: [
+    {
+      runnerId: TEST_RUNNER_ID,
+      from: native(from),
+      to: native(to),
+      firstMessageId: "m1",
+      partialHistory: false,
+    },
+  ],
+});
+
 const directory = (
   snapshots: AgentSessionLiveSnapshot[] = [],
   reads: string[] = [],
@@ -97,17 +109,7 @@ const directory = (
         {
           taskId: "odt-42",
           agentSessions: [
-            record("old", "build", "2026-11-01T00:00:00Z", {
-              links: [
-                {
-                  runnerId: TEST_RUNNER_ID,
-                  from: native("old"),
-                  to: native("new"),
-                  firstMessageId: "m1",
-                  partialHistory: false,
-                },
-              ],
-            }),
+            record("old", "build", "2026-11-01T00:00:00Z", handoff("old", "new")),
             record("new", "build", "2026-11-02T00:00:00Z"),
           ],
         },
@@ -147,6 +149,11 @@ const directory = (
   });
 
 const run = <A>(effect: Effect.Effect<A, unknown>) => Effect.runPromise(effect);
+/** The IDs of the sessions that a relevance search without a context finds, best first. */
+const relevantIds = async (d: ReturnType<typeof createSessionDirectory>, query: string) =>
+  (await run(d.search({ workspaceId: "ws", query, order: "relevance", limit: 10 }))).entries.map(
+    ({ sessionId }) => sessionId,
+  );
 
 describe("session directory", () => {
   test("only opted-in searches include used side chats, but direct lookups can open empty children", async () => {
@@ -212,17 +219,7 @@ describe("session directory", () => {
             first: native("old"),
           },
           records: [
-            record("a", "build", "2026-11-02T00:00:00Z", {
-              links: [
-                {
-                  runnerId: TEST_RUNNER_ID,
-                  from: native("a"),
-                  to: native("b"),
-                  firstMessageId: "m",
-                  partialHistory: false,
-                },
-              ],
-            }),
+            record("a", "build", "2026-11-02T00:00:00Z", handoff("a", "b")),
             record("b", "build", "2026-11-03T00:00:00Z"),
           ],
         },
@@ -440,17 +437,7 @@ describe("session directory", () => {
           {
             taskId: "odt-42",
             agentSessions: [
-              record("old", "build", "2026-11-01T00:00:00Z", {
-                links: [
-                  {
-                    runnerId: TEST_RUNNER_ID,
-                    from: native("old"),
-                    to: native("new"),
-                    firstMessageId: "m1",
-                    partialHistory: false,
-                  },
-                ],
-              }),
+              record("old", "build", "2026-11-01T00:00:00Z", handoff("old", "new")),
               record("new", "build", "2026-11-02T00:00:00Z"),
               record("plan-1", "planner", "2026-11-03T00:00:00Z"),
             ],
@@ -718,10 +705,7 @@ describe("session directory", () => {
     // Exact task title ("Auth" in "Auth · Builder") -> Prefix whole (recency breaks tie, NOT length)
     // -> Prefix partial -> Whole word by earliest code-point position ("OAuth" pos 1, "🚀 Auth" pos 2,
     // "Fix useAuth" pos 7) -> Word start -> Mid-word.
-    const auth = await run(
-      d.search({ workspaceId: "ws", query: "auth", order: "relevance", limit: 20 }),
-    );
-    expect(auth.entries.map(({ sessionId }) => sessionId)).toEqual([
+    expect(await relevantIds(d, "auth")).toEqual([
       "task:odt-1:t1",
       "chat:prefix-whole-new",
       "chat:prefix-whole-old",
@@ -734,36 +718,15 @@ describe("session directory", () => {
     ]);
 
     // Multi-occurrence: "Unplanned plan" matches whole word "plan" at pos 10, beating newer mid-word "Unplanned".
-    const plan = await run(
-      d.search({ workspaceId: "ws", query: "plan", order: "relevance", limit: 10 }),
-    );
-    expect(plan.entries.map(({ sessionId }) => sessionId)).toEqual([
-      "task:odt-2:t2",
-      "chat:plan-mid",
-    ]);
+    expect(await relevantIds(d, "plan")).toEqual(["task:odt-2:t2", "chat:plan-mid"]);
 
     // Acronym-to-word ("Server" in "HTTPServer") and accented camelCase ("Éditor" in "ÉclairÉditor")
     // outrank newer mid-word matches ("Observer", "Creditor").
-    const server = await run(
-      d.search({ workspaceId: "ws", query: "server", order: "relevance", limit: 10 }),
-    );
-    expect(server.entries.map(({ sessionId }) => sessionId)).toEqual([
-      "chat:http",
-      "chat:server-mid",
-    ]);
-    const editor = await run(
-      d.search({ workspaceId: "ws", query: "editor", order: "relevance", limit: 10 }),
-    );
-    expect(editor.entries.map(({ sessionId }) => sessionId)).toEqual([
-      "chat:accent-camel",
-      "chat:editor-mid",
-    ]);
+    expect(await relevantIds(d, "server")).toEqual(["chat:http", "chat:server-mid"]);
+    expect(await relevantIds(d, "editor")).toEqual(["chat:accent-camel", "chat:editor-mid"]);
 
     // Workspace name is never searched.
-    const workspaceName = await run(
-      d.search({ workspaceId: "ws", query: "AlphaWorkspace", order: "relevance", limit: 10 }),
-    );
-    expect(workspaceName.entries).toEqual([]);
+    expect(await relevantIds(d, "AlphaWorkspace")).toEqual([]);
   });
 
   test("prioritizes primary fields over secondary fields and direct matches over closer-tier fuzzy matches", async () => {
@@ -898,56 +861,29 @@ describe("session directory", () => {
     });
 
     // Acronym `flb` matches "Fix login bug · Planner".
-    const flb = await run(
-      d.search({ workspaceId: "ws", query: "flb", order: "relevance", limit: 10 }),
-    );
-    expect(flb.entries.map(({ sessionId }) => sessionId)).toEqual(["task:odt-42:p1"]);
+    expect(await relevantIds(d, "flb")).toEqual(["task:odt-42:p1"]);
 
     // Joined words on long `<task title> · <role label>` succeed.
-    const authplan = await run(
-      d.search({ workspaceId: "ws", query: "authplan", order: "relevance", limit: 10 }),
-    );
-    expect(authplan.entries.map(({ sessionId }) => sessionId)).toEqual(["task:odt-88:p2"]);
+    expect(await relevantIds(d, "authplan")).toEqual(["task:odt-88:p2"]);
 
     // Separator-less task ID `odt42` matches `odt-42`.
-    const odt42 = await run(
-      d.search({ workspaceId: "ws", query: "odt42", order: "relevance", limit: 10 }),
-    );
-    expect(odt42.entries.map(({ sessionId }) => sessionId)).toEqual(["task:odt-42:p1"]);
+    expect(await relevantIds(d, "odt42")).toEqual(["task:odt-42:p1"]);
 
     // Literal punctuation does NOT act as space: `fix-plan` does not match `Fix login bug · Planner`.
-    const literalDash = await run(
-      d.search({ workspaceId: "ws", query: "fix-plan", order: "relevance", limit: 10 }),
-    );
-    expect(literalDash.entries).toEqual([]);
+    expect(await relevantIds(d, "fix-plan")).toEqual([]);
 
     // Punctuation-only query with no literal substring returns no sessions.
-    const punctOnly = await run(
-      d.search({ workspaceId: "ws", query: "--", order: "relevance", limit: 10 }),
-    );
-    expect(punctOnly.entries).toEqual([]);
+    expect(await relevantIds(d, "--")).toEqual([]);
 
     // Single-character query produces only direct matches, never fuzzy.
-    const singleChar = await run(
-      d.search({ workspaceId: "ws", query: "z", order: "relevance", limit: 10 }),
-    );
-    expect(singleChar.entries).toEqual([]);
+    expect(await relevantIds(d, "z")).toEqual([]);
 
     // Scattered subsequence `plan` does NOT match "Improve performance of long async runs" or
     // "Improve performance of long async nodes"; only direct "Planner" sessions match.
-    const plan = await run(
-      d.search({ workspaceId: "ws", query: "plan", order: "relevance", limit: 10 }),
-    );
-    expect(plan.entries.map(({ sessionId }) => sessionId)).toEqual([
-      "task:odt-42:p1",
-      "task:odt-88:p2",
-    ]);
+    expect(await relevantIds(d, "plan")).toEqual(["task:odt-42:p1", "task:odt-88:p2"]);
 
     // CamelCase acronym `uc` matches `useCallback helper`.
-    const camelAcronym = await run(
-      d.search({ workspaceId: "ws", query: "uc", order: "relevance", limit: 10 }),
-    );
-    expect(camelAcronym.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:camel-chat"]);
+    expect(await relevantIds(d, "uc")).toEqual(["chat:camel-chat"]);
   });
 
   test("applies relative fuzzy cutoff only against non-self candidates and rescues via strong secondary match", async () => {
@@ -972,10 +908,7 @@ describe("session directory", () => {
     });
 
     // Without self-exclusion, strong fuzzy match ("Fix bug") prunes weaker straggler ("Fix the bug").
-    const withoutContext = await run(
-      d.search({ workspaceId: "ws", query: "fb", order: "relevance", limit: 10 }),
-    );
-    expect(withoutContext.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:strong"]);
+    expect(await relevantIds(d, "fb")).toEqual(["chat:strong"]);
 
     // Side chat whose primary title ("Fix the bug") falls below the relative cutoff survives via
     // its strong secondary `parentTitle` ("Fix bug"), while unrelated `"weaker"` stays pruned.
@@ -1127,71 +1060,30 @@ describe("session directory", () => {
     });
 
     // `·` without spaces acts as a word boundary: `Fix·auth` (whole word) outranks `Unauthenticated` (mid-word pos 2).
-    const middotBoundary = await run(
-      d.search({ workspaceId: "ws", query: "auth", order: "relevance", limit: 10 }),
-    );
-    expect(middotBoundary.entries.map(({ sessionId }) => sessionId)).toEqual([
-      "task:odt-1:b1",
-      "chat:mid",
-    ]);
+    expect(await relevantIds(d, "auth")).toEqual(["task:odt-1:b1", "chat:mid"]);
 
     // `^` and backtick match literally and do not strip into `fixplan` to fuzzy-match `Fix login bug · Planner`.
-    const caretQuery = await run(
-      d.search({ workspaceId: "ws", query: "fix^plan", order: "relevance", limit: 10 }),
-    );
-    expect(caretQuery.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:caret"]);
+    expect(await relevantIds(d, "fix^plan")).toEqual(["chat:caret"]);
 
-    const backtickQuery = await run(
-      d.search({ workspaceId: "ws", query: "fix`plan", order: "relevance", limit: 10 }),
-    );
-    expect(backtickQuery.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:backtick"]);
+    expect(await relevantIds(d, "fix`plan")).toEqual(["chat:backtick"]);
 
     // Punctuation-only queries match only literal substrings and never return unrelated sessions.
-    const onlyCaret = await run(
-      d.search({ workspaceId: "ws", query: "^", order: "relevance", limit: 10 }),
-    );
-    expect(onlyCaret.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:caret"]);
+    expect(await relevantIds(d, "^")).toEqual(["chat:caret"]);
 
-    const onlyBacktick = await run(
-      d.search({ workspaceId: "ws", query: "`", order: "relevance", limit: 10 }),
-    );
-    expect(onlyBacktick.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:backtick"]);
+    expect(await relevantIds(d, "`")).toEqual(["chat:backtick"]);
 
-    const onlyMiddot = await run(
-      d.search({ workspaceId: "ws", query: "·", order: "relevance", limit: 10 }),
-    );
-    expect(onlyMiddot.entries.map(({ sessionId }) => sessionId)).toEqual([
-      "task:odt-1:b1",
-      "task:odt-2:p1",
-    ]);
-
-    // Non-empty punctuation-only query with no literal match returns no sessions.
-    const unmatchedCaret = await run(
-      d.search({ workspaceId: "ws", query: "^^", order: "relevance", limit: 10 }),
-    );
-    expect(unmatchedCaret.entries).toEqual([]);
+    expect(await relevantIds(d, "·")).toEqual(["task:odt-1:b1", "task:odt-2:p1"]);
 
     // Non-empty query composed solely of combining marks folds to empty and returns no sessions.
-    const combiningOnly = await run(
-      d.search({ workspaceId: "ws", query: "\u0301", order: "relevance", limit: 10 }),
-    );
-    expect(combiningOnly.entries).toEqual([]);
+    expect(await relevantIds(d, "\u0301")).toEqual([]);
 
     // Combining diacritics on accented characters still strip cleanly for matching.
     for (const query of ["resume", "naive", "facade", "angstrom"]) {
-      const accented = await run(
-        d.search({ workspaceId: "ws", query, order: "relevance", limit: 10 }),
-      );
-      expect(accented.entries.map(({ sessionId }) => sessionId)).toEqual(["chat:accents"]);
+      expect(await relevantIds(d, query)).toEqual(["chat:accents"]);
     }
 
     // Greek final sigma folds to sigma so uppercase `ΟΣ` matches `ος`.
-    const greekSigma = await run(
-      d.search({ workspaceId: "ws", query: "ΟΣ", order: "relevance", limit: 10 }),
-    );
-    expect(greekSigma.entries.map(({ sessionId }) => sessionId)).toEqual([
-      "chat:greek-final-sigma",
-    ]);
+    expect(await relevantIds(d, "ΟΣ")).toEqual(["chat:greek-final-sigma"]);
   });
 
   test("assigns chronological roleSessionNumber, parentShortTitle, and inCurrentContext only on Tier 0 entries", async () => {
@@ -1321,17 +1213,7 @@ describe("session directory", () => {
   test("keeps role session numbers aligned with task lists across handoff chains", async () => {
     const specA = record("spec-a", "spec", "2026-11-01T00:00:00Z");
     const specB = record("spec-b", "spec", "2026-11-02T00:00:00Z");
-    const specC = record("spec-c", "spec", "2026-11-03T00:00:00Z", {
-      links: [
-        {
-          runnerId: TEST_RUNNER_ID,
-          from: native("spec-a"),
-          to: native("spec-c"),
-          firstMessageId: "m-1",
-          partialHistory: false,
-        },
-      ],
-    });
+    const specC = record("spec-c", "spec", "2026-11-03T00:00:00Z", handoff("spec-a", "spec-c"));
     const d = createTestDirectory({
       listTaskReferences: () => Effect.succeed([{ id: "odt-1", title: "Add login" }]),
       listTaskSessions: () =>

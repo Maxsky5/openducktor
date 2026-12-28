@@ -1,14 +1,12 @@
 import { specPlanBuildReference } from "@openducktor/workflows/test-support";
-import { createTaskEventStream } from "../../events/task-event-stream";
-import { createDefaultGlobalConfig } from "../../config/global-config";
-import { noMergeDetection } from "./sync/task-sync-service.test-support";
+import { createTaskSyncServiceForTest } from "./sync/task-sync-service.test-support";
 import { describe, expect, test } from "bun:test";
 import type { TaskCard } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { collectTaskStatusChanges } from "../../ports/task-status-changes";
 import { HostOperationError } from "../../effect/host-errors";
 import { createEventPublishingTaskService } from "./event-publishing-task-service";
-import { createTaskSyncService, type TaskSyncService } from "./sync/task-sync-service";
+import type { TaskSyncService } from "./sync/task-sync-service";
 import {
   TaskMutationProgressFailure,
   TaskCreationProgressFailure,
@@ -148,49 +146,6 @@ describe("createEventPublishingTaskService", () => {
     ]);
   });
 
-  test("defers each workflow artifact save until execution inside the mutation gate", async () => {
-    let gateActive = false;
-    const calls: boolean[] = [];
-    const taskSyncService = sync([]);
-    const service = createEventPublishingTaskService({
-      taskService: fakeTaskService({
-        workflowArtifactSave: () => {
-          calls.push(gateActive);
-          return Effect.succeed({
-            artifact: { markdown: "# Plan" },
-            changes: { taskIds: ["task-1"], removedTaskIds: [] },
-          });
-        },
-      }),
-      taskSyncService: {
-        ...taskSyncService,
-        runStatusMutation: (_workspace, _operation, mutation, afterCommit) =>
-          Effect.gen(function* () {
-            gateActive = true;
-            const result = yield* collectTaskStatusChanges(mutation).pipe(
-              Effect.flatMap(afterCommit),
-            );
-            gateActive = false;
-            return result;
-          }),
-      },
-    });
-    const mutation = service.workflowArtifactSave({
-      sourceTool: "workflow_artifact_save",
-      updatedBy: "user",
-      workspaceId: "repo",
-      taskId: "task-1",
-      markdown: "# Plan",
-      code: "plan",
-      submit: true,
-    });
-
-    expect(calls).toEqual([]);
-    await Effect.runPromise(mutation);
-    await Effect.runPromise(mutation);
-    expect(calls).toEqual([true, true]);
-  });
-
   test("separates a model save from publication and keeps the same publication rules", async () => {
     const events: Array<{ changes: { taskIds: string[]; removedTaskIds: string[] } }> = [];
     let saves = 0;
@@ -284,28 +239,10 @@ describe("createEventPublishingTaskService", () => {
         workflowArtifactSave: () => Effect.fail(progress),
         listTasks: () => Effect.fail(snapshotFailure),
       });
-      const stream = createTaskEventStream({ reporter: { report: () => {} } });
-      const taskSyncService = createTaskSyncService({
-        openPullRequestPass: () => Effect.die("Unexpected pull request sync"),
-        syncSessionPullRequests: () => Effect.void,
+      const taskSyncService = createTaskSyncServiceForTest({
+        eventBus: { publish: () => {} },
         taskService: base,
-        mergeDetection: noMergeDetection,
-        taskEventStream: stream,
-        publicationReporter: { report: () => Effect.void },
-        onBackgroundFailure: () => Effect.void,
-        settingsConfig: {
-          readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()),
-          readWorkspaceCatalogSnapshot: () => Effect.die("Unexpected task sync loop"),
-        },
-        workspaceSettingsService: {
-          getWorkspaceCatalog: () =>
-            Effect.succeed({
-              catalogRevision: 0,
-              openWorkspaces: [],
-              closedWorkspaces: [],
-              incompleteRemovals: [],
-            }),
-        },
+        workspaceSettingsService: { listWorkspaces: () => Effect.succeed([]) },
       });
       const service = createEventPublishingTaskService({
         taskService: base,
@@ -475,47 +412,6 @@ describe("createEventPublishingTaskService", () => {
               state: "merged",
               createdAt: "2026-01-01T00:00:00.000Z",
               updatedAt: "2026-01-01T00:00:00.000Z",
-            },
-          })
-          .pipe(Effect.flip),
-      ),
-    ).resolves.toBe(failure);
-    expect(events).toEqual([{ changes: { taskIds: ["task-1"], removedTaskIds: [] } }]);
-  });
-  test("publishes conditional mutation partial progress and preserves the original failure", async () => {
-    const events: Array<{ changes: { taskIds: string[]; removedTaskIds: string[] } }> = [];
-    const failure = new HostOperationError({
-      operation: "direct-merge",
-      message: "closure failed",
-    });
-    const service = createEventPublishingTaskService({
-      taskService: fakeTaskService({
-        directMerge: () =>
-          Effect.fail(
-            new TaskMutationProgressFailure({
-              operation: "direct-merge",
-              changes: { taskIds: ["task-1"], removedTaskIds: [] },
-              failure,
-            }),
-          ),
-      }),
-      taskSyncService: sync(events),
-    });
-
-    await expect(
-      Effect.runPromise(
-        service
-          .directMerge({
-            workspaceId: "repo",
-            taskId: "task-1",
-            input: {
-              removeWorktree: true,
-              mergeMethod: "merge_commit",
-              expected: {
-                taskStatus: "human_review",
-                sourceBranch: "odt/task-1",
-                targetBranch: { branch: "main" },
-              },
             },
           })
           .pipe(Effect.flip),

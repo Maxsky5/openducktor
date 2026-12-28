@@ -3,7 +3,7 @@ import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { taskAssetIdSchema } from "@openducktor/contracts";
 import { Effect, Exit } from "effect";
-import { TaskAssetError } from "../../application/task-assets/task-asset-error";
+import { TaskAssetError } from "../../effect/task-asset-error";
 import type { OpenDucktorConfigDirScope } from "../../config/openducktor-config-dir";
 import type { TaskAssetFilePort, TaskAssetQuarantine } from "../../ports/task-asset-file-port";
 import {

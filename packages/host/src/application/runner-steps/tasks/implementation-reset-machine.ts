@@ -14,7 +14,6 @@ import type { WorktreeLocations } from "../worktrees/worktree-locations";
 import {
   listRelatedTaskBranches,
   requireRemovableTaskBranches,
-  taskCheckout,
 } from "../../tasks/support/task-branch-tips";
 import {
   loadTaskTargetBranch,
@@ -166,13 +165,14 @@ export const inspectImplementationResetOnMachine = (
     const { canonicalRealPath, worktreeBase, taskWorktreePath, ...worktrees } =
       yield* collectImplementationResetWorktrees(ports, repoPath, input);
     const claimed = yield* branchClaims.readTask({ workspaceId, taskId });
-    const checkout = taskCheckout(
-      yield* locations.canonicalTaskWorktreeOf(worktreeBase, taskId),
-      { id: taskId, branchClaims: claimed },
-      targetBranchName(input.task, input.defaultTargetBranch),
-    );
+    const worktreePath = yield* locations.canonicalTaskWorktreeOf(worktreeBase, taskId);
     const branchNames = yield* requireRemovableTaskBranches(
-      yield* listRelatedTaskBranches(gitPort, repoPath, input.branchPrefix, checkout),
+      yield* listRelatedTaskBranches(gitPort, repoPath, input.branchPrefix, {
+        taskId,
+        branchClaims: claimed,
+        worktreePath,
+        targetBranch: targetBranchName(input.task, input.defaultTargetBranch),
+      }),
       worktrees.worktreePaths,
       { repoPath, taskId, operationLabel: "reset implementation" },
     );

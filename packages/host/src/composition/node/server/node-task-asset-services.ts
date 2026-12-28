@@ -42,11 +42,7 @@ import {
 import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-model";
 import type { OpenDucktorConfigDir } from "../../../config/openducktor-config-dir";
 import type { TaskAssetError } from "../../../effect/task-asset-error";
-import {
-  HostOperationError,
-  HostValidationError,
-  type HostOperationErrorAggregate,
-} from "../../../effect/host-errors";
+import { HostOperationError, type HostOperationErrorAggregate } from "../../../effect/host-errors";
 import type {
   TaskOwnershipReader,
   TaskStoreError,
@@ -54,23 +50,6 @@ import type {
 } from "../../../ports/task-repository-ports";
 import type { IssueImportStorePort } from "../../../ports/issue-import-store-port";
 import type { HostShutdownStep } from "../../host-lifecycle";
-
-const issueImportUnavailable = () =>
-  Effect.fail(
-    new HostValidationError({
-      field: "taskStore",
-      message:
-        "Issue import requires the default SQLite Task store. Restart without a custom Task store.",
-    }),
-  );
-
-const unsupportedIssueImportStore: IssueImportStorePort = {
-  getSourceIssue: issueImportUnavailable,
-  findLinkedTaskIds: issueImportUnavailable,
-  findSourceScopes: issueImportUnavailable,
-  replaceSourceScope: issueImportUnavailable,
-  createImportedTask: issueImportUnavailable,
-};
 
 export type NodeTaskAssetServices = {
   sideChats: SideChatStorePort;
@@ -83,7 +62,6 @@ export type NodeTaskAssetServices = {
   taskAssetReadService: TaskAssetReadService;
   taskAssetStagingService: TaskAssetStagingService;
   taskStoreConnectionShutdownStep: HostShutdownStep;
-  taskAssetStagingShutdownStep: HostShutdownStep;
   taskStore: TaskStorePort;
   issueImportStore: IssueImportStorePort;
   removeWorkspaceTaskAssets: (workspaceId: string) => Effect.Effect<void, TaskAssetError>;
@@ -108,24 +86,23 @@ export const createNodeTaskAssetServices = ({
   isWorkspaceBlocked?: (workspaceId: string) => boolean;
   onQueuesCleared?: (result: ClearedQueues) => void;
   sessionEvents?: {
-    eventBus: HostEventBusPort | undefined;
+    eventBus: HostEventBusPort;
     onSessionsCleared: CreateSqliteTaskRepositoryInput["onSessionsCleared"];
   };
   onBackgroundFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void, never>;
   workspaceSettingsService: WorkspaceSettingsService;
 }): NodeTaskAssetServices => {
-  const admit = (scope: WorkspaceDatabaseScope, operation: string) =>
+  const admit = (scope: WorkspaceDatabaseScope) =>
     resolveTaskStoreAccess({
       access: scope.access ?? "open",
-      operation,
       workspaceId: scope.workspaceId,
     }).pipe(Effect.map((access) => ({ ...scope, access })));
   const contextProvider: SqliteTaskRepositoryContextProvider = (scope, operation, use) =>
-    admit(scope, operation).pipe(
+    admit(scope).pipe(
       Effect.flatMap((admitted) => contextManager.withDatabase(admitted, operation, use)),
     );
   const workspacesProvider: SqliteWorkspacesReadProvider = (scopes, operation, use) =>
-    Effect.forEach(scopes, (scope) => admit(scope, operation)).pipe(
+    Effect.forEach(scopes, (scope) => admit(scope)).pipe(
       Effect.flatMap((admitted) => contextManager.readWorkspaces(admitted, operation, use)),
     );
   const filePort = createNodeTaskAssetFilePort({
@@ -150,7 +127,6 @@ export const createNodeTaskAssetServices = ({
   const registry = createSqliteTaskAssetRegistry({
     contextProvider,
   });
-  const publishLive = createLiveSessionPublisher(sessionEvents?.eventBus);
   const publishSideChat: SideChatPublisher | undefined = sessionEvents
     ? ({ workspaceId }, id, record, delegatedChild, removedOwner) => {
         const runnerId = record
@@ -159,7 +135,7 @@ export const createNodeTaskAssetServices = ({
             : record.records[0]?.runnerId
           : removedOwner;
         if (!runnerId) throw new Error("Missing runner for the side chat update.");
-        publishLive(
+        createLiveSessionPublisher(sessionEvents.eventBus)(
           delegatedChild
             ? {
                 type: "subagent_link_changed",
@@ -196,16 +172,13 @@ export const createNodeTaskAssetServices = ({
     registry,
     resolveWorkspaceId,
   });
-  const recoveryServiceInput: Parameters<typeof createTaskAssetRecoveryService>[0] = {
+  const taskAssetRecoveryService = createTaskAssetRecoveryService({
     filePort,
+    isWorkspaceBlocked,
     registry,
     resolveWorkspaceId,
     taskStore: inner,
-  };
-  if (isWorkspaceBlocked) {
-    recoveryServiceInput.isWorkspaceBlocked = isWorkspaceBlocked;
-  }
-  const taskAssetRecoveryService = createTaskAssetRecoveryService(recoveryServiceInput);
+  });
 
   return {
     agentSessionTurnStore: createSqliteAgentSessionTurnStore(contextManager),
@@ -228,35 +201,20 @@ export const createNodeTaskAssetServices = ({
         .pipe(Effect.andThen(taskAssetStagingService.startupSweep()), Effect.asVoid),
     taskAssetReadService,
     taskAssetStagingService,
-    taskAssetStagingShutdownStep: {
-      label: "task asset staging",
-      run: () =>
-        taskAssetStagingService.shutdownCleanup().pipe(
-          Effect.mapError(
-            (cause) =>
-              new HostOperationError({
-                operation: "host.dispose.task_assets",
-                message: cause.message,
-                cause,
-              }),
-          ),
-        ),
-    },
     taskStoreConnectionShutdownStep: {
       label: "host database connection",
       run: contextManager.dispose,
     },
-    taskStore: createTaskAssetAwareTaskStore({
-      inner,
-      registry,
-      filePort,
-      staging: taskAssetStagingService,
-      persistence: configuredTaskStore ? null : registry,
-      resolveWorkspaceId: (scope) => resolveWorkspaceId(scope.workspaceId),
-    }),
-    issueImportStore: configuredTaskStore
-      ? unsupportedIssueImportStore
-      : createSqliteIssueImportStore({ contextProvider }),
+    taskStore:
+      configuredTaskStore ??
+      createTaskAssetAwareTaskStore({
+        inner,
+        registry,
+        filePort,
+        staging: taskAssetStagingService,
+        persistence: registry,
+      }),
+    issueImportStore: createSqliteIssueImportStore({ contextProvider }),
     removeWorkspaceTaskAssets: (workspaceId) => filePort.removeWorkspaceData({ workspaceId }),
   };
 };

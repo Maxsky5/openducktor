@@ -80,7 +80,10 @@ describe("task asset recovery service", () => {
     expect(purged).toEqual([updateQuarantine.id, deleteQuarantine.id]);
   });
 
-  test("removes a partially promoted create and its uncommitted task", async () => {
+  test.each([
+    ["removes a partially promoted create and its uncommitted task", true],
+    ["removes promoted files after an interrupted create transaction rolls back", false],
+  ])("%s", async (_name, taskExists) => {
     const createQuarantine: TaskAssetQuarantine = {
       id: "550e8400-e29b-41d4-a716-446655440004",
       workspaceId: "fairnest",
@@ -102,7 +105,7 @@ describe("task asset recovery service", () => {
       },
       registry: {
         listAssets: () => Effect.succeed([]),
-        taskExists: () => Effect.succeed(true),
+        taskExists: () => Effect.succeed(taskExists),
       },
       taskStore: {
         deleteTask: (input) => Effect.sync(() => deleted.push(input.taskId)).pipe(Effect.as(true)),
@@ -111,43 +114,7 @@ describe("task asset recovery service", () => {
     });
 
     expect(await Effect.runPromise(service.startupSweep())).toBe(1);
-    expect(deleted).toEqual([createQuarantine.taskId]);
-    expect(removed).toEqual([createQuarantine.promotedAssetIds]);
-    expect(purged).toEqual([createQuarantine.id]);
-  });
-
-  test("removes promoted files after an interrupted create transaction rolls back", async () => {
-    const createQuarantine: TaskAssetQuarantine = {
-      id: "550e8400-e29b-41d4-a716-446655440006",
-      workspaceId: "fairnest",
-      taskId: "task-4",
-      operation: "create",
-      assetIds: [],
-      promotedAssetIds: ["550e8400-e29b-41d4-a716-446655440007"],
-    };
-    const deleted: string[] = [];
-    const removed: string[][] = [];
-    const purged: string[] = [];
-    const service = createTaskAssetRecoveryService({
-      filePort: {
-        durableExists: () => Effect.succeed(true),
-        listQuarantines: () => Effect.succeed([createQuarantine]),
-        removeDurable: (input) => Effect.sync(() => removed.push(input.assetIds)),
-        restoreQuarantine: () => Effect.die("Create recovery must not restore a quarantine."),
-        purgeQuarantine: (id) => Effect.sync(() => purged.push(id)),
-      },
-      registry: {
-        listAssets: () => Effect.succeed([]),
-        taskExists: () => Effect.succeed(false),
-      },
-      taskStore: {
-        deleteTask: (input) => Effect.sync(() => deleted.push(input.taskId)).pipe(Effect.as(true)),
-      },
-      resolveWorkspaceId: (workspaceId) => Effect.succeed(workspaceId),
-    });
-
-    expect(await Effect.runPromise(service.startupSweep())).toBe(1);
-    expect(deleted).toEqual([]);
+    expect(deleted).toEqual(taskExists ? [createQuarantine.taskId] : []);
     expect(removed).toEqual([createQuarantine.promotedAssetIds]);
     expect(purged).toEqual([createQuarantine.id]);
   });

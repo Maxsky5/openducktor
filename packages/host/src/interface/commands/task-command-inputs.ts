@@ -12,6 +12,7 @@ import {
   taskStopImpactRequestSchema,
   taskUpdatePatchSchema,
   type TaskWorktreeOwnersRequest,
+  type WorkspaceRef,
   taskWorktreeOwnersRequestSchema,
 } from "@openducktor/contracts";
 import { z } from "zod";
@@ -19,14 +20,12 @@ import type {
   AgentSessionDeleteInput,
   CloseTaskInput,
   CreateTaskUseCaseInput,
-  DeleteTaskInput,
   DirectMergeInput,
   ListAgentSessionsForTasksInput,
   WorkflowArtifactInput,
   WorkflowArtifactSaveInput,
   PullRequestLinkMergedInput,
   PullRequestUpsertInput,
-  RepoPathInput,
   TaskIdInput,
   ApplyTaskEventInput,
   UpdateTaskInput,
@@ -62,7 +61,7 @@ const optionalDescriptionAssetsSchema = taskAssetDescriptionMutationSchema.optio
 const readRequiredString = (record: CommandInputRecord, key: string, label: string = key): string =>
   requireString(commandInputStringSchema.safeParse(record[key]), label);
 
-export const parseRepoPathInput = (input: HostCommandArgs, label: string): RepoPathInput => {
+export const parseRepoPathInput = (input: HostCommandArgs, label: string): WorkspaceRef => {
   const record = requireRecord(commandInputRecordSchema.safeParse(input), label);
   return {
     workspaceId: readRequiredString(record, "workspaceId"),
@@ -200,7 +199,7 @@ export const parseCreateTaskInput = (input: HostCommandArgs): CreateTaskUseCaseI
   return result;
 };
 
-export const parseDeleteTaskInput = (input: HostCommandArgs): DeleteTaskInput => {
+export const parseDeleteTaskInput = (input: HostCommandArgs): TaskIdInput => {
   const record = requireRecord(commandInputRecordSchema.safeParse(input), "task_delete input");
   return {
     workspaceId: readRequiredString(record, "workspaceId"),

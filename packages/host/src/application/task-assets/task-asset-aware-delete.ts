@@ -4,11 +4,10 @@ import {
 } from "../operation-progress/background-operation-progress";
 import { Effect, Exit } from "effect";
 import { TaskAssetError } from "../../effect/task-asset-error";
-import type { TaskAssetFilePort } from "../../ports/task-asset-file-port";
-import type { TaskAssetRegistryPort } from "../../ports/task-asset-registry-port";
-import type { TaskStoreError, TaskStorePort } from "../../ports/task-repository-ports";
+import type { TaskStorePort } from "../../ports/task-repository-ports";
 import {
   asTaskAssetError,
+  type TaskAssetAwareMutationDependencies,
   taskAssetPartialStateError,
 } from "./task-asset-aware-task-store-support";
 
@@ -17,59 +16,43 @@ const deleteAttachments = { id: "attachments", label: "Delete task attachments" 
 
 export const createTaskAssetAwareDelete =
   ({
-    assetPersistenceEnabled,
     filePort,
     inner,
     registry,
-    resolveWorkspaceId,
-  }: {
-    assetPersistenceEnabled: boolean;
-    filePort: TaskAssetFilePort;
-    inner: TaskStorePort;
-    registry: TaskAssetRegistryPort;
-    resolveWorkspaceId: (scope: { workspaceId: string }) => Effect.Effect<string, TaskStoreError>;
-  }): TaskStorePort["deleteTask"] =>
+  }: TaskAssetAwareMutationDependencies): TaskStorePort["deleteTask"] =>
   (input) => {
-    if (!assetPersistenceEnabled) {
-      return backgroundStep(deleteTask, inner.deleteTask(input));
-    }
-    const quarantineIds: string[] = [];
-    const affectedAssetIds: string[] = [];
+    const { workspaceId, taskId } = input;
+    let quarantineId: string | null = null;
+    let affectedAssetIds: string[] = [];
     let committed = false;
     const deleteRecord = Effect.gen(function* () {
-      const workspaceId = yield* resolveWorkspaceId(input);
-      const { taskId } = input;
       const registered = yield* registry.listAssets({
         workspaceId,
         taskId,
         scope: "description",
       });
-      affectedAssetIds.push(...registered.map((asset) => asset.id));
-      const quarantineId = yield* filePort.quarantineTaskDirectory({ workspaceId, taskId });
+      affectedAssetIds = registered.map((asset) => asset.id);
+      quarantineId = yield* filePort.quarantineTaskDirectory({ workspaceId, taskId });
       if (!quarantineId && registered.length > 0) {
         return yield* new TaskAssetError({
           operation: "delete",
           code: "partial_state",
           taskId,
-          assetIds: registered.map((asset) => asset.id),
+          assetIds: affectedAssetIds,
           failedPhase: "quarantine_task_directory",
           durableState: "unknown",
           retryAllowed: false,
           message: "Registered task assets are missing from durable storage.",
         });
       }
-      if (quarantineId) {
-        quarantineIds.push(quarantineId);
-        yield* planBackgroundSteps(deleteAttachments);
-      }
+      if (quarantineId) yield* planBackgroundSteps(deleteAttachments);
       return yield* inner.deleteTask(input);
     });
     const remove = Effect.gen(function* () {
       const deleted = yield* backgroundStep(deleteTask, deleteRecord);
       committed = true;
-      for (const quarantineId of quarantineIds) {
+      if (quarantineId)
         yield* backgroundStep(deleteAttachments, filePort.purgeQuarantine(quarantineId));
-      }
       return deleted;
     });
 
@@ -80,30 +63,30 @@ export const createTaskAssetAwareDelete =
           operation: "delete",
           phase: "delete_task_assets",
           message: "Failed to delete the task and its assets.",
-          taskId: input.taskId,
+          taskId,
         });
         if (committed) {
           return Effect.fail(
             taskAssetPartialStateError({
               operation: "delete",
               phase: "purge_deleted_task_assets",
-              taskId: input.taskId,
-              assetIds: Array.from(new Set(affectedAssetIds)),
+              taskId,
+              assetIds: affectedAssetIds,
               durableState: "committed_cleanup_pending",
               message: "The task was deleted, but quarantined asset cleanup is pending.",
             }),
           );
         }
         return Effect.gen(function* () {
-          const exits = yield* Effect.forEach(quarantineIds.toReversed(), (quarantineId) =>
-            Effect.exit(filePort.restoreQuarantine(quarantineId)),
-          );
-          if (exits.some(Exit.isFailure)) {
+          const restoreExit = quarantineId
+            ? yield* Effect.exit(filePort.restoreQuarantine(quarantineId))
+            : Exit.succeed(undefined);
+          if (Exit.isFailure(restoreExit)) {
             return yield* taskAssetPartialStateError({
               operation: "delete",
               phase: "restore_deleted_task_assets",
-              taskId: input.taskId,
-              assetIds: Array.from(new Set(affectedAssetIds)),
+              taskId,
+              assetIds: affectedAssetIds,
               durableState: "unknown",
               message: "Task deletion failed and asset restoration was incomplete.",
             });

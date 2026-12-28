@@ -16,7 +16,6 @@ export const createTaskAssetAwareUpdate =
     filePort,
     staging,
     persistence,
-    resolveWorkspaceId,
   }: TaskAssetAwareMutationDependencies): TaskStorePort["updateTask"] =>
   (input) => {
     if (!Object.hasOwn(input.patch, "description")) {
@@ -37,13 +36,13 @@ export const createTaskAssetAwareUpdate =
       return inner.updateTask(input);
     }
 
+    const { workspaceId } = input;
     let referencedAssetIds = new Set<string>();
     const suppliedAssetIds = new Set(input.descriptionAssets?.stagedAssetIds ?? []);
     const promotedAssetIds: string[] = [];
     let obsoleteAssetIds: string[] = [];
     let quarantineId: string | null = null;
     let committed = false;
-    let workspaceId: string | undefined;
 
     const update = Effect.gen(function* () {
       referencedAssetIds = yield* Effect.try({
@@ -57,23 +56,6 @@ export const createTaskAssetAwareUpdate =
             taskId: input.taskId,
           }),
       });
-      if (!persistence) {
-        if (referencedAssetIds.size > 0 || suppliedAssetIds.size > 0) {
-          return yield* new TaskAssetError({
-            operation: "update",
-            code: "validation",
-            taskId: input.taskId,
-            assetIds: Array.from(new Set([...referencedAssetIds, ...suppliedAssetIds])),
-            failedPhase: "validate_asset_persistence",
-            durableState: "unchanged",
-            retryAllowed: false,
-            message:
-              "Task description assets require a task store composed with shared asset persistence.",
-          });
-        }
-        return yield* inner.updateTask(input);
-      }
-      workspaceId = yield* resolveWorkspaceId(input);
       const existing = yield* registry.listAssets({
         workspaceId,
         taskId: input.taskId,
@@ -218,16 +200,12 @@ export const createTaskAssetAwareUpdate =
             }),
           );
         }
-        const cleanupWorkspaceId = workspaceId;
-        if (!cleanupWorkspaceId) {
-          return Effect.fail(error);
-        }
         return Effect.gen(function* () {
           const removeExit =
             promotedAssetIds.length > 0
               ? yield* Effect.exit(
                   filePort.removeDurable({
-                    workspaceId: cleanupWorkspaceId,
+                    workspaceId,
                     taskId: input.taskId,
                     assetIds: promotedAssetIds,
                     operation: "update",

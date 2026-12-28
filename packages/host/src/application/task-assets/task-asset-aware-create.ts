@@ -18,11 +18,10 @@ export const createTaskAssetAwareCreate =
     filePort,
     staging,
     persistence,
-    resolveWorkspaceId,
   }: TaskAssetAwareMutationDependencies): TaskStorePort["createTask"] =>
   (input) => {
+    const { workspaceId } = input;
     let createdTaskId: string | undefined;
-    let workspaceId: string | undefined;
     let committedTask: Omit<TaskEventTaskSnapshot, "workflow"> | null = null;
     let committedCleanupPhase: "purge_create_quarantine" | "discard_committed_staging" =
       "discard_committed_staging";
@@ -57,23 +56,8 @@ export const createTaskAssetAwareCreate =
       if (referencedAssetIds.size === 0) {
         return yield* inner.createTask(input);
       }
-      if (!persistence) {
-        return yield* new TaskAssetError({
-          operation: "create",
-          code: "validation",
-          assetIds: Array.from(referencedAssetIds),
-          failedPhase: "validate_asset_persistence",
-          durableState: "unchanged",
-          retryAllowed: false,
-          message:
-            "Task description assets require a task store composed with shared asset persistence.",
-        });
-      }
-      const assetPersistence = persistence;
-      const resolvedWorkspaceId = yield* resolveWorkspaceId(input);
-      workspaceId = resolvedWorkspaceId;
       const stagedAssets = yield* staging.getStagedAssets({
-        workspaceId: resolvedWorkspaceId,
+        workspaceId,
         assetIds: Array.from(suppliedAssetIds),
       });
       for (const asset of stagedAssets) {
@@ -94,8 +78,8 @@ export const createTaskAssetAwareCreate =
           });
         }
       }
-      const created = yield* assetPersistence.createTaskWithDescriptionAssets({
-        workspaceId: resolvedWorkspaceId,
+      const created = yield* persistence.createTaskWithDescriptionAssets({
+        workspaceId,
         task: input.task,
         workflow: input.workflow,
         status: input.status,
@@ -104,7 +88,7 @@ export const createTaskAssetAwareCreate =
           Effect.gen(function* () {
             createdTaskId = taskId;
             recoveryId = yield* filePort.quarantineAssets({
-              workspaceId: resolvedWorkspaceId,
+              workspaceId,
               taskId,
               assetIds: [],
               promotedAssetIds: stagedAssets.map((asset) => asset.assetId),
@@ -114,7 +98,7 @@ export const createTaskAssetAwareCreate =
             for (const asset of stagedAssets) {
               if (
                 yield* filePort.durableExists({
-                  workspaceId: resolvedWorkspaceId,
+                  workspaceId,
                   taskId,
                   assetId: asset.assetId,
                   operation: "create",
@@ -132,7 +116,7 @@ export const createTaskAssetAwareCreate =
                 });
               }
               yield* filePort.promote({
-                workspaceId: resolvedWorkspaceId,
+                workspaceId,
                 taskId,
                 assetId: asset.assetId,
                 operation: "create",
@@ -147,36 +131,27 @@ export const createTaskAssetAwareCreate =
         yield* filePort.purgeQuarantine(recoveryId);
         recoveryId = null;
       }
-      if (stagedAssets.length > 0) {
-        committedCleanupPhase = "discard_committed_staging";
-        yield* staging.discard({
-          workspaceId,
-          assetIds: stagedAssets.map((asset) => asset.assetId),
-        });
-      }
+      committedCleanupPhase = "discard_committed_staging";
+      yield* staging.discard({
+        workspaceId,
+        assetIds: stagedAssets.map((asset) => asset.assetId),
+      });
       return created;
     });
 
     return create.pipe(
       Effect.catch((cause) => {
-        if (
-          referencedAssetIds.size === 0 &&
-          suppliedAssetIds.size === 0 &&
-          createdTaskId === undefined
-        ) {
+        if (referencedAssetIds.size === 0 && suppliedAssetIds.size === 0) {
           return Effect.fail(cause);
         }
-        const errorInput: Parameters<typeof asTaskAssetError>[0] = {
+        const error = asTaskAssetError({
           cause,
           operation: "create",
           phase: "create_task_with_assets",
           message: "Failed to create the task with its description assets.",
           assetIds: Array.from(referencedAssetIds),
-        };
-        if (createdTaskId) {
-          errorInput.taskId = createdTaskId;
-        }
-        const error = asTaskAssetError(errorInput);
+          ...(createdTaskId && { taskId: createdTaskId }),
+        });
         if (!createdTaskId) {
           return Effect.fail(error);
         }
@@ -202,25 +177,11 @@ export const createTaskAssetAwareCreate =
             ),
           );
         }
-        const cleanupWorkspaceId = workspaceId;
-        if (!cleanupWorkspaceId) {
-          return Effect.fail(
-            taskAssetPartialStateError({
-              operation: "create",
-              phase: "compensate_create",
-              taskId,
-              assetIds: promotedAssetIds,
-              durableState: "unknown",
-              message:
-                "Task creation failed after the task was created, but its workspace cleanup context is unavailable. Refresh before continuing.",
-            }),
-          );
-        }
         return Effect.gen(function* () {
           const removeExit = yield* Effect.exit(
             promotedAssetIds.length > 0
               ? filePort.removeDurable({
-                  workspaceId: cleanupWorkspaceId,
+                  workspaceId,
                   taskId,
                   assetIds: promotedAssetIds,
                   operation: "create",

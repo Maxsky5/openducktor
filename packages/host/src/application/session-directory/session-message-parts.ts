@@ -68,20 +68,15 @@ export const sessionMessageParts = (
   Effect.gen(function* () {
     const tokens = findAgentMessageTextTokens(message);
     if (tokens.length === 0) return [{ kind: "text", text: message }];
-    const needsCatalog = tokens.some(
-      (token) =>
-        token.kind === "skill_mention" ||
-        (token.kind === "slash_command" && !isGoalTrigger(token.trigger)),
-    );
-    const catalog = needsCatalog ? yield* deps.loadCatalog(target) : null;
-    const commands: readonly SlashCommandDescriptor[] = tokens.some(
+    const needsCommands = tokens.some(
       (token) => token.kind === "slash_command" && !isGoalTrigger(token.trigger),
-    )
+    );
+    const needsSkills = tokens.some((token) => token.kind === "skill_mention");
+    const catalog = needsCommands || needsSkills ? yield* deps.loadCatalog(target) : null;
+    const commands: readonly SlashCommandDescriptor[] = needsCommands
       ? ((yield* surfaceList(catalog?.slashCommands, "commands"))?.commands ?? [])
       : [];
-    const skills: readonly SkillDescriptor[] = tokens.some(
-      (token) => token.kind === "skill_mention",
-    )
+    const skills: readonly SkillDescriptor[] = needsSkills
       ? ((yield* surfaceList(catalog?.skills, "skills"))?.skills ?? [])
       : [];
     const paths = [

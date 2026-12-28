@@ -82,15 +82,8 @@ export const extractDeferredRasterFiles = (
 export const pruneToolMetadata = (
   metadata: AgentToolData | undefined,
 ): AgentToolData | undefined => {
-  if (!metadata) return undefined;
-  const kept: AgentToolData = {};
-  let hasKept = false;
-  for (const [key, value] of Object.entries(metadata)) {
-    if (value === undefined || !KEPT_TOOL_METADATA_KEYS.has(key)) continue;
-    kept[key] = value;
-    hasKept = true;
-  }
-  return hasKept ? kept : undefined;
+  const kept = Object.entries(metadata ?? {}).filter(([key]) => KEPT_TOOL_METADATA_KEYS.has(key));
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined;
 };
 
 const preserveErrorPhasePreview = (source: string): string => {
@@ -115,13 +108,13 @@ const preserveErrorPhasePreview = (source: string): string => {
 
 export const compactErrorText = (text: string, markCut: () => void): string => {
   if (text.length <= COMPACT_ERROR_PREVIEW_LENGTH) return text;
+  markCut();
   const trimmed = text.trim();
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
       const parsed: unknown = JSON.parse(trimmed);
       const odtError = odtToolErrorPayloadSchema.safeParse(parsed);
       if (odtError.success) {
-        markCut();
         return JSON.stringify({
           ok: false,
           error: {
@@ -131,13 +124,11 @@ export const compactErrorText = (text: string, markCut: () => void): string => {
         });
       }
       // Non-ODT JSON errors show a generic summary until opened; keep valid JSON marker.
-      markCut();
       return "{}";
     } catch {
       // Fall through to plain-text failure line extraction.
     }
   }
-  markCut();
   return preserveErrorPhasePreview(text);
 };
 

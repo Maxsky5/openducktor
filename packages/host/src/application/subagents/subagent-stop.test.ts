@@ -16,9 +16,7 @@ const run = runOnTestRunner;
 
 test("Stop from an active child view waits for confirmation from the native session", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const child = h.child(first.subagentId);
   h.snapshot(child).activity = "running";
   await expect(run(h.host.withDescendants(child, (validate) => validate(child)))).rejects.toThrow(
@@ -36,9 +34,7 @@ test("stopping one session cancels its descendants and queues, and preserves sib
   if (first.returned !== "started" || second.returned !== "started")
     throw new Error("Missing admission");
   await h.flush();
-  const nested = await h.start(request, h.childCaller(first.subagentId));
-  if (nested.returned !== "started") throw new Error("Missing nested admission");
-  await h.flush();
+  const nested = await h.startAndFlush(request, h.childCaller(first.subagentId));
   const ids = [first.subagentId + "-native", nested.subagentId + "-native"].sort();
   await run(h.host.tools.odt_stop_subagent(h.caller, { subagentId: first.subagentId }));
   await h.flush();
@@ -61,12 +57,8 @@ test.each(["tool", "view"])(
   "a failed descendant stop leaves its parent unconfirmed from the %s",
   async (mode) => {
     const h = await fixture();
-    const first = await h.start();
-    if (first.returned !== "started") throw new Error("Missing admission");
-    await h.flush();
-    const nested = await h.start(request, h.childCaller(first.subagentId));
-    if (nested.returned !== "started") throw new Error("Missing nested admission");
-    await h.flush();
+    const first = await h.startAndFlush();
+    const nested = await h.startAndFlush(request, h.childCaller(first.subagentId));
     const root = h.child(first.subagentId);
     h.control.keepRunning = true;
     h.snapshot(h.child(nested.subagentId)).activity = "running";
@@ -91,9 +83,7 @@ test.each(["tool", "view"])(
 test("a late first receipt cannot resume a stopped child, a deliberate follow-up can", async () => {
   const h = await fixture();
   h.control.unknown = true;
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const child = h.sent[0]!;
   await run(h.host.stop({ ...h.scope, subagentId: first.subagentId }));
   const late = await run(h.accept(child));
@@ -159,12 +149,8 @@ test("startup pauses only delegated queues even when the workspace is closed", a
 
 test("preparing a nested follow-up links all ancestors for handoff checks and Stop", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
-  const second = await h.start(request, h.childCaller(first.subagentId));
-  if (second.returned !== "started") throw new Error("Missing nested admission");
-  await h.flush();
+  const first = await h.startAndFlush();
+  const second = await h.startAndFlush(request, h.childCaller(first.subagentId));
   const nested = h.child(second.subagentId);
   const { recovered, expectTurnReads } = recoverWithTurnReads(h.deps);
   await run(recovered.prepareSubagent(nested));
@@ -184,12 +170,8 @@ test.each(["parent", "child", "tool", "cleanup"] as const)(
   "a cold %s stop reaches scheduled work and queues two levels down",
   async (operation) => {
     const h = await fixture();
-    const first = await h.start();
-    if (first.returned !== "started") throw new Error("Missing admission");
-    await h.flush();
-    const second = await h.start(request, h.childCaller(first.subagentId));
-    if (second.returned !== "started") throw new Error("Missing nested admission");
-    await h.flush();
+    const first = await h.startAndFlush();
+    await h.startAndFlush(request, h.childCaller(first.subagentId));
     const child = h.sent[0]!,
       grandchild = h.sent[1]!;
     const { recovered, expectTurnReads } = recoverWithTurnReads(h.deps);
@@ -220,9 +202,7 @@ test.each(["parent", "child", "tool", "cleanup"] as const)(
 
 test("handoff checks the saved family across harnesses and its live native children", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  await h.startAndFlush();
   const child = h.sent[0]!;
   await h.end(child, "Finished");
   await h.flush();
@@ -296,9 +276,7 @@ test("parent Stop ends background work and scheduled resumes after the foregroun
 test("removing one workspace clears its live cards and unsettled receipts only", async () => {
   const h = await fixture();
   h.control.noticeUnknown = true;
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   await h.end(h.child(first.subagentId), "Saved reply");
   await h.flush();
   const id = h.notices[0]!.submissionId!;
@@ -349,9 +327,7 @@ test("a failed stop identifies the session and leaves the wait unconfirmed until
 
 test("a late turn interruption cannot confirm a stop with a live approval", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const child = h.child(first.subagentId);
   const state = h.snapshot(child);
   state.activity = "waiting_for_permission";
@@ -379,9 +355,7 @@ test("a late turn interruption cannot confirm a stop with a live approval", asyn
 
 test("work that ends after a failed parent stop cannot wake the stopped parent", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const ref = h.sent[0]!;
   h.snapshot(ref).activity = "running";
   h.control.keepRunning = true;
@@ -426,9 +400,7 @@ test("Stop from the new child view revokes a first send still in preparation and
 test("parent stop joins a late native launch and suppresses queued wake-ups", async () => {
   const h = await fixture();
   h.control.paused = true;
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   await h.end(h.child(first.subagentId), "Already complete");
   await h.flush();
   const entered = Deferred.makeUnsafe<void>(),
@@ -487,9 +459,7 @@ test("Stop reports a failed native cleanup before a link exists and can be reque
 
 test("owner cleanup reports the release error on each unconfirmed run", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const release = Effect.fail(new Error("Cannot release the native session."));
   await expect(
     run(h.host.withOwnerCleanup([h.parent, h.child(first.subagentId)], release)),
@@ -502,9 +472,7 @@ test("owner cleanup reports the release error on each unconfirmed run", async ()
 
 test("owner cleanup cancels a launch waiting for the same lock and suppresses active child results", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const entered = Deferred.makeUnsafe<void>();
   h.control.ownerGate = Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never));
   const pending = await h.start({ ...request, clientRequestId: "queued" });

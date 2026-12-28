@@ -1,11 +1,10 @@
 import type {
   RepoPullRequestSyncRequest,
   RepoPullRequestSyncResponse,
-  TaskChangeSet,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { TaskSessionOwnershipCommittedError } from "../agent-sessions/task-session-ownership-error";
-import { removedArtifactChanges } from "./artifact-changes";
+import { changeForTask, removedArtifactChanges } from "./artifact-changes";
 import {
   createArtifactPublishingMethods,
   type ArtifactPublishingMethods,
@@ -184,64 +183,36 @@ export const createEventPublishingTaskService = ({
       ),
     agentSessionUpdateModelDeferredPublication,
     agentSessionDelete: (input) =>
-      publishAfterMutation(
-        "agent-session-delete",
-        input,
-        changeForTask(input.taskId),
-        taskService.agentSessionDelete(input),
-      ),
+      publishAfterMutation("agent-session-delete", input, taskService.agentSessionDelete(input)),
     getApprovalContext: (input) => taskService.getApprovalContext(input),
     detectPullRequest: (input) =>
       publishWhen(
         "detect-pull-request",
         input,
-        changeForTask(input.taskId),
         taskService.detectPullRequest(input),
         (result) => result.outcome === "linked",
       ),
     linkPullRequest: (input) =>
-      publishAfterMutation(
-        "link-pull-request",
-        input,
-        changeForTask(input.taskId),
-        taskService.linkPullRequest(input),
-      ),
+      publishAfterMutation("link-pull-request", input, taskService.linkPullRequest(input)),
     upsertPullRequest: (input) =>
-      publishAfterMutation(
-        "upsert-pull-request",
-        input,
-        changeForTask(input.taskId),
-        taskService.upsertPullRequest(input),
-      ),
+      publishAfterMutation("upsert-pull-request", input, taskService.upsertPullRequest(input)),
     unlinkPullRequest: (input) =>
-      publishAfterMutation(
-        "unlink-pull-request",
-        input,
-        changeForTask(input.taskId),
-        taskService.unlinkPullRequest(input),
-      ),
+      publishAfterMutation("unlink-pull-request", input, taskService.unlinkPullRequest(input)),
     linkMergedPullRequest: (input) =>
       publishAfterMutation(
         "link-merged-pull-request",
         input,
-        changeForTask(input.taskId),
         taskService.linkMergedPullRequest(input),
       ),
     directMerge: (input) =>
       publishWhen(
         "direct-merge",
         input,
-        changeForTask(input.taskId),
         taskService.directMerge(input),
         (result) => result.outcome === "completed",
       ),
     completeDirectMerge: (input) =>
-      publishAfterMutation(
-        "complete-direct-merge",
-        input,
-        changeForTask(input.taskId),
-        taskService.completeDirectMerge(input),
-      ),
+      publishAfterMutation("complete-direct-merge", input, taskService.completeDirectMerge(input)),
     createTask: (input) =>
       taskSyncService.runStatusMutation(
         input,
@@ -264,60 +235,26 @@ export const createEventPublishingTaskService = ({
           }),
       ),
     deleteTask: (input) =>
-      publishAfterMutation(
-        "delete-task",
-        input,
-        changeForTask(input.taskId),
-        taskService.deleteTask(input),
-        { changes: (result) => result.changes },
-      ),
-    closeTask: (input) =>
-      publishAfterMutation(
-        "close-task",
-        input,
-        changeForTask(input.taskId),
-        taskService.closeTask(input),
-      ),
+      publishAfterMutation("delete-task", input, taskService.deleteTask(input), {
+        changes: (result) => result.changes,
+      }),
+    closeTask: (input) => publishAfterMutation("close-task", input, taskService.closeTask(input)),
     resetTask: (input) =>
-      publishAfterMutation(
-        "reset-task",
-        input,
-        changeForTask(input.taskId),
-        taskService.resetTask(input),
-        {
-          artifactChanges: (result) =>
-            removedArtifactChanges(input.taskId, result.removedArtifactIds),
-        },
-      ).pipe(Effect.map(({ task }) => task)),
+      publishAfterMutation("reset-task", input, taskService.resetTask(input), {
+        artifactChanges: (result) =>
+          removedArtifactChanges(input.taskId, result.removedArtifactIds),
+      }).pipe(Effect.map(({ task }) => task)),
     updateTask: (input) =>
-      publishAfterMutation(
-        "update-task",
-        input,
-        changeForTask(input.taskId),
-        taskService.updateTask(input),
-      ),
+      publishAfterMutation("update-task", input, taskService.updateTask(input)),
     applyTaskEvent: (input, onCommitted) =>
-      publishAfterMutation(
-        "apply-task-event",
-        input,
-        changeForTask(input.taskId),
-        taskService.applyTaskEvent(input),
-        { artifactChanges: (result) => result.artifactChanges, onCommitted },
-      ).pipe(Effect.map(({ task }) => task)),
+      publishAfterMutation("apply-task-event", input, taskService.applyTaskEvent(input), {
+        artifactChanges: (result) => result.artifactChanges,
+        onCommitted,
+      }).pipe(Effect.map(({ task }) => task)),
     applyStartEvent: (input) =>
-      publishAfterMutation(
-        "apply-task-event",
-        input,
-        changeForTask(input.taskId),
-        taskService.applyStartEvent(input),
-      ),
+      publishAfterMutation("apply-task-event", input, taskService.applyStartEvent(input)),
     applyAgentEvent: (input) =>
-      publishAfterMutation(
-        "apply-task-event",
-        input,
-        changeForTask(input.taskId),
-        taskService.applyAgentEvent(input),
-      ),
+      publishAfterMutation("apply-task-event", input, taskService.applyAgentEvent(input)),
     repoPullRequestSync: (input) =>
       taskSyncService
         .syncRepoPullRequests(input.workspaceId)
@@ -331,8 +268,3 @@ export const createEventPublishingTaskService = ({
     repoPullRequestSyncDetailed: (pass) => taskService.repoPullRequestSyncDetailed(pass),
   };
 };
-
-const changeForTask = (taskId: string): TaskChangeSet => ({
-  taskIds: [taskId],
-  removedTaskIds: [],
-});

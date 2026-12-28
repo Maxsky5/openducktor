@@ -12,7 +12,7 @@ import { requireCheckout } from "../../../domain/workspace-checkout";
 import { errorMessage, HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import { createKeyedSharedFlight } from "../../../effect/shared-flight";
 import type { GitPortError } from "../../../ports/git-port";
-import type { TaskMergeGitPort } from "../../../ports/task-merge-git-port";
+import type { Entry, PendingCheck, TaskMergeGitPort } from "../../../ports/task-merge-git-port";
 import type { SettingsConfigError } from "../../../ports/settings-config-port";
 import type {
   TaskMergeCandidate,
@@ -24,14 +24,12 @@ import type {
   WorkspaceSettingsError,
   WorkspaceSettingsService,
 } from "../../workspaces/workspace-settings-service";
-import { relatedTaskBranchTips, taskCheckout } from "../support/task-branch-tips";
+import { relatedTaskBranchTips } from "../support/task-branch-tips";
 import {
   type TaskTarget,
-  type Entry,
   failedEntry,
   hasStatusChange,
   keptOf,
-  type PendingCheck,
   planTaskCheck,
 } from "./task-merge-entries";
 import {
@@ -140,17 +138,14 @@ export const createTaskMergeDetectionService = ({
       if (detected._tag === "Failure") {
         // Each task keeps its last result and shows why this pass failed.
         const message = errorMessage(detected.failure);
-        entries.set(
-          key,
-          new Map(
-            [...last].map(([taskId, entry]) => [
-              taskId,
-              failedEntry(entry.status, message, checkedAt, entry),
-            ]),
-          ),
+        const failed = new Map(
+          [...last].map(([taskId, entry]) => [
+            taskId,
+            failedEntry(entry.status, message, checkedAt, entry),
+          ]),
         );
-        const failed = entries.get(key);
-        if (failed && hasStatusChange(last, failed)) publish(snapshotOf(workspace));
+        entries.set(key, failed);
+        if (hasStatusChange(last, failed)) publish(snapshotOf(workspace));
         return yield* Effect.fail(detected.failure);
       }
       const { checked, failures } = detected.success;
@@ -266,14 +261,15 @@ export const createTaskMergeDetectionService = ({
         const task = candidatesById.get(taskId);
         if (task === undefined) continue;
         const target = taskTarget(task, defaultTarget);
-        const checkout = taskCheckout(
+        const owner = {
+          taskId: task.id,
+          branchClaims: claimsByTask.get(task.id) ?? [],
           worktreePath,
-          { id: task.id, branchClaims: claimsByTask.get(task.id) ?? [] },
-          target.kind === "branch" ? checkoutBranch(target.branch) : null,
-        );
+          targetBranch: target.kind === "branch" ? checkoutBranch(target.branch) : null,
+        };
         const plan = planTaskCheck(task, {
-          relatedTips: relatedTaskBranchTips(branchTips, repoConfig.branchPrefix, checkout),
-          taskWorktreePath: checkout.worktreePath,
+          relatedTips: relatedTaskBranchTips(branchTips, repoConfig.branchPrefix, owner),
+          taskWorktreePath: worktreePath,
           target,
           hasPendingDirectMerge: directMergeTaskIds.has(task.id),
           last: last.get(task.id),

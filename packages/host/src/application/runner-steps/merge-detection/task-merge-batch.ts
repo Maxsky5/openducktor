@@ -2,12 +2,8 @@ import { Effect } from "effect";
 import { errorMessage, type HostOperationError } from "../../../effect/host-errors";
 import type { MachineGitPort, GitRefTip } from "../../../ports/git-port";
 import { branchMergeResult, type OwnCommit, ownCommitOf } from "./task-merge-check";
-import {
-  type Entry,
-  failedEntry,
-  keptOf,
-  type PendingCheck,
-} from "../../tasks/merge-detection/task-merge-entries";
+import type { Entry, PendingCheck } from "../../../ports/task-merge-git-port";
+import { failedEntry, keptOf } from "../../tasks/merge-detection/task-merge-entries";
 
 /** A task whose branch tip or target tip moved since its last check. */
 export type MovedTask = { check: PendingCheck; targetTip: GitRefTip };

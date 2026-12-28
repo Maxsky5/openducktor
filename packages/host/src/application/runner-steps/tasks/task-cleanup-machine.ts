@@ -20,7 +20,7 @@ import {
   locateExistingTaskWorktree,
 } from "./task-worktree-reads";
 import { deleteTaskBranch, deleteTaskBranchInGit, restoreTaskBranch } from "./task-branch-claims";
-import { listRelatedTaskBranches, taskCheckout } from "../../tasks/support/task-branch-tips";
+import { listRelatedTaskBranches } from "../../tasks/support/task-branch-tips";
 import {
   collectImplementationResetWorktrees,
   inspectImplementationResetOnMachine,
@@ -240,16 +240,16 @@ export const createLocalTaskCleanup = ({
           taskId,
         );
         const claimed = yield* branchClaims.readTask({ workspaceId, taskId });
-        const checkout = taskCheckout(
-          canonicalTaskWorktree,
-          { id: taskId, branchClaims: claimed },
-          input.targetBranch,
-        );
         const relatedBranches = yield* listRelatedTaskBranches(
           gitPort,
           repoPath,
           input.branchPrefix,
-          checkout,
+          {
+            taskId,
+            branchClaims: claimed,
+            worktreePath: canonicalTaskWorktree,
+            targetBranch: input.targetBranch,
+          },
         );
         return { repoPath, worktreePaths, relatedBranches };
       }),

@@ -151,7 +151,7 @@ export const bestDirectInField = (
     }
     if (!matched) continue;
     const level = directLevelAt(ensureNormalized(field), start, queryLen);
-    if (best === null || level < best.level || (level === best.level && start < best.position)) {
+    if (best === null || level < best.level) {
       best = { level, position: start };
       if (level === 0) return best;
     }

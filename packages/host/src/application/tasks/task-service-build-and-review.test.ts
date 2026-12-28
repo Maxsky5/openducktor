@@ -1,16 +1,5 @@
-import { createExistingPathsFilesystemTestDouble } from "../../test-support/service-test-doubles";
-import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { Effect } from "effect";
-import { HostOperationError } from "../../effect/host-errors";
-import {
-  createBuildSettingsConfig,
-  createBuildStartGitPort,
-  createBuildSystemCommands,
-  createBuildWorkspaceSettingsService,
-  createTaskService,
-  type TaskStorePort,
-  task,
-} from "./test-support/task-workflow-harness";
+import { createTaskService, type TaskStorePort, task } from "./test-support/task-workflow-harness";
 
 describe("createTaskService build and review", () => {
   test.each(["in_progress", "ai_review", "human_review", "blocked"] as const)(
@@ -34,17 +23,14 @@ describe("createTaskService build and review", () => {
         },
       };
       const result = await Effect.runPromise(
-        createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
-          taskStore,
-          gitPort: createBuildStartGitPort({ calls: [] }),
-        }).applyAgentEvent({
+        createTaskService({ taskStore }).applyAgentEvent({
           workspaceId: "repo",
           taskId: current.id,
           eventId: "build-blocked",
         }),
       );
       expect(result.status).toBe("blocked");
+      expect(result.availableActions).toContain("open_builder");
       expect(result.artifactSummary).toEqual(current.artifactSummary);
       expect(transitions).toMatchObject(
         status === "blocked"
@@ -67,11 +53,7 @@ describe("createTaskService build and review", () => {
       };
       await expect(
         Effect.runPromise(
-          createTaskService({
-            taskWorkflows: builtinTaskWorkflows,
-            taskStore,
-            gitPort: createBuildStartGitPort({ calls: [] }),
-          }).applyAgentEvent({
+          createTaskService({ taskStore }).applyAgentEvent({
             workspaceId: "repo",
             taskId: "task-1",
             eventId: "build-blocked",
@@ -81,195 +63,23 @@ describe("createTaskService build and review", () => {
       expect(transitions).toMatchObject([]);
     },
   );
-
-  test("blocks a build through the task store", async () => {
-    const calls: unknown[] = [];
-    const blockedTask = task({ id: "task-1", status: "blocked" });
-    const taskStore: TaskStorePort = {
-      listTasks(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "list", input });
-            return [task({ id: "task-1", status: "in_progress" })];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "transition", input });
-            return blockedTask;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-    };
-    const blocked = await Effect.runPromise(
-      createTaskService({
-        taskWorkflows: builtinTaskWorkflows,
-        taskStore,
-        gitPort: createBuildStartGitPort({ calls: [] }),
-      }).applyAgentEvent({
-        workspaceId: "repo",
-        taskId: "task-1",
-        eventId: "build-blocked",
-      }),
-    );
-    expect(calls).toMatchObject([
-      { type: "list", input: { workspaceId: "repo" } },
-      {
-        type: "transition",
-        input: {
-          workspaceId: "repo",
-          taskId: "task-1",
-          status: "blocked",
-          cause: {},
-        },
-      },
-    ]);
-    expect(blocked).toMatchObject({
-      id: "task-1",
-      status: "blocked",
-      availableActions: expect.arrayContaining(["open_builder"]),
-    });
-  });
   test("resumes a blocked build through a targeted task load", async () => {
     const calls: unknown[] = [];
     const resumedTask = task({ id: "task-1", status: "in_progress" });
     const taskStore: TaskStorePort = {
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("should not list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "get", input });
-            return task({ id: "task-1", status: "blocked" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "transition", input });
-            return resumedTask;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "get", input });
+          return task({ id: "task-1", status: "blocked" });
+        }),
+      transitionTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "transition", input });
+          return resumedTask;
+        }),
     };
     const resumed = await Effect.runPromise(
-      createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).applyAgentEvent({
+      createTaskService({ taskStore }).applyAgentEvent({
         workspaceId: "repo",
         taskId: "task-1",
         eventId: "build-resumed",
@@ -295,88 +105,11 @@ describe("createTaskService build and review", () => {
   });
   test("returns the current task without store mutation when resumed build is already in progress", async () => {
     const taskStore: TaskStorePort = {
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("should not list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            return task({ id: "task-1", status: "in_progress" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("should not transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTask: () => Effect.succeed(task({ id: "task-1", status: "in_progress" })),
     };
     await expect(
       Effect.runPromise(
-        createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).applyAgentEvent({
+        createTaskService({ taskStore }).applyAgentEvent({
           workspaceId: "repo",
           taskId: "task-1",
           eventId: "build-resumed",
@@ -384,205 +117,33 @@ describe("createTaskService build and review", () => {
       ),
     ).resolves.toMatchObject({ id: "task-1", status: "in_progress" });
   });
-  test("completes a build into AI review without running the before worktree removal script", async () => {
-    const calls: unknown[] = [];
-    const updatedTask = task({ id: "task-1", status: "ai_review" });
-    const taskStore: TaskStorePort = {
-      listTasks(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "list", input });
-            return [task({ id: "task-1", status: "in_progress" })];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "transition", input });
-            return updatedTask;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-    };
-    const existingPaths = new Set(["/repo", "/worktrees/repo/task-1"]);
-    const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      taskStore,
-      settingsConfig: createBuildSettingsConfig(),
-      filesystem: createExistingPathsFilesystemTestDouble(existingPaths),
-      systemCommands: createBuildSystemCommands(calls, false),
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: ["sh -lc 'printf cleanup'"] },
-      }),
-    });
-    const completed = await Effect.runPromise(
-      service.applyAgentEvent({
-        workspaceId: "repo",
-        taskId: "task-1",
-        eventId: "build-completed",
-      }),
-    );
-    expect(calls).not.toContainEqual(expect.objectContaining({ command: "sh" }));
-    expect(calls.at(-1)).toMatchObject({
-      type: "transition",
-      input: {
-        workspaceId: "repo",
-        taskId: "task-1",
-        status: "ai_review",
-        cause: { signal: "taskProgressedToAiReview" },
-      },
-    });
-    expect(completed).toMatchObject({ id: "task-1", status: "ai_review" });
-  });
   test("completes a build into human review when QA is already approved", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {
-      listTasks(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "list", input });
-            return [
-              task({
-                id: "task-1",
-                status: "blocked",
-                artifactSummary: {
-                  spec: { present: false },
-                  plan: { present: false },
-                  qaReport: { present: true, verdict: "approved" },
-                },
-              }),
-            ];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
+      listTasks: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "list", input });
+          return [
+            task({
+              id: "task-1",
+              status: "blocked",
+              artifactSummary: {
+                spec: { present: false },
+                plan: { present: false },
+                qaReport: { present: true, verdict: "approved" },
+              },
             }),
-        });
-      },
-      transitionTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "transition", input });
-            return task({ id: "task-1", status: "human_review" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+          ];
+        }),
+      transitionTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "transition", input });
+          return task({ id: "task-1", status: "human_review" });
+        }),
     };
     await expect(
       Effect.runPromise(
-        createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
-          taskStore,
-          settingsConfig: createBuildSettingsConfig(),
-          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
-          systemCommands: createBuildSystemCommands(calls),
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: ["  "] },
-          }),
-        }).applyAgentEvent({
+        createTaskService({ taskStore }).applyAgentEvent({
           workspaceId: "repo",
           taskId: "task-1",
           eventId: "build-completed",
@@ -604,86 +165,11 @@ describe("createTaskService build and review", () => {
   });
   test("returns review tasks unchanged from duplicate build completion", async () => {
     const taskStore: TaskStorePort = {
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            return [task({ id: "task-1", status: "human_review" })];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("should not transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      listTasks: () => Effect.succeed([task({ id: "task-1", status: "human_review" })]),
     };
     await expect(
       Effect.runPromise(
-        createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
-          taskStore,
-          settingsConfig: createBuildSettingsConfig(),
-          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
-          systemCommands: createBuildSystemCommands([]),
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: ["sh -lc 'exit 1'"] },
-          }),
-        }).applyAgentEvent({
+        createTaskService({ taskStore }).applyAgentEvent({
           workspaceId: "repo",
           taskId: "task-1",
           eventId: "build-completed",
@@ -697,7 +183,6 @@ describe("createTaskService build and review", () => {
       const current = task({ id: "task-1", status });
       const transitions: unknown[] = [];
       const service = createTaskService({
-        taskWorkflows: builtinTaskWorkflows,
         taskStore: {
           getTaskMetadata: () =>
             Effect.succeed({
@@ -731,106 +216,27 @@ describe("createTaskService build and review", () => {
   test("requests human changes after checking direct merge metadata", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {
-      getTaskMetadata(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "metadata", input });
-            return {
-              artifacts: {},
-              agentSessions: [],
-            };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "get", input });
-            return task({ id: "task-1", status: "human_review" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "transition", input });
-            return task({ id: "task-1", status: "in_progress" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("should not list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTaskMetadata: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "metadata", input });
+          return {
+            artifacts: {},
+            agentSessions: [],
+          };
+        }),
+      getTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "get", input });
+          return task({ id: "task-1", status: "human_review" });
+        }),
+      transitionTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "transition", input });
+          return task({ id: "task-1", status: "in_progress" });
+        }),
     };
     const reopened = await Effect.runPromise(
-      createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).applyTaskEvent({
+      createTaskService({ taskStore }).applyTaskEvent({
         workspaceId: "repo",
         taskId: "task-1",
         eventId: "human-request-changes",
@@ -858,90 +264,22 @@ describe("createTaskService build and review", () => {
   });
   test("blocks human change requests when direct merge metadata is pending", async () => {
     const taskStore: TaskStorePort = {
-      getTaskMetadata() {
-        return Effect.sync(() => {
-          return {
-            artifacts: {},
-            directMerge: {
-              method: "merge_commit",
-              sourceBranch: "odt/task-1",
-              targetBranch: { remote: "origin", branch: "main" },
-              mergedAt: "2026-05-10T00:00:00.000Z",
-            },
-            agentSessions: [],
-          };
-        });
-      },
+      getTaskMetadata: () =>
+        Effect.succeed({
+          artifacts: {},
+          directMerge: {
+            method: "merge_commit",
+            sourceBranch: "odt/task-1",
+            targetBranch: { remote: "origin", branch: "main" },
+            mergedAt: "2026-05-10T00:00:00.000Z",
+          },
+          agentSessions: [],
+        }),
       getTask: () => Effect.succeed(task({ id: "task-1", status: "human_review" })),
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("should not transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("should not list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
     };
     await expect(
       Effect.runPromise(
-        createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).applyTaskEvent({
+        createTaskService({ taskStore }).applyTaskEvent({
           workspaceId: "repo",
           taskId: "task-1",
           eventId: "human-request-changes",

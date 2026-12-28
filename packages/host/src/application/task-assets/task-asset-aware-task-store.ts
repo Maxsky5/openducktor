@@ -5,8 +5,6 @@ import { createTaskAssetAwareDelete } from "./task-asset-aware-delete";
 import type { TaskAssetAwareMutationDependencies } from "./task-asset-aware-task-store-support";
 import { createTaskAssetAwareUpdate } from "./task-asset-aware-update";
 
-type CreateTaskAssetAwareTaskStoreInput = TaskAssetAwareMutationDependencies;
-
 /**
  * Waits for the lock while the caller can still cancel. When the lock is held, the mutation runs
  * to its commit or its file restoration before the lock is released. `TxReentrantLock.withReadLock`
@@ -24,7 +22,7 @@ const withMutationLock = <A, E, R>(
   );
 
 export const createTaskAssetAwareTaskStore = (
-  dependencies: CreateTaskAssetAwareTaskStoreInput,
+  dependencies: TaskAssetAwareMutationDependencies,
 ): TaskStorePort => {
   // Create and update share the lock. Delete holds it alone.
   const mutationLock = Effect.runSync(TxReentrantLock.make());
@@ -42,13 +40,7 @@ export const createTaskAssetAwareTaskStore = (
     );
   const createTask = createTaskAssetAwareCreate(dependencies);
   const updateTask = createTaskAssetAwareUpdate(dependencies);
-  const deleteTask = createTaskAssetAwareDelete({
-    assetPersistenceEnabled: dependencies.persistence !== null,
-    filePort: dependencies.filePort,
-    inner: dependencies.inner,
-    registry: dependencies.registry,
-    resolveWorkspaceId: dependencies.resolveWorkspaceId,
-  });
+  const deleteTask = createTaskAssetAwareDelete(dependencies);
   return {
     ...dependencies.inner,
     createTask: (input) => shared(createTask(input)),

@@ -3,7 +3,6 @@ import {
   noWorktreeOwners,
 } from "../../test-support/service-test-doubles";
 import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
-import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { Deferred, Effect, Fiber } from "effect";
 import type { TaskCard } from "@openducktor/contracts";
 import { TerminalServiceError } from "../terminals/terminal-service";
@@ -79,7 +78,6 @@ const createHarness = ({
   const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   let current = task({ status });
   const service = createTaskService({
-    taskWorkflows: builtinTaskWorkflows,
     publishCompletion: (observation) =>
       Effect.sync(() => {
         observations.push(observation);

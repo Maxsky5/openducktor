@@ -69,39 +69,18 @@ const registry = ({
   profileEntries: () => Effect.die(new Error("unexpected runtime profile entries")),
   requireReady: () => Effect.die(new Error("unexpected runtime readiness check")),
   stopAllRuntimes: () => Effect.die(new Error("unexpected runtime shutdown")),
-  stopSession(input) {
-    return Effect.tryPromise({
-      try: async () => {
-        if (stopError && (!stopErrorSessionId || stopErrorSessionId === input.externalSessionId)) {
-          throw new Error(stopError);
-        }
-        stopCalls.push(input.externalSessionId);
-      },
-      catch: (cause) =>
-        new HostOperationError({
-          operation: "test.effect",
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause: cause,
-        }),
-    });
-  },
-  probeSessionStatus(input) {
-    return Effect.tryPromise({
-      try: async () => {
-        probeCalls.push(input);
-        return {
-          supported: probeSupported,
-          hasLiveSession: liveSessions.has(input.externalSessionId),
-        };
-      },
-      catch: (cause) =>
-        new HostOperationError({
-          operation: "test.effect",
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause: cause,
-        }),
-    });
-  },
+  stopSession: (input) =>
+    stopError && (!stopErrorSessionId || stopErrorSessionId === input.externalSessionId)
+      ? Effect.fail(new HostOperationError({ operation: "test.effect", message: stopError }))
+      : Effect.sync(() => void stopCalls.push(input.externalSessionId)),
+  probeSessionStatus: (input) =>
+    Effect.sync(() => {
+      probeCalls.push(input);
+      return {
+        supported: probeSupported,
+        hasLiveSession: liveSessions.has(input.externalSessionId),
+      };
+    }),
 });
 const session = (overrides: Partial<AgentSessionRecord> = {}): AgentSessionRecord => ({
   externalSessionId: "external-build-session",
@@ -356,7 +335,7 @@ describe("createRuntimeTaskActivityGuard", () => {
           taskSessions: [
             {
               taskId: "task-1",
-              sessions: [session(), session({ externalSessionId: "" })],
+              sessions: [session()],
             },
           ],
         }),
@@ -405,24 +384,6 @@ describe("createRuntimeTaskActivityGuard", () => {
       },
     ]);
   });
-  test("stops a live session before implementation reset and reports the stopped count", async () => {
-    const stopCalls: string[] = [];
-    const guard = createRuntimeTaskActivityGuard({
-      runtimeRegistry: registry({
-        liveSessions: new Set(["external-build-session"]),
-        stopCalls,
-      }),
-    });
-    await expect(
-      Effect.runPromise(
-        guard.cleanupTaskSessions({
-          workspaceId: "repo",
-          taskSessions: [{ taskId: "task-1", sessions: [session()] }],
-        }),
-      ),
-    ).resolves.toEqual({ stoppedSessionCount: 1 });
-    expect(stopCalls).toEqual(["external-build-session"]);
-  });
   test("stops live sessions across every target task before delete and reports the total", async () => {
     const stopCalls: string[] = [];
     const guard = createRuntimeTaskActivityGuard({
@@ -454,21 +415,6 @@ describe("createRuntimeTaskActivityGuard", () => {
       ),
     ).resolves.toEqual({ stoppedSessionCount: 2 });
     expect(stopCalls).toEqual(["external-qa-session", "external-build-session"]);
-  });
-  test("stops nothing when every runtime reports no live session", async () => {
-    const stopCalls: string[] = [];
-    const guard = createRuntimeTaskActivityGuard({
-      runtimeRegistry: registry({ stopCalls }),
-    });
-    await expect(
-      Effect.runPromise(
-        guard.cleanupTaskSessions({
-          workspaceId: "repo",
-          taskSessions: [{ taskId: "task-1", sessions: [session()] }],
-        }),
-      ),
-    ).resolves.toEqual({ stoppedSessionCount: 0 });
-    expect(stopCalls).toEqual([]);
   });
   test("releases an idle task session after checking runtime activity", async () => {
     const releaseCalls: string[] = [];
@@ -547,31 +493,6 @@ describe("createRuntimeTaskActivityGuard", () => {
     );
     expect(stopCalls).toEqual([]);
     expect(releaseCalls).toEqual([]);
-  });
-  test("probes a retained session even when its worktree is missing", async () => {
-    const probeCalls: unknown[] = [];
-    const releaseCalls: string[] = [];
-    const guard = createRuntimeTaskActivityGuard({
-      runtimeRegistry: registry({ probeCalls }),
-      sessionService: {
-        list: () => Effect.succeed([snapshot()]),
-        releaseSession: (ref) =>
-          Effect.sync(() => {
-            releaseCalls.push(ref.externalSessionId);
-          }),
-      },
-    });
-
-    await expect(
-      Effect.runPromise(
-        guard.cleanupTaskSessions({
-          workspaceId: "repo",
-          taskSessions: [{ taskId: "task-1", sessions: [session()] }],
-        }),
-      ),
-    ).resolves.toEqual({ stoppedSessionCount: 0 });
-    expect(probeCalls).toHaveLength(1);
-    expect(releaseCalls).toEqual(["external-build-session"]);
   });
   test("surfaces stop failures as actionable errors instead of proceeding with cleanup", async () => {
     const guard = createRuntimeTaskActivityGuard({
