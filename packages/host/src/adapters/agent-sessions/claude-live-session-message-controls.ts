@@ -36,6 +36,7 @@ import {
 import { canStartUserTurn } from "../claude/claude-agent-sdk-turn-policy";
 import type { ClaudeLiveEvent, ClaudeSessionContext } from "../claude/claude-agent-sdk-types";
 import { toClaudeRuntimeUserMessageEvent } from "./claude-live-session-service-inputs";
+import type { createClaudeLiveSessionEventCoordinator } from "./claude-live-session-event-coordinator";
 import type { createClaudeLiveSessionState } from "./claude-live-session-state";
 
 type SendControls = Pick<AgentSessionSendOptions, "assertCurrent" | "onSent"> & {
@@ -47,7 +48,7 @@ type GoalTarget = Omit<AgentSessionControlGoalInput, "command">;
 /** The message and goal controls of the Claude live-session adapter. */
 export const createClaudeMessageControls = ({
   commit,
-  runControlMutation,
+  runSessionControl,
   requireSessionContext,
   send,
   state,
@@ -56,9 +57,9 @@ export const createClaudeMessageControls = ({
     operation: string,
     mutation: () => AgentSessionLiveAdapterMutation<Value>,
   ) => Effect.Effect<Value, HostError>;
-  runControlMutation: <Value>(
-    effect: Effect.Effect<Value, HostError>,
-  ) => Effect.Effect<Value, HostError>;
+  runSessionControl: ReturnType<
+    typeof createClaudeLiveSessionEventCoordinator
+  >["runSessionControl"];
   requireSessionContext: (
     externalSessionId: string,
   ) => Effect.Effect<ClaudeSessionContext, HostError>;
@@ -76,7 +77,8 @@ export const createClaudeMessageControls = ({
   ): Effect.Effect<AcceptedAgentUserMessage, HostError> =>
     Effect.suspend(() => {
       let acceptedMessage: AcceptedAgentUserMessage | null = null;
-      return runControlMutation(
+      return runSessionControl(
+        input.externalSessionId,
         Effect.gen(function* () {
           const output = yield* send(input, options);
           const accepted = yield* parseClaudeLiveSessionOutput(
@@ -85,15 +87,18 @@ export const createClaudeMessageControls = ({
             "claude-live-session.normalize-user-message",
           );
           acceptedMessage = accepted;
+          // The stream can end while the commit waits, and then the store has no session.
           const session = yield* requireSessionContext(input.externalSessionId);
-          return yield* commit("claude-live-session.publish-user-message", () => {
+          return { accepted, session };
+        }),
+        ({ accepted, session }) =>
+          commit("claude-live-session.publish-user-message", () => {
             state.reactivateSession(input);
             return {
               value: accepted,
               changes: state.applyEvent(session, toClaudeRuntimeUserMessageEvent(accepted)),
             };
-          });
-        }),
+          }),
       ).pipe(
         Effect.mapError((cause) =>
           acceptedMessage
@@ -174,7 +179,8 @@ export const createClaudeMessageControls = ({
   const allowDeniedAction = (
     input: AgentSessionLiveAllowDeniedActionInput,
   ): Effect.Effect<void, HostError> =>
-    runControlMutation(
+    runSessionControl(
+      input.externalSessionId,
       Effect.gen(function* () {
         const session = yield* requireSessionContext(input.externalSessionId);
         const allow = session.toolDenialsByCallId.get(input.callId)?.allow;
@@ -192,7 +198,7 @@ export const createClaudeMessageControls = ({
                 : `Call '${input.callId}' is already ${begun}. Wait for the agent to retry it.`,
             details: { externalSessionId: input.externalSessionId, callId: input.callId },
           });
-        const sent = yield* Effect.exit(
+        return yield* Effect.exit(
           send(
             {
               runnerId: input.runnerId,
@@ -207,13 +213,16 @@ export const createClaudeMessageControls = ({
             { hidden: true },
           ),
         );
-        const failure = Exit.isFailure(sent) ? causeMessage(sent.cause) : undefined;
-        yield* commit("claude-live-session.settle-allow", () => ({
-          value: undefined,
-          changes: state.settleDeniedActionAllow(input, input.callId, failure),
-        }));
-        yield* sent;
       }),
+      (sent) =>
+        commit("claude-live-session.settle-allow", () => ({
+          value: undefined,
+          changes: state.settleDeniedActionAllow(
+            input,
+            input.callId,
+            Exit.isFailure(sent) ? causeMessage(sent.cause) : undefined,
+          ),
+        })).pipe(Effect.andThen(sent), Effect.asVoid),
     );
 
   return {

@@ -69,9 +69,11 @@ export type ClaudeAgentSdkService = {
   >;
 
   resolveSessionParent(input: SessionRef): Effect.Effect<string | null, ClaudeAgentSdkServiceError>;
+  /** `onSessionId` gets the ID of the new session before the session can emit an event. */
   startSession(
     input: StartAgentSessionInput,
     runtimeId: string,
+    onSessionId: (externalSessionId: string) => void,
   ): Effect.Effect<AgentSessionSummary, ClaudeAgentSdkServiceError>;
   resumeSession(
     input: ResumeAgentSessionInput,
@@ -83,9 +85,11 @@ export type ClaudeAgentSdkService = {
     runtimeId: string,
     onContinuationAdmission?: () => void,
   ): Effect.Effect<AgentSessionSummary, ClaudeAgentSdkServiceError>;
+  /** `onSessionId` gets the ID of the fork before the fork can emit an event. */
   forkSession(
     input: ForkAgentSessionInput,
     runtimeId: string,
+    onSessionId: (externalSessionId: string) => void,
   ): Effect.Effect<AgentSessionSummary, ClaudeAgentSdkServiceError>;
   releaseSession(input: SessionRef): Effect.Effect<void, ClaudeAgentSdkServiceError>;
   loadRuntimeCatalog(
@@ -110,9 +114,13 @@ export type ClaudeAgentSdkService = {
   loadSessionContextUsage(
     input: LoadAgentSessionHistoryInput,
   ): Effect.Effect<AgentSessionContextUsage | null, ClaudeAgentSdkServiceError>;
+  /** Attaches the session first if it has no process. `runProcessStart` runs that start. */
   updateSessionModel(
     input: UpdateControlledAgentSessionModelInput,
     runtimeId: string,
+    runProcessStart: <Value, Failure>(
+      start: Effect.Effect<Value, Failure>,
+    ) => Effect.Effect<Value, Failure>,
   ): Effect.Effect<void, ClaudeAgentSdkServiceError>;
   updateSessionTitle(
     input: AgentSessionControlUpdateTitleInput,

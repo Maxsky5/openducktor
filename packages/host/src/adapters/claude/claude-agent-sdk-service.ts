@@ -69,6 +69,7 @@ import {
   continuedClaudeSessionLaunch,
   forkedClaudeSessionLaunch,
   freshClaudeSessionLaunch,
+  importedClaudeSessionLaunch,
   requireClaudeSessionScope,
   resumedClaudeSessionLaunch,
 } from "./claude-agent-sdk-session-policy";
@@ -136,11 +137,17 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     );
   }
 
-  startSession(input: StartAgentSessionInput, runtimeId: string) {
+  startSession(
+    input: StartAgentSessionInput,
+    runtimeId: string,
+    onSessionId: (externalSessionId: string) => void,
+  ) {
     return requireClaudeSessionScope(input.sessionScope, "start Claude session").pipe(
-      Effect.flatMap((scope) =>
-        this.createSession(input, runtimeId, freshClaudeSessionLaunch(scope, this.randomId())),
-      ),
+      Effect.flatMap((scope) => {
+        const launch = freshClaudeSessionLaunch(scope, this.randomId());
+        onSessionId(launch.externalSessionId);
+        return this.createSession(input, runtimeId, launch);
+      }),
     );
   }
 
@@ -212,29 +219,32 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     );
   }
 
-  forkSession(input: ForkAgentSessionInput, runtimeId: string) {
+  forkSession(
+    input: ForkAgentSessionInput,
+    runtimeId: string,
+    onSessionId: (externalSessionId: string) => void,
+  ) {
+    const attach = (launch: ClaudeSessionLaunchInput) => {
+      onSessionId(launch.externalSessionId);
+      return this.createSession(input, runtimeId, launch);
+    };
     return requireClaudeSessionScope(input.sessionScope, "fork Claude session").pipe(
       Effect.flatMap((scope) => {
         const forkPoint = input.forkPoint;
         if (!forkPoint && !input.activeForkMessageId) {
-          return this.createSession(
-            input,
-            runtimeId,
+          return attach(
             forkedClaudeSessionLaunch(scope, this.randomId(), input.parentExternalSessionId),
           );
         }
-        const forkInput: Parameters<typeof forkClaudeReply>[0] = {
+        return forkClaudeReply({
           input,
           scope,
           sessionStore: this.sessionStore,
           historyReader: this.historyReader,
           now: this.now,
-          attach: (launch) => this.createSession(input, runtimeId, launch),
-        };
-        if (this.input.sdkHelpers) {
-          forkInput.sdkHelpers = this.input.sdkHelpers;
-        }
-        return forkClaudeReply(forkInput);
+          attach,
+          ...(this.input.sdkHelpers && { sdkHelpers: this.input.sdkHelpers }),
+        });
       }),
     );
   }
@@ -322,6 +332,7 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
   }
 
   inspectSessionForImport(request: RuntimeSessionImportRequest, runtimeId: string) {
+    const { externalSessionId } = request;
     return Effect.gen({ self: this }, function* () {
       const metadata = yield* fromPromise("claudeRuntime.getSessionMetadata", () =>
         getClaudeSessionMetadata(request, this.input.sdkHelpers),
@@ -340,20 +351,24 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
       return {
         metadata,
         selectedModel,
-        attach: this.createSession(input, runtimeId, {
-          externalSessionId: request.externalSessionId,
-          options: { resume: request.externalSessionId },
-          preserveNativeSettings: true,
-          startedMessage: "Imported session",
-        }),
+        // The user can reopen the saved session before this attach. It then has a process.
+        attach: Effect.suspend(() =>
+          this.sessionStore.get(externalSessionId)
+            ? this.resumeSession({ ...input, externalSessionId }, runtimeId)
+            : this.createSession(input, runtimeId, importedClaudeSessionLaunch(externalSessionId)),
+        ),
       };
     });
   }
 
-  updateSessionModel(input: UpdateControlledAgentSessionModelInput, runtimeId: string) {
+  updateSessionModel(
+    input: UpdateControlledAgentSessionModelInput,
+    runtimeId: string,
+    runProcessStart: Parameters<ClaudeAgentSdkService["updateSessionModel"]>[2],
+  ) {
     return updateClaudeSessionModel(input, {
       sessionStore: this.sessionStore,
-      attach: (request, launch) => this.createSession(request, runtimeId, launch),
+      attach: (request, launch) => runProcessStart(this.createSession(request, runtimeId, launch)),
     });
   }
 
@@ -455,7 +470,7 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     sessionInput: ClaudeSessionLaunchInput,
     onContinuationAdmission?: () => void,
   ) {
-    const launchInput: Parameters<typeof launchClaudeServiceSession>[0] = {
+    return launchClaudeServiceSession({
       serviceInput: this.input,
       fileSearch: this.fileSearch,
       historyReader: this.historyReader,
@@ -466,11 +481,8 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
       input,
       runtimeId,
       sessionInput,
-    };
-    if (onContinuationAdmission) {
-      launchInput.onContinuationAdmission = onContinuationAdmission;
-    }
-    return launchClaudeServiceSession(launchInput);
+      ...(onContinuationAdmission && { onContinuationAdmission }),
+    });
   }
 
   private emit(session: ClaudeSessionContext, event: ClaudeLiveEvent): void {

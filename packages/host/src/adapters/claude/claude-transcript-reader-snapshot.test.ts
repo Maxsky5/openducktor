@@ -11,6 +11,8 @@ import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
 import { claudeSubagentExternalSessionId } from "./claude-agent-sdk-subagent-transcripts";
 import { loadClaudeTodos } from "./claude-agent-sdk-todos";
 import { createClaudeTranscriptReader } from "./claude-transcript-reader";
+import { defaultDirectClaudeSdkHelpers } from "./claude-sdk-helper-client";
+import { createDefaultGitRunner } from "../../infrastructure/git/git-command-runner";
 
 type Storage = "memory" | "disk";
 type SourceObservation = { bytesRead: number; denied: boolean; afterRead?: () => Promise<void> };
@@ -196,6 +198,58 @@ describe("Claude source snapshot reuse", () => {
         );
       },
     );
+  });
+
+  test("returns the matched session when another read ends during its scope check", async () => {
+    await withReader("memory", async ({ cwd, project, processEnv, input, row, write }) => {
+      const checkout = join(cwd, "checkout");
+      await fs.mkdir(checkout);
+      const git = createDefaultGitRunner(() => process.env, {
+        resolveCommand: () => Effect.succeed("git"),
+      });
+      const run = (...args: string[]) => Effect.runPromise(git(checkout, args));
+      await run("init", "-q", "-b", "main");
+      await run(
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@test",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "x",
+      );
+      const worktree = join(cwd, "worktree");
+      await run("worktree", "add", "-q", worktree);
+      await write([row("first", "First session", { cwd: checkout })]);
+      const otherId = "00000000-0000-4000-8000-000000000002";
+      await write(
+        [row("other", "Other session", { sessionId: otherId })],
+        join(project, `${otherId}.jsonl`),
+      );
+      let duringCheck: (() => Promise<void>) | undefined;
+      const reader = createClaudeTranscriptReader({
+        processEnv,
+        storage: "memory",
+        gitRunner: git,
+        sdkHelpers: {
+          ...defaultDirectClaudeSdkHelpers,
+          getSessionInfo: async (id) => {
+            await duringCheck?.();
+            return { sessionId: id, summary: "First session", lastModified: 1, cwd: checkout };
+          },
+        },
+      });
+      // The session ran in the checkout, so each read from the worktree checks its scope.
+      const first = { ...input, workingDirectory: worktree };
+      await Effect.runPromise(reader.read(first));
+      const other = { ...input, externalSessionId: otherId };
+      duringCheck = () => Effect.runPromise(Effect.asVoid(reader.read(other)));
+      const { messages } = await Effect.runPromise(reader.read(first));
+      expect(messages.map(({ uuid }) => uuid)).toEqual(["first"]);
+      reader.dispose();
+    });
   });
 
   test("refreshes appended and same-size rewritten source records", async () => {

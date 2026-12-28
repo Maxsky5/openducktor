@@ -110,6 +110,15 @@ export const resumedClaudeSessionLaunch = (
   restoreGoal: true,
 });
 
+export const importedClaudeSessionLaunch = (
+  externalSessionId: string,
+): ClaudeSessionLaunchInput => ({
+  externalSessionId,
+  options: { resume: externalSessionId },
+  preserveNativeSettings: true,
+  startedMessage: "Imported session",
+});
+
 /**
  * Relaunches a stored Claude session with the interrupted-turn resume switch.
  * The working directory, role, model, system prompt, and session identity stay unchanged.

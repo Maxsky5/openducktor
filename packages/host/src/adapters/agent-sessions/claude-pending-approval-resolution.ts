@@ -79,6 +79,7 @@ export const createClaudePendingInputResolver =
       mutation: () => AgentSessionLiveAdapterMutation<Value>,
     ) => Effect.Effect<Value, HostError>;
     runControlMutation: <Value>(
+      externalSessionId: string,
       effect: Effect.Effect<Value, HostError>,
     ) => Effect.Effect<Value, HostError>;
     requireSessionContext: (
@@ -98,6 +99,7 @@ export const createClaudePendingInputResolver =
     options?: ApprovalReplyOptions,
   ): Effect.Effect<void, HostError> =>
     runControlMutation(
+      externalSessionId,
       prepare.pipe(
         Effect.mapError(sessionError(operation, externalSessionId)),
         Effect.flatMap((resolution) => {

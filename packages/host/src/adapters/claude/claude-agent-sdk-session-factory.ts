@@ -57,6 +57,8 @@ export type CreateClaudeAgentSdkSessionInput = {
   serviceInput: CreateClaudeAgentSdkServiceInput;
   sessionInput: ClaudeSessionLaunchInput;
   sessionStore: ClaudeSessionStore;
+  /** Aborts when the start is interrupted. A process that starts later has no owner. */
+  startSignal?: AbortSignal;
 };
 
 export const createClaudeAgentSdkSession = async ({
@@ -72,6 +74,7 @@ export const createClaudeAgentSdkSession = async ({
   serviceInput,
   sessionInput,
   sessionStore,
+  startSignal,
 }: CreateClaudeAgentSdkSessionInput): Promise<AgentSessionSummary> => {
   const queue = new AsyncInputQueue<SDKUserMessage>();
   const abortController = new AbortController();
@@ -157,6 +160,7 @@ export const createClaudeAgentSdkSession = async ({
         redact: serviceInput.redact,
       },
     );
+    startSignal?.throwIfAborted();
     input.workStartGuard?.assertCurrent();
     sdkQuery = query({ prompt: queue, options });
   } catch (error) {

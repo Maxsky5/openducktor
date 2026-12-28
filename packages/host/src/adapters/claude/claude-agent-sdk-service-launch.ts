@@ -90,8 +90,8 @@ export const launchClaudeServiceSession = ({
     if (onContinuationAdmission) {
       createSessionInput.onContinuationAdmission = onContinuationAdmission;
     }
-    return yield* fromPromise("claudeRuntime.createSession", () =>
-      createClaudeAgentSdkSession(createSessionInput),
+    return yield* fromPromise("claudeRuntime.createSession", (startSignal) =>
+      createClaudeAgentSdkSession({ ...createSessionInput, startSignal }),
     ).pipe(
       Effect.onExit((exit) =>
         Exit.isFailure(exit)

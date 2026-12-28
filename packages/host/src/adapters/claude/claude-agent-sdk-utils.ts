@@ -64,9 +64,10 @@ export const toClaudeServiceError = (
   });
 };
 
+/** The signal aborts when the caller of the effect is interrupted. */
 export const fromPromise = <A>(
   operation: string,
-  run: () => Promise<A>,
+  run: (signal: AbortSignal) => Promise<A>,
 ): Effect.Effect<A, ClaudeAgentSdkServiceError> =>
   Effect.tryPromise({ try: run, catch: (cause) => toClaudeServiceError(operation, cause) });
 
