@@ -51,9 +51,7 @@ const EDITOR_TOKENS = { light: highlight("light"), dark: highlight("dark") };
 
 const menuWords = await readProductWords([`${FEATURES}/file-actions/file-menu-items.tsx`]);
 const menuModel = await readProductWords([`${FEATURES}/file-actions/use-file-menu.ts`]);
-const styles = await Bun.file(
-  new URL("replicas/studio/FileView.css", import.meta.url).pathname,
-).text();
+const styles = await Bun.file(new URL("replicas/studio/FileView.css", import.meta.url)).text();
 
 /** The colors that FileView.css gives to each tone, in the light theme and in the dark theme. */
 function toneColor(tone: CodeTone, theme: "light" | "dark"): string {

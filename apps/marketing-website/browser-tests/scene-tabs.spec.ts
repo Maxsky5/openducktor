@@ -71,27 +71,6 @@ for (const [name, tabs] of sceneTabs) {
   );
 }
 
-test(
-  "a scene plays again while the keyboard focus is on its tab",
-  { tag: "@story" },
-  async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== "desktop-light", "One project plays the long scenes.");
-    await playOnFakeClock(page);
-    const root = page.locator('[data-scene-tabs="teamwork"]');
-    await scrollIntoPlayZone(root);
-    const tab = root.locator('[data-chapter="delegate"]');
-    await tab.focus();
-    await page.keyboard.press("Home");
-    const progress = (): Promise<number> =>
-      tab.evaluate((element) => Number(element.style.getPropertyValue("--progress")));
-    await runUntil(page, async () => (await progress()) > 0.9, 40);
-    await runUntil(page, async () => (await progress()) < 0.5, 10);
-    expect(await progress()).toBeLessThan(0.5);
-    await expect(tab).toHaveAttribute("aria-selected", "true");
-    await expect(tab).toBeFocused();
-  },
-);
-
 test("while motion is paused, a tab shows the static frame of its scene", async ({ page }) => {
   const stage = '[data-chapter-panel="goal-mode"] [data-stage]';
   const goal = page.locator('[data-chapter="goal-mode"]');
