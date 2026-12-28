@@ -26,6 +26,7 @@ export const createOpenCodeModelCatalogPreview =
       readModelCatalog?: (
         repoPath: string,
         connection: OpenCodeRuntimeConnection,
+        signal: AbortSignal,
       ) => Promise<AgentModelCatalog>;
       readTimeoutMs?: number;
     },
@@ -66,10 +67,11 @@ export const createOpenCodeModelCatalogPreview =
                 ),
               );
               return yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                   (options.readModelCatalog ?? loadOpencodeModelCatalogFromConnection)(
                     repoPath,
                     connection,
+                    signal,
                   ),
                 catch: (cause) => {
                   const redactedCause = redactError(cause, redact);

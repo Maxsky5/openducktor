@@ -33,14 +33,18 @@ export type {
 } from "./types";
 export { assertOpenCodeV2Connection, OpenCodeOperationError } from "./opencode-client";
 import { createOpenCodeClient, createOpenCodeRequester } from "./opencode-client";
-import { readModelCatalog } from "./opencode-catalog";
+import { readPreviewModelCatalog } from "./opencode-catalog";
 import type { OpenCodeRuntimeConnection } from "./types";
 export const loadOpencodeModelCatalogFromConnection = (
   directory: string,
   connection: OpenCodeRuntimeConnection,
+  signal?: AbortSignal,
 ) => {
-  const requester = createOpenCodeRequester(createOpenCodeClient(connection), connection.redact);
-  return readModelCatalog(requester.client, directory).catch((cause: unknown) => {
+  const requester = createOpenCodeRequester(
+    createOpenCodeClient(connection, signal),
+    connection.redact,
+  );
+  return readPreviewModelCatalog(requester.client, directory, signal).catch((cause: unknown) => {
     throw requester.redactError(cause);
   });
 };

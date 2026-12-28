@@ -522,7 +522,9 @@ The host saves the turns of every runtime from the ordered live stream in `agent
 
 ### Configuration and catalogs
 
-Use supported SDK options to inherit native auth, providers, settings, instructions, models, skills, commands, permissions, sandbox rules, and MCP servers. Do not create a separate runtime home, edit user settings, or parse private config files. The only exception is the Agent assets feature. See [Agent assets](#agent-assets).
+Use supported SDK options to inherit native auth, providers, settings, instructions, models, skills, commands, permissions, sandbox rules and MCP servers. Use the native login of the operating system user for the default profile on both embedded and standalone runners. Do not edit user settings or parse private config files outside the supported [Agent assets](#agent-assets) operations.
+
+Store runtime profiles on the selected runner. Two runners can have different settings for the same profile ID. Use the existing login folder setting for a separate Codex or Claude account.
 
 OpenDucktor can add session workflow tools, MCP servers, hooks, or instructions. Keep unrelated native config.
 
@@ -532,7 +534,9 @@ OpenCode catalog reads register their repository and working directory with the 
 
 Set `modelsOnly` on a host catalog read that uses only `models`, such as the model check before a launch or a model change. Claude then starts its catalog process without the wait for the MCP servers of the user, because only the command and skill lists need them. Do not use `forSubagent` for this purpose. It sets `strictMcpConfig`, and Claude Code [exits on that option](https://code.claude.com/docs/en/managed-mcp#servers-passed-with-mcp-config-or-strict-mcp-config) when the computer has a `managed-mcp.json` file.
 
-For a repository that is not yet a workspace, `agent_runtime_preview_models` reads Claude, Codex, or OpenCode models through a short-lived native session or process. The host checks the Git path, does not connect the OpenDucktor MCP bridge, and closes the session or process after the read. Keep this preview out of the host runtime registry and use a separate frontend query key.
+For workspace setup and runner favorites, `agent_runtime_preview_models` reads Claude, Codex, or OpenCode models through a short-lived native session or process. The host checks the Git path, does not connect the OpenDucktor MCP bridge, and closes the session or process after the read. Keep this preview out of the host runtime registry and use a separate frontend query key.
+
+For an OpenCode preview, subscribe to native events before reading the plugin inventory. If the inventory is empty, wait for `plugin.updated` for the canonical checkout directory before reading the models. The server can accept requests before the plugins have registered their models.
 
 Keep names that the runtime accepts. A bad catalog entry fails that catalog request and names the entry. It does not block history or session reads.
 

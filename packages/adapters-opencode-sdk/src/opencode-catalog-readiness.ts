@@ -1,7 +1,41 @@
+import type { OpenCodeClient } from "@opencode/client";
 import type { OpenCodeRequester } from "./opencode-client";
 
 const PLUGIN_LOAD_TIMEOUT_MS = 30_000;
 const CATALOG_OPERATION = "load the runtime catalog";
+
+async function pendingPluginDirectory(
+  client: OpenCodeClient,
+  directory: string,
+  signal: AbortSignal,
+) {
+  const inventory = await client.plugin.list({ location: { directory } }, { signal });
+  return inventory.data.length === 0 ? inventory.location.directory : undefined;
+}
+
+// A standalone preview has no live runtime event loop. The SDK queues plugin updates
+// during the inventory read and releases the subscription when this loop returns.
+export async function awaitPreviewPlugins(
+  client: OpenCodeClient,
+  directory: string,
+  signal = AbortSignal.timeout(PLUGIN_LOAD_TIMEOUT_MS),
+) {
+  let pending: string | undefined;
+  for await (const event of client.event.subscribe({ types: ["plugin.updated"], signal })) {
+    if (event.type === "server.connected" && pending === undefined) {
+      pending = await pendingPluginDirectory(client, directory, signal);
+      if (pending === undefined) return;
+    } else if (
+      pending &&
+      event.type === "plugin.updated" &&
+      event.location?.directory === pending
+    ) {
+      return;
+    }
+  }
+  signal.throwIfAborted();
+  throw new Error("The OpenCode event stream closed before plugins loaded. Retry the model list.");
+}
 
 export const createOpenCodeCatalogReadiness = (
   requester: OpenCodeRequester,
@@ -33,13 +67,12 @@ export const createOpenCodeCatalogReadiness = (
         listeners.add(onUpdate);
         signal.addEventListener("abort", onAbort, { once: true });
         try {
-          const inventory = await client.plugin.list(
-            { location: { directory: identity.workingDirectory } },
-            { signal },
+          canonicalDirectory = await pendingPluginDirectory(
+            client,
+            identity.workingDirectory,
+            signal,
           );
-          canonicalDirectory = inventory.location.directory;
-          if (inventory.data.length === 0 && !earlyUpdates.has(canonicalDirectory))
-            await updateOrAbort;
+          if (canonicalDirectory && !earlyUpdates.has(canonicalDirectory)) await updateOrAbort;
           signal.throwIfAborted();
         } catch (cause) {
           if (deadline.aborted && !connectionSignal.aborted)
