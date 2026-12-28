@@ -11,6 +11,7 @@ import type {
 import {
   classifyOdtToolMutation,
   normalizeOdtToolName,
+  readOdtWorkflowsToolCallName,
   retiredArtifactToolName,
 } from "@openducktor/core";
 import { Effect } from "effect";
@@ -146,14 +147,14 @@ export const canonicalOdtToolName = (toolName: string): OdtToolName | null =>
 export const permissionRequestTypeForTool = (
   toolName: string,
 ): AgentPendingApprovalRequest["requestType"] => {
+  if (canonicalOdtToolName(toolName) || readOdtWorkflowsToolCallName(toolName)) {
+    return "runtime_tool";
+  }
   if (/bash|shell/i.test(toolName)) {
     return "command_execution";
   }
   if (/write|edit|patch|notebook/i.test(toolName)) {
     return "file_change";
-  }
-  if (canonicalOdtToolName(toolName)) {
-    return "runtime_tool";
   }
   return "permission_grant";
 };
@@ -203,6 +204,9 @@ export const previewInput = (
 export const toolPartType = (
   toolName: string,
 ): Extract<AgentStreamPart, { kind: "tool" }>["toolType"] => {
+  if (readOdtWorkflowsToolCallName(toolName)) {
+    return "generic";
+  }
   if (canonicalOdtToolName(toolName) || retiredArtifactToolName(toolName)) {
     return "workflow";
   }
