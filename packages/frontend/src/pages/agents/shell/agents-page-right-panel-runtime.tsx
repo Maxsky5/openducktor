@@ -19,6 +19,9 @@ import {
   type WorktreeRefreshRef,
 } from "./use-forwarded-worktree-refresh";
 
+/** The branch control of the Git tab. A constant keeps the tab view from rendering again. */
+const REPOSITORY_BRANCH_CONTROL = <RepositoryBranchSwitcher layout="inline" />;
+
 export const AgentsPageRightPanelRuntime = memo(function AgentsPageRightPanelRuntime({
   refreshWorktreeRef,
   renderPanel = true,
@@ -34,7 +37,7 @@ export const AgentsPageRightPanelRuntime = memo(function AgentsPageRightPanelRun
       ...baseToolsModel,
       gitModel: {
         ...baseToolsModel.gitModel,
-        repositoryBranchControl: <RepositoryBranchSwitcher layout="inline" />,
+        repositoryBranchControl: REPOSITORY_BRANCH_CONTROL,
       },
     }),
     [baseToolsModel],

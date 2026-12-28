@@ -1,5 +1,9 @@
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from "react";
+import {
+  useOnSessionViewShow,
+  useSessionViewShownReader,
+} from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { REVEAL_ELEMENT_EVENT } from "@/lib/reveal-element";
 import { CHAT_SCROLL_EDGE_THRESHOLD_PX } from "./agent-chat-window-shared";
 
@@ -111,6 +115,7 @@ export function useAgentChatScrollController({
   onPin,
   onPinnedResize,
 }: UseAgentChatScrollControllerInput): UseAgentChatScrollControllerResult {
+  const isViewShown = useSessionViewShownReader();
   const canPinRef = useRef(canPin);
   const onUnpinRef = useRef(onUnpin);
   const onPinRef = useRef(onPin);
@@ -171,7 +176,7 @@ export function useAgentChatScrollController({
 
   const syncScrollPosition = useCallback(() => {
     const container = messagesContainerRef.current;
-    if (!container) {
+    if (!container || !isViewShown()) {
       return;
     }
 
@@ -189,7 +194,21 @@ export function useAgentChatScrollController({
     lastScrollHeightRef.current = container.scrollHeight;
     lastClientHeightRef.current = container.clientHeight;
     refreshEdges();
-  }, [messagesContainerRef, pinnedRef, refreshEdges, setPinned]);
+  }, [isViewShown, messagesContainerRef, pinnedRef, refreshEdges, setPinned]);
+
+  // Setting `display: none` on a kept session view resets `scrollTop` to 0 in Chromium.
+  // Restore the saved scroll offset synchronously before paint when the view returns.
+  useOnSessionViewShow(() => {
+    const container = messagesContainerRef.current;
+    if (!container) return;
+    if (pinnedRef.current && canPinRef.current) {
+      container.scrollTop = container.scrollHeight;
+      lastScrollTopRef.current = container.scrollTop;
+    } else if (lastScrollTopRef.current > 0) {
+      container.scrollTop = lastScrollTopRef.current;
+    }
+    refreshEdges();
+  });
 
   const pin = useCallback(() => {
     setPinned(true);
@@ -335,6 +354,7 @@ export function useAgentChatScrollController({
     };
 
     const handleResize = () => {
+      if (!isViewShown()) return;
       syncScrollPosition();
       if (pinnedRef.current && canPinRef.current) {
         onPinnedResizeRef.current?.();
@@ -384,6 +404,7 @@ export function useAgentChatScrollController({
       ownerDocument.removeEventListener("touchcancel", handleDocumentTouchEnd);
     };
   }, [
+    isViewShown,
     messagesContainerRef,
     messagesContentRef,
     pin,

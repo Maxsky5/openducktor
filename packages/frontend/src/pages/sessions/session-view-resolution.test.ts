@@ -326,6 +326,64 @@ describe("resolveSessionViews", () => {
     expect(previewSessionViewId(views, plannerSearch, "workspace")).toBeNull();
   });
 
+  test("preserves location binding and view identity across structurally equal location state", () => {
+    const firstLocationBinding: SessionViewScope[number] = (children) => children;
+    const secondLocationBinding: SessionViewScope[number] = (children) => children;
+    const sharedTail: SessionViewScope[number] = (children) => children;
+    const initialScope: SessionViewScope = [firstLocationBinding, sharedTail];
+    const returningScope: SessionViewScope = [secondLocationBinding, sharedTail];
+    const sessionless = {
+      sessionlessTask: { workspaceId: "alpha", taskId: "current", role: "build" },
+    };
+
+    const opened = settle(
+      { views: [], activeId: null },
+      input({
+        location: { search: plannerSearch, state: null },
+        scope: initialScope,
+      }),
+    );
+    const kept = opened.views[0]!;
+
+    // Returning with a fresh empty object `{}` instead of `null` keeps the view and location binding.
+    const returnedEmptyState = settle(
+      opened,
+      input({
+        location: { search: plannerSearch, state: {} },
+        scope: returningScope,
+      }),
+    );
+    expect(returnedEmptyState.views[0]).toBe(kept);
+    expect(returnedEmptyState.views[0]?.scope[0]).toBe(firstLocationBinding);
+
+    // Changing to a non-empty route intent updates the state and location binding.
+    const withIntent = settle(
+      returnedEmptyState,
+      input({
+        location: { search: plannerSearch, state: sessionless },
+        scope: returningScope,
+      }),
+    );
+    expect(withIntent.views[0]).not.toBe(kept);
+    expect(withIntent.views[0]?.state).toEqual(sessionless);
+    expect(withIntent.views[0]?.scope[0]).toBe(secondLocationBinding);
+
+    // Returning with a fresh copy of the same route intent preserves the existing binding.
+    const thirdLocationBinding: SessionViewScope[number] = (children) => children;
+    const returnedSameIntent = settle(
+      withIntent,
+      input({
+        location: {
+          search: plannerSearch,
+          state: { sessionlessTask: { workspaceId: "alpha", taskId: "current", role: "build" } },
+        },
+        scope: [thirdLocationBinding, sharedTail],
+      }),
+    );
+    expect(returnedSameIntent.views[0]).toBe(withIntent.views[0]);
+    expect(returnedSameIntent.views[0]?.scope[0]).toBe(secondLocationBinding);
+  });
+
   test("every result stays the same and no two kept views share a selection", () => {
     const random = seededRandom(1);
     const pick = <T>(values: readonly T[]): T => {

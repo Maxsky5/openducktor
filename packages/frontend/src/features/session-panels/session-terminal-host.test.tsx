@@ -204,7 +204,9 @@ test("a terminal tab and its moved content link to each other in each kept view"
         {(["planner", "build"] as const).map((id) => (
           <SessionViewContext key={id} value={{ id, isActive: id === active }}>
             <SessionViewShownContext value={id === active}>
-              <SessionPanel model={panels[id]} />
+              <div style={{ display: id === active ? undefined : "none" }}>
+                <SessionPanel model={panels[id]} />
+              </div>
             </SessionViewShownContext>
           </SessionViewContext>
         ))}

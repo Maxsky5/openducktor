@@ -146,6 +146,20 @@ export function WorkflowsPage(): ReactElement {
   const importMounted = useDialogPresence(importing);
   const roleSection = useRef<HTMLElement>(null);
   const roleDialogs = useRoleDialogs(library?.roles ?? [], roleSection);
+  const workflowCommands = {
+    openDialog: rowDialog.show,
+    duplicate: (entry: WorkflowLibraryEntry) => duplicate(entry.id),
+    setDefault: (entry: WorkflowLibraryEntry) =>
+      setDefault.mutate(
+        { workflowId: entry.id },
+        {
+          onError: (cause) =>
+            toast.error("The default workflow could not change", {
+              description: errorMessage(cause),
+            }),
+        },
+      ),
+  };
 
   return (
     <TooltipProvider>
@@ -189,20 +203,7 @@ export function WorkflowsPage(): ReactElement {
                     workspaceId={workspaceFilter}
                     defaultWorkflowId={library.defaultWorkflowId}
                     duplicatingId={duplicatingId}
-                    commands={{
-                      openDialog: rowDialog.show,
-                      duplicate: (entry) => duplicate(entry.id),
-                      setDefault: (entry) =>
-                        setDefault.mutate(
-                          { workflowId: entry.id },
-                          {
-                            onError: (cause) =>
-                              toast.error("The default workflow could not change", {
-                                description: errorMessage(cause),
-                              }),
-                          },
-                        ),
-                    }}
+                    commands={workflowCommands}
                   />
                   {workspaceFilter === null ? (
                     <EmptyWorkflowsCard

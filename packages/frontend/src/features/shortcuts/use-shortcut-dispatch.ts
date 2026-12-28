@@ -299,7 +299,7 @@ export function useShortcutDispatch({
     latest.current = { state, publishLabels, refreshFrames: frames.refresh };
   });
   const frameInstallations = frames.installations;
-  useLayoutEffect(() => {
+  useEffect(() => {
     latest.current.publishLabels();
   }, [state, frameInstallations]);
   useEffect(() => {

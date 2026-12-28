@@ -29,6 +29,7 @@ type SwitchAttempt = { locationKey: string; retry: number };
  */
 export function useSessionsWorkspaceMatch(
   keptViews: readonly SessionView[],
+  isActive = true,
 ): SessionsWorkspaceMatch {
   const { workspaces, closedWorkspaces, activeWorkspace, selectWorkspace } = useWorkspaceState();
   const location = useLocation();
@@ -53,6 +54,13 @@ export function useSessionsWorkspaceMatch(
   );
 
   useEffect(() => {
+    if (!isActive) {
+      originRef.current = null;
+      matchedLocationKeyRef.current = null;
+      switchOriginRef.current = null;
+      attemptRef.current = null;
+      return;
+    }
     if (activeWorkspaceId === null) return;
     // The switch applied, or another workspace action replaced it.
     if (switchOriginRef.current !== activeWorkspaceId) switchOriginRef.current = null;
@@ -122,6 +130,7 @@ export function useSessionsWorkspaceMatch(
     });
   }, [
     activeWorkspaceId,
+    isActive,
     isOpen,
     kind,
     location.hash,
@@ -135,6 +144,7 @@ export function useSessionsWorkspaceMatch(
     selectWorkspace,
   ]);
 
+  if (!isActive) return { kind: "ready" };
   if (isSessionsWorkspaceReady(requestedWorkspaceId, activeWorkspaceId)) return { kind: "ready" };
   if (requestedWorkspaceId === null || activeWorkspaceId === null) return { kind: "pending" };
   if (!isOpen) {

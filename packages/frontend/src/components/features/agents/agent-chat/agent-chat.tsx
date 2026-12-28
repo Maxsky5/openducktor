@@ -47,14 +47,42 @@ const hasDraggedFiles = (dataTransfer: DataTransfer | null | undefined): boolean
   return Array.from(dataTransfer.types ?? []).includes("Files");
 };
 
-export function AgentChatSurface({
+function AgentChatFocusComposerCommand({
+  hasComposer,
+  child,
+  dropTargetRef,
+}: {
+  hasComposer: boolean;
+  child: boolean;
+  dropTargetRef: React.RefObject<HTMLDivElement | null>;
+}): null {
+  const shortcutActive = useSessionViewActive();
+  useCommandPalettePageCommand(
+    hasComposer && shortcutActive
+      ? {
+          id: "focus-composer" as const,
+          label: "Focus composer",
+          icon: MessageSquare,
+          keywords: ["message", "input"],
+          target: { kind: "session", key: child ? "side-chat" : "main" },
+          focusRoot: child
+            ? () => dropTargetRef.current?.closest<HTMLElement>("[data-panel-owner]") ?? null
+            : undefined,
+          run: () => {
+            dropTargetRef.current?.querySelector<HTMLElement>("[data-composer-editor]")?.focus();
+          },
+        }
+      : null,
+  );
+  return null;
+}
+
+export const AgentChatSurface = memo(function AgentChatSurface({
   model,
   header,
-  visitKey = 0,
 }: {
   model: AgentChatSurfaceModel;
   header?: ReactNode;
-  visitKey?: number;
 }): ReactElement {
   const composerRef = useRef<AgentChatComposerHandle | null>(null);
   const dropTargetRef = useRef<HTMLDivElement | null>(null);
@@ -76,24 +104,6 @@ export function AgentChatSurface({
   const citationOwnerKey = composerModel?.citationOwnerKey ?? null;
   const citationNavigators = useChatCitationNavigatorSlot();
   const child = isChildChat(scope);
-  const shortcutActive = useSessionViewActive();
-  useCommandPalettePageCommand(
-    composerModel && shortcutActive
-      ? {
-          id: "focus-composer" as const,
-          label: "Focus composer",
-          icon: MessageSquare,
-          keywords: ["message", "input"],
-          target: { kind: "session", key: child ? "side-chat" : String(visitKey) },
-          focusRoot: child
-            ? () => dropTargetRef.current?.closest<HTMLElement>("[data-panel-owner]") ?? null
-            : undefined,
-          run: () => {
-            dropTargetRef.current?.querySelector<HTMLElement>("[data-composer-editor]")?.focus();
-          },
-        }
-      : null,
-  );
   const clearDrag = useEffectEvent(() => {
     dragDepthRef.current = 0;
     isDraggingFilesRef.current = false;
@@ -229,6 +239,11 @@ export function AgentChatSurface({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <AgentChatFocusComposerCommand
+        hasComposer={composerModel !== undefined}
+        child={child}
+        dropTargetRef={dropTargetRef}
+      />
       {header}
       {scope && scope.alerts.length > 0 && (
         <div
@@ -275,7 +290,7 @@ export function AgentChatSurface({
               <ChatWorkflowContext.Provider value={model.thread.workflowTask ?? null}>
                 <ChatCitationOwnerContext value={citationOwnerKey}>
                   <ChatCitationNavigatorSlotContext value={citationNavigators.slot}>
-                    <MemoizedAgentChatThreads model={model.thread} visitKey={visitKey} />
+                    <MemoizedAgentChatThreads model={model.thread} />
                   </ChatCitationNavigatorSlotContext>
                 </ChatCitationOwnerContext>
               </ChatWorkflowContext.Provider>
@@ -295,4 +310,4 @@ export function AgentChatSurface({
       </div>
     </div>
   );
-}
+});

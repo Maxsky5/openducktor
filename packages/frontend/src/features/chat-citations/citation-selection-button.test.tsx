@@ -1,3 +1,7 @@
+import {
+  SessionViewVisibilityBusContext,
+  type SessionViewVisibilityBus,
+} from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { type ReactNode, useRef, useState } from "react";
@@ -144,5 +148,34 @@ describe("cite a selection", () => {
     await select(paragraphText(), 0, 6);
     expect(screen.queryByTestId("chat-citation-cite-button")).toBeNull();
     expect(connection.drafts.citations.getState().getPendingCitations(OWNER)).toEqual([]);
+  });
+
+  test("closes an open comment box when the enclosing session view hides", async () => {
+    let shown = true;
+    const hideListeners = new Set<() => void>();
+    const bus: SessionViewVisibilityBus = {
+      isShown: () => shown,
+      hideVersion: () => (shown ? 0 : 1),
+      subscribeHide: (listener) => {
+        hideListeners.add(listener);
+        return () => hideListeners.delete(listener);
+      },
+      subscribeShow: () => () => {},
+    };
+    render(
+      <SessionViewVisibilityBusContext value={bus}>
+        <Harness citable />
+      </SessionViewVisibilityBusContext>,
+    );
+    await select(paragraphText(), 0, 6);
+    fireEvent.click(screen.getByTestId("chat-citation-cite-button"));
+    expect(screen.getByTestId("chat-citation-comment-box")).toBeTruthy();
+
+    act(() => {
+      shown = false;
+      for (const listener of hideListeners) listener();
+    });
+    expect(screen.queryByTestId("chat-citation-comment-box")).toBeNull();
+    expect(screen.queryByTestId("chat-citation-cite-button")).toBeNull();
   });
 });

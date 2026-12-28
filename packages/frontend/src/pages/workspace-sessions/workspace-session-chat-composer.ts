@@ -59,16 +59,23 @@ export function useWorkspaceSessionChatDelivery({
   handoff: ReturnType<typeof useRuntimeHandoff>;
   send: Omit<Parameters<typeof useAgentChatSend>[0], "handoff">;
 }) {
-  const owner = {
-    kind: "workspace_session" as const,
-    workspaceId: workspace.workspaceId,
-    sessionId: record.id,
-  };
+  const owner = useMemo(
+    () => ({
+      kind: "workspace_session" as const,
+      workspaceId: workspace.workspaceId,
+      sessionId: record.id,
+    }),
+    [record.id, workspace.workspaceId],
+  );
+  const citationOwner = useMemo(
+    () => ({ workspaceId: workspace.workspaceId, workspaceSessionId: record.id }),
+    [record.id, workspace.workspaceId],
+  );
   const handoffModelPicker = useHandoffModelPicker(modelPicker, handoff, checkout);
   const messageDelivery = useAgentChatSend({ ...send, handoff });
   const pendingSendContext = usePendingSendContext({
     owner,
-    citationOwner: { workspaceId: workspace.workspaceId, workspaceSessionId: record.id },
+    citationOwner,
     workingDirectory: record.executionTarget.workingDirectory,
     onSend: messageDelivery.onSend,
     visibility: documentVisibility,

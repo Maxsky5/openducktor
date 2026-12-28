@@ -9,6 +9,7 @@ import { ModelMentionScopeContext } from "./agent-chat-model-mention-context";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { subagentControls } from "@openducktor/frontend-core/sessions/session-view/use-subagent-action";
 import { useNativeModelPresentation } from "@openducktor/frontend-core/sessions/session-view/use-run-presentation";
+import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import type { RuntimeKind } from "@openducktor/contracts";
 import { type ReactElement, type ReactNode, use, useEffect, useRef, useState } from "react";
@@ -140,6 +141,7 @@ export function SubagentPreview({
     cancel();
     setAnchor(null);
   };
+  useOnSessionViewHide(dismiss);
   const showSoon = () => {
     cancel();
     if (!anchor)

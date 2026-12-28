@@ -1,5 +1,7 @@
+import { jsonValuesEqual, type JsonValue } from "@openducktor/contracts";
 import type { SessionNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
 import { MAX_MOUNTED_CHATS } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model-cache";
+import { z } from "zod";
 import {
   buildSessionNavigationSearch,
   sameSessionSelection,
@@ -13,7 +15,7 @@ import type { ActiveWorkspace } from "@/types/state-slices";
 import type { SessionViewScope } from "./session-view-scope";
 
 /** The search and history state of an address. */
-export type SessionViewAddress = { search: string; state: unknown };
+export type SessionViewAddress = { search: string; state: unknown; hash?: string };
 
 export type SessionView = SessionViewAddress & {
   id: string;
@@ -224,22 +226,70 @@ function resolveActiveView(
             new URLSearchParams(view.search).get(TASK_SESSION_QUERY_KEYS.task) ===
             params.get(TASK_SESSION_QUERY_KEYS.task),
         ));
+  // Returning to a kept view with the same search, state, and hash only changes React Router's
+  // random location.key (and route-intent writers may emit fresh structurally identical state
+  // objects). Keep the view's existing LocationContext binding (scope[0]) and state reference so
+  // warm switches do not re-render the kept page tree with an identical address.
+  const canKeepLocationBinding =
+    previous !== undefined &&
+    previous.search === location.search &&
+    sameLocationState(previous, location) &&
+    (previous.hash ?? "") === (location.hash ?? "") &&
+    previous.workspace === workspace &&
+    previous.kind === kind &&
+    previous.scope.length === scope.length &&
+    previous.scope[0] !== undefined;
+  const resolvedScope: SessionViewScope = canKeepLocationBinding
+    ? [previous.scope[0]!, ...scope.slice(1)]
+    : scope;
+  const resolvedState = canKeepLocationBinding ? previous.state : location.state;
   // The view takes the address. `followPublished` then adds what the content shows past it.
-  const view = follow({
+  const baseView: SessionView = {
     id: previous?.id ?? createId(),
     search: location.search,
-    state: location.state,
+    state: resolvedState,
     kind,
     workspace,
-    scope,
-  });
+    scope: resolvedScope,
+  };
+  if (location.hash !== undefined) {
+    baseView.hash = location.hash;
+  }
+  const view = follow(baseView);
   return previous && sameView(previous, view) ? previous : view;
+}
+
+const locationStateRecordSchema = z.record(z.string(), z.json());
+
+function parseLocationState(
+  address: Pick<SessionViewAddress, "state">,
+): { ok: true; value: JsonValue | null } | { ok: false } {
+  if (address.state == null) return { ok: true, value: null };
+  const parsed = locationStateRecordSchema.safeParse(address.state);
+  if (!parsed.success) return { ok: false };
+  return {
+    ok: true,
+    value: Object.keys(parsed.data).length === 0 ? null : parsed.data,
+  };
+}
+
+function sameLocationState(
+  left: Pick<SessionViewAddress, "state">,
+  right: Pick<SessionViewAddress, "state">,
+): boolean {
+  if (Object.is(left.state, right.state)) return true;
+  const parsedLeft = parseLocationState(left);
+  if (!parsedLeft.ok) return false;
+  const parsedRight = parseLocationState(right);
+  if (!parsedRight.ok) return false;
+  return jsonValuesEqual(parsedLeft.value, parsedRight.value);
 }
 
 function sameView(left: SessionView, right: SessionView): boolean {
   return (
     left.search === right.search &&
     left.state === right.state &&
+    (left.hash ?? "") === (right.hash ?? "") &&
     left.workspace === right.workspace &&
     left.scope.every((binding, index) => binding === right.scope[index])
   );

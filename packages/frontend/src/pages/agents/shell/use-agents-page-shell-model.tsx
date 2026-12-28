@@ -55,6 +55,7 @@ import {
 type AgentsPageShellModel = {
   childTabs: SessionChildTabs;
   renderSideChat: ReturnType<typeof useAgentsPageOrchestrationShellModel>["renderSideChat"];
+  sideChatController: ReturnType<typeof useAgentsPageOrchestrationShellModel>["sideChatController"];
   taskShortcuts?: ReactNode;
   chatFileLinkOwner: ChatFileLinkOwner;
   chatArtifactLinkOwner: ChatArtifactLinkOwner | null;
@@ -174,33 +175,51 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
   });
 
   const childTabs = useTaskChildTabs(activeWorkspace, selection.view);
-  const { renderSideChat, orchestration, orchestrationSelection, handleResolveRebaseConflict } =
-    useAgentsPageOrchestrationShellModel({
-      sideChats: childTabs.sideChats,
-      activeWorkspaceId,
-      branches: branches ?? [],
-      runtimeDefinitions,
-      repoSettings,
-      gitProviderContext: gitProvider.context,
-      gitProviderReadError: providerReadError,
-      workspaceName: activeWorkspace?.workspaceName ?? null,
-      workspaceCheckout,
-      isForegroundLoadingTasks,
-      routeSession,
-      openTaskDetails: taskActions.openTaskDetails,
-      runTaskQuickAction: taskActions.runTaskQuickAction,
-      runSessionStartWorkflow,
-      agentOperations: {
-        sendAgentMessage,
-        continueInterruptedTurn,
-        cancelUsageLimitAutoResume,
-        stopAgentSession,
-        loadAgentSessionHistory,
-        updateAgentSessionModel,
-        replyAgentApproval,
-        answerAgentQuestion,
-      },
-    });
+  const agentOperations = useMemo(
+    () => ({
+      sendAgentMessage,
+      continueInterruptedTurn,
+      cancelUsageLimitAutoResume,
+      stopAgentSession,
+      loadAgentSessionHistory,
+      updateAgentSessionModel,
+      replyAgentApproval,
+      answerAgentQuestion,
+    }),
+    [
+      answerAgentQuestion,
+      cancelUsageLimitAutoResume,
+      continueInterruptedTurn,
+      loadAgentSessionHistory,
+      replyAgentApproval,
+      sendAgentMessage,
+      stopAgentSession,
+      updateAgentSessionModel,
+    ],
+  );
+  const {
+    renderSideChat,
+    sideChatController,
+    orchestration,
+    orchestrationSelection,
+    handleResolveRebaseConflict,
+  } = useAgentsPageOrchestrationShellModel({
+    sideChats: childTabs.sideChats,
+    activeWorkspaceId,
+    branches: branches ?? EMPTY_BRANCHES,
+    runtimeDefinitions,
+    repoSettings,
+    gitProviderContext: gitProvider.context,
+    gitProviderReadError: providerReadError,
+    workspaceName: activeWorkspace?.workspaceName ?? null,
+    workspaceCheckout,
+    isForegroundLoadingTasks,
+    routeSession,
+    openTaskDetails: taskActions.openTaskDetails,
+    runTaskQuickAction: taskActions.runTaskQuickAction,
+    runSessionStartWorkflow,
+    agentOperations,
+  });
   const { terminals, taskOwner, browser } = useSelectedTaskTools(
     activeWorkspace,
     selection.view.selectedTask,
@@ -321,40 +340,78 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
     () => sessions.filter((session) => session.taskId === selection.view.taskId),
     [sessions, selection.view.taskId],
   );
-  return {
-    childTabs,
-    renderSideChat,
-    taskShortcuts: (
+  const taskShortcuts = useMemo(
+    () => (
       <TaskSessionShortcuts
         task={selection.view.selectedTask}
         sessions={taskSessions}
         header={agentStudioHeaderModel}
       />
     ),
-    activeWorkspace,
-    navigationPersistenceError,
-    navigationPersistenceOperation: routeSession.navigationPersistenceOperation,
-    isRetryingNavigationPersistence: routeSession.isRetryingNavigationPersistence,
-    chatSettingsLoadError: orchestration.chatSettingsLoadError,
-    gitProviderContextLoadError: gitProvider.error,
-    onRetryNavigationPersistence: retryNavigationPersistence,
-    onRetryChatSettingsLoad: orchestration.retryChatSettingsLoad,
-    onRetryGitProviderContext: gitProvider.retry,
-    hasSelectedTask: Boolean(selection.view.taskId),
-    unavailableTaskId: unavailableTaskId(selection.view, tasksAreCurrent, isForegroundLoadingTasks),
-    chatHeaderModel: agentStudioHeaderModel,
-    sessionMcpControl: orchestration.sessionMcpControl,
-    chatModel: orchestration.agentChatModel,
-    chatFileLinkOwner,
-    chatArtifactLinkOwner,
-    fileContext,
-    fileTabsLeave: routeSession.fileTabsLeave,
-    rightPanelBridge,
-    selectedFileRefresh,
-    modalContent,
-    panels,
-    toolDetails,
-  };
+    [agentStudioHeaderModel, selection.view.selectedTask, taskSessions],
+  );
+  const hasSelectedTask = Boolean(selection.view.taskId);
+  const unavailable = unavailableTaskId(selection.view, tasksAreCurrent, isForegroundLoadingTasks);
+  return useMemo(
+    () => ({
+      childTabs,
+      renderSideChat,
+      sideChatController,
+      taskShortcuts,
+      activeWorkspace,
+      navigationPersistenceError,
+      navigationPersistenceOperation: routeSession.navigationPersistenceOperation,
+      isRetryingNavigationPersistence: routeSession.isRetryingNavigationPersistence,
+      chatSettingsLoadError: orchestration.chatSettingsLoadError,
+      gitProviderContextLoadError: gitProvider.error,
+      onRetryNavigationPersistence: retryNavigationPersistence,
+      onRetryChatSettingsLoad: orchestration.retryChatSettingsLoad,
+      onRetryGitProviderContext: gitProvider.retry,
+      hasSelectedTask,
+      unavailableTaskId: unavailable,
+      chatHeaderModel: agentStudioHeaderModel,
+      sessionMcpControl: orchestration.sessionMcpControl,
+      chatModel: orchestration.agentChatModel,
+      chatFileLinkOwner,
+      chatArtifactLinkOwner,
+      fileContext,
+      fileTabsLeave: routeSession.fileTabsLeave,
+      rightPanelBridge,
+      selectedFileRefresh,
+      modalContent,
+      panels,
+      toolDetails,
+    }),
+    [
+      activeWorkspace,
+      agentStudioHeaderModel,
+      chatArtifactLinkOwner,
+      chatFileLinkOwner,
+      childTabs,
+      fileContext,
+      gitProvider.error,
+      gitProvider.retry,
+      hasSelectedTask,
+      modalContent,
+      navigationPersistenceError,
+      orchestration.agentChatModel,
+      orchestration.chatSettingsLoadError,
+      orchestration.retryChatSettingsLoad,
+      orchestration.sessionMcpControl,
+      panels,
+      renderSideChat,
+      retryNavigationPersistence,
+      rightPanelBridge,
+      routeSession.fileTabsLeave,
+      routeSession.isRetryingNavigationPersistence,
+      routeSession.navigationPersistenceOperation,
+      selectedFileRefresh,
+      sideChatController,
+      taskShortcuts,
+      toolDetails,
+      unavailable,
+    ],
+  );
 }
 
 /** The terminals, panel owner, and browser tabs of the selected task. */
@@ -384,6 +441,7 @@ const isAnyPanelVisible = (panels: SessionPanelsModel): boolean =>
 
 const NO_KINDS: ReadonlySet<ToolTabKind> = new Set();
 const WITHOUT_CI_CHECKS: ReadonlySet<ToolTabKind> = new Set(["ci_checks"]);
+const EMPTY_BRANCHES: Parameters<typeof useAgentsPageOrchestrationShellModel>[0]["branches"] = [];
 
 function useAgentStudioArtifactLinkOwner(
   documentsModel: ReturnType<

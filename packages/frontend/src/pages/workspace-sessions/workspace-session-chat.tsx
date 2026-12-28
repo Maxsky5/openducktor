@@ -22,7 +22,6 @@ import type { AgentUserMessagePart } from "@openducktor/core";
 import { branchNamingNotice } from "@openducktor/frontend-core/workspace-sessions/chat/workspace-session-branch-naming";
 import { type ReactElement, useMemo } from "react";
 import { InlineStartup } from "@/features/session-startup/inline-session-startup";
-import { SessionViewShownActivity } from "@/features/session-navigation/session-view-visibility";
 import { AgentChatSurface } from "@/components/features/agents/agent-chat/agent-chat";
 import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat-runtime-presentation";
 import { useAgentChatSurfaceModel } from "@/components/features/agents/agent-chat/use-agent-chat-surface-model";
@@ -70,7 +69,6 @@ type WorkspaceSessionChatProps = {
   reusablePrompts: ReusablePrompt[];
   onToolRefresh: () => void;
   isMounted: () => boolean;
-  visitKey?: number;
   onActionsReady?:
     | ((ownerKey: string, actions: WorkspaceConflictChatActions | null) => void)
     | undefined;
@@ -108,16 +106,14 @@ const hasRenderedUserMessage = (
 const firstError = (errors: readonly (string | null | undefined)[]): string | null =>
   errors.find((error) => error != null) ?? null;
 
-function useWorkspaceChatReadiness(record: WorkspaceSession, isActive: boolean) {
+function useWorkspaceChatReadiness(record: WorkspaceSession) {
   const readModel = useAgentSessionReadModelState();
   const runtimeReadiness = useRuntimeReadiness({
     hasWorkspace: true,
     runtimeTarget: runtimeReadinessTargetForRuntime(record.runtimeKind, record.runtimeProfileId),
   });
   const canPrepare =
-    isActive &&
-    runtimeReadiness.state === "ready" &&
-    readModel.sessionReadModelLoadState.kind === "ready";
+    runtimeReadiness.state === "ready" && readModel.sessionReadModelLoadState.kind === "ready";
   return { readModel, runtimeReadiness, canPrepare };
 }
 
@@ -129,7 +125,6 @@ function useWorkspaceSessionChatSurface({
   reusablePrompts,
   onToolRefresh,
   isMounted,
-  visitKey = 0,
   onActionsReady,
   decorateOutgoingParts,
 }: WorkspaceSessionChatProps) {
@@ -158,13 +153,13 @@ function useWorkspaceSessionChatSurface({
   );
   const operations = useAgentOperations();
   const runtime = useRuntimeAvailabilityContext();
-  const { readModel, runtimeReadiness, canPrepare } = useWorkspaceChatReadiness(record, isActive);
+  const { readModel, runtimeReadiness, canPrepare } = useWorkspaceChatReadiness(record);
   const actions = useWorkspaceSessionChatActions(
     workspace,
     record,
     isMounted,
     canPrepare,
-    visitKey,
+    isActive,
   );
   const { isStarting, isStartupPending, pendingFirstMessage } = actions;
   const recordsError = readModel.workspaceSessionRecordsError;
@@ -194,7 +189,7 @@ function useWorkspaceSessionChatSurface({
   const runtimeData = useSessionRuntimeData({
     workspaceId: workspace.workspaceId,
     selectedSession:
-      identity && canLoadRuntime
+      identity && !isStarting
         ? {
             identity,
             runtimeProfileId: record.runtimeProfileId,
@@ -206,6 +201,7 @@ function useWorkspaceSessionChatSurface({
     runtimeReadinessState: runtimeReadiness.state,
     loadRuntimeCatalog: runtime.loadRepoRuntimeCatalog,
     readSessionTodos: operations.readSessionTodos,
+    enabled: isActive,
   });
   const modelTarget = useWorkspaceSessionModelTarget({
     workspaceId: workspace.workspaceId,
@@ -304,12 +300,16 @@ function useWorkspaceSessionChatSurface({
     canReplyToApprovals: canInteract,
     replyAgentApproval: operations.replyAgentApproval,
   });
+  const questionSessionScope = useMemo(
+    () => ({ kind: "repository" as const, workspaceId: workspace.workspaceId }),
+    [workspace.workspaceId],
+  );
   const questionActions = useAgentSessionQuestionActions({
     sessionIdentity: identity,
     pendingQuestions: chatState.pendingQuestions,
     canAnswerQuestions: canInteract,
     answerAgentQuestion: operations.answerAgentQuestion,
-    sessionScope: { kind: "repository", workspaceId: workspace.workspaceId },
+    sessionScope: questionSessionScope,
   });
   const isWaitingInput = isAgentSessionBlockedOnInput(chatState);
   const speedBlockedReason = blockedSpeedReason(picker.speed);
@@ -396,6 +396,61 @@ function useWorkspaceSessionChatSurface({
     sessionMentionScope,
     composerPrediction,
   });
+  const approvals = useMemo(
+    () => ({
+      canReply: canInteract,
+      isSubmittingByRequestId: approvalActions.isSubmittingApprovalByRequestId,
+      errorByRequestId: approvalActions.approvalReplyErrorByRequestId,
+      onReply: approvalActions.onReplyApproval,
+    }),
+    [
+      approvalActions.approvalReplyErrorByRequestId,
+      approvalActions.isSubmittingApprovalByRequestId,
+      approvalActions.onReplyApproval,
+      canInteract,
+    ],
+  );
+  const pendingQuestions = useMemo(
+    () => ({
+      canSubmit: canInteract,
+      isSubmittingByRequestId: questionActions.isSubmittingQuestionByRequestId,
+      onSubmit: questionActions.onSubmitQuestionAnswers,
+    }),
+    [
+      canInteract,
+      questionActions.isSubmittingQuestionByRequestId,
+      questionActions.onSubmitQuestionAnswers,
+    ],
+  );
+  const {
+    isResumingSession,
+    resumeSessionError,
+    resumeInterruptedTurn,
+    cancelUsageLimitAutoResume,
+  } = actions;
+  const interruptedTurnResume = useMemo(
+    () =>
+      buildWorkspaceInterruptedTurnResume({
+        canResume: canResumeSession,
+        identity,
+        session,
+        actions: {
+          isResumingSession,
+          resumeSessionError,
+          resumeInterruptedTurn,
+          cancelUsageLimitAutoResume,
+        },
+      }),
+    [
+      canResumeSession,
+      cancelUsageLimitAutoResume,
+      identity,
+      isResumingSession,
+      resumeInterruptedTurn,
+      resumeSessionError,
+      session,
+    ],
+  );
   const surface = useAgentChatSurfaceModel({
     transcript,
     chatSettings,
@@ -422,23 +477,9 @@ function useWorkspaceSessionChatSurface({
     sessionAccentColor: resolveAgentSessionAccentColor({ runtimeKind: record.runtimeKind }),
     subagentPendingApprovalCountBySessionKey,
     subagentPendingQuestionCountBySessionKey,
-    approvals: {
-      canReply: canInteract,
-      isSubmittingByRequestId: approvalActions.isSubmittingApprovalByRequestId,
-      errorByRequestId: approvalActions.approvalReplyErrorByRequestId,
-      onReply: approvalActions.onReplyApproval,
-    },
-    pendingQuestions: {
-      canSubmit: canInteract,
-      isSubmittingByRequestId: questionActions.isSubmittingQuestionByRequestId,
-      onSubmit: questionActions.onSubmitQuestionAnswers,
-    },
-    interruptedTurnResume: buildWorkspaceInterruptedTurnResume({
-      canResume: canResumeSession,
-      identity,
-      session,
-      actions,
-    }),
+    approvals,
+    pendingQuestions,
+    interruptedTurnResume,
     composer,
   });
   const pendingSubmittedComposer =
@@ -449,7 +490,7 @@ function useWorkspaceSessionChatSurface({
 }
 
 export function WorkspaceSessionChat(props: WorkspaceSessionChatProps): ReactElement {
-  const { workspace, record, visitKey = 0 } = props;
+  const { workspace, record } = props;
   const { surface, fork, pendingSubmittedComposer } = useWorkspaceSessionChatSurface(props);
   const topContent = useMemo(
     () => (
@@ -481,9 +522,5 @@ export function WorkspaceSessionChat(props: WorkspaceSessionChatProps): ReactEle
     }),
     [fork.actions, fork.dialog, record.id, surface, topContent],
   );
-  return (
-    <SessionViewShownActivity>
-      <AgentChatSurface model={model} visitKey={visitKey} />
-    </SessionViewShownActivity>
-  );
+  return <AgentChatSurface model={model} />;
 }

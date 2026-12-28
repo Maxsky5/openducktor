@@ -8,13 +8,7 @@ type Thread = { key: string; model: AgentChatThreadModel };
 type ThreadState = { activeKey: string; retained: Thread[] };
 
 /** Retains visited transcripts within the same limit as the parsed transcript cache. */
-export function AgentChatThreads({
-  model,
-  visitKey,
-}: {
-  model: AgentChatThreadModel;
-  visitKey: number;
-}) {
+export function AgentChatThreads({ model }: { model: AgentChatThreadModel }) {
   // The pane of a session that loads stays the pane of its rows, so the load shows in one place.
   const key =
     model.threadKey ??
@@ -53,7 +47,6 @@ export function AgentChatThreads({
             key={thread.key}
             model={thread.model}
             mode={thread.key === key ? "visible" : "hidden"}
-            visitKey={visitKey}
           />
         ))}
     </div>
@@ -63,22 +56,20 @@ export function AgentChatThreads({
 const ThreadPane = memo(function ThreadPane({
   model,
   mode,
-  visitKey,
 }: {
   model: AgentChatThreadModel;
   mode: "visible" | "hidden";
-  visitKey: number;
 }) {
   const [visit, setVisit] = useState({ mode, key: 0 });
   if (visit.mode !== mode) setVisit({ mode, key: visit.key + (mode === "visible" ? 1 : 0) });
   return (
     <Activity mode={mode}>
-      <ThreadContent model={model} visitKey={JSON.stringify([visit.key, visitKey])} />
+      <ThreadContent model={model} visitKey={visit.key} />
     </Activity>
   );
 });
 
-function ThreadContent({ model, visitKey }: { model: AgentChatThreadModel; visitKey: string }) {
+function ThreadContent({ model, visitKey }: { model: AgentChatThreadModel; visitKey: number }) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   useRegisterNotificationTranscript(rootRef, model.transcript);
   const containerRef = useRef<HTMLDivElement | null>(null);

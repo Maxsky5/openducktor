@@ -1,4 +1,5 @@
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import type { TerminalExcerpt } from "@openducktor/frontend-core/terminals/terminal-excerpt";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { badgeVariants } from "@/components/ui/badge-variants";
@@ -80,6 +81,7 @@ export function useComposerTerminalExcerptHover(draft: AgentChatComposerDraft) {
     cancelPendingClose();
     setTooltip(null);
   }, [cancelPendingClose]);
+  useOnSessionViewHide(clearTooltip);
 
   const scheduleClose = useCallback(() => {
     cancelPendingClose();

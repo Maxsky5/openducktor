@@ -2,7 +2,14 @@ import "../../test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
 import { render } from "@testing-library/react";
 import { type ReactElement, type ReactNode } from "react";
-import { SessionViewShownContext, useOnSessionViewHide } from "./session-view-context";
+import {
+  SessionViewShownContext,
+  SessionViewVisibilityBusContext,
+  type SessionViewVisibilityBus,
+  useOnSessionViewHide,
+  useOnSessionViewShow,
+  useSessionViewShownReader,
+} from "./session-view-context";
 
 function Harness({ onHide }: { onHide: () => void }): ReactElement {
   useOnSessionViewHide(onHide);
@@ -51,4 +58,92 @@ test("runs onHide when the content unmounts", () => {
 
   view.unmount();
   expect(onHide).toHaveBeenCalledTimes(1);
+});
+
+test("skips onHide on unmount when onUnmount is false while still running on view hide", () => {
+  const onHide = mock(() => {});
+  function ControlledOverlay(): ReactElement {
+    useOnSessionViewHide(onHide, { onUnmount: false });
+    return <p>overlay</p>;
+  }
+  const view = render(
+    <Shown isShown>
+      <ControlledOverlay />
+    </Shown>,
+  );
+  view.unmount();
+  expect(onHide).toHaveBeenCalledTimes(0);
+
+  const view2 = render(
+    <Shown isShown>
+      <ControlledOverlay />
+    </Shown>,
+  );
+  view2.rerender(
+    <Shown isShown={false}>
+      <ControlledOverlay />
+    </Shown>,
+  );
+  expect(onHide).toHaveBeenCalledTimes(1);
+  view2.unmount();
+  expect(onHide).toHaveBeenCalledTimes(1);
+});
+
+test("visibility bus notifies hide and show listeners without re-rendering subscribers", () => {
+  const hideListeners = new Set<() => void>();
+  const showListeners = new Set<() => void>();
+  let shown = true;
+  const bus: SessionViewVisibilityBus = {
+    isShown: () => shown,
+    subscribeHide: (listener) => {
+      hideListeners.add(listener);
+      return () => hideListeners.delete(listener);
+    },
+    subscribeShow: (listener) => {
+      showListeners.add(listener);
+      return () => showListeners.delete(listener);
+    },
+  };
+  const onHide = mock(() => {});
+  const onShow = mock(() => {});
+  let renders = 0;
+  function Subscriber(): ReactElement {
+    renders += 1;
+    useOnSessionViewHide(onHide, { onUnmount: false });
+    useOnSessionViewShow(onShow);
+    return <p>bus subscriber</p>;
+  }
+  const view = render(
+    <SessionViewVisibilityBusContext value={bus}>
+      <Subscriber />
+    </SessionViewVisibilityBusContext>,
+  );
+  expect(renders).toBe(1);
+
+  shown = false;
+  for (const listener of hideListeners) listener();
+  expect(onHide).toHaveBeenCalledTimes(1);
+  expect(renders).toBe(1);
+
+  shown = true;
+  for (const listener of showListeners) listener();
+  expect(onShow).toHaveBeenCalledTimes(1);
+  expect(renders).toBe(1);
+
+  view.unmount();
+  expect(onHide).toHaveBeenCalledTimes(1);
+});
+
+test("useSessionViewShownReader keeps function identity stable across re-renders", () => {
+  const readers: Array<() => boolean> = [];
+  function Reader({ tick }: { tick: number }): ReactElement {
+    readers.push(useSessionViewShownReader());
+    return <p>{tick}</p>;
+  }
+  const view = render(<Reader tick={1} />);
+  view.rerender(<Reader tick={2} />);
+  expect(readers).toHaveLength(2);
+  expect(readers[1]).toBe(readers[0]);
+  expect(readers[0]!()).toBe(true);
+  view.unmount();
 });

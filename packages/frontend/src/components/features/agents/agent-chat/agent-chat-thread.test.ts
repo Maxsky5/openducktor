@@ -2032,7 +2032,6 @@ describe("AgentChatThread", () => {
           AgentChatSettingsProvider,
           { value: settings },
           createElement(AgentChatThreads, {
-            visitKey: 0,
             model: completeThreadModel({
               ...baseModel,
               messagesContainerRef,

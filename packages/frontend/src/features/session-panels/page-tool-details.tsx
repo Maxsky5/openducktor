@@ -45,7 +45,7 @@ export const usePageToolDetails = (shownSessionKey: string | null): PageToolDeta
         : null,
     [isOpen, isShell, store, title],
   );
-  return { store, view, toolCallTab };
+  return useMemo(() => ({ store, view, toolCallTab }), [store, toolCallTab, view]);
 };
 
 /** Gives the tool details of the page to its transcripts and to its right panel. */

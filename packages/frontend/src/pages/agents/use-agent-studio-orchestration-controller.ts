@@ -17,6 +17,7 @@ import { useWorkspaceStateContext } from "@/state/app-state-contexts";
 import { useAgentModelFavorites } from "@openducktor/frontend-core/sessions/model-selection/use-agent-model-favorites";
 import type { AgentOperationsContextValue, RepoSettingsInput } from "@/types/state-slices";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import type { TaskArtifactsProps } from "@/components/features/task-artifacts/task-artifacts";
 import { roleOptionsForTask } from "@/lib/agent-role-presentation";
 import { buildRoleLabelByRole } from "./agents-page-view-model";
 import { useAgentStudioChatComposer } from "./chat-composer/use-agent-studio-chat-composer";
@@ -458,13 +459,18 @@ export function useAgentStudioOrchestrationController({
     composer,
   });
 
-  const artifactScope: Parameters<typeof useAgentStudioPageModels>[0]["artifactScope"] =
-    activeWorkspaceId && view.taskId
-      ? { workspaceId: activeWorkspaceId, taskId: view.taskId }
-      : null;
-  if (artifactScope && activeWorkspaceId) artifactScope.workspaceId = activeWorkspaceId;
-  if (artifactScope && view.selectedTask)
-    artifactScope.artifactSummary = view.selectedTask.artifactSummary;
+  const selectedTaskArtifactSummary = view.selectedTask?.artifactSummary;
+  const artifactScope = useMemo<TaskArtifactsProps | null>(() => {
+    if (!activeWorkspaceId || !view.taskId) return null;
+    if (selectedTaskArtifactSummary === undefined) {
+      return { workspaceId: activeWorkspaceId, taskId: view.taskId };
+    }
+    return {
+      workspaceId: activeWorkspaceId,
+      taskId: view.taskId,
+      artifactSummary: selectedTaskArtifactSummary,
+    };
+  }, [activeWorkspaceId, selectedTaskArtifactSummary, view.taskId]);
   const {
     agentStudioHeaderModel,
     sessionMcpControl,
@@ -472,11 +478,16 @@ export function useAgentStudioOrchestrationController({
     agentChatModel,
   } = useAgentStudioPageModels({ ...pageModelsArgs, artifactScope });
 
-  const pullRequestReview = resolvePullRequestReviewAvailability({
-    gitProviderContext,
-    gitProviderReadError,
-    linkedPullRequest: view.selectedTask?.pullRequest,
-  });
+  const linkedPullRequest = view.selectedTask?.pullRequest;
+  const pullRequestReview = useMemo(
+    () =>
+      resolvePullRequestReviewAvailability({
+        gitProviderContext,
+        gitProviderReadError,
+        linkedPullRequest,
+      }),
+    [gitProviderContext, gitProviderReadError, linkedPullRequest],
+  );
 
   return {
     repoSettings,

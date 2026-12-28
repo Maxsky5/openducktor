@@ -1,5 +1,6 @@
 import { type MouseEvent, type ReactElement, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { cn } from "@/lib/utils";
 
 const COMPOSER_CHIP_TOOLTIP_OFFSET = 8;
@@ -81,6 +82,7 @@ export function ComposerChipTooltip({
 /** Shows the tooltip of the chip under the pointer. A resize or a scroll hides it. */
 export const useComposerChipTooltip = () => {
   const [tooltip, setTooltip] = useState<ComposerChipTooltipState | null>(null);
+  useOnSessionViewHide(() => setTooltip(null));
 
   useLayoutEffect(() => {
     if (!tooltip) {

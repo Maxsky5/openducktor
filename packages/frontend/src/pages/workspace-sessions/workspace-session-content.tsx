@@ -151,17 +151,21 @@ export function WorkspaceSessionContent({
   const queryClient = useQueryClient();
   // The tools hook below gives the panel refresh, and the views above it need this callback first.
   const refreshRef = useRef<(() => Promise<void>) | null>(null);
+  const isPanelOpenRef = useRef(isPanelOpen);
+  useLayoutEffect(() => {
+    isPanelOpenRef.current = isPanelOpen;
+  }, [isPanelOpen]);
   /** Refreshes Git and files after a file save or a tool change. */
   const refreshAfterChange = useCallback(() => {
     refreshBranch();
-    const refresh = isPanelOpen ? refreshRef.current : null;
+    const refresh = isPanelOpenRef.current ? refreshRef.current : null;
     if (refresh) {
       // The panel shows a failed read.
       void refresh().catch(() => {});
       return;
     }
     if (workingDirectory) refreshFolderQueries(queryClient, checkout, workingDirectory);
-  }, [checkout, isPanelOpen, queryClient, refreshBranch, workingDirectory]);
+  }, [checkout, queryClient, refreshBranch, workingDirectory]);
   const isNarrow = useNarrowWindow();
   const openFile = panels.files.open;
   // A chat link keeps focus in the chat, so the user can keep reading.
@@ -217,6 +221,7 @@ export function WorkspaceSessionContent({
     refresh: refreshTools,
   } = useWorkspaceSessionTools({
     isVisible: isPanelOpen,
+    isPanelVisible: rightPanel.isVisible,
     onResolveGitConflict: conflictHelp.onResolve,
     conflictAssistanceBlockedReason: conflictHelp.blockedReason,
     conflictAssistanceIsStarting: conflictHelp.isStarting,
@@ -309,6 +314,10 @@ export function WorkspaceSessionContent({
     () => ({ directory: workingDirectory, isDraft }),
     [isDraft, workingDirectory],
   );
+  const rightPanelElement = useMemo(
+    () => <SessionPanel model={rightPanel} toolTabs={toolTabs} isShown={rightPanel.isVisible} />,
+    [rightPanel, toolTabs],
+  );
   return (
     <ChildSurfaceContext value={childSurface}>
       <SessionFileTabsContext value={fileTabs}>
@@ -334,13 +343,7 @@ export function WorkspaceSessionContent({
                     mainClassName="h-full min-h-0"
                     panelClassName="bg-panel"
                     main={mainContent}
-                    panel={
-                      <SessionPanel
-                        model={rightPanel}
-                        toolTabs={toolTabs}
-                        isShown={rightPanel.isVisible}
-                      />
-                    }
+                    panel={rightPanelElement}
                   />
                 </div>
               </BottomPanelSplit>

@@ -29,19 +29,35 @@ export type TaskExecutionToolsModel = {
 export function useTaskExecutionToolTabs(model: TaskExecutionToolsModel): ToolTabViews {
   const ciTabIndicator = useTaskExecutionCiTabIndicator(model.ciChecksModel?.queryInput);
   const { documentModel, gitModel, fileExplorerModel, ciChecksModel } = model;
+  const documentTab = useMemo(
+    () => ({
+      content: documentModel ? <TaskExecutionDocumentPanel model={documentModel} /> : null,
+    }),
+    [documentModel],
+  );
+  const diffsTab = useMemo(
+    () => ({ content: <AgentStudioGitPanel model={gitModel} /> }),
+    [gitModel],
+  );
+  const filesTab = useMemo(
+    () => ({ content: <TaskExecutionFileExplorerPanel model={fileExplorerModel} /> }),
+    [fileExplorerModel],
+  );
+  const ciChecksTab = useMemo(
+    () => ({
+      content: ciChecksModel ? <TaskExecutionCiChecksPanel model={ciChecksModel} /> : null,
+      ariaLabel: ciTabAriaLabel(PANEL_TAB_KIND_RULES.ci_checks.label, ciTabIndicator),
+      indicator: <TaskExecutionCiTabIconOverlay indicator={ciTabIndicator} />,
+    }),
+    [ciChecksModel, ciTabIndicator],
+  );
   return useMemo(
     () => ({
-      document: {
-        content: documentModel ? <TaskExecutionDocumentPanel model={documentModel} /> : null,
-      },
-      diffs: { content: <AgentStudioGitPanel model={gitModel} /> },
-      files: { content: <TaskExecutionFileExplorerPanel model={fileExplorerModel} /> },
-      ci_checks: {
-        content: ciChecksModel ? <TaskExecutionCiChecksPanel model={ciChecksModel} /> : null,
-        ariaLabel: ciTabAriaLabel(PANEL_TAB_KIND_RULES.ci_checks.label, ciTabIndicator),
-        indicator: <TaskExecutionCiTabIconOverlay indicator={ciTabIndicator} />,
-      },
+      document: documentTab,
+      diffs: diffsTab,
+      files: filesTab,
+      ci_checks: ciChecksTab,
     }),
-    [ciChecksModel, ciTabIndicator, documentModel, fileExplorerModel, gitModel],
+    [ciChecksTab, diffsTab, documentTab, filesTab],
   );
 }

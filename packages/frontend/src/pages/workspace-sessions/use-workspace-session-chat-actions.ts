@@ -47,7 +47,7 @@ export function useWorkspaceSessionChatActions(
   record: WorkspaceSession,
   isMounted: () => boolean,
   preparationEnabled = true,
-  visitKey = 0,
+  preparationActive = true,
 ) {
   const host = useHostClient();
   const store = useAgentSessionsContext();
@@ -149,11 +149,13 @@ export function useWorkspaceSessionChatActions(
   const preparation = useChatSessionPreparation({
     workspaceId: workspace.workspaceId,
     identity: recordIdentity,
-    targetKey: JSON.stringify([workspace.workspaceId, record.id, visitKey]),
+    targetKey: JSON.stringify([workspace.workspaceId, record.id]),
     enabled: shouldAutoPrepare,
+    isActive: preparationActive,
     prepare,
   });
-  const isStarting = shouldAutoPrepare && !preparation.ready && preparation.error === null;
+  const isStarting =
+    shouldAutoPrepare && preparationActive && !preparation.ready && preparation.error === null;
 
   const sendStandaloneMessage = async (
     parts: AgentUserMessagePart[],

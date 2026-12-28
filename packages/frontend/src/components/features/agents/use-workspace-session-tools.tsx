@@ -22,6 +22,8 @@ import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces
 
 type WorkspaceSessionToolsProps = {
   isVisible: boolean;
+  /** True while the tools panel itself is open, even when the owning session view is hidden. */
+  isPanelVisible?: boolean;
   onResolveGitConflict?: ResolveGitConflict;
   conflictAssistanceBlockedReason?: string | null;
   conflictAssistanceIsStarting?: boolean;
@@ -50,6 +52,7 @@ type WorkspaceSessionToolsProps = {
 /** The session shell owns this hook even when the tools view unmounts. */
 export function useWorkspaceSessionTools({
   isVisible,
+  isPanelVisible = isVisible,
   onResolveGitConflict,
   conflictAssistanceBlockedReason,
   conflictAssistanceIsStarting,
@@ -94,7 +97,7 @@ export function useWorkspaceSessionTools({
   const control = useSessionComparisonControl({
     checkout,
     target,
-    editable: isVisible && !isTargetReadOnly,
+    editable: isPanelVisible && !isTargetReadOnly,
     allowUpstream,
     applyTarget,
     helpText: "This choice applies only to this session. The session saves it.",

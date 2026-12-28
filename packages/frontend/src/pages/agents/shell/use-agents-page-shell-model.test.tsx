@@ -600,12 +600,14 @@ const registerModuleMocks = (): void => {
       () => repoSettingsState,
     ),
     spyOn(orchestrationShellModule, "useAgentsPageOrchestrationShellModel").mockImplementation(
-      ({
-        activeWorkspaceId,
-        gitProviderReadError,
-        isForegroundLoadingTasks,
-        routeSession,
-      }: OrchestrationShellArgs) => {
+      (args: OrchestrationShellArgs) => {
+        const {
+          activeWorkspaceId,
+          gitProviderReadError,
+          isForegroundLoadingTasks,
+          routeSession,
+          agentOperations,
+        } = args;
         lastOrchestrationGitProviderReadError = gitProviderReadError;
         if (
           lastOrchestrationSelectionSource !== routeSession.selection ||
@@ -637,6 +639,35 @@ const registerModuleMocks = (): void => {
 
         return {
           renderSideChat: () => null,
+          sideChatController: {
+            sideChats: args.sideChats,
+            activeWorkspaceId,
+            branches: args.branches,
+            runtimeDefinitions: args.runtimeDefinitions,
+            repoSettings: args.repoSettings,
+            gitProviderContext: args.gitProviderContext,
+            gitProviderReadError,
+            workspaceName: args.workspaceName,
+            workspaceCheckout: args.workspaceCheckout,
+            selection: lastOrchestrationSelection,
+            composer: { workspaceId: activeWorkspaceId, draftScope },
+            actions: {
+              scheduleQueryUpdate: routeSession.scheduleQueryUpdate,
+              openTaskDetails: args.openTaskDetails,
+              runTaskQuickAction: args.runTaskQuickAction,
+              runSessionStartWorkflow: args.runSessionStartWorkflow,
+              sendAgentMessage: agentOperations.sendAgentMessage,
+              assertCanPrepareSession: () => {},
+              continueInterruptedTurn: agentOperations.continueInterruptedTurn,
+              cancelUsageLimitAutoResume: agentOperations.cancelUsageLimitAutoResume,
+              stopAgentSession: agentOperations.stopAgentSession,
+              loadAgentSessionHistory: agentOperations.loadAgentSessionHistory,
+              updateAgentSessionModel: agentOperations.updateAgentSessionModel,
+              replyAgentApproval: agentOperations.replyAgentApproval,
+              answerAgentQuestion: agentOperations.answerAgentQuestion,
+              selectAgentStudioSelection: routeSession.selectAgentStudioSelection,
+            },
+          },
           orchestration: orchestrationState,
           orchestrationSelection: lastOrchestrationSelection,
           handleResolveRebaseConflict,

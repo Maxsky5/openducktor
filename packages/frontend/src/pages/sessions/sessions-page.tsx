@@ -2,6 +2,7 @@ import { taskHasSessionPage } from "@openducktor/workflows";
 import { AlertTriangle, LoaderCircle } from "lucide-react";
 import type { ReactElement } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router";
+import { useTopLevelPageActive } from "@/components/layout/top-level-page-visibility";
 import { Button } from "@/components/ui/button";
 import {
   buildSessionsPageHref,
@@ -29,6 +30,7 @@ import {
  */
 export function SessionsPage(): ReactElement {
   useSessionPanelLayoutPruning();
+  const isPageActive = useTopLevelPageActive();
   const activeWorkspace = useActiveWorkspace();
   const { tasks } = useTaskSnapshotContext();
   const [searchParams] = useSearchParams();
@@ -36,14 +38,16 @@ export function SessionsPage(): ReactElement {
   const sessionViews = useSessionViews({
     workspace: activeWorkspace,
     kind,
-    isReady: isSessionsWorkspaceReady(
-      searchParams.get(SESSIONS_QUERY_KEYS.workspace),
-      activeWorkspace?.workspaceId ?? null,
-    ),
+    isReady:
+      isPageActive &&
+      isSessionsWorkspaceReady(
+        searchParams.get(SESSIONS_QUERY_KEYS.workspace),
+        activeWorkspace?.workspaceId ?? null,
+      ),
   });
-  const workspaceMatch = useSessionsWorkspaceMatch(sessionViews.views);
+  const workspaceMatch = useSessionsWorkspaceMatch(sessionViews.views, isPageActive);
   const previewId =
-    workspaceMatch.kind === "pending"
+    isPageActive && workspaceMatch.kind === "pending"
       ? previewSessionViewId(sessionViews.views, `?${searchParams.toString()}`, kind)
       : null;
 
@@ -54,7 +58,7 @@ export function SessionsPage(): ReactElement {
       </div>
     );
   }
-  if (kind === "task" && workspaceMatch.kind === "ready") {
+  if (isPageActive && kind === "task" && workspaceMatch.kind === "ready") {
     const taskId = searchParams.get(TASK_SESSION_QUERY_KEYS.task);
     if (tasks.some((task) => task.id === taskId && !taskHasSessionPage(task))) {
       return <Navigate to={buildKanbanWorkspaceHref(activeWorkspace.workspaceId)} replace />;
@@ -62,28 +66,53 @@ export function SessionsPage(): ReactElement {
   }
   return (
     <>
-      {workspaceMatch.kind === "failed" ? (
-        <SessionsWorkspaceUnavailable
-          message={workspaceMatch.message}
-          retry={workspaceMatch.retry}
-          activeWorkspaceId={activeWorkspace.workspaceId}
+      {isPageActive ? (
+        <SessionsPageOverlay
+          workspaceMatch={workspaceMatch}
+          activeWorkspace={activeWorkspace}
+          kind={kind}
+          previewId={previewId}
         />
-      ) : null}
-      {workspaceMatch.kind === "pending" && previewId === null ? (
-        <SessionsStatus>Opening workspace…</SessionsStatus>
-      ) : null}
-      {/* The preview is inert while its workspace opens, so screen readers hear the status. */}
-      {workspaceMatch.kind === "pending" && previewId !== null ? (
-        <p role="status" className="sr-only">
-          Opening workspace…
-        </p>
-      ) : null}
-      {workspaceMatch.kind === "ready" && kind === null ? (
-        <SessionsEmptyState key={activeWorkspace.workspaceId} workspace={activeWorkspace} />
       ) : null}
       <SessionViews {...sessionViews} previewId={previewId} />
     </>
   );
+}
+
+function SessionsPageOverlay({
+  workspaceMatch,
+  activeWorkspace,
+  kind,
+  previewId,
+}: {
+  workspaceMatch: ReturnType<typeof useSessionsWorkspaceMatch>;
+  activeWorkspace: NonNullable<ReturnType<typeof useActiveWorkspace>>;
+  kind: ReturnType<typeof parseSessionsPageKind>;
+  previewId: string | null;
+}): ReactElement | null {
+  if (workspaceMatch.kind === "failed") {
+    return (
+      <SessionsWorkspaceUnavailable
+        message={workspaceMatch.message}
+        retry={workspaceMatch.retry}
+        activeWorkspaceId={activeWorkspace.workspaceId}
+      />
+    );
+  }
+  if (workspaceMatch.kind === "pending") {
+    // The preview is inert while its workspace opens, so screen readers hear the status.
+    return previewId === null ? (
+      <SessionsStatus>Opening workspace…</SessionsStatus>
+    ) : (
+      <p role="status" className="sr-only">
+        Opening workspace…
+      </p>
+    );
+  }
+  if (kind === null) {
+    return <SessionsEmptyState key={activeWorkspace.workspaceId} workspace={activeWorkspace} />;
+  }
+  return null;
 }
 
 function SessionsStatus({ children }: { children: string }): ReactElement {

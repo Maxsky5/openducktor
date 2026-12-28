@@ -1,12 +1,35 @@
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { ChevronRight } from "lucide-react";
+import { createContext, use } from "react";
 import type * as React from "react";
 import { cn } from "@/lib/utils";
 import { FLOATING_COLLISION_PADDING } from "./floating-collision-padding";
+import { useOverlayOpenState } from "./use-overlay-open-state";
+
+const DropdownMenuMountedContext = createContext(true);
 
 /** A menu that a button opens. Its items share the look of `ContextMenu`. */
-function DropdownMenu(props: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
-  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
+function DropdownMenu({
+  open,
+  defaultOpen,
+  onOpenChange,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
+  const { isOpen, mounted, handleOpenChange } = useOverlayOpenState({
+    open,
+    defaultOpen,
+    onOpenChange,
+  });
+  return (
+    <DropdownMenuMountedContext value={mounted}>
+      <DropdownMenuPrimitive.Root
+        data-slot="dropdown-menu"
+        open={isOpen}
+        onOpenChange={handleOpenChange}
+        {...props}
+      />
+    </DropdownMenuMountedContext>
+  );
 }
 
 function DropdownMenuTrigger(props: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>) {
@@ -19,6 +42,7 @@ function DropdownMenuContent({
   collisionPadding = FLOATING_COLLISION_PADDING,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+  if (!use(DropdownMenuMountedContext) && !props.forceMount) return null;
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content

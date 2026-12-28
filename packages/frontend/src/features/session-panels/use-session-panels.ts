@@ -902,12 +902,20 @@ export function useSessionPanels({
     actions,
   );
   const hasOwner = owner !== null;
+  const rightToggle = useMemo(
+    () => (hasOwner ? { isOpen: isRightOpen, onToggle: toggleRight } : null),
+    [hasOwner, isRightOpen, toggleRight],
+  );
+  const bottomToggle = useMemo(
+    () => ({ isAvailable: hasOwner, isOpen: isBottomOpen, onToggle: toggleBottom }),
+    [hasOwner, isBottomOpen, toggleBottom],
+  );
   return useMemo(
     () => ({
       right,
       bottom,
-      rightToggle: hasOwner ? { isOpen: isRightOpen, onToggle: toggleRight } : null,
-      bottomToggle: { isAvailable: hasOwner, isOpen: isBottomOpen, onToggle: toggleBottom },
+      rightToggle,
+      bottomToggle,
       runAction,
       startBlockedReason: terminals.startBlockedReason,
       canMove,
@@ -921,22 +929,19 @@ export function useSessionPanels({
     }),
     [
       bottom,
+      bottomToggle,
       bulkClose,
       canMove,
       dropTab,
       fileClose,
       files,
-      hasOwner,
-      isBottomOpen,
-      isRightOpen,
       moveTab,
       right,
+      rightToggle,
       runAction,
       terminalClose,
       terminals.platformError,
       terminals.startBlockedReason,
-      toggleBottom,
-      toggleRight,
     ],
   );
 }

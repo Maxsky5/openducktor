@@ -120,13 +120,29 @@ type AgentChatPaneProps = {
   chatModel: ComponentProps<typeof AgentChatSurface>["model"];
 };
 
-export function AgentsPageWorkspacePanes({
+export const AgentsPageWorkspacePanes = memo(function AgentsPageWorkspacePanes({
   workflowContent,
   chatContent,
   rightPanelContent,
   rightPanel,
 }: AgentsPageWorkspacePanesProps): ReactElement {
   const narrow = useNarrowWindow();
+  const main = useMemo(
+    () => (
+      <>
+        {workflowContent}
+        <div
+          className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+          style={PANEL_CONTAINMENT_STYLE}
+        >
+          <div className="min-h-0 flex-1 overflow-hidden" data-testid="agent-studio-chat-pane">
+            {chatContent}
+          </div>
+        </div>
+      </>
+    ),
+    [chatContent, workflowContent],
+  );
   return (
     <SessionPanelSplit
       fillsGroup={narrow && isChildPanelKind(rightPanel.activeKind)}
@@ -137,25 +153,13 @@ export function AgentsPageWorkspacePanes({
       separatorLabel="Resize right panel"
       className="h-full min-h-0 overflow-hidden"
       mainClassName="flex h-full min-h-0 flex-col overflow-hidden"
-      main={
-        <>
-          {workflowContent}
-          <div
-            className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
-            style={PANEL_CONTAINMENT_STYLE}
-          >
-            <div className="min-h-0 flex-1 overflow-hidden" data-testid="agent-studio-chat-pane">
-              {chatContent}
-            </div>
-          </div>
-        </>
-      }
+      main={main}
       panel={rightPanelContent}
     />
   );
-}
+});
 
-export function AgentsPageWorkspace({
+export const AgentsPageWorkspace = memo(function AgentsPageWorkspace({
   hasSelectedTask,
   unavailableTaskId,
   headerContent,
@@ -212,16 +216,12 @@ export function AgentsPageWorkspace({
       </SessionFileTabsContext>
     </div>
   );
-}
+});
 
 const MemoizedAgentChatPane = memo(function AgentChatPane({
   chatModel,
 }: AgentChatPaneProps): ReactElement {
-  return (
-    <SessionViewShownActivity>
-      <AgentChatSurface model={chatModel} />
-    </SessionViewShownActivity>
-  );
+  return <AgentChatSurface model={chatModel} />;
 });
 
 type AgentsPageLayoutModel = {
@@ -257,7 +257,9 @@ type AgentsPageLayoutProps = {
 
 const EMPTY_PENDING_COUNTS: Record<string, number> = {};
 
-export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement {
+export const AgentsPageLayout = memo(function AgentsPageLayout({
+  model,
+}: AgentsPageLayoutProps): ReactElement {
   const {
     chatFileLinkOwner,
     chatArtifactLinkOwner,
@@ -350,48 +352,48 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
       subagents,
     ],
   );
-  // Header dialogs and menus sit in portals, so the header leaves as soon as the view hides.
+  const repoActions = useMemo(
+    () =>
+      activeWorkspace ? (
+        <SessionRepoActions
+          workspace={activeWorkspace}
+          terminal={{
+            startBlockedReason: panels.startBlockedReason,
+            onRunAction: panels.runAction,
+          }}
+        />
+      ) : null,
+    [activeWorkspace, panels.runAction, panels.startBlockedReason],
+  );
+  // Keep the header mounted directly under the session view so warm switches do not tear down or
+  // remount its buttons, menus, and tooltips. Open overlays close via `useOnSessionViewHide`.
   const headerContent = useMemo(
     () => (
-      <WhileSessionViewShown>
-        <AgentStudioHeader
-          model={chatHeaderModel}
-          mcpControl={<SessionDetailsOverlay {...sessionDetails} />}
-          repoActions={
-            activeWorkspace ? (
-              <SessionRepoActions
-                workspace={activeWorkspace}
-                terminal={{
-                  startBlockedReason: panels.startBlockedReason,
-                  onRunAction: panels.runAction,
-                }}
-              />
-            ) : null
-          }
-          openIn={
-            <SessionOpenInAction
-              contextMode={openInContextMode}
-              targetPath={openInTargetPath}
-              disabledReason={openInDisabledReason}
-            />
-          }
-          viewControls={
-            <SessionViewControls bottom={panels.bottomToggle} right={panels.rightToggle} />
-          }
-        />
-      </WhileSessionViewShown>
+      <AgentStudioHeader
+        model={chatHeaderModel}
+        mcpControl={<SessionDetailsOverlay {...sessionDetails} />}
+        repoActions={repoActions}
+        openIn={
+          <SessionOpenInAction
+            contextMode={openInContextMode}
+            targetPath={openInTargetPath}
+            disabledReason={openInDisabledReason}
+          />
+        }
+        viewControls={
+          <SessionViewControls bottom={panels.bottomToggle} right={panels.rightToggle} />
+        }
+      />
     ),
     [
-      activeWorkspace,
       chatHeaderModel,
       sessionDetails,
+      repoActions,
       openInContextMode,
       openInTargetPath,
       openInDisabledReason,
       panels.bottomToggle,
       panels.rightToggle,
-      panels.runAction,
-      panels.startBlockedReason,
     ],
   );
   const { workflowSteps, selectedRole, agentStudioReady, onWorkflowStepSelect } = chatHeaderModel;
@@ -524,4 +526,4 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
       </PageToolDetailsProvider>
     </ComposerTerminalTargetProvider>
   );
-}
+});

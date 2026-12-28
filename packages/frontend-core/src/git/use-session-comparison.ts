@@ -9,7 +9,7 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { connectionHost } from "../connection/client-connection";
 import { errorMessage } from "../lib/errors";
 import { targetBranchSelectionValue } from "../lib/target-branch";
@@ -78,13 +78,46 @@ export function useSessionComparison(input: SessionComparisonInput) {
     enabled: input.enabled && canCheck(input),
   });
   const state = comparisonState(input, comparison);
-  return {
-    target: input.target,
-    refreshStep: comparisonRefreshStep(queryClient, input, state.resolvedTarget),
-    contextKey,
-    cacheKey: input.branchKey,
-    ...state,
-  };
+  const { failure, isPending, resolvedTarget, unavailableReason } = state;
+  const { repo, workingDirectory, target, branchKey } = input;
+  const checkable = canCheck(input);
+  const refreshStep = useMemo(
+    () =>
+      comparisonRefreshStep(
+        queryClient,
+        {
+          checkable,
+          repo,
+          workingDirectory,
+          target,
+          branchKey,
+        },
+        resolvedTarget,
+      ),
+    [branchKey, checkable, queryClient, repo, resolvedTarget, target, workingDirectory],
+  );
+  return useMemo(
+    () => ({
+      target,
+      refreshStep,
+      contextKey,
+      cacheKey: branchKey,
+      failure,
+      isPending,
+      resolvedTarget,
+      unavailableReason,
+    }),
+    [
+      branchKey,
+      contextKey,
+      failure,
+      isPending,
+      refreshStep,
+      resolvedTarget,
+      target,
+      unavailableReason,
+    ],
+  );
 }
 
 const canCheck = (input: SessionComparisonInput): boolean =>
@@ -98,11 +131,13 @@ const canCheck = (input: SessionComparisonInput): boolean =>
 /** The fetch and target check of this render. Both use its keys, so a late step stays in it. */
 function comparisonRefreshStep(
   queryClient: QueryClient,
-  input: SessionComparisonInput,
+  input: Pick<SessionComparisonInput, "repo" | "workingDirectory" | "target" | "branchKey"> & {
+    checkable: boolean;
+  },
   resolvedTarget: string | null,
 ): GitRefreshComparison | null {
-  const { repo, workingDirectory, target, branchKey } = input;
-  if (!canCheck(input) || repo === null || workingDirectory === null || target === null) {
+  const { checkable, repo, workingDirectory, target, branchKey } = input;
+  if (!checkable || repo === null || workingDirectory === null || target === null) {
     return null;
   }
   const targetBranch =

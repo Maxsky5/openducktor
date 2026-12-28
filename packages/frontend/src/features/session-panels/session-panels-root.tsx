@@ -9,6 +9,7 @@ import { useCommandPalettePageCommands } from "@/features/command-palette/comman
 import { Ban, Plus } from "lucide-react";
 import {
   createContext,
+  memo,
   type ReactElement,
   type ReactNode,
   use,
@@ -91,25 +92,21 @@ function PanelTabDragPreview({
 }
 
 /**
- * Gives both session panels one drag and drop context, so a terminal tab can move between them.
- * It also renders the terminal close confirmation of the page.
+ * Owns visibility-gated command palette registration and portal close dialogs in a sibling leaf so
+ * toggling `useSessionViewShown()` or `useSessionViewActive()` does not re-render `DndContext`.
  */
-export function SessionPanelsRoot({
+function SessionPanelsRootEffects({
   panels,
-  isActive = true,
-  children,
+  isActive,
 }: {
   panels: SessionPanelsModel;
-  isActive?: boolean;
-  children: ReactNode;
-}): ReactElement {
-  const sensors = useTabDragSensors();
+  isActive: boolean;
+}): ReactElement | null {
   // The confirmation sits in a portal, so it leaves as soon as its view hides.
   const isViewShown = useSessionViewShown();
   const isViewActive = useSessionViewActive();
   const showsConfirmation = isViewShown && isViewActive && isActive;
-  const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
-  const { right, bottom, canMove, onMove, onDrop, platformError } = panels;
+  const { right, bottom } = panels;
   const { candidate, onCancel } = panels.terminalClose;
   useCommandPalettePageCommands(
     isViewActive && isActive
@@ -158,6 +155,40 @@ export function SessionPanelsRoot({
   }, [showsConfirmation, bulkCandidate, cancelBulkClose]);
   const fileClose = panels.fileClose;
   const fileTabs = useSessionFileTabs();
+
+  if (!showsConfirmation) return null;
+  return (
+    <>
+      <TerminalCloseDialog model={panels.terminalClose} />
+      <FileDiscardDialog
+        open={fileClose.candidate !== null}
+        onKeepEditing={fileClose.onKeepEditing}
+        onDiscard={() => fileClose.onDiscard(fileTabs?.onDiscardDrafts)}
+      />
+      <BulkCloseDialog
+        model={panels.bulkClose}
+        onConfirm={() => panels.bulkClose.onConfirm(fileTabs?.onDiscardDrafts)}
+      />
+    </>
+  );
+}
+
+/**
+ * Gives both session panels one drag and drop context, so a terminal tab can move between them.
+ * It also renders the terminal close confirmation of the page.
+ */
+export const SessionPanelsRoot = memo(function SessionPanelsRoot({
+  panels,
+  isActive = true,
+  children,
+}: {
+  panels: SessionPanelsModel;
+  isActive?: boolean;
+  children: ReactNode;
+}): ReactElement {
+  const sensors = useTabDragSensors();
+  const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
+  const { right, bottom, canMove, onMove, onDrop, platformError } = panels;
 
   useEffect(() => {
     if (!platformError) return;
@@ -243,20 +274,7 @@ export function SessionPanelsRoot({
           ) : null}
         </DragOverlay>
       </DndContext>
-      {showsConfirmation && <TerminalCloseDialog model={panels.terminalClose} />}
-      {showsConfirmation && (
-        <FileDiscardDialog
-          open={fileClose.candidate !== null}
-          onKeepEditing={fileClose.onKeepEditing}
-          onDiscard={() => fileClose.onDiscard(fileTabs?.onDiscardDrafts)}
-        />
-      )}
-      {showsConfirmation && (
-        <BulkCloseDialog
-          model={panels.bulkClose}
-          onConfirm={() => panels.bulkClose.onConfirm(fileTabs?.onDiscardDrafts)}
-        />
-      )}
+      <SessionPanelsRootEffects panels={panels} isActive={isActive} />
     </SessionPanelMovesContext>
   );
-}
+});

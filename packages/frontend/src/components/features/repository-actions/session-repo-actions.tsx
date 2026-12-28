@@ -1,7 +1,7 @@
 import type { RepoAction } from "@openducktor/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Play } from "lucide-react";
-import type { ReactElement } from "react";
+import { type ReactElement, useCallback } from "react";
 import { useSettingsModal } from "@/components/features/settings/settings-modal";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -21,8 +21,11 @@ export function SessionRepoActions({ workspace, terminal }: Props): ReactElement
   // A settings save invalidates this query, so new actions show without a reload.
   const { data: repoConfig, error } = useQuery(repoConfigQueryOptions(workspace.workspaceId));
   const { openSettings } = useSettingsModal();
-  const manageActions = (): void =>
-    openSettings({ deepLink: { kind: "repository-actions", workspaceId: workspace.workspaceId } });
+  const { workspaceId } = workspace;
+  const manageActions = useCallback(
+    (): void => openSettings({ deepLink: { kind: "repository-actions", workspaceId } }),
+    [openSettings, workspaceId],
+  );
   if (!repoConfig)
     return error ? (
       <ActionsUnavailable message={`Could not load repository actions: ${errorMessage(error)}`} />

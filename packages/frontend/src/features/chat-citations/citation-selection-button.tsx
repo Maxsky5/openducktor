@@ -1,4 +1,5 @@
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import {
   type ChatCitationSelector,
   type ChatCitationSource,
@@ -125,6 +126,12 @@ export const CitationSelectionButton = memo(function CitationSelectionButton({
   const [target, setTarget] = useState<SelectionTarget | null>(null);
   const [draft, setDraft] = useState<CommentDraft | null>(null);
   const [comment, setComment] = useState("");
+
+  useOnSessionViewHide(() => {
+    setTarget(null);
+    setDraft(null);
+    setComment("");
+  });
 
   useEffect(() => {
     const container = containerRef.current;

@@ -255,14 +255,33 @@ export function useAgentChatTranscriptNavigation({
     const landed = landedJumpRef.current;
     const landedRowKey = landed?.scrollTop === container.scrollTop ? landed.rowKey : null;
     const viewport = container.getBoundingClientRect();
+    if (viewport.height === 0 && viewport.width === 0) {
+      return null;
+    }
     const activeLine = viewport.top + JUMP_TOP_MARGIN_PX + 1;
-    // Mounted rows render in row window order, so their position plus the window start is their index.
+    // Mounted rows render in top-to-bottom row window order, so binary search finds the first
+    // visible row in O(log N) layout reads instead of measuring every row above the viewport.
     const mountedRows = readMountedRows(container);
+    const rowCount = mountedRows.length;
+    if (rowCount === 0) {
+      return null;
+    }
+    let low = 0;
+    let high = rowCount;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      const row = mountedRows[mid];
+      if (!row || row.getBoundingClientRect().bottom <= viewport.top) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
     let firstVisible = -1;
     let lastVisible = -1;
     let activeLineRow = -1;
     let landedRow = -1;
-    for (let index = 0; index < mountedRows.length; index += 1) {
+    for (let index = low; index < rowCount; index += 1) {
       const row = mountedRows[index];
       if (!row) {
         continue;
@@ -286,6 +305,15 @@ export function useAgentChatTranscriptNavigation({
     }
     if (firstVisible < 0) {
       return null;
+    }
+    // Preserve landed-row matching when the landed row is above `low` (e.g. collapsed height).
+    if (landedRow < 0 && landedRowKey !== null) {
+      for (let index = low - 1; index >= 0; index -= 1) {
+        if (mountedRows[index]?.dataset.rowKey === landedRowKey) {
+          landedRow = index;
+          break;
+        }
+      }
     }
 
     const start = committedRef.current.windowStart;

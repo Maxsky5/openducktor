@@ -1,6 +1,6 @@
 import type { GitLocalChanges } from "@openducktor/contracts";
 import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   continuedCheckoutRead,
   localChangesQueryOptions,
@@ -124,19 +124,25 @@ export function useGitPanelReads({
       setForegroundReads((count) => count - 1);
     }
   }, []);
+  const canReadRef = useRef(canRead);
+  const comparisonReadyRef = useRef(comparisonReady);
+  useLayoutEffect(() => {
+    canReadRef.current = canRead;
+    comparisonReadyRef.current = comparisonReady;
+  }, [canRead, comparisonReady]);
   const historyDirectory = workingDir ?? checkout?.repoPath ?? null;
   const readLocal = useCallback(async (): Promise<void> => {
-    if (!canRead) return;
+    if (!canReadRef.current) return;
     await inForeground(
       queryClient.refetchQueries(
         { queryKey: localKey, exact: true, type: "active" },
         { throwOnError: true },
       ),
     );
-  }, [canRead, inForeground, localKey, queryClient]);
+  }, [inForeground, localKey, queryClient]);
   const readComparison = useCallback(
     async (historyFailure: "reject" | "show"): Promise<void> => {
-      if (!comparisonReady || checkout === null || historyDirectory === null) return;
+      if (!comparisonReadyRef.current || checkout === null || historyDirectory === null) return;
       await inForeground(
         Promise.all([
           queryClient.refetchQueries(
@@ -149,17 +155,18 @@ export function useGitPanelReads({
         ]),
       );
     },
-    [checkout, comparisonKey, comparisonReady, historyDirectory, inForeground, queryClient],
+    [checkout, comparisonKey, historyDirectory, inForeground, queryClient],
   );
   const readInBackground = useCallback(async (): Promise<void> => {
-    if (!canRead || checkout === null || historyDirectory === null) return;
+    if (!canReadRef.current || checkout === null || historyDirectory === null) return;
     // A scheduled fetch can move the target, so History reads again too.
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: localKey, exact: true }),
-      comparisonReady && queryClient.invalidateQueries({ queryKey: comparisonKey, exact: true }),
+      comparisonReadyRef.current &&
+        queryClient.invalidateQueries({ queryKey: comparisonKey, exact: true }),
       refreshGitHistoryQueries(queryClient, checkout, historyDirectory, { throwOnError: false }),
     ]);
-  }, [canRead, checkout, comparisonKey, comparisonReady, historyDirectory, localKey, queryClient]);
+  }, [checkout, comparisonKey, historyDirectory, localKey, queryClient]);
   const markStale = useCallback(async (): Promise<void> => {
     if (checkout === null || historyDirectory === null) return;
     await markGitWorkingDirectoryStale(queryClient, checkout, historyDirectory);
@@ -189,16 +196,29 @@ export function useGitPanelReads({
     () => ({ uncommitted: localLoaded, target: comparisonLoaded }),
     [comparisonLoaded, localLoaded],
   );
-  return {
-    scopeStatesByScope,
-    loadedScopesByScope,
-    isLoading: foregroundReads > 0 || (canRead && local.isPending),
-    readLocal,
-    readComparison,
-    readInBackground,
-    markStale,
-    applyLocalChanges,
-  };
+  const isLoading = foregroundReads > 0 || (canRead && local.isPending);
+  return useMemo(
+    () => ({
+      scopeStatesByScope,
+      loadedScopesByScope,
+      isLoading,
+      readLocal,
+      readComparison,
+      readInBackground,
+      markStale,
+      applyLocalChanges,
+    }),
+    [
+      applyLocalChanges,
+      isLoading,
+      loadedScopesByScope,
+      markStale,
+      readComparison,
+      readInBackground,
+      readLocal,
+      scopeStatesByScope,
+    ],
+  );
 }
 
 /**

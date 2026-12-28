@@ -438,34 +438,24 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
           if (archiveTarget !== null) setArchiveTarget(null);
         }}
       />
-      {isActive && (
-        <WhileSessionViewShown>
-          <FileTabsLeaveDialog
-            dialog={fileTabsLeave.dialog}
-            onShowFile={(file) => panels.files.open(file, { focus: true })}
-          />
-        </WhileSessionViewShown>
-      )}
-      {isActive && (
-        <WhileSessionViewShown>
-          <BulkCloseDialog model={switchQuestion} onConfirm={switchQuestion.onConfirm} />
-        </WhileSessionViewShown>
-      )}
-      {isActive && (
-        <WhileSessionViewShown>
-          <WorkspaceSessionDialogs
-            key={workspace.workspaceId}
-            workspace={workspace}
-            archiveTarget={archiveTarget}
-            archivePending={archive.isPending}
-            onArchiveCloseAutoFocus={(event) => archiveCloseAutoFocusRef.current?.(event)}
-            onArchive={beginArchive}
-            onArchiveClose={() => {
-              setArchiveTarget(null);
-            }}
-          />
-        </WhileSessionViewShown>
-      )}
+      <WhileSessionViewShown>
+        <FileTabsLeaveDialog
+          dialog={fileTabsLeave.dialog}
+          onShowFile={(file) => panels.files.open(file, { focus: true })}
+        />
+        <BulkCloseDialog model={switchQuestion} onConfirm={switchQuestion.onConfirm} />
+        <WorkspaceSessionDialogs
+          key={workspace.workspaceId}
+          workspace={workspace}
+          archiveTarget={archiveTarget}
+          archivePending={archive.isPending}
+          onArchiveCloseAutoFocus={(event) => archiveCloseAutoFocusRef.current?.(event)}
+          onArchive={beginArchive}
+          onArchiveClose={() => {
+            setArchiveTarget(null);
+          }}
+        />
+      </WhileSessionViewShown>
     </div>
   );
 });
@@ -598,35 +588,42 @@ const WorkspaceSessionActiveContent = memo(function WorkspaceSessionActiveConten
       ),
     [draftId, draftActions, draftHeaderSlot, viewControls, workspace],
   );
+  const repoActions = useMemo(
+    () => (
+      <SessionRepoActions
+        workspace={workspace}
+        terminal={{
+          startBlockedReason: panels.startBlockedReason,
+          onRunAction: panels.runAction,
+        }}
+      />
+    ),
+    [panels.runAction, panels.startBlockedReason, workspace],
+  );
+  const mcpControl = useMemo(
+    () =>
+      selected ? (
+        <WorkspaceSessionDetails workspace={workspace} record={selected} panels={panels} />
+      ) : null,
+    [panels, selected, workspace],
+  );
   return (
     <>
       {draftId !== null && <div ref={setDraftHeaderSlot} className="shrink-0" />}
-      {/* Header dialogs and menus sit in portals, so the header leaves as soon as the view hides. */}
+      {/* Keep the header mounted directly so warm switches do not tear down its effects. */}
       {selected && (
-        <WhileSessionViewShown>
-          <WorkspaceSessionHeader
-            key={selected.id}
-            workspace={workspace}
-            record={selected}
-            repoActions={
-              <SessionRepoActions
-                workspace={workspace}
-                terminal={{
-                  startBlockedReason: panels.startBlockedReason,
-                  onRunAction: panels.runAction,
-                }}
-              />
-            }
-            mcpControl={
-              <WorkspaceSessionDetails workspace={workspace} record={selected} panels={panels} />
-            }
-            viewControls={viewControls}
-            onArchive={header.onArchive}
-            isArchiving={header.isArchiving}
-            chromeReveal={header.chromeReveal}
-            startupTitleFallback={header.startupTitleFallback}
-          />
-        </WhileSessionViewShown>
+        <WorkspaceSessionHeader
+          key={selected.id}
+          workspace={workspace}
+          record={selected}
+          repoActions={repoActions}
+          mcpControl={mcpControl}
+          viewControls={viewControls}
+          onArchive={header.onArchive}
+          isArchiving={header.isArchiving}
+          chromeReveal={header.chromeReveal}
+          startupTitleFallback={header.startupTitleFallback}
+        />
       )}
       {subject ? (
         <WorkspaceSessionContent
@@ -695,7 +692,7 @@ const findCatalogModelEntry = (
   );
 };
 
-function WorkspaceSessionDetails({
+const WorkspaceSessionDetails = memo(function WorkspaceSessionDetails({
   workspace,
   record,
   panels,
@@ -778,6 +775,13 @@ function WorkspaceSessionDetails({
     disabled: isStartupPending || record.archivedAt !== null,
   };
 
+  const pullRequestMergeChoice = useMemo(
+    () => (
+      <WorkspaceSessionPullRequestMergeChoice workspaceId={workspace.workspaceId} record={record} />
+    ),
+    [record, workspace.workspaceId],
+  );
+
   return (
     <SessionDetailsOverlay
       roleLabel={record.roleSnapshot?.name ?? null}
@@ -792,15 +796,10 @@ function WorkspaceSessionDetails({
       externalSessionId={record.externalSessionId}
       contextUsage={contextUsage}
       mcp={mcp}
-      pullRequestMergeChoice={
-        <WorkspaceSessionPullRequestMergeChoice
-          workspaceId={workspace.workspaceId}
-          record={record}
-        />
-      }
+      pullRequestMergeChoice={pullRequestMergeChoice}
     />
   );
-}
+});
 
 function WorkspaceSessionUnavailable({ onDismiss }: { onDismiss: () => void }): ReactElement {
   return (

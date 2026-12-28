@@ -93,6 +93,7 @@ export function useAgentsPageRouteSessionModel({
     isWorkspaceStateLoaded,
     navigationPersistenceError,
     updateQuery,
+    writeQueryNow,
   } = useAgentStudioQuerySync({
     activeWorkspaceId,
     agentStudioState,
@@ -151,7 +152,9 @@ export function useAgentsPageRouteSessionModel({
     sessionExternalIdParam,
     hasExplicitRoleParam,
     roleFromQuery,
-    scheduleQueryUpdate,
+    // Write user-initiated role/session selections directly to the router URL so SessionViews
+    // switches immediately without first re-rendering the departing AgentsPage in a transition.
+    scheduleQueryUpdate: writeQueryNow,
     requestContextTransition,
   });
   const selectAgentStudioSelection: SelectAgentStudioSelection = applyAgentStudioSelection;

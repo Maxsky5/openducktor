@@ -87,4 +87,16 @@ describe("useRuntimeReadiness", () => {
       await harness.unmount();
     }
   });
+
+  test("preserves object identity across re-renders when derived readiness is unchanged", async () => {
+    const harness = await mountReadinessHook(createHostRuntimeStatusContextValue());
+
+    try {
+      const first = harness.getLatest();
+      await harness.update(undefined);
+      expect(harness.getLatest()).toBe(first);
+    } finally {
+      await harness.unmount();
+    }
+  });
 });

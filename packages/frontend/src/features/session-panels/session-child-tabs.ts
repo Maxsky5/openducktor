@@ -267,6 +267,11 @@ export function useSessionNativeRows(
   return useSessionSubagentSource(session, chat, links).rows;
 }
 
+const EMPTY_PENDING_APPROVALS: readonly import("@openducktor/frontend-core/types/agent-orchestrator").AgentApprovalRequest[] =
+  [];
+const EMPTY_PENDING_QUESTIONS: readonly import("@openducktor/frontend-core/types/agent-orchestrator").AgentQuestionRequest[] =
+  [];
+
 /** The direct subagent rows of a session, and the transcript and session that they come from. */
 function useSessionSubagentSource(
   session: ChildRowsSession | null,
@@ -283,8 +288,8 @@ function useSessionSubagentSource(
   });
   const pending = useSubagentPendingInputCounts({
     sessionIdentity: session,
-    pendingApprovals: session?.pendingApprovals ?? [],
-    pendingQuestions: session?.pendingQuestions ?? [],
+    pendingApprovals: session?.pendingApprovals ?? EMPTY_PENDING_APPROVALS,
+    pendingQuestions: session?.pendingQuestions ?? EMPTY_PENDING_QUESTIONS,
   });
   // The session object changes with each subagent message. The parent changes only with its fields,
   // so the subagent tree keeps its levels.
