@@ -5,7 +5,6 @@ import {
   isCodexAppServerCommandRequestMethod,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
   isCodexAppServerFileMutationRequestMethod,
-  isCodexAppServerPermissionRequestMethod,
   type RuntimeApprovalReplyOutcome,
   type RuntimeApprovalRequestType,
 } from "@openducktor/contracts";
@@ -76,7 +75,7 @@ export const classifyCodexRequestMutation = (
 const classifyApprovalRequestType = (
   request: CodexServerRequestRecord,
 ): RuntimeApprovalRequestType => {
-  if (isCodexAppServerPermissionRequestMethod(request.method)) {
+  if (request.method === CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_PERMISSIONS_REQUEST_APPROVAL) {
     return "permission_grant";
   }
   if (isCodexAppServerCommandRequestMethod(request.method)) {

@@ -9,19 +9,14 @@ import { z } from "zod";
 import { agentMessageQueueSnapshotSchema } from "./agent-message-delivery-schemas";
 import { agentSessionGoalSchema } from "./agent-session-goal-schemas";
 import { isoTimestampSchema } from "./string-schemas";
+import { runtimeApprovalReplyOutcomeSchema, runtimeKindSchema } from "./agent-runtime-schemas";
 import {
-  runtimeApprovalReplyOutcomeSchema,
-  runtimeApprovalRequestTypeSchema,
-  runtimeKindSchema,
-} from "./agent-runtime-schemas";
-import {
+  agentPendingApprovalRequestFields,
   agentSessionTranscriptEventSchema,
-  agentToolDataSchema,
 } from "./agent-session-event-schemas";
 import {
   agentPendingRequestIdSchema,
   agentSessionPendingQuestionRequestSchema,
-  projectApprovalGrantSchema,
 } from "./agent-session-pending-schemas";
 import {
   agentModelSelectionSchema,
@@ -69,39 +64,8 @@ export type AgentSessionActivity = z.infer<typeof agentSessionActivitySchema>;
 
 export const agentSessionLivePendingApprovalRequestSchema = z
   .object({
+    ...agentPendingApprovalRequestFields,
     requestId: agentPendingRequestIdSchema,
-    requestType: runtimeApprovalRequestTypeSchema,
-    title: z.string(),
-    summary: z.string().optional(),
-    details: z.string().optional(),
-    affectedPaths: z.array(z.string()).optional(),
-    command: z
-      .object({
-        command: z.string(),
-        workingDirectory: z.string().optional(),
-      })
-      .strict()
-      .optional(),
-    action: z
-      .object({
-        name: z.string(),
-        description: z.string().optional(),
-      })
-      .strict()
-      .optional(),
-    tool: z
-      .object({
-        name: z.string(),
-        title: z.string().optional(),
-        input: agentToolDataSchema.optional(),
-      })
-      .strict()
-      .optional(),
-    mutation: z.enum(["mutating", "read_only", "unknown"]).optional(),
-    supportedReplyOutcomes: z.array(runtimeApprovalReplyOutcomeSchema).optional(),
-    persistentGrant: projectApprovalGrantSchema.optional(),
-    /** A reject also cancels the other pending requests of the same group. */
-    rejectGroupId: z.string().trim().min(1).optional(),
   })
   .strict();
 export type AgentSessionLivePendingApprovalRequest = z.infer<
@@ -415,35 +379,31 @@ export const agentSessionLiveEnvelopeSchema = z.discriminatedUnion("type", [
 ]);
 export type AgentSessionLiveEnvelope = z.infer<typeof agentSessionLiveEnvelopeSchema>;
 
-export type AgentSessionLiveStateEnvelope = Extract<
+const agentSessionLiveStateEnvelopeTypeValues = [
+  "snapshot",
+  "session_upsert",
+  "session_removed",
+  "task_session_records_updated",
+  "session_operation_updated",
+  "submission_acknowledged",
+  "task_completion_updated",
+  "message_queue_updated",
+  "usage_limit_auto_resume_updated",
+] as const satisfies readonly AgentSessionLiveEnvelope["type"][];
+type AgentSessionLiveStateEnvelope = Extract<
   AgentSessionLiveEnvelope,
-  {
-    type:
-      | "snapshot"
-      | "session_upsert"
-      | "session_removed"
-      | "task_session_records_updated"
-      | "session_operation_updated"
-      | "submission_acknowledged"
-      | "task_completion_updated"
-      | "message_queue_updated"
-      | "usage_limit_auto_resume_updated";
-  }
+  { type: (typeof agentSessionLiveStateEnvelopeTypeValues)[number] }
 >;
+
+const agentSessionLiveStateEnvelopeTypes: ReadonlySet<string> = new Set(
+  agentSessionLiveStateEnvelopeTypeValues,
+);
 
 /** Reports whether the envelope carries live state that a later snapshot covers. */
 export const isAgentSessionLiveStateEnvelope = (
   envelope: AgentSessionLiveEnvelope,
 ): envelope is AgentSessionLiveStateEnvelope =>
-  envelope.type === "snapshot" ||
-  envelope.type === "session_upsert" ||
-  envelope.type === "session_removed" ||
-  envelope.type === "task_session_records_updated" ||
-  envelope.type === "session_operation_updated" ||
-  envelope.type === "submission_acknowledged" ||
-  envelope.type === "task_completion_updated" ||
-  envelope.type === "message_queue_updated" ||
-  envelope.type === "usage_limit_auto_resume_updated";
+  agentSessionLiveStateEnvelopeTypes.has(envelope.type);
 
 export const agentSessionLiveListInputSchema = runnerWorkspaceRefSchema;
 export type AgentSessionLiveListInput = z.infer<typeof agentSessionLiveListInputSchema>;

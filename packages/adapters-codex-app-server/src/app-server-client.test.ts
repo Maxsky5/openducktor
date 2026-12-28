@@ -17,7 +17,6 @@ describe("createCodexAppServerClient", () => {
               supportedReasoningEfforts: [],
               defaultReasoningEffort: "medium",
               inputModalities: ["text"],
-              supportsPersonality: true,
               isDefault: true,
             },
           ],
@@ -26,9 +25,7 @@ describe("createCodexAppServerClient", () => {
       },
     };
 
-    await expect(createCodexAppServerClient(transport).modelList()).rejects.toThrow(
-      "additionalSpeedTiers",
-    );
+    await expect(createCodexAppServerClient(transport).modelList()).rejects.toThrow("serviceTiers");
   });
 
   test("sends cwd-scoped skills/list requests", async () => {

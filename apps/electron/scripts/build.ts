@@ -1,7 +1,7 @@
-import { cp } from "node:fs/promises";
+import { cp, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanDirectory, runCommand } from "@openducktor/build-tools";
+import { runCommand } from "@openducktor/build-tools";
 import {
   type SqliteMigrationCopyPlan,
   sqliteMigrationCopyPlans,
@@ -91,7 +91,7 @@ export const copyProcessNativeModuleEffect = (): Effect.Effect<void, ElectronOpe
 const buildElectronPackageEffect = (): Effect.Effect<void, ElectronOperationErrorAggregate> =>
   Effect.gen(function* () {
     yield* Effect.tryPromise({
-      try: () => cleanDirectory(join(packageRoot, "dist")),
+      try: () => rm(join(packageRoot, "dist"), { force: true, recursive: true }),
       catch: (cause) =>
         new ElectronOperationError({
           operation: "electron.build.clean-dist",

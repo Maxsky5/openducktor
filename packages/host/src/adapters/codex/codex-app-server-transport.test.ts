@@ -7,7 +7,6 @@ import {
   type CodexAppServerProtocolMessage,
   type CodexAppServerStreamEvent,
 } from "../../ports/codex-app-server-port";
-import type { CodexAppServerServerNotificationMethod } from "../../ports/codex-app-server-protocol";
 import { HostValidationError } from "../../effect/host-errors";
 import { createCodexAppServerTransport } from "./codex-app-server-transport";
 import type { CodexChildProcess } from "./codex-app-server-transport-types";
@@ -229,7 +228,7 @@ describe("createCodexAppServerTransport", () => {
       emitted.push(event),
     );
     const notification = {
-      method: "model/safetyBuffering/updated" satisfies CodexAppServerServerNotificationMethod,
+      method: "model/safetyBuffering/updated",
       params: {
         threadId: "thread-1",
         turnId: "turn-1",

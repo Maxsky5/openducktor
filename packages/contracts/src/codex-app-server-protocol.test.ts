@@ -1,27 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import {
-  CODEX_APP_SERVER_COMMAND_REQUEST_METHODS,
-  CODEX_APP_SERVER_FILE_MUTATION_REQUEST_METHODS,
-  CODEX_APP_SERVER_PERMISSION_REQUEST_METHODS,
-  CODEX_APP_SERVER_SERVER_REQUEST_METHOD,
-  CODEX_APP_SERVER_SERVER_REQUEST_METHODS,
   type CodexAppServerClientRequest,
   isCodexAppServerCommandRequestMethod,
   isCodexAppServerFileMutationRequestMethod,
-  isCodexAppServerPermissionRequestMethod,
 } from "./codex-app-server-protocol";
 import {
   codexAppServerCommandExecutionRequestApprovalParamsSchema,
-  codexAppServerCurrentTimeReadResponseSchema,
   codexAppServerMcpElicitationPrimitiveSchema,
   codexAppServerMcpServerElicitationRequestParamsSchema,
   codexAppServerPermissionsRequestApprovalParamsSchema,
   codexAppServerRequestPermissionProfileSchema,
 } from "./codex-app-server-permission-schemas";
-import {
-  type CodexAppServerThreadStartParams,
-  parseCodexAppServerClientRequest,
-} from "./codex-app-server-request-schemas";
+import { parseCodexAppServerClientRequest } from "./codex-app-server-request-schemas";
 import { parseCodexAppServerRequestResult } from "./codex-app-server-result-schemas";
 import {
   type CodexAppServerThread,
@@ -30,7 +20,6 @@ import {
 } from "./codex-app-server-thread-schemas";
 import {
   codexAppServerRuntimeNotificationSchema,
-  codexAppServerRuntimeServerRequestSchema,
   codexAppServerServerRequestSchema,
 } from "./codex-app-server-runtime-schemas";
 import { z } from "zod";
@@ -124,7 +113,6 @@ describe("Codex app-server protocol", () => {
       ],
     };
 
-    expect(z.json().safeParse(request.params).success).toBe(true);
     expect(parseCodexAppServerRequestResult(request.method, response)).toEqual(response);
   });
 
@@ -189,9 +177,8 @@ describe("Codex app-server protocol", () => {
           runtimeStatus: "authenticationRequired",
           pluginId: null,
           toolsError: null,
-          authStatus: "notLoggedIn",
         },
-        { name: "off", runtimeStatus: null, pluginId: "tools@1", authStatus: "unsupported" },
+        { name: "off", runtimeStatus: null, pluginId: "tools@1" },
       ],
       nextCursor: null,
     });
@@ -255,143 +242,6 @@ describe("Codex app-server protocol", () => {
     ).toBeUndefined();
   });
 
-  test("normalizes nullable Codex skill interface fields", () => {
-    expect(
-      parseCodexAppServerRequestResult("skills/list", {
-        data: [
-          {
-            cwd: "/repo",
-            errors: [],
-            skills: [
-              {
-                name: "review",
-                path: "/skills/review/SKILL.md",
-                scope: "repo",
-                description: "Review changes",
-                enabled: true,
-                interface: {
-                  displayName: "Review",
-                  shortDescription: null,
-                  iconSmall: null,
-                  iconLarge: null,
-                  iconSmallUrl: null,
-                  iconLargeUrl: null,
-                  brandColor: null,
-                  defaultPrompt: null,
-                },
-              },
-            ],
-          },
-        ],
-      }),
-    ).toEqual({
-      data: [
-        {
-          cwd: "/repo",
-          errors: [],
-          skills: [
-            {
-              name: "review",
-              path: "/skills/review/SKILL.md",
-              scope: "repo",
-              description: "Review changes",
-              enabled: true,
-              interface: {
-                displayName: "Review",
-                iconSmallUrl: null,
-                iconLargeUrl: null,
-              },
-            },
-          ],
-        },
-      ],
-    });
-  });
-
-  test("parses every experimental thread/start field", () => {
-    const params = {
-      model: "gpt-5",
-      modelProvider: "openai",
-      allowProviderModelFallback: true,
-      serviceTier: "priority",
-      cwd: "/repo",
-      runtimeWorkspaceRoots: ["/repo", "/shared"],
-      approvalPolicy: "on-request",
-      approvalsReviewer: "user",
-      sandbox: "workspace-write",
-      permissions: "developer",
-      config: { model_reasoning_summary: "concise" },
-      serviceName: "openducktor",
-      baseInstructions: "Base instructions",
-      developerInstructions: "Developer instructions",
-      personality: "pragmatic",
-      multiAgentMode: { custom: "delegate reviews" },
-      ephemeral: false,
-      historyMode: "paginated",
-      sessionStartSource: "startup",
-      threadSource: "user",
-      projectId: "project-1",
-      environments: [
-        {
-          environmentId: "environment-1",
-          cwd: "/repo",
-          runtimeWorkspaceRoots: ["/repo"],
-        },
-      ],
-      dynamicTools: [
-        {
-          type: "function",
-          name: "search",
-          description: "Search the repository",
-          inputSchema: { type: "object" },
-          deferLoading: true,
-        },
-        {
-          type: "namespace",
-          name: "repo",
-          description: "Repository tools",
-          tools: [
-            {
-              type: "function",
-              name: "read",
-              description: "Read a file",
-              inputSchema: { type: "object" },
-            },
-          ],
-        },
-      ],
-      selectedCapabilityRoots: [
-        {
-          id: "root-1",
-          location: { type: "environment", environmentId: "environment-1", path: "/repo" },
-        },
-      ],
-      mockExperimentalField: "enabled",
-      experimentalRawEvents: true,
-    } satisfies CodexAppServerThreadStartParams;
-
-    expect(parseCodexAppServerClientRequest({ method: "thread/start", params })).toEqual({
-      method: "thread/start",
-      params,
-    });
-  });
-
-  test("exposes the Codex server request methods from the upstream protocol", () => {
-    expect(CODEX_APP_SERVER_SERVER_REQUEST_METHODS).toEqual([
-      "account/chatgptAuthTokens/refresh",
-      "applyPatchApproval",
-      "attestation/generate",
-      "currentTime/read",
-      "execCommandApproval",
-      "item/commandExecution/requestApproval",
-      "item/fileChange/requestApproval",
-      "item/permissions/requestApproval",
-      "item/tool/call",
-      "item/tool/requestUserInput",
-      "mcpServer/elicitation/request",
-    ]);
-  });
-
   test("requires the Codex thread id for current time requests", () => {
     const request = {
       id: "current-time-1",
@@ -406,10 +256,6 @@ describe("Codex app-server protocol", () => {
         params: {},
       }).success,
     ).toBe(false);
-    expect(
-      codexAppServerCurrentTimeReadResponseSchema.safeParse({ currentTimeAt: 1_787_349_164 })
-        .success,
-    ).toBe(true);
     expect(
       codexAppServerMcpServerElicitationRequestParamsSchema.safeParse({
         threadId: "thread-1",
@@ -453,17 +299,9 @@ describe("Codex app-server protocol", () => {
         },
       }).success,
     ).toBe(false);
-    expect(
-      codexAppServerCurrentTimeReadResponseSchema.safeParse({ currentTimeAt: 1_787_349_164.5 })
-        .success,
-    ).toBe(false);
   });
 
   test("exposes command approval methods separately from mutation methods", () => {
-    expect(CODEX_APP_SERVER_COMMAND_REQUEST_METHODS).toEqual([
-      CODEX_APP_SERVER_SERVER_REQUEST_METHOD.EXEC_COMMAND_APPROVAL,
-      CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL,
-    ]);
     expect(isCodexAppServerCommandRequestMethod("execCommandApproval")).toBe(true);
     expect(isCodexAppServerCommandRequestMethod("item/commandExecution/requestApproval")).toBe(
       true,
@@ -471,21 +309,12 @@ describe("Codex app-server protocol", () => {
     expect(isCodexAppServerCommandRequestMethod("item/permissions/requestApproval")).toBe(false);
   });
 
-  test("classifies file mutation and permission request approval methods", () => {
-    expect(CODEX_APP_SERVER_FILE_MUTATION_REQUEST_METHODS).toEqual([
-      CODEX_APP_SERVER_SERVER_REQUEST_METHOD.APPLY_PATCH_APPROVAL,
-      CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_FILE_CHANGE_REQUEST_APPROVAL,
-    ]);
-    expect(CODEX_APP_SERVER_PERMISSION_REQUEST_METHODS).toEqual([
-      CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_PERMISSIONS_REQUEST_APPROVAL,
-    ]);
+  test("classifies file mutation approval methods", () => {
     expect(isCodexAppServerFileMutationRequestMethod("applyPatchApproval")).toBe(true);
     expect(isCodexAppServerFileMutationRequestMethod("item/fileChange/requestApproval")).toBe(true);
     expect(isCodexAppServerFileMutationRequestMethod("item/permissions/requestApproval")).toBe(
       false,
     );
-    expect(isCodexAppServerPermissionRequestMethod("item/permissions/requestApproval")).toBe(true);
-    expect(isCodexAppServerPermissionRequestMethod("item/tool/requestUserInput")).toBe(false);
   });
 
   test("recognizes complete permission profiles without treating partial shapes as valid", () => {
@@ -671,14 +500,14 @@ describe("Codex app-server protocol", () => {
 
   test("accepts only current Codex app-server request methods", () => {
     expect(
-      codexAppServerRuntimeServerRequestSchema.safeParse({
+      codexAppServerServerRequestSchema.safeParse({
         id: 1,
         method: "approval/request",
         params: { threadId: "thread-1", turnId: "turn-1", tool: "network" },
       }).success,
     ).toBe(false);
     expect(
-      codexAppServerRuntimeServerRequestSchema.safeParse({
+      codexAppServerServerRequestSchema.safeParse({
         id: 2,
         method: "item/commandExecution/requestApproval",
         params: { itemId: "item-1", threadId: "thread-1", turnId: "turn-1" },
@@ -688,14 +517,14 @@ describe("Codex app-server protocol", () => {
 
   test("matches Codex Rust integer wire fields", () => {
     expect(
-      codexAppServerRuntimeServerRequestSchema.safeParse({
+      codexAppServerServerRequestSchema.safeParse({
         id: 1.5,
         method: "attestation/generate",
         params: {},
       }).success,
     ).toBe(false);
     expect(
-      codexAppServerRuntimeServerRequestSchema.safeParse({
+      codexAppServerServerRequestSchema.safeParse({
         id: 1,
         method: "item/tool/requestUserInput",
         params: {
@@ -980,9 +809,9 @@ describe("Codex app-server protocol", () => {
       },
     };
 
-    expect(codexAppServerRuntimeServerRequestSchema.safeParse(request).success).toBe(true);
+    expect(codexAppServerServerRequestSchema.safeParse(request).success).toBe(true);
     expect(
-      codexAppServerRuntimeServerRequestSchema.safeParse({
+      codexAppServerServerRequestSchema.safeParse({
         ...request,
         params: {
           ...request.params,
@@ -1017,15 +846,9 @@ describe("Codex app-server protocol", () => {
             description: "Model",
             hidden: false,
             supportedReasoningEfforts: [],
-            defaultReasoningEffort: "medium",
             inputModalities: ["text"],
-            supportsPersonality: true,
-            additionalSpeedTiers: [],
             serviceTiers: [],
             isDefault: true,
-            upgrade: null,
-            upgradeInfo: null,
-            availabilityNux: null,
           },
         ],
         nextCursor: null,

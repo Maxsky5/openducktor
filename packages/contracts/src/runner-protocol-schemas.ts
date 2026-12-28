@@ -124,7 +124,6 @@ export const runnerChannelInputSchema = z.union([
   runnerChannelRequestSchema,
   runnerChannelCancelSchema,
 ]);
-export type RunnerChannelInput = z.infer<typeof runnerChannelInputSchema>;
 
 /** The answer of the server to `runner.hello`. */
 export const runnerWelcomeSchema = z.object({
@@ -213,7 +212,6 @@ export const runnerChannelMessageSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({ type: z.literal("journal_fault"), message: z.string().min(1) }),
 ]);
-export type RunnerChannelMessage = z.infer<typeof runnerChannelMessageSchema>;
 
 /** The frame type of any message of a runner link, also of a kind that this build does not know. */
 export const runnerChannelFrameTypeSchema = z.object({ type: z.string() });

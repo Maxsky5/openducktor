@@ -41,7 +41,7 @@ describe("agent-runtime capability policies", () => {
     ).toEqual([]);
   });
 
-  test("reports workflow and baseline compatibility errors by requirement class", () => {
+  test("reports missing workflow tool support", () => {
     const descriptor = withCapabilities({
       workflow: {
         ...OPENCODE_RUNTIME_DESCRIPTOR.capabilities.workflow,
@@ -50,7 +50,7 @@ describe("agent-runtime capability policies", () => {
     });
 
     expect(validateRuntimeDefinitionForOpenDucktor(descriptor)).toEqual([
-      "[workflow] missing OpenDucktor workflow tool support",
+      "missing OpenDucktor workflow tool support",
     ]);
   });
 
@@ -63,10 +63,10 @@ describe("agent-runtime capability policies", () => {
     });
 
     expect(getRuntimeDescriptorCapabilityConfigErrors(descriptor)).toEqual([
-      "[workflow] read-only roles must auto-reject mutating approval requests",
+      "read-only roles must auto-reject mutating approval requests",
     ]);
     expect(validateRuntimeDefinitionForOpenDucktor(descriptor)).toEqual([
-      "[workflow] runtime descriptor schema violation at capabilities.approvals.readOnlyAutoRejectSafe: Read-only roles must auto-reject mutating approval requests.",
+      "runtime descriptor schema violation at capabilities.approvals.readOnlyAutoRejectSafe: Read-only roles must auto-reject mutating approval requests.",
     ]);
   });
 
@@ -135,8 +135,8 @@ describe("agent-runtime capability policies", () => {
     };
 
     expect(validateRuntimeDefinitionForOpenDucktor(invariantViolation)).toEqual([
-      "[optional_enhancement] runtime descriptor schema violation at capabilities.promptInput.supportedParts: Runtime descriptors that support slash commands must declare slash command prompt parts.",
-      "[optional_enhancement] runtime descriptor schema violation at capabilities.promptInput.supportedParts: Runtime descriptors that support file search must declare file or folder prompt references.",
+      "runtime descriptor schema violation at capabilities.promptInput.supportedParts: Runtime descriptors that support slash commands must declare slash command prompt parts.",
+      "runtime descriptor schema violation at capabilities.promptInput.supportedParts: Runtime descriptors that support file search must declare file or folder prompt references.",
     ]);
 
     const staleFlatCapability = {
@@ -148,7 +148,7 @@ describe("agent-runtime capability policies", () => {
     };
 
     expect(validateRuntimeDefinitionForOpenDucktor(staleFlatCapability)).toEqual([
-      '[baseline] runtime descriptor schema violation at capabilities: Unrecognized key: "supportsFileSearch"',
+      'runtime descriptor schema violation at capabilities: Unrecognized key: "supportsFileSearch"',
     ]);
   });
 
@@ -164,11 +164,11 @@ describe("agent-runtime capability policies", () => {
 
     expect(() => validateRuntimeDefinitionForOpenDucktor(malformedDescriptor)).not.toThrow();
     expect(validateRuntimeDefinitionForOpenDucktor(malformedDescriptor)).toEqual([
-      "[baseline] runtime descriptor schema violation at capabilities.workflow: Invalid input: expected object, received undefined",
+      "runtime descriptor schema violation at capabilities.workflow: Invalid input: expected object, received undefined",
     ]);
   });
 
-  test("classifies item-level history fidelity invariants as launch-scoped", () => {
+  test("reports broken item-level history fidelity invariants", () => {
     const descriptor = withCapabilities({
       history: {
         ...OPENCODE_RUNTIME_DESCRIPTOR.capabilities.history,
@@ -179,12 +179,12 @@ describe("agent-runtime capability policies", () => {
     });
 
     expect(validateRuntimeDefinitionForOpenDucktor(descriptor)).toEqual([
-      "[launch_scoped] runtime descriptor schema violation at capabilities.history.stableItemIds: Runtime descriptors with item-level history fidelity must expose stable item IDs.",
-      "[launch_scoped] runtime descriptor schema violation at capabilities.history.exposesCompletionState: Runtime descriptors with item-level history fidelity must expose item completion state.",
+      "runtime descriptor schema violation at capabilities.history.stableItemIds: Runtime descriptors with item-level history fidelity must expose stable item IDs.",
+      "runtime descriptor schema violation at capabilities.history.exposesCompletionState: Runtime descriptors with item-level history fidelity must expose item completion state.",
     ]);
   });
 
-  test("classifies fork target invariants as launch-scoped", () => {
+  test("reports a session fork without a fork target", () => {
     const descriptor = withCapabilities({
       sessionLifecycle: {
         ...OPENCODE_RUNTIME_DESCRIPTOR.capabilities.sessionLifecycle,
@@ -195,11 +195,11 @@ describe("agent-runtime capability policies", () => {
     });
 
     expect(validateRuntimeDefinitionForOpenDucktor(descriptor)).toEqual([
-      "[launch_scoped] runtime descriptor schema violation at capabilities.sessionLifecycle.forkTargets: Runtime descriptors that support session forks must declare at least one fork target.",
+      "runtime descriptor schema violation at capabilities.sessionLifecycle.forkTargets: Runtime descriptors that support session forks must declare at least one fork target.",
     ]);
   });
 
-  test("prefers shared capability class mappings over broad schema path fallbacks", () => {
+  test("reports broken approval and structured input capabilities", () => {
     const approvalDescriptor = withCapabilities({
       approvals: {
         ...OPENCODE_RUNTIME_DESCRIPTOR.capabilities.approvals,
@@ -217,10 +217,10 @@ describe("agent-runtime capability policies", () => {
     const structuredInputDescriptor = withCapabilities(malformedCapabilities);
 
     expect(validateRuntimeDefinitionForOpenDucktor(approvalDescriptor)).toEqual([
-      "[workflow] runtime descriptor schema violation at capabilities.approvals.supportedReplyOutcomes: Runtime descriptors with approval requests must support at least one approval reply outcome.",
+      "runtime descriptor schema violation at capabilities.approvals.supportedReplyOutcomes: Runtime descriptors with approval requests must support at least one approval reply outcome.",
     ]);
     expect(validateRuntimeDefinitionForOpenDucktor(structuredInputDescriptor)).toEqual([
-      "[workflow] runtime descriptor schema violation at capabilities.structuredInput.supportsQuestions: Invalid input: expected boolean, received string",
+      "runtime descriptor schema violation at capabilities.structuredInput.supportsQuestions: Invalid input: expected boolean, received string",
     ]);
   });
 
@@ -311,7 +311,7 @@ describe("agent-runtime capability policies", () => {
     });
 
     expect(validateRuntimeDefinitionsForOpenDucktor([descriptor])).toEqual([
-      "Runtime 'opencode' is incompatible with OpenDucktor: [workflow] missing OpenDucktor workflow tool support",
+      "Runtime 'opencode' is incompatible with OpenDucktor: missing OpenDucktor workflow tool support",
     ]);
   });
 

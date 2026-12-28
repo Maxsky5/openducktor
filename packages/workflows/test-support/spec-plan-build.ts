@@ -1,5 +1,6 @@
 import {
   createDefaultNotificationSettings,
+  notificationSettingsSchema,
   promptOverrideKey,
   ROLE_INSTRUCTIONS_PROMPT_ID,
   type NotificationSettings,
@@ -10,8 +11,13 @@ import { specPlanBuildWorkflow } from "../src/builtin/spec-plan-build/workflow";
 export const emptyArtifactSummary = () => specPlanBuildWorkflow.emptyArtifactSummary();
 
 /** The default notification settings, with the notifications of the Spec, Plan, Build workflow. */
-export const createSpecPlanBuildNotificationSettings = (): NotificationSettings =>
-  createDefaultNotificationSettings(specPlanBuildWorkflow.notificationDefaults());
+export const createSpecPlanBuildNotificationSettings = (): NotificationSettings => {
+  const settings = createDefaultNotificationSettings();
+  return notificationSettingsSchema.parse({
+    ...settings,
+    kinds: { ...settings.kinds, ...specPlanBuildWorkflow.notificationDefaults() },
+  });
+};
 
 /** The override key of a prompt of the Spec, Plan, Build workflow. */
 export const specPlanBuildPromptKey = (promptId: string): string =>

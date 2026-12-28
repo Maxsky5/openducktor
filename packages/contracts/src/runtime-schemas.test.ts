@@ -129,7 +129,7 @@ const invalidRuntimeDescriptorCases: RuntimeDescriptorInvalidCase[] =
   runtimeDescriptorInvalidCasesFixture;
 
 describe("runtime schemas", () => {
-  test("formats runtime descriptor schema issues with capability ownership", () => {
+  test("formats runtime descriptor schema issues with the descriptor path", () => {
     expect(
       formatRuntimeDescriptorSchemaIssue({
         path: ["capabilities", "history", "stableItemIds"],
@@ -137,7 +137,7 @@ describe("runtime schemas", () => {
           "Runtime descriptors with item-level history fidelity must expose stable item IDs.",
       }),
     ).toBe(
-      "[launch_scoped] runtime descriptor schema violation at capabilities.history.stableItemIds: Runtime descriptors with item-level history fidelity must expose stable item IDs.",
+      "runtime descriptor schema violation at capabilities.history.stableItemIds: Runtime descriptors with item-level history fidelity must expose stable item IDs.",
     );
 
     expect(
@@ -146,7 +146,7 @@ describe("runtime schemas", () => {
         message: 'Unrecognized key: "supportsAttachLiveSessions"',
       }),
     ).toBe(
-      '[baseline] runtime descriptor schema violation at capabilities.supportsAttachLiveSessions: Unrecognized key: "supportsAttachLiveSessions"',
+      'runtime descriptor schema violation at capabilities.supportsAttachLiveSessions: Unrecognized key: "supportsAttachLiveSessions"',
     );
   });
 

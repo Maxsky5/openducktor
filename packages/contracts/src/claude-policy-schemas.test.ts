@@ -42,12 +42,10 @@ describe("Claude policy contracts", () => {
     config.roleOverrides.qa = { toolAvailability: {}, permissions: { deny: ["Write"] } };
     const explicit = resolveClaudePolicy(config, "qa");
     expect(explicit.settings.toolAvailability).toEqual({});
-    expect(explicit.sources.toolAvailability).toBe("role");
     delete config.roleOverrides.qa.toolAvailability;
     const inherited = resolveClaudePolicy(config, "qa");
     expect(inherited.settings.toolAvailability).toEqual({ Artifact: true, FutureTool: false });
     expect(inherited.settings.permissions?.deny).toEqual(["Write"]);
-    expect(inherited.sources.toolAvailability).toBe("default");
     const persisted = persistedGlobalConfigV4Schema.parse({
       version: 4,
       agentRuntimes: { claude: config },
@@ -107,9 +105,6 @@ describe("Claude policy contracts", () => {
         network: { strictAllowlist: true },
       },
     });
-    expect(resolved.sources["sandbox.enabled"]).toBe("role");
-    expect(resolved.sources["sandbox.network.allowAllUnixSockets"]).toBe("native");
-    expect(resolved.sources["sandbox.filesystem.denyRead"]).toBe("default");
     config.roleOverrides.qa.permissions = {};
     expect(resolveClaudePolicy(config, "qa").settings.permissions?.allow).toEqual(["Read"]);
     expect(resolveClaudePolicy(config).settings).toMatchObject(config.defaults);

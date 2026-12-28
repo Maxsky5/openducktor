@@ -34,7 +34,6 @@ export const handoffTargetSchema = z.strictObject({
   destination: agentModelSelectionSchema.extend({ runtimeKind: runtimeKindSchema }),
   submissionId: id,
 });
-export type HandoffTarget = z.infer<typeof handoffTargetSchema>;
 
 export const handoffLinkSchema = z.strictObject({
   /** The runner of both sessions. */
@@ -47,7 +46,6 @@ export const handoffLinkSchema = z.strictObject({
 export type HandoffLink = z.infer<typeof handoffLinkSchema>;
 
 export const chatHandoffReadSchema = z.strictObject({ links: z.array(handoffLinkSchema) });
-export type ChatHandoffRead = z.infer<typeof chatHandoffReadSchema>;
 
 export const handoffContextPrefixSchema = z.strictObject({
   version: z.literal(1),

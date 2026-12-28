@@ -8,7 +8,6 @@ export type {
   CodexAppServerRespondError,
   CodexAppServerRespondResult,
   CodexAppServerServerNotification,
-  CodexAppServerServerNotificationMethod,
   CodexAppServerServerRequest,
   CodexAppServerServerRequestMethod,
   CodexAppServerThreadTurnsListParams,

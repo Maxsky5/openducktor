@@ -20,32 +20,30 @@ export const runtimeKindSchema = knownRuntimeKindSchema;
 export type RuntimeKind = KnownRuntimeKind;
 
 export const runtimeProvisioningModeSchema = z.enum(["host_managed", "external"]);
-export type RuntimeProvisioningMode = z.infer<typeof runtimeProvisioningModeSchema>;
+
+const createUniqueArraySchema = <T extends z.ZodTypeAny>(schema: T, message: string) =>
+  z.array(schema).refine((items) => new Set(items).size === items.length, { message });
 
 export const runtimeSupportedScopeValues = ["workspace", "task", "build"] as const;
 export const runtimeSupportedScopeSchema = z.enum(runtimeSupportedScopeValues);
 export type RuntimeSupportedScope = z.infer<typeof runtimeSupportedScopeSchema>;
 
-export const runtimeSupportedScopesSchema = z
-  .array(runtimeSupportedScopeSchema)
-  .min(1)
-  .refine((scopes) => new Set(scopes).size === scopes.length, {
-    message: "Supported runtime scopes must be unique.",
-  });
+export const runtimeSupportedScopesSchema = createUniqueArraySchema(
+  runtimeSupportedScopeSchema,
+  "Supported runtime scopes must be unique.",
+).min(1);
 
 export const runtimeSubagentExecutionModeValues = ["foreground", "background"] as const;
 export const runtimeSubagentExecutionModeSchema = z.enum(runtimeSubagentExecutionModeValues);
 export type RuntimeSubagentExecutionMode = z.infer<typeof runtimeSubagentExecutionModeSchema>;
 
-export const runtimeSupportedSubagentExecutionModesSchema = z
-  .array(runtimeSubagentExecutionModeSchema)
-  .refine((modes) => new Set(modes).size === modes.length, {
-    message: "Supported subagent execution modes must be unique.",
-  });
+export const runtimeSupportedSubagentExecutionModesSchema = createUniqueArraySchema(
+  runtimeSubagentExecutionModeSchema,
+  "Supported subagent execution modes must be unique.",
+);
 
 export const runtimeHistoryFidelityValues = ["none", "message", "item"] as const;
 export const runtimeHistoryFidelitySchema = z.enum(runtimeHistoryFidelityValues);
-export type RuntimeHistoryFidelity = z.infer<typeof runtimeHistoryFidelitySchema>;
 
 export const runtimeHistoryReplayValues = [
   "none",
@@ -54,7 +52,6 @@ export const runtimeHistoryReplayValues = [
   "event_replay",
 ] as const;
 export const runtimeHistoryReplaySchema = z.enum(runtimeHistoryReplayValues);
-export type RuntimeHistoryReplay = z.infer<typeof runtimeHistoryReplaySchema>;
 
 export const runtimeApprovalRequestTypeValues = [
   "command_execution",
@@ -82,13 +79,9 @@ export const runtimeOmittedPermissionBehaviorValues = [
 export const runtimeOmittedPermissionBehaviorSchema = z.enum(
   runtimeOmittedPermissionBehaviorValues,
 );
-export type RuntimeOmittedPermissionBehavior = z.infer<
-  typeof runtimeOmittedPermissionBehaviorSchema
->;
 
 export const runtimePendingInputVisibilityValues = ["live_snapshot", "history"] as const;
 export const runtimePendingInputVisibilitySchema = z.enum(runtimePendingInputVisibilityValues);
-export type RuntimePendingInputVisibility = z.infer<typeof runtimePendingInputVisibilitySchema>;
 
 export const runtimeQuestionAnswerModeValues = [
   "free_text",
@@ -96,7 +89,6 @@ export const runtimeQuestionAnswerModeValues = [
   "multi_select",
 ] as const;
 export const runtimeQuestionAnswerModeSchema = z.enum(runtimeQuestionAnswerModeValues);
-export type RuntimeQuestionAnswerMode = z.infer<typeof runtimeQuestionAnswerModeSchema>;
 
 export const runtimePromptInputPartTypeValues = [
   "text",
@@ -110,14 +102,9 @@ export const runtimePromptInputPartTypeValues = [
   "runtime_specific",
 ] as const;
 export const runtimePromptInputPartTypeSchema = z.enum(runtimePromptInputPartTypeValues);
-export type RuntimePromptInputPartType = z.infer<typeof runtimePromptInputPartTypeSchema>;
 
 export const runtimeForkTargetValues = ["session", "message", "item"] as const;
 export const runtimeForkTargetSchema = z.enum(runtimeForkTargetValues);
-export type RuntimeForkTarget = z.infer<typeof runtimeForkTargetSchema>;
-
-const createUniqueArraySchema = <T extends z.ZodTypeAny>(schema: T, message: string) =>
-  z.array(schema).refine((items) => new Set(items).size === items.length, { message });
 
 const runtimeSupportedStartModesSchema = createUniqueArraySchema(
   agentSessionStartModeSchema,
@@ -165,7 +152,6 @@ export const runtimeWorkflowCapabilitiesSchema = z
     supportedScopes: runtimeSupportedScopesSchema,
   })
   .strict();
-export type RuntimeWorkflowCapabilities = z.infer<typeof runtimeWorkflowCapabilitiesSchema>;
 
 export const runtimeSessionLifecycleCapabilitiesSchema = z
   .object({
@@ -182,9 +168,6 @@ export const runtimeSessionLifecycleCapabilitiesSchema = z
     supportsUsageLimitAutoResume: z.boolean(),
   })
   .strict();
-export type RuntimeSessionLifecycleCapabilities = z.infer<
-  typeof runtimeSessionLifecycleCapabilitiesSchema
->;
 
 const runtimeVersionSchema = z
   .string()
@@ -196,9 +179,6 @@ export const runtimeMessageDeliveryCapabilitiesSchema = z
     minimumSteeringRuntimeVersion: runtimeVersionSchema.nullable(),
   })
   .strict();
-export type RuntimeMessageDeliveryCapabilities = z.infer<
-  typeof runtimeMessageDeliveryCapabilitiesSchema
->;
 
 export const runtimeGoalCapabilitiesSchema = z
   .object({
@@ -208,7 +188,6 @@ export const runtimeGoalCapabilitiesSchema = z
     supportsPauseResume: z.boolean(),
   })
   .strict();
-export type RuntimeGoalCapabilities = z.infer<typeof runtimeGoalCapabilitiesSchema>;
 
 export const runtimeHistoryCapabilitiesSchema = z
   .object({
@@ -221,7 +200,6 @@ export const runtimeHistoryCapabilitiesSchema = z
     limitations: runtimeHistoryLimitationsSchema,
   })
   .strict();
-export type RuntimeHistoryCapabilities = z.infer<typeof runtimeHistoryCapabilitiesSchema>;
 
 export const runtimeApprovalCapabilitiesSchema = z
   .object({
@@ -233,7 +211,6 @@ export const runtimeApprovalCapabilitiesSchema = z
     readOnlyAutoRejectSafe: z.boolean(),
   })
   .strict();
-export type RuntimeApprovalCapabilities = z.infer<typeof runtimeApprovalCapabilitiesSchema>;
 
 export const runtimeStructuredInputCapabilitiesSchema = z
   .object({
@@ -248,9 +225,6 @@ export const runtimeStructuredInputCapabilitiesSchema = z
     pendingVisibility: runtimePendingInputVisibilitySchemaList,
   })
   .strict();
-export type RuntimeStructuredInputCapabilities = z.infer<
-  typeof runtimeStructuredInputCapabilitiesSchema
->;
 
 export const runtimePromptInputCapabilitiesSchema = z
   .object({
@@ -262,7 +236,6 @@ export const runtimePromptInputCapabilitiesSchema = z
     supportsSubagentReferences: z.boolean(),
   })
   .strict();
-export type RuntimePromptInputCapabilities = z.infer<typeof runtimePromptInputCapabilitiesSchema>;
 
 export const runtimeOptionalSurfaceCapabilitiesSchema = z
   .object({
@@ -284,9 +257,6 @@ export const runtimeOptionalSurfaceCapabilitiesSchema = z
     supportedSubagentExecutionModes: runtimeSupportedSubagentExecutionModesSchema,
   })
   .strict();
-export type RuntimeOptionalSurfaceCapabilities = z.infer<
-  typeof runtimeOptionalSurfaceCapabilitiesSchema
->;
 
 export const runtimeCapabilitiesSchema = z
   .object({
@@ -623,165 +593,16 @@ export const runtimeCapabilityKeyValues = [
 export const runtimeCapabilityKeySchema = z.enum(runtimeCapabilityKeyValues);
 export type RuntimeCapabilityKey = z.infer<typeof runtimeCapabilityKeySchema>;
 
-export const mandatoryRuntimeCapabilityKeys = [
-  "workflow.supportsOdtWorkflowTools",
-  "approvals.readOnlyAutoRejectSafe",
-  "sessionLifecycle.supportedStartModes",
-  "promptInput.supportedParts",
-] as const satisfies readonly RuntimeCapabilityKey[];
-
-export const optionalRuntimeCapabilityKeys = [
-  "speed.support",
-  "messageDelivery.minimumSteeringRuntimeVersion",
-  "goals.minimumRuntimeVersion",
-  "goals.supportsPauseResume",
-  "history.fidelity",
-  "history.replay",
-  "approvals.supportedRequestTypes",
-  "approvals.supportedReplyOutcomes",
-  "structuredInput.supportsQuestions",
-  "promptInput.supportsAttachments",
-  "promptInput.supportsSlashCommands",
-  "promptInput.supportsFileSearch",
-  "promptInput.supportsSkillReferences",
-  "promptInput.supportsSubagentReferences",
-  "optionalSurfaces.supportsProfiles",
-  "optionalSurfaces.supportsVariants",
-  "optionalSurfaces.supportsTodos",
-  "optionalSurfaces.supportsDiff",
-  "optionalSurfaces.supportsFileStatus",
-  "optionalSurfaces.supportsMcpStatus",
-  "optionalSurfaces.supportsImageGeneration",
-  "optionalSurfaces.supportsTurnGenerationRate",
-  "optionalSurfaces.supportsSubagents",
-  "optionalSurfaces.supportedSubagentExecutionModes",
-] as const satisfies readonly RuntimeCapabilityKey[];
-
-export type RuntimeCapabilityClass =
-  | "baseline"
-  | "workflow"
-  | "role_scoped"
-  | "launch_scoped"
-  | "optional_enhancement";
-
-export const runtimeCapabilityClasses = {
-  "speed.support": "optional_enhancement",
-  "workflow.supportsOdtWorkflowTools": "workflow",
-  "workflow.supportedScopes": "role_scoped",
-  "sessionLifecycle.supportedStartModes": "baseline",
-  "sessionLifecycle.supportsSessionFork": "launch_scoped",
-  "sessionLifecycle.supportsInterruptedTurnResume": "launch_scoped",
-  "messageDelivery.minimumSteeringRuntimeVersion": "optional_enhancement",
-  "goals.minimumRuntimeVersion": "optional_enhancement",
-  "goals.supportsPauseResume": "optional_enhancement",
-  "history.fidelity": "launch_scoped",
-  "history.replay": "launch_scoped",
-  "approvals.supportedRequestTypes": "workflow",
-  "approvals.supportedReplyOutcomes": "workflow",
-  "approvals.readOnlyAutoRejectSafe": "workflow",
-  "structuredInput.supportsQuestions": "workflow",
-  "promptInput.supportedParts": "baseline",
-  "promptInput.supportsAttachments": "optional_enhancement",
-  "promptInput.supportsSlashCommands": "optional_enhancement",
-  "promptInput.supportsFileSearch": "optional_enhancement",
-  "promptInput.supportsSkillReferences": "optional_enhancement",
-  "promptInput.supportsSubagentReferences": "optional_enhancement",
-  "optionalSurfaces.supportsProfiles": "optional_enhancement",
-  "optionalSurfaces.supportsVariants": "optional_enhancement",
-  "optionalSurfaces.supportsTodos": "optional_enhancement",
-  "optionalSurfaces.supportsDiff": "optional_enhancement",
-  "optionalSurfaces.supportsFileStatus": "optional_enhancement",
-  "optionalSurfaces.supportsMcpStatus": "optional_enhancement",
-  "optionalSurfaces.supportsImageGeneration": "optional_enhancement",
-  "optionalSurfaces.supportsTurnGenerationRate": "optional_enhancement",
-  "optionalSurfaces.supportsSubagents": "optional_enhancement",
-  "optionalSurfaces.supportedSubagentExecutionModes": "optional_enhancement",
-} as const satisfies Record<RuntimeCapabilityKey, RuntimeCapabilityClass>;
-
-const runtimeCapabilityClassEntries = runtimeCapabilityKeyValues
-  .map((key) => [key, runtimeCapabilityClasses[key]] as const)
-  .sort(([left], [right]) => right.length - left.length);
-
-const runtimeDescriptorLaunchScopedConstraintPaths = new Set([
-  "sessionLifecycle.forkTargets",
-  "history.loadable",
-  "history.stableItemIds",
-  "history.stableItemOrder",
-  "history.exposesCompletionState",
-]);
-
-const getRuntimeCapabilityClassForPath = (
-  capabilityPath: string,
-): RuntimeCapabilityClass | null => {
-  return (
-    runtimeCapabilityClassEntries.find(
-      ([capabilityKey]) =>
-        capabilityPath === capabilityKey || capabilityPath.startsWith(`${capabilityKey}.`),
-    )?.[1] ?? null
-  );
-};
-
 export type RuntimeDescriptorSchemaIssueInput = {
   path: PropertyKey[];
   message: string;
 };
 
-export const classifyRuntimeDescriptorSchemaIssue = ({
-  path,
-  message,
-}: RuntimeDescriptorSchemaIssueInput): RuntimeCapabilityClass => {
-  const descriptorPath = path.map(String).join(".");
-  const capabilityPath = path.slice(1).map(String).join(".");
-  if (
-    descriptorPath.startsWith("workflowToolAliasesByCanonical") ||
-    descriptorPath.startsWith("readOnlyRoleBlockedTools")
-  ) {
-    return "workflow";
-  }
-  if (
-    capabilityPath.startsWith("sessionLifecycle.supportedStartModes") &&
-    message.toLowerCase().includes("fork")
-  ) {
-    return "launch_scoped";
-  }
-  if (capabilityPath.startsWith("promptInput.supportedParts")) {
-    if (
-      message.includes("slash commands") ||
-      message.includes("file search") ||
-      message.includes("skill references") ||
-      message.includes("subagent references")
-    ) {
-      return "optional_enhancement";
-    }
-  }
-  if (runtimeDescriptorLaunchScopedConstraintPaths.has(capabilityPath)) {
-    return "launch_scoped";
-  }
-
-  const mappedCapabilityClass = getRuntimeCapabilityClassForPath(capabilityPath);
-  if (mappedCapabilityClass !== null) {
-    return mappedCapabilityClass;
-  }
-
-  if (capabilityPath.startsWith("approvals.")) {
-    return "workflow";
-  }
-  if (capabilityPath.startsWith("structuredInput.")) {
-    return "workflow";
-  }
-  if (capabilityPath.startsWith("messageDelivery.")) {
-    return "optional_enhancement";
-  }
-
-  return "baseline";
-};
-
 export const formatRuntimeDescriptorSchemaIssue = (
   issue: RuntimeDescriptorSchemaIssueInput,
 ): string => {
-  const issueClass = classifyRuntimeDescriptorSchemaIssue(issue);
   const issuePath = issue.path.map(String).join(".") || "descriptor";
-  return `[${issueClass}] runtime descriptor schema violation at ${issuePath}: ${issue.message}`;
+  return `runtime descriptor schema violation at ${issuePath}: ${issue.message}`;
 };
 
 export const runtimeInstanceRefSchema = z
@@ -803,21 +624,17 @@ export const repoRuntimeRefSchema = z
 export type RepoRuntimeRef = z.infer<typeof repoRuntimeRefSchema>;
 
 export const stdioRuntimeIdentitySchema = z.string().trim().min(1);
-export type StdioRuntimeIdentity = z.infer<typeof stdioRuntimeIdentitySchema>;
 
 const runtimeToolIdSchema = z.string().trim().min(1);
-const runtimeReadOnlyRoleBlockedToolsSchema = z
-  .array(runtimeToolIdSchema)
-  .refine((toolIds) => new Set(toolIds).size === toolIds.length, {
-    message: "Read-only blocked runtime tool IDs must be unique.",
-  });
+const runtimeReadOnlyRoleBlockedToolsSchema = createUniqueArraySchema(
+  runtimeToolIdSchema,
+  "Read-only blocked runtime tool IDs must be unique.",
+);
 
-const runtimeWorkflowToolAliasesSchema = z
-  .array(runtimeToolIdSchema)
-  .min(1, { message: "Workflow tool alias lists must not be empty." })
-  .refine((toolIds) => new Set(toolIds).size === toolIds.length, {
-    message: "Workflow tool aliases for a canonical tool must be unique.",
-  });
+const runtimeWorkflowToolAliasesSchema = createUniqueArraySchema(
+  runtimeToolIdSchema,
+  "Workflow tool aliases for a canonical tool must be unique.",
+).min(1, { message: "Workflow tool alias lists must not be empty." });
 
 const canonicalWorkflowToolNames = new Set<string>(ODT_WORKFLOW_AGENT_TOOL_NAMES);
 const runtimeWorkflowToolAliasesByCanonicalSchema = z
@@ -899,8 +716,3 @@ export const runtimeTransportSchema = z.discriminatedUnion("type", [
     .strict(),
 ]);
 export type RuntimeTransport = z.infer<typeof runtimeTransportSchema>;
-
-export const runtimeDescriptorCatalogSchema = z.object({
-  runtimes: z.array(runtimeDescriptorSchema),
-});
-export type RuntimeDescriptorCatalog = z.infer<typeof runtimeDescriptorCatalogSchema>;

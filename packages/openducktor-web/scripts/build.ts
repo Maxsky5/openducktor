@@ -1,5 +1,5 @@
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { cleanDirectory } from "@openducktor/build-tools";
 import { Effect } from "effect";
 import {
   errorMessage,
@@ -11,7 +11,7 @@ import { packageRoot, runBuildCommandEffect } from "./build-command";
 const buildWebPackageEffect = (): Effect.Effect<void, WebDependencyError> =>
   Effect.gen(function* () {
     yield* Effect.tryPromise({
-      try: () => cleanDirectory(join(packageRoot, "dist")),
+      try: () => rm(join(packageRoot, "dist"), { force: true, recursive: true }),
       catch: (cause) =>
         new WebDependencyError({
           dependency: "filesystem",

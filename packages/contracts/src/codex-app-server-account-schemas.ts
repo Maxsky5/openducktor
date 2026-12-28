@@ -38,7 +38,6 @@ export const codexAppServerAccountRateLimitsUpdatedSchema = z.object({
   rateLimits: codexAppServerRateLimitSnapshotSchema,
 });
 
-export type CodexAppServerRateLimitWindow = z.output<typeof codexAppServerRateLimitWindowSchema>;
 export type CodexAppServerRateLimitSnapshot = z.output<
   typeof codexAppServerRateLimitSnapshotSchema
 >;

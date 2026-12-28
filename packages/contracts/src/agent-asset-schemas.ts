@@ -39,10 +39,10 @@ export const AGENT_ASSET_RUNTIME_KINDS: readonly RuntimeKind[] = [
 
 export const RESERVED_AGENT_ASSET_MCP_NAME = "openducktor";
 
-/** `null` reads only user-level assets. */
 /** The native runtime config of one runner, for all workspaces or for the checkout of one. */
 const agentAssetScopeSchema = z.strictObject({
   runnerId: runnerIdSchema,
+  /** `null` reads only user-level assets. */
   workspace: workspaceRefSchema.nullable(),
 });
 export type AgentAssetScope = z.infer<typeof agentAssetScopeSchema>;
@@ -137,7 +137,6 @@ const agentAssetContentSchema = z.discriminatedUnion("kind", [
     native: agentAssetNativeTextSchema,
   }),
 ]);
-export type AgentAssetContent = z.infer<typeof agentAssetContentSchema>;
 
 const agentAssetActionsSchema = z.strictObject({
   edit: z.boolean(),
@@ -181,10 +180,6 @@ export const agentAssetNativeFieldTypeValues = [
   "object",
 ] as const;
 
-/**
- * One field that a runtime reads in the native text of a definition, outside the common fields.
- * The editor offers it for completion. `example` is a whole line, or lines, in the native format.
- */
 /** The token of a creatable path template that stands for the name of the definition. */
 export const AGENT_ASSET_PATH_NAME_TOKEN = "{name}";
 
@@ -200,6 +195,10 @@ export const agentAssetFormFieldValues = [
 ] as const;
 export type AgentAssetFormField = (typeof agentAssetFormFieldValues)[number];
 
+/**
+ * One field that a runtime reads in the native text of a definition, outside the common fields.
+ * The editor offers it for completion. `example` is a whole line, or lines, in the native format.
+ */
 const agentAssetNativeFieldSchema = z.strictObject({
   key: z.string().min(1),
   type: z.enum(agentAssetNativeFieldTypeValues),
@@ -278,7 +277,6 @@ const agentAssetMcpSignInSchema = z.discriminatedUnion("via", [
   z.strictObject({ via: z.literal("runtime") }),
   z.strictObject({ via: z.literal("cli"), instructions: z.string().min(1) }),
 ]);
-export type AgentAssetMcpSignIn = z.infer<typeof agentAssetMcpSignInSchema>;
 
 const runtimeMcpConnectionsSchema = z.strictObject({
   runtimeKind: runtimeKindSchema,

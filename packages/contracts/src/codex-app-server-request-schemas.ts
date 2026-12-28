@@ -10,10 +10,6 @@ const codexAppServerJsonObjectSchema = z.record(z.string(), codexAppServerJsonVa
 
 export const codexAppServerReasoningEffortSchema = z.string().min(1);
 
-export type CodexAppServerRequestReasoningEffort = z.output<
-  typeof codexAppServerReasoningEffortSchema
->;
-
 const nullableString = z.string().nullable().optional();
 const nullableBoolean = z.boolean().nullable().optional();
 const nullableUint32 = codexUint32Schema.nullable().optional();
@@ -32,7 +28,6 @@ export const codexAppServerApprovalsReviewerSchema = z.enum([
   "guardian_subagent",
   "user",
 ]);
-const personalitySchema = z.enum(["friendly", "none", "pragmatic"]);
 const sortDirectionSchema = z.enum(["asc", "desc"]);
 const turnItemsViewSchema = z.enum(["notLoaded", "summary", "full"]);
 const sandboxModeSchema = z.enum(["danger-full-access", "read-only", "workspace-write"]);
@@ -105,24 +100,6 @@ export const codexAppServerUserInputSchema = z.union([
   z.strictObject({ type: z.literal("skill"), name: z.string(), path: z.string() }),
 ]);
 
-const responseItemMetadataSchema = z.strictObject({ turn_id: z.string().optional() });
-
-const responseItemContentSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("input_text"), text: z.string() }),
-  z.strictObject({
-    type: z.literal("input_image"),
-    image_url: z.string(),
-    detail: imageDetailSchema.optional(),
-  }),
-  z.strictObject({ type: z.literal("input_audio"), audio_url: z.string() }),
-  z.strictObject({ type: z.literal("output_text"), text: z.string() }),
-]);
-
-const agentMessageInputContentSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("input_text"), text: z.string() }),
-  z.strictObject({ type: z.literal("encrypted_content"), encrypted_content: z.string() }),
-]);
-
 const functionCallOutputContentItemSchema = z.union([
   z.strictObject({
     type: z.literal("input_image"),
@@ -145,157 +122,13 @@ export const functionCallOutputBodySchema = z.union([
   z.array(functionCallOutputContentItemSchema),
 ]);
 
-const localShellActionSchema = z.strictObject({
-  type: z.literal("exec"),
-  command: z.array(z.string()),
-  timeout_ms: codexUint64Schema.nullable(),
-  working_directory: z.string().nullable(),
-  env: z.record(z.string(), z.string()).nullable(),
-  user: z.string().nullable(),
-});
-
-const webSearchActionSchema = z.discriminatedUnion("type", [
-  z.strictObject({
-    type: z.literal("search"),
-    query: z.string().optional(),
-    queries: z.array(z.string()).optional(),
-  }),
-  z.strictObject({ type: z.literal("open_page"), url: z.string().optional() }),
-  z.strictObject({
-    type: z.literal("find_in_page"),
-    url: z.string().optional(),
-    pattern: z.string().optional(),
-  }),
-  z.strictObject({ type: z.literal("other") }),
-]);
-
-const responseItemFields = {
-  id: z.string().optional(),
-  internal_chat_message_metadata_passthrough: responseItemMetadataSchema.optional(),
-};
-
-export const codexAppServerResponseItemSchema = z.discriminatedUnion("type", [
-  z.strictObject({
-    type: z.literal("message"),
-    ...responseItemFields,
-    role: z.string(),
-    content: z.array(responseItemContentSchema),
-    phase: z.enum(["commentary", "partial_answer", "final_answer"]).optional(),
-  }),
-  z.strictObject({
-    type: z.literal("agent_message"),
-    ...responseItemFields,
-    author: z.string(),
-    recipient: z.string(),
-    content: z.array(agentMessageInputContentSchema),
-  }),
-  z.strictObject({
-    type: z.literal("reasoning"),
-    ...responseItemFields,
-    summary: z.array(z.strictObject({ type: z.literal("summary_text"), text: z.string() })),
-    content: z
-      .array(
-        z.discriminatedUnion("type", [
-          z.strictObject({ type: z.literal("reasoning_text"), text: z.string() }),
-          z.strictObject({ type: z.literal("text"), text: z.string() }),
-        ]),
-      )
-      .optional(),
-    encrypted_content: z.string().nullable(),
-  }),
-  z.strictObject({
-    type: z.literal("local_shell_call"),
-    ...responseItemFields,
-    call_id: z.string().nullable(),
-    status: z.enum(["completed", "in_progress", "incomplete"]),
-    action: localShellActionSchema,
-  }),
-  z.strictObject({
-    type: z.literal("function_call"),
-    ...responseItemFields,
-    name: z.string(),
-    namespace: z.string().optional(),
-    arguments: z.string(),
-    encrypted_function_args: z.array(z.string()).optional(),
-    call_id: z.string(),
-  }),
-  z.strictObject({
-    type: z.literal("tool_search_call"),
-    ...responseItemFields,
-    call_id: z.string().nullable(),
-    status: z.string().optional(),
-    execution: z.string(),
-    arguments: codexAppServerJsonValueSchema,
-  }),
-  z.strictObject({
-    type: z.literal("function_call_output"),
-    ...responseItemFields,
-    call_id: z.string(),
-    output: functionCallOutputBodySchema,
-  }),
-  z.strictObject({
-    type: z.literal("custom_tool_call"),
-    ...responseItemFields,
-    status: z.string().optional(),
-    call_id: z.string(),
-    name: z.string(),
-    namespace: z.string().optional(),
-    input: z.string(),
-  }),
-  z.strictObject({
-    type: z.literal("custom_tool_call_output"),
-    ...responseItemFields,
-    call_id: z.string(),
-    name: z.string().optional(),
-    output: functionCallOutputBodySchema,
-  }),
-  z.strictObject({
-    type: z.literal("tool_search_output"),
-    ...responseItemFields,
-    call_id: z.string().nullable(),
-    status: z.string(),
-    execution: z.string(),
-    tools: z.array(codexAppServerJsonValueSchema),
-  }),
-  z.strictObject({
-    type: z.literal("web_search_call"),
-    ...responseItemFields,
-    status: z.string().optional(),
-    action: webSearchActionSchema.optional(),
-  }),
-  z.strictObject({
-    type: z.literal("image_generation_call"),
-    ...responseItemFields,
-    status: z.string(),
-    revised_prompt: z.string().optional(),
-    result: z.string(),
-  }),
-  z.strictObject({
-    type: z.literal("compaction"),
-    ...responseItemFields,
-    encrypted_content: z.string(),
-  }),
-  z.strictObject({ type: z.literal("compaction_trigger") }),
-  z.strictObject({
-    type: z.literal("context_compaction"),
-    ...responseItemFields,
-    encrypted_content: z.string().optional(),
-  }),
-  z.strictObject({ type: z.literal("other") }),
-]);
-
 const threadConfigurationFields = {
   model: nullableString,
-  modelProvider: nullableString,
-  serviceTier: nullableString,
   cwd: nullableString,
-  runtimeWorkspaceRoots: z.array(z.string()).nullable().optional(),
   approvalPolicy: codexAppServerApprovalPolicySchema.nullable().optional(),
   approvalsReviewer: codexAppServerApprovalsReviewerSchema.nullable().optional(),
   sandbox: sandboxModeSchema.nullable().optional(),
-  permissions: nullableString,
   config: codexAppServerJsonObjectSchema.nullable().optional(),
-  baseInstructions: nullableString,
   developerInstructions: nullableString,
 };
 
@@ -303,37 +136,6 @@ const turnEnvironmentSchema = z.strictObject({
   environmentId: z.string(),
   cwd: z.string(),
   runtimeWorkspaceRoots: z.array(z.string()).nullable().optional(),
-});
-
-const dynamicToolFunctionFields = {
-  name: z.string(),
-  description: z.string(),
-  inputSchema: codexAppServerJsonValueSchema,
-  deferLoading: z.boolean().optional(),
-};
-
-const codexAppServerDynamicToolFunctionSpecSchema = z.strictObject(dynamicToolFunctionFields);
-const codexAppServerDynamicToolFunctionSchema = codexAppServerDynamicToolFunctionSpecSchema.extend({
-  type: z.literal("function"),
-});
-
-const dynamicToolSchema = z.discriminatedUnion("type", [
-  codexAppServerDynamicToolFunctionSchema,
-  z.strictObject({
-    type: z.literal("namespace"),
-    name: z.string(),
-    description: z.string(),
-    tools: z.array(z.strictObject({ type: z.literal("function"), ...dynamicToolFunctionFields })),
-  }),
-]);
-
-const selectedCapabilityRootSchema = z.strictObject({
-  id: z.string(),
-  location: z.strictObject({
-    type: z.literal("environment"),
-    environmentId: z.string(),
-    path: z.string(),
-  }),
 });
 
 const initialTurnsPageSchema = z.strictObject({
@@ -347,15 +149,6 @@ const additionalContextEntrySchema = z.strictObject({
   kind: z.enum(["untrusted", "application"]),
 });
 
-const collaborationModeSchema = z.strictObject({
-  mode: z.enum(["plan", "default"]),
-  settings: z.strictObject({
-    model: z.string(),
-    reasoning_effort: codexAppServerReasoningEffortSchema.nullable(),
-    developer_instructions: z.string().nullable(),
-  }),
-});
-
 export const codexAppServerRequestParamsSchemas = {
   initialize: z.strictObject({
     clientInfo: z.strictObject({
@@ -367,9 +160,7 @@ export const codexAppServerRequestParamsSchemas = {
       .strictObject({
         experimentalApi: z.boolean(),
         requestAttestation: z.boolean(),
-        mcpServerOpenaiFormElicitation: z.boolean().optional(),
         optOutNotificationMethods: z.array(z.string()).nullable().optional(),
-        extensions: codexAppServerJsonObjectSchema.nullable().optional(),
       })
       .nullable(),
   }),
@@ -385,15 +176,11 @@ export const codexAppServerRequestParamsSchemas = {
   "model/list": z.strictObject({
     cursor: nullableString,
     limit: nullableUint32,
-    includeHidden: nullableBoolean,
   }),
   "thread/fork": z.strictObject({
     threadId: z.string(),
     lastTurnId: nullableString,
-    path: nullableString,
     ...threadConfigurationFields,
-    ephemeral: z.boolean().optional(),
-    threadSource: nullableString,
     excludeTurns: z.boolean().optional(),
     deferGoalContinuation: z.boolean().optional(),
   }),
@@ -404,7 +191,6 @@ export const codexAppServerRequestParamsSchemas = {
       .enum(["created_at", "updated_at", "recency_at", "section_position"])
       .nullable()
       .optional(),
-    sortDirection: sortDirectionSchema.nullable().optional(),
     modelProviders: z.array(z.string()).nullable().optional(),
     sourceKinds: z
       .array(
@@ -424,44 +210,25 @@ export const codexAppServerRequestParamsSchemas = {
       .nullable()
       .optional(),
     archived: nullableBoolean,
-    sectionId: nullableString,
-    projectId: nullableString,
     cwd: z
       .union([z.string(), z.array(z.string())])
       .nullable()
       .optional(),
     useStateDbOnly: z.boolean().optional(),
-    searchTerm: nullableString,
-    parentThreadId: nullableString,
-    ancestorThreadId: nullableString,
   }),
   "thread/loaded/list": z.strictObject({ cursor: nullableString, limit: nullableUint32 }),
   "thread/read": z.strictObject({ threadId: z.string(), includeTurns: z.boolean().optional() }),
   "thread/resume": z.strictObject({
     threadId: z.string(),
-    history: z.array(codexAppServerResponseItemSchema).nullable().optional(),
-    path: nullableString,
     ...threadConfigurationFields,
-    personality: personalitySchema.nullable().optional(),
     excludeTurns: z.boolean().optional(),
     initialTurnsPage: initialTurnsPageSchema.nullable().optional(),
   }),
   "thread/start": z.strictObject({
     ...threadConfigurationFields,
-    allowProviderModelFallback: z.boolean().optional(),
-    serviceName: nullableString,
-    personality: personalitySchema.nullable().optional(),
-    multiAgentMode: codexAppServerMultiAgentModeSchema.nullable().optional(),
     ephemeral: nullableBoolean,
     historyMode: z.enum(["legacy", "paginated"]).nullable().optional(),
-    sessionStartSource: z.enum(["clear", "startup"]).nullable().optional(),
-    threadSource: nullableString,
-    projectId: nullableString,
     environments: z.array(turnEnvironmentSchema).nullable().optional(),
-    dynamicTools: z.array(dynamicToolSchema).nullable().optional(),
-    selectedCapabilityRoots: z.array(selectedCapabilityRootSchema).nullable().optional(),
-    mockExperimentalField: nullableString,
-    experimentalRawEvents: z.boolean().optional(),
   }),
   "thread/name/set": z.strictObject({ threadId: z.string(), name: z.string() }),
   "thread/compact/start": z.strictObject({ threadId: z.string() }),
@@ -470,7 +237,6 @@ export const codexAppServerRequestParamsSchemas = {
     origin: threadGoalMutationOriginSchema.nullable().optional(),
     objective: nullableString,
     status: codexAppServerThreadGoalStatusSchema.nullable().optional(),
-    tokenBudget: codexUint64Schema.nullable().optional(),
   }),
   "thread/goal/clear": z.strictObject({
     threadId: z.string(),
@@ -548,34 +314,22 @@ export const codexAppServerRequestParamsSchemas = {
     threadId: z.string(),
     clientUserMessageId: nullableString,
     input: z.array(codexAppServerUserInputSchema),
-    responsesapiClientMetadata: z.record(z.string(), z.string()).nullable().optional(),
     additionalContext: z.record(z.string(), additionalContextEntrySchema).nullable().optional(),
-    environments: z.array(turnEnvironmentSchema).nullable().optional(),
-    cwd: nullableString,
-    runtimeWorkspaceRoots: z.array(z.string()).nullable().optional(),
     approvalPolicy: codexAppServerApprovalPolicySchema.nullable().optional(),
     approvalsReviewer: codexAppServerApprovalsReviewerSchema.nullable().optional(),
     sandboxPolicy: codexAppServerSandboxPolicySchema.nullable().optional(),
-    permissions: nullableString,
     model: nullableString,
     serviceTier: nullableString,
     effort: codexAppServerReasoningEffortSchema.nullable().optional(),
-    summary: z.enum(["auto", "concise", "detailed", "none"]).nullable().optional(),
-    personality: personalitySchema.nullable().optional(),
     outputSchema: codexAppServerJsonValueSchema.nullable().optional(),
-    collaborationMode: collaborationModeSchema.nullable().optional(),
-    multiAgentMode: codexAppServerMultiAgentModeSchema.nullable().optional(),
   }),
   "turn/steer": z.strictObject({
     threadId: z.string(),
     clientUserMessageId: nullableString,
     input: z.array(codexAppServerUserInputSchema),
-    responsesapiClientMetadata: z.record(z.string(), z.string()).nullable().optional(),
-    additionalContext: z.record(z.string(), additionalContextEntrySchema).nullable().optional(),
     expectedTurnId: z.string(),
   }),
   "turn/interrupt": z.strictObject({ threadId: z.string(), turnId: z.string() }),
-  gitDiffToRemote: z.strictObject({ cwd: z.string() }),
   fuzzyFileSearch: z.strictObject({
     query: z.string(),
     roots: z.array(z.string()),
@@ -713,10 +467,6 @@ export const codexAppServerClientRequestSchema = z.discriminatedUnion("method", 
     params: codexAppServerRequestParamsSchemas["turn/interrupt"],
   }),
   z.strictObject({
-    method: z.literal("gitDiffToRemote"),
-    params: codexAppServerRequestParamsSchemas.gitDiffToRemote,
-  }),
-  z.strictObject({
     method: z.literal("fuzzyFileSearch"),
     params: codexAppServerRequestParamsSchemas.fuzzyFileSearch,
   }),
@@ -727,30 +477,13 @@ export type CodexAppServerRequestParamsMap = {
     (typeof codexAppServerRequestParamsSchemas)[Method]
   >;
 };
-export type CodexAppServerReasoningEffort = CodexAppServerRequestReasoningEffort;
-export type CodexAppServerReasoningSummary = "auto" | "concise" | "detailed" | "none";
-export type CodexAppServerPersonality = z.output<typeof personalitySchema>;
-export type CodexAppServerSortDirection = z.output<typeof sortDirectionSchema>;
-export type CodexAppServerTurnItemsView = z.output<typeof turnItemsViewSchema>;
 export type CodexAppServerSandboxMode = z.output<typeof sandboxModeSchema>;
 export type CodexAppServerAskForApproval = z.output<typeof codexAppServerApprovalPolicySchema>;
 export type CodexAppServerApprovalsReviewer = z.output<
   typeof codexAppServerApprovalsReviewerSchema
 >;
 export type CodexAppServerSandboxPolicy = z.output<typeof codexAppServerSandboxPolicySchema>;
-export type CodexAppServerMultiAgentMode = z.output<typeof codexAppServerMultiAgentModeSchema>;
-export type CodexAppServerTurnEnvironmentParams = z.output<typeof turnEnvironmentSchema>;
-export type CodexAppServerDynamicToolSpec = z.output<typeof dynamicToolSchema>;
-export type CodexAppServerDynamicToolFunctionSpec = z.output<
-  typeof codexAppServerDynamicToolFunctionSpecSchema
->;
-export type CodexAppServerSelectedCapabilityRoot = z.output<typeof selectedCapabilityRootSchema>;
 export type CodexAppServerInitializeParams = CodexAppServerRequestParamsMap["initialize"];
-export type CodexAppServerClientInfo = CodexAppServerInitializeParams["clientInfo"];
-export type CodexAppServerInitializeCapabilities = Exclude<
-  CodexAppServerInitializeParams["capabilities"],
-  null
->;
 export type CodexAppServerThreadStartParams = CodexAppServerRequestParamsMap["thread/start"];
 export type CodexAppServerThreadResumeParams = CodexAppServerRequestParamsMap["thread/resume"];
 export type CodexAppServerThreadForkParams = CodexAppServerRequestParamsMap["thread/fork"];
@@ -770,7 +503,6 @@ export type CodexAppServerThreadBackgroundTerminalsListParams =
   CodexAppServerRequestParamsMap["thread/backgroundTerminals/list"];
 export type CodexAppServerThreadSettingsUpdateParams =
   CodexAppServerRequestParamsMap["thread/settings/update"];
-export type CodexAppServerThreadGoalStatus = z.output<typeof codexAppServerThreadGoalStatusSchema>;
 export type CodexAppServerThreadListParams = CodexAppServerRequestParamsMap["thread/list"];
 export type CodexAppServerThreadLoadedListParams =
   CodexAppServerRequestParamsMap["thread/loaded/list"];
@@ -788,9 +520,7 @@ export type CodexAppServerTurnStartParams = CodexAppServerRequestParamsMap["turn
 export type CodexAppServerUserInput = z.output<typeof codexAppServerUserInputSchema>;
 export type CodexAppServerTurnSteerParams = CodexAppServerRequestParamsMap["turn/steer"];
 export type CodexAppServerTurnInterruptParams = CodexAppServerRequestParamsMap["turn/interrupt"];
-export type CodexAppServerModelListParams = CodexAppServerRequestParamsMap["model/list"];
 export type CodexAppServerConfigReadParams = CodexAppServerRequestParamsMap["config/read"];
-export type CodexAppServerGitDiffToRemoteParams = CodexAppServerRequestParamsMap["gitDiffToRemote"];
 export type CodexAppServerFuzzyFileSearchParams = CodexAppServerRequestParamsMap["fuzzyFileSearch"];
 type CodexAppServerClientRequestSchemaMap = typeof codexAppServerRequestParamsSchemas;
 type CodexAppServerParsedClientRequestMap = {

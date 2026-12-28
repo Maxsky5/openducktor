@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
+  messageContextBodyText,
   formatMessageContextParts,
   formatMessageContextText,
   type MessageContext,
   type MessageContextText,
   parseMessageContextText,
   parseMessageContextParts,
-  readMessageContextVisibleText,
 } from "./message-context";
 
 const session: MessageContext = {
@@ -101,7 +101,8 @@ describe("message context codec", () => {
   });
 
   test("reads the visible text with context labels", () => {
-    expect(readMessageContextVisibleText(formatMessageContextText(value))).toBe(
+    const { body } = parseMessageContextText(formatMessageContextText(value));
+    expect(messageContextBodyText(body)).toBe(
       "Fix the error in Build (lines 3-10), as decided in Fix login bug · Builder and Fix login bug · Builder.",
     );
   });

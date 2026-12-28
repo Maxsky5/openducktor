@@ -12,6 +12,10 @@ export const withMaxUtf16Length = (schema: z.ZodString, maximum: number): z.ZodS
     }
   });
 
+/** Reads a null as an absent value. */
+export const nullableToOptional = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((value) => (value === null ? undefined : value), schema.optional());
+
 // Existing runtime timestamps can omit seconds.
 export const isoTimestampSchema = z.compile(
   z.union([

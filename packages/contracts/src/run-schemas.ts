@@ -63,10 +63,8 @@ export const repoStoreHealthCategorySchema = z.enum([
   "check_call_failed",
   "database_unavailable",
 ]);
-export type RepoStoreHealthCategory = z.infer<typeof repoStoreHealthCategorySchema>;
 
 export const repoStoreHealthStatusSchema = z.enum(["ready", "degraded", "blocking"]);
-export type RepoStoreHealthStatus = z.infer<typeof repoStoreHealthStatusSchema>;
 
 export const repoStoreHealthSchema = z.object({
   category: repoStoreHealthCategorySchema,

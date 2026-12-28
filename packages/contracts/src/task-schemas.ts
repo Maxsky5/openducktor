@@ -1,6 +1,7 @@
 import { runnerIdSchema, repositoryWorkflowSourceSchema } from "./runner-id-schemas";
 import { workspaceRefSchema } from "./workspace-id-schemas";
 import { z } from "zod";
+import { nullableToOptional } from "./string-schemas";
 import { workflowReferenceSchema } from "./workflow-reference-schemas";
 import {
   directMergeRecordSchema,
@@ -33,7 +34,7 @@ export type TaskPriority = z.infer<typeof taskPrioritySchema>;
 export const taskArtifactStateSchema = z.object({
   present: z.boolean(),
   verdict: workflowIdSchema.optional(),
-  updatedAt: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
+  updatedAt: nullableToOptional(z.string()),
 });
 export type TaskArtifactState = z.infer<typeof taskArtifactStateSchema>;
 
@@ -65,27 +66,12 @@ export const taskRecordDataSchema = z.object({
   issueType: issueTypeSchema,
   removeWorktreeOnClose: taskRemoveWorktreeOnCloseSchema.default(null),
   labels: z.array(z.string()).default([]),
-  targetBranch: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    gitTargetBranchSchema.optional(),
-  ),
-  targetBranchError: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    z.string().optional(),
-  ),
-  pullRequest: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    pullRequestSchema.optional(),
-  ),
-  sourceIssue: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    sourceIssueReferenceSchema.optional(),
-  ),
+  targetBranch: nullableToOptional(gitTargetBranchSchema),
+  targetBranchError: nullableToOptional(z.string()),
+  pullRequest: nullableToOptional(pullRequestSchema),
+  sourceIssue: nullableToOptional(sourceIssueReferenceSchema),
   /** The local direct merge of the task. Until the task closes, it waits for its publication. */
-  directMerge: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    directMergeRecordSchema.optional(),
-  ),
+  directMerge: nullableToOptional(directMergeRecordSchema),
   artifactSummary: taskArtifactSummarySchema,
   /** The runner of the first session or worktree of the task. Null before either exists. */
   runnerId: runnerIdSchema.nullable(),
@@ -117,10 +103,7 @@ export const taskDirectMergeInputSchema = z.strictObject({
     targetBranch: gitTargetBranchSchema,
   }),
   mergeMethod: gitMergeMethodSchema,
-  squashCommitMessage: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    z.string().trim().min(1).optional(),
-  ),
+  squashCommitMessage: nullableToOptional(z.string().trim().min(1)),
   /** A merge that closes the task removes the task worktree and its local task branch. */
   removeWorktree: z.boolean(),
 });
@@ -157,10 +140,7 @@ export const taskUpdatePatchSchema = z.object({
   priority: taskPrioritySchema.optional(),
   issueType: issueTypeSchema.optional(),
   labels: z.array(z.string()).optional(),
-  targetBranch: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    gitTargetBranchSchema.optional(),
-  ),
+  targetBranch: nullableToOptional(gitTargetBranchSchema),
   removeWorktreeOnClose: taskRemoveWorktreeOnCloseSchema.optional(),
 });
 export type TaskUpdatePatch = z.infer<typeof taskUpdatePatchSchema>;

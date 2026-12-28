@@ -30,7 +30,6 @@ export const ReadTaskArtifactsInputSchema = taskArtifactScopeInputSchema.extend(
       "Workflow and free artifact codes from odt_read_task. Returns content in this order.",
     ),
 });
-export type ReadTaskArtifactsInput = z.infer<typeof ReadTaskArtifactsInputSchema>;
 
 export const mcpTaskArtifactSchema = z.discriminatedUnion("classification", [
   workflowTaskArtifactSchema.omit({ artifactId: true }),

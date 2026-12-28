@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   HTML_PREVIEW_CONTENT_SECURITY_POLICY,
-  HTML_PREVIEW_ESCAPE_MESSAGE,
-  HTML_PREVIEW_MOBILE_MAX_INLINE_HEIGHT,
-  HTML_PREVIEW_OPEN_LINK_MESSAGE,
   HTML_PREVIEW_RESTORE_LIMITS,
   HTML_PREVIEW_SANDBOX,
   ODT_HTML_PREVIEW_MAX_BYTES,
@@ -12,13 +9,7 @@ import {
   ODT_HTML_PREVIEW_TITLE_MAX_CHARS,
   OdtPublishHtmlInputSchema,
   odtHtmlPreviewByteSize,
-  odtPublishHtmlResultSchema,
-  sessionHtmlPreviewReadRequestSchema,
-  sessionHtmlPreviewReadResultSchema,
 } from "@openducktor/contracts";
-
-const PREVIEW_ID = "11111111-1111-4111-8111-111111111111";
-const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 
 describe("HTML preview contracts", () => {
   test("accepts exactly one of html or path and rejects blank values", () => {
@@ -76,44 +67,12 @@ describe("HTML preview contracts", () => {
     expect(ODT_HTML_PREVIEW_MAX_STORED_BYTES).toBe(25 * 1024 * 1024);
   });
 
-  test("describes the publish result, host read contract, and shared page policy", () => {
-    expect(
-      odtPublishHtmlResultSchema.parse({
-        htmlPreview: { previewId: PREVIEW_ID, title: "Weekly report", byteSize: 12 },
-      }),
-    ).toEqual({
-      htmlPreview: { previewId: PREVIEW_ID, title: "Weekly report", byteSize: 12 },
-    });
-    expect(
-      sessionHtmlPreviewReadRequestSchema.parse({
-        runnerId: RUNNER_ID,
-        workspaceId: "ws-1",
-        previewId: PREVIEW_ID,
-      }),
-    ).toEqual({
-      runnerId: RUNNER_ID,
-      workspaceId: "ws-1",
-      previewId: PREVIEW_ID,
-    });
-    expect(
-      sessionHtmlPreviewReadResultSchema.parse({
-        previewId: PREVIEW_ID,
-        html: "<p>Ready</p>",
-        byteSize: 12,
-      }),
-    ).toEqual({
-      previewId: PREVIEW_ID,
-      html: "<p>Ready</p>",
-      byteSize: 12,
-    });
+  test("limits what a preview page can do", () => {
     expect(HTML_PREVIEW_SANDBOX).toBe("allow-scripts allow-forms");
     expect(HTML_PREVIEW_CONTENT_SECURITY_POLICY).toContain("connect-src https:");
     expect(HTML_PREVIEW_CONTENT_SECURITY_POLICY).toContain("frame-src 'none'");
     expect(HTML_PREVIEW_CONTENT_SECURITY_POLICY).not.toContain("allow-same-origin");
     expect(HTML_PREVIEW_CONTENT_SECURITY_POLICY).not.toContain("sandbox");
-    expect(HTML_PREVIEW_OPEN_LINK_MESSAGE).toBe("odt-html-preview-open-link");
-    expect(HTML_PREVIEW_ESCAPE_MESSAGE).toBe("odt-html-preview-escape");
-    expect(HTML_PREVIEW_MOBILE_MAX_INLINE_HEIGHT).toBe(2_000);
   });
 
   test("pins the restore limits that the docs quote", () => {

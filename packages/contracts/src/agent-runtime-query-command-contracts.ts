@@ -43,6 +43,8 @@ export const agentRuntimePreviewModelsInputSchema = z
   .strict();
 export type AgentRuntimePreviewModelsInput = z.infer<typeof agentRuntimePreviewModelsInputSchema>;
 
+type ZodSchemaFields = NonNullable<Parameters<typeof z.object>[0]>;
+
 const opencodePolicySchema = z.object({ kind: z.literal("opencode") }).strict();
 const claudePolicySchema = z.object({ kind: z.literal("claude") }).strict();
 const antigravityPolicySchema = z.object({ kind: z.literal("antigravity") }).strict();
@@ -56,14 +58,6 @@ const codexPolicySchema = z
   })
   .strict();
 
-export const agentSessionRuntimePolicySchema = z.discriminatedUnion("kind", [
-  opencodePolicySchema,
-  claudePolicySchema,
-  codexPolicySchema,
-  antigravityPolicySchema,
-]);
-export type AgentSessionRuntimePolicy = z.infer<typeof agentSessionRuntimePolicySchema>;
-
 const runtimePolicyBindings = [
   { runtimeKind: z.literal("opencode"), runtimePolicy: opencodePolicySchema },
   { runtimeKind: z.literal("claude"), runtimePolicy: claudePolicySchema },
@@ -71,13 +65,18 @@ const runtimePolicyBindings = [
   { runtimeKind: z.literal("antigravity"), runtimePolicy: antigravityPolicySchema },
 ] as const;
 
-export const agentRuntimePolicyBindingSchema = z.discriminatedUnion("runtimeKind", [
-  z.object(runtimePolicyBindings[0]).strict(),
-  z.object(runtimePolicyBindings[1]).strict(),
-  z.object(runtimePolicyBindings[2]).strict(),
-  z.object(runtimePolicyBindings[3]).strict(),
-]);
+/** One strict object for each runtime: the given fields with the policy of that runtime. */
+const withRuntimePolicy = <Fields extends ZodSchemaFields>(fields: Fields) =>
+  z.discriminatedUnion("runtimeKind", [
+    z.strictObject(fields).extend(runtimePolicyBindings[0]),
+    z.strictObject(fields).extend(runtimePolicyBindings[1]),
+    z.strictObject(fields).extend(runtimePolicyBindings[2]),
+    z.strictObject(fields).extend(runtimePolicyBindings[3]),
+  ]);
+
+export const agentRuntimePolicyBindingSchema = withRuntimePolicy({});
 export type AgentRuntimePolicyBinding = z.infer<typeof agentRuntimePolicyBindingSchema>;
+export type AgentSessionRuntimePolicy = AgentRuntimePolicyBinding["runtimePolicy"];
 
 const policyBoundSessionFields = {
   ...agentSessionLiveRefSchema.shape,
@@ -86,12 +85,7 @@ const policyBoundSessionFields = {
   systemPrompt: z.string().optional(),
 };
 
-export const policyBoundSessionRefSchema = z.discriminatedUnion("runtimeKind", [
-  z.object({ ...policyBoundSessionFields, ...runtimePolicyBindings[0] }).strict(),
-  z.object({ ...policyBoundSessionFields, ...runtimePolicyBindings[1] }).strict(),
-  z.object({ ...policyBoundSessionFields, ...runtimePolicyBindings[2] }).strict(),
-  z.object({ ...policyBoundSessionFields, ...runtimePolicyBindings[3] }).strict(),
-]);
+export const policyBoundSessionRefSchema = withRuntimePolicy(policyBoundSessionFields);
 export type PolicyBoundSessionRef = z.infer<typeof policyBoundSessionRefSchema>;
 
 export const agentSessionHistorySystemPromptContextSchema = z
@@ -109,12 +103,7 @@ const historyFields = {
   systemPromptContext: agentSessionHistorySystemPromptContextSchema.optional(),
   limit: z.number().int().positive().optional(),
 };
-export const agentRuntimeLoadSessionHistoryInputSchema = z.discriminatedUnion("runtimeKind", [
-  z.object({ ...historyFields, ...runtimePolicyBindings[0] }).strict(),
-  z.object({ ...historyFields, ...runtimePolicyBindings[1] }).strict(),
-  z.object({ ...historyFields, ...runtimePolicyBindings[2] }).strict(),
-  z.object({ ...historyFields, ...runtimePolicyBindings[3] }).strict(),
-]);
+export const agentRuntimeLoadSessionHistoryInputSchema = withRuntimePolicy(historyFields);
 export type AgentRuntimeLoadSessionHistoryInput = z.infer<
   typeof agentRuntimeLoadSessionHistoryInputSchema
 >;
@@ -136,15 +125,8 @@ const historyCommandFields = {
  * The wire input of `agent_runtime_load_session_history`. Runtime adapters never see `toolDetails`
  * or `content`.
  */
-export const agentRuntimeLoadSessionHistoryCommandInputSchema = z.discriminatedUnion(
-  "runtimeKind",
-  [
-    z.object({ ...historyCommandFields, ...runtimePolicyBindings[0] }).strict(),
-    z.object({ ...historyCommandFields, ...runtimePolicyBindings[1] }).strict(),
-    z.object({ ...historyCommandFields, ...runtimePolicyBindings[2] }).strict(),
-    z.object({ ...historyCommandFields, ...runtimePolicyBindings[3] }).strict(),
-  ],
-);
+export const agentRuntimeLoadSessionHistoryCommandInputSchema =
+  withRuntimePolicy(historyCommandFields);
 const historyPageCommandFields = {
   ...historyFields,
   /** When false, omits the synthetic system prompt message. Defaults to true. */
@@ -155,15 +137,8 @@ const historyPageCommandFields = {
   maxBytes: z.number().int().positive().optional(),
 };
 /** The wire input of `agent_runtime_load_session_history_page`. */
-export const agentRuntimeLoadSessionHistoryPageCommandInputSchema = z.discriminatedUnion(
-  "runtimeKind",
-  [
-    z.object({ ...historyPageCommandFields, ...runtimePolicyBindings[0] }).strict(),
-    z.object({ ...historyPageCommandFields, ...runtimePolicyBindings[1] }).strict(),
-    z.object({ ...historyPageCommandFields, ...runtimePolicyBindings[2] }).strict(),
-    z.object({ ...historyPageCommandFields, ...runtimePolicyBindings[3] }).strict(),
-  ],
-);
+export const agentRuntimeLoadSessionHistoryPageCommandInputSchema =
+  withRuntimePolicy(historyPageCommandFields);
 export type AgentRuntimeLoadSessionHistoryPageInput = z.infer<
   typeof agentRuntimeLoadSessionHistoryPageCommandInputSchema
 >;
@@ -172,12 +147,7 @@ const toolPartFields = {
   partId: z.string().trim().min(1),
   callId: z.string(),
 };
-export const agentRuntimeLoadSessionToolPartInputSchema = z.discriminatedUnion("runtimeKind", [
-  z.object({ ...toolPartFields, ...runtimePolicyBindings[0] }).strict(),
-  z.object({ ...toolPartFields, ...runtimePolicyBindings[1] }).strict(),
-  z.object({ ...toolPartFields, ...runtimePolicyBindings[2] }).strict(),
-  z.object({ ...toolPartFields, ...runtimePolicyBindings[3] }).strict(),
-]);
+export const agentRuntimeLoadSessionToolPartInputSchema = withRuntimePolicy(toolPartFields);
 export type AgentRuntimeLoadSessionToolPartInput = z.infer<
   typeof agentRuntimeLoadSessionToolPartInputSchema
 >;
@@ -253,7 +223,3 @@ export const AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS = {
     responseSchema: agentFileStatusesSchema,
   },
 } as const satisfies Record<string, SchemaCommandContract>;
-
-type Contract =
-  (typeof AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS)[keyof typeof AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS];
-export type AgentRuntimeQueryCommandName = Contract["command"];

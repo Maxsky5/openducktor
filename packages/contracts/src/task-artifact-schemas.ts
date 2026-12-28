@@ -92,7 +92,7 @@ export const artifactReadRequestSchema = artifactScopeSchema.extend({
 });
 export type ArtifactReadRequest = z.infer<typeof artifactReadRequestSchema>;
 
-const decodedBase64ByteSize = (value: string): number =>
+export const decodedBase64ByteSize = (value: string): number =>
   (value.length / 4) * 3 - (value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0);
 
 const boundedBase64Schema = (maxBytes: number) =>

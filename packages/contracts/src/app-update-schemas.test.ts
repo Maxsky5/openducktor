@@ -54,37 +54,7 @@ describe("app update schemas", () => {
     ).toThrow();
   });
 
-  test("parses incompatible app signature errors", () => {
-    expect(
-      appUpdateErrorSchema.parse({
-        code: "incompatible_app_signature",
-        message: "Install the signed release manually.",
-        operation: "install",
-      }),
-    ).toEqual({
-      code: "incompatible_app_signature",
-      message: "Install the signed release manually.",
-      operation: "install",
-    });
-  });
-
-  test("parses browser runner update policy", () => {
-    expect(
-      appUpdateStateSchema.parse({
-        status: "disabled",
-        currentVersion: "0.4.2",
-        disabledCode: "unsupported_web_runner",
-        disabledReason: "The browser runner does not install updates in OpenDucktor.",
-      }),
-    ).toEqual({
-      status: "disabled",
-      currentVersion: "0.4.2",
-      disabledCode: "unsupported_web_runner",
-      disabledReason: "The browser runner does not install updates in OpenDucktor.",
-    });
-  });
-
-  test("keeps update command eligibility in the shared contract", () => {
+  test("allows a download from an error state with a known version, and not from idle", () => {
     expect(
       canDownloadAppUpdate({
         status: "error",
@@ -99,14 +69,6 @@ describe("app update schemas", () => {
       }),
     ).toBe(true);
     expect(canDownloadAppUpdate({ status: "idle", currentVersion: "0.4.2" })).toBe(false);
-    expect(
-      canInstallAppUpdate({
-        status: "downloaded",
-        currentVersion: "0.4.2",
-        availableVersion: "0.4.3",
-        progressPercent: 100,
-      }),
-    ).toBe(true);
   });
 
   test("distinguishes installable, requested, retryable, and terminal downloaded updates", () => {

@@ -16,9 +16,6 @@ describe("agent session scope contracts", () => {
 
     expect(agentSessionWorkflowScopeSchema.parse(workflowScope)).toEqual(workflowScope);
     expect(agentSessionScopeSchema.parse(workflowScope)).toEqual(workflowScope);
-    expect(JSON.stringify(agentSessionScopeSchema.parse(workflowScope))).toBe(
-      '{"kind":"workflow","workspaceId":"repo","taskId":"task-1","role":"build"}',
-    );
   });
 
   test("accepts strict repository and unbound associations", () => {
@@ -73,6 +70,7 @@ describe("agent session scope contracts", () => {
     expect(
       agentSessionScopeSchema.safeParse({
         kind: "repository",
+        workspaceId: "repo",
         taskId: "task-1",
       }).success,
     ).toBe(false);

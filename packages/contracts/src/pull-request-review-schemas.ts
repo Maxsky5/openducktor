@@ -126,7 +126,6 @@ export type PullRequestReviewActivity = z.infer<typeof pullRequestReviewActivity
 export const pullRequestReviewThreadsSummarySchema = z.object({
   openCount: z.number().int().nonnegative(),
 });
-export type PullRequestReviewThreadsSummary = z.infer<typeof pullRequestReviewThreadsSummarySchema>;
 
 export const pullRequestReviewContextSchema = z.discriminatedUnion("status", [
   z.object({

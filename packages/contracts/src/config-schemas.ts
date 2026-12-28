@@ -6,6 +6,7 @@ import {
 } from "./settings-patch-schema";
 import { claudePolicyFieldsSchema } from "./claude-policy-schemas";
 import { z } from "zod";
+import { nullableToOptional } from "./string-schemas";
 import { workspaceIdSchema } from "./workspace-id-schemas";
 import { openCodePermissionRulesSchema } from "./opencode-permission-schemas";
 import { azureDevOpsRepositorySchema } from "./azure-devops-schemas";
@@ -76,12 +77,6 @@ export const HORIZONTAL_SCROLLBAR_VISIBILITY_VALUES = ["system", "show", "hide"]
 export const THEME_PREFERENCE_VALUES = ["system", "light", "dark", "midnight"] as const;
 export const APP_PLATFORM_VALUES = ["win32", "linux", "darwin"] as const;
 
-const DEFAULT_SOFT_GUARDRAILS = {
-  cpuHighWatermarkPercent: 85,
-  minFreeMemoryMb: 2048,
-  backoffSeconds: 30,
-} as const;
-
 export const DEFAULT_CHAT_SETTINGS = {
   steerMessagesByDefault: false,
   showThinkingMessages: false,
@@ -134,9 +129,6 @@ const createDefaultCodexRuntimePolicy = (): CodexPolicyFields => ({
   ...DEFAULT_CODEX_RUNTIME_POLICY,
 });
 
-const nullableToOptional = <T extends z.ZodTypeAny>(schema: T) =>
-  z.preprocess((value) => (value === null ? undefined : value), schema.optional());
-
 const trimmedRequiredString = (field: string) =>
   z
     .string()
@@ -153,7 +145,6 @@ export const agentRuntimeEnabledConfigSchema = persistedAgentRuntimeEnabledConfi
     executablePath: z.string(),
   })
   .strict();
-export const agentRuntimeConfigSchema = agentRuntimeEnabledConfigSchema;
 export type AgentRuntimeEnabledConfig = z.infer<typeof agentRuntimeEnabledConfigSchema>;
 
 export const codexSandboxModeSchema = z.enum(CODEX_SANDBOX_MODE_VALUES);
@@ -237,7 +228,6 @@ const antigravityPolicyFieldsSchema = z
 export type AntigravityPolicyFields = z.infer<typeof antigravityPolicyFieldsSchema>;
 
 const antigravityRoleOverrideSchema = z.object({ mode: antigravityModeSchema.optional() }).strict();
-export type AntigravityRoleOverride = z.infer<typeof antigravityRoleOverrideSchema>;
 
 const createDefaultAntigravityRuntimePolicy = (): AntigravityPolicyFields => ({
   ...DEFAULT_ANTIGRAVITY_RUNTIME_POLICY,
@@ -270,12 +260,6 @@ export type AgentRuntimeConfig =
   | ClaudeRuntimeConfig
   | OpenCodeRuntimeConfig
   | AntigravityRuntimeConfig;
-export type AgentRuntimes = Record<string, AgentRuntimeConfig> & {
-  opencode: OpenCodeRuntimeConfig;
-  codex: CodexRuntimeConfig;
-  claude: ClaudeRuntimeConfig;
-  antigravity: AntigravityRuntimeConfig;
-};
 
 type DefaultAgentRuntimes = {
   opencode: OpenCodeRuntimeConfig;
@@ -283,6 +267,7 @@ type DefaultAgentRuntimes = {
   claude: ClaudeRuntimeConfig;
   antigravity: AntigravityRuntimeConfig;
 };
+export type AgentRuntimes = Record<string, AgentRuntimeConfig> & DefaultAgentRuntimes;
 
 const createDefaultAgentRuntimes = (): DefaultAgentRuntimes => ({
   opencode: { enabled: false, executablePath: "", defaults: { rules: [] }, roleOverrides: {} },
@@ -324,28 +309,16 @@ export const agentRuntimesSchema = z
     antigravity: antigravityRuntimeConfigSchema.optional(),
   })
   .catchall(agentRuntimeEnabledConfigSchema)
-  .transform((value): AgentRuntimes => ({
-    ...value,
-    opencode: value.opencode ?? {
-      enabled: false,
-      executablePath: "",
-      defaults: { rules: [] },
-      roleOverrides: {},
-    },
-    codex: value.codex ?? {
-      enabled: false,
-      executablePath: "",
-      defaults: createDefaultCodexRuntimePolicy(),
-      roleOverrides: {},
-    },
-    claude: value.claude ?? { enabled: false, executablePath: "", defaults: {}, roleOverrides: {} },
-    antigravity: value.antigravity ?? {
-      enabled: false,
-      executablePath: "",
-      defaults: createDefaultAntigravityRuntimePolicy(),
-      roleOverrides: {},
-    },
-  }))
+  .transform((value): AgentRuntimes => {
+    const defaults = createDefaultAgentRuntimes();
+    return {
+      ...value,
+      opencode: value.opencode ?? defaults.opencode,
+      codex: value.codex ?? defaults.codex,
+      claude: value.claude ?? defaults.claude,
+      antigravity: value.antigravity ?? defaults.antigravity,
+    };
+  })
   .default(() => createDefaultAgentRuntimes());
 
 export type CodexEffectivePolicy = CodexPolicyFields & {
@@ -440,40 +413,25 @@ const checkReusablePrompts = (
   prompts: ReusablePrompt[],
   context: z.core.$RefinementCtx<ReusablePrompt[]>,
 ): void => {
-  const seenIds = new Map<string, number>();
-  const seenNames = new Map<string, number>();
+  const fields = [
+    { field: "id", firstIndexes: new Map<string, number>() },
+    { field: "name", firstIndexes: new Map<string, number>() },
+  ] as const;
   for (const [index, prompt] of prompts.entries()) {
-    const firstIdIndex = seenIds.get(prompt.id);
-    if (firstIdIndex !== undefined) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: `Duplicate reusable prompt id: ${prompt.id}`,
-        path: [index, "id"],
-      });
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: `Duplicate reusable prompt id: ${prompt.id}`,
-        path: [firstIdIndex, "id"],
-      });
-    } else {
-      seenIds.set(prompt.id, index);
-    }
-
-    const name = prompt.name.toLowerCase();
-    const firstIndex = seenNames.get(name);
-    if (firstIndex !== undefined) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: `Duplicate reusable prompt name: ${prompt.name}`,
-        path: [index, "name"],
-      });
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: `Duplicate reusable prompt name: ${prompt.name}`,
-        path: [firstIndex, "name"],
-      });
-    } else {
-      seenNames.set(name, index);
+    for (const { field, firstIndexes } of fields) {
+      const key = field === "name" ? prompt.name.toLowerCase() : prompt.id;
+      const firstIndex = firstIndexes.get(key);
+      if (firstIndex === undefined) {
+        firstIndexes.set(key, index);
+        continue;
+      }
+      for (const issueIndex of [index, firstIndex]) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Duplicate reusable prompt ${field}: ${prompt[field]}`,
+          path: [issueIndex, field],
+        });
+      }
     }
   }
 };
@@ -484,18 +442,6 @@ export const reusablePromptsSchema = z
   .default([]);
 
 const dedupeValues = <T>(values: readonly T[]) => [...new Set(values)];
-
-export const softGuardrailsSchema = z.object({
-  cpuHighWatermarkPercent: z
-    .number()
-    .int()
-    .min(1)
-    .max(100)
-    .default(DEFAULT_SOFT_GUARDRAILS.cpuHighWatermarkPercent),
-  minFreeMemoryMb: z.number().int().min(128).default(DEFAULT_SOFT_GUARDRAILS.minFreeMemoryMb),
-  backoffSeconds: z.number().int().min(1).default(DEFAULT_SOFT_GUARDRAILS.backoffSeconds),
-});
-export type SoftGuardrails = z.infer<typeof softGuardrailsSchema>;
 
 export const repoHooksSchema = z.object({
   beforeWorktreeRemoval: z.array(z.string()).default([]),
@@ -671,7 +617,6 @@ const roleRecordSchema = <T extends z.ZodTypeAny>(value: T) =>
 
 /** Keyed by role ID. The host checks the IDs against the workflow. */
 export const repoAgentDefaultsSchema = roleRecordSchema(agentModelDefaultSchema);
-export type RepoAgentDefaults = z.infer<typeof repoAgentDefaultsSchema>;
 
 export const persistedAgentModelDefaultSchema = agentModelDefaultBaseSchema
   .strict()
@@ -683,15 +628,12 @@ export const persistedPromptOverridesSchema = z
   .pipe(repoPromptOverridesSchema.removeDefault());
 
 const persistedGitProviderSchema = gitProviderConfigSchema.safeExtend({
-  repository: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    z
-      .union([
-        azureDevOpsRepositorySchema,
-        gitlabRepositorySchema,
-        githubGitProviderRepositorySchema.strict(),
-      ])
-      .optional(),
+  repository: nullableToOptional(
+    z.union([
+      azureDevOpsRepositorySchema,
+      gitlabRepositorySchema,
+      githubGitProviderRepositorySchema.strict(),
+    ]),
   ),
 });
 const persistedRepoGitConfigSchema = repoGitConfigSchema.safeExtend({
@@ -900,7 +842,6 @@ export const generalSettingsSchema = z.object({
     .boolean()
     .default(DEFAULT_GENERAL_SETTINGS.openAgentStudioTabOnBackgroundSessionStart),
 });
-export type GeneralSettings = z.infer<typeof generalSettingsSchema>;
 
 export const horizontalScrollbarVisibilitySchema = z.enum(HORIZONTAL_SCROLLBAR_VISIBILITY_VALUES);
 export type HorizontalScrollbarVisibility = z.infer<typeof horizontalScrollbarVisibilitySchema>;
@@ -923,25 +864,10 @@ export type AppearanceSettings = z.infer<typeof appearanceSettingsSchema>;
 
 export const resolveHorizontalScrollbarVisibility = (
   visibility: HorizontalScrollbarVisibility,
-  platform?: AppPlatform | null,
+  platform: AppPlatform,
 ): Exclude<HorizontalScrollbarVisibility, "system"> => {
-  if (visibility === "show" || visibility === "hide") {
-    return visibility;
-  }
-
-  if (platform === null || platform === undefined) {
-    throw new Error(
-      "A supported app platform is required to resolve System default horizontal scrollbar visibility.",
-    );
-  }
-
-  // Keep runtime validation for JavaScript callers and unsafe casts crossing the package boundary.
-  const parsedPlatform = appPlatformSchema.safeParse(platform);
-  if (!parsedPlatform.success) {
-    throw new Error(`Unsupported app platform for horizontal scrollbar visibility: ${platform}`);
-  }
-
-  return parsedPlatform.data === "darwin" ? "hide" : "show";
+  if (visibility !== "system") return visibility;
+  return platform === "darwin" ? "hide" : "show";
 };
 
 export const kanbanSettingsSchema = z.object({
@@ -951,9 +877,8 @@ export const kanbanSettingsSchema = z.object({
     .default(DEFAULT_KANBAN_SETTINGS.emptyColumnDisplay),
   taskCardView: z.enum(KANBAN_TASK_CARD_VIEW_VALUES).default(DEFAULT_KANBAN_SETTINGS.taskCardView),
 });
-export const kanbanEmptyColumnDisplaySchema = z.enum(KANBAN_EMPTY_COLUMN_DISPLAY_VALUES);
 export const kanbanTaskCardViewSchema = z.enum(KANBAN_TASK_CARD_VIEW_VALUES);
-export type KanbanEmptyColumnDisplay = z.infer<typeof kanbanEmptyColumnDisplaySchema>;
+export type KanbanEmptyColumnDisplay = KanbanSettings["emptyColumnDisplay"];
 export type KanbanTaskCardView = z.infer<typeof kanbanTaskCardViewSchema>;
 export type KanbanSettings = z.infer<typeof kanbanSettingsSchema>;
 
@@ -1014,7 +939,6 @@ const persistedAutopilotSettingsSchema = autopilotSettingsInputSchema
 export const createDefaultAutopilotSettings = (): AutopilotSettings =>
   normalizeAutopilotSettings({ alwaysStartQaReviewsFresh: false, rules: [] });
 
-const themeValueSchema = z.enum(["light", "dark", "midnight"]);
 // An older client reads a theme of a newer host as the system theme, so a new theme breaks no client.
 const themePreferenceValueSchema = z
   .enum(THEME_PREFERENCE_VALUES)
@@ -1022,7 +946,7 @@ const themePreferenceValueSchema = z
 
 export const themePreferenceSchema = themePreferenceValueSchema.default(DEFAULT_THEME_PREFERENCE);
 export type ThemePreference = z.infer<typeof themePreferenceValueSchema>;
-export type Theme = z.infer<typeof themeValueSchema>;
+export type Theme = Exclude<ThemePreference, "system">;
 
 /** The light or dark look of a theme. Midnight is a dark theme. */
 export const themeAppearance = (theme: Theme): "light" | "dark" =>
@@ -1045,15 +969,7 @@ const persistedAgentRuntimesV2Schema = z
     },
     claude: value.claude ?? { enabled: false },
   }))
-  .default(() => ({
-    opencode: { enabled: true },
-    codex: {
-      enabled: false,
-      defaults: createDefaultCodexRuntimePolicy(),
-      roleOverrides: {},
-    },
-    claude: { enabled: false },
-  }));
+  .prefault({});
 
 const agentModelFavoriteObjectSchema = z
   .object({
@@ -1217,22 +1133,19 @@ export const persistedGlobalConfigV3Schema = z.strictObject({
   version: z.literal(3),
   ...persistedGlobalConfigFields,
   workspaces: persistedWorkspacesSchema,
-  agentRuntimes: agentRuntimesSchema,
 });
 export type PersistedGlobalConfigV3 = z.infer<typeof persistedGlobalConfigV3Schema>;
 
 export const globalConfigSchema = z.object({
   version: z.literal(4),
   ...globalConfigSharedFields,
-  agentRuntimes: agentRuntimesSchema,
 });
 export const persistedGlobalConfigV4Schema = globalConfigSchema
   .extend({ ...persistedGlobalConfigFields, workspaces: persistedWorkspacesSchema })
   .strict();
 /** Settings of `config.json` version 4, before each runner kept its own checkouts. */
 export type PersistedGlobalConfigV4 = z.infer<typeof persistedGlobalConfigV4Schema>;
-type ParsedGlobalConfig = z.infer<typeof globalConfigSchema>;
-export type GlobalConfig = ParsedGlobalConfig;
+export type GlobalConfig = z.infer<typeof globalConfigSchema>;
 
 /**
  * The global settings that each host keeps as personal preferences in its own `config.json`.
@@ -1274,8 +1187,7 @@ export const settingsSnapshotSchema = z.object({
   globalPromptOverrides: repoPromptOverridesSchema.default({}),
   globalPromptAppends: repoPromptAppendsSchema,
 });
-type ParsedSettingsSnapshot = z.infer<typeof settingsSnapshotSchema>;
-export type SettingsSnapshot = ParsedSettingsSnapshot;
+export type SettingsSnapshot = z.infer<typeof settingsSnapshotSchema>;
 
 // The patch schema below defines these fields with keyed edits or a nested model patch.
 const workspaceEditableFieldsSchema = settingsRepoConfigSchema.omit({
@@ -1410,10 +1322,7 @@ export const globalSettingsPatchSchema = z.strictObject({
   globalPromptOverrides: promptOverrideEditsSchema.optional(),
   globalPromptAppends: promptAppendEditsSchema.optional(),
 });
-type KnownRuntimePatches = Pick<
-  z.infer<typeof agentRuntimesPatchSchema>,
-  "opencode" | "codex" | "claude"
->;
+type KnownRuntimePatches = Pick<z.infer<typeof agentRuntimesPatchSchema>, RuntimeKind>;
 export type AgentRuntimesPatch = KnownRuntimePatches &
   Record<
     string,

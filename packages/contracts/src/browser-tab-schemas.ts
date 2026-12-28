@@ -390,11 +390,11 @@ export const browserFailureSchema = z.strictObject({
 });
 export type BrowserFailure = z.infer<typeof browserFailureSchema>;
 
-export const browserTabRefSchema = z.strictObject({ tabId: browserTabIdSchema });
-export type BrowserTabRef = z.infer<typeof browserTabRefSchema>;
-
 /** A browser tab of one runner. */
-export const runnerBrowserTabRefSchema = browserTabRefSchema.extend({ runnerId: runnerIdSchema });
+export const runnerBrowserTabRefSchema = z.strictObject({
+  tabId: browserTabIdSchema,
+  runnerId: runnerIdSchema,
+});
 export type RunnerBrowserTabRef = z.infer<typeof runnerBrowserTabRefSchema>;
 
 export const browserTabsListResponseSchema = z.strictObject({
@@ -567,14 +567,10 @@ export const browserAnnotationCaptureSchema = z.strictObject({
 });
 export type BrowserAnnotationCapture = z.infer<typeof browserAnnotationCaptureSchema>;
 
-export const browserDownloadRefSchema = z.strictObject({
+/** A download of a browser tab of one runner. */
+export const runnerBrowserDownloadRefSchema = z.strictObject({
   tabId: browserTabIdSchema,
   downloadId: nonBlankString,
-});
-export type BrowserDownloadRef = z.infer<typeof browserDownloadRefSchema>;
-
-/** A download of a browser tab of one runner. */
-export const runnerBrowserDownloadRefSchema = browserDownloadRefSchema.extend({
   runnerId: runnerIdSchema,
 });
 export type RunnerBrowserDownloadRef = z.infer<typeof runnerBrowserDownloadRefSchema>;

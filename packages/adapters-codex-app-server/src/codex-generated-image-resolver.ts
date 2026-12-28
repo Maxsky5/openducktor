@@ -2,6 +2,7 @@ import {
   AGENT_GENERATED_IMAGE_BATCH_LIMIT,
   LOCAL_ATTACHMENT_BASE64_CHARACTER_LIMIT,
   LOCAL_ATTACHMENT_BYTE_LIMIT,
+  decodedBase64ByteSize,
   type AgentGeneratedImageBatch,
   type AgentGeneratedImageBatchResult,
   type AgentGeneratedImageBatchInput,
@@ -410,9 +411,7 @@ const selectImage = (
     throw unavailable(identity.itemId, "Codex provided no saved file or inline image.");
   if (
     item.result.length > LOCAL_ATTACHMENT_BASE64_CHARACTER_LIMIT ||
-    (item.result.length / 4) * 3 -
-      (item.result.endsWith("==") ? 2 : item.result.endsWith("=") ? 1 : 0) >
-      LOCAL_ATTACHMENT_BYTE_LIMIT
+    decodedBase64ByteSize(item.result) > LOCAL_ATTACHMENT_BYTE_LIMIT
   )
     throw unavailable(identity.itemId, "the inline image exceeds the 32 MiB preview limit.");
   return selected;

@@ -33,16 +33,12 @@ const codexAppServerActivePermissionProfileSchema = z.object({
   id: z.string(),
   extends: z.string().nullable(),
 });
-export type CodexAppServerActivePermissionProfile = z.output<
-  typeof codexAppServerActivePermissionProfileSchema
->;
 
-const codexAppServerTurnsPageSchema = z.object({
+const codexAppServerThreadTurnsListResponseSchema = z.object({
+  backwardsCursor: z.string().nullable(),
   data: z.array(codexAppServerTurnSchema),
   nextCursor: z.string().nullable(),
-  backwardsCursor: z.string().nullable(),
 });
-export type CodexAppServerTurnsPage = z.output<typeof codexAppServerTurnsPageSchema>;
 
 const codexAppServerThreadLaunchResultSchema = z.object({
   approvalPolicy: codexAppServerApprovalPolicySchema,
@@ -61,15 +57,12 @@ const codexAppServerThreadLaunchResultSchema = z.object({
 });
 
 const codexAppServerThreadResumeResultSchema = codexAppServerThreadLaunchResultSchema.extend({
-  initialTurnsPage: codexAppServerTurnsPageSchema.nullable().optional(),
+  initialTurnsPage: codexAppServerThreadTurnsListResponseSchema.nullable().optional(),
   turnsBackwardsCursor: z.string().nullable().optional(),
   itemsBackwardsCursor: z.string().nullable().optional(),
 });
 
-/**
- * The effective configuration of a folder. OpenDucktor reads only the configured MCP servers, so
- * it can turn each one off for a thread.
- */
+/** The effective configuration of a folder, limited to the fields that OpenDucktor reads. */
 const codexAppServerConfigReadResponseSchema = z.object({
   config: z.object({
     mcp_servers: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -131,20 +124,11 @@ const codexAppServerThreadLoadedListResponseSchema = z.object({
 });
 const codexAppServerThreadReadResponseSchema = z.object({ thread: codexAppServerThreadSchema });
 const codexAppServerEmptyResponseSchema = z.object({});
-const codexAppServerThreadTurnsListResponseSchema = z.object({
-  backwardsCursor: z.string().nullable(),
-  data: z.array(codexAppServerTurnSchema),
-  nextCursor: z.string().nullable(),
-});
 const codexAppServerThreadItemsReadResponseSchema = z.object({
   data: z.array(z.object({ turnId: z.string(), item: codexAppServerThreadItemSchema })),
 });
 const codexAppServerTurnStartResultSchema = z.object({ turn: codexAppServerTurnSchema });
 const codexAppServerTurnSteerResultSchema = z.object({ turnId: z.string() });
-const codexAppServerGitDiffToRemoteResponseSchema = z.object({
-  diff: z.string(),
-  sha: z.string(),
-});
 const codexAppServerFuzzyFileSearchResponseSchema = z.object({
   files: z.array(
     z.object({
@@ -213,16 +197,11 @@ export type CodexAppServerThreadItemsReadResponse = z.output<
 export type CodexAppServerTurnStartResult = z.output<typeof codexAppServerTurnStartResultSchema>;
 export type CodexAppServerTurnSteerResult = z.output<typeof codexAppServerTurnSteerResultSchema>;
 export type CodexAppServerTurnInterruptResult = CodexAppServerThreadSetNameResult;
-export type CodexAppServerGitDiffToRemoteResponse = z.output<
-  typeof codexAppServerGitDiffToRemoteResponseSchema
->;
 export type CodexAppServerFuzzyFileSearchResponse = z.output<
   typeof codexAppServerFuzzyFileSearchResponseSchema
 >;
 export type CodexAppServerFuzzyFileSearchResult =
   CodexAppServerFuzzyFileSearchResponse["files"][number];
-export type CodexAppServerFuzzyFileSearchMatchType =
-  CodexAppServerFuzzyFileSearchResult["match_type"];
 
 export type CodexAppServerRequestResultMap = {
   initialize: CodexAppServerInitializeResponse;
@@ -261,7 +240,6 @@ export type CodexAppServerRequestResultMap = {
   "turn/start": CodexAppServerTurnStartResult;
   "turn/steer": CodexAppServerTurnSteerResult;
   "turn/interrupt": CodexAppServerTurnInterruptResult;
-  gitDiffToRemote: CodexAppServerGitDiffToRemoteResponse;
   fuzzyFileSearch: CodexAppServerFuzzyFileSearchResponse;
 };
 
@@ -308,15 +286,8 @@ const codexAppServerRequestResultSchemas: CodexAppServerRequestResultSchemaMap =
   "turn/start": codexAppServerTurnStartResultSchema,
   "turn/steer": codexAppServerTurnSteerResultSchema,
   "turn/interrupt": codexAppServerEmptyResponseSchema,
-  gitDiffToRemote: codexAppServerGitDiffToRemoteResponseSchema,
   fuzzyFileSearch: codexAppServerFuzzyFileSearchResponseSchema,
 };
-
-export const codexAppServerRequestResultSchemaFor = <
-  Method extends keyof CodexAppServerRequestResultSchemaMap,
->(
-  method: Method,
-): CodexAppServerRequestResultSchemaMap[Method] => codexAppServerRequestResultSchemas[method];
 
 export const parseCodexAppServerRequestResult = <
   Method extends keyof CodexAppServerRequestResultSchemaMap,
@@ -324,4 +295,4 @@ export const parseCodexAppServerRequestResult = <
   method: Method,
   value: JSONType | CodexAppServerRequestResultMap[keyof CodexAppServerRequestResultMap],
 ): CodexAppServerRequestResultMap[Method] =>
-  codexAppServerRequestResultSchemaFor(method).parse(value);
+  codexAppServerRequestResultSchemas[method].parse(value);

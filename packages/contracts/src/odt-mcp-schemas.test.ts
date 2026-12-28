@@ -4,7 +4,6 @@ import {
   ApplyWorkflowEventInputSchema,
   ODT_READ_TASK_ASSETS_MAX_TOTAL_BYTES,
   ODT_TOOL_SCHEMAS,
-  ODT_WORKFLOW_TOOL_SCHEMAS,
   ODT_WORKSPACE_SCOPED_TOOL_NAMES,
   odtToolErrorPayloadSchema,
   publicTaskSchema,
@@ -20,7 +19,6 @@ import {
   ODT_EXTERNAL_MCP_TOOL_NAMES,
   ODT_SUBAGENT_TOOL_NAMES,
   ODT_MCP_TOOL_NAMES,
-  ODT_WORKFLOW_AGENT_TOOL_NAMES,
 } from "./odt-tool-names";
 
 describe("odt mcp public task schemas", () => {
@@ -104,27 +102,6 @@ describe("odt mcp public task schemas", () => {
     ).toBe(false);
   });
 
-  test("workspace-scoped tool names stay explicit and exclude odt_list_workspaces", () => {
-    expect([...ODT_WORKSPACE_SCOPED_TOOL_NAMES].sort()).toEqual(
-      [
-        "odt_apply_workflow_event",
-        "odt_create_task",
-        "odt_publish_html",
-        "odt_read_task",
-        "odt_read_task_assets",
-        "odt_read_task_artifacts",
-        "odt_set_task_artifact",
-        "odt_delete_task_artifact",
-        "odt_search_tasks",
-        "odt_set_pull_request",
-        "odt_update_task",
-        ...ODT_BROWSER_TOOL_NAMES,
-        ...ODT_SESSION_TOOL_NAMES,
-        ...ODT_SUBAGENT_TOOL_NAMES,
-      ].sort(),
-    );
-  });
-
   test("every session gets the workspace list and the session tools", () => {
     expect(ODT_MCP_TOOL_NAMES).toEqual([
       "odt_create_task",
@@ -149,8 +126,8 @@ describe("odt mcp public task schemas", () => {
       ...ODT_SESSION_TOOL_NAMES,
     ]);
     expect(new Set(ODT_MCP_TOOL_NAMES)).toEqual(new Set(Object.keys(ODT_TOOL_SCHEMAS)));
-    expect(Object.keys(ODT_WORKFLOW_TOOL_SCHEMAS).sort()).toEqual(
-      [...ODT_WORKFLOW_AGENT_TOOL_NAMES].sort(),
+    expect(ODT_WORKSPACE_SCOPED_TOOL_NAMES).toEqual(
+      ODT_MCP_TOOL_NAMES.filter((name) => name !== "odt_list_workspaces"),
     );
   });
 

@@ -40,11 +40,6 @@ const codexAppServerSubAgentSourceSchema = z.union([
   z.object({ thread_spawn: codexAppServerSubAgentThreadSpawnSourceSchema }),
 ]);
 
-export type CodexAppServerSubAgentThreadSpawnSource = z.output<
-  typeof codexAppServerSubAgentThreadSpawnSourceSchema
->;
-export type CodexAppServerSubAgentSource = z.output<typeof codexAppServerSubAgentSourceSchema>;
-
 const codexAppServerSessionSourceSchema = z.union([
   z.enum(["appServer", "cli", "exec", "unknown", "vscode"]),
   z.object({ custom: z.string() }),
@@ -56,23 +51,18 @@ const codexAppServerThreadSectionAppearanceSchema = z.object({
   icon: z.string().nullable(),
   color: z.string().nullable(),
 });
-export type CodexAppServerThreadSectionAppearance = z.output<
-  typeof codexAppServerThreadSectionAppearanceSchema
->;
 
 const codexAppServerThreadSectionSchema = z.object({
   id: z.string(),
   name: z.string(),
   appearance: codexAppServerThreadSectionAppearanceSchema.nullable(),
 });
-export type CodexAppServerThreadSection = z.output<typeof codexAppServerThreadSectionSchema>;
 
 const codexAppServerGitInfoSchema = z.object({
   sha: z.string().nullable(),
   branch: z.string().nullable(),
   originUrl: z.string().nullable(),
 });
-export type CodexAppServerGitInfo = z.output<typeof codexAppServerGitInfoSchema>;
 
 const codexAppServerMemoryCitationSchema = z.object({
   entries: z.array(
@@ -85,10 +75,8 @@ const codexAppServerMemoryCitationSchema = z.object({
   ),
   threadIds: z.array(z.string()),
 });
-export type CodexAppServerMemoryCitation = z.output<typeof codexAppServerMemoryCitationSchema>;
-export type CodexAppServerMemoryCitationEntry = CodexAppServerMemoryCitation["entries"][number];
 
-const codexAppServerFileUpdateChangeSchema = z.object({
+export const codexAppServerFileUpdateChangeSchema = z.object({
   path: z.string(),
   kind: z.discriminatedUnion("type", [
     z.object({ type: z.literal("add") }),
@@ -98,7 +86,6 @@ const codexAppServerFileUpdateChangeSchema = z.object({
   diff: z.string(),
 });
 export type CodexAppServerFileUpdateChange = z.output<typeof codexAppServerFileUpdateChangeSchema>;
-export type CodexAppServerPatchChangeKind = CodexAppServerFileUpdateChange["kind"];
 
 const codexAppServerDynamicToolCallOutputContentItemSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("inputText"), text: z.string() }),
@@ -138,7 +125,6 @@ const codexAppServerCollabAgentStateSchema = z.object({
   message: z.string().nullable(),
 });
 export type CodexAppServerCollabAgentState = z.output<typeof codexAppServerCollabAgentStateSchema>;
-export type CodexAppServerCollabAgentStatus = CodexAppServerCollabAgentState["status"];
 
 const codexAppServerMcpToolCallThreadItemSchema = z.object({
   type: z.literal("mcpToolCall"),
@@ -169,15 +155,6 @@ const codexAppServerMcpToolCallThreadItemSchema = z.object({
   error: z.object({ message: z.string() }).nullable(),
   durationMs: codexInt64Schema.nullable(),
 });
-type CodexAppServerMcpToolCallThreadItem = z.output<
-  typeof codexAppServerMcpToolCallThreadItemSchema
->;
-export type CodexAppServerMcpToolCallAppContext = NonNullable<
-  CodexAppServerMcpToolCallThreadItem["appContext"]
->;
-export type CodexAppServerMcpToolCallResult = NonNullable<
-  CodexAppServerMcpToolCallThreadItem["result"]
->;
 
 const codexAppServerCollabAgentToolCallThreadItemSchema = z.object({
   type: z.literal("collabAgentToolCall"),
@@ -219,9 +196,6 @@ export type CodexAppServerSubAgentActivityThreadItem = z.output<
   typeof codexAppServerSubAgentActivityThreadItemSchema
 >;
 export type CodexAppServerSubAgentActivityKind = CodexAppServerSubAgentActivityThreadItem["kind"];
-export type CodexAppServerSubagentThreadItem =
-  | CodexAppServerCollabAgentToolCallThreadItem
-  | CodexAppServerSubAgentActivityThreadItem;
 
 /** The times that Codex recorded for a thread item, in Unix milliseconds. They stay flat on the wire. */
 const codexAppServerThreadItemTimes = {
@@ -378,27 +352,15 @@ export const codexAppServerThreadItemSchema = z.discriminatedUnion("type", [
 ]);
 
 export type CodexAppServerThreadItem = z.output<typeof codexAppServerThreadItemSchema>;
-export type CodexAppServerThreadActiveFlag = Extract<
-  CodexAppServerThreadStatus,
-  { type: "active" }
->["activeFlags"][number];
-export type CodexAppServerHookPromptFragment = Extract<
-  CodexAppServerThreadItem,
-  { type: "hookPrompt" }
->["fragments"][number];
 
 // Codex permits future shapes even under a known error key.
 const codexAppServerCodexErrorInfoSchema = z.union([z.string(), z.record(z.string(), z.unknown())]);
-
-export type CodexAppServerCodexErrorInfo = z.output<typeof codexAppServerCodexErrorInfoSchema>;
 
 const codexAppServerTurnErrorSchema = z.object({
   message: z.string(),
   codexErrorInfo: codexAppServerCodexErrorInfoSchema.nullable(),
   additionalDetails: z.string().nullable(),
 });
-
-export type CodexAppServerTurnError = z.output<typeof codexAppServerTurnErrorSchema>;
 
 export const codexAppServerTurnSchema = z.object({
   completedAt: codexInt64Schema.nullable(),
@@ -459,6 +421,3 @@ export const codexAppServerThreadSchema = z.object({
 });
 
 export type CodexAppServerThread = z.output<typeof codexAppServerThreadSchema>;
-export type CodexAppServerThreadExtra = Record<string, never>;
-export type CodexAppServerThreadSource = string;
-export type CodexAppServerThreadHistoryMode = "legacy" | "paginated";

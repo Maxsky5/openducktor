@@ -30,7 +30,6 @@ export const shortcutPreferencesSchema = z.strictObject({
   when: z.partialRecord(shortcutActionIdSchema, shortcutWhenSchema).optional(),
 });
 export type ShortcutWhen = z.infer<typeof shortcutWhenSchema>;
-export type ShortcutKey = z.infer<typeof shortcutKeySchema>;
 export type ShortcutCombination = z.infer<typeof shortcutCombinationSchema>;
 export type ShortcutPreferences = z.infer<typeof shortcutPreferencesSchema>;
 

@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { acceptedAgentUserMessageSchema } from "./agent-session-event-schemas";
 import {
   agentSessionControlForkInputSchema,
   agentSessionControlResumeInputSchema,
@@ -205,7 +204,7 @@ describe("agent session control contracts", () => {
       },
       {
         schema: agentSessionControlResumeInputSchema,
-        input: { ...ref, runtimePolicy: { kind: "codex" } },
+        input: { ...ref, resumeMode: "reattach", runtimePolicy: { kind: "codex" } },
       },
       {
         schema: agentSessionControlForkInputSchema,
@@ -224,6 +223,7 @@ describe("agent session control contracts", () => {
         schema: agentSessionControlSendInputSchema,
         input: {
           ...ref,
+          delivery: "new_turn",
           runtimePolicy: { kind: "codex" },
           parts: [{ kind: "text", text: "hello" }],
         },
@@ -244,10 +244,13 @@ describe("agent session control contracts", () => {
       externalSessionId: "session-1",
     };
 
-    expect(() => agentSessionControlResumeInputSchema.parse(ref)).toThrow();
+    expect(() =>
+      agentSessionControlResumeInputSchema.parse({ ...ref, resumeMode: "reattach" }),
+    ).toThrow();
     expect(() =>
       agentSessionControlSendInputSchema.parse({
         ...ref,
+        delivery: "new_turn",
         parts: [{ kind: "text", text: "hello" }],
       }),
     ).toThrow();
@@ -509,17 +512,8 @@ describe("agent session control contracts", () => {
         workingDirectory: "/repo/task",
         externalSessionId: "session-1",
         sessionScope: workflowScope,
+        delivery: "new_turn",
         parts: [{ kind: "text", text: "hello", nativePayload: { id: 1 } }],
-      }),
-    ).toThrow();
-  });
-
-  test("accepts only normalized user-message events as send results", () => {
-    expect(() =>
-      acceptedAgentUserMessageSchema.parse({
-        type: "session_idle",
-        externalSessionId: "session-1",
-        timestamp: "2026-07-16T00:00:00.000Z",
       }),
     ).toThrow();
   });

@@ -32,6 +32,7 @@ import {
   taskAssetIdSchema,
   taskAssetMediaTypeSchema,
 } from "./task-asset-schemas";
+import { decodedBase64ByteSize } from "./task-artifact-schemas";
 import { issueTypeSchema } from "./issue-type-schemas";
 import { taskPrioritySchema, taskStatusSchema } from "./task-schemas";
 import { workflowArtifactIdSchema, workflowIdSchema } from "./workflow-condition-schemas";
@@ -77,7 +78,6 @@ export const odtToolErrorSchema = z
     issues: z.array(odtToolErrorIssueSchema).optional(),
   })
   .strict();
-export type OdtToolErrorPayloadError = z.infer<typeof odtToolErrorSchema>;
 
 export const odtToolErrorPayloadSchema = z
   .object({
@@ -135,7 +135,6 @@ export const readTaskResultSchema = z.strictObject({
     })
     .strict(),
 });
-export type ReadTaskResult = z.infer<typeof readTaskResultSchema>;
 
 export const ReadTaskInputSchema = z
   .object({
@@ -143,7 +142,6 @@ export const ReadTaskInputSchema = z
     taskId: z.string().trim().min(1),
   })
   .strict();
-export type ReadTaskInput = z.infer<typeof ReadTaskInputSchema>;
 
 export const ReadTaskAssetsInputSchema = z
   .object({
@@ -156,7 +154,6 @@ export const ReadTaskAssetsInputSchema = z
       .refine((ids) => new Set(ids).size === ids.length, "Asset IDs must be distinct."),
   })
   .strict();
-export type ReadTaskAssetsInput = z.infer<typeof ReadTaskAssetsInputSchema>;
 
 const labelStringSchema = z.string().trim().min(1);
 
@@ -172,7 +169,6 @@ export const ApplyWorkflowEventInputSchema = z
     note: z.string().trim().min(1).optional().describe("Why you send the event."),
   })
   .strict();
-export type ApplyWorkflowEventInput = z.infer<typeof ApplyWorkflowEventInputSchema>;
 
 export const SetPullRequestInputSchema = z
   .object({
@@ -181,7 +177,6 @@ export const SetPullRequestInputSchema = z
     number: z.number().int().positive(),
   })
   .strict();
-export type SetPullRequestInput = z.infer<typeof SetPullRequestInputSchema>;
 
 export const CreateTaskInputSchema = z
   .object({
@@ -193,7 +188,6 @@ export const CreateTaskInputSchema = z
     labels: z.array(labelStringSchema).optional(),
   })
   .strict();
-export type CreateTaskInput = z.infer<typeof CreateTaskInputSchema>;
 
 export const SearchTasksInputSchema = z
   .object({
@@ -206,7 +200,6 @@ export const SearchTasksInputSchema = z
     limit: z.number().int().positive().max(100).default(50),
   })
   .strict();
-export type SearchTasksInput = z.infer<typeof SearchTasksInputSchema>;
 
 export const UpdateTaskInputSchema = z
   .object({
@@ -222,7 +215,6 @@ export const UpdateTaskInputSchema = z
 export type UpdateTaskInput = z.infer<typeof UpdateTaskInputSchema>;
 
 export const ListWorkspacesInputSchema = z.object({}).strict();
-export type ListWorkspacesInput = z.infer<typeof ListWorkspacesInputSchema>;
 
 export const odtToolNameSchema = z.enum(ODT_TOOL_NAMES);
 export type OdtToolName = z.infer<typeof odtToolNameSchema>;
@@ -237,7 +229,8 @@ export const ODT_WORKSPACE_SCOPED_TOOL_NAMES = ODT_TOOL_NAMES.filter(
     toolName !== ODT_WORKSPACE_DISCOVERY_TOOL_NAME,
 );
 
-export const ODT_WORKSPACE_SCOPED_TOOL_SCHEMAS = {
+export const ODT_TOOL_SCHEMAS = {
+  [ODT_WORKSPACE_DISCOVERY_TOOL_NAME]: ListWorkspacesInputSchema,
   odt_create_task: CreateTaskInputSchema,
   odt_search_tasks: SearchTasksInputSchema,
   odt_read_task: ReadTaskInputSchema,
@@ -252,15 +245,7 @@ export const ODT_WORKSPACE_SCOPED_TOOL_SCHEMAS = {
   ...ODT_BROWSER_TOOL_SCHEMAS,
   ...ODT_SESSION_TOOL_SCHEMAS,
   ...ODT_SUBAGENT_TOOL_SCHEMAS,
-} as const satisfies Record<WorkspaceScopedOdtToolName, z.ZodTypeAny>;
-
-export const ODT_TOOL_SCHEMAS = {
-  [ODT_WORKSPACE_DISCOVERY_TOOL_NAME]: ListWorkspacesInputSchema,
-  ...ODT_WORKSPACE_SCOPED_TOOL_SCHEMAS,
 } as const satisfies Record<OdtToolName, z.ZodTypeAny>;
-
-export const ODT_WORKFLOW_TOOL_SCHEMAS = ODT_TOOL_SCHEMAS;
-export type OdtWorkflowToolName = keyof typeof ODT_WORKFLOW_TOOL_SCHEMAS;
 
 export const searchTasksResultSchema = z
   .object({
@@ -270,17 +255,6 @@ export const searchTasksResultSchema = z
     hasMore: z.boolean(),
   })
   .strict();
-export type SearchTasksResult = z.infer<typeof searchTasksResultSchema>;
-
-const base64ByteSize = (value: string): number => {
-  let padding = 0;
-  if (value.endsWith("==")) {
-    padding = 2;
-  } else if (value.endsWith("=")) {
-    padding = 1;
-  }
-  return (value.length / 4) * 3 - padding;
-};
 
 const readTaskAssetResultItemSchema = z
   .object({
@@ -291,7 +265,7 @@ const readTaskAssetResultItemSchema = z
   })
   .strict()
   .superRefine((asset, ctx) => {
-    if (base64ByteSize(asset.dataBase64) !== asset.byteSize) {
+    if (decodedBase64ByteSize(asset.dataBase64) !== asset.byteSize) {
       ctx.addIssue({
         code: "custom",
         path: ["byteSize"],
@@ -322,7 +296,6 @@ export const readTaskAssetsResultSchema = z
       });
     }
   });
-export type ReadTaskAssetsResult = z.infer<typeof readTaskAssetsResultSchema>;
 
 /**
  * A workspace as a tool shows it: its ID for tool inputs and its name. Folder paths belong to the
@@ -331,7 +304,6 @@ export type ReadTaskAssetsResult = z.infer<typeof readTaskAssetsResultSchema>;
 export const publicWorkspaceSchema = z
   .object({ workspaceId: z.string(), name: z.string() })
   .strict();
-export type PublicWorkspace = z.infer<typeof publicWorkspaceSchema>;
 
 export const listWorkspacesResultSchema = z
   .object({ workspaces: z.array(publicWorkspaceSchema) })
@@ -353,7 +325,6 @@ export const setPullRequestResultSchema = z
     pullRequest: pullRequestSchema,
   })
   .strict();
-export type SetPullRequestResult = z.infer<typeof setPullRequestResultSchema>;
 
 export const odtHostBridgeReadySchema = z
   .object({

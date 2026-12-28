@@ -11,7 +11,6 @@ export type AgentSpeedLevel = z.infer<typeof agentSpeedLevelSchema>;
 export const runtimeSpeedCapabilitySchema = z.strictObject({
   support: z.enum(["none", "model"]),
 });
-export type RuntimeSpeedCapability = z.infer<typeof runtimeSpeedCapabilitySchema>;
 
 export const agentSpeedAvailabilitySchema = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("available") }),

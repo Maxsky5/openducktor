@@ -402,18 +402,6 @@ Shared code reads runtime behavior from the descriptor or the host traits, never
 | Required | ODT workflow tools, read-only auto-reject, start modes, and prompt parts |
 | Optional | Steering, goals, history, approvals, questions, attachments, slash commands, file search, skill and subagent references, profiles, variants, todos, diff, file status, MCP status, generated images, and subagents |
 
-Capability classes record why a gate exists.
-
-| Class | Use |
-|---|---|
-| `baseline` | Start modes and prompt parts |
-| `workflow` | ODT tools, approvals, read-only roles, and questions |
-| `role_scoped` | Workflow scopes |
-| `launch_scoped` | Fork and history |
-| `optional_enhancement` | All optional product features |
-
-Workflow aliases and blocked tools are `workflow`. Fork targets and history details are `launch_scoped`. Approval and question details are `workflow`.
-
 | Role | Required scopes |
 |---|---|
 | Spec | `workspace` |

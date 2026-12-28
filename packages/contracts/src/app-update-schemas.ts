@@ -3,19 +3,6 @@ import { isoTimestampSchema as appUpdateCheckedAtSchema } from "./string-schemas
 
 const appUpdateErrorDetailsSchema = z.record(z.string(), z.json());
 
-export const appUpdateStatusValues = [
-  "disabled",
-  "idle",
-  "checking",
-  "upToDate",
-  "available",
-  "downloading",
-  "downloaded",
-  "error",
-] as const;
-export const appUpdateStatusSchema = z.enum(appUpdateStatusValues);
-export type AppUpdateStatus = z.infer<typeof appUpdateStatusSchema>;
-
 export const appUpdateCheckInitiatorValues = ["background", "settings", "menu"] as const;
 export const appUpdateCheckInitiatorSchema = z.enum(appUpdateCheckInitiatorValues);
 export type AppUpdateCheckInitiator = z.infer<typeof appUpdateCheckInitiatorSchema>;
@@ -173,7 +160,6 @@ export const appUpdateCommandRejectionSchema = z
     operation: appUpdateOperationSchema,
   })
   .strict();
-export type AppUpdateCommandRejection = z.infer<typeof appUpdateCommandRejectionSchema>;
 
 export const appUpdateCommandResultSchema = z.discriminatedUnion("accepted", [
   z

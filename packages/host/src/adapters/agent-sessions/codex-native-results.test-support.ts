@@ -2,23 +2,15 @@ import type { CodexAppServerThread } from "@openducktor/contracts";
 
 const model = {
   id: "gpt-5",
-  additionalSpeedTiers: [],
-  availabilityNux: null,
   model: "gpt-5",
   displayName: "GPT-5",
   description: "GPT-5 model",
   hidden: false,
   supportedReasoningEfforts: [{ reasoningEffort: "medium", description: "Balanced reasoning" }],
   defaultReasoningEffort: "medium",
-  defaultServiceTier: null,
   inputModalities: ["text"],
-  modelSpecialty: null,
-  multiAgentVersion: null,
   serviceTiers: [],
-  supportsPersonality: true,
   isDefault: true,
-  upgrade: null,
-  upgradeInfo: null,
 };
 
 /** The answers of a Codex app-server that serves one model, by request method. */

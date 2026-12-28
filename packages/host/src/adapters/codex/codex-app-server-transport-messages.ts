@@ -163,8 +163,8 @@ export function parseStreamMessage(
       details: { runtimeId, kind, method },
     });
   }
-  // Every stdout notification arrives from JSON.parse as a CodexAppServerJsonObject, and
-  // codexAppServerServerNotificationSchema accepts any JSON value for params.
+  // Every stdout notification arrives from JSON.parse as a CodexAppServerJsonObject, and its
+  // params can be any JSON value.
   const params = message.params;
   if (params === undefined) {
     throw new HostValidationError({

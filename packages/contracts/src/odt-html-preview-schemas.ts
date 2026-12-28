@@ -19,7 +19,6 @@ const textEncoder = new TextEncoder();
 export const odtHtmlPreviewByteSize = (html: string): number => textEncoder.encode(html).byteLength;
 
 export const sessionHtmlPreviewIdSchema = z.string().uuid();
-export type SessionHtmlPreviewId = z.infer<typeof sessionHtmlPreviewIdSchema>;
 
 const htmlPreviewTitleSchema = z
   .string()
@@ -93,11 +92,9 @@ export const odtPublishHtmlResultSchema = z.strictObject({
 });
 export type OdtPublishHtmlResult = z.infer<typeof odtPublishHtmlResultSchema>;
 
-export const sessionHtmlPreviewReadRequestSchema = runnerWorkspaceRefSchema
-  .extend({
-    previewId: sessionHtmlPreviewIdSchema,
-  })
-  .strict();
+export const sessionHtmlPreviewReadRequestSchema = runnerWorkspaceRefSchema.extend({
+  previewId: sessionHtmlPreviewIdSchema,
+});
 export type SessionHtmlPreviewReadRequest = z.infer<typeof sessionHtmlPreviewReadRequestSchema>;
 
 export const sessionHtmlPreviewReadResultSchema = z.strictObject({

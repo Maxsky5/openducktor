@@ -126,7 +126,6 @@ export const hostRuntimeImpactChangedEventSchema = z
     runtimeProfileIds: z.array(runtimeProfileIdSchema).min(1).optional(),
   })
   .strict();
-export type HostRuntimeImpactChangedEvent = z.infer<typeof hostRuntimeImpactChangedEventSchema>;
 
 export const hostMcpBridgeChangedEventSchema = z
   .object({
@@ -203,17 +202,10 @@ export const runtimeKindInputSchema = z
     runtimeProfileId: runtimeProfileIdSchema.optional(),
   })
   .strict();
-export type RuntimeKindInput = z.infer<typeof runtimeKindInputSchema>;
 
-export const runtimeRestartInputSchema = z
-  .object({
-    runnerId: runnerIdSchema,
-    runtimeKind: runtimeKindSchema,
-    runtimeProfileId: runtimeProfileIdSchema.optional(),
-    confirmation: nonEmptyStringSchema,
-  })
-  .strict();
-export type RuntimeRestartInput = z.infer<typeof runtimeRestartInputSchema>;
+export const runtimeRestartInputSchema = runtimeKindInputSchema.extend({
+  confirmation: nonEmptyStringSchema,
+});
 
 export const runtimeRestartResultSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("completed"), status: hostRuntimeStatusSchema }).strict(),

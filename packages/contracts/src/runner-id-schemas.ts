@@ -35,7 +35,6 @@ export const runnerSummarySchema = runnerRefSchema.extend({
   capabilities: z.array(z.string()),
   reason: z.string().optional(),
 });
-export type RunnerSummary = z.infer<typeof runnerSummarySchema>;
 
 export const runnersListResultSchema = z.strictObject({
   /** Stable identity for device preferences and draft files. */

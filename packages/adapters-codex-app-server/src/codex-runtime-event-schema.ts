@@ -4,7 +4,7 @@ import {
   codexAppServerRuntimeStreamEventSchema,
   isCodexAppServerConsumedRuntimeNotification,
   type CodexAppServerConsumedRuntimeNotification,
-  type CodexAppServerRuntimeServerRequest,
+  type CodexAppServerWireServerRequest,
   type CodexAppServerRuntimeStreamEvent,
   type CodexAppServerUnconsumedRuntimeNotification,
   type CodexAppServerJsonValue,
@@ -17,7 +17,7 @@ const nonEmptyStringSchema = z
   .refine((value) => value.trim().length > 0, { error: "String must not be blank" });
 
 export type CodexRuntimeNotification = CodexAppServerConsumedRuntimeNotification;
-export type CodexRuntimeServerRequest = CodexAppServerRuntimeServerRequest;
+export type CodexRuntimeServerRequest = CodexAppServerWireServerRequest;
 export type CodexRuntimeStreamEvent =
   | Extract<CodexAppServerRuntimeStreamEvent, { kind: "server_request" }>
   | {

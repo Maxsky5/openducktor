@@ -224,9 +224,9 @@ export const getRuntimeDescriptorCapabilityConfigErrors = (
 ): string[] => {
   const errors: string[] = [];
   if (!runtimeDescriptor.capabilities.workflow.supportsOdtWorkflowTools)
-    errors.push("[workflow] missing OpenDucktor workflow tool support");
+    errors.push("missing OpenDucktor workflow tool support");
   if (!runtimeDescriptor.capabilities.approvals.readOnlyAutoRejectSafe)
-    errors.push("[workflow] read-only roles must auto-reject mutating approval requests");
+    errors.push("read-only roles must auto-reject mutating approval requests");
   return errors;
 };
 

@@ -30,7 +30,7 @@ const isLoopbackOrPrivateIpv6 = (host: string): boolean => {
   if (!host.startsWith("[") || !host.endsWith("]")) {
     return false;
   }
-  const address = host.slice(1, -1).toLowerCase();
+  const address = host.slice(1, -1);
   return (
     address === "::1" ||
     address.startsWith("fc") ||
@@ -40,18 +40,11 @@ const isLoopbackOrPrivateIpv6 = (host: string): boolean => {
 };
 
 /** True for `localhost`, `.localhost` names, loopback addresses, and private network addresses. */
-const isLocalBrowserHost = (hostname: string): boolean => {
-  const host = hostname.toLowerCase();
-  return (
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    isLoopbackOrPrivateIpv4(host) ||
-    isLoopbackOrPrivateIpv6(host)
-  );
-};
-
-const isIpAddress = (host: string): boolean =>
-  /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || (host.startsWith("[") && host.endsWith("]"));
+const isLocalBrowserHost = (hostname: string): boolean =>
+  hostname === "localhost" ||
+  hostname.endsWith(".localhost") ||
+  isLoopbackOrPrivateIpv4(hostname) ||
+  isLoopbackOrPrivateIpv6(hostname);
 
 /** Reads the scheme of a URL, without the trailing colon. */
 export const browserUrlScheme = (url: string): string | null => {
@@ -92,23 +85,18 @@ export const parseBrowserAddress = (input: string): BrowserAddressResult => {
     return probe;
   }
   // A single word such as `foo` is search text in a normal browser, not an address.
-  if (!hostname.includes(".") && !isIpAddress(hostname)) {
+  if (!hostname.includes(".") && !hostname.startsWith("[")) {
     return { ok: false, reason: "invalid" };
   }
   return parseHttpUrl(`https://${text}`);
 };
 
 const parseHttpUrl = (text: string): BrowserAddressResult => {
-  let url: URL;
   try {
-    url = new URL(text);
+    return { ok: true, url: new URL(text).href };
   } catch {
     return { ok: false, reason: "invalid" };
   }
-  if (url.hostname.length === 0) {
-    return { ok: false, reason: "invalid" };
-  }
-  return { ok: true, url: url.href };
 };
 
 /**

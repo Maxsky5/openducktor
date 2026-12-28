@@ -1,5 +1,6 @@
 import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
+import { nullableToOptional } from "./string-schemas";
 import { workspaceIdSchema } from "./workspace-id-schemas";
 import {
   runtimeApprovalReplyOutcomeSchema,
@@ -20,19 +21,16 @@ export type AgentSessionStatus = z.infer<typeof agentSessionStatusSchema>;
 export const agentSessionRoleSchema = agentRoleSchema;
 export type AgentSessionRole = z.infer<typeof agentSessionRoleSchema>;
 
-const optionalFromNullable = <T extends z.ZodTypeAny>(schema: T) =>
-  z.preprocess((value) => (value === null ? undefined : value), schema.optional());
-
 const nonEmptyStringSchema = z.string().trim().min(1);
 
 export const agentSessionModelSelectionSchema = z.object({
   runtimeKind: runtimeKindSchema,
-  runtimeProfileId: optionalFromNullable(runtimeProfileIdSchema),
+  runtimeProfileId: nullableToOptional(runtimeProfileIdSchema),
   providerId: z.string(),
   modelId: z.string(),
-  variant: optionalFromNullable(z.string()),
-  profileId: optionalFromNullable(z.string()),
-  speed: optionalFromNullable(z.string().min(1)),
+  variant: nullableToOptional(z.string()),
+  profileId: nullableToOptional(z.string()),
+  speed: nullableToOptional(z.string().min(1)),
 });
 export type AgentSessionModelSelection = z.infer<typeof agentSessionModelSelectionSchema>;
 
@@ -98,7 +96,7 @@ const agentSessionRecordFields = {
   startedAt: z.string(),
   lastActivityAt: z.number().int().nonnegative().optional(),
   runtimeKind: runtimeKindSchema,
-  runtimeProfileId: optionalFromNullable(runtimeProfileIdSchema),
+  runtimeProfileId: nullableToOptional(runtimeProfileIdSchema),
   /** The runner that runs the session. */
   runnerId: runnerIdSchema,
   workingDirectory: nonEmptyStringSchema,
