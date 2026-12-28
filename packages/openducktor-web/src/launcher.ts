@@ -1,4 +1,3 @@
-import { enableRemoteAccessFromEnvironment as importRemoteStartup } from "@openducktor/remote-host";
 import { createServer as createPortReservation } from "node:net";
 import type { ServerOptions as ViteServerOptions } from "vite";
 import { randomUUID } from "node:crypto";
@@ -802,7 +801,6 @@ export const runLauncherEffect = (
         yield* writeWebLogEffect(logger, "info", "Starting OpenDucktor TypeScript host...");
         const hostBackendExit = yield* Effect.exit(
           startWebLauncherHostBackendEffect({
-            deferRemoteStartup: true,
             port: networkBrowser ? 0 : options.backendPort,
             host: networkBrowser ? LOCALHOST : bindHost,
             ...(!networkBrowser &&
@@ -916,7 +914,7 @@ export const runLauncherEffect = (
                   : yield* allocateRemotePortEffect()
                 : options.remotePort,
             );
-          yield* importRemoteStartup(hostBackend.remoteAccess, environment);
+          yield* hostBackend.remoteAccess.restore(environment);
         }
         return yield* runStartedLauncherEffect({
           appToken,

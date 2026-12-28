@@ -1,6 +1,9 @@
 import { Effect, Stream } from "effect";
-import type { RemoteAccessController } from "@openducktor/remote-host";
-export const remoteAccessFixture = (): RemoteAccessController => ({
+import type { RemoteAccessSettings } from "@openducktor/contracts";
+import { createRemoteAccessOperator, type RemoteAccessController } from "@openducktor/remote-host";
+import type { TypescriptHostBackend } from "./typescript-host-backend";
+
+const remoteAccessControllerFixture = (): RemoteAccessController => ({
   readState: () =>
     Effect.succeed({
       status: "disabled",
@@ -54,3 +57,23 @@ export const remoteAccessFixture = (): RemoteAccessController => ({
   close: () => Effect.void,
   handleSharedRequest: () => null,
 });
+
+/** Remote control of a host whose settings file holds `saved`. */
+export const remoteAccessFixture = (
+  saved: RemoteAccessSettings = { enabled: false, configuration: null },
+): TypescriptHostBackend["remoteAccess"] => {
+  const controller = remoteAccessControllerFixture();
+  const { restore } = createRemoteAccessOperator(
+    controller,
+    {
+      readRemoteAccessSettings: () => Effect.succeed(saved),
+      saveRemoteAccessSettings: () => Effect.void,
+    },
+    {
+      reportFailure: (cause) => {
+        throw cause;
+      },
+    },
+  );
+  return Object.assign(controller, { restore });
+};

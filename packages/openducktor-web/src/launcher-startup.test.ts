@@ -219,6 +219,13 @@ test.each([
     basePath: undefined,
     failAdvisory: false,
     warns: false,
+    savedRemote: { listenHost: "192.168.1.9", listenPort: 14328 },
+  },
+  {
+    externalUrl: undefined,
+    basePath: undefined,
+    failAdvisory: false,
+    warns: false,
     remoteStartup: true,
   },
   {
@@ -297,6 +304,7 @@ test.each([
     failRemote,
     warns,
     remoteStartup,
+    savedRemote,
     cliRemotePort,
     cliRemoteEndpoint,
     rejectEndpoint,
@@ -304,7 +312,9 @@ test.each([
     const packageRoot = await mkdtemp(path.join(os.tmpdir(), "odt-launcher-startup-"));
     const messages: string[] = [];
     const loggingFailure = new Error("TLS advisory log failed");
-    const remoteAccess = remoteAccessFixture();
+    const remoteAccess = remoteAccessFixture(
+      savedRemote && { enabled: true, configuration: savedRemote },
+    );
     const enable = spyOn(remoteAccess, "enable");
     const remoteFailure = new RemoteAccessError({
       failure: {
@@ -404,6 +414,7 @@ test.each([
         expect(await result).toBe(0);
       }
       expect(startHost).toHaveBeenCalledTimes(1);
+      if (savedRemote) expect(enable.mock.calls).toEqual([[savedRemote]]);
       if (remoteStartup)
         expect(enable.mock.calls[0]?.[0]).toEqual({
           listenHost: "127.0.0.1",
