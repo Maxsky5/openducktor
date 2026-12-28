@@ -13,6 +13,7 @@ type CodexDynamicToolCallItem = Extract<CodexAppServerThreadItem, { type: "dynam
 type CodexAgentMessageItem = Extract<CodexAppServerThreadItem, { type: "agentMessage" }>;
 type CodexUserMessageItem = Extract<CodexAppServerThreadItem, { type: "userMessage" }>;
 type CodexSubAgentActivityItem = Extract<CodexAppServerThreadItem, { type: "subAgentActivity" }>;
+type CodexImageGenerationItem = Extract<CodexAppServerThreadItem, { type: "imageGeneration" }>;
 type CodexMcpToolCallItem = Extract<CodexAppServerThreadItem, { type: "mcpToolCall" }>;
 type CodexTokenUsage = Extract<
   CodexAppServerConsumedRuntimeNotification,
@@ -115,6 +116,17 @@ export const codexSubAgentActivityItemFixture = (
 ): CodexSubAgentActivityItem => ({
   type: "subAgentActivity",
   agentPath: "/root",
+  ...input,
+});
+
+export const codexImageGenerationItemFixture = (
+  input: Pick<CodexImageGenerationItem, "id" | "status"> & Partial<CodexImageGenerationItem>,
+): CodexImageGenerationItem => ({
+  type: "imageGeneration",
+  result: "",
+  revisedPrompt: null,
+  transparentBackground: null,
+  failure: null,
   ...input,
 });
 

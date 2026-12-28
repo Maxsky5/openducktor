@@ -54,12 +54,12 @@ export type PendingNativeRequest =
   | { kind: "approval"; entry: PendingApprovalEntry }
   | { kind: "question"; entry: PendingQuestionEntry };
 
-export type PendingApprovalEventEntry = {
+type PendingApprovalEventEntry = {
   request: AgentPendingApprovalRequest;
   route?: CodexSubagentRoute;
 };
 
-export type PendingQuestionEventEntry = {
+type PendingQuestionEventEntry = {
   request: AgentPendingQuestionRequest;
   route?: CodexSubagentRoute;
 };
@@ -307,33 +307,6 @@ export class CodexPendingInputState {
     ).map((entry) => entry.request);
   }
 
-  pendingApprovalEventsForSession(
-    externalSessionId: string,
-    runtimeId?: string,
-  ): PendingApprovalEventEntry[] {
-    return this.pendingApprovalEntriesForIndex(
-      this.pendingApprovalIdsBySessionId,
-      externalSessionId,
-      runtimeId,
-    )
-      .concat(
-        this.pendingApprovalEntriesForIndex(
-          this.mirroredApprovalIdsBySessionId,
-          externalSessionId,
-          runtimeId,
-        ),
-      )
-      .map((entry) => {
-        const eventEntry: PendingApprovalEventEntry = {
-          request: entry.request,
-        };
-        if (entry.route) {
-          eventEntry.route = entry.route;
-        }
-        return eventEntry;
-      });
-  }
-
   pendingQuestionsForSession(
     externalSessionId: string,
     runtimeId?: string,
@@ -343,33 +316,6 @@ export class CodexPendingInputState {
       externalSessionId,
       runtimeId,
     ).map((entry) => entry.request);
-  }
-
-  pendingQuestionEventsForSession(
-    externalSessionId: string,
-    runtimeId?: string,
-  ): PendingQuestionEventEntry[] {
-    return this.pendingQuestionEntriesForIndex(
-      this.pendingQuestionIdsBySessionId,
-      externalSessionId,
-      runtimeId,
-    )
-      .concat(
-        this.pendingQuestionEntriesForIndex(
-          this.mirroredQuestionIdsBySessionId,
-          externalSessionId,
-          runtimeId,
-        ),
-      )
-      .map((entry) => {
-        const eventEntry: PendingQuestionEventEntry = {
-          request: entry.request,
-        };
-        if (entry.route) {
-          eventEntry.route = entry.route;
-        }
-        return eventEntry;
-      });
   }
 
   applyRouteToPendingInput(route: CodexSubagentRoute): PendingInputRouteApplication {

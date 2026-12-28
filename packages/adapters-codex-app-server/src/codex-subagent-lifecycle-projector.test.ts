@@ -106,30 +106,23 @@ describe("CodexSubagentLifecycleProjector", () => {
     expect(emittedStatuses(events)).toEqual(["completed"]);
   });
 
-  test("does not replay a buffered start older than completed inventory", () => {
+  test("does not replay a buffered start older than the completion of its child", () => {
     const { events, projector, subagents } = createHarness();
     projector.projectNotification(
       "runtime-1",
       childLifecycleNotification("turn/started", "inProgress", undefined, 1_783_683_602),
     );
-    subagents.recordThread(
-      {
-        id: "child-thread",
-        cwd: "/repo",
-        startedAt: "2026-07-10T12:00:00.000Z",
-        updatedAtMs: 1_783_683_604_000,
-        title: "Child thread",
-        status: { classification: "idle" },
-        parentThreadId: "parent-thread",
-        agentNickname: null,
-        agentRole: null,
-        subAgentSource: null,
-      },
-      "runtime-1",
-    );
+    subagents.upsertLink({
+      runtimeId: "runtime-1",
+      parentThreadId: "parent-thread",
+      childThreadId: "child-thread",
+      itemId: "child-thread",
+      status: "completed",
+      endedAtMs: 1_783_683_604_000,
+    });
     const route = subagents.routeForChild("child-thread", "runtime-1");
     if (!route) {
-      throw new Error("Expected inventory child route");
+      throw new Error("Expected the child route");
     }
 
     projector.projectBufferedRoute(route);

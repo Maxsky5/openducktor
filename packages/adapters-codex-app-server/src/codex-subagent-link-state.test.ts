@@ -65,7 +65,7 @@ describe("CodexSubagentLinkState", () => {
     expect(restarted).not.toHaveProperty("error");
   });
 
-  test("restarts a child completed by a snapshot only for newer activity", () => {
+  test("restarts a completed child only for newer activity", () => {
     const subagents = new CodexSubagentLinkState();
     subagents.upsertLink({
       runtimeId: "runtime-1",
@@ -75,21 +75,14 @@ describe("CodexSubagentLinkState", () => {
       status: "running",
       startedAtMs: 200,
     });
-    subagents.recordThread(
-      {
-        id: "child-thread",
-        cwd: "/repo",
-        startedAt: "1970-01-01T00:00:00.200Z",
-        updatedAtMs: 250,
-        title: "Child thread",
-        parentThreadId: "parent-thread",
-        status: { classification: "idle" },
-        agentNickname: null,
-        agentRole: null,
-        subAgentSource: null,
-      },
-      "runtime-1",
-    );
+    subagents.upsertLink({
+      runtimeId: "runtime-1",
+      parentThreadId: "parent-thread",
+      childThreadId: "child-thread",
+      itemId: "completed",
+      status: "completed",
+      endedAtMs: 250,
+    });
 
     const staleRestart = subagents.upsertLink({
       runtimeId: "runtime-1",
@@ -112,70 +105,6 @@ describe("CodexSubagentLinkState", () => {
 
     expect(staleRestart).toMatchObject({ status: "completed", startedAtMs: 200 });
     expect(restarted).toMatchObject({ status: "running", startedAtMs: 300 });
-  });
-
-  test("keeps an inventory-completed child terminal for delayed restart evidence", () => {
-    const subagents = new CodexSubagentLinkState();
-    subagents.recordThread(
-      {
-        id: "child-thread",
-        cwd: "/repo",
-        startedAt: "1970-01-01T00:00:00.100Z",
-        updatedAtMs: 200,
-        title: "Child thread",
-        parentThreadId: "parent-thread",
-        status: { classification: "idle" },
-        agentNickname: null,
-        agentRole: null,
-        subAgentSource: null,
-      },
-      "runtime-1",
-    );
-
-    const delayedRestart = subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: "parent-thread",
-      childThreadId: "child-thread",
-      itemId: "delayed-restart",
-      status: "running",
-      allowStatusRestart: true,
-      startedAtMs: 150,
-    });
-
-    expect(delayedRestart).toMatchObject({ status: "completed", endedAtMs: 200 });
-  });
-
-  test("lets newer active inventory reopen an inventory-completed child", () => {
-    const subagents = new CodexSubagentLinkState();
-    const thread = {
-      id: "child-thread",
-      cwd: "/repo",
-      startedAt: "1970-01-01T00:00:00.100Z",
-      title: "Child thread",
-      parentThreadId: "parent-thread",
-      agentNickname: null,
-      agentRole: null,
-      subAgentSource: null,
-    };
-    subagents.recordThread(
-      {
-        ...thread,
-        updatedAtMs: 200,
-        status: { classification: "idle" },
-      },
-      "runtime-1",
-    );
-
-    subagents.recordThread(
-      {
-        ...thread,
-        updatedAtMs: 300,
-        status: { classification: "running" },
-      },
-      "runtime-1",
-    );
-
-    expect(subagents.statusForChild("child-thread", "runtime-1")).toBe("running");
   });
 
   test("does not restart untimed failed or cancelled children", () => {
@@ -454,22 +383,14 @@ describe("CodexSubagentLinkState", () => {
       parentThreadId: "parent-thread",
       childThreadId: "child-thread",
     };
-    const snapshot = (classification: "active" | "idle", updatedAtMs: number) =>
-      subagents.recordThread(
-        {
-          id: "child-thread",
-          cwd: "/repo",
-          startedAt: "1970-01-01T00:00:00.100Z",
-          updatedAtMs,
-          title: "Child thread",
-          parentThreadId: "parent-thread",
-          status: { classification },
-          agentNickname: null,
-          agentRole: null,
-          subAgentSource: null,
-        },
-        "runtime-1",
-      );
+    const observeActive = (startedAtMs: number) =>
+      subagents.upsertLink({
+        ...child,
+        itemId: "child-thread",
+        status: "running",
+        allowStatusRestart: true,
+        startedAtMs,
+      });
 
     subagents.upsertLink({ ...child, itemId: "spawn", status: "running", startedAtMs: 100 });
     const firstWait = subagents.upsertLink({
@@ -478,7 +399,7 @@ describe("CodexSubagentLinkState", () => {
       status: "running",
       startedAtMs: 300,
     });
-    snapshot("active", 350);
+    observeActive(350);
     const secondWait = subagents.upsertLink({
       ...child,
       itemId: "wait-2",
@@ -507,7 +428,7 @@ describe("CodexSubagentLinkState", () => {
       allowStatusRestart: true,
       startedAtMs: 600,
     });
-    snapshot("active", 650);
+    observeActive(650);
 
     expect(firstWait).toMatchObject({ status: "running", startedAtMs: 100 });
     expect(secondWait).toMatchObject({ status: "completed", startedAtMs: 100, endedAtMs: 500 });
@@ -578,38 +499,6 @@ describe("CodexSubagentLinkState", () => {
 
     expect(later.description).toBe(`${"x".repeat(137)}...`);
     expect(later.agent).toBe("Raman (explorer)");
-  });
-
-  test("names a snapshot child from its agent path and profile, never its title", () => {
-    const subagents = new CodexSubagentLinkState();
-    const snapshot = {
-      id: "child-thread",
-      cwd: "/repo",
-      startedAt: "1970-01-01T00:00:00.100Z",
-      updatedAtMs: 200,
-      title: "A preview of the child thread",
-      parentThreadId: "parent-thread",
-      status: { classification: "active" as const },
-      agentNickname: null,
-      agentRole: null,
-      subAgentSource: {
-        parentThreadId: "parent-thread",
-        depth: 1,
-        agentPath: "/root/review_code",
-        agentNickname: "Dalton",
-        agentRole: "explorer",
-      },
-    };
-    subagents.recordThread(snapshot);
-    const roleOnly = subagents.upsertLink({
-      parentThreadId: "parent-thread",
-      childThreadId: "child-thread",
-      itemId: "completed",
-      status: "completed",
-      names: { agentRole: "explorer" },
-    });
-
-    expect(roleOnly).toMatchObject({ description: "review_code", agent: "Dalton (explorer)" });
   });
 
   test("fails only active provisional spawns in the requested parent runtime", () => {

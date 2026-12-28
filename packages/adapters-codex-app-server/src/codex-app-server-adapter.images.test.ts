@@ -1,22 +1,27 @@
 import { expect, test } from "bun:test";
 import type { AgentEvent } from "@openducktor/core";
-import type { AgentImageGenerationPart } from "@openducktor/contracts";
 import {
   codexSessionRuntimeRef,
   codexStartSessionInput,
   codexTurnFixture,
   createHarness,
   createRuntimeStreamSubscription,
+  createTranscriptRecorder,
   flushCodexAdapterWork,
 } from "./codex-app-server-adapter.test-harness";
+import { codexImageGenerationItemFixture } from "./test-fixtures/codex-protocol";
+
+const imageParts = (events: AgentEvent[]) =>
+  events.flatMap((event) =>
+    event.type === "assistant_part" && event.part.kind === "image_generation" ? [event.part] : [],
+  );
 
 test("external turns ignore stale idle cutoffs and publish the original settlement timestamp", async () => {
   const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
-  const { adapter } = createHarness({ subscribeEvents });
+  const { events, onLiveSessionMutation } = createTranscriptRecorder();
+  const { adapter } = createHarness({ subscribeEvents, onLiveSessionMutation });
   await adapter.startSession(codexStartSessionInput());
   const ref = codexSessionRuntimeRef();
-  const events: AgentEvent[] = [];
-  const unsubscribe = await adapter.subscribeEvents(ref, (event) => events.push(event));
   const start = "2026-09-06T10:00:02.000Z";
   const end = "2026-09-06T10:00:03.000Z";
   const idle = {
@@ -41,14 +46,7 @@ test("external turns ignore stale idle cutoffs and publish the original settleme
           threadId: ref.externalSessionId,
           turnId: "external",
           startedAtMs: Date.parse(start),
-          item: {
-            type: "imageGeneration",
-            id: "image",
-            status: "in_progress",
-            result: "",
-            revisedPrompt: null,
-            failure: null,
-          },
+          item: codexImageGenerationItemFixture({ id: "image", status: "in_progress" }),
         },
       },
       start,
@@ -79,21 +77,16 @@ test("external turns ignore stale idle cutoffs and publish the original settleme
       ),
     ).toEqual([]);
   } finally {
-    unsubscribe();
     adapter.releaseRuntime("runtime-live");
   }
 });
 
 test("failed completion corrects provisional idle before later idle replay", async () => {
   const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
-  const { adapter } = createHarness({ subscribeEvents });
+  const { events, onLiveSessionMutation } = createTranscriptRecorder();
+  const { adapter } = createHarness({ subscribeEvents, onLiveSessionMutation });
   await adapter.startSession(codexStartSessionInput());
   const ref = codexSessionRuntimeRef();
-  const parts: AgentImageGenerationPart[] = [];
-  const unsubscribe = await adapter.subscribeEvents(ref, (event) => {
-    if (event.type === "assistant_part" && event.part.kind === "image_generation")
-      parts.push(event.part);
-  });
   try {
     emitNotification({
       method: "turn/started",
@@ -108,15 +101,7 @@ test("failed completion corrects provisional idle before later idle replay", asy
         threadId: ref.externalSessionId,
         turnId: "turn",
         startedAtMs: 0,
-        item: {
-          type: "imageGeneration",
-          id: "image",
-          status: "in_progress",
-          result: "",
-          revisedPrompt: null,
-          transparentBackground: null,
-          failure: null,
-        },
+        item: codexImageGenerationItemFixture({ id: "image", status: "in_progress" }),
       },
     });
     const idle = {
@@ -125,7 +110,10 @@ test("failed completion corrects provisional idle before later idle replay", asy
     };
     emitNotification(idle);
     await flushCodexAdapterWork();
-    expect(parts.at(-1)).toMatchObject({ status: "incomplete", incompleteReason: "turn_ended" });
+    expect(imageParts(events).at(-1)).toMatchObject({
+      status: "incomplete",
+      incompleteReason: "turn_ended",
+    });
     emitNotification({
       method: "turn/completed",
       params: {
@@ -134,46 +122,28 @@ test("failed completion corrects provisional idle before later idle replay", asy
       },
     });
     await flushCodexAdapterWork();
-    expect(parts.at(-1)).toMatchObject({
+    expect(imageParts(events).at(-1)).toMatchObject({
       status: "incomplete",
       incompleteReason: "runtime_failure",
     });
     emitNotification(idle);
     await flushCodexAdapterWork();
-    expect(parts.at(-1)).toMatchObject({
+    expect(imageParts(events).at(-1)).toMatchObject({
       status: "incomplete",
       incompleteReason: "runtime_failure",
     });
   } finally {
-    unsubscribe();
     adapter.releaseRuntime("runtime-live");
   }
 });
 
 test("ordered live image events retain terminal output through replay and turn completion", async () => {
   const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
-  const mutations: AgentImageGenerationPart[] = [];
-  const { adapter } = createHarness({
-    subscribeEvents,
-    onLiveSessionMutation: (mutation) => {
-      for (const event of mutation.transcriptEvents)
-        if (event.type === "assistant_part" && event.part.kind === "image_generation")
-          mutations.push(event.part);
-    },
-  });
+  const { events, onLiveSessionMutation } = createTranscriptRecorder();
+  const { adapter } = createHarness({ subscribeEvents, onLiveSessionMutation });
   await adapter.startSession(codexStartSessionInput());
   const ref = codexSessionRuntimeRef();
-  const events: AgentEvent[] = [];
-  const unsubscribe = await adapter.subscribeEvents(ref, (event) => events.push(event));
-  const image = {
-    type: "imageGeneration",
-    id: "image",
-    status: "in_progress",
-    result: "",
-    revisedPrompt: null,
-    transparentBackground: null,
-    failure: null,
-  };
+  const image = codexImageGenerationItemFixture({ id: "image", status: "in_progress" });
   const started = {
     method: "item/started",
     params: { threadId: ref.externalSessionId, turnId: "turn", startedAtMs: 0, item: image },
@@ -198,11 +168,14 @@ test("ordered live image events retain terminal output through replay and turn c
     });
     await flushCodexAdapterWork();
     expect(events.filter((event) => event.type === "session_error")).toEqual([]);
-    expect(mutations.map((part) => part.status)).toEqual(["running", "completed", "completed"]);
-    expect(mutations.every((part) => part.turnId === "turn")).toBe(true);
+    expect(imageParts(events).map((part) => part.status)).toEqual([
+      "running",
+      "completed",
+      "completed",
+    ]);
+    expect(imageParts(events).every((part) => part.turnId === "turn")).toBe(true);
     expect(JSON.stringify(events)).not.toContain("private-bytes");
   } finally {
-    unsubscribe();
     adapter.releaseRuntime("runtime-live");
   }
 });
@@ -210,16 +183,10 @@ test("ordered live image events retain terminal output through replay and turn c
 for (const outcome of ["interrupted", "failed", "completed", "stop"] as const) {
   test(`unfinished image settles on ${outcome}`, async () => {
     const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
-    const { adapter } = createHarness({ subscribeEvents });
+    const { events, onLiveSessionMutation } = createTranscriptRecorder();
+    const { adapter } = createHarness({ subscribeEvents, onLiveSessionMutation });
     await adapter.startSession(codexStartSessionInput());
     const ref = codexSessionRuntimeRef();
-    const parts: AgentImageGenerationPart[] = [];
-    const events: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(ref, (event) => {
-      events.push(event);
-      if (event.type === "assistant_part" && event.part.kind === "image_generation")
-        parts.push(event.part);
-    });
     try {
       emitNotification({
         method: "item/started",
@@ -227,24 +194,13 @@ for (const outcome of ["interrupted", "failed", "completed", "stop"] as const) {
           threadId: ref.externalSessionId,
           turnId: "turn",
           startedAtMs: 0,
-          item: {
-            type: "imageGeneration",
-            id: "image",
-            status: "in_progress",
-            result: "",
-            revisedPrompt: null,
-            transparentBackground: null,
-            failure: null,
-          },
+          item: codexImageGenerationItemFixture({ id: "image", status: "in_progress" }),
         },
       });
       await flushCodexAdapterWork();
       if (outcome === "stop") {
-        events.length = 0;
         const settled = adapter.settleGeneratedImages("runtime-live", ref);
         expect(settled).toHaveLength(2);
-        expect(events).toEqual(settled);
-        for (const [index, event] of settled.entries()) expect(events[index]).toBe(event);
         expect(settled[0]).toMatchObject({
           type: "image_generation_settled",
           reason: "turn_ended",
@@ -264,18 +220,20 @@ for (const outcome of ["interrupted", "failed", "completed", "stop"] as const) {
           { type: "image_generation_settled" },
         ]);
         await adapter.stopSession(ref);
-      } else
-        emitNotification({
-          method: "turn/completed",
-          params: {
-            threadId: ref.externalSessionId,
-            turn: codexTurnFixture({ id: "turn", items: [], status: outcome }),
-          },
-        });
+        return;
+      }
+      emitNotification({
+        method: "turn/completed",
+        params: {
+          threadId: ref.externalSessionId,
+          turn: codexTurnFixture({ id: "turn", items: [], status: outcome }),
+        },
+      });
       await flushCodexAdapterWork();
-      expect(parts.at(-1)?.status).toBe(outcome === "interrupted" ? "interrupted" : "incomplete");
+      expect(imageParts(events).at(-1)?.status).toBe(
+        outcome === "interrupted" ? "interrupted" : "incomplete",
+      );
     } finally {
-      unsubscribe();
       adapter.releaseRuntime("runtime-live");
     }
   });
@@ -283,14 +241,10 @@ for (const outcome of ["interrupted", "failed", "completed", "stop"] as const) {
 
 test("a failed live turn replaces an unknown image reason only in its own turn", async () => {
   const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
-  const { adapter } = createHarness({ subscribeEvents });
+  const { events, onLiveSessionMutation } = createTranscriptRecorder();
+  const { adapter } = createHarness({ subscribeEvents, onLiveSessionMutation });
   await adapter.startSession(codexStartSessionInput());
   const ref = codexSessionRuntimeRef();
-  const parts: AgentImageGenerationPart[] = [];
-  const unsubscribe = await adapter.subscribeEvents(ref, (event) => {
-    if (event.type === "assistant_part" && event.part.kind === "image_generation")
-      parts.push(event.part);
-  });
   try {
     for (const turnId of ["turn", "other-turn"]) {
       emitNotification({
@@ -299,20 +253,12 @@ test("a failed live turn replaces an unknown image reason only in its own turn",
           threadId: ref.externalSessionId,
           turnId,
           completedAtMs: 1,
-          item: {
-            type: "imageGeneration",
-            id: `image-${turnId}`,
-            status: "future_status",
-            result: "",
-            revisedPrompt: null,
-            transparentBackground: null,
-            failure: null,
-          },
+          item: codexImageGenerationItemFixture({ id: `image-${turnId}`, status: "future_status" }),
         },
       });
     }
     await flushCodexAdapterWork();
-    expect(parts.map((part) => part.incompleteReason)).toEqual([
+    expect(imageParts(events).map((part) => part.incompleteReason)).toEqual([
       "unknown_status",
       "unknown_status",
     ]);
@@ -324,11 +270,10 @@ test("a failed live turn replaces an unknown image reason only in its own turn",
       },
     });
     await flushCodexAdapterWork();
-    expect(parts.slice(2)).toMatchObject([
+    expect(imageParts(events).slice(2)).toMatchObject([
       { turnId: "turn", status: "incomplete", incompleteReason: "runtime_failure" },
     ]);
   } finally {
-    unsubscribe();
     adapter.releaseRuntime("runtime-live");
   }
 });

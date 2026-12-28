@@ -4,7 +4,6 @@ type CodexRuntimeCleanupPlan = {
   clearAsyncQuestions(): void;
   clearSubagents(): void;
   clearRuntimeEvents(): void;
-  disposeThreadInventory(): void;
 };
 
 export const releaseCodexRuntimeState = (
@@ -25,7 +24,6 @@ export const releaseCodexRuntimeState = (
   cleanup("asynchronous questions", plan.clearAsyncQuestions);
   cleanup("subagents", plan.clearSubagents);
   cleanup("runtime events", plan.clearRuntimeEvents);
-  cleanup("thread inventory", plan.disposeThreadInventory);
 
   if (failures.length === 0) {
     return;

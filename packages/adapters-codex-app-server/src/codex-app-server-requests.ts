@@ -2,8 +2,6 @@ import {
   CODEX_APP_SERVER_SERVER_REQUEST_METHOD,
   type CodexAppServerCommandExecutionApprovalDecision,
   type CodexAppServerJsonValue,
-  type CodexAppServerRequestId,
-  codexAppServerMcpServerElicitationRequestParamsSchema,
   isCodexAppServerCommandRequestMethod,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
   isCodexAppServerFileMutationRequestMethod,
@@ -17,7 +15,10 @@ import {
   extractStringField,
   isPlainObject,
 } from "./codex-app-server-shared";
-import { classifyCodexCommandRequestMutation } from "./codex-command-approvals";
+import {
+  classifyCodexCommandRequestMutation,
+  type CodexCommandApprovalRequest,
+} from "./codex-command-approvals";
 import { classifyCodexPermissionRequestMutation } from "./codex-permission-approvals";
 import type { CodexToolQuestion } from "./codex-tool-normalizer";
 import type { CodexNotificationRecord, CodexServerRequestRecord } from "./types";
@@ -39,21 +40,13 @@ type PendingApprovalProjection = Omit<
   AgentPendingApprovalRequest,
   "requestId" | "requestInstanceId"
 >;
+type McpElicitationRequest = Extract<
+  CodexServerRequestRecord,
+  { method: typeof CODEX_APP_SERVER_SERVER_REQUEST_METHOD.MCP_SERVER_ELICITATION_REQUEST }
+>;
 type McpElicitationApprovalProjection = PendingApprovalProjection & {
   metadata: { serverName: string };
 };
-type LegacyCommandApprovalRequest = Extract<
-  CodexServerRequestRecord,
-  { method: typeof CODEX_APP_SERVER_SERVER_REQUEST_METHOD.EXEC_COMMAND_APPROVAL }
->;
-type CommandExecutionApprovalRequest = Extract<
-  CodexServerRequestRecord,
-  {
-    method: typeof CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL;
-  }
->;
-type CodexCommandApprovalRequest = LegacyCommandApprovalRequest | CommandExecutionApprovalRequest;
-
 const APPROVE_ONCE_AND_REJECT = ["approve_once", "reject"] as const satisfies readonly [
   RuntimeApprovalReplyOutcome,
   RuntimeApprovalReplyOutcome,
@@ -91,17 +84,6 @@ const classifyApprovalRequestType = (
   }
   if (isCodexAppServerFileMutationRequestMethod(request.method)) {
     return "file_change";
-  }
-
-  const haystack = `${request.method} ${JSON.stringify(request.params ?? {})}`.toLowerCase();
-  if (haystack.includes("command") || haystack.includes("exec") || haystack.includes("shell")) {
-    return "command_execution";
-  }
-  if (haystack.includes("file") || haystack.includes("patch") || haystack.includes("write")) {
-    return "file_change";
-  }
-  if (haystack.includes("permission") || haystack.includes("approval")) {
-    return "permission_grant";
   }
   return "runtime_tool";
 };
@@ -161,12 +143,6 @@ const commandApprovalSupportedReplyOutcomes = (
 ): SupportedApprovalOutcomes => {
   if (request.method === CODEX_APP_SERVER_SERVER_REQUEST_METHOD.EXEC_COMMAND_APPROVAL) {
     return [...APPROVE_ONCE_SESSION_AND_REJECT];
-  }
-  if (
-    request.method !==
-    CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL
-  ) {
-    return [...APPROVE_ONCE_AND_REJECT];
   }
 
   const decisions = request.params.availableDecisions;
@@ -271,10 +247,6 @@ const approvalContentFields = (
 };
 
 export const toApprovalRequest = (request: CodexServerRequestRecord): PendingApprovalProjection => {
-  if (request.id === undefined) {
-    throw new Error("Codex app-server approval request is missing an id.");
-  }
-
   return {
     requestType: classifyApprovalRequestType(request),
     ...approvalContentFields(request),
@@ -284,11 +256,7 @@ export const toApprovalRequest = (request: CodexServerRequestRecord): PendingApp
   };
 };
 
-const mcpToolApprovalMeta = (request: CodexServerRequestRecord) => {
-  if (request.method !== CODEX_APP_SERVER_SERVER_REQUEST_METHOD.MCP_SERVER_ELICITATION_REQUEST) {
-    return null;
-  }
-  const params = codexAppServerMcpServerElicitationRequestParamsSchema.parse(request.params);
+const mcpToolApprovalMeta = (params: McpElicitationRequest["params"]) => {
   if (params.mode !== "form" || !isPlainObject(params._meta)) {
     return null;
   }
@@ -308,10 +276,8 @@ const mcpToolApprovalSupportsPersistMode = (
 
 const mcpToolApprovalSupportedReplyOutcomes = (
   meta: Record<string, CodexAppServerJsonValue>,
-): NonNullable<AgentPendingApprovalRequest["supportedReplyOutcomes"]> => {
-  const outcomes: NonNullable<AgentPendingApprovalRequest["supportedReplyOutcomes"]> = [
-    "approve_once",
-  ];
+): SupportedApprovalOutcomes => {
+  const outcomes: SupportedApprovalOutcomes = ["approve_once"];
   if (mcpToolApprovalSupportsPersistMode(meta, MCP_APPROVAL_PERSIST_SESSION)) {
     outcomes.push("approve_session");
   }
@@ -328,19 +294,14 @@ export const toMcpElicitationApprovalRequest = (
   if (request.method !== CODEX_APP_SERVER_SERVER_REQUEST_METHOD.MCP_SERVER_ELICITATION_REQUEST) {
     return null;
   }
-  if (request.id === undefined) {
-    throw new Error("Codex MCP elicitation request is missing an id.");
-  }
-
-  const meta = mcpToolApprovalMeta(request);
+  const { params } = request;
+  const meta = mcpToolApprovalMeta(params);
   if (!meta) {
     return null;
   }
-  const params = codexAppServerMcpServerElicitationRequestParamsSchema.parse(request.params);
 
   const toolName =
     extractStringField(meta, [MCP_APPROVAL_TOOL_TITLE_KEY]) ?? `${params.serverName} MCP tool`;
-  const toolTitle = extractStringField(meta, [MCP_APPROVAL_TOOL_TITLE_KEY]) ?? toolName;
   const toolDescription = extractStringField(meta, [MCP_APPROVAL_TOOL_DESCRIPTION_KEY]);
   const toolParams = meta[MCP_APPROVAL_TOOL_PARAMS_KEY];
 
@@ -350,7 +311,7 @@ export const toMcpElicitationApprovalRequest = (
     summary: params.message,
     tool: {
       name: toolName,
-      title: toolTitle,
+      title: toolName,
     },
     mutation: "unknown",
     // A Workflow designer approval holds for one call only.
@@ -438,7 +399,11 @@ export const parseQuestionRequest = (request: CodexQuestionRequest) => {
     const question: CodexToolQuestion = {
       header: rawQuestion.header,
       question: rawQuestion.question,
-      options: rawQuestion.options ?? [],
+      // The stream schema keeps unknown fields, and the live snapshot schema rejects them.
+      options: (rawQuestion.options ?? []).map(({ label, description }) => ({
+        label,
+        description,
+      })),
     };
     if (rawQuestion.isOther) {
       question.custom = true;
@@ -453,18 +418,12 @@ export const parseQuestionRequest = (request: CodexQuestionRequest) => {
     request: {
       questions,
     },
-    threadId: request.params.threadId,
-    turnId: request.params.turnId,
     questionIds,
-    serverRequestId: request.id,
   } satisfies {
     request: Omit<
       import("@openducktor/core").AgentPendingQuestionRequest,
       "requestId" | "requestInstanceId"
     >;
-    threadId: string;
-    turnId: string;
     questionIds: string[];
-    serverRequestId: CodexAppServerRequestId;
   };
 };

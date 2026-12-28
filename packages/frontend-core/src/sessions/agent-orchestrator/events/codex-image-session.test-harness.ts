@@ -111,13 +111,6 @@ export const createCodexImageSessionHarness = async (runtimeIds = ["runtime-live
       request: async (request) => {
         const threadId = imageSessionRef(runtimeId).externalSessionId;
         switch (request.method) {
-          case "initialize":
-            return {
-              codexHome: "/tmp/codex-home",
-              platformFamily: "unix",
-              platformOs: "macos",
-              userAgent: "codex_cli_rs/test",
-            };
           case "model/list":
             return parseCodexAppServerRequestResult("model/list", imageModelList());
           case "thread/start":
@@ -169,6 +162,9 @@ export const createCodexImageSessionHarness = async (runtimeIds = ["runtime-live
         resolveManagedMcpServer: options.resolveManagedMcpServer,
         directoriesMatch: options.directoriesMatch,
         transportFactory: options.transportFactory,
+        subscribeEvents: () => () => {},
+        onRuntimeEventQueueFailure: () => undefined,
+        respondServerRequest: options.respondServerRequest,
       }),
     ]),
   );

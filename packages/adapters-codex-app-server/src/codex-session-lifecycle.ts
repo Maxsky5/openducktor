@@ -157,14 +157,8 @@ export const openSessionCovers = (
 ): boolean => session.summary.sessionAssociation.kind !== "unbound" || !input.sessionScope;
 
 export function resolveCodexPolicyBoundSession(
-  resolution: ResolveCodexPolicyBoundSessionInput & { bindMissing: true },
-): CodexSessionState | Promise<CodexSessionState>;
-export function resolveCodexPolicyBoundSession(
-  resolution: ResolveCodexPolicyBoundSessionInput & { bindMissing: false },
-): CodexSessionState | undefined | Promise<CodexSessionState>;
-export function resolveCodexPolicyBoundSession(
-  resolution: ResolveCodexPolicyBoundSessionInput & { bindMissing: boolean },
-): CodexSessionState | undefined | Promise<CodexSessionState> {
+  resolution: ResolveCodexPolicyBoundSessionInput,
+): CodexSessionState | Promise<CodexSessionState> {
   const { actions, input } = resolution;
   const session = resolution.getSession(input.externalSessionId);
   if (session) {
@@ -174,8 +168,6 @@ export function resolveCodexPolicyBoundSession(
       applyRuntimeContextToSession(session, input, actions.context);
       return session;
     }
-  } else if (!resolution.bindMissing) {
-    return undefined;
   }
 
   return resolution.bindSession().then((boundSession) => {

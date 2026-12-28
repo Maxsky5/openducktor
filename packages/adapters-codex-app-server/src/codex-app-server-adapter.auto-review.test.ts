@@ -74,6 +74,7 @@ const setup = async (
   options: {
     deferTurnStart?: boolean;
     respondServerRequest?: CodexAppServerAdapterOptions["respondServerRequest"];
+    prepareImageGenerations?: CodexAppServerAdapterOptions["prepareImageGenerations"];
   } = {},
 ) => {
   const stream = createRuntimeStreamSubscription();
@@ -89,6 +90,8 @@ const setup = async (
     },
   };
   if (options.respondServerRequest) overrides.respondServerRequest = options.respondServerRequest;
+  if (options.prepareImageGenerations)
+    overrides.prepareImageGenerations = options.prepareImageGenerations;
   const harness = createHarness(overrides, { deferTurnStart: options.deferTurnStart ?? false });
   await harness.adapter.prepareRuntime(RUNTIME_ID);
   await harness.adapter.startSession(codexStartSessionInput());
@@ -246,22 +249,13 @@ describe("Codex auto-review denials", () => {
   test("publishes a permission request row after the runtime event before it", async () => {
     const finish = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    const stream = createRuntimeStreamSubscription();
-    const mutations: CodexLiveSessionMutation[] = [];
-    const { adapter } = createHarness({
-      subscribeEvents: stream.subscribeEvents,
-      onLiveSessionMutation: (mutation) => {
-        mutations.push(mutation);
-      },
-      onRuntimeEventQueueFailure: () => {},
+    const { adapter, mutations, stream } = await setup({
       prepareImageGenerations: async (images) => {
         started.resolve();
         await finish.promise;
         return images.map(({ item, context }) => codexImageGenerationPart(item, context, "rev"));
       },
     });
-    await adapter.prepareRuntime(RUNTIME_ID);
-    await adapter.startSession(codexStartSessionInput());
     stream.emitServerRequest({
       id: 33,
       method: "item/permissions/requestApproval",

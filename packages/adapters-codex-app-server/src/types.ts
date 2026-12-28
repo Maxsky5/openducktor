@@ -10,10 +10,7 @@ import type {
   CodexAppServerConfigRequirementsReadResponse,
   CodexAppServerModelListResponse,
   CodexAppServerSkillsListResponse,
-  CodexAppServerInitializeParams,
   CodexAppServerThreadForkResult,
-  CodexAppServerThreadLoadedListResponse,
-  CodexAppServerThreadLoadedListParams,
   CodexAppServerThreadListResponse,
   CodexAppServerThreadReadParams,
   CodexAppServerThreadReadResponse,
@@ -75,7 +72,6 @@ import type {
   AgentSessionSummary,
   BoundRuntimeRoute,
 } from "@openducktor/core";
-import type { CodexPolicyLogEntry } from "./codex-session-policy";
 import type { CodexQuestionHistory } from "./codex-question-history";
 import type { CodexFirstTurnHistory } from "./codex-first-turn-history";
 import type {
@@ -141,23 +137,11 @@ export type CodexAppServerStreamEvent = CodexAppServerRuntimeStreamEvent;
 
 export type CodexModelListResponse = CodexAppServerModelListResponse;
 
-export type CodexSkillsListParams = CodexAppServerSkillsListParams;
-
 export type CodexUserInput = CodexAppServerUserInput;
 export type CodexTextElement = Extract<CodexUserInput, { type: "text" }>["text_elements"][number];
 
-export type CodexThreadStartParams = CodexAppServerThreadStartParams;
-export type CodexThreadResumeParams = CodexAppServerThreadResumeParams;
-export type CodexThreadForkParams = CodexAppServerThreadForkParams;
-export type CodexThreadSetNameParams = CodexAppServerThreadSetNameParams;
-export type CodexThreadCompactStartParams = CodexAppServerThreadCompactStartParams;
-
-export type CodexTurnStartParams = CodexAppServerTurnStartParams;
 export type CodexTurnStartResult = CodexAppServerTurnStartResult;
 
-export type CodexTurnSteerParams = CodexAppServerTurnSteerParams;
-
-export type CodexTurnInterruptParams = CodexAppServerTurnInterruptParams;
 export type CodexThreadStartResult = CodexAppServerThreadStartResult;
 export type CodexThreadResumeResult = CodexAppServerThreadResumeResult;
 export type CodexThreadForkResult = CodexAppServerThreadForkResult;
@@ -201,29 +185,30 @@ export type CodexSessionState = {
 };
 
 export type CodexAppServerClient = {
-  initialize(params: CodexAppServerInitializeParams): Promise<void>;
   configRead(params: CodexAppServerConfigReadParams): Promise<CodexAppServerConfigReadResponse>;
   configRequirementsRead(): Promise<CodexAppServerConfigRequirementsReadResponse>;
   experimentalFeatureList(
     params: CodexAppServerRequestParamsMap["experimentalFeature/list"],
   ): Promise<CodexAppServerClientRequestMap["experimentalFeature/list"]["result"]>;
   modelList(params?: CodexAppServerRequestParamsMap["model/list"]): Promise<CodexModelListResponse>;
-  skillsList(params: CodexSkillsListParams): Promise<CodexAppServerSkillsListResponse>;
+  skillsList(params: CodexAppServerSkillsListParams): Promise<CodexAppServerSkillsListResponse>;
   mcpServerStatusList(
     params: CodexAppServerMcpServerStatusListParams,
   ): Promise<CodexAppServerMcpServerStatusListResponse>;
   mcpServerOauthLogin(
     params: CodexAppServerMcpServerOauthLoginParams,
   ): Promise<CodexAppServerMcpServerOauthLoginResponse>;
-  threadStart(params: CodexThreadStartParams): Promise<CodexThreadStartResult>;
+  threadStart(params: CodexAppServerThreadStartParams): Promise<CodexThreadStartResult>;
   threadResume(
-    params: CodexThreadResumeParams,
+    params: CodexAppServerThreadResumeParams,
     onResponse?: () => void,
   ): Promise<CodexThreadResumeResult>;
-  threadFork(params: CodexThreadForkParams): Promise<CodexThreadForkResult>;
-  threadSetName(params: CodexThreadSetNameParams): Promise<CodexAppServerThreadSetNameResult>;
+  threadFork(params: CodexAppServerThreadForkParams): Promise<CodexThreadForkResult>;
+  threadSetName(
+    params: CodexAppServerThreadSetNameParams,
+  ): Promise<CodexAppServerThreadSetNameResult>;
   threadCompactStart(
-    params: CodexThreadCompactStartParams,
+    params: CodexAppServerThreadCompactStartParams,
   ): Promise<CodexAppServerThreadCompactStartResult>;
   threadGoalSet(
     params: CodexAppServerThreadGoalSetParams,
@@ -260,17 +245,16 @@ export type CodexAppServerClient = {
   turnSettingsUpdate(
     params: CodexAppServerRequestParamsMap["turn/settings/update"],
   ): Promise<CodexAppServerClientRequestMap["turn/settings/update"]["result"]>;
-  turnStart(params: CodexTurnStartParams): Promise<CodexTurnStartResult>;
-  turnSteer(params: CodexTurnSteerParams): Promise<CodexAppServerTurnSteerResult>;
-  turnInterrupt(params: CodexTurnInterruptParams): Promise<CodexAppServerTurnInterruptResult>;
+  turnStart(params: CodexAppServerTurnStartParams): Promise<CodexTurnStartResult>;
+  turnSteer(params: CodexAppServerTurnSteerParams): Promise<CodexAppServerTurnSteerResult>;
+  turnInterrupt(
+    params: CodexAppServerTurnInterruptParams,
+  ): Promise<CodexAppServerTurnInterruptResult>;
   fuzzyFileSearch(
     params: CodexAppServerFuzzyFileSearchParams,
   ): Promise<CodexAppServerFuzzyFileSearchResponse>;
   threadRead(params: CodexAppServerThreadReadParams): Promise<CodexAppServerThreadReadResponse>;
   threadList(params?: CodexAppServerThreadListParams): Promise<CodexAppServerThreadListResponse>;
-  threadLoadedList(
-    params?: CodexAppServerThreadLoadedListParams,
-  ): Promise<CodexAppServerThreadLoadedListResponse>;
   threadTurnsList(
     params: CodexAppServerThreadTurnsListParams,
   ): Promise<CodexAppServerThreadTurnsListResponse>;
@@ -281,7 +265,7 @@ export type CodexAppServerClient = {
   accountRateLimitsRead(): Promise<CodexAppServerAccountRateLimitsResponse>;
 };
 
-type CodexAppServerAdapterBaseOptions = {
+export type CodexAppServerAdapterOptions = {
   /** The one Codex runtime this adapter instance controls. */
   runtime: BoundRuntimeRoute;
   /**
@@ -294,11 +278,12 @@ type CodexAppServerAdapterBaseOptions = {
   /** The tools and workspace access of a workflow role in the task workflow of the session task. */
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   transportFactory: CodexJsonRpcTransportFactory;
-  respondServerRequest?: CodexServerRequestResponder;
+  subscribeEvents: CodexAppServerEventSubscriber;
+  onRuntimeEventQueueFailure: CodexRuntimeEventQueueFailureHandler;
+  respondServerRequest: CodexServerRequestResponder;
   onLiveSessionMutation?: (mutation: CodexLiveSessionMutation) => void | Promise<void>;
   onCatalogInvalidated?: (event: CodexCatalogInvalidation) => void | Promise<void>;
   prepareImageGenerations?: CodexImageGenerationPreparer;
-  logSessionPolicy?: (entry: CodexPolicyLogEntry) => void;
   questionHistory?: CodexQuestionHistory;
   /**
    * The version that the host read from the Codex executable, or `null` when it could not read
@@ -318,19 +303,6 @@ export type CodexRuntimeEventQueueFailureHandler = (input: {
   runtimeId: string;
   error: unknown;
 }) => undefined;
-
-type CodexAppServerStreamingOptions = {
-  subscribeEvents: CodexAppServerEventSubscriber;
-  onRuntimeEventQueueFailure: CodexRuntimeEventQueueFailureHandler;
-};
-
-type CodexAppServerRequestOnlyOptions = {
-  subscribeEvents?: undefined;
-  onRuntimeEventQueueFailure?: never;
-};
-
-export type CodexAppServerAdapterOptions = CodexAppServerAdapterBaseOptions &
-  (CodexAppServerStreamingOptions | CodexAppServerRequestOnlyOptions);
 
 export type CodexLiveSessionMutation = { provenance?: "baseline" | "live" } & (
   | { snapshotMode: "full"; removedRefs?: never }

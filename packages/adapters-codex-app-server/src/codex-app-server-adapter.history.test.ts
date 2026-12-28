@@ -4,24 +4,21 @@ import {
   type CodexAppServerThread,
   type CodexAppServerTurn,
 } from "@openducktor/contracts";
-import type { AgentEvent } from "@openducktor/core";
 import {
   createAdapterWithTransport,
   codexSessionRef,
   codexSessionRuntimeRef,
   codexStartSessionInput,
   codexUserMessageInput,
-  codexThreadStartResultFixture,
   codexThreadFixture,
   codexTurnFixture,
   createHarness,
   createRuntimeStreamSubscription,
-  defaultCodexEffectivePolicy,
+  createTranscriptRecorder,
   flushCodexAdapterWork,
+  readPendingQuestion,
   RecordingTransport,
   requestThreadId,
-  waitForEvent,
-  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import {
   CodexQuestionHistory,
@@ -53,9 +50,6 @@ type PaginatedThreadFixture = Pick<CodexAppServerThread, "id"> &
     turns: PaginatedTurnFixture[];
   };
 
-type ThreadListFixture = Pick<CodexAppServerThread, "id" | "status"> &
-  Partial<CodexAppServerThread>;
-
 const paginatedThreadReadResponse = (thread: PaginatedThreadFixture) => ({
   thread: {
     ...codexThreadFixture({ id: thread.id, status: { type: "idle" } }),
@@ -72,25 +66,6 @@ const paginatedTurnsListResponse = (thread: PaginatedThreadFixture) => ({
 
 const paginatedTurnsResponse = (turns: PaginatedTurnFixture[]) =>
   paginatedTurnsListResponse({ id: "fixture-thread", status: { type: "idle" }, turns });
-
-const paginatedThreadListResponse = (threads: ThreadListFixture[]) => ({
-  data: threads.map((thread) => {
-    const activeStatus =
-      thread.status.type === "active"
-        ? {
-            ...thread.status,
-            activeFlags: thread.status.activeFlags ?? [],
-          }
-        : thread.status;
-    return {
-      ...codexThreadFixture({ id: thread.id, status: { type: "idle" } }),
-      ...thread,
-      status: activeStatus,
-    };
-  }),
-  nextCursor: null,
-  backwardsCursor: null,
-});
 
 const backgroundQuestionThread = (): PaginatedThreadFixture => ({
   id: "thread-idle",
@@ -133,29 +108,40 @@ const historyErrorTransport = (
   };
 };
 
+/** Answers the history reads from one thread. Other requests go to `base`, or fail without it. */
+const storedThreadTransport = (thread: PaginatedThreadFixture, base?: CodexJsonRpcTransport) => {
+  const calls: CodexJsonRpcRequest[] = [];
+  return {
+    calls,
+    async request(request: CodexJsonRpcRequest) {
+      calls.push(request);
+      if (request.method === "thread/read") return paginatedThreadReadResponse(thread);
+      if (request.method === "thread/turns/list") return paginatedTurnsListResponse(thread);
+      if (base) return base.request(request);
+      throw new Error(`Unexpected method '${request.method}'.`);
+    },
+  };
+};
+
 describe("CodexAppServerAdapter history loading", () => {
   test("preserves the exact handoff input while the first rollout is still in memory", async () => {
     const runtimeStream = createRuntimeStreamSubscription();
     const { adapter } = createHarness({ subscribeEvents: runtimeStream.subscribeEvents });
     const admissionId = "odt-handoff-first-turn";
     const historyPrefix = 'Prior context.\nUser: "Résumé."\n\n';
-    try {
-      await adapter.startSession(codexStartSessionInput());
-      const ref = codexSessionRef();
-      await adapter.sendUserMessage(
-        codexUserMessageInput({
-          ...ref,
-          parts: [{ kind: "text", text: "Continue." }],
-          handoff: { admissionId, historyPrefix },
-        }),
-      );
-      const history = await adapter.loadSessionHistory(ref);
-      expect(history.filter(({ role }) => role === "user")).toEqual([
-        expect.objectContaining({ messageId: admissionId, text: historyPrefix + "Continue." }),
-      ]);
-    } finally {
-      adapter.releaseRuntime("runtime-live");
-    }
+    await adapter.startSession(codexStartSessionInput());
+    const ref = codexSessionRef();
+    await adapter.sendUserMessage(
+      codexUserMessageInput({
+        ...ref,
+        parts: [{ kind: "text", text: "Continue." }],
+        handoff: { admissionId, historyPrefix },
+      }),
+    );
+    const history = await adapter.loadSessionHistory(ref);
+    expect(history.filter(({ role }) => role === "user")).toEqual([
+      expect.objectContaining({ messageId: admissionId, text: historyPrefix + "Continue." }),
+    ]);
   });
 
   test.each(["odt-handoff-admission", "codex-user-1797246699214-1"])(
@@ -180,25 +166,15 @@ describe("CodexAppServerAdapter history loading", () => {
           },
         ],
       };
-      const adapter = createAdapterWithTransport({
-        request: async (request) => {
-          if (request.method === "thread/read") return paginatedThreadReadResponse(thread);
-          if (request.method === "thread/turns/list") return paginatedTurnsListResponse(thread);
-          return base.request(request);
-        },
-      });
-      try {
-        const history = await adapter.loadSessionHistory(codexSessionRuntimeRef(externalSessionId));
-        expect(history).toEqual([
-          expect.objectContaining({
-            role: "user",
-            messageId: clientId,
-            text: "Prior context.\n\nContinue.",
-          }),
-        ]);
-      } finally {
-        adapter.releaseRuntime("runtime-live");
-      }
+      const adapter = createAdapterWithTransport(storedThreadTransport(thread, base));
+      const history = await adapter.loadSessionHistory(codexSessionRuntimeRef(externalSessionId));
+      expect(history).toEqual([
+        expect.objectContaining({
+          role: "user",
+          messageId: clientId,
+          text: "Prior context.\n\nContinue.",
+        }),
+      ]);
     },
   );
 
@@ -222,11 +198,7 @@ describe("CodexAppServerAdapter history loading", () => {
     try {
       await adapter.resumeSession(ref);
       await adapter.sendUserMessage(
-        codexUserMessageInput({
-          ...ref,
-          parts: [{ kind: "text", text: "Run" }],
-          model: { providerId: "openai", modelId: "gpt-5" },
-        }),
+        codexUserMessageInput({ ...ref, parts: [{ kind: "text", text: "Run" }] }),
       );
       const ids = { threadId: ref.externalSessionId, turnId: turn.id };
       const item = codexCommandExecutionItemFixture({
@@ -285,31 +257,23 @@ describe("CodexAppServerAdapter history loading", () => {
       });
       const ref = codexSessionRuntimeRef("thread-idle");
       const running = { providerId: "openai", modelId: "gpt-5", variant: "medium" };
-      try {
-        await adapter.resumeSession(ref);
-        await adapter.sendUserMessage(
-          codexUserMessageInput({
-            ...ref,
-            model: running,
-            parts: [{ kind: "text", text: "Continue" }],
-          }),
-        );
-        await adapter.updateSessionModel({
-          ...codexSessionRef("thread-idle"),
-          model: { ...running, variant: "high" },
-        });
-        const history = await adapter.loadSessionHistory(ref);
-        expect(history.find((message) => message.messageId === "active-input")).toMatchObject({
-          role: "user",
-          model: status === "applied" ? { ...running, variant: "high" } : running,
-        });
-        expect(history.find((message) => message.messageId === "active-reply")).toMatchObject({
-          role: "assistant",
-          model: status === "applied" ? { ...running, variant: "high" } : running,
-        });
-      } finally {
-        adapter.releaseRuntime("runtime-live");
-      }
+      await adapter.resumeSession(ref);
+      await adapter.sendUserMessage(
+        codexUserMessageInput({ ...ref, parts: [{ kind: "text", text: "Continue" }] }),
+      );
+      await adapter.updateSessionModel({
+        ...codexSessionRef("thread-idle"),
+        model: { ...running, variant: "high" },
+      });
+      const history = await adapter.loadSessionHistory(ref);
+      expect(history.find((message) => message.messageId === "active-input")).toMatchObject({
+        role: "user",
+        model: status === "applied" ? { ...running, variant: "high" } : running,
+      });
+      expect(history.find((message) => message.messageId === "active-reply")).toMatchObject({
+        role: "assistant",
+        model: status === "applied" ? { ...running, variant: "high" } : running,
+      });
     },
   );
 
@@ -347,27 +311,17 @@ describe("CodexAppServerAdapter history loading", () => {
       status: { type: "idle" as const },
       turns: [stopped, resumed],
     };
-    const adapter = createAdapterWithTransport({
-      request: async (request) => {
-        if (request.method === "thread/read") return paginatedThreadReadResponse(thread);
-        if (request.method === "thread/turns/list") return paginatedTurnsListResponse(thread);
-        return base.request(request);
-      },
-    });
+    const adapter = createAdapterWithTransport(storedThreadTransport(thread, base));
     const ref = codexSessionRuntimeRef("thread-idle");
-    try {
-      await adapter.resumeSession(ref);
-      const history = await adapter.loadSessionHistory(ref);
-      expect(history.map((message) => message.messageId)).toEqual([
-        "codex-system-prompt:thread-idle",
-        "stopped-input",
-        "stopped-turn",
-        "resumed-turn",
-      ]);
-      expect(history.at(-1)).toMatchObject({ notice: { usageLimit: {} } });
-    } finally {
-      adapter.releaseRuntime("runtime-live");
-    }
+    await adapter.resumeSession(ref);
+    const history = await adapter.loadSessionHistory(ref);
+    expect(history.map((message) => message.messageId)).toEqual([
+      "codex-system-prompt:thread-idle",
+      "stopped-input",
+      "stopped-turn",
+      "resumed-turn",
+    ]);
+    expect(history.at(-1)).toMatchObject({ notice: { usageLimit: {} } });
   });
 
   test("keeps an answered blocking question when history reloads", async () => {
@@ -381,8 +335,6 @@ describe("CodexAppServerAdapter history loading", () => {
     });
     const ref = codexSessionRuntimeRef("thread/start-runtime-live");
     await adapter.startSession(codexStartSessionInput());
-    const events: AgentEvent[] = [];
-    await adapter.subscribeEvents(ref, (event) => events.push(event));
 
     runtimeStream.emitServerRequest({
       id: 91,
@@ -408,11 +360,7 @@ describe("CodexAppServerAdapter history loading", () => {
         ],
       },
     });
-    const question = await waitForEvent(
-      events,
-      (event): event is Extract<AgentEvent, { type: "question_required" }> =>
-        event.type === "question_required",
-    );
+    const question = await readPendingQuestion(adapter);
     await adapter.replyLiveQuestion({
       runtimeId: "runtime-live",
       externalSessionId: ref.externalSessionId,
@@ -471,13 +419,7 @@ describe("CodexAppServerAdapter history loading", () => {
   test("restores an unanswered background question for a resumed session", async () => {
     const thread = backgroundQuestionThread();
     const baseTransport = new RecordingTransport("runtime-live", false);
-    const transport: CodexJsonRpcTransport = {
-      request: async (request) => {
-        if (request.method === "thread/read") return paginatedThreadReadResponse(thread);
-        if (request.method === "thread/turns/list") return paginatedTurnsListResponse(thread);
-        return baseTransport.request(request);
-      },
-    };
+    const transport = storedThreadTransport(thread, baseTransport);
     const mutations: CodexLiveSessionMutation[] = [];
     const { subscribeEvents } = createRuntimeStreamSubscription();
     const adapter = createAdapterWithTransport(transport, {
@@ -536,14 +478,7 @@ describe("CodexAppServerAdapter history loading", () => {
   test("restores a background question when its reply reattaches the session", async () => {
     const thread = backgroundQuestionThread();
     const baseTransport = new RecordingTransport("runtime-live", false);
-    const transport: CodexJsonRpcTransport = {
-      request: async (request) => {
-        if (request.method === "thread/read") return paginatedThreadReadResponse(thread);
-        if (request.method === "thread/turns/list") return paginatedTurnsListResponse(thread);
-        return baseTransport.request(request);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
+    const adapter = createAdapterWithTransport(storedThreadTransport(thread, baseTransport));
     const ref = codexSessionRuntimeRef("thread-idle");
 
     await adapter.replyQuestion({
@@ -584,13 +519,7 @@ describe("CodexAppServerAdapter history loading", () => {
         };
       },
     });
-    const ref = {
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex" as const,
-      workingDirectory: "/repo",
-      externalSessionId: "child",
-    };
+    const ref = codexSessionRef("child");
     await expect(adapter.resolveSessionParent(ref)).resolves.toBe("root");
     expect(requests).toEqual([
       { method: "thread/read", params: { threadId: "child", includeTurns: false } },
@@ -642,27 +571,9 @@ describe("CodexAppServerAdapter history loading", () => {
         },
       ],
     };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        if (request.method === "thread/read") {
-          return paginatedThreadReadResponse(thread);
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        throw new Error(`Unexpected method '${request.method}'.`);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
+    const adapter = createAdapterWithTransport(storedThreadTransport(thread));
 
-    const history = await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "parent-thread",
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
+    const history = await adapter.loadSessionHistory(codexSessionRef("parent-thread"));
 
     expect(history.map((message) => message.messageId)).toEqual([
       "parent-user",
@@ -788,12 +699,8 @@ describe("CodexAppServerAdapter history loading", () => {
     const adapter = createAdapterWithTransport(transport);
 
     const history = await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
+      ...codexSessionRef("child-thread"),
       workingDirectory: "/fork-worktree",
-      externalSessionId: "child-thread",
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
     });
     const subagentParts = history.flatMap((message) =>
       message.parts.filter((part) => part.kind === "subagent"),
@@ -887,14 +794,9 @@ describe("CodexAppServerAdapter history loading", () => {
       },
     };
 
-    const history = await createAdapterWithTransport(transport).loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "child-thread",
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
+    const history = await createAdapterWithTransport(transport).loadSessionHistory(
+      codexSessionRef("child-thread"),
+    );
 
     expect(history.map((message) => message.messageId)).toEqual([
       "codex-fork-boundary:child-thread",
@@ -978,14 +880,7 @@ describe("CodexAppServerAdapter history loading", () => {
     };
     const adapter = createAdapterWithTransport(transport);
 
-    const history = await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "child-thread",
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
+    const history = await adapter.loadSessionHistory(codexSessionRef("child-thread"));
     const byId = new Map(history.map((message) => [message.messageId, message]));
     const hasApproximateTimestamp = (messageId: string): boolean | undefined =>
       byId.get(messageId)?.timestampIsApproximate;
@@ -1041,28 +936,14 @@ describe("CodexAppServerAdapter history loading", () => {
     };
     const adapter = createAdapterWithTransport(transport);
 
-    const history = await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "child-thread",
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
+    const history = await adapter.loadSessionHistory(codexSessionRef("child-thread"));
 
     expect(history.map((message) => message.messageId)).toEqual(["child-answer"]);
 
     parentReadError = "parent turn lookup failed";
-    await expect(
-      adapter.loadSessionHistory({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "child-thread",
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      }),
-    ).rejects.toThrow("parent turn lookup failed");
+    await expect(adapter.loadSessionHistory(codexSessionRef("child-thread"))).rejects.toThrow(
+      "parent turn lookup failed",
+    );
   });
 
   test.each([
@@ -1127,52 +1008,19 @@ describe("CodexAppServerAdapter history loading", () => {
     };
     const adapter = createAdapterWithTransport(transport);
 
-    await expect(
-      adapter.loadSessionHistory({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "child-thread",
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      }),
-    ).rejects.toThrow(failure.error);
+    await expect(adapter.loadSessionHistory(codexSessionRef("child-thread"))).rejects.toThrow(
+      failure.error,
+    );
   });
 
-  test("keeps the runtime-owned system prompt after observing a live session ref", async () => {
+  test("keeps the runtime-owned system prompt after a live session reopens without one", async () => {
     const { adapter } = createHarness();
 
-    await adapter.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      systemPrompt: "Use the repo rules.",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
-    const unsubscribe = await adapter.subscribeEvents(
-      {
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "thread/start-runtime-live",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      },
-      () => {},
-    );
+    await adapter.startSession(codexStartSessionInput());
+    await adapter.resumeSession(codexSessionRef());
 
     const history = await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread/start-runtime-live",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
+      ...codexSessionRef(),
       systemPromptContext: {
         startedAt: "2026-05-08T00:00:00.000Z",
         systemPrompt: "Use the supplied display context.",
@@ -1186,52 +1034,6 @@ describe("CodexAppServerAdapter history loading", () => {
       text: "System prompt:\n\nUse the repo rules.",
       parts: [],
     });
-    unsubscribe();
-  });
-
-  test("keeps the runtime-owned system prompt before the local thread is materialized", async () => {
-    const baseTransport = new RecordingTransport("runtime-live", false);
-    const transport: CodexJsonRpcTransport = {
-      request: async (request: CodexJsonRpcRequest) => {
-        if (request.method === "thread/read") {
-          throw new Error(
-            "thread is not materialized yet: includeTurns is unavailable before first user message",
-          );
-        }
-        return baseTransport.request(request);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
-
-    await adapter.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      systemPrompt: "Use the repo rules.",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
-
-    const history = await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread/start-runtime-live",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
-    expect(history).toEqual([
-      {
-        messageId: "codex-system-prompt:thread/start-runtime-live",
-        role: "system",
-        timestamp: "2026-05-07T00:00:00.000Z",
-        text: "System prompt:\n\nUse the repo rules.",
-        parts: [],
-      },
-    ]);
   });
 
   test("recovers first-turn output after reattachment without reading a pending rollout", async () => {
@@ -1256,15 +1058,10 @@ describe("CodexAppServerAdapter history loading", () => {
     const ref = codexSessionRef();
     try {
       await adapter.startSession(codexStartSessionInput());
-      const detach = await adapter.subscribeEvents(ref, () => undefined);
       const accepted = await adapter.sendUserMessage(
-        codexUserMessageInput({
-          parts: [{ kind: "text", text: "Start the first turn." }],
-          model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-        }),
+        codexUserMessageInput({ parts: [{ kind: "text", text: "Start the first turn." }] }),
       );
       await flushCodexAdapterWork();
-      detach();
       for (const delta of ["Reply while ", "the renderer is away"]) {
         runtimeStream.emitNotification({
           method: "item/agentMessage/delta",
@@ -1277,10 +1074,7 @@ describe("CodexAppServerAdapter history loading", () => {
         });
       }
       await flushCodexAdapterWork();
-      const events: AgentEvent[] = [];
-      const reattach = await adapter.subscribeEvents(ref, (event) => events.push(event));
       const history = await adapter.loadSessionHistory(ref);
-      expect(events.filter((event) => event.type === "assistant_delta")).toEqual([]);
       expect(history).toContainEqual(
         expect.objectContaining({
           messageId: accepted.messageId,
@@ -1433,7 +1227,6 @@ describe("CodexAppServerAdapter history loading", () => {
         }),
       );
       expect(historyRequests).toEqual([]);
-      reattach();
     } finally {
       adapter.releaseRuntime("runtime-live");
     }
@@ -1441,6 +1234,7 @@ describe("CodexAppServerAdapter history loading", () => {
 
   test("uses the initial history and live todos through the first turn without reading disk", async () => {
     const runtimeStream = createRuntimeStreamSubscription();
+    const { events, onLiveSessionMutation } = createTranscriptRecorder();
     const baseTransport = new RecordingTransport("runtime-live", false);
     const historyRequests: string[] = [];
     const adapter = createAdapterWithTransport(
@@ -1456,12 +1250,10 @@ describe("CodexAppServerAdapter history loading", () => {
           return baseTransport.request(request);
         },
       },
-      { subscribeEvents: runtimeStream.subscribeEvents },
+      { subscribeEvents: runtimeStream.subscribeEvents, onLiveSessionMutation },
     );
     const ref = codexSessionRef();
     await adapter.startSession(codexStartSessionInput());
-    const events: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(ref, (event) => events.push(event));
 
     const assertInitialHistory = async () => {
       await expect(adapter.loadSessionHistory(ref)).resolves.toEqual([
@@ -1481,10 +1273,7 @@ describe("CodexAppServerAdapter history loading", () => {
     await assertInitialHistory();
 
     await adapter.sendUserMessage(
-      codexUserMessageInput({
-        parts: [{ kind: "text", text: "Start the first turn." }],
-        model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-      }),
+      codexUserMessageInput({ parts: [{ kind: "text", text: "Start the first turn." }] }),
     );
     await flushCodexAdapterWork();
     runtimeStream.emitNotification({
@@ -1567,7 +1356,6 @@ describe("CodexAppServerAdapter history loading", () => {
       expect.objectContaining({ type: "assistant_delta", delta: "Live reply" }),
     );
     expect(historyRequests).toEqual([]);
-    unsubscribe();
   });
 
   test.each(["completed", "failed", "interrupted"] as const)(
@@ -1717,13 +1505,7 @@ describe("CodexAppServerAdapter history loading", () => {
     const { adapter } = createHarness();
 
     const history = await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread-saved",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
+      ...codexSessionRef("thread-saved"),
       systemPromptContext: {
         startedAt: "2026-05-07T00:00:00.000Z",
         systemPrompt: "Use the hydrated task context.",
@@ -1842,37 +1624,9 @@ describe("CodexAppServerAdapter history loading", () => {
         },
       ],
     };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        if (request.method === "thread/loaded/list") {
-          return { data: ["thread-search"], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return {
-            data: [{ id: "thread-search", cwd: "/repo", createdAt: 1, status: { type: "active" } }],
-            nextCursor: null,
-          };
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        if (request.method !== "thread/read") {
-          throw new Error(`Unexpected method '${request.method}'.`);
-        }
-        return paginatedThreadReadResponse(thread);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
+    const adapter = createAdapterWithTransport(storedThreadTransport(thread));
 
-    const history = await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread-search",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
+    const history = await adapter.loadSessionHistory(codexSessionRef("thread-search"));
 
     expect(history).toEqual([
       expect.objectContaining({
@@ -1893,7 +1647,6 @@ describe("CodexAppServerAdapter history loading", () => {
   });
 
   test("loads persisted Codex skill marker text into user display parts", async () => {
-    const calls: CodexJsonRpcRequest[] = [];
     const thread = {
       id: "thread-skill",
       cwd: "/repo",
@@ -1929,40 +1682,12 @@ describe("CodexAppServerAdapter history loading", () => {
         },
       ],
     };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        calls.push(request);
-        if (request.method === "thread/loaded/list") {
-          return { data: ["thread-skill"], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return {
-            data: [{ id: "thread-skill", cwd: "/repo", createdAt: 1, status: { type: "active" } }],
-            nextCursor: null,
-          };
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        if (request.method !== "thread/read") {
-          throw new Error(`Unexpected method '${request.method}'.`);
-        }
-        return paginatedThreadReadResponse(thread);
-      },
-    };
+    const transport = storedThreadTransport(thread);
     const adapter = createAdapterWithTransport(transport);
 
-    const history = await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread-skill",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
+    const history = await adapter.loadSessionHistory(codexSessionRef("thread-skill"));
 
-    expect(calls.some((call) => call.method === "skills/list")).toBe(false);
+    expect(transport.calls.some((call) => call.method === "skills/list")).toBe(false);
     expect(history).toEqual([
       expect.objectContaining({
         messageId: "skill-user-1",
@@ -1989,12 +1714,10 @@ describe("CodexAppServerAdapter history loading", () => {
     ]);
   });
 
-  test("does not request context while reading unloaded idle history", async () => {
-    const calls: CodexJsonRpcRequest[] = [];
-    const thread = {
-      id: "thread-unloaded-idle",
+  test("loads paginated stored history when the thread is absent from inventory", async () => {
+    const transport = storedThreadTransport({
+      id: "thread-unloaded",
       cwd: "/repo",
-      status: { type: "idle" },
       turns: [
         {
           id: "turn-1",
@@ -2008,107 +1731,10 @@ describe("CodexAppServerAdapter history loading", () => {
           ],
         },
       ],
-    };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        calls.push(request);
-        if (request.method === "thread/read") {
-          return paginatedThreadReadResponse(thread);
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        if (request.method === "thread/loaded/list") {
-          return { data: [], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return paginatedThreadListResponse([
-            {
-              id: "thread-unloaded-idle",
-              cwd: "/repo",
-              createdAt: 1,
-              preview: "Unloaded idle thread",
-              status: { type: "idle" },
-            },
-          ]);
-        }
-        throw new Error(`Unexpected method '${request.method}'.`);
-      },
-    };
+    });
     const adapter = createAdapterWithTransport(transport);
 
-    const history = await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread-unloaded-idle",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
-
-    expect(history.find((message) => message.messageId === "msg-1")).toEqual(
-      expect.objectContaining({
-        text: "Hydrated from paginated history",
-      }),
-    );
-    await flushCodexAdapterWork();
-    const methods = calls.map((call) => call.method);
-    expect(methods).toContain("thread/read");
-    expect(methods).not.toContain("thread/resume");
-  });
-
-  test("loads paginated stored history when the thread is absent from inventory", async () => {
-    const calls: CodexJsonRpcRequest[] = [];
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        calls.push(request);
-        if (request.method === "thread/loaded/list") {
-          return { data: [], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return paginatedThreadListResponse([]);
-        }
-        if (request.method === "thread/resume") {
-          throw new Error("Stored Codex history must be read without resuming the thread.");
-        }
-        if (request.method === "thread/read") {
-          return paginatedThreadReadResponse({
-            id: "thread-unloaded",
-            cwd: "/repo",
-            status: { type: "idle" },
-            turns: [],
-          });
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsResponse([
-            {
-              id: "turn-1",
-              status: "completed",
-              items: [
-                codexAgentMessageItemFixture({
-                  id: "msg-1",
-                  phase: "final_answer",
-                  text: "Hydrated from paginated history",
-                }),
-              ],
-            },
-          ]);
-        }
-        throw new Error(`Unexpected method '${request.method}'.`);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
-
-    const history = await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread-unloaded",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
+    const history = await adapter.loadSessionHistory(codexSessionRef("thread-unloaded"));
 
     expect(history).toContainEqual(
       expect.objectContaining({
@@ -2117,11 +1743,11 @@ describe("CodexAppServerAdapter history loading", () => {
         text: "Hydrated from paginated history",
       }),
     );
-    expect(calls.map((call) => call.method).slice(0, 2)).toEqual([
+    expect(transport.calls.map((call) => call.method).slice(0, 2)).toEqual([
       "thread/read",
       "thread/turns/list",
     ]);
-    expect(calls.some((call) => call.method === "thread/resume")).toBe(false);
+    expect(transport.calls.some((call) => call.method === "thread/resume")).toBe(false);
   });
 
   test("loads documented paginated tool item shapes", async () => {
@@ -2170,39 +1796,9 @@ describe("CodexAppServerAdapter history loading", () => {
         },
       ],
     };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        if (request.method === "thread/loaded/list") {
-          return { data: ["thread-contract"], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return {
-            data: [
-              { id: "thread-contract", cwd: "/repo", createdAt: 1, status: { type: "active" } },
-            ],
-            nextCursor: null,
-          };
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        if (request.method !== "thread/read") {
-          throw new Error(`Unexpected method '${request.method}'.`);
-        }
-        return paginatedThreadReadResponse(thread);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
+    const adapter = createAdapterWithTransport(storedThreadTransport(thread));
 
-    const history = await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread-contract",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
+    const history = await adapter.loadSessionHistory(codexSessionRef("thread-contract"));
 
     expect(history).toHaveLength(4);
     expect(history[0]).toEqual(
@@ -2304,41 +1900,9 @@ describe("CodexAppServerAdapter history loading", () => {
         },
       ],
     };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        if (request.method === "thread/loaded/list") {
-          return { data: ["thread-command-actions"], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return paginatedThreadListResponse([
-            {
-              id: "thread-command-actions",
-              cwd: "/repo",
-              createdAt: 1,
-              status: { type: "active" },
-            },
-          ]);
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        if (request.method !== "thread/read") {
-          throw new Error(`Unexpected method '${request.method}'.`);
-        }
-        return paginatedThreadReadResponse(thread);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
+    const adapter = createAdapterWithTransport(storedThreadTransport(thread));
 
-    const history = await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread-command-actions",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
+    const history = await adapter.loadSessionHistory(codexSessionRef("thread-command-actions"));
 
     expect(history).toContainEqual(
       expect.objectContaining({
@@ -2397,12 +1961,6 @@ describe("CodexAppServerAdapter history loading", () => {
     const transport: CodexJsonRpcTransport = {
       async request(request: CodexJsonRpcRequest) {
         calls.push(request);
-        if (request.method === "thread/loaded/list") {
-          return { data: [], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return { data: [], nextCursor: null };
-        }
         if (request.method !== "thread/read") {
           throw new Error(`Unexpected method '${request.method}'.`);
         }
@@ -2411,17 +1969,7 @@ describe("CodexAppServerAdapter history loading", () => {
     };
     const adapter = createAdapterWithTransport(transport);
 
-    await expect(
-      adapter.loadSessionHistory({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "missing-thread",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      }),
-    ).rejects.toThrow();
+    await expect(adapter.loadSessionHistory(codexSessionRef("missing-thread"))).rejects.toThrow();
 
     expect(calls).toEqual([
       { method: "thread/read", params: { threadId: "missing-thread", includeTurns: false } },
@@ -2452,36 +2000,9 @@ describe("CodexAppServerAdapter history loading", () => {
         },
       ],
     };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        if (request.method === "thread/loaded/list") {
-          return { data: ["thread-todos"], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return paginatedThreadListResponse([
-            { id: "thread-todos", cwd: "/repo", createdAt: 1, status: { type: "idle" } },
-          ]);
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        if (request.method !== "thread/read") {
-          throw new Error(`Unexpected method '${request.method}'.`);
-        }
-        return paginatedThreadReadResponse(thread);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
+    const adapter = createAdapterWithTransport(storedThreadTransport(thread));
 
-    const todos = await adapter.loadSessionTodos({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread-todos",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
+    const todos = await adapter.loadSessionTodos(codexSessionRef("thread-todos"));
 
     expect(todos).toEqual([
       expect.objectContaining({ content: "Inspect docs", status: "completed" }),
@@ -2490,7 +2011,6 @@ describe("CodexAppServerAdapter history loading", () => {
   });
 
   test("loads todos independently after loading Codex session history", async () => {
-    const calls: CodexJsonRpcRequest[] = [];
     const thread = {
       id: "thread-history-todos",
       cwd: "/repo",
@@ -2517,42 +2037,10 @@ describe("CodexAppServerAdapter history loading", () => {
         },
       ],
     };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        calls.push(request);
-        if (request.method === "thread/loaded/list") {
-          return { data: [], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return paginatedThreadListResponse([
-            {
-              id: "thread-history-todos",
-              cwd: "/repo",
-              createdAt: 1,
-              status: { type: "idle" },
-            },
-          ]);
-        }
-        if (request.method === "thread/read") {
-          return paginatedThreadReadResponse(thread);
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        throw new Error(`Unexpected method '${request.method}'.`);
-      },
-    };
+    const transport = storedThreadTransport(thread);
     const adapter = createAdapterWithTransport(transport);
 
-    const history = await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread-history-todos",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
+    const history = await adapter.loadSessionHistory(codexSessionRef("thread-history-todos"));
 
     expect(history).toContainEqual(
       expect.objectContaining({
@@ -2560,180 +2048,35 @@ describe("CodexAppServerAdapter history loading", () => {
         parts: [expect.objectContaining({ kind: "tool" })],
       }),
     );
-    expect(calls.filter((call) => call.method === "thread/read")).toHaveLength(1);
-    expect(calls.some((call) => call.method === "thread/resume")).toBe(false);
-    calls.length = 0;
+    expect(transport.calls.filter((call) => call.method === "thread/read")).toHaveLength(1);
+    expect(transport.calls.some((call) => call.method === "thread/resume")).toBe(false);
+    transport.calls.length = 0;
 
     await expect(
-      adapter.loadSessionTodos({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "thread-history-todos",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      }),
+      adapter.loadSessionTodos(codexSessionRef("thread-history-todos")),
     ).resolves.toEqual([
       expect.objectContaining({ content: "Load transcript once", status: "completed" }),
       expect.objectContaining({ content: "Reuse todos", status: "in_progress" }),
     ]);
-    expect(calls.map((call) => call.method)).toEqual(["thread/read", "thread/turns/list"]);
+    expect(transport.calls.map((call) => call.method)).toEqual([
+      "thread/read",
+      "thread/turns/list",
+    ]);
   });
 
-  test("rejects Codex todo policy mismatches before returning cached todos", async () => {
-    const calls: CodexJsonRpcRequest[] = [];
-    const thread = {
-      id: "thread-history-todos",
-      cwd: "/repo",
-      createdAt: 1,
-      status: { type: "idle" },
-      turns: [
-        {
-          id: "turn-1",
-          status: "completed",
-          items: [
-            codexDynamicToolCallFixture({
-              id: "todo-call-1",
-              namespace: "functions",
-              tool: "update_plan",
-              arguments: { plan: [{ step: "Cached todo", status: "completed" }] },
-            }),
-          ],
-        },
-      ],
-    };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        calls.push(request);
-        if (request.method === "thread/loaded/list") {
-          return { data: [], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return {
-            data: [
-              {
-                id: "thread-history-todos",
-                cwd: "/repo",
-                createdAt: 1,
-                status: { type: "active", activeFlags: [] },
-              },
-            ],
-            nextCursor: null,
-          };
-        }
-        if (request.method === "thread/read") {
-          return paginatedThreadReadResponse(thread);
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        throw new Error(`Unexpected method '${request.method}'.`);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
-
-    await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread-history-todos",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
-    calls.length = 0;
+  test("rejects a Codex todo read with another runtime policy", async () => {
+    const { adapter, transports } = createHarness();
 
     await expect(
       adapter.loadSessionTodos({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "thread-history-todos",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+        ...codexSessionRef(),
         // @ts-expect-error -- This test verifies rejection of a runtime policy from another adapter.
         runtimePolicy: { kind: "opencode" },
       }),
     ).rejects.toThrow(
       "Cannot load Codex session todos with runtime 'codex' and 'opencode' runtime policy.",
     );
-    expect(calls).toEqual([]);
-  });
-
-  test("loads empty todos independently after loading Codex session history", async () => {
-    const calls: CodexJsonRpcRequest[] = [];
-    const thread = {
-      id: "thread-empty-todos",
-      cwd: "/repo",
-      turns: [
-        {
-          id: "turn-1",
-          status: "completed",
-          items: [],
-        },
-      ],
-    };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        calls.push(request);
-        if (request.method === "thread/loaded/list") {
-          return { data: ["thread-empty-todos"], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return paginatedThreadListResponse([
-            {
-              id: "thread-empty-todos",
-              cwd: "/repo",
-              createdAt: 1,
-              status: { type: "idle" },
-            },
-          ]);
-        }
-        if (request.method === "thread/resume") {
-          return {
-            ...codexThreadStartResultFixture("thread-empty-todos", "thread/resume"),
-            thread: codexThreadFixture({
-              id: "thread-empty-todos",
-              createdAt: 1,
-              status: { type: "idle" },
-            }),
-          };
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        if (request.method !== "thread/read") {
-          throw new Error(`Unexpected method '${request.method}'.`);
-        }
-        return paginatedThreadReadResponse(thread);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
-
-    await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread-empty-todos",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
-    calls.length = 0;
-
-    const todos = await adapter.loadSessionTodos({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread-empty-todos",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
-
-    expect(todos).toEqual([]);
-    expect(calls.some((call) => call.method === "thread/read")).toBe(true);
+    expect(transports.size).toBe(0);
   });
 
   test("loads only the selected final Codex agent message as finished", async () => {
@@ -2761,44 +2104,9 @@ describe("CodexAppServerAdapter history loading", () => {
         },
       ],
     };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        if (request.method === "thread/loaded/list") {
-          return { data: [], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return {
-            data: [
-              {
-                id: "thread-final-message",
-                cwd: "/repo",
-                createdAt: 1,
-                status: { type: "active" },
-              },
-            ],
-            nextCursor: null,
-          };
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        if (request.method !== "thread/read") {
-          throw new Error(`Unexpected method '${request.method}'.`);
-        }
-        return paginatedThreadReadResponse(thread);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
+    const adapter = createAdapterWithTransport(storedThreadTransport(thread));
 
-    const history = await adapter.loadSessionHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread-final-message",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-    });
+    const history = await adapter.loadSessionHistory(codexSessionRef("thread-final-message"));
 
     expect(history).toEqual([
       expect.objectContaining({ text: "Working", parts: [] }),
@@ -2806,61 +2114,6 @@ describe("CodexAppServerAdapter history loading", () => {
         text: "Final answer",
         parts: [expect.objectContaining({ kind: "step", phase: "finish" })],
       }),
-    ]);
-  });
-
-  test("loads Codex session todos from paginated plan items", async () => {
-    const thread = {
-      id: "thread-plan-todos",
-      cwd: "/repo",
-      turns: [
-        {
-          id: "turn-1",
-          status: "completed",
-          items: [
-            {
-              id: "plan-1",
-              type: "plan",
-              text: "- [x] Inspect\n- in progress: Fix hydration",
-            },
-          ],
-        },
-      ],
-    };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        if (request.method === "thread/loaded/list") {
-          return { data: ["thread-plan-todos"], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return paginatedThreadListResponse([
-            { id: "thread-plan-todos", cwd: "/repo", createdAt: 1, status: { type: "idle" } },
-          ]);
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        if (request.method !== "thread/read") {
-          throw new Error(`Unexpected method '${request.method}'.`);
-        }
-        return paginatedThreadReadResponse(thread);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
-
-    await expect(
-      adapter.loadSessionTodos({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "thread-plan-todos",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      }),
-    ).resolves.toEqual([
-      expect.objectContaining({ content: "Inspect", status: "completed" }),
-      expect.objectContaining({ content: "Fix hydration", status: "in_progress" }),
     ]);
   });
 
@@ -2888,42 +2141,10 @@ describe("CodexAppServerAdapter history loading", () => {
         },
       ],
     };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        if (request.method === "thread/loaded/list") {
-          return { data: ["thread-plan-text-todos"], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return paginatedThreadListResponse([
-            {
-              id: "thread-plan-text-todos",
-              cwd: "/repo",
-              createdAt: 1,
-              status: { type: "idle" },
-            },
-          ]);
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        if (request.method !== "thread/read") {
-          throw new Error(`Unexpected method '${request.method}'.`);
-        }
-        return paginatedThreadReadResponse(thread);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
+    const adapter = createAdapterWithTransport(storedThreadTransport(thread));
 
     await expect(
-      adapter.loadSessionTodos({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "thread-plan-text-todos",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      }),
+      adapter.loadSessionTodos(codexSessionRef("thread-plan-text-todos")),
     ).resolves.toEqual([
       expect.objectContaining({ content: "First item", status: "completed" }),
       expect.objectContaining({ content: "Second item", status: "pending" }),
@@ -2957,38 +2178,9 @@ describe("CodexAppServerAdapter history loading", () => {
         },
       ],
     };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        if (request.method === "thread/loaded/list") {
-          return { data: ["thread-json-todos"], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return paginatedThreadListResponse([
-            { id: "thread-json-todos", cwd: "/repo", createdAt: 1, status: { type: "idle" } },
-          ]);
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        if (request.method !== "thread/read") {
-          throw new Error(`Unexpected method '${request.method}'.`);
-        }
-        return paginatedThreadReadResponse(thread);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
+    const adapter = createAdapterWithTransport(storedThreadTransport(thread));
 
-    await expect(
-      adapter.loadSessionTodos({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "thread-json-todos",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      }),
-    ).resolves.toEqual([
+    await expect(adapter.loadSessionTodos(codexSessionRef("thread-json-todos"))).resolves.toEqual([
       expect.objectContaining({ content: "Map paginated history", status: "completed" }),
       expect.objectContaining({ content: "Hydrate todos", status: "in_progress" }),
     ]);
@@ -3023,37 +2215,10 @@ describe("CodexAppServerAdapter history loading", () => {
         },
       ],
     };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        if (request.method === "thread/loaded/list") {
-          return { data: ["thread-bad-todos"], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return paginatedThreadListResponse([
-            { id: "thread-bad-todos", cwd: "/repo", createdAt: 1, status: { type: "idle" } },
-          ]);
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        if (request.method !== "thread/read") {
-          throw new Error(`Unexpected method '${request.method}'.`);
-        }
-        return paginatedThreadReadResponse(thread);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
+    const adapter = createAdapterWithTransport(storedThreadTransport(thread));
 
-    await expect(
-      adapter.loadSessionTodos({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "thread-bad-todos",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      }),
-    ).resolves.toEqual([]);
+    await expect(adapter.loadSessionTodos(codexSessionRef("thread-bad-todos"))).resolves.toEqual(
+      [],
+    );
   });
 });

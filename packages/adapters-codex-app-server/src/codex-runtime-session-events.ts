@@ -34,7 +34,6 @@ import {
   type CodexUserMessageEcho,
   type CodexExpectedEcho,
   type CompletedAgentMessage,
-  emitCodexUserMessage,
   expectCodexUserMessageEcho,
   handleCodexPendingNotifications,
 } from "./codex-app-server-streaming";
@@ -86,7 +85,7 @@ import type {
   CodexUserInput,
 } from "./types";
 
-type CodexRuntimeSessionEventsDepsBase = {
+type CodexRuntimeSessionEventsDeps = {
   prepareImageGenerations?: CodexAppServerAdapterOptions["prepareImageGenerations"];
   respondServerRequest: CodexAppServerAdapterOptions["respondServerRequest"];
   resolveWorkflowRolePolicy: CodexAppServerAdapterOptions["resolveWorkflowRolePolicy"];
@@ -104,22 +103,9 @@ type CodexRuntimeSessionEventsDepsBase = {
     scope: CodexSubagentScope,
   ): Promise<CodexSubagentProfile>;
   deniedActions: CodexDeniedActionsAdapterDeps;
-  updateThreadStatus(runtimeId: string, threadId: string, status: CodexThreadStatusSnapshot): void;
-};
-
-type CodexRuntimeSessionEventsStreamingDeps = CodexRuntimeSessionEventsDepsBase & {
   subscribeEvents: CodexAppServerEventSubscriber;
   onRuntimeEventQueueFailure: CodexRuntimeEventQueueFailureHandler;
 };
-
-type CodexRuntimeSessionEventsRequestOnlyDeps = CodexRuntimeSessionEventsDepsBase & {
-  subscribeEvents?: undefined;
-  onRuntimeEventQueueFailure?: never;
-};
-
-type CodexRuntimeSessionEventsDeps =
-  | CodexRuntimeSessionEventsStreamingDeps
-  | CodexRuntimeSessionEventsRequestOnlyDeps;
 
 type CodexServerRequestEnvelope = {
   request: CodexServerRequestRecord;
@@ -293,12 +279,7 @@ export class CodexRuntimeSessionEvents {
   }
 
   ensureRuntimeEventSubscription(runtimeId: string): Promise<void> {
-    const { subscribeEvents, onRuntimeEventQueueFailure } = this.deps;
-    if (!subscribeEvents) {
-      throw new Error(
-        `Cannot observe Codex runtime '${runtimeId}' because live event subscription is unavailable.`,
-      );
-    }
+    const { onRuntimeEventQueueFailure } = this.deps;
     let generation = this.runtimeEventGenerationByRuntimeId.get(runtimeId);
     if (!generation) {
       generation = Symbol(runtimeId);
@@ -418,7 +399,7 @@ export class CodexRuntimeSessionEvents {
   private enqueueLiveUpdate(runtimeId: string, update: () => void): void {
     const { onRuntimeEventQueueFailure } = this.deps;
     const generation = this.runtimeEventGenerationByRuntimeId.get(runtimeId);
-    if (!onRuntimeEventQueueFailure || !generation) return;
+    if (!generation) return;
     this.enqueueRuntimeWork(
       runtimeId,
       generation,
@@ -908,7 +889,7 @@ export class CodexRuntimeSessionEvents {
     // A full resume includes unfinished items instead of sending item/started for them.
     const generation = this.runtimeEventGenerationByRuntimeId.get(runtimeId);
     const { onRuntimeEventQueueFailure } = this.deps;
-    if (!generation || !onRuntimeEventQueueFailure) return;
+    if (!generation) return;
     const receivedAt = new Date().toISOString();
     const unfinished = turn.items.filter(
       (item) => item.startedAtMs != null && item.completedAtMs == null,
@@ -1002,7 +983,6 @@ export class CodexRuntimeSessionEvents {
       ...session.summary,
       status: agentSessionStatusFromActivity(liveStatus.classification),
     };
-    this.deps.updateThreadStatus(session.runtimeId, session.threadId, liveStatus);
   }
 
   async continueTurnAfterPendingInput(activeTurn: ActiveCodexTurn): Promise<void> {
@@ -1028,7 +1008,8 @@ export class CodexRuntimeSessionEvents {
   }
 
   emitUserMessage(event: AcceptedAgentUserMessage): AcceptedAgentUserMessage {
-    return emitCodexUserMessage(this.streamingContext(), event);
+    this.emitSessionEvent(event.externalSessionId, event);
+    return event;
   }
 
   private applyLearnedSubagentRoute(route: CodexSubagentRoute): void {
@@ -1701,14 +1682,8 @@ export class CodexRuntimeSessionEvents {
   }
 
   private serverRequestContext(): CodexServerRequestHandlerContext {
-    const respondServerRequest = this.deps.respondServerRequest;
-    if (!respondServerRequest) {
-      throw new Error(
-        "Cannot handle Codex live input because server-request replies are unavailable.",
-      );
-    }
     return {
-      respondServerRequest,
+      respondServerRequest: this.deps.respondServerRequest,
       resolveWorkflowRolePolicy: this.deps.resolveWorkflowRolePolicy,
       pendingInput: this.deps.pendingInput,
       activeTurnsBySessionId: this.deps.activeTurnsBySessionId,
@@ -1716,8 +1691,6 @@ export class CodexRuntimeSessionEvents {
       sessionForThreadId: (threadId) => this.deps.sessions.get(threadId),
       bindActiveTurnId: (activeTurn, turnId, startedAtMs) =>
         this.bindActiveTurnId(activeTurn, turnId, startedAtMs),
-      emitSessionEvent: (externalSessionId, event) =>
-        this.emitSessionEvent(externalSessionId, event),
       emitRetainedSessionFailure: (session, message) => {
         if (this.deps.sessions.get(session.threadId) === session) {
           this.emitRuntimeSessionFailure(session, message);

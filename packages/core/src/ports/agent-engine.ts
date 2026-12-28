@@ -36,10 +36,7 @@ import type {
   AgentFileSearchResult,
   AgentModelCatalog,
   AgentModelSelection,
-  AgentPendingApprovalRequest,
-  AgentPendingQuestionRequest,
   AgentRole,
-  AgentSessionActivity,
   AgentSessionLiveEnvelope,
   AgentSessionLiveListInput,
   AgentSessionLiveLoadContextInput,
@@ -56,7 +53,6 @@ import type {
   AgentSubagentCatalog,
   AgentUserMessagePart,
   ExternalSessionId,
-  RepoRuntimeRef,
   RuntimeHistoryAnchor,
   RuntimeKind,
   RuntimePendingInputRequestId,
@@ -307,12 +303,6 @@ export type AgentRuntimeCatalogRead = {
 
 export type SearchAgentFilesInput = import("@openducktor/contracts").AgentRuntimeSearchFilesInput;
 
-export type ListSessionRuntimeSnapshotsInput = RepoRuntimeRef & {
-  directories?: string[];
-};
-
-export type ReadSessionRuntimeSnapshotInput = SessionRef;
-
 export type LoadAgentSessionDiffInput =
   import("@openducktor/contracts").AgentRuntimeLoadSessionDiffInput;
 
@@ -329,26 +319,6 @@ export const isSystemPromptHistoryMessage = (message: AgentSessionHistoryMessage
     message.text.startsWith(AGENT_SESSION_SYSTEM_PROMPT_PREFIX));
 
 export type AgentSessionHistoryMessage = ContractsAgentSessionHistoryMessage;
-
-export type AgentSessionRuntimeSnapshot =
-  | {
-      availability: "runtime";
-      classification: AgentSessionActivity;
-      foregroundTurnActive?: boolean;
-      ref: SessionRef;
-      parentExternalSessionId?: ExternalSessionId;
-      title: string;
-      startedAt: string;
-      pendingApprovals: AgentPendingApprovalRequest[];
-      pendingQuestions: AgentPendingQuestionRequest[];
-    }
-  | {
-      availability: "missing";
-      classification: "missing";
-      ref: SessionRef;
-      pendingApprovals: [];
-      pendingQuestions: [];
-    };
 
 export type ReplyApprovalInput = RuntimePolicyBoundSessionRef & {
   requestId: RuntimePendingInputRequestId;

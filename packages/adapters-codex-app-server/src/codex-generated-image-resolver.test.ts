@@ -97,7 +97,7 @@ test("source lookup uses full public history without a live snapshot or resume",
       path: "/generated/image.png",
       revision: "file-digest",
     });
-    expect(harness.calls.filter((call) => call.method !== "initialize")).toEqual([
+    expect(harness.calls).toEqual([
       { method: "thread/read", params: { threadId: ref.externalSessionId, includeTurns: false } },
       {
         method: "thread/turns/list",

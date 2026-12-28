@@ -18,9 +18,3 @@ export const codexServerRequestKey = (requestId: CodexAppServerRequestId): strin
   }
   return requestIdText;
 };
-
-export const requireCodexPendingRequestKey = (requestId: string, requestType: string): void => {
-  if (requestId.trim().length === 0) {
-    throw new Error(`Codex ${requestType} request id must not be empty.`);
-  }
-};

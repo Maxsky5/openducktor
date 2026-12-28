@@ -304,15 +304,12 @@ describe("CodexPendingInputState", () => {
     });
 
     expect(pendingInput.pendingApprovalsForSession("parent-thread")).toEqual([]);
-    expect(pendingInput.pendingApprovalEventsForSession("parent-thread")).toEqual([
-      { request: approval.entry.request, route: childRoute },
-    ]);
-    expect(pendingInput.pendingQuestionEventsForSession("parent-thread")).toEqual([
-      { request: question.entry.request, route: childRoute },
-    ]);
     expect(
       pendingInput.requireApprovalForSession(approval.entry.request.requestId, "parent-thread"),
     ).toBe(approval.entry);
+    expect(
+      pendingInput.requireQuestionForSession(question.entry.request.requestId, "parent-thread"),
+    ).toBe(question.entry);
   });
 
   test("adds a learned child route to existing owner-scoped pending input exactly once", () => {

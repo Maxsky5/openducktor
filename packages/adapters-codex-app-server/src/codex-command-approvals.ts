@@ -16,7 +16,9 @@ type CommandExecutionApprovalRequest = Extract<
     method: typeof CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL;
   }
 >;
-type CodexCommandApprovalRequest = LegacyCommandApprovalRequest | CommandExecutionApprovalRequest;
+export type CodexCommandApprovalRequest =
+  | LegacyCommandApprovalRequest
+  | CommandExecutionApprovalRequest;
 
 const hasEntries = <T>(value: readonly T[] | null | undefined): boolean =>
   Array.isArray(value) && value.length > 0;

@@ -1,12 +1,10 @@
 import {
   type ForkAgentSessionInput,
   type LoadAgentRuntimeCatalogInput,
-  type ListSessionRuntimeSnapshotsInput,
   type LoadAgentSessionDiffInput,
   type LoadAgentSessionHistoryInput,
   type LoadAgentSessionTodosInput,
   type RuntimePolicyBoundSessionRef,
-  type ReadSessionRuntimeSnapshotInput,
   type ResumeAgentSessionInput,
   requireSessionWorkingDirectory,
   type SearchAgentFilesInput,
@@ -22,8 +20,6 @@ type RuntimeClientInput =
   | ResumeAgentSessionInput
   | RuntimePolicyBoundSessionRef
   | ForkAgentSessionInput
-  | ListSessionRuntimeSnapshotsInput
-  | ReadSessionRuntimeSnapshotInput
   | LoadAgentSessionHistoryInput
   | LoadAgentSessionDiffInput
   | LoadAgentSessionTodosInput

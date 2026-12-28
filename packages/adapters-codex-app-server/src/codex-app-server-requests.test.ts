@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   CODEX_APP_SERVER_SERVER_REQUEST_METHOD,
-  parseCodexAppServerRuntimeNotificationRecord,
-  parseCodexAppServerRuntimeServerRequestRecord,
   type CodexAppServerJsonValue,
 } from "@openducktor/contracts";
 import {
@@ -43,32 +41,8 @@ const codexMcpToolApprovalRequest = (
 };
 
 describe("Codex App Server request parsing", () => {
-  test("preserves string request ids from the Codex protocol", () => {
-    expect(
-      parseCodexAppServerRuntimeServerRequestRecord({
-        id: "permission-request-1",
-        method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_PERMISSIONS_REQUEST_APPROVAL,
-        params: { threadId: "thread-1" },
-      }),
-    ).toEqual({
-      id: "permission-request-1",
-      method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_PERMISSIONS_REQUEST_APPROVAL,
-      params: { threadId: "thread-1" },
-    });
-  });
-
-  test("keeps native request ids out of pending projections", () => {
-    const numericApproval = toApprovalRequest({
-      id: 53,
-      method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL,
-      params: { threadId: "thread-1", turnId: "turn-1" },
-    });
-    const stringApproval = toApprovalRequest({
-      id: "53",
-      method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL,
-      params: { threadId: "thread-1", turnId: "turn-1" },
-    });
-    const stringQuestion = parseQuestionRequest({
+  test("keeps only the known fields of a question option", () => {
+    const { request } = parseQuestionRequest({
       id: "53",
       method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_TOOL_REQUEST_USER_INPUT,
       params: {
@@ -84,25 +58,18 @@ describe("Codex App Server request parsing", () => {
             isOther: false,
             isSecret: false,
             question: "Continue?",
-            options: [
-              { label: "Yes", description: "Continue" },
-              { label: "No", description: "Stop" },
-            ],
+            options: [{ label: "Yes", description: "Continue", futureField: true }],
           },
         ],
       },
     });
 
-    expect(numericApproval).not.toHaveProperty("requestId");
-    expect(numericApproval).not.toHaveProperty("metadata.codexServerRequestId");
-    expect(stringApproval).not.toHaveProperty("requestId");
-    expect(stringApproval).not.toHaveProperty("metadata.codexMethod");
-    expect(stringQuestion.request).not.toHaveProperty("requestId");
-    expect(stringQuestion.serverRequestId).toBe("53");
+    // The strict live snapshot schema rejects an unknown field.
+    expect(request.questions[0]?.options).toEqual([{ label: "Yes", description: "Continue" }]);
   });
 
   test("extracts legacy conversation ids as thread identifiers", () => {
-    const request = parseCodexAppServerRuntimeServerRequestRecord({
+    const request = {
       id: 54,
       method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.APPLY_PATCH_APPROVAL,
       params: {
@@ -112,7 +79,7 @@ describe("Codex App Server request parsing", () => {
         grantRoot: null,
         reason: null,
       },
-    });
+    };
 
     expect(codexServerRequestThreadId(request)).toBe("thread-legacy");
   });
@@ -204,58 +171,49 @@ describe("Codex MCP approval requests", () => {
   });
 
   test("exposes session approvals for Codex command decisions that support them", () => {
-    const approval = toApprovalRequest(
-      {
-        id: 15,
-        method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL,
-        params: {
-          threadId: "thread-1",
-          turnId: "turn-1",
-          itemId: "item-1",
-          startedAtMs: 1,
-          availableDecisions: ["accept", "acceptForSession", "cancel"],
-        },
+    const approval = toApprovalRequest({
+      id: 15,
+      method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL,
+      params: {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "item-1",
+        startedAtMs: 1,
+        availableDecisions: ["accept", "acceptForSession", "cancel"],
       },
-      "build",
-    );
+    });
 
     expect(approval.supportedReplyOutcomes).toEqual(["approve_once", "approve_session", "reject"]);
   });
 
   test("exposes session approvals for file and permission approval requests", () => {
-    const fileApproval = toApprovalRequest(
-      {
-        id: 16,
-        method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_FILE_CHANGE_REQUEST_APPROVAL,
-        params: {
-          threadId: "thread-1",
-          turnId: "turn-1",
-          itemId: "item-1",
-          startedAtMs: 1,
-          reason: "Allow this edit?",
+    const fileApproval = toApprovalRequest({
+      id: 16,
+      method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_FILE_CHANGE_REQUEST_APPROVAL,
+      params: {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "item-1",
+        startedAtMs: 1,
+        reason: "Allow this edit?",
+      },
+    });
+    const permissionApproval = toApprovalRequest({
+      id: 17,
+      method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_PERMISSIONS_REQUEST_APPROVAL,
+      params: {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "item-1",
+        startedAtMs: 1,
+        cwd: "/repo",
+        reason: "Allow network?",
+        permissions: {
+          network: { enabled: true },
+          fileSystem: null,
         },
       },
-      "build",
-    );
-    const permissionApproval = toApprovalRequest(
-      {
-        id: 17,
-        method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_PERMISSIONS_REQUEST_APPROVAL,
-        params: {
-          threadId: "thread-1",
-          turnId: "turn-1",
-          itemId: "item-1",
-          startedAtMs: 1,
-          cwd: "/repo",
-          reason: "Allow network?",
-          permissions: {
-            network: { enabled: true },
-            fileSystem: null,
-          },
-        },
-      },
-      "build",
-    );
+    });
 
     expect(fileApproval.supportedReplyOutcomes).toEqual([
       "approve_once",
@@ -292,7 +250,7 @@ describe("Codex MCP approval requests", () => {
       },
     };
 
-    expect(toApprovalRequest(request, "build")).toMatchObject({
+    expect(toApprovalRequest(request)).toMatchObject({
       requestType: "command_execution",
       title: "Network access approval requested",
       summary: "Allow a shell network check?",
@@ -324,76 +282,5 @@ describe("Codex MCP approval requests", () => {
         },
       }),
     ).toBe("mutating");
-  });
-
-  test("rejects approval requests without a request id", () => {
-    expect(() =>
-      toApprovalRequest(
-        {
-          method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL,
-          params: {},
-        },
-        "spec",
-      ),
-    ).toThrow("Codex app-server approval request is missing an id.");
-  });
-});
-
-describe("Codex App Server notification parsing", () => {
-  test("preserves receivedAt when reparsing materialized notification records", () => {
-    expect(
-      parseCodexAppServerRuntimeNotificationRecord({
-        method: "thread/tokenUsage/updated",
-        params: { threadId: "thread-1" },
-        receivedAt: "2026-06-23T10:00:00.000Z",
-      }),
-    ).toEqual({
-      method: "thread/tokenUsage/updated",
-      params: { threadId: "thread-1" },
-      receivedAt: "2026-06-23T10:00:00.000Z",
-    });
-  });
-
-  test("uses an explicit receivedAt argument when provided", () => {
-    expect(
-      parseCodexAppServerRuntimeNotificationRecord(
-        {
-          method: "thread/tokenUsage/updated",
-          receivedAt: "2026-06-23T10:00:00.000Z",
-        },
-        "2026-06-23T10:00:01.000Z",
-      ).receivedAt,
-    ).toBe("2026-06-23T10:00:01.000Z");
-  });
-
-  test("rejects notifications without a receivedAt timestamp", () => {
-    expect(() =>
-      parseCodexAppServerRuntimeNotificationRecord({
-        method: "thread/tokenUsage/updated",
-        params: { threadId: "thread-1" },
-      }),
-    ).toThrow("receivedAt");
-  });
-
-  test("rejects empty explicit receivedAt arguments", () => {
-    expect(() =>
-      parseCodexAppServerRuntimeNotificationRecord(
-        {
-          method: "thread/tokenUsage/updated",
-          receivedAt: "2026-06-23T10:00:00.000Z",
-        },
-        "",
-      ),
-    ).toThrow("Expected a parseable timestamp");
-  });
-
-  test("rejects unparsable receivedAt timestamps", () => {
-    expect(() =>
-      parseCodexAppServerRuntimeNotificationRecord({
-        method: "thread/tokenUsage/updated",
-        params: { threadId: "thread-1" },
-        receivedAt: "not-a-date",
-      }),
-    ).toThrow("Expected a parseable timestamp");
   });
 });

@@ -146,10 +146,3 @@ const projectCodexCanonicalEvent = (event: CodexCanonicalEvent): AgentEvent => {
 
 export const projectCodexCanonicalEvents = (events: CodexCanonicalEvent[]): AgentEvent[] =>
   events.map(projectCodexCanonicalEvent);
-
-export const latestTodosFromCanonicalEvents = (
-  events: CodexCanonicalEvent[],
-): import("@openducktor/core").AgentSessionTodoItem[] | null => {
-  const todoEvent = [...events].reverse().find((event) => event.kind === "todo_update");
-  return todoEvent?.kind === "todo_update" ? todoEvent.todos : null;
-};

@@ -48,7 +48,7 @@ const createAdapter = (prepareImageGenerations: CodexImageGenerationPreparer) =>
         return transport.request(request);
       },
     },
-    { subscribeEvents: undefined, prepareImageGenerations },
+    { prepareImageGenerations },
   );
 };
 

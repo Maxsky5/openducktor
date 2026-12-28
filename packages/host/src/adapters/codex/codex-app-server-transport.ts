@@ -1,7 +1,6 @@
 import { createInterface } from "node:readline";
 import { type CodexAppServerJsonObject } from "@openducktor/contracts";
 import { Effect, Exit } from "effect";
-import { z } from "zod";
 import { redactError } from "../../domain/runtimes/secret-redaction";
 import {
   HostOperationError,
@@ -25,6 +24,7 @@ import {
 } from "./codex-app-server-request-writer";
 import {
   appendCapturedStderr,
+  isCodexJsonObject,
   parseCodexRpcError,
   parseStreamMessage,
   readCodexMessageRouting,
@@ -43,9 +43,6 @@ import {
   writeJsonLine,
 } from "./codex-json-line-writer";
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
-const parsedStdoutJsonObjectSchema = z.custom<CodexAppServerJsonObject>(
-  (value) => value !== null && !Array.isArray(value) && value instanceof Object,
-);
 const exitDetail = (exitCode: number | null, signal: NodeJS.Signals | null): string =>
   signal === null ? `process exited with code ${exitCode}` : `process exited from signal ${signal}`;
 
@@ -343,8 +340,8 @@ export const createCodexAppServerTransport = (
     const trimmed = line.trim();
     if (closed || !trimmed) return;
     try {
-      const parsedMessage = parsedStdoutJsonObjectSchema.safeParse(JSON.parse(trimmed));
-      if (!parsedMessage.success) {
+      const message = JSON.parse(trimmed);
+      if (!isCodexJsonObject(message)) {
         failFast(
           new HostValidationError({
             message: `Codex app-server stdout message for ${runtimeId} must be an object`,
@@ -353,7 +350,7 @@ export const createCodexAppServerTransport = (
         );
         return;
       }
-      handleMessage(parsedMessage.data);
+      handleMessage(message);
     } catch (error) {
       failFast(
         new HostValidationError({

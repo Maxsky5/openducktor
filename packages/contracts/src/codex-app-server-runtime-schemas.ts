@@ -352,20 +352,6 @@ export const codexAppServerRuntimeStreamEventSchema = z.discriminatedUnion("kind
   }),
 ]);
 
-export const codexAppServerRuntimeNotificationRecordSchema = z.object({
-  method: nonBlankStringSchema,
-  params: codexAppServerJsonObjectSchema.optional(),
-  receivedAt: receivedAtSchema,
-});
-const codexAppServerRuntimeNotificationPayloadSchema =
-  codexAppServerRuntimeNotificationRecordSchema.partial({ receivedAt: true });
-
-export const codexAppServerRuntimeServerRequestRecordSchema = z.object({
-  id: requestIdSchema.optional(),
-  method: nonBlankStringSchema,
-  params: codexAppServerJsonObjectSchema.optional(),
-});
-
 export type CodexAppServerRuntimeNotification = z.infer<
   typeof codexAppServerRuntimeNotificationSchema
 >;
@@ -382,12 +368,6 @@ export type CodexAppServerWireServerRequest = z.infer<typeof codexAppServerServe
 export type CodexAppServerRuntimeStreamEvent = z.infer<
   typeof codexAppServerRuntimeStreamEventSchema
 >;
-export type CodexAppServerRuntimeNotificationRecord = z.infer<
-  typeof codexAppServerRuntimeNotificationRecordSchema
->;
-export type CodexAppServerRuntimeServerRequestRecord = z.infer<
-  typeof codexAppServerRuntimeServerRequestRecordSchema
->;
 
 export const isCodexAppServerConsumedRuntimeNotification = (
   notification: CodexAppServerRuntimeNotification,
@@ -396,17 +376,3 @@ export const isCodexAppServerConsumedRuntimeNotification = (
 
 export const parseCodexAppServerRuntimeStreamEvent = (value: JSONType) =>
   codexAppServerRuntimeStreamEventSchema.parse(value);
-
-export const parseCodexAppServerRuntimeNotificationRecord = (
-  value: JSONType,
-  receivedAt?: string,
-) => {
-  const notification = codexAppServerRuntimeNotificationPayloadSchema.parse(value);
-  return codexAppServerRuntimeNotificationRecordSchema.parse({
-    ...notification,
-    receivedAt: receivedAt === undefined ? notification.receivedAt : receivedAt,
-  });
-};
-
-export const parseCodexAppServerRuntimeServerRequestRecord = (value: JSONType) =>
-  codexAppServerRuntimeServerRequestRecordSchema.parse(value);

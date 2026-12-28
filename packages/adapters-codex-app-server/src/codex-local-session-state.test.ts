@@ -27,7 +27,6 @@ const createStore = () => {
   const clearedPendingInput: string[] = [];
   const clearedRuntimeEvents: Array<{ externalSessionId: string; runtimeId?: string }> = [];
   const clearedSubagents: Array<{ externalSessionId: string; runtimeId?: string }> = [];
-  const clearedThreadStatusOverrides: Array<{ runtimeId: string; threadId: string }> = [];
   const cleanupOrder: string[] = [];
   const activeTurnsBySessionId = new Map<string, unknown>();
   const store = new CodexLocalSessionState({
@@ -44,9 +43,6 @@ const createStore = () => {
         clearedSubagents.push({ externalSessionId, runtimeId });
       },
     },
-    threadStatusOverrides: {
-      clear: (runtimeId, threadId) => clearedThreadStatusOverrides.push({ runtimeId, threadId }),
-    },
     runtimeEvents: {
       restoreResumedTurn: () => {},
       clearSession: (externalSessionId, runtimeId) => {
@@ -62,7 +58,6 @@ const createStore = () => {
     clearedPendingInput,
     clearedRuntimeEvents,
     clearedSubagents,
-    clearedThreadStatusOverrides,
     cleanupOrder,
   };
 };
@@ -120,7 +115,6 @@ describe("CodexLocalSessionState", () => {
       clearedPendingInput,
       clearedRuntimeEvents,
       clearedSubagents,
-      clearedThreadStatusOverrides,
       cleanupOrder,
     } = createStore();
     store.remember(session("thread-1"));
@@ -141,9 +135,6 @@ describe("CodexLocalSessionState", () => {
       { externalSessionId: "thread-1", runtimeId: "runtime-1" },
     ]);
     expect(clearedSubagents).toEqual([{ externalSessionId: "thread-1", runtimeId: "runtime-1" }]);
-    expect(clearedThreadStatusOverrides).toEqual([
-      { runtimeId: "runtime-1", threadId: "thread-1" },
-    ]);
     expect(cleanupOrder).toEqual(["runtimeEvents", "subagents"]);
   });
 
@@ -174,7 +165,7 @@ describe("CodexLocalSessionState", () => {
   });
 
   test("clears missing local sessions without throwing", () => {
-    const { store, activeTurnsBySessionId, clearedThreadStatusOverrides } = createStore();
+    const { store, activeTurnsBySessionId } = createStore();
     store.remember(session("thread-2"));
     activeTurnsBySessionId.set("thread-2", {});
 
@@ -182,6 +173,5 @@ describe("CodexLocalSessionState", () => {
 
     expect(store.has("thread-2")).toBe(true);
     expect(activeTurnsBySessionId.has("thread-2")).toBe(true);
-    expect(clearedThreadStatusOverrides).toEqual([]);
   });
 });

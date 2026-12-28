@@ -14,11 +14,6 @@ export class CodexRuntimeEventSubscriptions {
   constructor(private readonly subscribeEvents: CodexAppServerAdapterOptions["subscribeEvents"]) {}
 
   ensure(runtimeId: string, onEvent: (event: CodexRuntimeStreamEvent) => void): Promise<void> {
-    if (!this.subscribeEvents) {
-      throw new Error(
-        `Cannot observe Codex runtime '${runtimeId}' because live event subscription is unavailable.`,
-      );
-    }
     const existing = this.pumpsByRuntimeId.get(runtimeId);
     if (existing) {
       return existing.ready;

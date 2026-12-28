@@ -10,7 +10,7 @@ export type CodexToolTimingOptions = {
   running?: boolean;
 };
 
-export const safeCodexTimestampFromMilliseconds = (millis: number | null): string | null => {
+const safeCodexTimestampFromMilliseconds = (millis: number | null): string | null => {
   if (millis === null || !Number.isFinite(millis)) {
     return null;
   }

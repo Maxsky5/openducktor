@@ -17,6 +17,7 @@ import {
   codexUserMessageInput,
   createHarness,
   createRuntimeStreamSubscription,
+  createTranscriptRecorder,
   flushCodexAdapterWork,
   RecordingTransport,
 } from "./codex-app-server-adapter.test-harness";
@@ -84,8 +85,6 @@ describe("Persistent reasoning", () => {
         ]),
       },
     });
-    const events: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(ref, (event) => events.push(event));
     const receipt = await adapter.controlGoal({
       ...ref,
       command: { kind: "set", objective },
@@ -104,9 +103,6 @@ describe("Persistent reasoning", () => {
     expect(turn).toMatchObject({
       effort: "persistent",
       input: [{ type: "text", text: objective }],
-    });
-    expect(events.find((event) => event.type === "user_message")).toMatchObject({
-      model: { variant: "persistent" },
     });
     expect(transcript.filter((event) => event.type === "user_message")).toMatchObject([
       { message: objective, model: { variant: "persistent" } },
@@ -128,7 +124,6 @@ describe("Persistent reasoning", () => {
         input: expect.arrayContaining([{ type: "localAudio", path: attachment.path }]),
       },
     });
-    unsubscribe();
     await adapter.releaseRuntime("runtime-live");
   });
   test.each([false, true])(
@@ -329,7 +324,7 @@ describe("Persistent reasoning", () => {
         method: "turn/completed",
         params: {
           threadId: ref.externalSessionId,
-          turn: z.json().parse(codexTurnFixture({ id: "active", items: [], status: "completed" })),
+          turn: codexTurnFixture({ id: "active", items: [], status: "completed" }),
         },
       });
       await flushCodexAdapterWork();
@@ -350,16 +345,16 @@ describe("Persistent reasoning", () => {
   test("keeps an idle child linked when Codex unloads it", async () => {
     const stream = createRuntimeStreamSubscription();
     const failures: unknown[] = [];
+    const { events, onLiveSessionMutation } = createTranscriptRecorder();
     const { adapter } = createHarness({
       subscribeEvents: stream.subscribeEvents,
+      onLiveSessionMutation,
       onRuntimeEventQueueFailure: ({ error }) => {
         failures.push(error);
       },
     });
     const ref = codexSessionRuntimeRef();
     await adapter.startSession(codexStartSessionInput());
-    const events: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(ref, (event) => events.push(event));
     const threadId = ref.externalSessionId;
     for (const tool of [
       "spawnAgent",
@@ -379,7 +374,7 @@ describe("Persistent reasoning", () => {
       });
       stream.emitNotification({
         method: "item/completed",
-        params: { threadId, turnId: "turn", item: z.json().parse(item), completedAtMs: 2000 },
+        params: { threadId, turnId: "turn", item, completedAtMs: 2000 },
       });
     }
     await flushCodexAdapterWork();
@@ -396,7 +391,6 @@ describe("Persistent reasoning", () => {
     expect(snapshots()).toEqual(before);
     expect(failures).toEqual([]);
     expect(events.some((event) => event.type === "session_error")).toBe(false);
-    unsubscribe();
     await adapter.releaseRuntime("runtime-live");
   });
   test("keeps the replay sent with the resume response before the session registers", async () => {
@@ -415,9 +409,7 @@ describe("Persistent reasoning", () => {
                 threadId: ref.externalSessionId,
                 turnId: "active",
                 startedAtMs: 1000,
-                item: z
-                  .json()
-                  .parse(codexAgentMessageItemFixture({ id: "partial", text: "Already running" })),
+                item: codexAgentMessageItemFixture({ id: "partial", text: "Already running" }),
               },
             }),
           );
@@ -754,20 +746,20 @@ describe("Persistent reasoning", () => {
 
   test("restores unfinished items and steers a sleeping turn by its replayed ID", async () => {
     const stream = createRuntimeStreamSubscription();
+    const { events, onLiveSessionMutation } = createTranscriptRecorder("resumed");
     const errors: unknown[] = [];
     const transport = new RecordingTransport("runtime-live", false);
     transport.resumeStatus = { type: "active", activeFlags: [] };
     const { adapter } = createHarness({
       transportFactory: () => transport,
       subscribeEvents: stream.subscribeEvents,
+      onLiveSessionMutation,
       onRuntimeEventQueueFailure: ({ error }) => {
         errors.push(error);
       },
     });
     const ref = { ...codexStartSessionInput(), externalSessionId: "resumed" };
     await adapter.resumeSession(ref);
-    const events: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(ref, (event) => events.push(event));
     const ids = { threadId: ref.externalSessionId, turnId: "running" };
     const sleep = { type: "sleep", id: "sleep", durationMs: 60000 } as const;
     for (const item of [
@@ -838,7 +830,6 @@ describe("Persistent reasoning", () => {
       preview: "Requested 60 s",
       endedAtMs: 3000,
     });
-    unsubscribe();
     await adapter.releaseRuntime("runtime-live");
   });
 });

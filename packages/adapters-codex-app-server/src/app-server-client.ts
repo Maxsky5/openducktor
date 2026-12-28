@@ -1,18 +1,4 @@
-import type {
-  CodexAppServerClient,
-  CodexAppServerFuzzyFileSearchParams,
-  CodexJsonRpcRequest,
-  CodexJsonRpcTransport,
-  CodexSkillsListParams,
-  CodexThreadCompactStartParams,
-  CodexThreadForkParams,
-  CodexThreadResumeParams,
-  CodexThreadSetNameParams,
-  CodexThreadStartParams,
-  CodexTurnInterruptParams,
-  CodexTurnStartParams,
-  CodexTurnSteerParams,
-} from "./types";
+import type { CodexAppServerClient, CodexJsonRpcRequest, CodexJsonRpcTransport } from "./types";
 import {
   parseCodexAppServerRequestResult,
   type CodexAppServerClientRequestMap,
@@ -31,9 +17,6 @@ export const createCodexAppServerClient = (
   transport: CodexJsonRpcTransport,
 ): CodexAppServerClient => {
   return {
-    async initialize(params) {
-      await requestCodex(transport, { method: "initialize", params });
-    },
     async configRead(params) {
       return requestCodex(transport, { method: "config/read", params });
     },
@@ -46,7 +29,7 @@ export const createCodexAppServerClient = (
     async modelList(params = {}) {
       return requestCodex(transport, { method: "model/list", params });
     },
-    async skillsList(params: CodexSkillsListParams) {
+    async skillsList(params) {
       return requestCodex(transport, { method: "skills/list", params });
     },
     async mcpServerStatusList(params) {
@@ -55,13 +38,13 @@ export const createCodexAppServerClient = (
     async mcpServerOauthLogin(params) {
       return requestCodex(transport, { method: "mcpServer/oauth/login", params });
     },
-    async threadStart(params: CodexThreadStartParams) {
+    async threadStart(params) {
       return requestCodex(transport, { method: "thread/start", params });
     },
-    async threadSetName(params: CodexThreadSetNameParams) {
+    async threadSetName(params) {
       return requestCodex(transport, { method: "thread/name/set", params });
     },
-    async threadCompactStart(params: CodexThreadCompactStartParams) {
+    async threadCompactStart(params) {
       return requestCodex(transport, { method: "thread/compact/start", params });
     },
     async threadGoalSet(params) {
@@ -88,7 +71,7 @@ export const createCodexAppServerClient = (
     async threadBackgroundTerminalsClean(params) {
       return requestCodex(transport, { method: "thread/backgroundTerminals/clean", params });
     },
-    async threadResume(params: CodexThreadResumeParams, onResponse) {
+    async threadResume(params, onResponse) {
       // Codex can omit unfinished items from the stream when we request only turn metadata.
       const resume =
         params.excludeTurns && !params.initialTurnsPage
@@ -103,7 +86,7 @@ export const createCodexAppServerClient = (
           : params;
       return requestCodex(transport, { method: "thread/resume", params: resume }, onResponse);
     },
-    async threadFork(params: CodexThreadForkParams) {
+    async threadFork(params) {
       return requestCodex(transport, { method: "thread/fork", params });
     },
     async threadSample(params) {
@@ -112,16 +95,16 @@ export const createCodexAppServerClient = (
     async turnSettingsUpdate(params) {
       return requestCodex(transport, { method: "turn/settings/update", params });
     },
-    async turnStart(params: CodexTurnStartParams) {
+    async turnStart(params) {
       return requestCodex(transport, { method: "turn/start", params });
     },
-    async turnSteer(params: CodexTurnSteerParams) {
+    async turnSteer(params) {
       return requestCodex(transport, { method: "turn/steer", params });
     },
-    async turnInterrupt(params: CodexTurnInterruptParams) {
+    async turnInterrupt(params) {
       return requestCodex(transport, { method: "turn/interrupt", params });
     },
-    async fuzzyFileSearch(params: CodexAppServerFuzzyFileSearchParams) {
+    async fuzzyFileSearch(params) {
       return requestCodex(transport, { method: "fuzzyFileSearch", params });
     },
     async threadRead(params) {
@@ -129,9 +112,6 @@ export const createCodexAppServerClient = (
     },
     async threadList(params = {}) {
       return requestCodex(transport, { method: "thread/list", params });
-    },
-    async threadLoadedList(params = {}) {
-      return requestCodex(transport, { method: "thread/loaded/list", params });
     },
     async threadTurnsList(params) {
       return requestCodex(transport, { method: "thread/turns/list", params });

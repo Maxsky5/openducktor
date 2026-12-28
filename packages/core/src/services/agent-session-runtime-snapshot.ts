@@ -1,10 +1,8 @@
-import type { AgentSessionRuntimeSnapshot } from "../ports/agent-engine";
 import type {
   AgentPendingApprovalRequest,
   AgentPendingQuestionRequest,
   AgentSessionActivity,
   ExternalSessionId,
-  SessionRef,
 } from "../types/agent-orchestrator";
 
 type AgentSessionRuntimeActivity = AgentSessionActivity;
@@ -54,48 +52,3 @@ export type AgentSessionRuntimeSnapshotSource = {
   pendingApprovals: AgentPendingApprovalRequest[];
   pendingQuestions: AgentPendingQuestionRequest[];
 };
-
-export const toAgentSessionRuntimeSnapshot = (
-  input:
-    | {
-        ref: SessionRef;
-        snapshot: AgentSessionRuntimeSnapshotSource;
-      }
-    | {
-        ref: SessionRef;
-        snapshot: null;
-      },
-): AgentSessionRuntimeSnapshot => {
-  const { ref, snapshot } = input;
-  if (!snapshot) {
-    return toMissingAgentSessionRuntimeSnapshot(ref);
-  }
-
-  const classification = classifyAgentSessionActivity(snapshot);
-  const runtimeSnapshot: Extract<AgentSessionRuntimeSnapshot, { availability: "runtime" }> = {
-    availability: "runtime",
-    classification,
-    ref,
-    title: snapshot.title,
-    startedAt: snapshot.startedAt,
-    pendingApprovals: snapshot.pendingApprovals,
-    pendingQuestions: snapshot.pendingQuestions,
-  };
-  if (snapshot.parentExternalSessionId) {
-    runtimeSnapshot.parentExternalSessionId = snapshot.parentExternalSessionId;
-  }
-  if (snapshot.foregroundTurnActive !== undefined) {
-    runtimeSnapshot.foregroundTurnActive = snapshot.foregroundTurnActive;
-  }
-  return runtimeSnapshot;
-};
-
-export const toMissingAgentSessionRuntimeSnapshot = (
-  ref: SessionRef,
-): AgentSessionRuntimeSnapshot => ({
-  availability: "missing",
-  classification: "missing",
-  ref,
-  pendingApprovals: [],
-  pendingQuestions: [],
-});

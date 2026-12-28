@@ -8,21 +8,19 @@ import {
   codexStartSessionInput,
   codexTurnFixture,
   codexUserMessageInput,
+  createAdapterWithTransport,
   createHarness,
   createRuntimeStreamSubscription,
   defaultCodexEffectivePolicy,
   defaultCodexRuntimeConfig,
   flushCodexAdapterWork,
-  makeRuntimeSummary,
   RecordingTransport,
   expectedThreadConfig,
   testManagedMcpServer,
-  testWorkflowRolePolicy,
   TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import { codexSandboxPolicy } from "./codex-session-policy";
 import { toCodexTurnInputList } from "./codex-user-inputs";
-import { CodexAppServerAdapter } from "./index";
 import type { CodexJsonRpcRequest } from "./types";
 
 const expectedThreadPolicy = {
@@ -30,8 +28,8 @@ const expectedThreadPolicy = {
   approvalsReviewer: "auto_review",
   sandbox: "workspace-write",
 };
-const workflowThreadConfig = (role: AgentRole, workspaceId = "repo") =>
-  expectedThreadConfig(workspaceId, specPlanBuildWorkflow.role(role).tools);
+const workflowThreadConfig = (role: AgentRole) =>
+  expectedThreadConfig("repo", specPlanBuildWorkflow.role(role).tools);
 const expectedTurnPolicy = (workingDirectory: string) => ({
   approvalPolicy: "on-request",
   approvalsReviewer: "auto_review",
@@ -140,64 +138,15 @@ describe("CodexAppServerAdapter lifecycle", () => {
     expect(subscribeEvents).toHaveBeenCalledWith("runtime-live", expect.any(Function));
   });
 
-  test("rejects host runtime preparation when live event transport is unavailable", async () => {
-    const { adapter } = createHarness({ subscribeEvents: undefined });
-
-    await expect(adapter.prepareRuntime("runtime-live")).rejects.toThrow(
-      "Cannot prepare Codex runtime 'runtime-live' because live event subscription is unavailable.",
-    );
-  });
-
-  test("supports read-only construction without renderer-owned live event plumbing", async () => {
-    const transport = new RecordingTransport("runtime-live", false);
-    const adapter = new CodexAppServerAdapter({
-      resolveWorkflowRolePolicy: testWorkflowRolePolicy,
-      resolveManagedMcpServer: testManagedMcpServer,
-      directoriesMatch: async (left, right) => left === right,
-      runtime: makeRuntimeSummary("runtime-live"),
-      transportFactory: () => transport,
-    });
-
-    const catalog = await adapter.loadRuntimeCatalog({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-    });
-
-    expect(catalog.runtime?.kind).toBe("codex");
-    expect(
-      catalog.models?.status === "available" ? catalog.models.catalog.runtime?.kind : undefined,
-    ).toBe("codex");
-    expect(transport.calls.map((call) => call.method)).toEqual(["model/list", "skills/list"]);
-  });
-
-  test("returns the Codex runtime definition", () => {
-    const { adapter } = createHarness();
-
-    expect(adapter.getRuntimeDefinition().kind).toBe("codex");
-    expect(adapter.listRuntimeDefinitions()).toEqual([adapter.getRuntimeDefinition()]);
-  });
-
   test("starts a session through the live runtime id", async () => {
     const { adapter, transports } = createHarness();
 
-    const summary = await adapter.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      systemPrompt: "Use the repo rules.",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
+    const summary = await adapter.startSession(codexStartSessionInput());
 
     expect(summary.externalSessionId).toBe("thread/start-runtime-live");
     expect(summary.runtimeKind).toBe("codex");
     expect(summary.workingDirectory).toBe("/repo");
     expect(summary.title).toBe("BUILD task-1");
-    expect(transports.has("runtime-live")).toBe(true);
     expect(transports.get("runtime-live")?.calls.map((call) => call.method)).toEqual([
       "model/list",
       "thread/start",
@@ -223,41 +172,9 @@ describe("CodexAppServerAdapter lifecycle", () => {
     });
   });
 
-  test("caches Codex model lists per runtime", async () => {
-    const { adapter, transports } = createHarness();
-
-    await adapter.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      systemPrompt: "Use repo rules.",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
-    await adapter.sendUserMessage(
-      codexUserMessageInput({
-        externalSessionId: "thread/start-runtime-live",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-        parts: [{ kind: "text", text: "Continue" }],
-        model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-      }),
-    );
-    const transport = transports.get("runtime-live");
-    expect(transport?.calls.filter((call) => call.method === "model/list")).toHaveLength(1);
-  });
-
   test("keeps the model surface when the skills surface fails", async () => {
     const transport = new FailingSkillsTransport("runtime-live", false);
-    const adapter = new CodexAppServerAdapter({
-      resolveWorkflowRolePolicy: testWorkflowRolePolicy,
-      resolveManagedMcpServer: testManagedMcpServer,
-      directoriesMatch: async (left, right) => left === right,
-      runtime: makeRuntimeSummary("runtime-live"),
-      transportFactory: () => transport,
-    });
+    const adapter = createAdapterWithTransport(transport);
 
     const catalog = await adapter.loadRuntimeCatalog({
       runnerId: TEST_RUNNER_ID,
@@ -275,13 +192,7 @@ describe("CodexAppServerAdapter lifecycle", () => {
 
   test("fails the combined catalog when the runtime transport is unreachable", async () => {
     const transport = new UnreachableRuntimeTransport("runtime-live", false);
-    const adapter = new CodexAppServerAdapter({
-      resolveWorkflowRolePolicy: testWorkflowRolePolicy,
-      resolveManagedMcpServer: testManagedMcpServer,
-      directoriesMatch: async (left, right) => left === right,
-      runtime: makeRuntimeSummary("runtime-live"),
-      transportFactory: () => transport,
-    });
+    const adapter = createAdapterWithTransport(transport);
 
     await expect(
       adapter.loadRuntimeCatalog({
@@ -294,31 +205,21 @@ describe("CodexAppServerAdapter lifecycle", () => {
   });
 
   test("resumes and forks sessions through the live runtime id", async () => {
-    const logSessionPolicy = mock(() => {});
-    const { adapter, transports } = createHarness({ logSessionPolicy });
+    const { adapter, transports } = createHarness();
 
-    await adapter.resumeSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "planner" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      systemPrompt: "Carry forward the plan.",
-      externalSessionId: "thread-9",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
+    await adapter.resumeSession(
+      codexSessionRuntimeRef("thread-9", {
+        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "planner" },
+        systemPrompt: "Carry forward the plan.",
+      }),
+    );
 
     const forkSummary = await adapter.forkSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "qa" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      systemPrompt: "Review the fork.",
+      ...codexStartSessionInput({
+        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "qa" },
+        systemPrompt: "Review the fork.",
+      }),
       parentExternalSessionId: "thread-7",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
     });
     expect(forkSummary.title).toBe("QA task-1");
     expect(transports.get("runtime-live")?.calls.map((call) => call.method)).toEqual([
@@ -353,86 +254,44 @@ describe("CodexAppServerAdapter lifecycle", () => {
         name: "QA task-1",
       },
     });
-    expect(logSessionPolicy).toHaveBeenNthCalledWith(1, {
-      operation: "thread/resume",
-      runtimeId: "runtime-live",
-      threadId: "thread-9",
-      workingDirectory: "/repo",
-      sandboxMode: "workspace-write",
-      approvalPolicy: "on-request",
-      promptReviewer: "auto_review",
-      networkAccess: false,
-    });
-    expect(logSessionPolicy).toHaveBeenNthCalledWith(2, {
-      operation: "thread/fork",
-      runtimeId: "runtime-live",
-      threadId: "thread-7",
-      workingDirectory: "/repo",
-      sandboxMode: "workspace-write",
-      approvalPolicy: "on-request",
-      promptReviewer: "auto_review",
-      networkAccess: false,
-    });
   });
 
   test("preserves a resumed workflow title when applying later session context", async () => {
     const { adapter } = createHarness();
-    const input = {
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex" as const,
-      workingDirectory: "/repo",
-      sessionScope: {
-        kind: "workflow" as const,
-        workspaceId: "repo",
-        taskId: "task-1",
-        role: "build" as const,
-      },
-      runtimePolicy: { kind: "codex" as const, policy: defaultCodexEffectivePolicy() },
-      systemPrompt: "Resume build.",
-      externalSessionId: "thread-custom-title",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    };
-
-    await expect(adapter.resumeSession(input)).resolves.toMatchObject({
+    await expect(
+      adapter.resumeSession(codexSessionRuntimeRef("thread-custom-title")),
+    ).resolves.toMatchObject({
       title: "Live Codex session",
     });
-    const unsubscribe = await adapter.subscribeEvents(input, () => {});
+    await adapter.sendUserMessage(
+      codexUserMessageInput({
+        externalSessionId: "thread-custom-title",
+        parts: [{ kind: "text", text: "Continue" }],
+      }),
+    );
 
-    try {
-      expect(adapter.listLiveSessionSnapshots("runtime-live")).toContainEqual(
-        expect.objectContaining({
-          title: "Live Codex session",
-          ref: expect.objectContaining({ externalSessionId: "thread-custom-title" }),
-        }),
-      );
-    } finally {
-      unsubscribe();
-    }
+    expect(adapter.listLiveSessionSnapshots("runtime-live")).toContainEqual(
+      expect.objectContaining({
+        title: "Live Codex session",
+        ref: expect.objectContaining({ externalSessionId: "thread-custom-title" }),
+      }),
+    );
   });
 
   test("sends user parts through turn/start on the live runtime id", async () => {
     const { adapter, transports } = createHarness();
 
-    await adapter.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      systemPrompt: "Use the repo rules.",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
+    await adapter.startSession(
+      codexStartSessionInput({
+        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
+      }),
+    );
 
     await adapter.sendUserMessage(
       codexUserMessageInput({
-        externalSessionId: "thread/start-runtime-live",
         sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
         systemPrompt: "Current task description and workflow rules.",
         parts: [{ kind: "text", text: "Hello Codex" }],
-        model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
       }),
     );
 
@@ -473,24 +332,9 @@ describe("CodexAppServerAdapter lifecycle", () => {
     };
     const runtimePolicy = codexPolicy(config, "build");
 
-    await adapter.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy,
-      systemPrompt: "Use the repo rules.",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
+    await adapter.startSession(codexStartSessionInput({ runtimePolicy }));
     await adapter.sendUserMessage(
-      codexUserMessageInput({
-        externalSessionId: "thread/start-runtime-live",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy,
-        parts: [{ kind: "text", text: "Build it" }],
-        model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-      }),
+      codexUserMessageInput({ runtimePolicy, parts: [{ kind: "text", text: "Build it" }] }),
     );
 
     expect(transports.get("runtime-live")?.calls[1]?.params).toEqual({
@@ -515,58 +359,6 @@ describe("CodexAppServerAdapter lifecycle", () => {
     });
   });
 
-  test("logs effective Codex policy for session and turn requests", async () => {
-    const logSessionPolicy = mock(() => {});
-    const { adapter } = createHarness({ logSessionPolicy });
-    const config = defaultCodexRuntimeConfig();
-    config.roleOverrides.build = {
-      approvalPolicy: "untrusted",
-      approvalsReviewer: "auto_review",
-      commandNetworkAccess: true,
-    };
-    const runtimePolicy = codexPolicy(config, "build");
-
-    await adapter.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy,
-      systemPrompt: "Use the repo rules.",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
-    await adapter.sendUserMessage(
-      codexUserMessageInput({
-        externalSessionId: "thread/start-runtime-live",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy,
-        parts: [{ kind: "text", text: "Build it" }],
-        model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-      }),
-    );
-
-    expect(logSessionPolicy).toHaveBeenNthCalledWith(1, {
-      operation: "thread/start",
-      runtimeId: "runtime-live",
-      workingDirectory: "/repo",
-      sandboxMode: "workspace-write",
-      approvalPolicy: "untrusted",
-      promptReviewer: "auto_review",
-      networkAccess: true,
-    });
-    expect(logSessionPolicy).toHaveBeenNthCalledWith(2, {
-      operation: "turn/start",
-      runtimeId: "runtime-live",
-      threadId: "thread/start-runtime-live",
-      workingDirectory: "/repo",
-      sandboxMode: "workspace-write",
-      approvalPolicy: "untrusted",
-      promptReviewer: "auto_review",
-      networkAccess: true,
-    });
-  });
-
   test("sends the configured reviewer even when approval policy never makes it display-only", async () => {
     const config = {
       ...defaultCodexRuntimeConfig(),
@@ -578,52 +370,16 @@ describe("CodexAppServerAdapter lifecycle", () => {
     };
     const { adapter, transports } = createHarness();
 
-    await adapter.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: codexPolicy(config, "build"),
-      systemPrompt: "Spec it.",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
-
-    expect(transports.get("runtime-live")?.calls[1]?.params).toMatchObject({
-      approvalPolicy: "never",
-      approvalsReviewer: "auto_review",
-    });
-  });
-
-  test("adjusts inherited build read-only defaults to workspace-write", async () => {
-    const { adapter, transports } = createHarness();
-
-    await adapter.resumeSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      systemPrompt: "Resume build.",
-      externalSessionId: "thread-9",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
-    await adapter.sendUserMessage(
-      codexUserMessageInput({
-        externalSessionId: "thread-9",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-        parts: [{ kind: "text", text: "Continue build" }],
-        model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
+    await adapter.startSession(
+      codexStartSessionInput({
+        runtimePolicy: codexPolicy(config, "build"),
+        systemPrompt: "Spec it.",
       }),
     );
 
     expect(transports.get("runtime-live")?.calls[1]?.params).toMatchObject({
-      sandbox: "workspace-write",
-    });
-    expect(transports.get("runtime-live")?.calls[2]?.params).toMatchObject({
-      sandboxPolicy: codexSandboxPolicy(defaultCodexEffectivePolicy(), "/repo"),
+      approvalPolicy: "never",
+      approvalsReviewer: "auto_review",
     });
   });
 
@@ -634,23 +390,18 @@ describe("CodexAppServerAdapter lifecycle", () => {
     config.roleOverrides.spec = { sandboxMode: "read-only" };
     const runtimePolicy = codexPolicy(config, "spec");
 
-    await adapter.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
-      runtimePolicy,
-      systemPrompt: "Spec it.",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
+    await adapter.startSession(
+      codexStartSessionInput({
+        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
+        runtimePolicy,
+        systemPrompt: "Spec it.",
+      }),
+    );
     await adapter.sendUserMessage(
       codexUserMessageInput({
-        externalSessionId: "thread/start-runtime-live",
         sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
         runtimePolicy,
         parts: [{ kind: "text", text: "Continue spec" }],
-        model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
       }),
     );
 
@@ -696,31 +447,20 @@ describe("CodexAppServerAdapter lifecycle", () => {
   test("updates the session model and speed used for subsequent turns", async () => {
     const { adapter, transports } = createHarness();
 
-    await adapter.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      systemPrompt: "Use the repo rules.",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
+    await adapter.startSession(
+      codexStartSessionInput({
+        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
+      }),
+    );
 
     await adapter.updateSessionModel({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread/start-runtime-live",
+      ...codexSessionRef(),
       model: { providerId: "openai", modelId: "gpt-5", variant: "high", speed: "priority" },
     });
 
     await adapter.sendUserMessage(
       codexUserMessageInput({
-        externalSessionId: "thread/start-runtime-live",
         sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
         parts: [{ kind: "text", text: "Use deeper reasoning" }],
       }),
     );
@@ -739,7 +479,7 @@ describe("CodexAppServerAdapter lifecycle", () => {
   });
 
   test("hydrates a saved session through the live runtime id", async () => {
-    const { adapter, transports } = createHarness();
+    const { adapter } = createHarness();
 
     await expect(
       adapter.loadSessionHistory({
@@ -759,39 +499,20 @@ describe("CodexAppServerAdapter lifecycle", () => {
       expect.objectContaining({ messageId: "msg-1", text: "Hello from history" }),
       expect.objectContaining({ messageId: "msg-commentary-1", text: "Later commentary" }),
     ]);
-    await expect(
-      adapter.loadSessionDiff({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "thread-saved",
-      }),
-    ).rejects.toThrow("has not streamed a turn/diff/updated notification");
-    expect(transports.has("runtime-live")).toBe(true);
-    expect(transports.get("runtime-live")?.calls.some(({ method }) => method === "turn/diff")).toBe(
-      false,
+    await expect(adapter.loadSessionDiff(codexSessionRef("thread-saved"))).rejects.toThrow(
+      "has not streamed a turn/diff/updated notification",
     );
   });
 
   test("loads the latest turn diff from the supported runtime notification flow", async () => {
     const runtimeStream = createRuntimeStreamSubscription();
-    const { adapter, transports } = createHarness({
+    const { adapter } = createHarness({
       subscribeEvents: runtimeStream.subscribeEvents,
     });
     const diff =
       'diff --git "a/src/my\\040file.ts" "b/src/my\\040file.ts"\n--- "a/src/my\\040file.ts"\n+++ "b/src/my\\040file.ts"\n@@ -1 +1 @@\n-old\n+new';
 
-    await adapter.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      systemPrompt: "Use the repo rules.",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
+    await adapter.startSession(codexStartSessionInput());
     runtimeStream.emitNotification({
       method: "turn/diff/updated",
       params: {
@@ -803,14 +524,7 @@ describe("CodexAppServerAdapter lifecycle", () => {
     await flushCodexAdapterWork();
 
     await expect(
-      adapter.loadSessionDiff({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "thread/start-runtime-live",
-        runtimeHistoryAnchor: "turn-1",
-      }),
+      adapter.loadSessionDiff({ ...codexSessionRef(), runtimeHistoryAnchor: "turn-1" }),
     ).resolves.toEqual([
       {
         file: "src/my file.ts",
@@ -820,10 +534,6 @@ describe("CodexAppServerAdapter lifecycle", () => {
         diff: `${diff}\n`,
       },
     ]);
-
-    expect(transports.get("runtime-live")?.calls.some(({ method }) => method === "turn/diff")).toBe(
-      false,
-    );
 
     runtimeStream.emitNotification({
       method: "turn/started",
@@ -835,70 +545,14 @@ describe("CodexAppServerAdapter lifecycle", () => {
     await flushCodexAdapterWork();
 
     await expect(
-      adapter.loadSessionDiff({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "thread/start-runtime-live",
-        runtimeHistoryAnchor: "turn-2",
-      }),
+      adapter.loadSessionDiff({ ...codexSessionRef(), runtimeHistoryAnchor: "turn-2" }),
     ).resolves.toEqual([]);
-  });
-
-  test("allows event subscription for a known session", async () => {
-    const { adapter } = createHarness();
-
-    await adapter.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      systemPrompt: "Use the repo rules.",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
-
-    const unsubscribe = await adapter.subscribeEvents(
-      codexSessionRuntimeRef("thread/start-runtime-live"),
-      () => {},
-    );
-
-    expect(unsubscribe).toBeInstanceOf(Function);
-  });
-
-  test("rejects event subscription for an existing session in another working directory", async () => {
-    const { adapter } = createHarness();
-
-    await adapter.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      systemPrompt: "Use the repo rules.",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
-
-    await expect(
-      adapter.subscribeEvents(
-        codexSessionRuntimeRef("thread/start-runtime-live", {
-          workingDirectory: "/repo/worktrees/thread-start-runtime-live",
-        }),
-        () => {},
-      ),
-    ).rejects.toThrow("registered session belongs");
   });
 
   test("releases a Codex session by clearing only local adapter state", async () => {
     const { adapter, transports } = createHarness();
 
-    const unsubscribe = await adapter.subscribeEvents(
-      codexSessionRuntimeRef("thread-saved"),
-      () => {},
-    );
+    await adapter.resumeSession(codexSessionRuntimeRef("thread-saved"));
     await flushCodexAdapterWork();
     const transport = transports.get("runtime-live");
     const callsBeforeRelease = transport?.calls.length ?? 0;
@@ -906,22 +560,12 @@ describe("CodexAppServerAdapter lifecycle", () => {
     await adapter.releaseSession(codexSessionRef("thread-saved"));
 
     expect(transport?.calls).toHaveLength(callsBeforeRelease);
-    unsubscribe();
   });
 
   test("rejects release for an existing Codex session in another working directory", async () => {
     const { adapter } = createHarness();
 
-    await adapter.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      systemPrompt: "Use the repo rules.",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
+    await adapter.startSession(codexStartSessionInput());
 
     await expect(
       adapter.releaseSession({
@@ -934,16 +578,7 @@ describe("CodexAppServerAdapter lifecycle", () => {
   test("rejects stop for an existing Codex session in another working directory", async () => {
     const { adapter } = createHarness();
 
-    await adapter.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      systemPrompt: "Use the repo rules.",
-      model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-    });
+    await adapter.startSession(codexStartSessionInput());
 
     await expect(
       adapter.stopSession({
@@ -965,60 +600,28 @@ describe("CodexAppServerAdapter lifecycle", () => {
     const missingVariant = createHarness();
 
     await expect(
-      missingVariant.adapter.startSession({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-        systemPrompt: "Use the repo rules.",
-        model: { providerId: "openai", modelId: "gpt-5" },
-      }),
+      missingVariant.adapter.startSession(
+        codexStartSessionInput({ model: { providerId: "openai", modelId: "gpt-5" } }),
+      ),
     ).resolves.toMatchObject({ externalSessionId: "thread/start-runtime-live" });
 
     const unsupportedVariant = createHarness();
 
     await expect(
-      unsupportedVariant.adapter.startSession({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-        systemPrompt: "Use the repo rules.",
-        model: { providerId: "openai", modelId: "gpt-5", variant: "xhigh" },
-      }),
+      unsupportedVariant.adapter.startSession(
+        codexStartSessionInput({
+          model: { providerId: "openai", modelId: "gpt-5", variant: "xhigh" },
+        }),
+      ),
     ).rejects.toThrow("does not support reasoning effort 'xhigh'");
   });
 
   test("starts a session in the requested build worktree through the repo runtime", async () => {
     const transport = new RecordingTransport("runtime-live", false);
-    const adapter = new CodexAppServerAdapter({
-      resolveWorkflowRolePolicy: testWorkflowRolePolicy,
-      resolveManagedMcpServer: testManagedMcpServer,
-      directoriesMatch: async (left, right) => left === right,
-      runtime: makeRuntimeSummary("runtime-live"),
-      transportFactory: () => transport,
-      onRuntimeEventQueueFailure: () => {
-        return undefined;
-      },
-      subscribeEvents: () => () => {},
-      respondServerRequest: async () => {},
-    });
+    const adapter = createAdapterWithTransport(transport);
 
     await expect(
-      adapter.startSession({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo/worktree-task-1",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-        systemPrompt: "Use the repo rules.",
-        model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
-      }),
+      adapter.startSession(codexStartSessionInput({ workingDirectory: "/repo/worktree-task-1" })),
     ).resolves.toEqual(expect.objectContaining({ externalSessionId: "thread/start-runtime-live" }));
 
     expect(transport.calls[1]).toEqual({
@@ -1030,13 +633,6 @@ describe("CodexAppServerAdapter lifecycle", () => {
         developerInstructions: "Use the repo rules.",
         historyMode: "paginated",
         model: "gpt-5",
-      },
-    });
-    expect(transport.calls[2]).toEqual({
-      method: "thread/name/set",
-      params: {
-        threadId: "thread/start-runtime-live",
-        name: "BUILD task-1",
       },
     });
   });

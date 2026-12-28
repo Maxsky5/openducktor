@@ -1,7 +1,7 @@
-import type { CodexThreadStartParams } from "./types";
 import {
   type AgentAssetMcpConnectionState,
   type CodexAppServerMcpServerStatus,
+  type CodexAppServerThreadStartParams,
   isManagedOdtMcpServerName,
   ODT_WORKFLOW_DESIGNER_APPROVAL_TOOL_NAMES,
   ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
@@ -18,7 +18,7 @@ export type CodexSessionMcpOverride = {
   readonly enabled: boolean;
 };
 
-export type CodexThreadConfig = NonNullable<CodexThreadStartParams["config"]>;
+export type CodexThreadConfig = NonNullable<CodexAppServerThreadStartParams["config"]>;
 
 type ManagedServer = {
   url: string;

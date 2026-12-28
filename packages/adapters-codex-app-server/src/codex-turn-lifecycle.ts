@@ -18,12 +18,7 @@ import { CodexMessageAcceptedError } from "./codex-message-accepted-error";
 import type { CodexThreadStatusSnapshot } from "./codex-app-server-threads";
 import type { CodexExpectedEcho } from "./codex-app-server-streaming";
 import type { CodexSessionLookup } from "./codex-local-session-state";
-import {
-  type CodexPolicyLogEntry,
-  codexApprovalsReviewer,
-  codexPolicyLogEntry,
-  codexSandboxPolicy,
-} from "./codex-session-policy";
+import { codexApprovalsReviewer, codexSandboxPolicy } from "./codex-session-policy";
 import { joinCodexLiteralText, toCodexTurnInputList } from "./codex-user-inputs";
 import {
   codexUserInputListToText,
@@ -65,7 +60,6 @@ export type CodexTurnLifecycleContext = {
   ): CodexExpectedEcho;
   emitUserMessage(event: AcceptedAgentUserMessage): AcceptedAgentUserMessage;
   codexPolicyForSession(session: CodexSessionState): CodexEffectivePolicy;
-  logSessionPolicy?: (entry: CodexPolicyLogEntry) => void;
   /**
    * The adapter sets it for one send only. It runs when the `turn/start` or `turn/steer` request
    * that carries the message goes to Codex. If the send fails before this call, Codex did not get
@@ -343,16 +337,6 @@ const startNewTurn = async (
   }
 
   const sandboxPolicy = codexSandboxPolicy(policy, session.workingDirectory);
-  context.logSessionPolicy?.(
-    codexPolicyLogEntry({
-      operation: "turn/start",
-      policy,
-      runtimeId: session.runtimeId,
-      threadId: session.threadId,
-      workingDirectory: session.workingDirectory,
-    }),
-  );
-
   const echo = acceptedUserMessage
     ? context.expectUserMessageEcho(acceptedUserMessage, input)
     : NO_EXPECTED_ECHO;

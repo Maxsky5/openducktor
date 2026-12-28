@@ -10,7 +10,6 @@ type CodexLocalSessionStateDeps = {
   activeTurnsBySessionId: { delete(externalSessionId: string): boolean };
   pendingInput: { clearSession(externalSessionId: string, runtimeId?: string): void };
   subagents: { clearSession(externalSessionId: string, runtimeId?: string): void };
-  threadStatusOverrides: { clear(runtimeId: string, threadId: string): void };
   runtimeEvents: {
     restoreResumedTurn(session: CodexSessionState, response: CodexThreadResumeResult): void;
     clearSession(externalSessionId: string, runtimeId?: string): void;
@@ -87,7 +86,6 @@ export class CodexLocalSessionState implements CodexSessionLookup {
     const session = this.sessions.get(externalSessionId);
     this.sessions.delete(externalSessionId);
     if (session) {
-      this.deps.threadStatusOverrides.clear(session.runtimeId, session.threadId);
       this.deps.sessionEvents.clear(session);
     }
     this.deps.activeTurnsBySessionId.delete(externalSessionId);

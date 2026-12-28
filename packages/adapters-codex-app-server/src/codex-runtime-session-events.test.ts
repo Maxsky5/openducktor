@@ -48,9 +48,9 @@ const withRuntimeReceivedAt = (event: RuntimeEventInput) => ({
 const createRuntimeEvents = (
   overrides: Partial<ConstructorParameters<typeof CodexRuntimeSessionEvents>[0]> = {},
 ) => {
-  const { subscribeEvents, onRuntimeEventQueueFailure, ...rest } = overrides;
-  const deps = {
-    subscribeEvents: undefined,
+  return new CodexRuntimeSessionEvents({
+    subscribeEvents: () => () => undefined,
+    onRuntimeEventQueueFailure: () => undefined,
     respondServerRequest: async () => undefined,
     resolveWorkflowRolePolicy: testWorkflowRolePolicy,
     sessions: new Map(),
@@ -59,23 +59,7 @@ const createRuntimeEvents = (
     pendingInput: new CodexPendingInputState(),
     subagents: new CodexSubagentLinkState(),
     readSubagentProfile: async () => ({}),
-    updateThreadStatus: () => undefined,
-    ...rest,
-  };
-  if (!subscribeEvents) {
-    if (onRuntimeEventQueueFailure) {
-      throw new Error("Runtime event queue failure handling requires an event subscriber.");
-    }
-    return new CodexRuntimeSessionEvents(deps);
-  }
-  return new CodexRuntimeSessionEvents({
-    ...deps,
-    subscribeEvents,
-    onRuntimeEventQueueFailure:
-      onRuntimeEventQueueFailure ??
-      (() => {
-        return undefined;
-      }),
+    ...overrides,
   });
 };
 
@@ -1775,16 +1759,12 @@ describe("CodexRuntimeSessionEvents", () => {
     let listener: RuntimeListener | null = null;
     const session = createSession("direct-status-thread");
     session.summary = { ...session.summary, status: "idle" };
-    const updatedStatuses: Array<{ threadId: string; status: string }> = [];
     const runtimeEvents = createRuntimeEvents({
       subscribeEvents: (_runtimeId, next) => {
         listener = (event) => next(withRuntimeReceivedAt(event));
         return () => undefined;
       },
       sessions: new Map([[session.threadId, session]]),
-      updateThreadStatus: (_runtimeId, threadId, status) => {
-        updatedStatuses.push({ threadId, status: status.classification });
-      },
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
@@ -1800,7 +1780,6 @@ describe("CodexRuntimeSessionEvents", () => {
 
     expect(session.liveStatus).toEqual({ classification: "running" });
     expect(session.summary.status).toBe("running");
-    expect(updatedStatuses).toEqual([{ threadId: session.threadId, status: "running" }]);
   });
 
   test("retains canonical zero token usage without a stream fault", async () => {
@@ -2482,7 +2461,8 @@ describe("CodexRuntimeSessionEvents", () => {
       input: { requestId: "question-1" },
     });
 
-    expect(pendingInput.pendingQuestionEventsForSession("parent-thread")).toHaveLength(0);
+    const requestId = entry.request.requestId;
+    expect(() => pendingInput.requireQuestionForSession(requestId, "parent-thread")).toThrow();
 
     subagents.upsertLink({
       parentThreadId: "parent-thread",
@@ -2492,12 +2472,12 @@ describe("CodexRuntimeSessionEvents", () => {
     });
     await flushCodexAdapterWork();
 
-    expect(pendingInput.question(entry.request.requestId)).toMatchObject({
+    expect(pendingInput.question(requestId)).toMatchObject({
       route: {
         parentExternalSessionId: "parent-thread",
         childExternalSessionId: "child-thread",
       },
     });
-    expect(pendingInput.pendingQuestionEventsForSession("parent-thread")).toHaveLength(1);
+    expect(pendingInput.requireQuestionForSession(requestId, "parent-thread")).toBe(entry);
   });
 });

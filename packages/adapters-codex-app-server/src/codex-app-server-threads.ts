@@ -2,8 +2,6 @@ import type { RuntimeSessionAssociation, AgentSessionSummary } from "@openduckto
 import type {
   CodexAppServerSessionSource,
   CodexAppServerThread,
-  CodexAppServerThreadLoadedListResponse,
-  CodexAppServerThreadListResponse,
   CodexAppServerThreadReadResponse,
   CodexAppServerThreadStatus,
 } from "@openducktor/contracts";
@@ -14,11 +12,6 @@ import type {
   CodexThreadStartResult,
 } from "./types";
 
-export type CodexThreadInventory = {
-  runtimeId: string;
-  loadedIds: Set<string>;
-  threadsById: Map<string, CodexThreadSnapshot>;
-};
 export const extractThreadId = (
   response: CodexThreadStartResult | CodexThreadResumeResult | CodexThreadForkResult,
 ) => ({
@@ -52,20 +45,13 @@ export type CodexThreadStatusSnapshot = {
   classification: import("@openducktor/core").AgentSessionActivity;
 };
 
-export type CodexThreadSnapshot = {
-  id: string;
-  cwd: string;
+type CodexThreadSnapshot = {
   startedAt: string;
-  updatedAtMs: number | null;
   title: string;
   status: CodexThreadStatusSnapshot;
-  parentThreadId: string | null;
-  agentNickname: string | null;
-  agentRole: string | null;
-  subAgentSource: CodexSubAgentSourceMetadata | null;
 };
 
-export type CodexSubAgentSourceMetadata = {
+type CodexSubAgentSourceMetadata = {
   parentThreadId: string;
   depth: number;
   agentPath: string | null;
@@ -83,20 +69,6 @@ type CodexThreadSpawnSubAgentSource = Exclude<
 >;
 
 const codexTimestampFromSeconds = (value: number): string => new Date(value * 1000).toISOString();
-
-const codexTimestampMsFromSeconds = (value: number | null | undefined): number | null => {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  if (!Number.isFinite(value)) {
-    throw new Error("Codex thread updatedAt must be a finite number.");
-  }
-  const timestampMs = value * 1000;
-  if (!Number.isFinite(timestampMs)) {
-    throw new Error("Codex thread updatedAt exceeds the supported timestamp range.");
-  }
-  return timestampMs;
-};
 
 export const codexThreadStatusSnapshot = (
   status: CodexAppServerThreadStatus | CodexAppServerThreadStatus["type"] | undefined,
@@ -133,19 +105,11 @@ export const codexSessionRuntimeActivity = (
     : "idle");
 
 const codexThreadSnapshot = (thread: CodexAppServerThread): CodexThreadSnapshot => {
-  const subAgentSource = codexSubAgentSourceMetadata(thread.source);
   const title = thread.name?.trim() || thread.preview.trim() || `Codex ${thread.id}`;
   return {
-    id: thread.id,
-    cwd: thread.cwd,
     startedAt: codexTimestampFromSeconds(thread.createdAt),
-    updatedAtMs: codexTimestampMsFromSeconds(thread.updatedAt),
     title,
     status: codexThreadStatusSnapshot(thread.status),
-    parentThreadId: thread.parentThreadId ?? subAgentSource?.parentThreadId ?? null,
-    agentNickname: thread.agentNickname,
-    agentRole: thread.agentRole,
-    subAgentSource,
   };
 };
 
@@ -206,14 +170,6 @@ const codexSubAgentThreadSpawnSource = (
   }
   return source.subAgent.thread_spawn;
 };
-
-export const codexThreadList = (
-  response: CodexAppServerThreadListResponse,
-): CodexThreadSnapshot[] => response.data.map(codexThreadSnapshot);
-
-export const codexLoadedThreadIds = (
-  response: CodexAppServerThreadLoadedListResponse,
-): Set<string> => new Set(response.data);
 
 const threadSnapshotFromReadResponse = (
   response: CodexAppServerThreadReadResponse | undefined,

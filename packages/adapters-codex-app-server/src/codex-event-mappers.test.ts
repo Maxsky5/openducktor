@@ -1131,17 +1131,11 @@ describe("Codex subagent event mapper", () => {
   test("updates a known child only from its authoritative parent transcript", () => {
     const subagents = new CodexSubagentLinkState();
     const pipeline = createCodexEventMapperPipeline(createCodexEventMappers(subagents));
-    subagents.recordThread({
-      id: "child-thread",
-      cwd: "/repo",
-      startedAt: "2026-07-22T00:00:00.000Z",
-      updatedAtMs: Date.parse("2026-07-22T00:00:00.000Z"),
-      title: "Child",
+    subagents.upsertLink({
       parentThreadId: "root-thread",
-      status: { classification: "running" },
-      agentNickname: null,
-      agentRole: null,
-      subAgentSource: null,
+      childThreadId: "child-thread",
+      itemId: "child-thread",
+      status: "running",
     });
 
     const result = pipeline.runThreadItemResult(
@@ -1525,40 +1519,6 @@ describe("Codex subagent event mapper", () => {
         externalSessionId: "child-thread",
       }),
     ]);
-  });
-
-  test("keeps cancelled subagent status after idle inventory refresh", () => {
-    const subagents = new CodexSubagentLinkState();
-    const cancelled = subagents.upsertLink({
-      parentThreadId: "parent-thread",
-      childThreadId: "child-thread",
-      itemId: "activity-1",
-      status: "cancelled",
-    });
-
-    expect(cancelled).toEqual(expect.objectContaining({ status: "cancelled" }));
-
-    subagents.recordThread({
-      id: "child-thread",
-      cwd: "/repo",
-      startedAt: "2026-05-09T00:00:00.000Z",
-      updatedAtMs: Date.parse("2026-05-09T00:01:00.000Z"),
-      title: "Child",
-      status: { classification: "idle" },
-      parentThreadId: "parent-thread",
-      agentNickname: null,
-      agentRole: null,
-      subAgentSource: null,
-    });
-
-    expect(
-      subagents.upsertLink({
-        parentThreadId: "parent-thread",
-        childThreadId: "child-thread",
-        itemId: "probe-1",
-        status: "running",
-      }),
-    ).toEqual(expect.objectContaining({ status: "cancelled" }));
   });
 
   test("fails fast when one Codex child is linked to two parents", () => {

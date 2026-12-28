@@ -3,12 +3,9 @@ import type {
   CodexAppServerTurnStartResult,
   CodexAppServerTurnSteerResult,
 } from "@openducktor/contracts";
+import { AgentSessionMessageRefusedError, AgentSessionTurnActiveError } from "@openducktor/core";
 import {
-  type AgentEvent,
-  AgentSessionMessageRefusedError,
-  AgentSessionTurnActiveError,
-} from "@openducktor/core";
-import {
+  codexSessionRef,
   codexSessionRuntimeRef,
   codexStartSessionInput,
   codexTurnFixture,
@@ -16,40 +13,20 @@ import {
   createAdapterWithTransport,
   createHarness,
   createRuntimeStreamSubscription,
+  failureOf,
   flushCodexAdapterWork,
+  readLiveSession,
   RecordingTransport,
-  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import { CodexSteerTurnEndedError } from "./codex-turn-lifecycle";
 import { CodexMessageAcceptedError } from "./codex-message-accepted-error";
 import { releaseCodexRuntimeState } from "./codex-runtime-cleanup";
+import type { CodexAppServerAdapter } from "./index";
 import type { CodexLiveSessionMutation } from "./types";
 
-const failureOf = (promise: Promise<unknown>): Promise<Error | null> =>
-  promise.then(
-    () => null,
-    (error: Error) => error,
-  );
-
-class RejectableTurnTransport extends RecordingTransport {
-  private readonly turnStartFailure = Promise.withResolvers<never>();
-
-  constructor() {
-    super("runtime-live", false);
-  }
-
-  failTurnStart(error: Error): void {
-    this.turnStartFailure.reject(error);
-  }
-
-  async request(request: Parameters<RecordingTransport["request"]>[0]) {
-    if (request.method === "turn/start") {
-      this.calls.push(request);
-      return await this.turnStartFailure.promise;
-    }
-    return super.request(request);
-  }
-}
+/** The messages that the stream of a fresh session recorded for its first turn. */
+const firstTurnMessages = async (adapter: CodexAppServerAdapter) =>
+  (await adapter.loadSessionHistory(codexSessionRef())).filter(({ role }) => role !== "system");
 
 class DeferredSteerTransport extends RecordingTransport {
   readonly turnStartRequested = Promise.withResolvers<void>();
@@ -102,7 +79,6 @@ describe("CodexAppServerAdapter runtime teardown", () => {
         clearPendingInput: () => cleanupCalls.push("pending:runtime-live"),
         clearSubagents: () => cleanupCalls.push("subagents:runtime-live"),
         clearRuntimeEvents: () => cleanupCalls.push("events:runtime-live"),
-        disposeThreadInventory: () => cleanupCalls.push("inventory:runtime-live"),
       }),
     ).toThrow("unsubscribe failed");
     expect(cleanupCalls).toEqual([
@@ -110,7 +86,6 @@ describe("CodexAppServerAdapter runtime teardown", () => {
       "pending:runtime-live",
       "subagents:runtime-live",
       "events:runtime-live",
-      "inventory:runtime-live",
     ]);
   });
 
@@ -148,15 +123,7 @@ describe("CodexAppServerAdapter runtime teardown", () => {
     await send;
     await flushCodexAdapterWork();
 
-    await expect(
-      adapter.readSessionRuntimeSnapshot({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "thread/start-runtime-live",
-      }),
-    ).resolves.toMatchObject({ availability: "runtime", classification: "running" });
+    expect((await readLiveSession(adapter)).activity).toBe("running");
   });
 
   test("does not begin a turn after runtime release wins subscription readiness", async () => {
@@ -225,7 +192,7 @@ describe("CodexAppServerAdapter runtime teardown", () => {
   });
 
   test("does not report a released turn failure to a replacement session", async () => {
-    const transport = new RejectableTurnTransport();
+    const transport = new RecordingTransport("runtime-live", true);
     const adapter = createAdapterWithTransport(transport);
 
     await adapter.startSession(codexStartSessionInput());
@@ -240,153 +207,84 @@ describe("CodexAppServerAdapter runtime teardown", () => {
     adapter.releaseRuntime("runtime-live");
     await adapter.startSession(codexStartSessionInput());
 
-    const replacementEvents: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(
-      codexSessionRuntimeRef("thread/start-runtime-live"),
-      (event) => replacementEvents.push(event),
-    );
-    try {
-      transport.failTurnStart(new Error("old turn failed"));
-      expect(await send).toBeInstanceOf(Error);
-      await flushCodexAdapterWork();
+    transport.turnStartDeferred.reject(new Error("old turn failed"));
+    expect(await send).toBeInstanceOf(Error);
+    await flushCodexAdapterWork();
 
-      expect(replacementEvents).toEqual([]);
-    } finally {
-      unsubscribe();
-    }
+    expect(await firstTurnMessages(adapter)).toEqual([]);
   });
 
-  test("does not report a late dynamic-tool rejection to a replacement session", async () => {
-    const responseStarted = Promise.withResolvers<void>();
-    const responseCompleted = Promise.withResolvers<void>();
-    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
-    const liveMutations: CodexLiveSessionMutation[] = [];
-    const { adapter } = createHarness({
-      subscribeEvents,
-      respondServerRequest: async () => {
-        responseStarted.resolve();
-        await responseCompleted.promise;
-      },
-      onLiveSessionMutation: (mutation) => {
-        liveMutations.push(mutation);
-      },
-    });
+  test.each([
+    ["completes", (reply: PromiseWithResolvers<void>) => reply.resolve()],
+    [
+      "fails",
+      (reply: PromiseWithResolvers<void>) =>
+        reply.reject(new Error("old server-request response failed")),
+    ],
+  ])(
+    "does not report a late dynamic-tool reply that %s to a replacement session",
+    async (_outcome, settle) => {
+      const responseStarted = Promise.withResolvers<void>();
+      const responseCompleted = Promise.withResolvers<void>();
+      const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
+      const liveMutations: CodexLiveSessionMutation[] = [];
+      const { adapter } = createHarness({
+        subscribeEvents,
+        respondServerRequest: async () => {
+          responseStarted.resolve();
+          await responseCompleted.promise;
+        },
+        onLiveSessionMutation: (mutation) => {
+          liveMutations.push(mutation);
+        },
+      });
 
-    await adapter.startSession(codexStartSessionInput());
-    emitServerRequest({
-      id: "late-dynamic-tool",
-      method: "item/tool/call",
-      params: {
-        arguments: {},
-        callId: "late-dynamic-tool-call",
-        namespace: null,
-        threadId: "thread/start-runtime-live",
-        tool: "test_tool",
-        turnId: "old-turn",
-      },
-    });
-    await responseStarted.promise;
+      await adapter.startSession(codexStartSessionInput());
+      emitServerRequest({
+        id: "late-dynamic-tool",
+        method: "item/tool/call",
+        params: {
+          arguments: {},
+          callId: "late-dynamic-tool-call",
+          namespace: null,
+          threadId: "thread/start-runtime-live",
+          tool: "test_tool",
+          turnId: "old-turn",
+        },
+      });
+      await responseStarted.promise;
 
-    adapter.releaseRuntime("runtime-live");
-    await adapter.startSession(codexStartSessionInput());
-    const replacementEvents: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(
-      codexSessionRuntimeRef("thread/start-runtime-live"),
-      (event) => replacementEvents.push(event),
-    );
-    try {
-      responseCompleted.resolve();
+      adapter.releaseRuntime("runtime-live");
+      await adapter.startSession(codexStartSessionInput());
+      settle(responseCompleted);
       await flushCodexAdapterWork();
 
-      expect(replacementEvents).toEqual([]);
       expect(liveMutations).toEqual([]);
-    } finally {
-      unsubscribe();
-    }
-  });
-
-  test("does not report a late server-request response failure to a replacement session", async () => {
-    const responseStarted = Promise.withResolvers<void>();
-    const responseCompleted = Promise.withResolvers<void>();
-    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
-    const liveMutations: CodexLiveSessionMutation[] = [];
-    const { adapter } = createHarness({
-      subscribeEvents,
-      respondServerRequest: async () => {
-        responseStarted.resolve();
-        await responseCompleted.promise;
-      },
-      onLiveSessionMutation: (mutation) => {
-        liveMutations.push(mutation);
-      },
-    });
-
-    await adapter.startSession(codexStartSessionInput());
-    emitServerRequest({
-      id: "failed-dynamic-tool",
-      method: "item/tool/call",
-      params: {
-        arguments: {},
-        callId: "failed-dynamic-tool-call",
-        namespace: null,
-        threadId: "thread/start-runtime-live",
-        tool: "test_tool",
-        turnId: "old-turn",
-      },
-    });
-    await responseStarted.promise;
-
-    adapter.releaseRuntime("runtime-live");
-    await adapter.startSession(codexStartSessionInput());
-    const replacementEvents: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(
-      codexSessionRuntimeRef("thread/start-runtime-live"),
-      (event) => replacementEvents.push(event),
-    );
-    try {
-      responseCompleted.reject(new Error("old server-request response failed"));
-      await flushCodexAdapterWork();
-
-      expect(replacementEvents).toEqual([]);
-      expect(liveMutations).toEqual([]);
-    } finally {
-      unsubscribe();
-    }
-  });
+    },
+  );
 
   test("returns a refused turn to the caller instead of the session stream", async () => {
-    const transport = new RejectableTurnTransport();
+    const transport = new RecordingTransport("runtime-live", true);
     const adapter = createAdapterWithTransport(transport);
 
     await adapter.startSession(codexStartSessionInput());
-    const events: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(
-      codexSessionRuntimeRef("thread/start-runtime-live"),
-      (event) => events.push(event),
+    const send = failureOf(
+      adapter.sendUserMessage(
+        codexUserMessageInput({
+          parts: [{ kind: "text", text: "Fail while retained" }],
+        }),
+      ),
     );
-    try {
-      const send = failureOf(
-        adapter.sendUserMessage(
-          codexUserMessageInput({
-            parts: [{ kind: "text", text: "Fail while retained" }],
-          }),
-        ),
-      );
-      await flushCodexAdapterWork();
-      transport.failTurnStart(
-        new AgentSessionMessageRefusedError(new Error("current turn failed")),
-      );
+    await flushCodexAdapterWork();
+    transport.turnStartDeferred.reject(
+      new AgentSessionMessageRefusedError(new Error("current turn failed")),
+    );
 
-      expect((await send)?.message).toContain("current turn failed");
-      // The rejected start left no native turn, so the session is idle again.
-      expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.activity).toBe("idle");
-      await flushCodexAdapterWork();
-      expect(
-        events.filter((event) => event.type === "user_message" || event.type === "session_error"),
-      ).toEqual([]);
-    } finally {
-      unsubscribe();
-    }
+    expect((await send)?.message).toContain("current turn failed");
+    // The rejected start left no native turn, so the session is idle again.
+    expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.activity).toBe("idle");
+    await flushCodexAdapterWork();
+    expect(await firstTurnMessages(adapter)).toEqual([]);
   });
 
   test("a send reports acceptance when its owner is released during turn/start", async () => {
@@ -400,30 +298,17 @@ describe("CodexAppServerAdapter runtime teardown", () => {
     await transport.turnStartRequested.promise;
     adapter.releaseRuntime("runtime-live");
     await adapter.startSession(codexStartSessionInput());
-    const replacementEvents: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(
-      codexSessionRuntimeRef("thread/start-runtime-live"),
-      (event) => replacementEvents.push(event),
-    );
-    try {
-      transport.completeTurnStart();
-      let failure: CodexMessageAcceptedError | null = null;
-      try {
-        await send;
-      } catch (cause) {
-        if (cause instanceof CodexMessageAcceptedError) failure = cause;
-      }
-      // Codex started the turn with the input, so the message must not be offered for Retry.
-      expect(failure?.acceptedMessage.message).toBe("Kickoff");
-      await flushCodexAdapterWork();
-      expect(replacementEvents).toEqual([]);
-    } finally {
-      unsubscribe();
-    }
+    transport.completeTurnStart();
+    const failure = await failureOf(send);
+    // Codex started the turn with the input, so the message must not be offered for Retry.
+    expect(failure).toBeInstanceOf(CodexMessageAcceptedError);
+    expect(failure).toMatchObject({ acceptedMessage: { message: "Kickoff" } });
+    await flushCodexAdapterWork();
+    expect(await firstTurnMessages(adapter)).toEqual([]);
   });
 
   test("a send waits for the Codex answer after its owner is released", async () => {
-    const transport = new RejectableTurnTransport();
+    const transport = new RecordingTransport("runtime-live", true);
     const adapter = createAdapterWithTransport(transport);
 
     await adapter.startSession(codexStartSessionInput());
@@ -438,13 +323,10 @@ describe("CodexAppServerAdapter runtime teardown", () => {
     await flushCodexAdapterWork();
     // A released owner does not turn the pending request into a local receipt.
     expect(settled).toBe(false);
-    transport.failTurnStart(new AgentSessionMessageRefusedError(new Error("turn rejected")));
-    let failure: Error | null = null;
-    try {
-      await send;
-    } catch (cause) {
-      if (cause instanceof Error) failure = cause;
-    }
+    transport.turnStartDeferred.reject(
+      new AgentSessionMessageRefusedError(new Error("turn rejected")),
+    );
+    const failure = await failureOf(send);
     expect(failure?.message).toContain("turn rejected");
     expect(failure).not.toBeInstanceOf(CodexMessageAcceptedError);
   });
@@ -474,27 +356,14 @@ describe("CodexAppServerAdapter runtime teardown", () => {
     adapter.releaseRuntime("runtime-live");
     await adapter.startSession(codexStartSessionInput());
 
-    const replacementEvents: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(
-      codexSessionRuntimeRef("thread/start-runtime-live"),
-      (event) => replacementEvents.push(event),
-    );
-    try {
-      transport.completeSteer();
-      let failure: CodexMessageAcceptedError | null = null;
-      try {
-        await oldSend;
-      } catch (cause) {
-        if (cause instanceof CodexMessageAcceptedError) failure = cause;
-      }
-      // Codex admitted the steer, so the caller must not send it again.
-      expect(failure?.acceptedMessage.message).toBe("second");
-      await flushCodexAdapterWork();
+    transport.completeSteer();
+    const failure = await failureOf(oldSend);
+    // Codex admitted the steer, so the caller must not send it again.
+    expect(failure).toBeInstanceOf(CodexMessageAcceptedError);
+    expect(failure).toMatchObject({ acceptedMessage: { message: "second" } });
+    await flushCodexAdapterWork();
 
-      expect(replacementEvents).toEqual([]);
-    } finally {
-      unsubscribe();
-    }
+    expect(await firstTurnMessages(adapter)).toEqual([]);
   });
 
   test("a steer calls onSent only when it sends turn/steer", async () => {
@@ -527,7 +396,7 @@ describe("CodexAppServerAdapter runtime teardown", () => {
   });
 
   test("a steer that waits on a rejected turn does not call onSent", async () => {
-    const transport = new RejectableTurnTransport();
+    const transport = new RecordingTransport("runtime-live", true);
     const adapter = createAdapterWithTransport(transport);
 
     await adapter.startSession(codexStartSessionInput());
@@ -546,7 +415,9 @@ describe("CodexAppServerAdapter runtime teardown", () => {
       ),
     );
     await flushCodexAdapterWork();
-    transport.failTurnStart(new AgentSessionMessageRefusedError(new Error("first turn rejected")));
+    transport.turnStartDeferred.reject(
+      new AgentSessionMessageRefusedError(new Error("first turn rejected")),
+    );
     expect(await firstSend).toBeInstanceOf(Error);
     expect(await send).toBeInstanceOf(Error);
     expect(sent).toBe(false);
@@ -563,17 +434,14 @@ describe("CodexAppServerAdapter runtime teardown", () => {
       }),
     );
     await transport.turnStartRequested.promise;
-    const steer = adapter
-      .sendUserMessage(
+    const steer = failureOf(
+      adapter.sendUserMessage(
         codexUserMessageInput({
           parts: [{ kind: "text", text: "steer" }],
           delivery: "steer",
         }),
-      )
-      .then(
-        () => null,
-        (error: Error) => error,
-      );
+      ),
+    );
     expect(transport.calls.filter((call) => call.method === "turn/steer")).toEqual([]);
     transport.completeTurnStart();
     await firstSend;
@@ -581,20 +449,11 @@ describe("CodexAppServerAdapter runtime teardown", () => {
 
     adapter.releaseRuntime("runtime-live");
     await adapter.startSession(codexStartSessionInput());
-    const replacementEvents: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(
-      codexSessionRuntimeRef("thread/start-runtime-live"),
-      (event) => replacementEvents.push(event),
-    );
-    try {
-      transport.failSteer(new Error("old steer failed"));
-      expect(await steer).toBeInstanceOf(Error);
-      await flushCodexAdapterWork();
+    transport.failSteer(new Error("old steer failed"));
+    expect(await steer).toBeInstanceOf(Error);
+    await flushCodexAdapterWork();
 
-      expect(replacementEvents).toEqual([]);
-    } finally {
-      unsubscribe();
-    }
+    expect(await firstTurnMessages(adapter)).toEqual([]);
   });
 
   test("reports a steer that missed its turn before issuing any native request", async () => {
@@ -629,16 +488,13 @@ describe("CodexAppServerAdapter runtime teardown", () => {
     );
     await transport.turnStartRequested.promise;
 
-    const failure = await adapter
-      .sendUserMessage(
+    const failure = await failureOf(
+      adapter.sendUserMessage(
         codexUserMessageInput({
           parts: [{ kind: "text", text: "next turn" }],
         }),
-      )
-      .then(
-        () => null,
-        (error: Error) => error,
-      );
+      ),
+    );
 
     expect(failure).toBeInstanceOf(AgentSessionTurnActiveError);
     expect(transport.calls.filter((call) => call.method === "turn/start")).toHaveLength(1);
@@ -696,15 +552,7 @@ describe("CodexAppServerAdapter runtime teardown", () => {
     try {
       await flushCodexAdapterWork();
       expect(mutationCount).toBe(2);
-      await expect(
-        adapter.readSessionRuntimeSnapshot({
-          runnerId: TEST_RUNNER_ID,
-          workspaceId: "repo",
-          runtimeKind: "codex",
-          workingDirectory: "/repo",
-          externalSessionId: "thread/start-runtime-live",
-        }),
-      ).resolves.toMatchObject({ availability: "runtime", classification: "running" });
+      expect((await readLiveSession(adapter)).activity).toBe("running");
     } finally {
       allowMutation.resolve();
       await flushCodexAdapterWork();

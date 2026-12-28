@@ -1,20 +1,15 @@
 import { expect, mock, test } from "bun:test";
 import {
+  createHarness,
   makeRuntimeSummary,
-  testManagedMcpServer,
-  testWorkflowRolePolicy,
   TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
-import { CodexAppServerAdapter } from "./index";
 
 test("reports workspace runtime failures without session identity", async () => {
   const transportFactory = mock(() => {
     throw new Error("transportFactory should not be called");
   });
-  const adapter = new CodexAppServerAdapter({
-    resolveWorkflowRolePolicy: testWorkflowRolePolicy,
-    resolveManagedMcpServer: testManagedMcpServer,
-    directoriesMatch: async (left, right) => left === right,
+  const { adapter } = createHarness({
     runtime: {
       ...makeRuntimeSummary("runtime-wrong-route"),
       runtimeRoute: { type: "local_http", endpoint: "http://127.0.0.1:43123" },
@@ -39,13 +34,7 @@ test("validates operation working directories before creating a transport", asyn
   const transportFactory = mock(() => {
     throw new Error("transportFactory should not be called");
   });
-  const adapter = new CodexAppServerAdapter({
-    resolveWorkflowRolePolicy: testWorkflowRolePolicy,
-    resolveManagedMcpServer: testManagedMcpServer,
-    directoriesMatch: async (left, right) => left === right,
-    runtime: makeRuntimeSummary("runtime-live"),
-    transportFactory,
-  });
+  const { adapter } = createHarness({ transportFactory });
 
   await expect(
     adapter.searchFiles({

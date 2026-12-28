@@ -76,9 +76,9 @@ export const fileChangeMapper: CodexEventMapper = {
   ...streamPartMapper("file_change", "fileChange"),
   fromLive(input, ctx): CodexMappingResult {
     if (
-      input.kind === "item_started" &&
+      (input.kind === "item_started" || input.kind === "item_completed") &&
       input.item.type === "fileChange" &&
-      input.item.changes.length > 0
+      (input.kind === "item_completed" || input.item.changes.length > 0)
     ) {
       return streamPartEvents(this.name, ctx, input.item, input.item.id);
     }

@@ -3,7 +3,6 @@ import type {
   CodexAppServerCollabAgentTool,
   CodexAppServerSubAgentActivityKind,
 } from "@openducktor/contracts";
-import type { CodexSubAgentSourceMetadata, CodexThreadSnapshot } from "./codex-app-server-threads";
 import type { CodexToolTimingFields } from "./codex-tool-timing";
 
 type CodexSubagentPart = Extract<AgentStreamPart, { kind: "subagent" }>;
@@ -64,13 +63,6 @@ export type CodexSubagentLinkInput = CodexToolTimingFields & {
 };
 
 type CodexSubagentLinkMetadata = {
-  codexThread?: {
-    parentThreadId: string;
-    childThreadId: string;
-    agentNickname?: string;
-    agentRole?: string;
-    subAgentSource?: CodexSubAgentSourceMetadata;
-  };
   codexSubagent?:
     | {
         source: "collabAgentToolCall";
@@ -302,69 +294,6 @@ export class CodexSubagentLinkState {
     return () => {
       this.routeListeners.delete(listener);
     };
-  }
-
-  recordThread(thread: CodexThreadSnapshot, runtimeId?: string): void {
-    const parentThreadIds = [thread.parentThreadId, thread.subAgentSource?.parentThreadId].filter(
-      (parentThreadId): parentThreadId is string => Boolean(parentThreadId),
-    );
-    const uniqueParentThreadIds = new Set(parentThreadIds);
-    if (uniqueParentThreadIds.size > 1) {
-      throw new CodexSubagentLinkError(
-        `Codex child thread '${thread.id}' has conflicting parent metadata: ${parentThreadIds.join(
-          ", ",
-        )}.`,
-      );
-    }
-    const parentThreadId = parentThreadIds[0];
-    if (!parentThreadId || parentThreadId === thread.id) {
-      return;
-    }
-    const taskName = codexSubagentTaskName(thread.subAgentSource?.agentPath);
-    const names: CodexSubagentNames = {
-      ...(taskName && { taskName }),
-      ...codexSubagentAgentNames(thread, thread.subAgentSource),
-    };
-    const existing = this.linkForChild(thread.id, runtimeId);
-    const isActive = thread.status.classification !== "idle";
-    let status: AgentSubagentStatus;
-    if (isActive) {
-      status = "running";
-    } else {
-      status = existing?.status === "cancelled" ? "cancelled" : "completed";
-    }
-    const codexThreadMetadata: NonNullable<CodexSubagentLinkMetadata["codexThread"]> = {
-      parentThreadId,
-      childThreadId: thread.id,
-    };
-    const link: CodexSubagentLinkInput = {
-      parentThreadId,
-      childThreadId: thread.id,
-      itemId: thread.id,
-      status,
-      allowStatusRestart: isActive,
-      names,
-      metadata: {
-        codexThread: codexThreadMetadata,
-      },
-    };
-    if (runtimeId) {
-      link.runtimeId = runtimeId;
-    }
-    if (thread.updatedAtMs !== null) {
-      if (isActive) link.startedAtMs = thread.updatedAtMs;
-      else link.endedAtMs = thread.updatedAtMs;
-    }
-    if (thread.agentNickname) {
-      codexThreadMetadata.agentNickname = thread.agentNickname;
-    }
-    if (thread.agentRole) {
-      codexThreadMetadata.agentRole = thread.agentRole;
-    }
-    if (thread.subAgentSource) {
-      codexThreadMetadata.subAgentSource = thread.subAgentSource;
-    }
-    this.upsertLink(link);
   }
 
   upsertLink(input: CodexSubagentLinkInput): CodexSubagentPart {

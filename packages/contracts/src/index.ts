@@ -124,17 +124,13 @@ export {
 export type * from "./codex-app-server-result-schemas";
 export {
   codexAppServerConsumedRuntimeNotificationSchema,
-  codexAppServerRuntimeNotificationRecordSchema,
   codexAppServerRuntimeNotificationSchema,
-  codexAppServerRuntimeServerRequestRecordSchema,
   codexAppServerRuntimeServerRequestSchema,
   codexAppServerRuntimeStreamEventSchema,
   codexAppServerServerNotificationSchema,
   codexAppServerServerRequestSchema,
   codexAppServerUnconsumedRuntimeNotificationSchema,
   isCodexAppServerConsumedRuntimeNotification,
-  parseCodexAppServerRuntimeNotificationRecord,
-  parseCodexAppServerRuntimeServerRequestRecord,
   parseCodexAppServerRuntimeStreamEvent,
 } from "./codex-app-server-runtime-schemas";
 export type * from "./codex-app-server-runtime-schemas";

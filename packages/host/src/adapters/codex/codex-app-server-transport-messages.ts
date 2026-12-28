@@ -176,7 +176,7 @@ export function parseStreamMessage(
   return { method, params };
 }
 
-const isCodexJsonObject = (
+export const isCodexJsonObject = (
   value: CodexAppServerJsonValue | undefined,
 ): value is CodexAppServerJsonObject => isJsonObject(value);
 

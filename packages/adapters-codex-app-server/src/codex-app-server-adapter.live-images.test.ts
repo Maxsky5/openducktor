@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import type { AgentEvent } from "@openducktor/core";
 import {
   codexImageGenerationPart,
   type CodexImageGenerationPreparation,
@@ -10,8 +9,10 @@ import {
   codexTurnFixture,
   createHarness,
   createRuntimeStreamSubscription,
+  createTranscriptRecorder,
   flushCodexAdapterWork,
 } from "./codex-app-server-adapter.test-harness";
+import { codexImageGenerationItemFixture } from "./test-fixtures/codex-protocol";
 
 const imageNotification = (result = "private-image") => ({
   method: "item/completed" as const,
@@ -19,14 +20,7 @@ const imageNotification = (result = "private-image") => ({
     threadId: codexSessionRuntimeRef().externalSessionId,
     turnId: "turn",
     completedAtMs: 1,
-    item: {
-      type: "imageGeneration" as const,
-      id: "image",
-      status: "completed",
-      result,
-      revisedPrompt: null,
-      failure: null,
-    },
+    item: codexImageGenerationItemFixture({ id: "image", status: "completed", result }),
   },
 });
 
@@ -34,8 +28,9 @@ test("large live images use asynchronous preparation before queued turn settleme
   const started = Promise.withResolvers<readonly CodexImageGenerationPreparation[]>();
   const finish = Promise.withResolvers<void>();
   const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
-  const events: AgentEvent[] = [];
+  const { events, onLiveSessionMutation } = createTranscriptRecorder();
   const { adapter } = createHarness({
+    onLiveSessionMutation,
     subscribeEvents,
     prepareImageGenerations: async (images) => {
       started.resolve(images);
@@ -46,9 +41,6 @@ test("large live images use asynchronous preparation before queued turn settleme
     },
   });
   await adapter.startSession(codexStartSessionInput());
-  const unsubscribe = await adapter.subscribeEvents(codexSessionRuntimeRef(), (event) =>
-    events.push(event),
-  );
   try {
     const notification = imageNotification("A".repeat(Math.ceil((32 * 1024 * 1024) / 3) * 4));
     emitNotification(notification);
@@ -83,7 +75,6 @@ test("large live images use asynchronous preparation before queued turn settleme
     expect(events.filter((event) => event.type === "session_error")).toEqual([]);
   } finally {
     finish.resolve();
-    unsubscribe();
     adapter.releaseRuntime("runtime-live");
   }
 });
@@ -93,8 +84,9 @@ for (const release of ["session", "runtime"] as const) {
     const started = Promise.withResolvers<AbortSignal>();
     const finish = Promise.withResolvers<void>();
     const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
-    const events: AgentEvent[] = [];
+    const { events, onLiveSessionMutation } = createTranscriptRecorder();
     const { adapter } = createHarness({
+      onLiveSessionMutation,
       subscribeEvents,
       prepareImageGenerations: async (images, signal) => {
         if (!signal) throw new Error("Missing preparation signal");
@@ -106,9 +98,6 @@ for (const release of ["session", "runtime"] as const) {
       },
     });
     await adapter.startSession(codexStartSessionInput());
-    const unsubscribe = await adapter.subscribeEvents(codexSessionRuntimeRef(), (event) =>
-      events.push(event),
-    );
     try {
       emitNotification(imageNotification());
       const signal = await started.promise;
@@ -122,7 +111,6 @@ for (const release of ["session", "runtime"] as const) {
       ).toEqual([]);
     } finally {
       finish.resolve();
-      unsubscribe();
       adapter.releaseRuntime("runtime-live");
     }
   });
@@ -131,8 +119,9 @@ for (const release of ["session", "runtime"] as const) {
 for (const failure of ["worker", "identity"] as const) {
   test(`live image ${failure} failure preserves completion without failing the session`, async () => {
     const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
-    const events: AgentEvent[] = [];
+    const { events, onLiveSessionMutation } = createTranscriptRecorder();
     const { adapter } = createHarness({
+      onLiveSessionMutation,
       subscribeEvents,
       prepareImageGenerations: async () => {
         if (failure !== "identity") throw new Error(`Image worker ${failure} failure`);
@@ -140,9 +129,6 @@ for (const failure of ["worker", "identity"] as const) {
       },
     });
     await adapter.startSession(codexStartSessionInput());
-    const unsubscribe = await adapter.subscribeEvents(codexSessionRuntimeRef(), (event) =>
-      events.push(event),
-    );
     try {
       emitNotification(imageNotification());
       await flushCodexAdapterWork();
@@ -162,7 +148,6 @@ for (const failure of ["worker", "identity"] as const) {
       const completed = events.find((event) => event.type === "assistant_part");
       expect(completed?.type === "assistant_part" && completed.part).not.toHaveProperty("output");
     } finally {
-      unsubscribe();
       adapter.releaseRuntime("runtime-live");
     }
   });

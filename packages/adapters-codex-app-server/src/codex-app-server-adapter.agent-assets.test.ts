@@ -1,16 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { CodexAppServerRequestResult } from "@openducktor/contracts";
 import {
+  createAdapterWithTransport,
   createRuntimeStreamSubscription,
   flushCodexAdapterWork,
-  makeRuntimeSummary,
   RecordingTransport,
-  testManagedMcpServer,
-  testWorkflowRolePolicy,
   TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import type { CodexMcpNotification } from "./codex-asset-events";
-import { CodexAppServerAdapter } from "./index";
 import type { CodexJsonRpcRequest } from "./types";
 
 class AssetTransport extends RecordingTransport {
@@ -28,12 +25,7 @@ class AssetTransport extends RecordingTransport {
 const createAdapter = () => {
   const transport = new AssetTransport("runtime-live", false);
   const stream = createRuntimeStreamSubscription();
-  const adapter = new CodexAppServerAdapter({
-    resolveWorkflowRolePolicy: testWorkflowRolePolicy,
-    resolveManagedMcpServer: testManagedMcpServer,
-    directoriesMatch: async (left, right) => left === right,
-    runtime: makeRuntimeSummary("runtime-live"),
-    transportFactory: () => transport,
+  const adapter = createAdapterWithTransport(transport, {
     subscribeEvents: stream.subscribeEvents,
   });
   return { adapter, transport, stream };

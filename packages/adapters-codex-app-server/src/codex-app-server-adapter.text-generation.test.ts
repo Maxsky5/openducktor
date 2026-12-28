@@ -10,8 +10,10 @@ import {
   createHarness,
   createRuntimeStreamSubscription,
   flushCodexAdapterWork,
+  type RecordingTransport,
   TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
+import type { CodexJsonRpcRequest } from "./types";
 
 const THREAD_ID = "thread/start-runtime-live";
 const input = {
@@ -25,6 +27,17 @@ const input = {
 
 const answerSchema = z.strictObject({ title: z.string() });
 
+/** Lets the setup of a generation run until Codex gets a request. */
+const waitForRequest = async (
+  transport: RecordingTransport,
+  method: CodexJsonRpcRequest["method"],
+): Promise<void> => {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (transport.calls.some((call) => call.method === method)) return;
+    await flushCodexAdapterWork();
+  }
+};
+
 const startGeneration = async (
   configuredMcpServers: CodexConfiguredMcpServers = {},
   configLayers: RecordingTransportLayers = [],
@@ -32,47 +45,21 @@ const startGeneration = async (
 ) => {
   const stream = createRuntimeStreamSubscription();
   const harness = createHarness({ subscribeEvents: stream.subscribeEvents });
-  harness.transportFactory("runtime-live").configuredMcpServers = configuredMcpServers;
-  harness.transportFactory("runtime-live").configLayers = configLayers;
+  const transport = harness.transportFactory("runtime-live");
+  transport.configuredMcpServers = configuredMcpServers;
+  transport.configLayers = configLayers;
   const signal = new AbortController().signal;
   const generation: Promise<unknown> =
     answer === "json"
       ? harness.adapter.generateJson("runtime-live", { ...input, answerSchema }, signal)
       : harness.adapter.generateText("runtime-live", input, signal);
-  const transport = () => harness.transports.get("runtime-live");
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    if (transport()?.calls.some(({ method }) => method === "turn/start")) break;
-    await flushCodexAdapterWork();
-  }
-  const runtime = transport();
-  if (!runtime) throw new Error("Expected the Codex transport.");
-  return { stream, generation, calls: () => runtime.calls };
+  await waitForRequest(transport, "turn/start");
+  return { stream, generation, calls: () => transport.calls };
 };
 
 test("answers in an ephemeral read-only thread and unsubscribes it", async () => {
   const { stream, generation, calls } = await startGeneration();
-  stream.emitNotification({
-    method: "item/completed",
-    params: {
-      threadId: THREAD_ID,
-      turnId: "turn-1",
-      completedAtMs: 1_777_766_419_650,
-      item: {
-        type: "agentMessage",
-        id: "message-1",
-        text: "The goal.",
-        phase: "final_answer",
-        memoryCitation: null,
-      },
-    },
-  });
-  stream.emitNotification({
-    method: "turn/completed",
-    params: {
-      threadId: THREAD_ID,
-      turn: codexTurnFixture({ id: "turn-1", status: "completed", items: [] }),
-    },
-  });
+  finishTurn(stream, "The goal.");
 
   expect(await generation).toBe("The goal.");
   const requests = calls().filter(({ method }) =>
@@ -230,12 +217,8 @@ test("accepts managed hooks and notify commands when only managed hooks may run"
     input,
     new AbortController().signal,
   );
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    if (transport.calls.some(({ method }) => method === "thread/start")) break;
-    await flushCodexAdapterWork();
-  }
-  const calls = () => transport.calls;
-  expect(calls().some(({ method }) => method === "thread/start")).toBe(true);
+  await waitForRequest(transport, "thread/start");
+  expect(transport.calls.some(({ method }) => method === "thread/start")).toBe(true);
   void generation.catch(() => undefined);
 });
 
@@ -279,10 +262,7 @@ test("interrupts the turn and releases the thread when the caller gives up durin
   const transport = harness.transportFactory("runtime-live");
   const abort = new AbortController();
   const generation = harness.adapter.generateText("runtime-live", input, abort.signal);
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    if (transport.calls.some(({ method }) => method === "turn/start")) break;
-    await flushCodexAdapterWork();
-  }
+  await waitForRequest(transport, "turn/start");
   abort.abort(new Error("Naming timed out."));
 
   await expect(generation).rejects.toThrow("Naming timed out.");
