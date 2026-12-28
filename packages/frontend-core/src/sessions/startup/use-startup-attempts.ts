@@ -1,3 +1,4 @@
+import { sameItems } from "../../lib/same-items";
 import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
 import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
@@ -141,12 +142,6 @@ export const useWorkspaceSessionPendingFirstMessage = (
 ): AgentChatComposerDraft | null =>
   useWorkspaceSessionStartupField(workspaceId, sessionId, pendingFirstMessageOf);
 
-const arraysShallowEqual = (
-  left: readonly StartupAttempt[],
-  right: readonly StartupAttempt[],
-): boolean =>
-  left.length === right.length && left.every((attempt, index) => attempt === right[index]);
-
 const buildScopeMatcher = (
   kind: StartupScopeMatcher["kind"],
   fields: {
@@ -200,7 +195,7 @@ export const useInlineStartupAttempts = (
       cachedRef.current = EMPTY_ATTEMPTS;
       return EMPTY_ATTEMPTS;
     }
-    if (arraysShallowEqual(cachedRef.current, next)) {
+    if (sameItems(cachedRef.current, next)) {
       return cachedRef.current;
     }
     cachedRef.current = next;

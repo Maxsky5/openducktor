@@ -1,9 +1,6 @@
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import { describe, expect, mock, test } from "bun:test";
-import {
-  DEFAULT_AGENT_RUNTIMES,
-  OPENCODE_RUNTIME_DESCRIPTOR,
-  type RuntimeDescriptor,
-} from "@openducktor/contracts";
+import { OPENCODE_RUNTIME_DESCRIPTOR, type RuntimeDescriptor } from "@openducktor/contracts";
 import type {
   AgentModelCatalog,
   AgentRuntimeCatalog,
@@ -52,20 +49,12 @@ const createHookHarness = (
   initialProps: HookArgs,
   loadRepoRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>,
 ) => {
-  const runtimeDefinitionsContext = {
+  const runtimeDefinitionsContext = createRuntimeDefinitionsContextValue({
     runtimeDefinitions: [OPENCODE_DESCRIPTOR],
     availableRuntimeDefinitions: [OPENCODE_DESCRIPTOR],
-    agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-    isLoadingRuntimeDefinitions: false,
-    runtimeDefinitionsError: null,
-    isLoadingRuntimeSettings: false,
-    runtimeSettingsError: null,
-    hasRuntimeSettingsSnapshot: true,
-    refreshRuntimeSettings: async () => {},
     refreshRuntimeDefinitions: async () => [OPENCODE_DESCRIPTOR],
     loadRepoRuntimeCatalog,
-    loadRepoRuntimeFileSearch: async () => [],
-  } satisfies React.ComponentProps<typeof RuntimeDefinitionsContext.Provider>["value"];
+  });
 
   const wrapper = ({ children }: PropsWithChildren): ReactElement =>
     createElement(

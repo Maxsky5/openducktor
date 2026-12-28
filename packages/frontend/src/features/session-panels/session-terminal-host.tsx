@@ -1,3 +1,4 @@
+import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 import {
   createContext,
   memo,
@@ -178,11 +179,7 @@ function createHost(parking: RefObject<HTMLDivElement | null>) {
         chatTarget,
       };
     });
-    if (
-      next.length === snapshot.length &&
-      next.every((surface, index) => surface === snapshot[index])
-    )
-      return;
+    if (sameItems(next, snapshot)) return;
     snapshot = next;
     for (const listener of listeners) listener();
   };

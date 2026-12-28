@@ -1,3 +1,4 @@
+import { EMPTY_SELECTED_SESSION_RUNTIME_DATA } from "@openducktor/frontend-core/types/selected-session-runtime-data";
 import { describe, expect, mock, test } from "bun:test";
 import { MANUAL_SESSION_COMPACTION_SLASH_COMMAND } from "@openducktor/contracts";
 import {
@@ -35,6 +36,7 @@ import type {
 import {
   createHostRuntimeStatusContextValue,
   createHostRuntimeStatusFixture,
+  createRepoSettingsInputFixture,
 } from "@/test-utils/shared-test-fixtures";
 import type { HostRuntimeStatusContextValue, RepoSettingsInput } from "@/types/state-slices";
 import { createAgentSessionFixture } from "../agent-studio-test-utils";
@@ -56,19 +58,6 @@ type BasePropsOverrides = Partial<Omit<HookArgs, "selectedSession">> & {
   runtimeReadinessState?: HookArgs["selectedSession"]["runtimeReadiness"]["state"];
   selectedSessionSummary?: AgentSessionSummary | null;
 };
-
-const createSessionRuntimeData = (
-  overrides: Partial<HookArgs["selectedSession"]["runtimeData"]> = {},
-): HookArgs["selectedSession"]["runtimeData"] => ({
-  modelCatalog: null,
-  todos: [],
-  isLoadingModelCatalog: false,
-  catalogError: null,
-  todosError: null,
-  runtimePolicyError: null,
-  contextError: null,
-  ...overrides,
-});
 
 const runtimeCatalog = ({
   models,
@@ -241,21 +230,11 @@ const createRepoSettings = (
     variant: "",
     profileId: "",
   },
-): RepoSettingsInput => ({
-  defaultModel,
-  worktreeBasePath: "",
-  branchPrefix: "codex/",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  beforeWorktreeRemovalHooks: [],
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  agentDefaults: {
-    spec: specDefault,
-    planner: null,
-    build: null,
-    qa: null,
-  },
-});
+): RepoSettingsInput =>
+  createRepoSettingsInputFixture({
+    defaultModel,
+    agentDefaults: { spec: specDefault, planner: null, build: null, qa: null },
+  });
 
 type CreateLoadedSessionOverrides = Partial<Omit<AgentSessionState, "messages">> & {
   messages?: AgentChatMessage[] | SessionMessagesState;
@@ -377,7 +356,7 @@ const createBaseProps = (overrides: BasePropsOverrides = {}): HookArgs => {
       activityState: null,
       selectedModel: selectedSessionModel,
       loadedSession,
-      runtimeData: sessionRuntimeDataOverride ?? createSessionRuntimeData(),
+      runtimeData: sessionRuntimeDataOverride ?? EMPTY_SELECTED_SESSION_RUNTIME_DATA,
       runtimeReadiness: {
         state: runtimeReadinessState ?? "ready",
         message: null,
@@ -620,7 +599,7 @@ describe("useAgentStudioChatComposer", () => {
       createBaseProps({
         loadedSession,
         loadCatalog,
-        sessionRuntimeData: createSessionRuntimeData({ modelCatalog: CATALOG }),
+        sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, modelCatalog: CATALOG },
       }),
       {
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
@@ -660,7 +639,7 @@ describe("useAgentStudioChatComposer", () => {
     const harness = createHookHarness(
       createBaseProps({
         loadedSession,
-        sessionRuntimeData: createSessionRuntimeData({ modelCatalog: CATALOG }),
+        sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, modelCatalog: CATALOG },
       }),
     );
 
@@ -678,10 +657,11 @@ describe("useAgentStudioChatComposer", () => {
     const harness = createHookHarness(
       createBaseProps({
         loadedSession,
-        sessionRuntimeData: createSessionRuntimeData({
+        sessionRuntimeData: {
+          ...EMPTY_SELECTED_SESSION_RUNTIME_DATA,
           modelCatalog: CATALOG,
           todosError: "Session todos unavailable",
-        }),
+        },
       }),
       {
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
@@ -707,7 +687,7 @@ describe("useAgentStudioChatComposer", () => {
     const harness = createHookHarness(
       createBaseProps({
         loadedSession,
-        sessionRuntimeData: createSessionRuntimeData({ modelCatalog: CATALOG }),
+        sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, modelCatalog: CATALOG },
       }),
       {
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
@@ -721,7 +701,10 @@ describe("useAgentStudioChatComposer", () => {
       await harness.update(
         createBaseProps({
           loadedSession,
-          sessionRuntimeData: createSessionRuntimeData({ isLoadingModelCatalog: true }),
+          sessionRuntimeData: {
+            ...EMPTY_SELECTED_SESSION_RUNTIME_DATA,
+            isLoadingModelCatalog: true,
+          },
         }),
       );
       let selectedRuntime = harness
@@ -735,7 +718,10 @@ describe("useAgentStudioChatComposer", () => {
       await harness.update(
         createBaseProps({
           loadedSession,
-          sessionRuntimeData: createSessionRuntimeData({ modelCatalog: ALTERNATE_CATALOG }),
+          sessionRuntimeData: {
+            ...EMPTY_SELECTED_SESSION_RUNTIME_DATA,
+            modelCatalog: ALTERNATE_CATALOG,
+          },
         }),
       );
       selectedRuntime = harness
@@ -749,10 +735,11 @@ describe("useAgentStudioChatComposer", () => {
       await harness.update(
         createBaseProps({
           loadedSession,
-          sessionRuntimeData: createSessionRuntimeData({
+          sessionRuntimeData: {
+            ...EMPTY_SELECTED_SESSION_RUNTIME_DATA,
             modelCatalog: ALTERNATE_CATALOG,
             catalogError: "Catalog refresh failed",
-          }),
+          },
         }),
       );
       selectedRuntime = harness
@@ -776,7 +763,7 @@ describe("useAgentStudioChatComposer", () => {
     const harness = createHookHarness(
       createBaseProps({
         loadedSession,
-        sessionRuntimeData: createSessionRuntimeData({ modelCatalog: CATALOG }),
+        sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, modelCatalog: CATALOG },
         updateAgentSessionModel,
       }),
     );
@@ -806,10 +793,11 @@ describe("useAgentStudioChatComposer", () => {
               modelId: "claude-sonnet",
             },
           },
-          sessionRuntimeData: createSessionRuntimeData({
+          sessionRuntimeData: {
+            ...EMPTY_SELECTED_SESSION_RUNTIME_DATA,
             modelCatalog: CATALOG,
             catalogError: "Catalog refresh failed",
-          }),
+          },
           updateAgentSessionModel,
         }),
       );
@@ -851,9 +839,7 @@ describe("useAgentStudioChatComposer", () => {
             profileId: "build-agent",
           },
         }),
-        sessionRuntimeData: createSessionRuntimeData({
-          isLoadingModelCatalog: true,
-        }),
+        sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, isLoadingModelCatalog: true },
         loadCatalog,
       }),
     );
@@ -906,7 +892,7 @@ describe("useAgentStudioChatComposer", () => {
     const updateAgentSessionModel = mock(async () => {});
     const baseOverrides = {
       repoSettings: createRepoSettings(repoDefaultSelection),
-      sessionRuntimeData: createSessionRuntimeData({ modelCatalog: CATALOG }),
+      sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, modelCatalog: CATALOG },
       updateAgentSessionModel,
     };
     const harness = createHookHarness(
@@ -1219,9 +1205,7 @@ describe("useAgentStudioChatComposer", () => {
       createBaseProps({
         repoSettings: createRepoSettings(null),
         loadedSession,
-        sessionRuntimeData: createSessionRuntimeData({
-          modelCatalog: CODEX_CATALOG,
-        }),
+        sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, modelCatalog: CODEX_CATALOG },
         loadFileSearch,
       }),
       {
@@ -1593,9 +1577,10 @@ describe("useAgentStudioChatComposer", () => {
     const harness = createHookHarness(
       createBaseProps({
         loadedSession,
-        sessionRuntimeData: createSessionRuntimeData({
+        sessionRuntimeData: {
+          ...EMPTY_SELECTED_SESSION_RUNTIME_DATA,
           modelCatalog: CATALOG_WITH_TRANSPORT_MODEL_IDS,
-        }),
+        },
         loadCatalog: async () => runtimeCatalog({ models: CATALOG_WITH_TRANSPORT_MODEL_IDS }),
         updateAgentSessionModel,
       }),
@@ -1660,9 +1645,7 @@ describe("useAgentStudioChatComposer", () => {
     const harness = createHookHarness(
       createBaseProps({
         loadedSession,
-        sessionRuntimeData: createSessionRuntimeData({
-          modelCatalog: EMPTY_CATALOG,
-        }),
+        sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, modelCatalog: EMPTY_CATALOG },
         updateAgentSessionModel,
       }),
     );
@@ -1694,7 +1677,7 @@ describe("useAgentStudioChatComposer", () => {
     const harness = createHookHarness(
       createBaseProps({
         loadedSession,
-        sessionRuntimeData: createSessionRuntimeData({ modelCatalog: CATALOG }),
+        sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, modelCatalog: CATALOG },
         updateAgentSessionModel,
       }),
     );
@@ -1723,9 +1706,7 @@ describe("useAgentStudioChatComposer", () => {
     const harness = createHookHarness(
       createBaseProps({
         loadedSession,
-        sessionRuntimeData: createSessionRuntimeData({
-          isLoadingModelCatalog: true,
-        }),
+        sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, isLoadingModelCatalog: true },
         loadCatalog,
       }),
     );
@@ -2148,9 +2129,10 @@ describe("useAgentStudioChatComposer", () => {
     const harness = createHookHarness(
       createBaseProps({
         loadedSession,
-        sessionRuntimeData: createSessionRuntimeData({
+        sessionRuntimeData: {
+          ...EMPTY_SELECTED_SESSION_RUNTIME_DATA,
           modelCatalog: catalogWithSelectionFallback,
-        }),
+        },
       }),
     );
 
@@ -2200,9 +2182,10 @@ describe("useAgentStudioChatComposer", () => {
     const harness = createHookHarness(
       createBaseProps({
         loadedSession,
-        sessionRuntimeData: createSessionRuntimeData({
+        sessionRuntimeData: {
+          ...EMPTY_SELECTED_SESSION_RUNTIME_DATA,
           modelCatalog: catalogWithContextFallback,
-        }),
+        },
       }),
     );
 

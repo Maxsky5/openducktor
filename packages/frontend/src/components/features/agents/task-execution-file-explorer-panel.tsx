@@ -1,3 +1,4 @@
+import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 import { ShortcutScope } from "@/features/shortcuts/shortcut-controls";
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import type { WorkspaceFileTreeEntry } from "@openducktor/contracts";
@@ -326,12 +327,7 @@ export function TaskExecutionFileExplorerPanel({
     }
 
     const applied = appliedPathsRef.current;
-    if (
-      applied?.rootPath === rootPath &&
-      applied.paths.length === fileTreeInputPaths.length &&
-      applied.paths.every((path, index) => path === fileTreeInputPaths[index])
-    )
-      return;
+    if (applied?.rootPath === rootPath && sameItems(applied.paths, fileTreeInputPaths)) return;
     if (applied?.rootPath === rootPath) {
       const oldPaths = new Set(applied.paths);
       const newPaths = new Set(fileTreeInputPaths);

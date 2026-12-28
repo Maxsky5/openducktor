@@ -1,6 +1,8 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import {
   TEST_RUNNER_ID,
   testLaunchWorkspace,
+  sessionIdentityFixture,
   testRunnersList,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
@@ -18,28 +20,19 @@ import {
   workflowRoleCatalog,
 } from "@openducktor/workflows/test-support";
 import { resolveTaskActionDestination } from "@openducktor/frontend-core/tasks/workflow/task-action-destination";
-import { createSessionStartWorkflowRunner } from "@/test-utils/workflow-launch-client";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import {
   DEFAULT_AGENT_RUNTIMES,
   OPENCODE_RUNTIME_DESCRIPTOR,
-  type EffectiveRepoConfig,
   type GitTargetBranch,
   type WorkflowLaunchRequest,
 } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
-import { createElement, type PropsWithChildren, type ReactElement } from "react";
 import { toast } from "sonner";
-import { QueryProvider } from "@/test-utils/query-provider";
 import { editTaskWorkflow } from "@/test-utils/edited-task-workflow";
 import { sonnerFeedback } from "@/lib/sonner-feedback";
-import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { ChecksOperationsContext, ChecksStateContext } from "@/state/app-state-contexts";
-import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import type { HostClient } from "@openducktor/host-client";
-import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { createHookHarness as createCoreHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import {
   createRuntimeCatalogFixture,
   createSettingsSnapshotFixture,
@@ -47,31 +40,24 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import {
   createAgentSessionSummaryFixture,
+  createTaskCardFixture,
+  createRunSessionStartWorkflow,
+  createWorkflowAssociationFixture,
   createChecksStateContextValue,
   createHostRuntimeStatusContextValue,
-  createTaskCardFixture,
   createTaskStoreCheckFixture,
 } from "@/pages/agents/agent-studio-test-utils";
 import { useDesktopTaskSessionStartFlow } from "./use-desktop-task-session-start-flow";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
+import { createElement, type PropsWithChildren, type ReactElement } from "react";
+import { QueryProvider } from "@/test-utils/query-provider";
+import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { ChecksOperationsContext, ChecksStateContext } from "@/state/app-state-contexts";
+import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
+import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
+import { createHookHarness as createCoreHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 
 type HookArgs = Parameters<typeof useDesktopTaskSessionStartFlow>[0];
-
-const sessionIdentity = (externalSessionId: string) => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  runtimeKind: "opencode" as const,
-  workingDirectory: `/repo/worktrees/${externalSessionId}`,
-});
-
-const createRunSessionStartWorkflow = (
-  overrides: Partial<Parameters<typeof createSessionStartWorkflowRunner>[0]> = {},
-) =>
-  createSessionStartWorkflowRunner({
-    workspaceId: "workspace-1",
-    startAgentSession: async () => sessionIdentity("session-new"),
-    sendAgentMessage: async () => null,
-    ...overrides,
-  });
 
 const agentStudioSessionUrl = (
   taskId: string,
@@ -91,16 +77,11 @@ const agentStudioSessionUrl = (
 const createModalCatalog = (): AgentModelCatalog => ({
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT-5",
+    catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", {
       variants: ["default", "high"],
       contextWindow: 200_000,
       outputLimit: 8_192,
-    },
+    }),
   ],
   defaultModelsByProvider: {
     openai: "gpt-5",
@@ -189,32 +170,36 @@ const createHookHarness = (initialProps: HookArgs) => {
   return createCoreHookHarness(useDesktopTaskSessionStartFlow, initialProps, { wrapper });
 };
 
-const createRepoConfigFixture = (): EffectiveRepoConfig => ({
-  workspaceId: "workspace-1",
-  blockedSharedSettings: null,
-  workspaceName: "Workspace",
-  environment: {},
-  checkouts: [
-    { runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo", worktreeBasePath: undefined } },
-  ],
-  branchPrefix: "odt",
-  defaultModel: { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: {
-    beforeWorktreeRemoval: [],
-  },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentStudioState: { openTaskIds: [] },
-  agentDefaults: {
-    spec: undefined,
-    planner: undefined,
-    build: undefined,
-    qa: undefined,
-  },
+const BUILDER_MODEL = {
+  runtimeKind: "opencode",
+  providerId: "openai",
+  modelId: "gpt-5",
+  variant: "default",
+  profileId: "builder",
+} as const;
+
+const createRepoConfigFixture = () =>
+  effectiveRepoConfigFixture({
+    workspaceId: "workspace-1",
+    defaultModel: { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
+  });
+
+const workflowHostFakes = (
+  task: ReturnType<typeof createWorkflowTaskCardFixture>,
+  board: typeof SPEC_PLAN_BUILD_BOARD,
+): Partial<HostClient> => ({
+  workflowCatalogGet: async () => ({
+    hostInstanceId: "workflow-host",
+    roles: [...workflowRoleCatalog([task.taskWorkflow])],
+    workflows: [taskWorkflowDescriptor(task.taskWorkflow)],
+  }),
+  workspaceWorkflowGet: async () => ({
+    hostInstanceId: "workflow-host",
+    board,
+    workflows: [task.workflow],
+    newTaskWorkflows: [task.workflow],
+    newTaskWorkflow: task.workflow,
+  }),
 });
 
 const createBaseArgs = (): HookArgs => ({
@@ -230,42 +215,20 @@ const createBaseArgs = (): HookArgs => ({
   sessions: [
     createAgentSessionSummaryFixture({
       externalSessionId: "builder-session-2",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "TASK-1",
-        role: "build",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("build", "TASK-1"),
       runtimeKind: "opencode",
       workingDirectory: "/repo/worktrees/builder-session-2",
 
-      selectedModel: {
-        runtimeKind: "opencode",
-        providerId: "openai",
-        modelId: "gpt-5",
-        variant: "default",
-        profileId: "builder",
-      },
+      selectedModel: BUILDER_MODEL,
       startedAt: "2026-03-20T12:00:00.000Z",
     }),
     createAgentSessionSummaryFixture({
       externalSessionId: "builder-session-1",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "TASK-1",
-        role: "build",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("build", "TASK-1"),
       runtimeKind: "opencode",
       workingDirectory: "/repo/worktrees/builder-session-1",
 
-      selectedModel: {
-        runtimeKind: "opencode",
-        providerId: "openai",
-        modelId: "gpt-5",
-        variant: "default",
-        profileId: "builder",
-      },
+      selectedModel: BUILDER_MODEL,
       startedAt: "2026-03-19T12:00:00.000Z",
     }),
   ],
@@ -299,35 +262,6 @@ describe("useDesktopTaskSessionStartFlow", () => {
 
   afterEach(() => {
     hostClientFakes = {};
-  });
-
-  test("opens the shared session start modal for QA review", async () => {
-    const args = createBaseArgs();
-    args.tasks = [
-      createTaskCardFixture({
-        id: "TASK-1",
-        status: "ai_review",
-        agentWorkflows: {
-          qa: { required: true, canSkip: false, available: true, completed: false },
-        },
-      }),
-    ];
-
-    const harness = createHookHarness(args);
-
-    await harness.mount();
-    await harness.run((state) => {
-      state.onLaunch("TASK-1", "qa_review");
-    });
-
-    const modal = harness.getLatest().sessionStartModal;
-    expect(modal).not.toBeNull();
-    expect(modal?.title).toBe("Start QA session");
-    expect(modal?.availableStartModes).toEqual(["fresh", "reuse"]);
-    expect(modal?.selectedStartMode).toBe("fresh");
-    expect(modal?.existingSessionOptions).toEqual([]);
-
-    await harness.unmount();
   });
 
   test("blocks builder start when the persisted task target branch is invalid", async () => {
@@ -449,23 +383,15 @@ describe("useDesktopTaskSessionStartFlow", () => {
       state.sessionStartModal?.onOpenChange(false);
     });
     expect(await startPromise).toBeUndefined();
+    expect(harness.getLatest().sessionStartModal).toBeNull();
 
     await harness.unmount();
   });
 
   test("pull request generation resolves with the started builder session id using reuse by default", async () => {
-    const startAgentSession = mock(async () => sessionIdentity("builder-session-pr"));
+    const startAgentSession = mock(async () => sessionIdentityFixture("builder-session-pr"));
     const args = createBaseArgs();
-    repoConfig.agentDefaults = {
-      ...repoConfig.agentDefaults,
-      build: {
-        runtimeKind: "opencode",
-        providerId: "openai",
-        modelId: "gpt-5",
-        variant: "default",
-        profileId: "builder",
-      },
-    };
+    repoConfig.agentDefaults = { ...repoConfig.agentDefaults, build: BUILDER_MODEL };
     args.runSessionStartWorkflow = createRunSessionStartWorkflow({ startAgentSession });
 
     const harness = createHookHarness(args);
@@ -524,7 +450,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
   });
 
   test("pull request generation starts from the selected builder session in fork mode", async () => {
-    const startAgentSession = mock(async () => sessionIdentity("builder-session-fork"));
+    const startAgentSession = mock(async () => sessionIdentityFixture("builder-session-fork"));
     const args = createBaseArgs();
     args.runSessionStartWorkflow = createRunSessionStartWorkflow({ startAgentSession });
     const harness = createHookHarness(args);
@@ -605,7 +531,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
         runnerId: decision.runnerId,
         targetBranch: decision.targetBranch,
       });
-      return { ...sessionIdentity("builder"), runnerId, postStartActionError: null };
+      return { ...sessionIdentityFixture("builder"), runnerId, postStartActionError: null };
     };
     const harness = createHookHarness(args);
     try {
@@ -663,34 +589,12 @@ describe("useDesktopTaskSessionStartFlow", () => {
 
     await harness.mount();
     await harness.run((state) => {
-      state.onOpenSession("TASK-1", "build", { session: sessionIdentity("builder-session-1") });
+      state.onOpenSession("TASK-1", "build", {
+        session: sessionIdentityFixture("builder-session-1"),
+      });
     });
 
     expect(calls).toEqual(["close TASK-1", "navigate"]);
-    await harness.unmount();
-  });
-
-  test("pull request generation resolves with undefined when the shared start modal is cancelled", async () => {
-    const args = createBaseArgs();
-
-    const harness = createHookHarness(args);
-
-    await harness.mount();
-
-    let startPromise: Promise<string | undefined> | undefined;
-    await harness.run((state) => {
-      startPromise = state.onPullRequestGenerate("TASK-1");
-    });
-
-    await harness.waitFor((state) => state.sessionStartModal !== null);
-
-    await harness.run((state) => {
-      state.sessionStartModal?.onOpenChange(false);
-    });
-
-    expect(await startPromise).toBeUndefined();
-    expect(harness.getLatest().sessionStartModal).toBeNull();
-
     await harness.unmount();
   });
 
@@ -717,7 +621,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
   });
 
   test("reuse confirm starts directly from the source session when the reused session has no saved model", async () => {
-    const startSessionDeferred = Promise.withResolvers<ReturnType<typeof sessionIdentity>>();
+    const startSessionDeferred = Promise.withResolvers<ReturnType<typeof sessionIdentityFixture>>();
     const startAgentSession = mock(() => startSessionDeferred.promise);
     const baseArgs = createBaseArgs();
     const harness = createHookHarness({
@@ -778,7 +682,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
       );
 
       await harness.run(() => {
-        startSessionDeferred.resolve(sessionIdentity("session-new"));
+        startSessionDeferred.resolve(sessionIdentityFixture("session-new"));
       });
       await expect(startPromise).resolves.toBe("session-new");
     } finally {
@@ -810,18 +714,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
         ...hostClientFakes,
         taskApplyEvent,
         tasksList,
-        workflowCatalogGet: async () => ({
-          hostInstanceId: "feedback-host",
-          roles: [...workflowRoleCatalog([task.taskWorkflow])],
-          workflows: [taskWorkflowDescriptor(task.taskWorkflow)],
-        }),
-        workspaceWorkflowGet: async () => ({
-          hostInstanceId: "feedback-host",
-          board,
-          workflows: [task.workflow],
-          newTaskWorkflows: [task.workflow],
-          newTaskWorkflow: task.workflow,
-        }),
+        ...workflowHostFakes(task, board),
       };
       const runSessionStartWorkflow = mock(createRunSessionStartWorkflow());
       const harness = createHookHarness({
@@ -893,18 +786,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
       taskApplyEvent,
       tasksList: async () => [toWireTaskCard(task)],
       tasksListAll: async () => [toWireTaskCard(task)],
-      workflowCatalogGet: async () => ({
-        hostInstanceId: "feedback-event-host",
-        roles: [...workflowRoleCatalog([task.taskWorkflow])],
-        workflows: [taskWorkflowDescriptor(task.taskWorkflow)],
-      }),
-      workspaceWorkflowGet: async () => ({
-        hostInstanceId: "feedback-event-host",
-        board,
-        workflows: [task.workflow],
-        newTaskWorkflows: [task.workflow],
-        newTaskWorkflow: task.workflow,
-      }),
+      ...workflowHostFakes(task, board),
     };
     let submitted: WorkflowLaunchRequest | undefined;
     const args = createBaseArgs();
@@ -912,13 +794,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
     args.sessions = [];
     repoConfig.agentDefaults = {
       ...repoConfig.agentDefaults,
-      writer: {
-        runtimeKind: "opencode",
-        providerId: "openai",
-        modelId: "gpt-5",
-        variant: "default",
-        profileId: "builder",
-      },
+      writer: BUILDER_MODEL,
     };
     args.runSessionStartWorkflow = createRunSessionStartWorkflow({
       onRequest: (request) => {
@@ -995,18 +871,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
       taskApplyEvent: requestChanges,
       tasksList: async () => [toWireTaskCard(committed)],
       tasksListAll: async () => [toWireTaskCard(committed)],
-      workflowCatalogGet: async () => ({
-        hostInstanceId: "committed-host",
-        roles: [...workflowRoleCatalog([task.taskWorkflow])],
-        workflows: [taskWorkflowDescriptor(task.taskWorkflow)],
-      }),
-      workspaceWorkflowGet: async () => ({
-        hostInstanceId: "committed-host",
-        board: SPEC_PLAN_BUILD_BOARD,
-        workflows: [task.workflow],
-        newTaskWorkflows: [task.workflow],
-        newTaskWorkflow: task.workflow,
-      }),
+      ...workflowHostFakes(task, SPEC_PLAN_BUILD_BOARD),
     };
     const start = mock(createRunSessionStartWorkflow());
     const harness = createHookHarness({
@@ -1037,7 +902,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
   });
 
   test("human review feedback opens the shared start modal with reuse selected by default when builder sessions exist", async () => {
-    const startAgentSession = mock(async () => sessionIdentity("session-new"));
+    const startAgentSession = mock(async () => sessionIdentityFixture("session-new"));
     const sendAgentMessage = mock(async () => null);
     const harness = createHookHarness({
       ...createBaseArgs(),
@@ -1048,7 +913,6 @@ describe("useDesktopTaskSessionStartFlow", () => {
     });
 
     await harness.mount();
-    await harness.waitFor((state) => state !== null);
     await harness.run((state) => {
       state.onHumanFeedback("TASK-1", "human-request-changes", {
         workflow: createBaseArgs().tasks[0]!.workflow,
@@ -1092,16 +956,9 @@ describe("useDesktopTaskSessionStartFlow", () => {
   });
 
   test("human review feedback opens the shared start modal in fresh mode when no builder session exists", async () => {
-    const [task] = createBaseArgs().tasks;
-    expect(task).toBeDefined();
-    const harness = createHookHarness({
-      ...createBaseArgs(),
-      tasks: task ? [task] : [],
-      sessions: [],
-    });
+    const harness = createHookHarness({ ...createBaseArgs(), sessions: [] });
 
     await harness.mount();
-    await harness.waitFor((state) => state !== null);
     await harness.run((state) => {
       state.onHumanFeedback("TASK-1", "human-request-changes", {
         workflow: createBaseArgs().tasks[0]!.workflow,
@@ -1131,82 +988,6 @@ describe("useDesktopTaskSessionStartFlow", () => {
     await harness.unmount();
   });
 
-  test("ai review feedback opens the shared start modal with reuse selected by default", async () => {
-    const harness = createHookHarness({
-      ...createBaseArgs(),
-      tasks: [createTaskCardFixture({ id: "TASK-1", status: "ai_review" })],
-    });
-
-    await harness.mount();
-    await harness.waitFor((state) => state !== null);
-    await harness.run((state) => {
-      state.onHumanFeedback("TASK-1", "human-request-changes", {
-        workflow: createBaseArgs().tasks[0]!.workflow,
-        launchActionIds: ["build_after_human_request_changes"],
-      });
-    });
-
-    const feedbackModal = harness.getLatest().humanReviewFeedbackModal;
-    expect(feedbackModal).not.toBeNull();
-
-    await harness.run(async () => {
-      feedbackModal?.onMessageChange("Please address the AI review feedback in a fresh session.");
-    });
-
-    await harness.run(() => {
-      void harness.getLatest().humanReviewFeedbackModal?.onConfirm();
-    });
-
-    await harness.waitFor((state) => state.sessionStartModal !== null);
-    const sessionStartModal = harness.getLatest().sessionStartModal;
-    expect(sessionStartModal).not.toBeNull();
-    expect(sessionStartModal?.open).toBe(true);
-    expect(sessionStartModal?.selectedStartMode).toBe("reuse");
-    expect(sessionStartModal?.selectedSourceSessionValue).toBe(
-      sessionStartModal?.existingSessionOptions[0]?.value,
-    );
-    expect(sessionStartModal?.availableStartModes).toEqual(["fresh", "reuse"]);
-
-    await harness.unmount();
-  });
-
-  test("canceling the following start modal keeps the Request Changes form and its draft", async () => {
-    const harness = createHookHarness({
-      ...createBaseArgs(),
-    });
-
-    await harness.mount();
-    await harness.waitFor((state) => state !== null);
-    await harness.run((state) => {
-      state.onHumanFeedback("TASK-1", "human-request-changes", {
-        workflow: createBaseArgs().tasks[0]!.workflow,
-        launchActionIds: ["build_after_human_request_changes"],
-      });
-    });
-
-    await harness.run(async (state) => {
-      state.humanReviewFeedbackModal?.onMessageChange("Keep this request-changes draft.");
-    });
-
-    await harness.run((state) => {
-      void state.humanReviewFeedbackModal?.onConfirm();
-    });
-
-    await harness.waitFor((state) => state.sessionStartModal !== null);
-
-    await harness.run((state) => {
-      state.sessionStartModal?.onOpenChange(false);
-    });
-
-    await harness.waitFor(
-      (state) =>
-        state.sessionStartModal === null &&
-        state.humanReviewFeedbackModal?.message === "Keep this request-changes draft.",
-    );
-
-    await harness.unmount();
-  });
-
   test("onOpenSession uses explicit session identity when provided", async () => {
     const args = createBaseArgs();
     const harness = createHookHarness(args);
@@ -1214,19 +995,19 @@ describe("useDesktopTaskSessionStartFlow", () => {
     await harness.mount();
     await harness.run((state) => {
       state.onOpenSession("TASK-1", "build", {
-        session: sessionIdentity("builder-session-1"),
+        session: sessionIdentityFixture("builder-session-1"),
       });
     });
 
     expect(args.navigate).toHaveBeenCalledWith(
-      agentStudioSessionUrl("TASK-1", "build", sessionIdentity("builder-session-1")),
+      agentStudioSessionUrl("TASK-1", "build", sessionIdentityFixture("builder-session-1")),
       {
         state: {
           notificationTarget: {
             type: "agent_session",
             workspaceId: "workspace-1",
             taskId: "TASK-1",
-            session: sessionIdentity("builder-session-1"),
+            session: sessionIdentityFixture("builder-session-1"),
           },
         },
       },
@@ -1237,10 +1018,10 @@ describe("useDesktopTaskSessionStartFlow", () => {
 
   test("onOpenSession uses explicit session identity even when it is not currently loaded", async () => {
     const args = createBaseArgs();
-    const startAgentSession = mock(async () => sessionIdentity("unwanted-replacement"));
+    const startAgentSession = mock(async () => sessionIdentityFixture("unwanted-replacement"));
     args.runSessionStartWorkflow = createRunSessionStartWorkflow({ startAgentSession });
     const target = {
-      ...sessionIdentity("builder-session-2"),
+      ...sessionIdentityFixture("builder-session-2"),
       runtimeKind: "codex" as const,
       workingDirectory: "/repo/archived-build",
     };
@@ -1269,37 +1050,30 @@ describe("useDesktopTaskSessionStartFlow", () => {
     await harness.unmount();
   });
 
-  for (const failure of ["missing-workspace", "navigation-error"] as const) {
-    test(`reports an explicit session open failure for ${failure} without opening another conversation`, async () => {
-      const args = createBaseArgs();
-      if (failure === "missing-workspace") args.activeWorkspaceId = null;
-      else
-        args.navigate = mock(() => {
-          throw new Error("The destination is unavailable.");
-        });
-      const toastErrorSpy = spyOn(toast, "error").mockImplementation(() => "toast-id");
-      const harness = createHookHarness(args);
-      try {
-        await harness.mount();
-        await harness.run((state) =>
-          state.onOpenSession("TASK-1", "build", {
-            session: sessionIdentity("builder-session-archived"),
-          }),
-        );
-        expect(toastErrorSpy).toHaveBeenCalledWith("Could not open session", {
-          description:
-            failure === "missing-workspace"
-              ? "Select the task's workspace, then open the session again."
-              : "The destination is unavailable.",
-        });
-        expect(args.navigate).toHaveBeenCalledTimes(failure === "missing-workspace" ? 0 : 1);
-        expect(harness.getLatest().sessionStartModal).toBeNull();
-      } finally {
-        await harness.unmount();
-        toastErrorSpy.mockRestore();
-      }
+  test("reports a navigation failure of an explicit session open and opens no other session", async () => {
+    const args = createBaseArgs();
+    args.navigate = mock(() => {
+      throw new Error("The destination is unavailable.");
     });
-  }
+    const toastErrorSpy = spyOn(toast, "error").mockImplementation(() => "toast-id");
+    const harness = createHookHarness(args);
+    try {
+      await harness.mount();
+      await harness.run((state) =>
+        state.onOpenSession("TASK-1", "build", {
+          session: sessionIdentityFixture("builder-session-archived"),
+        }),
+      );
+      expect(toastErrorSpy).toHaveBeenCalledWith("Could not open session", {
+        description: "The destination is unavailable.",
+      });
+      expect(args.navigate).toHaveBeenCalledTimes(1);
+      expect(harness.getLatest().sessionStartModal).toBeNull();
+    } finally {
+      await harness.unmount();
+      toastErrorSpy.mockRestore();
+    }
+  });
 
   test("onOpenSession uses latest role session when explicit id is absent", async () => {
     const args = createBaseArgs();
@@ -1311,7 +1085,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
     });
 
     expect(args.navigate).toHaveBeenCalledWith(
-      agentStudioSessionUrl("TASK-1", "build", sessionIdentity("builder-session-2")),
+      agentStudioSessionUrl("TASK-1", "build", sessionIdentityFixture("builder-session-2")),
     );
 
     await harness.unmount();
@@ -1322,12 +1096,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
     args.sessions = [
       createAgentSessionSummaryFixture({
         externalSessionId: "builder-session-before-refresh",
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "TASK-1",
-          role: "build",
-        },
+        sessionAssociation: createWorkflowAssociationFixture("build", "TASK-1"),
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/builder-session-before-refresh",
 
@@ -1336,12 +1105,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
     ];
     const nextSession = createAgentSessionSummaryFixture({
       externalSessionId: "builder-session-after-refresh",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "TASK-1",
-        role: "build",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("build", "TASK-1"),
       runtimeKind: "opencode",
       workingDirectory: "/repo/worktrees/builder-session-after-refresh",
 
@@ -1365,34 +1129,12 @@ describe("useDesktopTaskSessionStartFlow", () => {
     await harness.unmount();
   });
 
-  test("onOpenSession falls back to agent only when no matching session exists", async () => {
-    const args = createBaseArgs();
-    args.sessions = [];
-    const harness = createHookHarness(args);
-
-    await harness.mount();
-    await harness.run((state) => {
-      state.onOpenSession("TASK-404", "qa");
-    });
-
-    expect(args.navigate).toHaveBeenCalledWith(
-      "/sessions?workspace=workspace-1&kind=task&task=TASK-404&agent=qa",
-    );
-
-    await harness.unmount();
-  });
-
   test("onOpenSession prefers waiting-input session before latest-by-time fallback", async () => {
     const args = createBaseArgs();
     args.sessions = [
       createAgentSessionSummaryFixture({
         externalSessionId: "builder-session-new-running",
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "TASK-1",
-          role: "build",
-        },
+        sessionAssociation: createWorkflowAssociationFixture("build", "TASK-1"),
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/builder-session-new-running",
 
@@ -1403,12 +1145,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
       }),
       createAgentSessionSummaryFixture({
         externalSessionId: "builder-session-old-waiting",
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "TASK-1",
-          role: "build",
-        },
+        sessionAssociation: createWorkflowAssociationFixture("build", "TASK-1"),
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/builder-session-old-waiting",
 

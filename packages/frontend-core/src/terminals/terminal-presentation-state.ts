@@ -1,3 +1,4 @@
+import { sameItems } from "../lib/same-items";
 import type { TerminalLifecycle, TerminalSummary } from "@openducktor/contracts";
 
 type ReadyTerminalTab = {
@@ -152,9 +153,6 @@ const terminalSummaryFieldComparators = Object.values<TerminalSummaryComparator>
 const terminalSummariesEqual = (left: TerminalSummary, right: TerminalSummary): boolean =>
   terminalSummaryFieldComparators.every((compare) => compare(left, right));
 
-const arraysEqualByIdentity = <Value>(left: readonly Value[], right: readonly Value[]): boolean =>
-  left.length === right.length && left.every((value, index) => value === right[index]);
-
 export type TerminalScopePresentation = {
   hostInstanceId: string | null;
   tabs: TerminalTab[];
@@ -274,7 +272,7 @@ const updateReadyTab = (
   const tabs = scope.tabs.map((tab) =>
     tab.terminalId === terminalId && tab.requestState === "ready" ? update(tab) : tab,
   );
-  return arraysEqualByIdentity(scope.tabs, tabs) ? scope : { ...scope, tabs };
+  return sameItems(scope.tabs, tabs) ? scope : { ...scope, tabs };
 };
 
 const reconcileHostTabs = (
@@ -323,8 +321,8 @@ const reconcileHostTabs = (
   );
   if (
     previousHostInstanceId === hostInstanceId &&
-    arraysEqualByIdentity(scope.tabs, tabs) &&
-    arraysEqualByIdentity(scope.closingTabIds, closingTabIds)
+    sameItems(scope.tabs, tabs) &&
+    sameItems(scope.closingTabIds, closingTabIds)
   ) {
     return scope;
   }

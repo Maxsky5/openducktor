@@ -345,10 +345,7 @@ test.each(["discovered", "created", "stale-failed", "evict-created"] as const)(
       return result;
     };
     function Conversation({ id }: { id: Role }) {
-      const terminals = useTerminals(
-        { scope, isScopeLoading: false },
-        { hostClient: connection.host.client, terminalBridge },
-      );
+      const terminals = useTerminals({ scope, isScopeLoading: false }, { terminalBridge });
       models.set(id, terminals);
       const panels = useSessionPanels({ owner, selectionKey: id, terminals });
       return <SessionTerminalSurface model={panels.bottom} />;

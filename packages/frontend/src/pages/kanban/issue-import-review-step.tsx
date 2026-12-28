@@ -6,7 +6,6 @@ import { issueTypeSchema, type IssueType, type SourceIssue } from "@openducktor/
 import { useTaskFormWorkflow } from "@openducktor/frontend-core/queries/use-task-form-workflow";
 import { ChevronDown, CircleAlert, CircleCheck, Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
-import { issueTypeOptions } from "@/components/features/task-composer/constants";
 import { toPrioritySelectOptions } from "@openducktor/frontend-core/tasks/create/task-composer-options";
 import { Button } from "@/components/ui/button";
 import { Collapsible } from "@/components/ui/collapsible-root";
@@ -57,7 +56,7 @@ export function IssueReviewStep({
   refreshItem,
 }: IssueReviewStepProps): ReactElement {
   const workflow = useTaskFormWorkflow(null, { workspaceId }, true);
-  const issueTypes = issueTypeOptions(issueTypeChoices(workflow.taskWorkflow));
+  const issueTypes = issueTypeChoices(workflow.taskWorkflow);
   const proposedIssueType = defaultIssueType(workflow.taskWorkflow);
   return (
     <div className="flex flex-col gap-4">
@@ -109,7 +108,7 @@ function IssueReviewCard({
   onRefresh,
 }: {
   workspaceId: string;
-  issueTypes: ReturnType<typeof issueTypeOptions>;
+  issueTypes: ReturnType<typeof issueTypeChoices>;
   item: SourceIssue;
   review: IssueReview;
   outcome: ImportOutcome | undefined;

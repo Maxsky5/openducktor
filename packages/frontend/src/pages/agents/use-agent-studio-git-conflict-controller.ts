@@ -2,7 +2,11 @@ import type { SetGitActionError } from "./use-agent-studio-git-action-errors";
 import type { RunnerWorkspaceRef } from "@openducktor/contracts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { toast } from "sonner";
-import type { GitConflict, GitConflictAction } from "@openducktor/frontend-core/git/contracts";
+import type {
+  GitConflict,
+  GitConflictAction,
+  GitDiffRefresh,
+} from "@openducktor/frontend-core/git/contracts";
 import {
   detectedGitConflict,
   CONFLICT_ABORT_REFRESH_FAILED_TITLE,
@@ -17,12 +21,9 @@ import {
   GitConflictRequestCancelled,
   type ResolveGitConflict,
 } from "@openducktor/frontend-core/git/conflicts/conflict-assistance";
-import {
-  CONFLICT_LOCK_REASON,
-  type RefreshGitDiffData,
-  toErrorMessage,
-} from "./use-agent-studio-git-action-utils";
+import { CONFLICT_LOCK_REASON, toErrorMessage } from "./use-agent-studio-git-action-utils";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
+import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 
 type ConflictState = {
   localConflict: GitConflict | null;
@@ -42,22 +43,12 @@ type ConflictEvent =
       snapshotKey: string | null;
     }
   | {
-      type: "replace_conflicted_files";
-      conflictedFiles: string[];
-      snapshotKey: string | null;
-    }
-  | {
       type: "replace_conflict";
       conflict: GitConflict;
       snapshotKey: string | null;
     }
   | {
-      type: "mark_snapshot_seen";
-      snapshotKey: string | null;
-    }
-  | {
       type: "clear_local_conflict";
-      closeModal: boolean;
     }
   | {
       type: "start_action";
@@ -78,10 +69,10 @@ type UseAgentStudioGitConflictControllerArgs = {
   detectedConflict?: GitConflict | null;
   detectedConflictedFiles: string[];
   worktreeStatusSnapshotKey: string | null;
-  refreshDiffData: RefreshGitDiffData;
+  refreshDiffData: GitDiffRefresh;
   clearActionErrors: () => void;
   setActionError: SetGitActionError;
-  onResolveGitConflict?: ResolveGitConflict;
+  onResolveGitConflict?: ResolveGitConflict | undefined;
   assistanceContextKey?: string;
   conflictRecipientLabel?: string;
   conflictAssistanceBlockedReason?: string | null;
@@ -108,26 +99,15 @@ export function useAgentStudioGitConflictController({
   const host = useHostClient();
   const [state, dispatch] = useReducer(reducer, initialState);
   const isHandlingGitConflict = state.action !== null;
+  // Each switch of the directory or context, and the unmount, make the running requests out of date.
+  const selectionVersion = useRef(0);
+  useLayoutEffect(
+    () => () => {
+      selectionVersion.current += 1;
+    },
+    [directoryKey, contextKey, assistanceContextKey],
+  );
   // Keep a command's conflict in the directory where it ran.
-  const reservation = useRef(false);
-  const selection = useRef({ key: "", version: 0, mounted: true });
-  const selectionKey = JSON.stringify([directoryKey, contextKey, assistanceContextKey]);
-  useLayoutEffect(() => {
-    if (selection.current.key !== selectionKey) {
-      selection.current = {
-        key: selectionKey,
-        version: selection.current.version + 1,
-        mounted: true,
-      };
-    }
-  }, [selectionKey]);
-  useLayoutEffect(() => {
-    selection.current.mounted = true;
-    return () => {
-      selection.current.mounted = false;
-      selection.current.version += 1;
-    };
-  }, []);
   const localConflict = state.directoryKey === directoryKey ? state.localConflict : null;
 
   const fallbackDetectedConflict = useMemo(
@@ -151,7 +131,8 @@ export function useAgentStudioGitConflictController({
       return;
     }
 
-    if ((effectiveDetectedConflict?.conflictedFiles ?? detectedConflictedFiles).length > 0) {
+    const conflictedFiles = effectiveDetectedConflict?.conflictedFiles ?? detectedConflictedFiles;
+    if (conflictedFiles.length > 0) {
       // A status read can report a generic rebase and omit the original command's details.
       const refreshedConflict =
         detectedConflict && effectiveDetectedConflict
@@ -173,28 +154,17 @@ export function useAgentStudioGitConflictController({
         return;
       }
 
-      const conflictedFilesChanged = !sameFiles(
-        localConflict.conflictedFiles,
-        effectiveDetectedConflict?.conflictedFiles ?? detectedConflictedFiles,
-      );
-
-      if (conflictedFilesChanged) {
-        dispatch({
-          type: "replace_conflicted_files",
-          conflictedFiles: effectiveDetectedConflict?.conflictedFiles ?? detectedConflictedFiles,
-          snapshotKey: worktreeStatusSnapshotKey,
-        });
-        return;
-      }
-
       dispatch({
-        type: "mark_snapshot_seen",
+        type: "replace_conflict",
+        conflict: sameFiles(localConflict.conflictedFiles, conflictedFiles)
+          ? localConflict
+          : { ...localConflict, conflictedFiles },
         snapshotKey: worktreeStatusSnapshotKey,
       });
       return;
     }
 
-    dispatch({ type: "clear_local_conflict", closeModal: true });
+    dispatch({ type: "clear_local_conflict" });
   }, [
     detectedConflictedFiles,
     detectedConflict,
@@ -219,7 +189,7 @@ export function useAgentStudioGitConflictController({
   );
 
   const abortConflict = useCallback(async (): Promise<void> => {
-    if (!activeGitConflict || reservation.current) {
+    if (!activeGitConflict) {
       return;
     }
 
@@ -232,15 +202,12 @@ export function useAgentStudioGitConflictController({
       setActionError("rebase", CONFLICT_ABORT_UNAVAILABLE_MESSAGE);
       return;
     }
-    reservation.current = true;
-    const version = selection.current.version;
-    const isCurrentSelection = () =>
-      selection.current.version === version && selection.current.mounted;
+    const version = selectionVersion.current;
+    const isCurrentSelection = () => selectionVersion.current === version;
     dispatch({ type: "start_action", action: "abort" });
     try {
       const result = await abortGitConflict(host, checkout, activeGitConflict);
       if (result.kind === "failed") {
-        if (!isCurrentContext()) return;
         const message = toErrorMessage(result.error, "Failed to abort the git conflict.");
         if (isCurrentSelection()) {
           setActionError("rebase", message);
@@ -248,16 +215,15 @@ export function useAgentStudioGitConflictController({
         }
         return;
       }
-      if (isCurrentContext() && isCurrentSelection()) {
+      if (isCurrentSelection()) {
         clearActionErrors();
-        dispatch({ type: "clear_local_conflict", closeModal: true });
+        dispatch({ type: "clear_local_conflict" });
         toast.success(result.title);
       }
 
       try {
         await refreshDiffData("soft");
       } catch (error) {
-        if (!isCurrentContext()) return;
         const message = toErrorMessage(error, "Git conflict was aborted, but diff refresh failed.");
         if (isCurrentSelection()) {
           setActionError("rebase", message);
@@ -265,21 +231,12 @@ export function useAgentStudioGitConflictController({
         }
       }
     } finally {
-      reservation.current = false;
       dispatch({ type: "finish_action" });
     }
-  }, [
-    host,
-    isCurrentContext,
-    activeGitConflict,
-    clearActionErrors,
-    refreshDiffData,
-    checkout,
-    setActionError,
-  ]);
+  }, [host, activeGitConflict, clearActionErrors, refreshDiffData, checkout, setActionError]);
 
   const askForHelp = useCallback(async (): Promise<void> => {
-    if (!activeGitConflict || reservation.current) {
+    if (!activeGitConflict) {
       return;
     }
 
@@ -303,15 +260,9 @@ export function useAgentStudioGitConflictController({
       );
       return;
     }
-    reservation.current = true;
-    const version = selection.current.version;
+    const version = selectionVersion.current;
     const assertCurrent = () => {
-      if (
-        !isCurrentContext() ||
-        !selection.current.mounted ||
-        selection.current.version !== version
-      )
-        throw new GitConflictRequestCancelled();
+      if (selectionVersion.current !== version) throw new GitConflictRequestCancelled();
     };
     dispatch({ type: "start_action", action: "ask_builder" });
     try {
@@ -320,22 +271,14 @@ export function useAgentStudioGitConflictController({
       if (!receipt) return;
       clearActionErrors();
       const outcome = describeConflictRequestReceipt(receipt, conflictRecipientLabel);
-      if (outcome.kind === "host_step_failed") {
-        setActionError("rebase", outcome.message);
-        toast.error(outcome.title, { description: outcome.message });
-      } else if (outcome.kind === "uncertain") {
-        setActionError("rebase", outcome.message);
-        toast.error(outcome.title, { description: outcome.message });
-      } else {
+      if (outcome.kind === "sent") {
         toast.success(outcome.title);
+      } else {
+        setActionError("rebase", outcome.message);
+        toast.error(outcome.title, { description: outcome.message });
       }
     } catch (error) {
-      if (
-        !isCurrentContext() ||
-        error instanceof GitConflictRequestCancelled ||
-        selection.current.version !== version ||
-        !selection.current.mounted
-      )
+      if (error instanceof GitConflictRequestCancelled || selectionVersion.current !== version)
         return;
       const message = toErrorMessage(
         error,
@@ -344,11 +287,9 @@ export function useAgentStudioGitConflictController({
       setActionError("rebase", message);
       toast.error(`Failed to contact ${conflictRecipientLabel}`, { description: message });
     } finally {
-      reservation.current = false;
       dispatch({ type: "finish_action" });
     }
   }, [
-    isCurrentContext,
     activeGitConflict,
     clearActionErrors,
     onResolveGitConflict,
@@ -381,16 +322,8 @@ const initialState: ConflictState = {
   closeNonce: 0,
 };
 
-const sameFiles = (left: string[], right: string[]): boolean => {
-  if (left.length !== right.length) {
-    return false;
-  }
-
-  const sortedLeft = left.toSorted();
-  const sortedRight = right.toSorted();
-
-  return sortedLeft.every((filePath, index) => filePath === sortedRight[index]);
-};
+const sameFiles = (left: string[], right: string[]): boolean =>
+  sameItems(left.toSorted(), right.toSorted());
 
 const sameConflict = (left: GitConflict, right: GitConflict): boolean => {
   return (
@@ -413,27 +346,10 @@ function reducer(state: ConflictState, event: ConflictEvent): ConflictState {
         snapshotKey: event.snapshotKey,
         openNonce: state.openNonce + 1,
       };
-    case "replace_conflicted_files":
-      if (state.localConflict == null) {
-        return state;
-      }
-      return {
-        ...state,
-        localConflict: {
-          ...state.localConflict,
-          conflictedFiles: event.conflictedFiles,
-        },
-        snapshotKey: event.snapshotKey,
-      };
     case "replace_conflict":
       return {
         ...state,
         localConflict: event.conflict,
-        snapshotKey: event.snapshotKey,
-      };
-    case "mark_snapshot_seen":
-      return {
-        ...state,
         snapshotKey: event.snapshotKey,
       };
     case "clear_local_conflict":
@@ -442,7 +358,7 @@ function reducer(state: ConflictState, event: ConflictEvent): ConflictState {
         localConflict: null,
         directoryKey: null,
         snapshotKey: null,
-        closeNonce: event.closeModal ? state.closeNonce + 1 : state.closeNonce,
+        closeNonce: state.closeNonce + 1,
       };
     case "start_action":
       return {
@@ -454,7 +370,5 @@ function reducer(state: ConflictState, event: ConflictEvent): ConflictState {
         ...state,
         action: null,
       };
-    default:
-      return state;
   }
 }

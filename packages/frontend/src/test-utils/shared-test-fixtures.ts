@@ -8,6 +8,7 @@ import {
   createWireTaskCardFixture,
   createWorkspaceRecordFixture,
 } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import type { NotificationContextValue } from "@/state/notifications/notification-context";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import {
   SPEC_PLAN_BUILD_BOARD,
@@ -151,3 +152,32 @@ export const createWorkspaceStateFixture = (
     ...overrides,
   };
 };
+
+/** Notifications that do nothing, on a browser that can still ask for the permission. */
+export const createNotificationContextFixture = (
+  overrides: Partial<NotificationContextValue> = {},
+): NotificationContextValue => ({
+  deliveryFailure: null,
+  getCapability: async () => ({
+    platform: "browser",
+    supported: true,
+    permission: "prompt",
+    canGuaranteeSilent: true,
+    canOpenSystemSettings: false,
+  }),
+  requestPermission: async () => {
+    throw new Error("Unexpected notification permission request.");
+  },
+  openSystemSettings: async () => {},
+  previewCue: async () => {},
+  testInApp: async () => {},
+  testOs: async () => ({ status: "shown" }),
+  registerNavigator: () => () => {},
+  sessionStartNotifications: {
+    publishSessionStarted: () => {},
+    publishSessionError: async () => true,
+    markInAppFeedbackHandled: () => {},
+    reportFailure: () => {},
+  },
+  ...overrides,
+});

@@ -1,5 +1,7 @@
 import { seedTestRunner } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { AgentStudioSelectionState } from "./shell/agent-studio-selection-state";
+import type { AgentStudioSelectedSessionState } from "./selected-session/selected-session-state";
+import { EMPTY_SELECTED_SESSION_RUNTIME_DATA } from "@openducktor/frontend-core/types/selected-session-runtime-data";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import type { QueryClient } from "@tanstack/react-query";
@@ -101,6 +103,26 @@ export const createSelectedSessionTranscriptStateFixture = (
         message: transcriptState.message ?? "The selected conversation could not be loaded.",
       }
     : transcriptState;
+
+export const createSelectedSession = (
+  overrides: Partial<AgentStudioSelectedSessionState> = {},
+): AgentStudioSelectedSessionState => ({
+  preparation: { ready: true, error: null },
+  identity: null,
+  activityState: null,
+  selectedModel: null,
+  loadedSession: null,
+  runtimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, todos: [] },
+  runtimeReadiness: {
+    state: "ready",
+    message: null,
+    isLoadingChecks: false,
+    refreshChecks: async () => {},
+  },
+  transcriptState: createSelectedSessionTranscriptStateFixture(),
+  sessionAuxiliaryError: null,
+  ...overrides,
+});
 
 export const createChecksStateContextValue = createChecksStateFixture;
 

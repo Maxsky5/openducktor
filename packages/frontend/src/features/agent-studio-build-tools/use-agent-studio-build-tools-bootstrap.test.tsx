@@ -3,6 +3,7 @@ import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-ses
 import {
   createAgentSessionFixture,
   createHookHarness as createSharedHookHarness,
+  createSelectedSession,
 } from "@/pages/agents/agent-studio-test-utils";
 import { useAgentStudioBuildToolsBootstrap } from "./use-agent-studio-build-tools-bootstrap";
 
@@ -10,34 +11,6 @@ type HookArgs = Parameters<typeof useAgentStudioBuildToolsBootstrap>[0];
 
 const createHookHarness = (initialProps: HookArgs) =>
   createSharedHookHarness(useAgentStudioBuildToolsBootstrap, initialProps);
-
-const createSelectedSession = (
-  overrides: Partial<HookArgs["selectedView"]["selectedSession"]> = {},
-): HookArgs["selectedView"]["selectedSession"] => ({
-  preparation: { ready: true, error: null },
-  identity: null,
-  activityState: null,
-  selectedModel: null,
-  loadedSession: null,
-  runtimeData: {
-    modelCatalog: null,
-    todos: [],
-    isLoadingModelCatalog: false,
-    catalogError: null,
-    todosError: null,
-    runtimePolicyError: null,
-    contextError: null,
-  },
-  runtimeReadiness: {
-    state: "ready",
-    message: null,
-    isLoadingChecks: false,
-    refreshChecks: async () => {},
-  },
-  transcriptState: { kind: "visible" },
-  sessionAuxiliaryError: null,
-  ...overrides,
-});
 
 const createSelectedView = (
   overrides: Partial<HookArgs["selectedView"]> = {},

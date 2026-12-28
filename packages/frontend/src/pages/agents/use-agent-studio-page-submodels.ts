@@ -1,12 +1,8 @@
 import type { SessionCreateOption } from "./agents-page-session-tabs";
 import { useMemo } from "react";
 import type { AgentStudioQuickActionOption } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
-import { roleOptionsForTask } from "@/lib/agent-role-presentation";
 import { buildAgentStudioHeaderModel } from "./agents-page-view-model";
-import type {
-  AgentStudioWorkflowStepSelect,
-  WorkflowHeaderContext,
-} from "./use-agent-studio-page-submodel-contracts";
+import type { WorkflowModelContext } from "./use-agent-studio-page-model-builders";
 import type {
   WorkflowRoleId as AgentRole,
   ResolvedTaskCard as TaskCard,
@@ -19,11 +15,11 @@ type UseAgentStudioHeaderModelArgs = {
   sessionsForTaskLength: number;
   agentStudioReady: boolean;
   isStarting: boolean;
-  onWorkflowStepSelect: AgentStudioWorkflowStepSelect;
+  onWorkflowStepSelect: (role: AgentRole, sessionValue: string | null) => void;
   onSessionSelectionChange: (nextValue: string) => void;
   onPrepareMessageFirstSession: (option: SessionCreateOption) => void;
   onQuickAction: (option: AgentStudioQuickActionOption) => void;
-  workflow: WorkflowHeaderContext;
+  workflow: WorkflowModelContext;
 };
 
 export const useAgentStudioHeaderModel = ({
@@ -44,10 +40,8 @@ export const useAgentStudioHeaderModel = ({
       buildAgentStudioHeaderModel({
         selectedTask,
         onOpenTaskDetails,
-        roleOptions: roleOptionsForTask(selectedTask),
         workflowRail: workflow.workflowRail,
         selectedRole,
-        workflowSessionByRole: workflow.workflowSessionByRole,
         sessionSelectorAutofocusByValue: workflow.sessionSelectorAutofocusByValue,
         onWorkflowStepSelect,
         onSessionSelectionChange,
@@ -79,7 +73,6 @@ export const useAgentStudioHeaderModel = ({
       workflow.sessionCreateOptions,
       workflow.sessionSelectorGroups,
       workflow.sessionSelectorValue,
-      workflow.workflowSessionByRole,
       workflow.workflowRail,
     ],
   );

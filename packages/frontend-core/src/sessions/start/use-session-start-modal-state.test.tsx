@@ -15,6 +15,7 @@ import { runtimeCatalogQueryKeys } from "../../queries/runtime-catalog";
 import {
   createHostRuntimeStatusContextValue,
   createHostRuntimeStatusFixture,
+  createRepoSettingsInputFixture,
   createRuntimeCatalogFixture,
 } from "../../test-support/shared-test-fixtures";
 import type { HostRuntimeStatusMap } from "../../types/diagnostics";
@@ -191,35 +192,29 @@ const SESSION_START_TEST_RUNTIME_DEFINITIONS: RuntimeDescriptor[] = [
 const createRepoSettings = (
   overrides: Partial<RepoSettingsInput["agentDefaults"]> = {},
   repoOverrides: Partial<RepoSettingsInput> = {},
-): RepoSettingsInput => ({
-  worktreeBasePath: "",
-  branchPrefix: "codex/",
-  defaultModel: null,
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  beforeWorktreeRemovalHooks: [],
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  agentDefaults: {
-    spec: {
-      runtimeKind: "opencode",
-      providerId: "openai",
-      modelId: "gpt-5",
-      variant: "high",
-      profileId: "spec-agent",
+): RepoSettingsInput =>
+  createRepoSettingsInputFixture({
+    agentDefaults: {
+      spec: {
+        runtimeKind: "opencode",
+        providerId: "openai",
+        modelId: "gpt-5",
+        variant: "high",
+        profileId: "spec-agent",
+      },
+      planner: null,
+      build: {
+        runtimeKind: "opencode",
+        providerId: "anthropic",
+        modelId: "claude-sonnet",
+        variant: "default",
+        profileId: "build-agent",
+      },
+      qa: null,
+      ...overrides,
     },
-    planner: null,
-    build: {
-      runtimeKind: "opencode",
-      providerId: "anthropic",
-      modelId: "claude-sonnet",
-      variant: "default",
-      profileId: "build-agent",
-    },
-    qa: null,
-    ...overrides,
-  },
-  ...repoOverrides,
-});
+    ...repoOverrides,
+  });
 
 const createReadyRuntimeHealthMap = (runtimeDefinitions: RuntimeDescriptor[]) => {
   const definitionsByKind = new Map<RuntimeKind, RuntimeDescriptor>();

@@ -1,15 +1,8 @@
+import { createRuntimeDefinitionsContextValue } from "../test-support/runtime-hook-harness";
 import "../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
-import {
-  DEFAULT_AGENT_RUNTIMES,
-  OPENCODE_RUNTIME_DESCRIPTOR,
-  type RuntimeDescriptor,
-} from "@openducktor/contracts";
 import { createElement, type PropsWithChildren, type ReactElement } from "react";
-import {
-  RuntimeDefinitionsContext,
-  type RuntimeDefinitionsContextValue,
-} from "../app-state/app-state-contexts";
+import { RuntimeDefinitionsContext } from "../app-state/app-state-contexts";
 import { HostRuntimeStatusContext } from "../sessions/session-contexts";
 import { createHookHarness as createSharedHookHarness } from "../test-support/react-hook-harness";
 import {
@@ -19,30 +12,11 @@ import {
 import type { HostRuntimeStatusContextValue } from "../types/session-slices";
 import { useRuntimeReadiness } from "./use-runtime-readiness";
 
-const createRuntimeDefinitionsValue = (
-  runtimeDefinitions: RuntimeDescriptor[],
-): RuntimeDefinitionsContextValue => ({
-  runtimeDefinitions,
-  availableRuntimeDefinitions: runtimeDefinitions,
-  agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-  isLoadingRuntimeDefinitions: false,
-  runtimeDefinitionsError: null,
-  isLoadingRuntimeSettings: false,
-  runtimeSettingsError: null,
-  hasRuntimeSettingsSnapshot: true,
-  refreshRuntimeSettings: async () => {},
-  refreshRuntimeDefinitions: async () => runtimeDefinitions,
-  loadRepoRuntimeCatalog: async () => {
-    throw new Error("Catalog reads are not used in this test.");
-  },
-  loadRepoRuntimeFileSearch: async () => [],
-});
-
 const mountReadinessHook = async (runtimeStatus: HostRuntimeStatusContextValue) => {
   const wrapper = ({ children }: PropsWithChildren): ReactElement =>
     createElement(
       RuntimeDefinitionsContext.Provider,
-      { value: createRuntimeDefinitionsValue([OPENCODE_RUNTIME_DESCRIPTOR]) },
+      { value: createRuntimeDefinitionsContextValue() },
       createElement(HostRuntimeStatusContext.Provider, { value: runtimeStatus }, children),
     );
   const harness = createSharedHookHarness(

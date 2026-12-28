@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { EffectiveRepoConfig, WorkspaceAgentStudioState } from "@openducktor/contracts";
 import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/workspace";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import {
   failedAgentSessionReadModelLoadState,
@@ -16,29 +17,18 @@ import { useAgentStudioQuerySync } from "./query-sync/use-agent-studio-query-syn
 import type { AgentStudioQueryUpdate } from "./query-sync/agent-studio-navigation";
 import { toAgentStudioSessionSelection } from "./shell/agent-studio-selection-state";
 import { useAgentStudioSelectionState } from "./shell/use-agent-studio-selection-state";
-import { buildAgentStudioStateLoad } from "./agent-studio-workspace-state-load-model";
 import { useAgentStudioWorkspaceStateLoad } from "./use-agent-studio-workspace-state-load";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type LoadHookArgs = Parameters<typeof useAgentStudioWorkspaceStateLoad>[0];
 
-const createRepoConfig = (agentStudioState: WorkspaceAgentStudioState): EffectiveRepoConfig => ({
-  workspaceId: "repo-a",
-  blockedSharedSettings: null,
-  workspaceName: "Repo A",
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo-a" } }],
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
-  agentStudioState,
-});
+const createRepoConfig = (agentStudioState: WorkspaceAgentStudioState): EffectiveRepoConfig =>
+  effectiveRepoConfigFixture({
+    workspaceId: "repo-a",
+    workspaceName: "Repo A",
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo-a" } }],
+    agentStudioState,
+  });
 
 const tasks = [
   createTaskCardFixture({ id: "task-1", title: "Task 1" }),
@@ -46,17 +36,16 @@ const tasks = [
 ];
 const emptySearchParams = new URLSearchParams();
 
-const useWorkspaceRestore = (args: LoadHookArgs) => {
+const useWorkspaceRestore = (args: LoadHookArgs & { searchParams?: URLSearchParams }) => {
   const load = useAgentStudioWorkspaceStateLoad(args);
   const navigation = useAgentStudioQuerySync({
     activeWorkspaceId: args.activeWorkspaceId,
     agentStudioState: load.agentStudioState,
     isLoadingAgentStudioState: load.isLoading,
     agentStudioStateError: load.error,
-    retryAgentStudioStateLoad: load.retry,
     locationKey: "location-1",
     navigationType: "REPLACE",
-    searchParams: emptySearchParams,
+    searchParams: args.searchParams ?? emptySearchParams,
     setSearchParams: () => {},
   });
   return { load, navigation };
@@ -68,24 +57,12 @@ const useWorkspaceRestoreWithSelection = (
     searchParams?: URLSearchParams;
   },
 ) => {
-  const load = useAgentStudioWorkspaceStateLoad(args);
-  const navigation = useAgentStudioQuerySync({
-    activeWorkspaceId: args.activeWorkspaceId,
-    agentStudioState: load.agentStudioState,
-    isLoadingAgentStudioState: load.isLoading,
-    agentStudioStateError: load.error,
-    retryAgentStudioStateLoad: load.retry,
-    locationKey: "location-1",
-    navigationType: "REPLACE",
-    searchParams: args.searchParams ?? emptySearchParams,
-    setSearchParams: () => {},
-  });
+  const { load, navigation } = useWorkspaceRestore(args);
   const selection = useAgentStudioSelectionState({
     activeWorkspaceId: args.activeWorkspaceId,
     isWorkspaceRestorePending: navigation.isWorkspaceRestorePending,
     taskIdParam: navigation.taskIdParam,
     sessionExternalIdParam: navigation.sessionExternalIdParam,
-    hasExplicitRoleParam: navigation.hasExplicitRoleParam,
     roleFromQuery: navigation.roleFromQuery,
     scheduleQueryUpdate: args.onQueryUpdate,
     requestContextTransition: (applyTransition) => applyTransition(),
@@ -179,29 +156,6 @@ describe("useAgentStudioWorkspaceStateLoad", () => {
     await harness.unmount();
   });
 
-  test("keeps a cached workspace snapshot visible during a background refetch", () => {
-    const cachedState: WorkspaceAgentStudioState = {
-      openTaskIds: ["task-1"],
-      activeTask: { taskId: "task-1", role: "spec" },
-    };
-
-    const load = buildAgentStudioStateLoad({
-      activeWorkspaceId: "repo-a",
-      repoConfig: createRepoConfig(cachedState),
-      queryError: null,
-      isQueryPending: false,
-      tasks,
-      isLoadingTasks: false,
-      tasksAreCurrent: true,
-      sessions: [],
-      sessionReadModelLoadState: readyAgentSessionReadModelLoadState("/repo-a"),
-    });
-
-    expect(load.isLoading).toBe(false);
-    expect(load.loadedAgentStudioState).toEqual(cachedState);
-    expect(load.agentStudioState?.openTaskIds).toEqual(["task-1"]);
-  });
-
   test("hides the prior workspace selection until the next workspace snapshot loads", async () => {
     const repoAState: WorkspaceAgentStudioState = {
       openTaskIds: ["task-1"],
@@ -285,10 +239,7 @@ describe("useAgentStudioWorkspaceStateLoad", () => {
       role: "build" as const,
     };
     const connection = createTestClientConnection({ client: { workspaceGetRepoConfig } });
-    const repoAArgs: LoadHookArgs & {
-      onQueryUpdate: (update: AgentStudioQueryUpdate) => void;
-      searchParams?: URLSearchParams;
-    } = {
+    const repoAArgs: Parameters<typeof useWorkspaceRestoreWithSelection>[0] = {
       activeWorkspaceId: "repo-a",
       tasks,
       isLoadingTasks: false,

@@ -4,6 +4,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { useEffect, useRef } from "react";
 import { SessionPanel } from "@/features/session-panels";
 import { withAnimationFrameTestDriver } from "@openducktor/frontend-core/test-support/animation-frame-test-driver";
+import { terminalCreation } from "@openducktor/frontend-core/test-support/terminal-bridge-fake";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import {
   terminalTabLabel,
@@ -18,9 +19,7 @@ import {
   requireTab,
   selectedBottomTerminal,
   summaryForTask,
-  createdTerminal,
   type TaskTerminalPanels,
-  type TerminalTestDependencies,
 } from "./agent-studio-terminals-test-harness";
 
 await import("@/features/terminals/terminal-viewport");
@@ -29,22 +28,17 @@ setupTestingLibraryFakeTimers();
 
 describe("useAgentStudioTerminals reconciliation", () => {
   test("keeps one stable tab while the authoritative list refreshes after creation", async () => {
-    const baseDependencies = createTerminalTestDependencies();
     const created = { ...summaryForTask("task-a"), terminalId: "terminal-created" };
     let terminalListCalls = 0;
     const refresh = Promise.withResolvers<TerminalListResponse>();
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
-        terminalList: async () => {
-          terminalListCalls += 1;
-          if (terminalListCalls > 1) return refresh.promise;
-          return { hostInstanceId: "host-1", revision: 1, terminals: [] };
-        },
-        terminalCreate: async () => createdTerminal(created),
+    const dependencies = createTerminalTestDependencies({
+      terminalList: async () => {
+        terminalListCalls += 1;
+        if (terminalListCalls > 1) return refresh.promise;
+        return { hostInstanceId: "host-1", revision: 1, terminals: [] };
       },
-    };
+      terminalCreate: async () => terminalCreation(created),
+    });
     const view = renderTaskTerminalPanels(dependencies, {
       children: ({ panels }) => <SessionPanel model={panels.bottom} />,
     });
@@ -84,28 +78,23 @@ describe("useAgentStudioTerminals reconciliation", () => {
   });
 
   test("selects the newly created terminal instead of returning to the previous tab", async () => {
-    const baseDependencies = createTerminalTestDependencies();
     const terminals: TerminalSummary[] = [summaryForTask("task-a")];
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
-        terminalList: async () => ({
-          hostInstanceId: "host-1",
-          revision: 1,
-          terminals: [...terminals],
-        }),
-        terminalCreate: async ({ context }) => {
-          const terminal: TerminalSummary = {
-            ...summaryForTask("taskId" in context ? context.taskId : "unassociated"),
-            terminalId: "terminal-created-second",
-            label: "Shell 2",
-          };
-          terminals.push(terminal);
-          return createdTerminal(terminal, [...terminals]);
-        },
+    const dependencies = createTerminalTestDependencies({
+      terminalList: async () => ({
+        hostInstanceId: "host-1",
+        revision: 1,
+        terminals: [...terminals],
+      }),
+      terminalCreate: async ({ context }) => {
+        const terminal: TerminalSummary = {
+          ...summaryForTask("taskId" in context ? context.taskId : "unassociated"),
+          terminalId: "terminal-created-second",
+          label: "Shell 2",
+        };
+        terminals.push(terminal);
+        return terminalCreation(terminal, [...terminals]);
       },
-    };
+    });
     const view = renderTaskTerminalPanels(dependencies);
     try {
       await waitFor(() =>
@@ -131,16 +120,12 @@ describe("useAgentStudioTerminals reconciliation", () => {
   test("keeps a lifecycle frame authoritative over a stale terminal-list snapshot", async () => {
     const baseDependencies = createTerminalTestDependencies();
     let terminalListCalls = 0;
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
-        terminalList: async (input) => {
-          terminalListCalls += 1;
-          return baseDependencies.hostClient.terminalList(input);
-        },
+    const dependencies = createTerminalTestDependencies({
+      terminalList: async (input) => {
+        terminalListCalls += 1;
+        return baseDependencies.hostClient.terminalList(input);
       },
-    };
+    });
     const view = renderTaskTerminalPanels(dependencies);
     try {
       await waitFor(() => expect(view.terminals().tabs[0]?.terminalId).toBe("terminal-task-a"), {
@@ -193,15 +178,10 @@ describe("useAgentStudioTerminals reconciliation", () => {
   });
 
   test("keeps previous-host terminals visible as lost after the host instance changes", async () => {
-    const baseDependencies = createTerminalTestDependencies();
     let list = { hostInstanceId: "host-1", revision: 1, terminals: [summaryForTask("task-a")] };
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
-        terminalList: async () => list,
-      },
-    };
+    const dependencies = createTerminalTestDependencies({
+      terminalList: async () => list,
+    });
     const view = renderTaskTerminalPanels(dependencies, {
       children: ({ panels }) => <SessionPanel model={panels.bottom} />,
     });
@@ -237,18 +217,13 @@ describe("useAgentStudioTerminals reconciliation", () => {
       label: "Shell 2",
       createdAt: "2026-07-13T00:01:00.000Z",
     };
-    const baseDependencies = createTerminalTestDependencies();
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
-        terminalList: async () => ({
-          hostInstanceId: "host-1",
-          revision: 1,
-          terminals: [firstTerminal, secondTerminal],
-        }),
-      },
-    };
+    const dependencies = createTerminalTestDependencies({
+      terminalList: async () => ({
+        hostInstanceId: "host-1",
+        revision: 1,
+        terminals: [firstTerminal, secondTerminal],
+      }),
+    });
     const view = renderTaskTerminalPanels(dependencies);
     try {
       await waitFor(
@@ -390,13 +365,12 @@ describe("useAgentStudioTerminals reconciliation", () => {
       string,
       Array<{
         disposals: number;
-        mounts: number;
         input: Parameters<typeof terminalMountModule.mountTerminalViewport>[0];
       }>
     >();
     const mountSpy = spyOn(terminalMountModule, "mountTerminalViewport").mockImplementation(
       (input) => {
-        const probe = { disposals: 0, input, mounts: 1 };
+        const probe = { disposals: 0, input };
         const terminalProbes = probes.get(input.terminalId) ?? [];
         terminalProbes.push(probe);
         probes.set(input.terminalId, terminalProbes);
@@ -424,7 +398,7 @@ describe("useAgentStudioTerminals reconciliation", () => {
         expect(view.terminals().mountedTabs.map(({ tab }) => tab.terminalId)).toEqual([
           "terminal-task-a",
         ]);
-        expect(probes.get("terminal-task-a")?.[0]?.mounts).toBe(1);
+        expect(probes.get("terminal-task-a")).toHaveLength(1);
       });
 
       showTask("task-b");
@@ -432,13 +406,12 @@ describe("useAgentStudioTerminals reconciliation", () => {
         expect(view.terminals().mountedTabs.map(({ tab }) => tab.terminalId)).toEqual([
           "terminal-task-b",
         ]);
-        expect(probes.get("terminal-task-b")?.[0]?.mounts).toBe(1);
+        expect(probes.get("terminal-task-b")).toHaveLength(1);
       });
       const taskAProbe = probes.get("terminal-task-a")?.[0];
       const taskBProbe = probes.get("terminal-task-b")?.[0];
       if (!taskAProbe || !taskBProbe) throw new Error("Expected both terminal probes.");
       expect(probes.get("terminal-task-a")).toHaveLength(1);
-      expect(probes.get("terminal-task-b")).toHaveLength(1);
       for (let index = 0; index < 40; index += 1) {
         showTask(index % 2 === 0 ? "task-a" : "task-b");
       }
@@ -478,12 +451,11 @@ describe("useAgentStudioTerminals reconciliation", () => {
   }, 5_000);
 
   test("keeps one terminal transport while switching task scopes", async () => {
-    const baseDependencies = createTerminalTestDependencies();
     let connectCalls = 0;
     let closeCalls = 0;
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      terminalBridge: {
+    const dependencies = createTerminalTestDependencies(
+      {},
+      {
         connect: async () => {
           connectCalls += 1;
           return {
@@ -494,7 +466,7 @@ describe("useAgentStudioTerminals reconciliation", () => {
           };
         },
       },
-    };
+    );
     const view = renderTaskTerminalPanels(dependencies);
     try {
       await waitFor(() => {
@@ -518,7 +490,6 @@ describe("useAgentStudioTerminals reconciliation", () => {
   });
 
   test("restores task-local tab order and selection when returning to a task", async () => {
-    const baseDependencies = createTerminalTestDependencies();
     const summaries = (taskId: string): TerminalSummary[] => [
       summaryForTask(taskId),
       {
@@ -527,16 +498,12 @@ describe("useAgentStudioTerminals reconciliation", () => {
         createdAt: "2026-07-13T00:01:00.000Z",
       },
     ];
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
-        terminalList: async ({ filter }) => {
-          const taskId = filter.kind === "task" ? filter.taskId : "unassociated";
-          return { hostInstanceId: "host-1", revision: 1, terminals: summaries(taskId) };
-        },
+    const dependencies = createTerminalTestDependencies({
+      terminalList: async ({ filter }) => {
+        const taskId = filter.kind === "task" ? filter.taskId : "unassociated";
+        return { hostInstanceId: "host-1", revision: 1, terminals: summaries(taskId) };
       },
-    };
+    });
     const view = renderTaskTerminalPanels(dependencies);
     try {
       await waitFor(() => expect(view.panels().bottom.tabs).toHaveLength(2));

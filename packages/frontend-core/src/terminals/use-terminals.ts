@@ -43,18 +43,16 @@ import { useDismissibleNotice } from "../lib/use-dismissible-notice";
 
 export type { TerminalTab } from "./terminal-presentation-state";
 
-export type TerminalHostClient = Pick<
+type TerminalHostClient = Pick<
   HostClient,
   "terminalClose" | "terminalCreate" | "terminalRunAction"
 >;
 
 type TerminalCloseResult = TerminalCloseResponse | { closed: true };
 
-export type TerminalDependencies = {
+type TerminalDependencies = {
   /** The terminal transport of the connection. One controller serves each bridge. */
   terminalBridge: TerminalBridge;
-  /** The host commands. The default is the host client of the connection. */
-  hostClient?: TerminalHostClient | undefined;
 };
 
 export type TerminalScope = {
@@ -145,10 +143,9 @@ export const useTerminals = (
     scopeError?: string | null;
     retryScope?: () => void;
   },
-  { terminalBridge, hostClient: suppliedHostClient }: TerminalDependencies,
+  { terminalBridge }: TerminalDependencies,
 ): TerminalSessionsModel => {
-  const connectionHostClient = useHostClient();
-  const hostClient = suppliedHostClient ?? connectionHostClient;
+  const hostClient = useHostClient();
   const scopeKey = scope?.key ?? null;
   const scopeRunnerId = scope?.runnerId ?? null;
   const queryClient = useQueryClient();

@@ -43,7 +43,7 @@ import type {
   SessionMessagesState,
 } from "../types/agent-orchestrator";
 import type { HostRuntimeStatusMap, ObservedCheck } from "../types/diagnostics";
-import type { HostRuntimeStatusContextValue } from "../types/session-slices";
+import type { HostRuntimeStatusContextValue, RepoSettingsInput } from "../types/session-slices";
 import type { TasksStateContextValue } from "../types/state-slices";
 import { toProfileById, toStatusByProfileId } from "../lib/runtime-profile-labels";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
@@ -316,6 +316,20 @@ export const createRepoSettingsConfigFixture = (
     defaultTargetBranch: { remote: "origin", branch: "main" },
     git: provider === undefined ? {} : { provider },
   });
+
+export const createRepoSettingsInputFixture = (
+  overrides: Partial<RepoSettingsInput> = {},
+): RepoSettingsInput => ({
+  worktreeBasePath: "",
+  branchPrefix: "odt",
+  defaultModel: null,
+  defaultTargetBranch: { remote: "origin", branch: "main" },
+  beforeWorktreeRemovalHooks: [],
+  actions: { items: [], defaultActionId: null },
+  worktreeCopyPaths: [],
+  agentDefaults: { spec: null, planner: null, build: null, qa: null },
+  ...overrides,
+});
 
 export const createTaskStoreCheckFixture = (
   defaults: TaskStoreCheckFixtureOverrides = {},

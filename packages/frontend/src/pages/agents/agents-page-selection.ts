@@ -42,7 +42,6 @@ type AgentStudioSessionSelectionInput = {
   hasExplicitRoleParam: boolean;
   roleFromQuery: AgentRole | null;
   selectedTask: TaskCard | null;
-  sessionlessRole: AgentRole | null;
   keepExplicitRoleSessionless?: boolean;
 };
 
@@ -55,7 +54,6 @@ export const resolveAgentStudioSessionSelection = ({
   hasExplicitRoleParam,
   roleFromQuery,
   selectedTask,
-  sessionlessRole,
   keepExplicitRoleSessionless = false,
 }: AgentStudioSessionSelectionInput): {
   sessionSummary: AgentSessionSummary | null;
@@ -97,7 +95,7 @@ export const resolveAgentStudioSessionSelection = ({
     if (explicitSession) {
       return toSelection(explicitSession.role, explicitSession);
     }
-    return toSelection(sessionlessRole, null);
+    return toSelection(roleFromQuery, null);
   }
 
   if (hasExplicitRoleParam) {
@@ -112,7 +110,7 @@ export const resolveAgentStudioSessionSelection = ({
   }
 
   if (!selectedTask) {
-    return toSelection(sessionlessRole, null);
+    return toSelection(roleFromQuery, null);
   }
 
   const defaultRole = resolveAgentStudioDefaultRoleForTask(selectedTask);
@@ -127,7 +125,7 @@ export const resolveAgentStudioSessionSelection = ({
   );
 
   const withRoleFallback = (session: AgentSessionSummary | null) =>
-    toSelection(session?.role ?? defaultRole ?? sessionlessRole, session);
+    toSelection(session?.role ?? defaultRole ?? roleFromQuery, session);
 
   const history = taskSessionHistory(selectedTask);
   for (const role of history.roles) {
@@ -252,7 +250,6 @@ export const resolveAgentStudioViewSessionSelection = ({
   hasExplicitRoleParam,
   roleFromQuery,
   selectedTask,
-  sessionlessRole,
   keepExplicitRoleSessionless = false,
 }: {
   sessionSummaries: AgentSessionSummary[];
@@ -261,7 +258,6 @@ export const resolveAgentStudioViewSessionSelection = ({
   hasExplicitRoleParam: boolean;
   roleFromQuery: AgentRole | null;
   selectedTask: TaskCard | null;
-  sessionlessRole: AgentRole | null;
   keepExplicitRoleSessionless?: boolean;
 }): AgentStudioViewSessionSelection => {
   if (sessionIdentity) {
@@ -290,7 +286,6 @@ export const resolveAgentStudioViewSessionSelection = ({
     hasExplicitRoleParam,
     roleFromQuery,
     selectedTask,
-    sessionlessRole,
     keepExplicitRoleSessionless: keepExplicitRoleSessionless && resolvedSessionExternalId === null,
   });
   return {

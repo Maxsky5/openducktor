@@ -5,13 +5,13 @@ import {
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
-import { afterEach, describe, expect, type Mock, mock, test } from "bun:test";
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
+import { describe, expect, type Mock, mock, test } from "bun:test";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import {
   type AzureDevOpsRepository,
   CLAUDE_RUNTIME_DESCRIPTOR,
-  DEFAULT_AGENT_RUNTIMES,
   GITLAB_ACCOUNT_REFUSED_REASON,
   type GitlabAccount,
   type RunnersListResult,
@@ -37,6 +37,7 @@ import {
   createHostRuntimeStatusContextValue,
   createRuntimeCatalogFixture,
   createSettingsSnapshotFixture,
+  createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
 import {
   type LocalWorkspaceDetails,
@@ -55,12 +56,6 @@ const allowTransition = (apply: () => Promise<boolean>): void => {
   void apply();
 };
 
-const views = new Set<ReturnType<typeof render>>();
-afterEach(() => {
-  for (const view of views) view.unmount();
-  views.clear();
-});
-
 const record = (input: Omit<LocalWorkspaceDetails, "defaultTargetBranch">): WorkspaceRecord => ({
   workspaceId: input.workspaceId,
   workspaceName: input.workspaceName,
@@ -70,8 +65,8 @@ const record = (input: Omit<LocalWorkspaceDetails, "defaultTargetBranch">): Work
   checkouts: testWorkspaceRecordCheckouts(input.repoPath),
 });
 
-const closedRecord = (repoPath = "/old"): WorkspaceRecord => ({
-  ...record({ workspaceId: "old", workspaceName: "Old", repoPath }),
+const closedRecord = (input: Partial<Parameters<typeof record>[0]> = {}): WorkspaceRecord => ({
+  ...record({ workspaceId: "old", workspaceName: "Old", repoPath: "/old", ...input }),
   isActive: false,
 });
 
@@ -79,64 +74,27 @@ const closedRecord = (repoPath = "/old"): WorkspaceRecord => ({
 const workspaceState = (
   overrides: Partial<WorkspaceStateContextValue> = {},
   createWorkspace = async (details: LocalWorkspaceDetails) => record(details),
-): WorkspaceStateContextValue => ({
-  isSwitchingWorkspace: false,
-  workspaces: [],
-  closedWorkspaces: [],
-  incompleteRemovals: [],
-  activeWorkspace: null,
-  branches: [],
-  activeBranch: null,
-  isLoadingBranches: false,
-  isSwitchingBranch: false,
-  branchSyncDegraded: false,
-  commitWorkspaceProviderSetup: async (input) => ({
-    workspace: await createWorkspace(localOnlyWorkspaceDetails(input)),
-    registrationSaved: true,
-    settingsSaved: true,
-    credentialsSaved: true,
-    phase: "complete",
-    error: null,
-  }),
-  selectWorkspace: async () => {},
-  closeWorkspace: async () => {},
-  removeWorkspace: async () => {},
-  reopenWorkspace: async () => {},
-  resolveWorkspacePath: async () => ({ kind: "new" }),
-  reorderWorkspaces: async () => {},
-  refreshBranches: async () => {},
-  switchBranch: async () => {},
-  loadRepoSettings: async () => {
-    throw new Error("Not used");
-  },
-  detectGithubRepository: async () => null,
-  previewSettingsSnapshotRuntime: async () => ({ impact: null }),
-  saveSettingsSnapshot: async () => ({
-    type: "saved" as const,
-    shared: "saved" as const,
-    preferences: "saved" as const,
+): WorkspaceStateContextValue =>
+  createWorkspaceStateFixture({
     workspaces: [],
-    runtimeApplications: [],
-    refreshError: null,
-  }),
-  saveAgentModelFavorites: async () => [],
-  ...overrides,
-});
+    activeWorkspace: null,
+    commitWorkspaceProviderSetup: async (input) => ({
+      workspace: await createWorkspace(localOnlyWorkspaceDetails(input)),
+      registrationSaved: true,
+      settingsSaved: true,
+      credentialsSaved: true,
+      phase: "complete",
+      error: null,
+    }),
+    ...overrides,
+  });
 
-const runtimeDefinitionsValue = {
+const runtimeDefinitionsValue = createRuntimeDefinitionsContextValue({
   runtimeDefinitions: [],
   availableRuntimeDefinitions: [],
-  agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-  isLoadingRuntimeDefinitions: false,
-  runtimeDefinitionsError: null,
   refreshRuntimeDefinitions: async () => [],
-  isLoadingRuntimeSettings: false,
-  runtimeSettingsError: null,
-  hasRuntimeSettingsSnapshot: true,
-  refreshRuntimeSettings: async () => {},
   loadRepoRuntimeCatalog: async () => ({}),
-  loadRepoRuntimeFileSearch: async () => [],
-};
+});
 
 const NO_RUNTIMES: RuntimeDescriptor[] = [];
 const runtimeStatus = createHostRuntimeStatusContextValue();
@@ -212,7 +170,6 @@ const renderModal = ({
     <ModalProviders connection={connection} state={state} runtimeDefinitions={runtimeDefinitions}>
       <OpenRepositoryModal
         open={isOpen}
-        canClose
         initialView={initialView}
         onOpenChange={onOpenChange}
         requestTransition={requestTransition}
@@ -220,7 +177,7 @@ const renderModal = ({
     </ModalProviders>
   );
   const view = render(tree(true));
-  views.add(view);
+
   return {
     ...view,
     connection,
@@ -230,11 +187,11 @@ const renderModal = ({
 
 function GuardedModal() {
   const { run } = useWorkspacePreviewTransitionGuard();
-  return <OpenRepositoryModal open canClose onOpenChange={() => {}} requestTransition={run} />;
+  return <OpenRepositoryModal open onOpenChange={() => {}} requestTransition={run} />;
 }
 
 const renderGuardedModal = (state: WorkspaceStateContextValue) => {
-  const view = render(
+  return render(
     <ModalProviders connection={createModalConnection()} state={state}>
       <WorkspacePreviewTransitionGuardProvider>
         <GuardedModal />
@@ -242,8 +199,6 @@ const renderGuardedModal = (state: WorkspaceStateContextValue) => {
       </WorkspacePreviewTransitionGuardProvider>
     </ModalProviders>,
   );
-  views.add(view);
-  return view;
 };
 
 const refusedAccount = (message: string) =>
@@ -1314,10 +1269,11 @@ describe("OpenRepositoryModal", () => {
         return record(input);
       });
       const reopenWorkspace = mock(() => action.promise);
-      const closed = {
-        ...record({ workspaceId: "closed", workspaceName: "Closed", repoPath: "/repo" }),
-        isActive: false,
-      };
+      const closed = closedRecord({
+        workspaceId: "closed",
+        workspaceName: "Closed",
+        repoPath: "/repo",
+      });
       renderGuardedModal(
         workspaceState(
           {
@@ -1461,14 +1417,16 @@ describe("OpenRepositoryModal", () => {
   });
 
   test("reserves workspace IDs used by closed and incomplete-removal workspaces", async () => {
-    const closed = {
-      ...record({ workspaceId: "repo", workspaceName: "Closed", repoPath: "/closed" }),
-      isActive: false,
-    };
-    const removing = {
-      ...record({ workspaceId: "repo-2", workspaceName: "Removing", repoPath: "/removing" }),
-      isActive: false,
-    };
+    const closed = closedRecord({
+      workspaceId: "repo",
+      workspaceName: "Closed",
+      repoPath: "/closed",
+    });
+    const removing = closedRecord({
+      workspaceId: "repo-2",
+      workspaceName: "Removing",
+      repoPath: "/removing",
+    });
     renderModal({
       state: workspaceState({
         closedWorkspaces: [closed],
@@ -1503,7 +1461,7 @@ describe("OpenRepositoryModal", () => {
   });
 
   test("reopens a closed workspace from its row after the preview decision", async () => {
-    const closed = closedRecord("/repo");
+    const closed = closedRecord({ repoPath: "/repo" });
     const reopenWorkspace = mock<WorkspaceStateContextValue["reopenWorkspace"]>(async () => {});
     const onOpenChange = mock((_open: boolean) => {});
     const transitions: Array<{ apply: () => Promise<boolean>; cancel: () => void }> = [];
@@ -1553,7 +1511,7 @@ describe("OpenRepositoryModal", () => {
   });
 
   test("keeps closed workspaces on the entry screen while a folder can still reopen one", async () => {
-    const closed = closedRecord("/repo");
+    const closed = closedRecord({ repoPath: "/repo" });
     const reopenWorkspace = mock(async () => {});
     const onOpenChange = mock((_open: boolean) => {});
     renderModal({
@@ -1577,7 +1535,7 @@ describe("OpenRepositoryModal", () => {
   });
 
   test("keeps the picker open when workspace removal is incomplete", async () => {
-    const closed = closedRecord("/repo");
+    const closed = closedRecord({ repoPath: "/repo" });
     renderModal({
       state: workspaceState({
         resolveWorkspacePath: async () => ({

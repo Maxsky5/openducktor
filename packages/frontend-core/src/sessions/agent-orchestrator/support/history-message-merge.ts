@@ -1,3 +1,4 @@
+import { sameItems } from "../../../lib/same-items";
 import { mergeAgentImageGeneration } from "@openducktor/core";
 import { laterUserMessageState } from "../../messages/user-message-state";
 import { replaceEqualDeep } from "@tanstack/react-query";
@@ -155,10 +156,7 @@ export const mergeHistoryMessages = (
           minimumInsertionIndex,
         );
 
-  if (
-    resultMessages.length === currentMessages.items.length &&
-    resultMessages.every((message, index) => message === currentMessages.items[index])
-  ) {
+  if (sameItems(resultMessages, currentMessages.items)) {
     return currentMessages;
   }
   return createSessionMessagesState(externalSessionId, resultMessages, currentMessages.version + 1);

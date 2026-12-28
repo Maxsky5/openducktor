@@ -41,10 +41,7 @@ function resolveBoardDisplay(model: KanbanPageContentModel) {
     if (showBlockingLoader) {
       mode = "loading";
     } else {
-      const hasMatchingTasks =
-        model.emptyColumnDisplay === "hidden"
-          ? visibleColumns.length > 0
-          : model.columns.some((column) => column.tasks.length > 0);
+      const hasMatchingTasks = model.columns.some((column) => column.tasks.length > 0);
       if (model.filter.isActive && !hasMatchingTasks) {
         mode = "no-match";
       } else if (model.columns.length > 0 && visibleColumns.length === 0) {

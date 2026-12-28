@@ -1,10 +1,10 @@
+import { createSelectedSession as createSharedSelectedSession } from "../agent-studio-test-utils";
 import { describe, expect, test } from "bun:test";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import type { AgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { EMPTY_SELECTED_SESSION_RUNTIME_DATA } from "@openducktor/frontend-core/types/selected-session-runtime-data";
-import type { AgentStudioSelectedSessionState } from "../selected-session/selected-session-state";
 import { deriveAgentStudioSessionActionState } from "./agent-studio-session-action-state";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
@@ -31,25 +31,8 @@ const createSummary = (overrides: Partial<AgentSessionSummary> = {}): AgentSessi
   ...overrides,
 });
 
-const createSelectedSession = (
-  overrides: Partial<AgentStudioSelectedSessionState> = {},
-): AgentStudioSelectedSessionState => ({
-  preparation: { ready: true, error: null },
-  identity: selectedSession,
-  activityState: null,
-  selectedModel: null,
-  loadedSession: null,
-  runtimeData: EMPTY_SELECTED_SESSION_RUNTIME_DATA,
-  runtimeReadiness: {
-    state: "ready",
-    message: null,
-    isLoadingChecks: false,
-    refreshChecks: async () => {},
-  },
-  transcriptState: { kind: "visible" },
-  sessionAuxiliaryError: null,
-  ...overrides,
-});
+const createSelectedSession = (overrides: Parameters<typeof createSharedSelectedSession>[0] = {}) =>
+  createSharedSelectedSession({ identity: selectedSession, ...overrides });
 
 describe("deriveAgentStudioSessionActionState", () => {
   test("uses the selected session summary while the full session is loading", () => {

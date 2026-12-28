@@ -24,7 +24,6 @@ const resolveAgentStudioSelectedSessionSummary = (args: {
 }) => {
   return resolveAgentStudioSessionSelection({
     ...args,
-    sessionlessRole: args.roleFromQuery,
   }).sessionSummary;
 };
 
@@ -208,7 +207,6 @@ describe("agents-page-selection", () => {
       hasExplicitRoleParam: true,
       roleFromQuery: "build",
       selectedTask: createTaskCardFixture({ id: "task-1", status: "in_progress" }),
-      sessionlessRole: "build",
       keepExplicitRoleSessionless: true,
     });
 
@@ -549,7 +547,6 @@ describe("agents-page-selection", () => {
       hasExplicitRoleParam: false,
       roleFromQuery: "spec",
       selectedTask: createTaskCardFixture({ id: "task-1", status: "human_review" }),
-      sessionlessRole: "spec",
     });
 
     expect(selection.sessionSummary).toBeNull();
@@ -571,7 +568,6 @@ describe("agents-page-selection", () => {
       hasExplicitRoleParam: false,
       roleFromQuery: "build",
       selectedTask: createTaskCardFixture({ id: "task-1", status: "human_review" }),
-      sessionlessRole: "build",
     });
 
     expect(selection.sessionSummary?.externalSessionId).toBe("qa-1");
@@ -593,7 +589,6 @@ describe("agents-page-selection", () => {
       hasExplicitRoleParam: true,
       roleFromQuery: "build",
       selectedTask: createTaskCardFixture({ id: "task-1", status: "in_progress" }),
-      sessionlessRole: "build",
     });
 
     expect(selection.sessionSummary?.externalSessionId).toBe("build-1");
@@ -622,7 +617,6 @@ describe("agents-page-selection", () => {
       hasExplicitRoleParam: false,
       roleFromQuery: "spec",
       selectedTask: createTaskCardFixture({ id: "task-1", status: "blocked" }),
-      sessionlessRole: "spec",
     });
 
     expect(selection.sessionSummary?.externalSessionId).toBe("qa-newer");

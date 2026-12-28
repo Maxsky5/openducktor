@@ -1,5 +1,4 @@
-import { useRunnerSelection, type RunnerChoice } from "@openducktor/frontend-core/queries/runners";
-import type { AgentChatDraftIdentity } from "@openducktor/frontend-core/drafts/agent-chat-draft-storage";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import { currentBranchQueryOptions } from "@openducktor/frontend-core/queries/git";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -12,11 +11,9 @@ import { TaskSessionShortcuts } from "@/features/shortcuts/task-session-shortcut
 import { type ResolvedTaskCard as TaskCard, roleDefaultPanel } from "@openducktor/workflows";
 import type { BrowserTabOwner, WorkspaceRecord } from "@openducktor/contracts";
 import { useBrowserPanelModel } from "@/features/browser";
-import type { SessionNavigationRecovery } from "@openducktor/frontend-core/sessions/navigation/use-session-navigation-recovery";
 import type { ChatFileLinkOwner } from "@/components/features/agents/agent-chat/agent-chat-file-link-context";
 import type { ChatArtifactLinkOwner } from "@/components/features/agents/agent-chat/agent-chat-artifact-link-context";
-import type { AgentStudioHeaderModel } from "@/components/features/agents/agent-studio-header.types";
-import { useMemo, type ReactNode } from "react";
+import { useMemo } from "react";
 import {
   type SessionPanelOwner,
   type SessionPanelsModel,
@@ -36,57 +33,22 @@ import { useAgentSessionSummaries } from "@openducktor/frontend-core/sessions/se
 import { useAgentStudioTerminals } from "../terminals/use-agent-studio-terminals";
 import type { useAgentStudioOrchestrationController } from "../use-agent-studio-orchestration-controller";
 import { useAgentsPageBuildTools } from "./use-agents-page-build-tools";
+import type { AgentsPageLayoutModel } from "./agents-page-layout";
 import type { AgentsPageModalContentModel } from "./agents-page-modal-content";
 import { useAgentStudioGitConflictHeaderModel } from "./use-agent-studio-git-conflict-header-model";
-import {
-  type AgentStudioRightPanelBridgeModel,
-  type AgentStudioSelectedFileRefreshModel,
-  useAgentStudioRightPanelBridge,
-} from "./use-agent-studio-right-panel-bridge";
+import { useAgentStudioRightPanelBridge } from "./use-agent-studio-right-panel-bridge";
 import { useAgentStudioShellTaskActions } from "./use-agent-studio-shell-task-actions";
 import { useAgentsPageOrchestrationShellModel } from "./use-agents-page-orchestration-shell-model";
 import { useAgentsPageRouteSessionModel } from "./use-agents-page-route-session-model";
 import { taskSessionFileContext } from "./task-session-file-context";
 import type { SessionFileContext } from "@/features/file-tabs/session-file-tabs-context";
-import type { FileTabsLeaveController } from "@/features/file-tabs/use-file-tabs-leave-controller";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
-import {
-  type PageToolDetails,
-  usePageToolDetails,
-} from "@/features/session-panels/page-tool-details";
+import { usePageToolDetails } from "@/features/session-panels/page-tool-details";
 
-type AgentsPageShellModel = {
-  owner: RunnerChoice;
-  draftIdentity: AgentChatDraftIdentity | null;
+type AgentsPageShellModel = AgentsPageLayoutModel & {
   childTabs: SessionChildTabs;
   renderSideChat: ReturnType<typeof useAgentsPageOrchestrationShellModel>["renderSideChat"];
   sideChatController: ReturnType<typeof useAgentsPageOrchestrationShellModel>["sideChatController"];
-  taskShortcuts?: ReactNode;
-  chatFileLinkOwner: ChatFileLinkOwner;
-  chatArtifactLinkOwner: ChatArtifactLinkOwner | null;
-  activeWorkspace: ReturnType<typeof useWorkspaceBranchState>["activeWorkspace"];
-  navigationPersistenceError: Error | null;
-  navigationPersistenceOperation: SessionNavigationRecovery["navigationPersistenceOperation"];
-  isRetryingNavigationPersistence?: boolean;
-  chatSettingsLoadError: Error | null;
-  gitProviderContextLoadError: Error | null;
-  onRetryNavigationPersistence: () => void;
-  onRetryChatSettingsLoad: () => void;
-  onRetryGitProviderContext: () => void;
-  hasSelectedTask: boolean;
-  unavailableTaskId: string | null;
-  chatHeaderModel: AgentStudioHeaderModel;
-  sessionMcpControl: ReturnType<typeof useAgentStudioOrchestrationController>["sessionMcpControl"];
-  chatModel: ReturnType<typeof useAgentStudioOrchestrationController>["agentChatModel"];
-  /** The folder of the files of the task, for the Files tab and the file tabs. */
-  fileContext: SessionFileContext;
-  fileTabsLeave: FileTabsLeaveController;
-  rightPanelBridge: AgentStudioRightPanelBridgeModel | null;
-  selectedFileRefresh: AgentStudioSelectedFileRefreshModel | null;
-  modalContent: AgentsPageModalContentModel;
-  panels: SessionPanelsModel;
-  /** The tool call that the transcript shows in the right panel. */
-  toolDetails: PageToolDetails;
 };
 
 function useSelectedTaskChat(
@@ -218,28 +180,22 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
       updateAgentSessionModel,
     ],
   );
-  const {
-    renderSideChat,
-    sideChatController,
-    orchestration,
-    orchestrationSelection,
-    handleResolveRebaseConflict,
-  } = useAgentsPageOrchestrationShellModel({
-    sideChats: childTabs.sideChats,
-    activeWorkspaceId,
-    runtimeDefinitions,
-    repoSettings,
-    gitProviderContext: gitProvider.context,
-    gitProviderReadError: providerReadError,
-    workspaceName: activeWorkspace?.workspaceName ?? null,
-    workspaceCheckout,
-    isForegroundLoadingTasks,
-    routeSession,
-    openTaskDetails: taskActions.openTaskDetails,
-    runTaskQuickAction: taskActions.runTaskQuickAction,
-    runSessionStartWorkflow,
-    agentOperations,
-  });
+  const { renderSideChat, sideChatController, orchestration, handleResolveRebaseConflict } =
+    useAgentsPageOrchestrationShellModel({
+      sideChats: childTabs.sideChats,
+      activeWorkspaceId,
+      runtimeDefinitions,
+      repoSettings,
+      gitProviderContext: gitProvider.context,
+      gitProviderReadError: providerReadError,
+      workspaceName: activeWorkspace?.workspaceName ?? null,
+      workspaceCheckout,
+      routeSession,
+      openTaskDetails: taskActions.openTaskDetails,
+      runTaskQuickAction: taskActions.runTaskQuickAction,
+      runSessionStartWorkflow,
+      agentOperations,
+    });
   const { terminals, taskOwner, browser } = useSelectedTaskTools(
     activeWorkspace,
     selection.view.selectedTask,
@@ -254,8 +210,8 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
   const panels = useSessionPanels({
     children: childTabs,
     owner: taskOwner,
-    selectionKey: orchestrationSelection.view.role ?? JSON.stringify(null),
-    defaultRightSelection: defaultTaskPanel(orchestrationSelection.view),
+    selectionKey: selection.view.role ?? JSON.stringify(null),
+    defaultRightSelection: defaultTaskPanel(selection.view),
     // CI Checks needs a linked pull request that the provider can review.
     unavailableKinds:
       canShowPullRequestReview && hasLinkedPullRequest ? NO_KINDS : WITHOUT_CI_CHECKS,
@@ -266,10 +222,10 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
   const buildTools = useAgentsPageBuildTools({
     activeWorkspace,
     activeBranch: activeBranch ?? null,
-    selectedView: orchestrationSelection.view,
+    selectedView: selection.view,
     isDiffsActive: isActive && panels.right.activeKind === "diffs",
     isPanelOpen: isActive && isAnyPanelVisible(panels),
-    repoSettings: orchestration.repoSettings,
+    repoSettings,
     repoSettingsError,
     loadRepoSettings,
     onResolveGitConflict: handleResolveRebaseConflict,
@@ -294,7 +250,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
   const { rightPanelBridge, selectedFileRefresh } = useAgentStudioRightPanelBridge({
     activeWorkspace,
     buildTools,
-    selection: orchestrationSelection,
+    selection,
     panel: panels.right,
     pullRequestReviewUnavailableReason: orchestration.pullRequestReview.unavailableReason,
     documentsModel: orchestration.taskExecutionDocumentPanelModel,
@@ -327,8 +283,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
       runnerId: workspaceCheckout?.runnerId ?? null,
       repoPath: workspaceRepoPath,
       taskId: selection.view.taskId || null,
-      workingDirectory:
-        orchestrationSelection.view.selectedSession.identity?.workingDirectory ?? null,
+      workingDirectory: selection.view.selectedSession.identity?.workingDirectory ?? null,
       ownerKey: chatOwnerKey,
       // A chat link keeps focus in the chat, so the user can keep reading.
       onSelectFile: (file) => openFile(file, { focus: false }),
@@ -338,7 +293,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
       workspaceCheckout?.runnerId,
       workspaceRepoPath,
       selection.view.taskId,
-      orchestrationSelection.view.selectedSession.identity?.workingDirectory,
+      selection.view.selectedSession.identity?.workingDirectory,
       chatOwnerKey,
       openFile,
     ],
@@ -476,7 +431,7 @@ function useAgentStudioArtifactLinkOwner(
   ownerKey: string,
   panels: SessionPanelsModel,
 ) {
-  const chatArtifactLinkOwner = useMemo<ChatArtifactLinkOwner | null>(
+  return useMemo<ChatArtifactLinkOwner | null>(
     () =>
       documentsModel
         ? {
@@ -494,7 +449,6 @@ function useAgentStudioArtifactLinkOwner(
         : null,
     [documentsModel, ownerKey, panels],
   );
-  return chatArtifactLinkOwner;
 }
 
 function unavailableTaskId(

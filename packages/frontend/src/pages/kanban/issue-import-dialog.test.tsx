@@ -6,6 +6,7 @@ import {
   type IssueItemsImportInput,
   type IssueItemsImportResult,
   type IssueItemsListInput,
+  type IssueItemsListResult,
   type RepositoryGitProviderContext,
   type SourceIssue,
 } from "@openducktor/contracts";
@@ -18,6 +19,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { toast } from "sonner";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
 import type { HostClient } from "@openducktor/host-client";
@@ -111,43 +113,65 @@ const replaceReviewLabel = (title: string, oldLabel: string, newLabel: string): 
 let host: Partial<HostClient> = {};
 const connectHost = (): ClientConnection => createTestClientConnection({ client: host });
 
+const issuePage = (
+  items: SourceIssue[],
+  overrides: Partial<IssueItemsListResult> = {},
+): IssueItemsListResult => ({
+  items,
+  nextCursor: undefined,
+  searchSupported: true,
+  incompleteResults: false,
+  ...overrides,
+});
+
+/** Takes the connection as an argument, so a rerender keeps it. */
+const importDialog = (
+  connection: ClientConnection,
+  {
+    key,
+    open = true,
+    ...props
+  }: Partial<ComponentProps<typeof IssueImportDialog>> & { key?: string; open?: boolean } = {},
+) => (
+  <ClientConnectionProvider connection={connection}>
+    <SettingsModalProvider>
+      {open ? (
+        <IssueImportDialog
+          key={key}
+          workspaceId="workspace-1"
+          onOpenChange={() => {}}
+          provider={provider}
+          {...props}
+        />
+      ) : null}
+    </SettingsModalProvider>
+  </ClientConnectionProvider>
+);
+
 afterEach(() => {
   host = {};
 });
 
 describe("Issue import dialog", () => {
   test("allows issue import when only the Git remote mapping is invalid", async () => {
-    const list = mock(async () => ({
-      items: [issue("1")],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    }));
+    const list = mock(async () => issuePage([issue("1")]));
     host.issueItemsList = list;
-    const view = render(
-      <ClientConnectionProvider connection={connectHost()}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={() => {}}
-            provider={{
-              ...provider,
-              health: {
-                ...provider.health,
-                available: false,
-                repositoryMappingValid: false,
-                reason: "The Git remote does not match this repository.",
-              },
-            }}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
+    render(
+      importDialog(connectHost(), {
+        provider: {
+          ...provider,
+          health: {
+            ...provider.health,
+            available: false,
+            repositoryMappingValid: false,
+            reason: "The Git remote does not match this repository.",
+          },
+        },
+      }),
     );
 
     expect(await screen.findByRole("checkbox", { name: "Select Issue 1" })).toBeDefined();
     expect(list).toHaveBeenCalledTimes(1);
-    view.unmount();
   });
 
   test("keeps selection and review together across batched toggles", () => {
@@ -163,12 +187,7 @@ describe("Issue import dialog", () => {
   });
 
   test("closes after every selected issue is created and reports the count", async () => {
-    host.issueItemsList = async () => ({
-      items: [issue("1"), issue("2")],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    });
+    host.issueItemsList = async () => issuePage([issue("1"), issue("2")]);
     host.issueItemsImport = async () => ({
       results: [
         { sourceId: "1", outcome: "created", taskId: "TASK-1" },
@@ -178,25 +197,13 @@ describe("Issue import dialog", () => {
     const onOpenChange = mock((_open: boolean) => {});
     const success = spyOn(toast, "success").mockImplementation(() => "toast-id");
     try {
-      const view = render(
-        <ClientConnectionProvider connection={connectHost()}>
-          <SettingsModalProvider>
-            <IssueImportDialog
-              workspaceId="workspace-1"
-              open
-              onOpenChange={onOpenChange}
-              provider={provider}
-            />
-          </SettingsModalProvider>
-        </ClientConnectionProvider>,
-      );
+      render(importDialog(connectHost(), { onOpenChange }));
       fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
       fireEvent.click(screen.getByRole("checkbox", { name: "Select Issue 2" }));
       fireEvent.click(screen.getByRole("button", { name: "Review tasks" }));
       fireEvent.click(screen.getByRole("button", { name: "Import selected" }));
       await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
       expect(success).toHaveBeenCalledWith("2 tasks created");
-      view.unmount();
     } finally {
       success.mockRestore();
     }
@@ -204,12 +211,8 @@ describe("Issue import dialog", () => {
 
   test("skips an issue linked after selection and closes when the other import succeeds", async () => {
     let linked = false;
-    host.issueItemsList = async () => ({
-      items: [linked ? { ...issue("1"), linkedTaskId: "TASK-OLD" } : issue("1"), issue("2")],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    });
+    host.issueItemsList = async () =>
+      issuePage([linked ? { ...issue("1"), linkedTaskId: "TASK-OLD" } : issue("1"), issue("2")]);
     const importItems = mock(async (_input: IssueItemsImportInput) => ({
       results: [{ sourceId: "2", outcome: "created" as const, taskId: "TASK-2" }],
     }));
@@ -219,18 +222,7 @@ describe("Issue import dialog", () => {
     const connection = connectHost();
     const queryClient = connection.queryClient;
     try {
-      const view = render(
-        <ClientConnectionProvider connection={connection}>
-          <SettingsModalProvider>
-            <IssueImportDialog
-              workspaceId="workspace-1"
-              open
-              onOpenChange={onOpenChange}
-              provider={provider}
-            />
-          </SettingsModalProvider>
-        </ClientConnectionProvider>,
-      );
+      render(importDialog(connection, { onOpenChange }));
       fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
       fireEvent.click(screen.getByRole("checkbox", { name: "Select Issue 2" }));
       linked = true;
@@ -246,7 +238,6 @@ describe("Issue import dialog", () => {
         importItems.mock.calls[0]?.[0].items.map((item: { sourceId: string }) => item.sourceId),
       ).toEqual(["2"]);
       expect(success).toHaveBeenCalledWith("1 task created");
-      view.unmount();
     } finally {
       success.mockRestore();
     }
@@ -254,29 +245,14 @@ describe("Issue import dialog", () => {
 
   test("loads a private GitHub image through the host in review", async () => {
     const url = "https://github.com/user-attachments/assets/cda6c6b0-48b1-4d49-b8f2-78a1bd758be9";
-    host.issueItemsList = async () => ({
-      items: [{ ...issue("132"), description: `![Screenshot](${url})` }],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    });
+    host.issueItemsList = async () =>
+      issuePage([{ ...issue("132"), description: `![Screenshot](${url})` }]);
     const imageGet = mock(async () => ({
       mediaType: "image/png" as const,
       bytesBase64: "aGVsbG8=",
     }));
     host.issueImageGet = imageGet;
-    const view = render(
-      <ClientConnectionProvider connection={connectHost()}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={() => {}}
-            provider={provider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
-    );
+    render(importDialog(connectHost()));
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 132" }));
     fireEvent.click(screen.getByRole("button", { name: "Review tasks" }));
     const description = within(reviewCard("Issue 132")).getByRole("button", {
@@ -298,16 +274,12 @@ describe("Issue import dialog", () => {
     });
     fireEvent.click(description);
     expect(screen.queryByRole("img", { name: "Screenshot" })).toBeNull();
-    view.unmount();
   });
 
   test("lists browse-only provider issues without search controls", async () => {
-    const list = mock(async (_input: IssueItemsListInput) => ({
-      items: [issue("1")],
-      nextCursor: undefined,
-      searchSupported: false,
-      incompleteResults: false,
-    }));
+    const list = mock(async (_input: IssueItemsListInput) =>
+      issuePage([issue("1")], { searchSupported: false }),
+    );
     host.issueItemsList = list;
     const browseProvider = {
       ...provider,
@@ -316,71 +288,27 @@ describe("Issue import dialog", () => {
         capabilities: { ...provider.descriptor.capabilities, issueAccess: "browse" as const },
       },
     };
-    const view = render(
-      <ClientConnectionProvider connection={connectHost()}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={() => {}}
-            provider={browseProvider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
-    );
+    render(importDialog(connectHost(), { provider: browseProvider }));
 
     expect(await screen.findByRole("checkbox", { name: "Select Issue 1" })).toBeDefined();
     expect(screen.queryByRole("textbox", { name: "Search issues" })).toBeNull();
     expect(list.mock.calls[0]?.[0].search).toBe("");
-    view.unmount();
   });
 
   test("selects an issue when its title is clicked", async () => {
-    host.issueItemsList = async () => ({
-      items: [issue("1")],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    });
-    const view = render(
-      <ClientConnectionProvider connection={connectHost()}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={() => {}}
-            provider={provider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
-    );
+    host.issueItemsList = async () => issuePage([issue("1")]);
+    render(importDialog(connectHost()));
 
     const checkbox = await screen.findByRole("checkbox", { name: "Select Issue 1" });
     fireEvent.click(screen.getByText("Issue 1"));
     expect(checkbox.getAttribute("data-state")).toBe("checked");
     expect(screen.getByText("Selected (1)")).toBeDefined();
-    view.unmount();
   });
 
   test("keeps search and results in one panel and marks linked issues as unavailable", async () => {
-    host.issueItemsList = async () => ({
-      items: [{ ...issue("132"), linkedTaskId: "TASK-132" }, issue("131")],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    });
-    const view = render(
-      <ClientConnectionProvider connection={connectHost()}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={() => {}}
-            provider={provider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
-    );
+    host.issueItemsList = async () =>
+      issuePage([{ ...issue("132"), linkedTaskId: "TASK-132" }, issue("131")]);
+    render(importDialog(connectHost()));
 
     const linkedCheckbox = await screen.findByRole<HTMLButtonElement>("checkbox", {
       name: "Select Issue 132",
@@ -395,41 +323,24 @@ describe("Issue import dialog", () => {
     expect(screen.getByRole("button", { name: "Review tasks" }).hasAttribute("disabled")).toBe(
       true,
     );
-    view.unmount();
   });
 
   test("shows a readable Markdown description during review", async () => {
-    host.issueItemsList = async () => ({
-      items: [
+    host.issueItemsList = async () =>
+      issuePage([
         {
           ...issue("1"),
           description:
             "**Details**\n\n[View image](https://github.com/user-attachments/assets/abc)",
         },
-      ],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    });
-    const view = render(
-      <ClientConnectionProvider connection={connectHost()}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={() => {}}
-            provider={provider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
-    );
+      ]);
+    render(importDialog(connectHost()));
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Review tasks" }));
     fireEvent.click(within(reviewCard("Issue 1")).getByRole("button", { name: "Description" }));
     expect(within(reviewCard("Issue 1")).getByText("Details").tagName).toBe("STRONG");
     expect(within(reviewCard("Issue 1")).getByRole("link", { name: "View image" })).toBeDefined();
-    view.unmount();
   });
 
   for (const scenario of [
@@ -454,27 +365,11 @@ describe("Issue import dialog", () => {
     },
   ]) {
     test(`loads the new issue list when the configured ${scenario.name} changes`, async () => {
-      const list = mock(async () => ({
-        items: [issue(list.mock.calls.length === 1 ? "1" : "2")],
-        nextCursor: undefined,
-        searchSupported: true,
-        incompleteResults: false,
-      }));
+      const list = mock(async () => issuePage([issue(list.mock.calls.length === 1 ? "1" : "2")]));
       host.issueItemsList = list;
       const connection = connectHost();
-      const renderDialog = (current: NonNullable<RepositoryGitProviderContext>) => (
-        <ClientConnectionProvider connection={connection}>
-          <SettingsModalProvider>
-            <IssueImportDialog
-              workspaceId="workspace-1"
-              key={JSON.stringify(current.config)}
-              open
-              onOpenChange={() => {}}
-              provider={current}
-            />
-          </SettingsModalProvider>
-        </ClientConnectionProvider>
-      );
+      const renderDialog = (current: NonNullable<RepositoryGitProviderContext>) =>
+        importDialog(connection, { key: JSON.stringify(current.config), provider: current });
       const view = render(renderDialog(scenario.original));
       expect(await screen.findByRole("checkbox", { name: "Select Issue 1" })).toBeDefined();
 
@@ -482,33 +377,16 @@ describe("Issue import dialog", () => {
       expect(await screen.findByRole("checkbox", { name: "Select Issue 2" })).toBeDefined();
       expect(screen.queryByRole("checkbox", { name: "Select Issue 1" })).toBeNull();
       expect(list).toHaveBeenCalledTimes(2);
-      view.unmount();
     });
   }
 
   test("keeps comma-bearing source labels intact while editing labels", async () => {
-    host.issueItemsList = async () => ({
-      items: [{ ...issue("1"), tags: ["ui,ux", "backend"] }],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    });
+    host.issueItemsList = async () => issuePage([{ ...issue("1"), tags: ["ui,ux", "backend"] }]);
     const importItems = mock(async (_input: IssueItemsImportInput) => ({
       results: [{ sourceId: "1", outcome: "created" as const, taskId: "TASK-1" }],
     }));
     host.issueItemsImport = importItems;
-    const view = render(
-      <ClientConnectionProvider connection={connectHost()}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={() => {}}
-            provider={provider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
-    );
+    render(importDialog(connectHost()));
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Review tasks" }));
@@ -522,37 +400,20 @@ describe("Issue import dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Import selected" }));
     await screen.findByText("Created Task TASK-1");
     expect(importItems.mock.calls[0]?.[0].items[0]?.labels).toEqual(["ui,ux", "api", "docs,ux"]);
-    view.unmount();
   });
 
   test("shows only success after the new Task appears in refreshed issue results", async () => {
     const list = mock(async () => {
       const item = issue("1");
       if (list.mock.calls.length > 1) item.linkedTaskId = "TASK-1";
-      return {
-        items: [item],
-        nextCursor: undefined,
-        searchSupported: true,
-        incompleteResults: false,
-      };
+      return issuePage([item]);
     });
     const importItems = mock(async (_input: IssueItemsImportInput) => ({
       results: [{ sourceId: "1", outcome: "created" as const, taskId: "TASK-1" }],
     }));
     host.issueItemsList = list;
     host.issueItemsImport = importItems;
-    const view = render(
-      <ClientConnectionProvider connection={connectHost()}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={() => {}}
-            provider={provider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
-    );
+    render(importDialog(connectHost()));
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Review tasks" }));
@@ -563,30 +424,13 @@ describe("Issue import dialog", () => {
     expect(within(reviewCard("Issue 1")).getAllByRole("status")).toHaveLength(1);
     expect(screen.queryByText("Already linked to Task TASK-1")).toBeNull();
     expect(importItems).toHaveBeenCalledTimes(1);
-    view.unmount();
   });
 
   test("keeps each review edit after returning to selection", async () => {
-    host.issueItemsList = async () => ({
-      items: [issue("1"), issue("2")],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    });
+    host.issueItemsList = async () => issuePage([issue("1"), issue("2")]);
     const importItems = mock(async (_input: IssueItemsImportInput) => ({ results: [] }));
     host.issueItemsImport = importItems;
-    const view = render(
-      <ClientConnectionProvider connection={connectHost()}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={() => {}}
-            provider={provider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
-    );
+    render(importDialog(connectHost()));
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Select Issue 2" }));
@@ -615,29 +459,12 @@ describe("Issue import dialog", () => {
       { sourceId: "1", issueType: "bug", labels: ["frontend"] },
       { sourceId: "2", issueType: "task", priority: 1, labels: ["triage"] },
     ]);
-    view.unmount();
   });
 
   for (const removal of ["checkbox", "selected chip"] as const) {
     test(`starts a new review after removal by ${removal}`, async () => {
-      host.issueItemsList = async () => ({
-        items: [issue("1")],
-        nextCursor: undefined,
-        searchSupported: true,
-        incompleteResults: false,
-      });
-      const view = render(
-        <ClientConnectionProvider connection={connectHost()}>
-          <SettingsModalProvider>
-            <IssueImportDialog
-              workspaceId="workspace-1"
-              open
-              onOpenChange={() => {}}
-              provider={provider}
-            />
-          </SettingsModalProvider>
-        </ClientConnectionProvider>,
-      );
+      host.issueItemsList = async () => issuePage([issue("1")]);
+      render(importDialog(connectHost()));
 
       fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
       fireEvent.click(screen.getByRole("button", { name: "Review tasks" }));
@@ -656,30 +483,13 @@ describe("Issue import dialog", () => {
         within(reviewCard("Issue 1")).getByRole("button", { name: "Issue type" }).textContent,
       ).toContain("Task");
       expect(within(reviewCard("Issue 1")).getByText("triage")).toBeDefined();
-      view.unmount();
     });
   }
 
   test("starts with a fresh selection when reopened", async () => {
-    host.issueItemsList = async () => ({
-      items: [issue("1")],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    });
+    host.issueItemsList = async () => issuePage([issue("1")]);
     const connection = connectHost();
-    const renderDialog = (open: boolean) => (
-      <ClientConnectionProvider connection={connection}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open={open}
-            onOpenChange={() => {}}
-            provider={provider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>
-    );
+    const renderDialog = (open: boolean) => importDialog(connection, { open });
     const view = render(renderDialog(true));
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Review tasks" }));
@@ -693,16 +503,10 @@ describe("Issue import dialog", () => {
     ).toBe("unchecked");
     expect(screen.queryByText("Selected (1)")).toBeNull();
     expect(screen.getByRole("textbox", { name: "Search issues" })).toHaveProperty("value", "");
-    view.unmount();
   });
 
   test("clears a failed import outcome when its item is removed and selected again", async () => {
-    host.issueItemsList = async () => ({
-      items: [issue("1")],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    });
+    host.issueItemsList = async () => issuePage([issue("1")]);
     const importItems = mock(
       async (_input: IssueItemsImportInput): Promise<IssueItemsImportResult> => ({
         results:
@@ -712,18 +516,7 @@ describe("Issue import dialog", () => {
       }),
     );
     host.issueItemsImport = importItems;
-    const view = render(
-      <ClientConnectionProvider connection={connectHost()}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={() => {}}
-            provider={provider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
-    );
+    render(importDialog(connectHost()));
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Review tasks" }));
@@ -746,33 +539,16 @@ describe("Issue import dialog", () => {
     expect(importItems.mock.calls[1]?.[0].items).toMatchObject([
       { sourceId: "1", issueType: "task", priority: 2, labels: ["triage"] },
     ]);
-    view.unmount();
   });
 
   test("keeps a review item in place while its import is pending", async () => {
-    host.issueItemsList = async () => ({
-      items: [issue("1")],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    });
+    host.issueItemsList = async () => issuePage([issue("1")]);
     let finishImport!: (result: IssueItemsImportResult) => void;
     host.issueItemsImport = () =>
       new Promise<IssueItemsImportResult>((resolve) => {
         finishImport = resolve;
       });
-    const view = render(
-      <ClientConnectionProvider connection={connectHost()}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={() => {}}
-            provider={provider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
-    );
+    render(importDialog(connectHost()));
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Review tasks" }));
@@ -782,28 +558,14 @@ describe("Issue import dialog", () => {
 
     finishImport({ results: [] });
     await screen.findByRole("button", { name: "Import selected" });
-    view.unmount();
   });
 
   test("keeps selections when paging through source items", async () => {
-    host.issueItemsList = async (input: IssueItemsListInput) => ({
-      items: [issue(input.cursor ? "2" : "1")],
-      nextCursor: input.cursor ? undefined : "page-2",
-      searchSupported: true,
-      incompleteResults: false,
-    });
-    const view = render(
-      <ClientConnectionProvider connection={connectHost()}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={() => {}}
-            provider={provider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
-    );
+    host.issueItemsList = async (input: IssueItemsListInput) =>
+      issuePage([issue(input.cursor ? "2" : "1")], {
+        nextCursor: input.cursor ? undefined : "page-2",
+      });
+    render(importDialog(connectHost()));
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -812,16 +574,12 @@ describe("Issue import dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Review tasks" }));
     expect(within(reviewCard("Issue 1")).getByText("triage")).toBeDefined();
     expect(within(reviewCard("Issue 2")).getByText("triage")).toBeDefined();
-    view.unmount();
   });
 
   test("keeps selections across searches and retries only failed items", async () => {
-    const list = mock(async (input: IssueItemsListInput) => ({
-      items: input.search ? [issue("2")] : [issue("1")],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    }));
+    const list = mock(async (input: IssueItemsListInput) =>
+      issuePage(input.search ? [issue("2")] : [issue("1")]),
+    );
     const outcomes: IssueItemsImportResult[] = [
       {
         results: [
@@ -836,18 +594,7 @@ describe("Issue import dialog", () => {
     host.issueItemsList = list;
     host.issueItemsImport = importItems;
 
-    const view = render(
-      <ClientConnectionProvider connection={connectHost()}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={onOpenChange}
-            provider={provider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
-    );
+    render(importDialog(connectHost(), { onOpenChange }));
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Search issues" }), {
@@ -878,16 +625,11 @@ describe("Issue import dialog", () => {
     expect(importItems.mock.calls[1]?.[0].items.map((item) => item.sourceId)).toEqual(["2"]);
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(list.mock.calls.some(([input]) => input.search === "second")).toBe(true);
-    view.unmount();
   });
 
   test("refreshes a changed item outside the current search before retry", async () => {
-    host.issueItemsList = async (input: IssueItemsListInput) => ({
-      items: [issue(input.search ? "2" : "1")],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    });
+    host.issueItemsList = async (input: IssueItemsListInput) =>
+      issuePage([issue(input.search ? "2" : "1")]);
     const get = mock(async () => ({
       ...issue("1"),
       revision: "2",
@@ -910,18 +652,7 @@ describe("Issue import dialog", () => {
     );
     host.issueItemGet = get;
     host.issueItemsImport = importItems;
-    const view = render(
-      <ClientConnectionProvider connection={connectHost()}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={() => {}}
-            provider={provider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
-    );
+    render(importDialog(connectHost()));
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Search issues" }), {
@@ -955,34 +686,17 @@ describe("Issue import dialog", () => {
     expect(importItems.mock.calls[1]?.[0].items).toMatchObject([
       { sourceId: "1", revision: "2", issueType: "bug", labels: ["reviewed"] },
     ]);
-    view.unmount();
   });
 
   test("keeps a closed item failure after refresh rejects it", async () => {
-    host.issueItemsList = async () => ({
-      items: [issue("1")],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    });
+    host.issueItemsList = async () => issuePage([issue("1")]);
     host.issueItemsImport = async () => ({
       results: [{ sourceId: "1", outcome: "failed", reason: "Changed since review." }],
     });
     host.issueItemGet = async () => {
       throw new Error("Issue 1 is closed. Remove it from the selection.");
     };
-    const view = render(
-      <ClientConnectionProvider connection={connectHost()}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={() => {}}
-            provider={provider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
-    );
+    render(importDialog(connectHost()));
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Review tasks" }));
     fireEvent.click(screen.getByRole("button", { name: "Import selected" }));
@@ -990,7 +704,6 @@ describe("Issue import dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh item" }));
     await screen.findByText("Issue 1 is closed. Remove it from the selection.");
     expect(screen.getByText("#1 Issue 1")).toBeDefined();
-    view.unmount();
   });
 
   test("stops a selected item from import when a fresh list reports its Task link", async () => {
@@ -998,28 +711,11 @@ describe("Issue import dialog", () => {
     host.issueItemsList = async () => {
       const source = issue("1");
       if (linked) source.linkedTaskId = "TASK-1";
-      return {
-        items: [source],
-        nextCursor: undefined,
-        searchSupported: true,
-        incompleteResults: false,
-      };
+      return issuePage([source]);
     };
-    host.issueItemsImport = mock(async () => ({ results: [] }));
     const connection = connectHost();
     const queryClient = connection.queryClient;
-    const view = render(
-      <ClientConnectionProvider connection={connection}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open
-            onOpenChange={() => {}}
-            provider={provider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>,
-    );
+    render(importDialog(connection));
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select Issue 1" }));
     linked = true;
@@ -1032,38 +728,23 @@ describe("Issue import dialog", () => {
       ),
     );
     expect(screen.getByTitle("Linked to Task TASK-1")).toBeDefined();
-    view.unmount();
   });
 
   test("refreshes an Azure work item after its deleted Task link is invalidated", async () => {
     let linked = true;
-    const list = mock(async () => ({
-      items: [
+    const list = mock(async () =>
+      issuePage([
         {
           ...issue("1"),
           providerId: "azure_devops" as const,
           linkedTaskId: linked ? "TASK-1" : undefined,
         },
-      ],
-      nextCursor: undefined,
-      searchSupported: true,
-      incompleteResults: false,
-    }));
+      ]),
+    );
     host.issueItemsList = list;
     const connection = connectHost();
     const queryClient = connection.queryClient;
-    const dialog = (open: boolean) => (
-      <ClientConnectionProvider connection={connection}>
-        <SettingsModalProvider>
-          <IssueImportDialog
-            workspaceId="workspace-1"
-            open={open}
-            onOpenChange={() => {}}
-            provider={azureProvider}
-          />
-        </SettingsModalProvider>
-      </ClientConnectionProvider>
-    );
+    const dialog = (open: boolean) => importDialog(connection, { provider: azureProvider, open });
     const view = render(dialog(true));
     await screen.findByTitle("Linked to Task TASK-1");
     view.rerender(dialog(false));
@@ -1076,6 +757,5 @@ describe("Issue import dialog", () => {
     await waitFor(() => expect(checkbox.hasAttribute("disabled")).toBe(false));
     expect(screen.queryByTitle("Linked to Task TASK-1")).toBeNull();
     expect(list).toHaveBeenCalledTimes(2);
-    view.unmount();
   });
 });

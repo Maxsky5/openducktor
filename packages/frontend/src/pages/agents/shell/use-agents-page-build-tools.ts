@@ -66,7 +66,7 @@ export function useAgentsPageBuildTools({
   const conflictLaunch = task ? taskGitConflictLaunch(task) : null;
   const conflictRole =
     task && conflictLaunch ? task.taskWorkflow.role(conflictLaunch.role) : undefined;
-  const gitActionInput: Parameters<typeof useAgentStudioGitActions>[0] = {
+  const gitActions = useAgentStudioGitActions({
     contextKey: buildToolsSnapshot.comparison?.contextKey,
     conflictRecipientLabel: conflictRole?.label ?? "agent",
     checkout: workspaceCheckout,
@@ -80,11 +80,8 @@ export function useAgentsPageBuildTools({
     worktreeStatusSnapshotKey: diffData.statusSnapshotKey ?? null,
     refreshDiffData: buildToolsSnapshot.refreshWorktree,
     applyLocalChanges: buildToolsSnapshot.applyLocalChanges,
-  };
-  if (onResolveGitConflict) {
-    gitActionInput.onResolveGitConflict = onResolveGitConflict;
-  }
-  const gitActions = useAgentStudioGitActions(gitActionInput);
+    onResolveGitConflict,
+  });
 
   return useMemo(() => ({ buildToolsSnapshot, gitActions }), [buildToolsSnapshot, gitActions]);
 }

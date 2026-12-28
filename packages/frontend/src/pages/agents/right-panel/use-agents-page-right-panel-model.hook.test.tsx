@@ -28,6 +28,7 @@ import {
   createAgentSessionFixture,
   createHookHarness,
   createTaskCardFixture,
+  createSelectedSession,
 } from "../agent-studio-test-utils";
 import {
   createBuildToolsSnapshotFixture,
@@ -86,34 +87,6 @@ type SelectedViewOverrides = Partial<HookArgs["selectedView"]> & {
   selectedSessionActivityState?: HookArgs["selectedView"]["selectedSession"]["activityState"];
   selectedSessionSummary?: AgentSessionSummary | null;
 };
-
-const createSelectedSession = (
-  overrides: Partial<HookArgs["selectedView"]["selectedSession"]> = {},
-): HookArgs["selectedView"]["selectedSession"] => ({
-  preparation: { ready: true, error: null },
-  identity: null,
-  activityState: null,
-  selectedModel: null,
-  loadedSession: null,
-  runtimeData: {
-    modelCatalog: null,
-    todos: [],
-    isLoadingModelCatalog: false,
-    catalogError: null,
-    todosError: null,
-    runtimePolicyError: null,
-    contextError: null,
-  },
-  runtimeReadiness: {
-    state: "ready",
-    message: null,
-    isLoadingChecks: false,
-    refreshChecks: async () => {},
-  },
-  transcriptState: { kind: "visible" },
-  sessionAuxiliaryError: null,
-  ...overrides,
-});
 
 const createSelectedView = (overrides: SelectedViewOverrides = {}): HookArgs["selectedView"] => {
   const {

@@ -13,18 +13,14 @@ import type {
   AgentStudioPendingDiscard,
   GitChangeIntent,
   GitConflict,
+  GitDiffRefresh,
 } from "@openducktor/frontend-core/git/contracts";
 import { gitChangeIntentKey } from "@openducktor/frontend-core/git/model/git-change-intent";
 import { refreshWorkspaceFileQueries } from "@openducktor/frontend-core/queries/filesystem";
-import {
-  CONFLICT_LOCK_REASON,
-  type RefreshGitDiffData,
-  toErrorMessage,
-} from "./use-agent-studio-git-action-utils";
+import { CONFLICT_LOCK_REASON, toErrorMessage } from "./use-agent-studio-git-action-utils";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 
 type PendingDiscard = AgentStudioPendingDiscard & {
-  scopeKey: string;
   request: GitChangeSelectionRequest;
 };
 
@@ -44,7 +40,7 @@ type UseAgentStudioGitChangeActionsArgs = {
   /** Why another Git action blocks a change now, such as a running commit or push. */
   otherActionReason: string | null;
   activeGitConflict: GitConflict | null;
-  refreshDiffData: RefreshGitDiffData;
+  refreshDiffData: GitDiffRefresh;
   /** Shows the local changes that a change returned. */
   applyLocalChanges: (changes: GitLocalChanges) => Promise<void>;
   clearActionErrors: () => void;
@@ -85,7 +81,7 @@ const isShownAsPending = (entry: QueuedChange, shown: GitLocalChanges | null): b
  */
 export function useAgentStudioGitChangeActions({
   isCurrentContext,
-  directoryKey: scopeKey,
+  directoryKey,
   checkout,
   workingDir,
   localChanges,
@@ -100,8 +96,7 @@ export function useAgentStudioGitChangeActions({
   const queryClient = useQueryClient();
   const [queued, setQueued] = useState<QueuedChange[]>([]);
   const [changingKey, setChangingKey] = useState<string | null>(null);
-  const [pending, setPending] = useState<PendingDiscard | null>(null);
-  const pendingDiscard = pending?.scopeKey === scopeKey ? pending : null;
+  const [pendingDiscard, setPendingDiscard] = useState<PendingDiscard | null>(null);
   const queue = useRef<Promise<void>>(EMPTY_QUEUE);
   const nextId = useRef(0);
   const latest = useRef<GitLocalChanges | null>(localChanges);
@@ -121,7 +116,7 @@ export function useAgentStudioGitChangeActions({
   }, []);
   useLayoutEffect(() => {
     endQueuedChanges();
-  }, [endQueuedChanges, scopeKey]);
+  }, [endQueuedChanges, directoryKey]);
 
   const changeDisabledReason = useMemo((): string | null => {
     if (!checkout) return "Cannot change files because no repository is selected.";
@@ -284,8 +279,7 @@ export function useAgentStudioGitChangeActions({
         const status = latest.current?.[intent.group].fileStatuses.find(
           (entry) => entry.path === selection.filePath,
         );
-        setPending({
-          scopeKey,
+        setPendingDiscard({
           request,
           group: intent.group,
           selection,
@@ -293,20 +287,12 @@ export function useAgentStudioGitChangeActions({
         });
       });
     },
-    [
-      buildRequest,
-      changeDisabledReason,
-      chunkMoved,
-      enqueue,
-      scopeKey,
-      setActionError,
-      stageOrUnstage,
-    ],
+    [buildRequest, changeDisabledReason, chunkMoved, enqueue, setActionError, stageOrUnstage],
   );
 
   const confirmDiscard = useCallback(async (): Promise<void> => {
     if (!pendingDiscard) return;
-    setPending(null);
+    setPendingDiscard(null);
     if (changeDisabledReason !== null) {
       setActionError("change", changeDisabledReason);
       return;
@@ -318,7 +304,7 @@ export function useAgentStudioGitChangeActions({
   }, [changeDisabledReason, enqueue, pendingDiscard, setActionError, write]);
 
   const cancelDiscard = useCallback((): void => {
-    setPending(null);
+    setPendingDiscard(null);
   }, []);
 
   const pendingChanges = useMemo(

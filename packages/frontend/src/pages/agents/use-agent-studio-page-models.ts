@@ -1,11 +1,11 @@
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
-import type { SessionCreateOption } from "./agents-page-session-tabs";
+import type { AgentSessionCreateOption } from "@/components/features/agents/agent-studio-header.types";
 import type { ChatSettings, RuntimeDescriptor } from "@openducktor/contracts";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { roleFocusArtifact, type WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import { useCallback, useMemo, useState } from "react";
 import type { SessionMcpControlProps } from "@/components/features/agents/session-mcp/session-mcp-control";
-import type { TaskExecutionDocumentPanelModel } from "@/components/features/agents/task-execution-document-panel";
+import type { TaskArtifactsViewProps } from "@/components/features/task-artifacts/task-artifacts";
 import { useActiveWorkspace } from "@/state/app-state-provider";
 import type {
   ArtifactSelection,
@@ -28,7 +28,7 @@ import { useAgentStudioHeaderModel } from "./use-agent-studio-page-submodels";
 type AgentStudioSessionActionsContext = AgentStudioChatSessionActionsContext & {
   handleWorkflowStepSelect: (role: AgentRole, sessionValue: string | null) => void;
   handleSessionSelectionChange: (nextValue: string) => void;
-  handlePrepareMessageFirstSession: (option: SessionCreateOption) => void;
+  handlePrepareMessageFirstSession: (option: AgentSessionCreateOption) => void;
   handleQuickAction: (option: AgentStudioSessionQuickActionOption) => void;
   /** Opens a task workflow from the header, such as the approval modal. */
   runTaskQuickAction: (action: AgentStudioTaskQuickAction) => void;
@@ -67,17 +67,6 @@ export function useAgentStudioPageModels({
     [handleQuickAction, runTaskQuickAction],
   );
 
-  const {
-    workflowSessionByRole,
-    workflowRail,
-    sessionSelectorGroups,
-    sessionSelectorAutofocusByValue,
-    sessionSelectorValue,
-    sessionCreateOptions,
-    quickActions,
-    primaryQuickAction,
-  } = selectedSession.workflow;
-
   const agentStudioHeaderModel = useAgentStudioHeaderModel({
     selectedTask: selectedSession.selectedTask,
     onOpenTaskDetails: selectedSession.selectedTask ? sessionActions.openTaskDetails : null,
@@ -89,16 +78,7 @@ export function useAgentStudioPageModels({
     onSessionSelectionChange: sessionActions.handleSessionSelectionChange,
     onPrepareMessageFirstSession: sessionActions.handlePrepareMessageFirstSession,
     onQuickAction,
-    workflow: {
-      workflowRail,
-      workflowSessionByRole,
-      sessionSelectorAutofocusByValue,
-      sessionSelectorValue,
-      sessionSelectorGroups,
-      sessionCreateOptions,
-      quickActions,
-      primaryQuickAction,
-    },
+    workflow: selectedSession.workflow,
   });
 
   const identity = selectedSession.selectedSession.identity;
@@ -122,16 +102,13 @@ export function useAgentStudioPageModels({
   if (artifactChoice.roleSessionKey !== roleSessionKey) {
     setArtifactChoice({ roleSessionKey, selection: null });
   }
-  const selection =
-    artifactChoice.roleSessionKey === roleSessionKey && artifactChoice.selection !== null
-      ? artifactChoice.selection
-      : defaultArtifactSelection;
+  const selection = artifactChoice.selection ?? defaultArtifactSelection;
   const onSelectionChange = useCallback(
     (nextSelection: ArtifactSelection) =>
       setArtifactChoice({ roleSessionKey, selection: nextSelection }),
     [roleSessionKey],
   );
-  const taskExecutionDocumentPanelModel = useMemo<TaskExecutionDocumentPanelModel | null>(
+  const taskExecutionDocumentPanelModel = useMemo<TaskArtifactsViewProps | null>(
     () => (artifactScope ? { ...artifactScope, selection, onSelectionChange } : null),
     [artifactScope, onSelectionChange, selection],
   );
@@ -142,15 +119,14 @@ export function useAgentStudioPageModels({
     activeWorkspace,
     selectedSession.selectedTask?.runnerId ?? selectedSession.selectedTask?.pendingRunnerId,
   );
-  const selectedSessionIdentity = selectedSession.selectedSession.identity;
   const mcpNotices = selectedSession.selectedSession.loadedSession?.mcpNotices;
   const runtimeKind = modelSelection.selectedModelSelection?.runtimeKind ?? null;
   const runtimeProfileId = modelSelection.selectedModelSelection?.runtimeProfileId;
   const sessionMcpControl = useMemo<SessionMcpControlProps | null>(() => {
-    if (selectedSessionIdentity && activeWorkspaceId) {
+    if (identity && activeWorkspaceId) {
       return {
         mode: "readonly",
-        session: { workspaceId: activeWorkspaceId, ...selectedSessionIdentity },
+        session: { workspaceId: activeWorkspaceId, ...identity },
         mcpNotices,
       };
     }
@@ -174,13 +150,13 @@ export function useAgentStudioPageModels({
     return null;
   }, [
     activeWorkspaceId,
+    identity,
     mcpNotices,
     mcpWorkspaceRef,
     runtimeKind,
     runtimeProfileId,
     selectedSession.role,
     selectedSession.taskId,
-    selectedSessionIdentity,
     sessionActions.draftMcpOverrides,
     sessionActions.isStarting,
     sessionActions.onChangeDraftMcpOverrides,
@@ -200,10 +176,5 @@ export function useAgentStudioPageModels({
     sessionMcpControl,
     taskExecutionDocumentPanelModel,
     agentChatModel,
-  } satisfies {
-    agentStudioHeaderModel: ReturnType<typeof useAgentStudioHeaderModel>;
-    sessionMcpControl: SessionMcpControlProps | null;
-    taskExecutionDocumentPanelModel: TaskExecutionDocumentPanelModel | null;
-    agentChatModel: ReturnType<typeof useAgentStudioChatModel>;
   };
 }

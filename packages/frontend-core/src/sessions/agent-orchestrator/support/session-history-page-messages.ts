@@ -1,3 +1,4 @@
+import { sameItems } from "../../../lib/same-items";
 import type { AgentSessionHistoryPage } from "@openducktor/core";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import type {
@@ -305,10 +306,7 @@ export const applyLoadedSessionHistoryPage = (
       reconciledTailItems.push(item);
     }
     const combined = [...nextEarlierPrefix, ...reconciledTailItems];
-    const unchanged =
-      combined.length === session.messages.items.length &&
-      combined.every((message, index) => message === session.messages.items[index]);
-    mergedBase = unchanged
+    mergedBase = sameItems(combined, session.messages.items)
       ? session.messages
       : createSessionMessagesState(
           session.externalSessionId,

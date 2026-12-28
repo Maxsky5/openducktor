@@ -165,7 +165,6 @@ const resolveRouteSession = ({
     hasExplicitRoleParam,
     roleFromQuery,
     selectedTask: routeSelectedTask,
-    sessionlessRole: roleFromQuery,
   }).sessionSummary;
 };
 

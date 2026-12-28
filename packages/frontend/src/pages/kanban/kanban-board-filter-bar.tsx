@@ -1,6 +1,6 @@
-import { issueTypeSchema, type TaskPriority } from "@openducktor/contracts";
+import type { TaskPriority } from "@openducktor/contracts";
 import { Blocks, Flag, Tag, X } from "lucide-react";
-import { type ReactElement, useId, useMemo, useRef } from "react";
+import { type ReactElement, useId, useRef } from "react";
 import {
   KanbanFilterMenu,
   type KanbanFilterOption,
@@ -42,10 +42,7 @@ export function KanbanBoardFilterBar({ filter }: KanbanBoardFilterBarProps): Rea
       searchRef.current?.select();
     },
   });
-  const labelOptions = useMemo(
-    () => filter.labelOptions.map((label) => ({ value: label, label })),
-    [filter.labelOptions],
-  );
+  const labelOptions = filter.labelOptions.map((label) => ({ value: label, label }));
 
   const issueTypeOptions = filter.issueTypeOptions.map((choice) => {
     const style = issueTypeStyle({ id: choice.value, label: choice.label, icon: choice.icon });
@@ -87,9 +84,7 @@ export function KanbanBoardFilterBar({ filter }: KanbanBoardFilterBarProps): Rea
         options={issueTypeOptions}
         selected={filter.value.issueTypes}
         disabled={filter.isDisabled}
-        onSelectedChange={(issueTypes) =>
-          filter.onChange({ issueTypes: issueTypes.map((value) => issueTypeSchema.parse(value)) })
-        }
+        onSelectedChange={(issueTypes) => filter.onChange({ issueTypes })}
       />
       <KanbanFilterMenu
         name="Priority"

@@ -1,3 +1,4 @@
+import { sameItems } from "../../lib/same-items";
 import { ODT_TASK_READ_TOOL_NAMES, type OdtToolName } from "@openducktor/contracts";
 import type { ToolMeta } from "../messages/agent-chat-message-card-model.types";
 import { buildTaskToolSummary } from "../messages/agent-chat-task-tool-model";
@@ -384,9 +385,6 @@ export type ToolRunSegment =
 // The runs of the last groups, by classifier and by the first row of each run.
 const knownRuns = new WeakMap<ToolRunClassifier, WeakMap<ToolRunRow, ToolRun>>();
 
-const hasSameRows = (left: readonly ToolRunRow[], right: readonly ToolRunRow[]): boolean =>
-  left.length === right.length && left.every((row, index) => row === right[index]);
-
 const readToolRun = (
   first: ToolRunRow,
   rows: readonly ToolRunRow[],
@@ -398,7 +396,7 @@ const readToolRun = (
     knownRuns.set(classify, known);
   }
   const previous = known.get(first);
-  if (previous && hasSameRows(previous.rows, rows)) return previous;
+  if (previous && sameItems(previous.rows, rows)) return previous;
   const run: ToolRun = { runKey: first.key, rows, summary: summarizeToolRun(rows, classify) };
   known.set(first, run);
   return run;

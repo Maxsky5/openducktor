@@ -20,7 +20,6 @@ import {
   selectPrimaryAgentStudioQuickAction,
 } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
 import {
-  type AgentSessionWorkflowSummary,
   buildLatestSessionByRoleMap,
   buildLiveSessionByRoleMap,
   buildSessionCreateOptions,
@@ -40,7 +39,6 @@ type BuildWorkflowModelContextArgs = {
 };
 
 export type WorkflowModelContext = {
-  workflowSessionByRole: Record<AgentRole, AgentSessionWorkflowSummary | null>;
   /** The workflow rail. Each role shows its latest session. */
   workflowRail: WorkflowRailStep<string>[];
   sessionSelectorGroups: ComboboxGroup[];
@@ -114,7 +112,6 @@ export const buildWorkflowModelContext = ({
   });
 
   return {
-    workflowSessionByRole,
     workflowRail,
     sessionSelectorGroups,
     sessionSelectorAutofocusByValue,

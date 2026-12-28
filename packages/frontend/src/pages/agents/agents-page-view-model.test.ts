@@ -105,12 +105,6 @@ describe("agents-page-view-model", () => {
     const model = buildAgentStudioHeaderModel({
       selectedTask: createTaskCard("task-1"),
       onOpenTaskDetails: mock(() => {}),
-      roleOptions: [
-        { role: "qa", label: "Review option", icon: Sparkles },
-        { role: "build", label: "Implementation option", icon: Sparkles },
-        { role: "planner", label: "Plan option", icon: Sparkles },
-        { role: "spec", label: "Specification option", icon: Sparkles },
-      ],
       workflowRail: buildWorkflowRail(createTaskCard("task-1"), (role) =>
         role === "spec"
           ? {
@@ -121,12 +115,6 @@ describe("agents-page-view-model", () => {
           : { session: null, liveSession: "none", waitingOnBackground: false },
       ),
       selectedRole: "spec",
-      workflowSessionByRole: {
-        spec: activeSessionSummary,
-        planner: null,
-        build: null,
-        qa: null,
-      },
       onWorkflowStepSelect,
       onSessionSelectionChange,
       sessionSelectorAutofocusByValue: {
@@ -172,15 +160,8 @@ describe("agents-page-view-model", () => {
     const model = buildAgentStudioHeaderModel({
       selectedTask: null,
       onOpenTaskDetails: mock(() => {}),
-      roleOptions: [],
       workflowRail: [],
       selectedRole: null,
-      workflowSessionByRole: {
-        spec: null,
-        planner: null,
-        build: null,
-        qa: null,
-      },
       onWorkflowStepSelect: mock(() => {}),
       onSessionSelectionChange: mock(() => {}),
       sessionSelectorAutofocusByValue: {},
@@ -196,6 +177,7 @@ describe("agents-page-view-model", () => {
       isStarting: false,
     });
 
+    expect(model.taskTitle).toBeNull();
     expect(model.onOpenTaskDetails).toBeNull();
   });
 });

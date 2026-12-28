@@ -46,7 +46,6 @@ type UseAgentStudioSelectedSessionViewArgs = {
   routeSessionResolution: AgentStudioRouteSessionResolution;
   hasExplicitRoleSelection: boolean;
   roleSelection: AgentRole | null;
-  sessionlessRole: AgentRole | null;
   keepExplicitRoleSessionless: boolean;
   sessionIdentityFromRoute: AgentSessionIdentity | null;
   repoSettings: RepoSettingsInput | null;
@@ -139,7 +138,6 @@ export function useAgentStudioSelectedSessionView({
   routeSessionResolution,
   hasExplicitRoleSelection,
   roleSelection,
-  sessionlessRole,
   keepExplicitRoleSessionless,
   sessionIdentityFromRoute,
   repoSettings,
@@ -156,7 +154,6 @@ export function useAgentStudioSelectedSessionView({
       hasExplicitRoleParam: hasExplicitRoleSelection,
       roleFromQuery: roleSelection,
       selectedTask,
-      sessionlessRole,
       keepExplicitRoleSessionless,
     });
   }, [
@@ -164,7 +161,6 @@ export function useAgentStudioSelectedSessionView({
     hasExplicitRoleSelection,
     keepExplicitRoleSessionless,
     roleSelection,
-    sessionlessRole,
     sessionIdentityFromRoute,
     selectedTask,
     sessionSummaries,

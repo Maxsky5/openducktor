@@ -4,7 +4,7 @@ import {
   type SessionMentionScope,
   useSessionMentionScope,
 } from "@openducktor/frontend-core/sessions/composer/session-mentions";
-import type { SessionCreateOption } from "./agents-page-session-tabs";
+import type { AgentSessionCreateOption } from "@/components/features/agents/agent-studio-header.types";
 import type { AgentChatSend } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import { useAgentChatSend } from "@openducktor/frontend-core/sessions/send/use-agent-chat-send";
 import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
@@ -124,8 +124,7 @@ export type UseAgentStudioSessionActionsResult = {
   onReplyApproval: (requestId: string, outcome: RuntimeApprovalReplyOutcome) => Promise<void>;
   handleWorkflowStepSelect: (role: AgentRole, sessionValue: string | null) => void;
   handleSessionSelectionChange: (nextValue: string) => void;
-  handleCreateSession: (option: SessionCreateOption) => void;
-  handlePrepareMessageFirstSession: (option: SessionCreateOption) => void;
+  handlePrepareMessageFirstSession: (option: AgentSessionCreateOption) => void;
   handleQuickAction: (option: AgentStudioSessionQuickActionOption) => void;
 };
 
@@ -178,21 +177,6 @@ function resolveSessionActionDerivedValues(input: {
       : input.loadedSession?.sessionAssociation;
   return { kickoffLabel, canStopSession, questionSessionScope };
 }
-/** The task context of the composer, with the active session ID once a session is selected. */
-const currentTaskSession = (
-  taskId: string | null | undefined,
-  identity: { externalSessionId: string } | null,
-) => {
-  const trimmedTaskId = taskId?.trim();
-  if (!trimmedTaskId) return null;
-  return identity
-    ? {
-        kind: "task" as const,
-        taskId: trimmedTaskId,
-        externalSessionId: identity.externalSessionId,
-      }
-    : { kind: "task" as const, taskId: trimmedTaskId };
-};
 
 export function useAgentStudioSessionActions({
   activeWorkspaceId,
@@ -239,7 +223,15 @@ export function useAgentStudioSessionActions({
       }),
     [agentStudioReady, isActiveTaskReady, selectedTask, taskId],
   );
-  const sessionStartInput: Parameters<typeof useAgentStudioSessionStartFlow>[0] = {
+  const {
+    isStarting,
+    sessionStartModal,
+    humanReviewFeedbackModal,
+    startSessionRequest,
+    startPreparedSession,
+    startLaunchKickoff,
+    handleQuickAction,
+  } = useAgentStudioSessionStartFlow({
     taskId,
     role,
     launchActionId,
@@ -248,24 +240,12 @@ export function useAgentStudioSessionActions({
     sessionsForTask,
     selectedTask,
     canStartRole,
-    isSessionWorking: sessionState.isSessionWorking,
     selectionForNewSession,
     workspaceId: activeWorkspaceId,
     workspace,
     runSessionStartWorkflow,
     scheduleQueryUpdate,
-  };
-
-  const {
-    isStarting,
-    sessionStartModal,
-    humanReviewFeedbackModal,
-    startSessionRequest,
-    startPreparedSession,
-    startLaunchKickoff,
-    handleCreateSession,
-    handleQuickAction,
-  } = useAgentStudioSessionStartFlow(sessionStartInput);
+  });
 
   const stableSelectedSessionIdentity = useStableAgentSessionIdentity(selectedSessionIdentity);
   const { draftMcpOverrides, setDraftMcpOverrides } = useDraftSessionMcpOverrides({
@@ -304,7 +284,7 @@ export function useAgentStudioSessionActions({
   const runnerChoice = useRunnerSelection(workspace, selectedTask);
   const sessionMentionScope = useSessionMentionScope(
     activeWorkspaceId,
-    currentTaskSession(taskId, stableSelectedSessionIdentity),
+    { kind: "task", taskId, externalSessionId: stableSelectedSessionIdentity?.externalSessionId },
     stableSelectedSessionIdentity?.workingDirectory,
     stableSelectedSessionIdentity?.runnerId ?? runnerChoice.runnerId,
   );
@@ -327,10 +307,9 @@ export function useAgentStudioSessionActions({
     handoff,
   });
 
-  const isSessionWorking = sessionState.isSessionWorking;
   const canPrepareMessageFirstSession = useCallback(
     // A draft can choose another runtime before its first Send.
-    (option: SessionCreateOption): boolean =>
+    (option: AgentSessionCreateOption): boolean =>
       Boolean(taskId) && isActiveTaskReady && isRoleAvailableForTask(selectedTask, option.role),
     [isActiveTaskReady, selectedTask, taskId],
   );
@@ -374,7 +353,6 @@ export function useAgentStudioSessionActions({
     canStartSession: role !== null && canStartRole(role),
     launchActionId,
   });
-  const canResumeSession = sessionState.canResumeSession;
 
   const onCancelAutoResume = useCallback(
     (stopId: string): Promise<void> =>
@@ -398,7 +376,7 @@ export function useAgentStudioSessionActions({
     isSubmittingQuestionByRequestId,
     isSubmittingApprovalByRequestId,
     approvalReplyErrorByRequestId,
-    isSessionWorking,
+    isSessionWorking: sessionState.isSessionWorking,
     isWaitingInput: sessionState.isWaitingInput,
     messageDelivery,
     draftMcpOverrides,
@@ -407,7 +385,7 @@ export function useAgentStudioSessionActions({
     canUseKickoffPrompt,
     kickoffLabel,
     canStopSession,
-    canResumeSession,
+    canResumeSession: sessionState.canResumeSession,
     isResumingSession,
     resumeSessionError,
     persistentResumeError,
@@ -418,7 +396,6 @@ export function useAgentStudioSessionActions({
     onReplyApproval,
     handleWorkflowStepSelect,
     handleSessionSelectionChange,
-    handleCreateSession,
     handlePrepareMessageFirstSession,
     handleQuickAction,
   };

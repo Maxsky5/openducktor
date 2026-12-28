@@ -132,7 +132,6 @@ export function useAgentStudioSelectionController({
     routeSessionResolution: navigationState.routeSessionResolution,
     hasExplicitRoleSelection: navigationState.view.hasExplicitRoleSelection,
     roleSelection: navigationState.view.role,
-    sessionlessRole: navigationState.view.role,
     keepExplicitRoleSessionless: navigationState.view.keepExplicitRoleSessionless,
     sessionIdentityFromRoute: navigationState.view.sessionIdentity,
     repoSettings,

@@ -1,28 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { RepoAgentDefaultInput, RepoSettingsInput } from "../types/session-slices";
+import type { RepoAgentDefaultInput } from "../types/session-slices";
+import { createRepoSettingsInputFixture } from "../test-support/shared-test-fixtures";
 import {
   normalizeRepoAgentDefaultForSave,
   pickRepoAgentDefault,
   repoAgentDefaultRuntimeKindError,
   resolveConfiguredAgentRuntimeKind,
 } from "./repo-agent-defaults";
-
-const createRepoSettings = (overrides: Partial<RepoSettingsInput> = {}): RepoSettingsInput => ({
-  worktreeBasePath: "",
-  branchPrefix: "",
-  defaultModel: null,
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  beforeWorktreeRemovalHooks: [],
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  agentDefaults: {
-    spec: null,
-    planner: null,
-    build: null,
-    qa: null,
-  },
-  ...overrides,
-});
 
 describe("repo-agent-defaults", () => {
   test("picks the role default before the repository default model", () => {
@@ -49,7 +33,7 @@ describe("repo-agent-defaults", () => {
   test("resolves role runtime kind before repository default runtime kind", () => {
     expect(
       resolveConfiguredAgentRuntimeKind(
-        createRepoSettings({
+        createRepoSettingsInputFixture({
           agentDefaults: {
             spec: null,
             planner: null,
@@ -71,7 +55,7 @@ describe("repo-agent-defaults", () => {
   test("falls back to the repository default model runtime kind", () => {
     expect(
       resolveConfiguredAgentRuntimeKind(
-        createRepoSettings({
+        createRepoSettingsInputFixture({
           defaultModel: {
             runtimeKind: "codex",
             providerId: "openai",

@@ -115,7 +115,6 @@ describe("Agent Studio view session selection", () => {
       hasExplicitRoleParam: true,
       roleFromQuery: "build",
       selectedTask: createTaskCardFixture({ id: "task-1", status: "in_progress" }),
-      sessionlessRole: "build",
     });
 
     expect(loadingSelection).toEqual({
@@ -131,7 +130,6 @@ describe("Agent Studio view session selection", () => {
       hasExplicitRoleParam: true,
       roleFromQuery: "build",
       selectedTask: createTaskCardFixture({ id: "task-1", status: "in_progress" }),
-      sessionlessRole: "build",
     });
 
     expect(materializedSelection.sessionSummary).toBe(sessionSummary);
@@ -157,7 +155,6 @@ describe("Agent Studio view session selection", () => {
       hasExplicitRoleParam: true,
       roleFromQuery: "build",
       selectedTask: createTaskCardFixture({ id: "task-1", status: "in_progress" }),
-      sessionlessRole: "build",
     });
 
     expect(selection).toEqual({
@@ -193,7 +190,6 @@ describe("Agent Studio view session selection", () => {
         hasExplicitRoleParam: true,
         roleFromQuery: "build",
         selectedTask: createTaskCardFixture({ id: "task-1", status: "in_progress" }),
-        sessionlessRole: "build",
       }).sessionIdentity?.externalSessionId,
     ).toBe("session-summary");
     expect(
@@ -204,7 +200,6 @@ describe("Agent Studio view session selection", () => {
         hasExplicitRoleParam: true,
         roleFromQuery: "planner",
         selectedTask: createTaskCardFixture({ id: "task-1", status: "ready_for_dev" }),
-        sessionlessRole: "planner",
       }).sessionIdentity?.externalSessionId,
     ).toBeUndefined();
     expect(
@@ -215,7 +210,6 @@ describe("Agent Studio view session selection", () => {
         hasExplicitRoleParam: false,
         roleFromQuery: "build",
         selectedTask: createTaskCardFixture({ id: "task-1", status: "in_progress" }),
-        sessionlessRole: "build",
       }).sessionIdentity?.externalSessionId,
     ).toBeUndefined();
   });

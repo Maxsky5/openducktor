@@ -10,11 +10,7 @@ import {
   type TerminalCreateResponse,
   type TerminalCloseResponse,
 } from "@openducktor/contracts";
-import {
-  createHostClient,
-  type HostClient,
-  HostTerminalClientError,
-} from "@openducktor/host-client";
+import { type HostClient, HostTerminalClientError } from "@openducktor/host-client";
 import { remoteError } from "@openducktor/host-client/remote";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, useLayoutEffect } from "react";
@@ -26,7 +22,7 @@ import {
   terminalCreation,
 } from "../test-support/terminal-bridge-fake";
 import { setupTestingLibraryFakeTimers } from "../test-support/testing-library-fake-timers";
-import { useTerminals, type TerminalDependencies, type TerminalScope } from "./use-terminals";
+import { useTerminals, type TerminalScope } from "./use-terminals";
 
 setupTestingLibraryFakeTimers();
 
@@ -698,7 +694,6 @@ describe("useTerminals", () => {
   });
 
   test("keeps Workspace Session tabs separate through switches and a renderer remount", async () => {
-    const unavailable = createUnavailableHost();
     const terminals: TerminalSummary[] = [
       {
         terminalId: "task-terminal",
@@ -728,38 +723,28 @@ describe("useTerminals", () => {
           ),
         };
       },
-    };
-    const dependencies: NonNullable<Parameters<typeof useTerminals>[1]> = {
-      hostClient: {
-        ...unavailable.client,
-        terminalCreate: async (request) => {
-          const terminalId = `session-terminal-${terminals.length}`;
-          const summary: TerminalSummary = {
-            terminalId,
-            label: request.workingDir,
-            context: request.context,
-            initialWorkingDir: request.workingDir,
-            createdAt: "2026-07-19T00:00:00.000Z",
-            lifecycle: "running",
-            exit: null,
-            startedBy: "user",
-          };
-          terminals.push(summary);
-          return terminalCreation(
-            summary,
-            terminals.filter(
-              (known) => JSON.stringify(known.context) === JSON.stringify(summary.context),
-            ),
-          );
-        },
-      },
-      terminalBridge: {
-        connect: async (_onFrame, onStateChange) => {
-          onStateChange("connected");
-          return { send: async () => undefined, close: () => undefined };
-        },
+      terminalCreate: async (request) => {
+        const terminalId = `session-terminal-${terminals.length}`;
+        const summary: TerminalSummary = {
+          terminalId,
+          label: request.workingDir,
+          context: request.context,
+          initialWorkingDir: request.workingDir,
+          createdAt: "2026-07-19T00:00:00.000Z",
+          lifecycle: "running",
+          exit: null,
+          startedBy: "user",
+        };
+        terminals.push(summary);
+        return terminalCreation(
+          summary,
+          terminals.filter(
+            (known) => JSON.stringify(known.context) === JSON.stringify(summary.context),
+          ),
+        );
       },
     };
+    const { terminalBridge } = createTerminalBridgeFake();
     let latest: ReturnType<typeof useTerminals> | null = null;
     const Harness = ({ sessionId }: { sessionId: string | null }) => {
       latest = useTerminals(
@@ -779,7 +764,7 @@ describe("useTerminals", () => {
             : null,
           isScopeLoading: false,
         },
-        dependencies,
+        { terminalBridge },
       );
       return null;
     };
@@ -1066,22 +1051,13 @@ describe("useTerminals", () => {
   });
 
   test("commits the terminal consumer once when the scope changes", async () => {
-    const unavailable = createUnavailableHost();
     const connection = createTestClientConnection({
       client: {
         systemGetPlatform: async () => "darwin",
         terminalList: async () => ({ hostInstanceId: "host-1", revision: 1, terminals: [] }),
       },
     });
-    const dependencies: NonNullable<Parameters<typeof useTerminals>[1]> = {
-      hostClient: unavailable.client,
-      terminalBridge: {
-        connect: async (_onFrame, onStateChange) => {
-          onStateChange("connected");
-          return { send: async () => undefined, close: () => undefined };
-        },
-      },
-    };
+    const { terminalBridge } = createTerminalBridgeFake();
     let consumerCommits = 0;
     let latest: ReturnType<typeof useTerminals> | null = null;
     const getLatest = (): ReturnType<typeof useTerminals> => {
@@ -1106,7 +1082,7 @@ describe("useTerminals", () => {
           },
           isScopeLoading: false,
         },
-        dependencies,
+        { terminalBridge },
       );
       return <TerminalConsumer />;
     };
@@ -1165,23 +1141,20 @@ function renderModel(
     retryScope: () => {},
   },
 ) {
-  const unavailable = createUnavailableHost();
-  const terminalCreate = mock(unavailable.client.terminalCreate);
-  const terminalRunAction = mock(unavailable.client.terminalRunAction);
-  const terminalClose = mock(unavailable.client.terminalClose);
+  const terminalCreate = mock<HostClient["terminalCreate"]>(unexpectedCommand);
+  const terminalRunAction = mock<HostClient["terminalRunAction"]>(unexpectedCommand);
+  const terminalClose = mock<HostClient["terminalClose"]>(unexpectedCommand);
   const bridge = createTerminalBridgeFake();
+  const dependencies = { terminalBridge: bridge.terminalBridge };
   const connection = createTestClientConnection({
-    client: { systemGetPlatform: async () => "darwin", terminalList },
-  });
-  const dependencies: TerminalDependencies = {
-    hostClient: {
-      ...unavailable.client,
+    client: {
+      systemGetPlatform: async () => "darwin",
+      terminalList,
       terminalCreate,
       terminalRunAction,
       terminalClose,
     },
-    terminalBridge: bridge.terminalBridge,
-  };
+  });
   const view = renderHook(
     ({ scope, isScopeLoading }: { scope: TerminalScope; isScopeLoading: boolean }) =>
       useTerminals({ scope, isScopeLoading, ...scopeLoad }, dependencies),
@@ -1246,11 +1219,7 @@ function testAction(overrides: Partial<RepoAction> = {}): RepoAction {
   };
 }
 
-/** A host whose commands fail until a test replaces them. */
-function createUnavailableHost() {
-  return {
-    client: createHostClient(async (command) => {
-      throw new Error(`The test host has no handler for '${command}'.`);
-    }),
-  };
+/** The default of a terminal command. A test replaces it. */
+async function unexpectedCommand(): Promise<never> {
+  throw new Error("Unexpected terminal command.");
 }

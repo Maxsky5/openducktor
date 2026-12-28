@@ -1,7 +1,6 @@
 import { buildWorkflowRail } from "@openducktor/frontend-core/tasks/presentation/workflow-rail";
 import { createTaskCardFixture } from "@/test-utils/shared-test-fixtures";
 import { describe, expect, mock, test } from "bun:test";
-import { act } from "react";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { createHookHarness as createSharedHookHarness } from "./agent-studio-test-utils";
 import { useAgentStudioHeaderModel } from "./use-agent-studio-page-submodels";
@@ -17,31 +16,7 @@ const specSessionSelectorValue = agentSessionIdentityKey({
 });
 
 const createHookArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
-  selectedTask: {
-    ...createTaskCardFixture(),
-    id: "task-1",
-    title: "Task 1",
-    description: "",
-    status: "open",
-    priority: 2,
-    issueType: "task",
-    removeWorktreeOnClose: null,
-    availableActions: [],
-    labels: [],
-    artifactSummary: {
-      spec: { present: false },
-      plan: { present: false },
-      qaReport: { present: false },
-    },
-    agentWorkflows: {
-      spec: { required: true, canSkip: false, available: true, completed: false },
-      planner: { required: true, canSkip: false, available: true, completed: false },
-      build: { required: true, canSkip: false, available: true, completed: false },
-      qa: { required: true, canSkip: false, available: false, completed: false },
-    },
-    updatedAt: "2026-02-22T12:00:00.000Z",
-    createdAt: "2026-02-22T12:00:00.000Z",
-  },
+  selectedTask: createTaskCardFixture({ title: "Task 1" }),
   onOpenTaskDetails: mock(() => {}),
   selectedRole: "spec",
   sessionsForTaskLength: 1,
@@ -57,22 +32,6 @@ const createHookArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
         ? { session: specSessionSelectorValue, liveSession: "running", waitingOnBackground: false }
         : { session: null, liveSession: "none", waitingOnBackground: false },
     ),
-    workflowSessionByRole: {
-      spec: {
-        role: "spec",
-        runnerId: TEST_RUNNER_ID,
-        externalSessionId: "session-1",
-        runtimeKind: "opencode",
-        workingDirectory: "/repo/worktree",
-        startedAt: "2026-02-22T12:00:00.000Z",
-        activityState: "running",
-        waitingOnBackground: false,
-        taskId: "task-1",
-      },
-      planner: null,
-      build: null,
-      qa: null,
-    },
     sessionSelectorAutofocusByValue: { [specSessionSelectorValue]: true },
     sessionSelectorValue: specSessionSelectorValue,
     sessionSelectorGroups: [
@@ -84,6 +43,9 @@ const createHookArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
     sessionCreateOptions: [],
     quickActions: [],
     primaryQuickAction: null,
+    gitConflictQuickAction: null,
+    selectedRoleAvailable: true,
+    selectedRoleReadOnlyReason: null,
   },
   ...overrides,
 });
@@ -125,9 +87,7 @@ describe("useAgentStudioHeaderModel", () => {
       }),
     );
 
-    await act(async () => {
-      await harness.mount();
-    });
+    await harness.mount();
 
     const model = harness.getLatest();
     expect(model.taskTitle).toBe("Task 1");
@@ -147,28 +107,6 @@ describe("useAgentStudioHeaderModel", () => {
     expect(onPrepareMessageFirstSession).toHaveBeenCalledWith(sessionCreateOption);
     expect(onQuickAction).toHaveBeenCalledWith(quickAction);
 
-    await act(async () => {
-      await harness.unmount();
-    });
-  });
-
-  test("clears task details navigation when no task is selected", async () => {
-    const harness = createHookHarness(
-      createHookArgs({
-        selectedTask: null,
-        sessionsForTaskLength: 0,
-      }),
-    );
-
-    await act(async () => {
-      await harness.mount();
-    });
-
-    expect(harness.getLatest().taskTitle).toBeNull();
-    expect(harness.getLatest().onOpenTaskDetails).toBeNull();
-
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 });

@@ -10,12 +10,12 @@ import { SettingsModalProvider } from "@/components/features/settings/settings-m
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
 import { DirtyFileTabs } from "@/test-utils/dirty-file-tabs";
 import { WorkspaceStateContext } from "@/state/app-state-contexts";
-import {
-  NotificationContext,
-  type NotificationContextValue,
-} from "@/state/notifications/notification-context";
+import { NotificationContext } from "@/state/notifications/notification-context";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
-import { createWireTaskCardFixture } from "@/test-utils/shared-test-fixtures";
+import {
+  createWireTaskCardFixture,
+  createNotificationContextFixture,
+} from "@/test-utils/shared-test-fixtures";
 import { NotificationNavigationRegistrar } from "./notification-navigation";
 import {
   type WorkspaceDialogRequest,
@@ -79,33 +79,12 @@ const renderRegistrar = (
       throw new Error("Not used in this test");
     },
   } satisfies WorkspaceStateContextValue;
-  const notificationContext = {
-    deliveryFailure: null,
-    getCapability: async () => ({
-      platform: "unavailable" as const,
-      supported: false,
-      permission: "not_applicable" as const,
-      canGuaranteeSilent: false,
-      canOpenSystemSettings: false,
-    }),
-    requestPermission: async () => {
-      throw new Error("Unexpected notification permission request.");
-    },
-    openSystemSettings: async () => {},
-    previewCue: async () => {},
-    testInApp: async () => {},
-    testOs: async () => ({ status: "shown" as const }),
-    registerNavigator: (navigator: NonNullable<typeof navigateToNotification>) => {
+  const notificationContext = createNotificationContextFixture({
+    registerNavigator: (navigator) => {
       navigateToNotification = navigator;
       return () => (navigateToNotification = undefined);
     },
-    sessionStartNotifications: {
-      publishSessionStarted: () => {},
-      publishSessionError: async () => true,
-      markInAppFeedbackHandled: () => {},
-      reportFailure: () => {},
-    },
-  } satisfies NotificationContextValue;
+  });
 
   const view = render(
     <MemoryRouter initialEntries={["/sessions?workspace=first&kind=workspace&session=first"]}>

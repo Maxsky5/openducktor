@@ -5,7 +5,6 @@ import {
   type ResolvedTaskCard as TaskCard,
   launchSessionCommand,
 } from "@openducktor/workflows";
-import type { SessionCreateOption } from "../agents-page-session-tabs";
 import { useSessionStartContext } from "@openducktor/frontend-core/sessions/start/use-session-start-context";
 import type { AgentModelSelection } from "@openducktor/core";
 import { useCallback } from "react";
@@ -51,7 +50,6 @@ type UseAgentStudioSessionStartFlowArgs = {
   sessionsForTask: AgentSessionSummary[];
   selectedTask: TaskCard | null;
   canStartRole: CanStartRole;
-  isSessionWorking: boolean;
   selectionForNewSession: AgentModelSelection | null;
   workspaceId: string | null;
   workspace: LaunchWorkspace | null;
@@ -71,7 +69,6 @@ export function useAgentStudioSessionStartFlow({
   sessionsForTask,
   selectedTask,
   canStartRole,
-  isSessionWorking,
   selectionForNewSession,
   workspaceId,
   workspace,
@@ -276,7 +273,7 @@ export function useAgentStudioSessionStartFlow({
     [runSessionStartRequest],
   );
 
-  const { humanReviewFeedbackModal, shouldInterceptCreateSession, openHumanReviewFeedback } =
+  const { humanReviewFeedbackModal, openHumanReviewFeedback } =
     useAgentStudioHumanReviewFeedbackFlow({
       workspaceId,
       taskId,
@@ -309,53 +306,6 @@ export function useAgentStudioSessionStartFlow({
       return;
     }
   }, [canStartRole, openHumanReviewFeedback, launchActionId, role, runSessionStart, selectedTask]);
-
-  const handleCreateSession = useCallback(
-    (option: SessionCreateOption): void => {
-      const { role: nextRole, launchActionId: nextLaunchActionId } = option;
-      if (selectedSessionIdentity && isSessionWorking) {
-        return;
-      }
-
-      if (!canStartRole(nextRole)) {
-        return;
-      }
-
-      void runGatedSessionStartRequest({
-        taskId,
-        role: nextRole,
-        launchActionId: nextLaunchActionId,
-        postStartAction:
-          selectedTask &&
-          launchSessionCommand(selectedTask.taskWorkflow.launchDefinition(nextLaunchActionId)) ===
-            "send_message"
-            ? "send_message"
-            : "kickoff",
-      });
-    },
-    [
-      canStartRole,
-      isSessionWorking,
-      runGatedSessionStartRequest,
-      selectedSessionIdentity,
-      taskId,
-      selectedTask,
-    ],
-  );
-
-  const handleCreateSessionWithHumanFeedback = useCallback(
-    (option: SessionCreateOption): void => {
-      if (shouldInterceptCreateSession(option)) {
-        if (!canStartRole(option.role)) {
-          return;
-        }
-        openHumanReviewFeedback(option.launchActionId);
-        return;
-      }
-      handleCreateSession(option);
-    },
-    [canStartRole, handleCreateSession, openHumanReviewFeedback, shouldInterceptCreateSession],
-  );
 
   const handleQuickAction = useCallback(
     (option: AgentStudioSessionQuickActionOption): void => {
@@ -401,7 +351,6 @@ export function useAgentStudioSessionStartFlow({
     startSessionRequest,
     startPreparedSession,
     startLaunchKickoff,
-    handleCreateSession: handleCreateSessionWithHumanFeedback,
     handleQuickAction,
   } satisfies {
     isStarting: boolean;
@@ -414,7 +363,6 @@ export function useAgentStudioSessionStartFlow({
       input: Parameters<RunSessionStartWorkflow>[0],
     ) => Promise<SessionStartWorkflowResult | undefined>;
     startLaunchKickoff: () => Promise<void>;
-    handleCreateSession: (option: SessionCreateOption) => void;
     handleQuickAction: (option: AgentStudioSessionQuickActionOption) => void;
   };
 }

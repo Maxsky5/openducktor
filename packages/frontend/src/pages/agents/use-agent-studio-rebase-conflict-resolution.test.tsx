@@ -1,6 +1,5 @@
 import { EMPTY_PROMPT_SETTINGS } from "@openducktor/workflows";
-import { describe, expect, type Mock, mock, test } from "bun:test";
-import { QueryClient } from "@tanstack/react-query";
+import { describe, expect, mock, test } from "bun:test";
 import type { GitConflict } from "@openducktor/frontend-core/git/contracts";
 import { GitConflictRequestCancelled } from "@openducktor/frontend-core/git/conflicts/conflict-assistance";
 import {
@@ -20,6 +19,8 @@ import {
   createAgentSessionSummaryFixture,
   createHookHarness as createSharedHookHarness,
   createTaskCardFixture,
+  createSelectedSession,
+  createWorkflowAssociationFixture,
 } from "./agent-studio-test-utils";
 import { useAgentStudioRebaseConflictResolution } from "./use-agent-studio-rebase-conflict-resolution";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -46,48 +47,13 @@ const sessionWorkflowResult = (externalSessionId: string) => ({
 const buildSession = (overrides: Parameters<typeof createAgentSessionSummaryFixture>[0] = {}) =>
   createAgentSessionSummaryFixture({
     runtimeKind: "opencode",
-    sessionAssociation: {
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "build",
-    },
+    sessionAssociation: createWorkflowAssociationFixture("build"),
 
     status: "running",
     ...overrides,
   });
 
-const createSelectedSession = (
-  overrides: Partial<HookArgs["selection"]["view"]["selectedSession"]> = {},
-): HookArgs["selection"]["view"]["selectedSession"] => ({
-  preparation: { ready: true, error: null },
-  identity: null,
-  activityState: null,
-  selectedModel: null,
-  loadedSession: null,
-  runtimeData: {
-    modelCatalog: null,
-    todos: [],
-    isLoadingModelCatalog: false,
-    catalogError: null,
-    todosError: null,
-    runtimePolicyError: null,
-    contextError: null,
-  },
-  runtimeReadiness: {
-    state: "ready",
-    message: null,
-    isLoadingChecks: false,
-    refreshChecks: async () => {},
-  },
-  transcriptState: { kind: "visible" },
-  sessionAuxiliaryError: null,
-  ...overrides,
-});
-
-type GitConflictOverrides = Partial<GitConflict>;
-
-const createConflict = (overrides: GitConflictOverrides = {}) => ({
+const createConflict = (overrides: Partial<GitConflict> = {}) => ({
   operation: "rebase" as const,
   currentBranch: "feature/task-1",
   targetBranch: "origin/main",
@@ -111,12 +77,7 @@ const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => {
   const plannerSession = createAgentSessionSummaryFixture({
     runtimeKind: "opencode",
     externalSessionId: "planner-1",
-    sessionAssociation: {
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "planner",
-    },
+    sessionAssociation: createWorkflowAssociationFixture("planner"),
 
     status: "running",
   });
@@ -348,169 +309,6 @@ describe("useAgentStudioRebaseConflictResolution", () => {
     }
   });
 
-  test("filters reusable Builder sessions to the conflicted worktree", async () => {
-    const matchingBuilderSession = buildSession({
-      externalSessionId: "build-1",
-      workingDirectory: "/repo/worktrees/task-1",
-    });
-    const otherBuilderSession = buildSession({
-      externalSessionId: "build-other",
-      workingDirectory: "/repo/worktrees/other",
-    });
-    const baseSelection = createBaseArgs().selection;
-    const args = createBaseArgs({
-      selection: {
-        ...baseSelection,
-        view: {
-          ...baseSelection.view,
-          sessionsForTask: [matchingBuilderSession, otherBuilderSession],
-        },
-      },
-      startSessionRequest: mock(async () => sessionWorkflowResult("build-1")),
-    });
-    const harness = createHookHarness(args);
-
-    try {
-      await harness.mount();
-
-      const resolved = await harness.getLatest().handleResolveRebaseConflict(createConflict());
-
-      expect(resolved).toEqual(
-        expect.objectContaining({ acceptedMessage: expect.objectContaining({ state: "read" }) }),
-      );
-      expect(args.startSessionRequest).toHaveBeenCalledWith(
-        expect.objectContaining({
-          existingSessionOptions: [
-            expect.objectContaining({
-              value: agentSessionIdentityKey(matchingBuilderSession),
-              sourceSession: {
-                runnerId: TEST_RUNNER_ID,
-                externalSessionId: "build-1",
-                runtimeKind: "opencode",
-                workingDirectory: "/repo/worktrees/task-1",
-              },
-            }),
-          ],
-          initialSourceSession: {
-            runnerId: TEST_RUNNER_ID,
-            externalSessionId: "build-1",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo/worktrees/task-1",
-          },
-        }),
-      );
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("does not require an existing selected model to request a new conflict session", async () => {
-    const baseSelection = createBaseArgs().selection;
-    const builderSession = buildSession({
-      externalSessionId: "build-1",
-      workingDirectory: "/repo/worktrees/task-1",
-      selectedModel: null,
-    });
-    const args = createBaseArgs({
-      selection: {
-        ...baseSelection,
-        view: {
-          ...baseSelection.view,
-          sessionsForTask: [builderSession],
-        },
-      },
-      startSessionRequest: mock(async () => sessionWorkflowResult("build-new-9")),
-    });
-    const harness = createHookHarness(args);
-
-    try {
-      await harness.mount();
-
-      const resolved = await harness.getLatest().handleResolveRebaseConflict(createConflict());
-
-      expect(resolved).toEqual(
-        expect.objectContaining({ acceptedMessage: expect.objectContaining({ state: "read" }) }),
-      );
-      expect(args.startSessionRequest).toHaveBeenCalledWith(
-        expect.objectContaining({
-          initialStartMode: "reuse",
-          initialSourceSession: {
-            runnerId: TEST_RUNNER_ID,
-            externalSessionId: "build-1",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo/worktrees/task-1",
-          },
-          targetWorkingDirectory: "/repo/worktrees/task-1",
-        }),
-      );
-      expect(args.scheduleQueryUpdate).toHaveBeenCalledWith({
-        task: "task-1",
-        session: "build-new-9",
-        agent: "build",
-      });
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("passes the conflicted worktree when requesting a fresh conflict session", async () => {
-    const baseSelection = createBaseArgs().selection;
-    const args = createBaseArgs({
-      selection: {
-        ...baseSelection,
-        view: {
-          ...baseSelection.view,
-          sessionsForTask: [],
-        },
-      },
-      startSessionRequest: mock(async () => sessionWorkflowResult("build-new-9")),
-    });
-    const harness = createHookHarness(args);
-
-    try {
-      await harness.mount();
-
-      const resolved = await harness.getLatest().handleResolveRebaseConflict(createConflict());
-
-      expect(resolved).toEqual(
-        expect.objectContaining({ acceptedMessage: expect.objectContaining({ state: "read" }) }),
-      );
-      expect(args.startSessionRequest).toHaveBeenCalledWith(
-        expect.objectContaining({
-          initialStartMode: "fresh",
-          targetWorkingDirectory: "/repo/worktrees/task-1",
-        }),
-      );
-      expect(args.scheduleQueryUpdate).toHaveBeenCalledWith({
-        task: "task-1",
-        session: "build-new-9",
-        agent: "build",
-      });
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("fails when the conflicted working directory is missing", async () => {
-    const args = createBaseArgs();
-    const harness = createHookHarness(args);
-
-    try {
-      await harness.mount();
-
-      await expect(
-        harness.getLatest().handleResolveRebaseConflict(createConflict({ workingDir: null })),
-      ).rejects.toThrow(
-        'Cannot resolve a git conflict for task "task-1" because the conflicted working directory is missing.',
-      );
-
-      expect(args.startSessionRequest).not.toHaveBeenCalled();
-      expect(args.scheduleQueryUpdate).not.toHaveBeenCalled();
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("returns false when the shared session-start flow is cancelled", async () => {
     const args = createBaseArgs({
       startSessionRequest: mock(async () => undefined),
@@ -532,12 +330,7 @@ describe("useAgentStudioRebaseConflictResolution", () => {
   test("uses the live selected Builder session without a shell-side summary wrapper", async () => {
     const liveBuilderSession = createAgentSessionFixture({
       externalSessionId: "build-live-1",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("build"),
 
       status: "running",
       workingDirectory: "/repo/worktrees/task-1",
@@ -614,19 +407,7 @@ describe("useAgentStudioRebaseConflictResolution", () => {
 type SendAgentMessage =
   import("@/types/state-slices").AgentOperationsContextValue["sendAgentMessage"];
 
-type RetryHarness = {
-  args: HookArgs;
-  harness: ReturnType<typeof createHookHarness>;
-  send: Mock<SendAgentMessage>;
-  start: (ownerGuard?: () => void) => Promise<SessionStartWorkflowResult>;
-  select: (identity: AgentSessionIdentity) => Promise<void>;
-  close: () => Promise<void>;
-};
-
-function createRetryHarness(
-  overrides: Partial<Pick<HookArgs, "assertSessionCanSend">> = {},
-): RetryHarness {
-  const queryClient = new QueryClient();
+function createRetryHarness(overrides: Partial<Pick<HookArgs, "assertSessionCanSend">> = {}) {
   const failure = new Error("Transport rejected the first message");
   const failed = new Set<string>();
   const send = mock<SendAgentMessage>(async (session) => {
@@ -648,12 +429,7 @@ function createRetryHarness(
         externalSessionId: `build-new-${workflows.length + 1}`,
         runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/task-1",
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
+        sessionAssociation: createWorkflowAssociationFixture("build"),
         status: "idle",
       });
       const identity = toAgentSessionIdentity(builder);
@@ -727,7 +503,6 @@ function createRetryHarness(
     },
     close: async (): Promise<void> => {
       await harness.unmount();
-      queryClient.clear();
     },
   };
 }

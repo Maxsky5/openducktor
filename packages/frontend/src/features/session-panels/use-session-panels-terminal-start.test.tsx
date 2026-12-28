@@ -65,7 +65,7 @@ test.each(["right", "bottom"] as const)(
       () => {
         const terminals = useTerminals(
           { scope, isScopeLoading: false },
-          { hostClient: connection.host.client, terminalBridge: bridge.terminalBridge },
+          { terminalBridge: bridge.terminalBridge },
         );
         const panels = useSessionPanels({
           owner,

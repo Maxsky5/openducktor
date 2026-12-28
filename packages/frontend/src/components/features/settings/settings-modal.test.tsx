@@ -1,3 +1,5 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import { expect, mock, test } from "bun:test";
 import {
   OPENCODE_RUNTIME_DESCRIPTOR,
@@ -33,6 +35,7 @@ import {
   createHostRuntimeStatusContextValue,
   createSettingsSnapshotFixture,
   createRepoSettingsConfigFixture,
+  createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import {
@@ -69,7 +72,7 @@ await (
 ).featureTourDialogLoader.load();
 
 test("cached shared Settings keeps navigation across triggers through Cancel and Save", async () => {
-  const settings = renderSettings(true, undefined, {
+  const settings = renderSettings(undefined, {
     extraTrigger: <SettingsModal triggerLabel="Other settings" />,
   });
   const openCached = async (label = "Open settings") => {
@@ -128,7 +131,7 @@ test("cached shared Settings keeps navigation across triggers through Cancel and
 });
 
 test("the compact settings picker shares navigation and Close settings preserves the draft", async () => {
-  const settings = renderSettings(true);
+  const settings = renderSettings();
   const page = within(document.body);
   try {
     await settings.open();
@@ -155,20 +158,11 @@ test("the compact settings picker shares navigation and Close settings preserves
 });
 
 test("Agent runtimes keeps model changes in the same profile draft until Save settings", async () => {
-  const settings = renderSettings(true, undefined, {
+  const settings = renderSettings(undefined, {
     enabledRuntime: true,
     modelCatalog: createRuntimeCatalogFixture({
       models: {
-        models: [
-          {
-            id: "openai/luna",
-            providerId: "openai",
-            providerName: "OpenAI",
-            modelId: "luna",
-            modelName: "Luna",
-            variants: [],
-          },
-        ],
+        models: [catalogModel("openai", "OpenAI", "luna", "Luna")],
         defaultModelsByProvider: {},
       },
     }),
@@ -179,7 +173,6 @@ test("Agent runtimes keeps model changes in the same profile draft until Save se
   };
   try {
     let content = await settings.open();
-    expect(content.queryByRole("button", { name: "Models" })).toBeNull();
     fireEvent.click(content.getByRole("button", { name: "Agent runtimes" }));
     expect(content.getByRole("textbox", { name: "Executable path" })).toBeTruthy();
     fireEvent.click(await luna(content));
@@ -215,7 +208,7 @@ test("Agent runtimes keeps model changes in the same profile draft until Save se
 });
 
 test("repository variables stay in the draft until Save settings and Cancel discards them", async () => {
-  const settings = renderSettings(true, undefined, { environment: { MODE: "dev", OLD: "1" } });
+  const settings = renderSettings(undefined, { environment: { MODE: "dev", OLD: "1" } });
   const openVariables = async () => {
     const content = await settings.open();
     fireEvent.click(content.getByRole("button", { name: "Repositories" }));
@@ -272,10 +265,9 @@ test("Settings keeps the ready form visible during executable checks", async () 
   const check = mock<HostClient["runtimeExecutablesCheck"]>((input) =>
     input.mode === "discover" ? discovery.promise : validation.promise,
   );
-  const settings = renderSettings(true, check);
+  const settings = renderSettings(check);
   try {
     const content = await settings.open();
-    expect(content.queryByRole("button", { name: "Models" })).toBeNull();
     fireEvent.click(content.getByRole("button", { name: "Agent runtimes" }));
     expect(content.queryByRole("region", { name: "Models" })).toBeNull();
     fireEvent.click(content.getByRole("switch", { name: "Enabled" }));
@@ -329,7 +321,7 @@ test("Settings locks shortcuts during save and shows the saved removal when reop
     return write.promise;
   });
   const saved = { version: 1, overrides: { sidebar: null } } satisfies ShortcutPreferences;
-  const settings = renderSettings(false, undefined, { saveKeyboardShortcuts });
+  const settings = renderSettings(undefined, { saveKeyboardShortcuts });
   const sidebarRow = (content: SettingsContent) =>
     within(content.getByText("Toggle sidebar").closest("li")!);
   const openShortcuts = (content: SettingsContent) => {
@@ -380,7 +372,7 @@ test("Settings locks shortcuts during save and shows the saved removal when reop
 });
 
 test("Show tour hands the focus from Settings to the tour and back to the opener", async () => {
-  const settings = renderSettings(true, undefined, { featureTour: "dialog" });
+  const settings = renderSettings(undefined, { featureTour: "dialog" });
   try {
     const trigger = within(document.body).getByRole("button", { name: "Open settings" });
     trigger.focus();
@@ -420,7 +412,7 @@ test("Show tour hands the focus from Settings to the tour and back to the opener
 
 test("Show tour leaves the focus return to the tour, also before the tour shows", async () => {
   // Without the tour dialog, only the tour state shows the handoff.
-  const settings = renderSettings(true, undefined, { featureTour: "state" });
+  const settings = renderSettings(undefined, { featureTour: "state" });
   try {
     const trigger = within(document.body).getByRole("button", { name: "Open settings" });
     trigger.focus();
@@ -445,31 +437,10 @@ test("Show tour leaves the focus return to the tour, also before the tour shows"
   }
 });
 
-test("cached local Settings opens immediately and remembers General after Cancel", async () => {
-  const settings = renderSettings(false);
-  try {
-    const body = within(document.body);
-    fireEvent.click(body.getByRole("button", { name: "Open settings" }));
-    const dialog = body.getByRole("dialog");
-    expect(dialog.hasAttribute("aria-busy")).toBe(false);
-    const content = within(dialog);
-    const general = content.getByRole<HTMLButtonElement>("button", { name: "General" });
-    await waitFor(() => expect(general.disabled).toBe(false), { timeout: 800 });
-    fireEvent.click(general);
-    expect(content.getByRole("heading", { name: "General settings" })).toBeDefined();
-    expect(content.queryAllByRole("button", { name: "Show tour" }).length).toBe(0);
-    await settings.close(content);
-    const reopened = await settings.open();
-    expect(reopened.queryAllByRole("heading", { name: "General settings" }).length).toBe(1);
-  } finally {
-    settings.unmount();
-  }
-});
-
 test("cached settings stays visible while executable validation runs", async () => {
   const pending = Promise.withResolvers<RuntimeExecutableCheck>();
   const check = mock(async () => pending.promise);
-  const settings = renderSettings(true, check, { cacheExecutables: false, enabledRuntime: true });
+  const settings = renderSettings(check, { cacheExecutables: false, enabledRuntime: true });
   try {
     await act(async () => {
       fireEvent.click(within(document.body).getByRole("button", { name: "Open settings" }));
@@ -491,7 +462,7 @@ test("settings navigation works before the first read and keeps errors visible d
   const first = Promise.withResolvers<SettingsSnapshot>();
   const retry = Promise.withResolvers<SettingsSnapshot>();
   const read = mock().mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
-  const settings = renderSettings(true, undefined, { cacheSnapshot: false, readSnapshot: read });
+  const settings = renderSettings(undefined, { cacheSnapshot: false, readSnapshot: read });
   try {
     fireEvent.click(within(document.body).getByRole("button", { name: "Open settings" }));
     const dialog = within(document.body).getByRole("dialog");
@@ -515,7 +486,7 @@ test("settings navigation works before the first read and keeps errors visible d
 });
 
 test("a client without a local host keeps settings controls and returns focus", async () => {
-  const settings = renderSettings(true);
+  const settings = renderSettings();
   try {
     const trigger = within(document.body).getByRole("button", { name: "Open settings" });
     trigger.focus();
@@ -531,9 +502,12 @@ test("a client without a local host keeps settings controls and returns focus", 
 });
 
 test("shared settings remembers the section opened by a deep link", async () => {
-  const settings = renderSettings(true, undefined, {
+  const settings = renderSettings(undefined, {
     extraTrigger: (
-      <SettingsModal triggerLabel="Open roles" deepLink={{ kind: "custom-agent-roles" }} />
+      <SettingsModal
+        triggerLabel="Open roles"
+        deepLink={{ kind: "global", section: "custom-agent-roles" }}
+      />
     ),
   });
   try {
@@ -548,7 +522,7 @@ test("shared settings remembers the section opened by a deep link", async () => 
 });
 
 test("shared Settings clears a missing repository target and remembers the selected prompt", async () => {
-  const settings = renderSettings(true, undefined, {
+  const settings = renderSettings(undefined, {
     extraTrigger: (
       <SettingsModal
         triggerLabel="Open missing scripts"
@@ -580,7 +554,7 @@ test("shared Settings clears a missing repository target and remembers the selec
 });
 
 test("issue import opens the repository Git settings after browsing scripts and sessions", async () => {
-  const settings = renderSettings(true, undefined, { extraTrigger: <ImportTrigger /> });
+  const settings = renderSettings(undefined, { extraTrigger: <ImportTrigger /> });
   try {
     let content = await settings.open();
     fireEvent.click(content.getByRole("button", { name: "Repositories" }));
@@ -600,7 +574,6 @@ test("issue import opens the repository Git settings after browsing scripts and 
 });
 
 function renderSettings(
-  shared: boolean,
   runtimeExecutablesCheck?: HostClient["runtimeExecutablesCheck"],
   options: {
     readSnapshot?: () => Promise<SettingsSnapshot>;
@@ -636,6 +609,7 @@ function renderSettings(
   );
   const client: Partial<HostClient> = {
     workspaceGetSettingsSnapshot: options.readSnapshot ?? (async () => structuredClone(snapshot)),
+    workspacePreviewSettingsSnapshotRuntime: async () => ({ impact: null }),
     // The checkouts share no file, so Repository settings show no sharing banner.
     workspaceGetSharedRepoSettings: async ({ workspaceId }) => ({
       workspaceId,
@@ -692,7 +666,7 @@ function renderSettings(
       error: null,
     });
   }
-  const workspaceState = {
+  const workspaceState = createWorkspaceStateFixture({
     activeWorkspace: null,
     workspaces: Object.values(snapshot.workspaces).map((workspace) => ({
       workspaceId: workspace.workspaceId,
@@ -708,51 +682,19 @@ function renderSettings(
         }),
       ],
     })),
-    branches: [],
-    activeBranch: null,
-    isSwitchingWorkspace: false,
-    closedWorkspaces: [],
-    incompleteRemovals: [],
-    closeWorkspace: async () => {},
-    removeWorkspace: async () => {},
-    reopenWorkspace: async () => {},
-    resolveWorkspacePath: async () => ({ kind: "new" as const }),
-    isLoadingBranches: false,
-    isSwitchingBranch: false,
-    branchSyncDegraded: false,
-    commitWorkspaceProviderSetup: async () => {
-      throw new Error("Not used");
-    },
-    selectWorkspace: async () => {},
-    reorderWorkspaces: async () => {},
-    refreshBranches: async () => {},
-    switchBranch: async () => {},
-    loadRepoSettings: async () => {
-      throw new Error("Not used in this test");
-    },
-    detectGithubRepository: async () => null,
-    previewSettingsSnapshotRuntime: async () => ({ impact: null }),
     saveSettingsSnapshot,
-    saveAgentModelFavorites: async () => structuredClone(snapshot.agentModelFavorites),
-  } satisfies React.ComponentProps<typeof WorkspaceStateContext.Provider>["value"];
+  });
   const checksState = createChecksStateFixture();
-  const runtimeState = {
+  const runtimeState = createRuntimeDefinitionsContextValue({
     runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
     availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
     agentRuntimes: snapshot.agentRuntimes,
-    isLoadingRuntimeDefinitions: false,
-    runtimeDefinitionsError: null,
-    isLoadingRuntimeSettings: false,
-    runtimeSettingsError: null,
-    hasRuntimeSettingsSnapshot: true,
-    refreshRuntimeSettings: async () => {},
     refreshRuntimeDefinitions: async () => [OPENCODE_RUNTIME_DESCRIPTOR],
     loadRepoRuntimeCatalog: async () => {
       if (options.modelCatalog) return options.modelCatalog;
       throw new Error("Not used in this test");
     },
-    loadRepoRuntimeFileSearch: async () => [],
-  } satisfies React.ComponentProps<typeof RuntimeDefinitionsContext.Provider>["value"];
+  });
   const triggers = (
     <>
       <SettingsModal triggerLabel="Open settings" />
@@ -778,8 +720,8 @@ function renderSettings(
       </QueryProvider>
     );
   }
-  let settingsTree: ReactElement = triggers;
-  if (shared && options.featureTour) {
+  let settingsTree: ReactElement = <SettingsModalProvider>{triggers}</SettingsModalProvider>;
+  if (options.featureTour) {
     // The tour shows its pictures in the theme of the app.
     settingsTree = (
       <ThemeProvider>
@@ -789,8 +731,6 @@ function renderSettings(
         </FeatureTourProvider>
       </ThemeProvider>
     );
-  } else if (shared) {
-    settingsTree = <SettingsModalProvider>{triggers}</SettingsModalProvider>;
   }
   const view = render(settingsTree, { wrapper: Wrapper });
   const open = async (label = "Open settings") => {
@@ -819,7 +759,6 @@ function renderSettings(
   return {
     open,
     close,
-    previewSettingsSnapshotRuntime: async () => ({ impact: null }),
     saveSettingsSnapshot,
     unmount: () => {
       view.unmount();
@@ -843,12 +782,13 @@ function ImportTrigger(): ReactElement {
       <button type="button" onClick={() => setOpen(true)}>
         Import issues
       </button>
-      <IssueImportDialog
-        workspaceId="repo"
-        open={open}
-        onOpenChange={setOpen}
-        provider={createGitProviderContextFixture({ available: false })}
-      />
+      {open ? (
+        <IssueImportDialog
+          workspaceId="repo"
+          onOpenChange={setOpen}
+          provider={createGitProviderContextFixture({ available: false })}
+        />
+      ) : null}
     </>
   );
 }

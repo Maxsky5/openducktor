@@ -1,3 +1,4 @@
+import { EMPTY_SELECTED_SESSION_RUNTIME_DATA } from "@openducktor/frontend-core/types/selected-session-runtime-data";
 import { BUILTIN_ROLE_LABEL_BY_ROLE } from "@/components/features/agents/agent-chat/agent-chat-test-fixtures";
 import { describe, expect, mock, test } from "bun:test";
 import { getAgentSessionActivityStateFromSession } from "@openducktor/frontend-core/lib/agent-session-activity-state";
@@ -12,6 +13,7 @@ import {
   createAgentSessionFixture,
   createSelectedSessionTranscriptStateFixture,
   createTaskCardFixture,
+  createSelectedSession,
 } from "../agent-studio-test-utils";
 import {
   type AgentStudioSelectedSessionContextInput,
@@ -69,32 +71,13 @@ const createInput = (
     role: "spec",
     selectedTask,
     sessionsForTask,
-    selectedSession: {
-      preparation: { ready: true, error: null },
+    selectedSession: createSelectedSession({
+      ...selectedSessionOverrides,
       identity: selectedSessionIdentity,
       activityState: selectedSessionActivityState,
       selectedModel: selectedSessionModel,
       loadedSession,
-      runtimeData: selectedSessionOverrides.runtimeData ?? {
-        modelCatalog: null,
-        todos: [],
-        isLoadingModelCatalog: false,
-        catalogError: null,
-        todosError: null,
-        runtimePolicyError: null,
-        contextError: null,
-      },
-      runtimeReadiness: selectedSessionOverrides.runtimeReadiness ?? {
-        state: "ready",
-        message: null,
-        isLoadingChecks: false,
-        refreshChecks: async () => {},
-      },
-      transcriptState:
-        selectedSessionOverrides.transcriptState ?? createSelectedSessionTranscriptStateFixture(),
-      sessionAuxiliaryError: selectedSessionOverrides.sessionAuxiliaryError ?? null,
-    },
-
+    }),
     sessionActions: {
       onSubmitQuestionAnswers: async () => {},
       isSubmittingQuestionByRequestId: {},
@@ -217,15 +200,7 @@ describe("buildAgentStudioSelectedSessionContext", () => {
       createInput({
         selectedSession: {
           loadedSession,
-          runtimeData: {
-            modelCatalog: null,
-            todos: [],
-            isLoadingModelCatalog: true,
-            catalogError: null,
-            todosError: null,
-            runtimePolicyError: null,
-            contextError: null,
-          },
+          runtimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, isLoadingModelCatalog: true },
         },
       }),
     );
@@ -241,13 +216,8 @@ describe("buildAgentStudioSelectedSessionContext", () => {
       createInput({
         selectedSession: {
           runtimeData: {
-            modelCatalog: null,
-            todos: [],
-            isLoadingModelCatalog: false,
-            catalogError: null,
+            ...EMPTY_SELECTED_SESSION_RUNTIME_DATA,
             todosError: "session todos unavailable",
-            runtimePolicyError: null,
-            contextError: null,
           },
           transcriptState: createSelectedSessionTranscriptStateFixture({
             kind: "runtime_waiting",

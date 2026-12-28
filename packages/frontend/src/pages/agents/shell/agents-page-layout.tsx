@@ -227,7 +227,7 @@ const MemoizedAgentChatPane = memo(function AgentChatPane({
   return <AgentChatSurface model={chatModel} />;
 });
 
-type AgentsPageLayoutModel = {
+export type AgentsPageLayoutModel = {
   owner: RunnerChoice;
   draftIdentity: AgentChatDraftIdentity | null;
   taskShortcuts?: ReactNode;
@@ -247,12 +247,14 @@ type AgentsPageLayoutModel = {
   chatHeaderModel: ComponentProps<typeof AgentStudioHeader>["model"];
   sessionMcpControl?: SessionMcpControlProps | null | undefined;
   chatModel: ComponentProps<typeof AgentChatSurface>["model"];
+  /** The folder of the files of the task, for the Files tab and the file tabs. */
   fileContext: SessionFileContext;
   fileTabsLeave: FileTabsLeaveController;
   rightPanelBridge: AgentStudioRightPanelBridgeModel | null;
   selectedFileRefresh: AgentStudioSelectedFileRefreshModel | null;
   modalContent: AgentsPageModalContentModel;
   panels: SessionPanelsModel;
+  /** The tool call that the transcript shows in the right panel. */
   toolDetails: PageToolDetails;
 };
 

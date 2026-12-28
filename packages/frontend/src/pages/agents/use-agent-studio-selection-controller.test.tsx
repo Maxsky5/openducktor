@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { CODEX_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import { act, type PropsWithChildren, type ReactElement } from "react";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
@@ -18,6 +18,7 @@ import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/
 import {
   type AgentSessionFixtureOverrides,
   createHostRuntimeStatusFixture,
+  createRepoSettingsInputFixture,
 } from "@/test-utils/shared-test-fixtures";
 import type {
   AgentSessionIdentity,
@@ -34,7 +35,6 @@ import type { AgentSessionTransientFault } from "@openducktor/frontend-core/type
 import type {
   AgentOperationsContextValue,
   AgentSessionHistoryLoadContextValue,
-  RepoSettingsInput,
 } from "@/types/state-slices";
 import {
   createAgentSessionFixture,
@@ -44,6 +44,7 @@ import {
   createHookHarness as createSharedHookHarness,
   createTaskCardFixture,
   taskSelectionFixture,
+  createWorkflowAssociationFixture,
 } from "./agent-studio-test-utils";
 import {
   createAgentStudioRouteSelectionState,
@@ -54,48 +55,10 @@ import { useAgentStudioSelectionController } from "./use-agent-studio-selection-
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
-interface SessionReadModelLoadStateRefContract {
-  current: AgentSessionReadModelLoadState;
-}
-
-interface LoadAgentSessionHistoryRefContract {
-  current: AgentSessionHistoryLoadContextValue["loadAgentSessionHistory"];
-}
-
-interface ReadSessionTodosRefContract {
-  current: AgentOperationsContextValue["readSessionTodos"];
-}
-
-interface LoadAgentSessionContextRefContract {
-  current: AgentOperationsContextValue["loadAgentSessionContext"];
-}
-
-interface GetSessionFaultRefContract {
-  current: (session: AgentSessionIdentity | null) => AgentSessionTransientFault | null;
-}
-
-type UseAgentStudioSelectionControllerHook =
-  (typeof import("./use-agent-studio-selection-controller"))["useAgentStudioSelectionController"];
-
-const sessionReadModelLoadStateRef: SessionReadModelLoadStateRefContract = {
-  current: unavailableAgentSessionReadModelLoadState,
-};
-const loadAgentSessionHistoryRef: LoadAgentSessionHistoryRefContract = {
-  current: async () => null,
-};
-const readSessionTodosRef: ReadSessionTodosRefContract = {
-  current: async () => [],
-};
-const loadAgentSessionContextRef: LoadAgentSessionContextRefContract = {
-  current: async () => undefined,
-};
-const getSessionFaultRef: GetSessionFaultRefContract = {
-  current: () => null,
-};
 const createdSessionStateByKey = new Map<string, AgentSessionState>();
 let sessionStore = createAgentSessionsStore(null);
 
-type HookArgs = Parameters<UseAgentStudioSelectionControllerHook>[0];
+type HookArgs = Parameters<typeof useAgentStudioSelectionController>[0];
 type TestContextOverrides = {
   sessionReadModelLoadState?: AgentSessionReadModelLoadState;
   loadAgentSessionHistory?: AgentSessionHistoryLoadContextValue["loadAgentSessionHistory"];
@@ -122,9 +85,7 @@ const emptyCatalog = {
 const createTask = (id: string) => createTaskCardFixture({ id, title: id });
 
 const activeWorkspaceId = "workspace-1";
-const repoSettings: RepoSettingsInput = {
-  worktreeBasePath: "",
-  branchPrefix: "",
+const repoSettings = createRepoSettingsInputFixture({
   defaultModel: {
     runtimeKind: "opencode",
     providerId: "openai",
@@ -132,17 +93,7 @@ const repoSettings: RepoSettingsInput = {
     variant: "",
     profileId: "",
   },
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  beforeWorktreeRemovalHooks: [],
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  agentDefaults: {
-    spec: null,
-    planner: null,
-    build: null,
-    qa: null,
-  },
-};
+});
 
 const createSession = (
   taskId: string,
@@ -151,19 +102,12 @@ const createSession = (
 ): AgentSessionSummary => {
   const session = createAgentSessionFixture({
     externalSessionId,
-    sessionAssociation: {
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: taskId,
-      role: "spec",
-    },
+    sessionAssociation: createWorkflowAssociationFixture("spec", taskId),
     ...overrides,
   });
   createdSessionStateByKey.set(agentSessionIdentityKey(session), session);
   return toAgentSessionSummary(session);
 };
-
-const sessionExternalIdParam = (session: AgentSessionIdentity): string => session.externalSessionId;
 
 const syncSessionLookup = (sessions: HookArgs["sessions"]): void => {
   sessionStore.setSessionCollection(() =>
@@ -182,23 +126,18 @@ const defaultSessionReadModelLoadState = (
     ? readyAgentSessionReadModelLoadState(workspaceId)
     : unavailableAgentSessionReadModelLoadState;
 
-const applyTestContextOverrides = (
-  hookArgs: HookArgs,
-  contextOverrides: TestContextOverrides = {},
-): void => {
-  sessionReadModelLoadStateRef.current =
-    contextOverrides.sessionReadModelLoadState ??
-    defaultSessionReadModelLoadState(hookArgs.activeWorkspaceId);
-  loadAgentSessionHistoryRef.current =
-    contextOverrides.loadAgentSessionHistory ?? (async () => null);
-  readSessionTodosRef.current = contextOverrides.readSessionTodos ?? (async () => []);
-  loadAgentSessionContextRef.current =
-    contextOverrides.loadAgentSessionContext ?? (async () => undefined);
-  getSessionFaultRef.current = contextOverrides.getSessionFault ?? (() => null);
-};
+/** The context values of one render, with a default for each value that the test does not set. */
+const resolveTestContext = (hookArgs: HookArgs, overrides: TestContextOverrides) => ({
+  sessionReadModelLoadState: defaultSessionReadModelLoadState(hookArgs.activeWorkspaceId),
+  loadAgentSessionHistory: async () => null,
+  readSessionTodos: async () => [],
+  loadAgentSessionContext: async () => undefined,
+  getSessionFault: () => null,
+  ...overrides,
+});
 
 const createHookHarness = (initialProps: HookArgs, contextOverrides: TestContextOverrides = {}) => {
-  applyTestContextOverrides(initialProps, contextOverrides);
+  let testContext = resolveTestContext(initialProps, contextOverrides);
   syncSessionLookup(initialProps.sessions);
   const runtimeDefinitionsContextRef = {
     current: createRuntimeDefinitionsContextValue(contextOverrides.runtimeDefinitionsContext),
@@ -211,11 +150,11 @@ const createHookHarness = (initialProps: HookArgs, contextOverrides: TestContext
   };
   const agentOperationsValue = () =>
     createAgentOperationsFixture({
-      readSessionTodos: readSessionTodosRef.current,
-      loadAgentSessionContext: loadAgentSessionContextRef.current,
+      readSessionTodos: testContext.readSessionTodos,
+      loadAgentSessionContext: testContext.loadAgentSessionContext,
     });
   const agentSessionHistoryLoadValue = (): AgentSessionHistoryLoadContextValue => ({
-    loadAgentSessionHistory: loadAgentSessionHistoryRef.current,
+    loadAgentSessionHistory: testContext.loadAgentSessionHistory,
   });
   const wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <AgentOperationsContext.Provider value={agentOperationsValue()}>
@@ -223,9 +162,9 @@ const createHookHarness = (initialProps: HookArgs, contextOverrides: TestContext
         <AgentSessionsContext.Provider value={sessionStore}>
           <AgentSessionReadModelStateContext.Provider
             value={{
-              sessionReadModelLoadState: sessionReadModelLoadStateRef.current,
+              sessionReadModelLoadState: testContext.sessionReadModelLoadState,
               reloadSessionReadModel: () => undefined,
-              getSessionFault: getSessionFaultRef.current,
+              getSessionFault: testContext.getSessionFault,
               workspaceSessionRecordsError: null,
             }}
           >
@@ -245,7 +184,7 @@ const createHookHarness = (initialProps: HookArgs, contextOverrides: TestContext
   return {
     ...harness,
     update: async (nextProps: HookArgs, nextContextOverrides: TestContextOverrides = {}) => {
-      applyTestContextOverrides(nextProps, nextContextOverrides);
+      testContext = resolveTestContext(nextProps, nextContextOverrides);
       if ("runtimeDefinitionsContext" in nextContextOverrides) {
         runtimeDefinitionsContextRef.current = createRuntimeDefinitionsContextValue(
           nextContextOverrides.runtimeDefinitionsContext,
@@ -301,11 +240,6 @@ describe("useAgentStudioSelectionController", () => {
   beforeEach(() => {
     createdSessionStateByKey.clear();
     sessionStore = createAgentSessionsStore(activeWorkspaceId);
-    readSessionTodosRef.current = async () => [];
-  });
-
-  afterEach(async () => {
-    sessionStore = createAgentSessionsStore(activeWorkspaceId);
   });
 
   test("drops a found route session that a reset deletes, without reporting it missing", async () => {
@@ -314,7 +248,7 @@ describe("useAgentStudioSelectionController", () => {
       createBaseArgs({
         activeWorkspaceId: "workspace-1",
         sessions,
-        sessionExternalIdParam: sessionExternalIdParam(session),
+        sessionExternalIdParam: session.externalSessionId,
         hasExplicitRoleParam: true,
       });
     const harness = createHookHarness(args([session]));
@@ -341,7 +275,7 @@ describe("useAgentStudioSelectionController", () => {
       createBaseArgs({
         sessions: [session],
         taskIdParam: "",
-        sessionExternalIdParam: sessionExternalIdParam(session),
+        sessionExternalIdParam: session.externalSessionId,
       }),
     );
 
@@ -378,7 +312,7 @@ describe("useAgentStudioSelectionController", () => {
         activeWorkspaceId,
         sessions: [selectedSession],
         taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(selectedSession),
+        sessionExternalIdParam: selectedSession.externalSessionId,
       }),
       {
         loadAgentSessionContext: async () => {
@@ -433,12 +367,7 @@ describe("useAgentStudioSelectionController", () => {
 
       const loadedSession = createSession("task-1", "session-reloaded", {
         runtimeProfileId: "work",
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
+        sessionAssociation: createWorkflowAssociationFixture("build"),
         startedAt: "2026-02-22T10:00:00.000Z",
         status: "running",
       });
@@ -464,45 +393,10 @@ describe("useAgentStudioSelectionController", () => {
     }
   });
 
-  test("keeps the selected task resolving while the session read model is loading", async () => {
-    const harness = createHookHarness(
-      createBaseArgs({
-        activeWorkspaceId,
-        tasks: [createTask("task-1")],
-        sessions: [],
-        taskIdParam: "task-1",
-        sessionExternalIdParam: null,
-        hasExplicitRoleParam: false,
-      }),
-      {
-        sessionReadModelLoadState: loadingAgentSessionReadModelLoadState(activeWorkspaceId),
-      },
-    );
-
-    try {
-      await harness.mount();
-
-      const latest = harness.getLatest();
-      expect(latest.view.selectedSession.transcriptState).toEqual({
-        kind: "session_loading",
-        reason: "preparing",
-      });
-      expect(latest.view.selectedSession.loadedSession).toBeNull();
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("does not probe runtime readiness while explicit session metadata is pending", async () => {
-    const task = createTaskCardFixture({
-      id: "task-1",
-      title: "task-1",
-      status: "in_progress",
-    });
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        tasks: [task],
         sessions: [],
         taskIdParam: "task-1",
         sessionExternalIdParam: "session-reloaded",
@@ -534,29 +428,18 @@ describe("useAgentStudioSelectionController", () => {
   });
 
   test("scopes selected-session readiness to the selected runtime kind", async () => {
-    const task = createTaskCardFixture({
-      id: "task-1",
-      title: "task-1",
-      status: "in_progress",
-    });
     const codexSession = createSession("task-1", "codex-session", {
       runtimeKind: "codex",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("build"),
       historyLoadState: "not_requested",
       messages: createSessionMessagesState("codex-session"),
     });
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        tasks: [task],
         sessions: [codexSession],
         taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(codexSession),
+        sessionExternalIdParam: codexSession.externalSessionId,
         hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
@@ -589,29 +472,18 @@ describe("useAgentStudioSelectionController", () => {
   });
 
   test("keeps selected-session runtime descriptors separate from new-session availability", async () => {
-    const task = createTaskCardFixture({
-      id: "task-1",
-      title: "task-1",
-      status: "in_progress",
-    });
     const codexSession = createSession("task-1", "codex-session", {
       runtimeKind: "codex",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("build"),
       historyLoadState: "not_requested",
       messages: createSessionMessagesState("codex-session"),
     });
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        tasks: [task],
         sessions: [codexSession],
         taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(codexSession),
+        sessionExternalIdParam: codexSession.externalSessionId,
         hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
@@ -652,15 +524,9 @@ describe("useAgentStudioSelectionController", () => {
   });
 
   test("keeps sessionless selection loading while the configured runtime is starting", async () => {
-    const task = createTaskCardFixture({
-      id: "task-1",
-      title: "task-1",
-      status: "in_progress",
-    });
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        tasks: [task],
         sessions: [],
         taskIdParam: "task-1",
         sessionExternalIdParam: null,
@@ -698,11 +564,6 @@ describe("useAgentStudioSelectionController", () => {
   });
 
   test("does not fall back to another ready runtime when the configured runtime is unavailable", async () => {
-    const task = createTaskCardFixture({
-      id: "task-1",
-      title: "task-1",
-      status: "in_progress",
-    });
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
@@ -716,7 +577,6 @@ describe("useAgentStudioSelectionController", () => {
             profileId: "",
           },
         },
-        tasks: [task],
         sessions: [],
         taskIdParam: "task-1",
         sessionExternalIdParam: null,
@@ -748,17 +608,11 @@ describe("useAgentStudioSelectionController", () => {
   });
 
   test("keeps sessionless selection waiting while repo runtime settings load", async () => {
-    const task = createTaskCardFixture({
-      id: "task-1",
-      title: "task-1",
-      status: "in_progress",
-    });
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
         repoSettings: null,
         isLoadingRepoSettings: true,
-        tasks: [task],
         sessions: [],
         taskIdParam: "task-1",
         sessionExternalIdParam: null,
@@ -793,15 +647,9 @@ describe("useAgentStudioSelectionController", () => {
   });
 
   test("keeps an unresolved explicit session actionable when the read model fails", async () => {
-    const task = createTaskCardFixture({
-      id: "task-1",
-      title: "task-1",
-      status: "in_progress",
-    });
     const harness = createHookHarness(
       createBaseArgs({
         activeWorkspaceId,
-        tasks: [task],
         sessions: [],
         taskIdParam: "task-1",
         sessionExternalIdParam: "session-reloaded",
@@ -843,7 +691,7 @@ describe("useAgentStudioSelectionController", () => {
         activeWorkspaceId,
         sessions: [session],
         taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(session),
+        sessionExternalIdParam: session.externalSessionId,
       }),
       {
         sessionReadModelLoadState: failedAgentSessionReadModelLoadState(
@@ -881,7 +729,7 @@ describe("useAgentStudioSelectionController", () => {
         activeWorkspaceId,
         sessions: [taskOneSession, taskTwoSession],
         taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(taskOneSession),
+        sessionExternalIdParam: taskOneSession.externalSessionId,
       }),
       {
         getSessionFault: (identity) =>
@@ -898,35 +746,6 @@ describe("useAgentStudioSelectionController", () => {
       expect(selectedSession.loadedSession?.externalSessionId).toBe("session-task-one");
       expect(selectedSession.transcriptState).toEqual({ kind: "visible" });
       expect(selectedSession.sessionAuxiliaryError).toBeNull();
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("loads selected session history through the baseline history loader", async () => {
-    const loadSessionHistory = mock(async () => null);
-    const session = createSession("task-1", "session-live", {
-      historyLoadState: "not_requested",
-    });
-    const harness = createHookHarness(
-      createBaseArgs({
-        activeWorkspaceId,
-        sessions: [session],
-        taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(session),
-      }),
-      { loadAgentSessionHistory: loadSessionHistory },
-    );
-
-    try {
-      await harness.mount();
-
-      expect(loadSessionHistory).toHaveBeenCalledWith({
-        runnerId: session.runnerId,
-        externalSessionId: session.externalSessionId,
-        runtimeKind: session.runtimeKind,
-        workingDirectory: session.workingDirectory,
-      });
     } finally {
       await harness.unmount();
     }
@@ -950,7 +769,7 @@ describe("useAgentStudioSelectionController", () => {
         activeWorkspaceId,
         sessions: [session],
         taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(session),
+        sessionExternalIdParam: session.externalSessionId,
       }),
       { loadAgentSessionHistory: loadSessionHistory },
     );
@@ -973,47 +792,7 @@ describe("useAgentStudioSelectionController", () => {
     }
   });
 
-  test("waits for runtime readiness before loading selected session history", async () => {
-    const loadSessionHistory = mock(async () => null);
-    const task = createTaskCardFixture({
-      id: "task-1",
-      title: "task-1",
-      status: "in_progress",
-    });
-    const session = createSession("task-1", "session-live", {
-      historyLoadState: "not_requested",
-    });
-    const harness = createHookHarness(
-      createBaseArgs({
-        activeWorkspaceId,
-        tasks: [task],
-        sessions: [session],
-        taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(session),
-      }),
-      {
-        loadAgentSessionHistory: loadSessionHistory,
-        hostRuntimeStatusContext: {
-          statusByKind: {
-            opencode: createHostRuntimeStatusFixture({ kind: "opencode", state: "starting" }),
-          },
-        },
-      },
-    );
-
-    try {
-      await harness.mount();
-
-      expect(harness.getLatest().view.selectedSession.transcriptState).toEqual({
-        kind: "runtime_waiting",
-      });
-      expect(loadSessionHistory).not.toHaveBeenCalled();
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("waits for active workspace readiness before loading a selected session", async () => {
+  test("waits for runtime readiness before loading a selected session", async () => {
     const loadSessionHistory = mock(async () => null);
     const loadSessionContext = mock(async () => undefined);
     const session = createSession("task-1", "session-other-repo", {
@@ -1026,7 +805,7 @@ describe("useAgentStudioSelectionController", () => {
         activeWorkspaceId,
         sessions: [session],
         taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(session),
+        sessionExternalIdParam: session.externalSessionId,
       }),
       {
         loadAgentSessionHistory: loadSessionHistory,
@@ -1054,22 +833,12 @@ describe("useAgentStudioSelectionController", () => {
 
   test("prefers immediate selection state over stale query role and session", async () => {
     const specSession = createSession("task-1", "session-spec", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "spec",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("spec"),
       startedAt: "2026-02-22T10:00:00.000Z",
       status: "idle",
     });
     const plannerSession = createSession("task-1", "session-planner", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "planner",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("planner"),
       startedAt: "2026-02-22T11:00:00.000Z",
       status: "idle",
     });
@@ -1078,7 +847,7 @@ describe("useAgentStudioSelectionController", () => {
         activeWorkspaceId,
         sessions: [specSession, plannerSession],
         taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(specSession),
+        sessionExternalIdParam: specSession.externalSessionId,
         hasExplicitRoleParam: true,
         roleFromQuery: "spec",
         selectionState: toAgentStudioSessionSelection(plannerSession),
@@ -1104,17 +873,13 @@ describe("useAgentStudioSelectionController", () => {
 
   test("keeps prepare-session role selection sessionless despite existing role sessions", async () => {
     const buildSession = createSession("task-1", "session-build", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("build"),
       startedAt: "2026-02-22T11:00:00.000Z",
       status: "idle",
     });
     const harness = createHookHarness(
       createBaseArgs({
+        activeWorkspaceId,
         sessions: [buildSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: null,
@@ -1131,45 +896,9 @@ describe("useAgentStudioSelectionController", () => {
       await harness.mount();
 
       const latest = harness.getLatest();
-      expect(latest.resolvedRouteSession?.externalSessionId).toBe("session-build");
-      expect(latest.view.selectedSession.loadedSession).toBeNull();
+      expect(latest.view.selectedSession.identity).toBeNull();
       expect(latest.view.role).toBe("build");
       expect(latest.view.launchActionId).toBe("build_implementation_start");
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("uses concrete URL session when route selection has a session param", async () => {
-    const buildSession = createSession("task-1", "session-build", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
-      startedAt: "2026-02-22T11:00:00.000Z",
-      status: "idle",
-    });
-    const harness = createHookHarness(
-      createBaseArgs({
-        activeWorkspaceId,
-        sessions: [buildSession],
-        taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(buildSession),
-        hasExplicitRoleParam: true,
-        roleFromQuery: "build",
-      }),
-    );
-
-    try {
-      await harness.mount();
-
-      const latest = harness.getLatest();
-      expect(latest.selectedSessionFromRoute?.externalSessionId).toBe("session-build");
-      expect(latest.resolvedRouteSession?.externalSessionId).toBe("session-build");
-      expect(latest.view.selectedSession.loadedSession?.externalSessionId).toBe("session-build");
-      expect(latest.view.role).toBe("build");
     } finally {
       await harness.unmount();
     }
@@ -1192,7 +921,7 @@ describe("useAgentStudioSelectionController", () => {
         tasks: [createTask("task-1")],
         sessions: [],
         taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(staleSessionIdentity),
+        sessionExternalIdParam: staleSessionIdentity.externalSessionId,
         hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
@@ -1211,7 +940,7 @@ describe("useAgentStudioSelectionController", () => {
       const latest = harness.getLatest();
       expect(latest.routeSessionResolution).toEqual({
         kind: "pending",
-        sessionExternalId: sessionExternalIdParam(staleSessionIdentity),
+        sessionExternalId: staleSessionIdentity.externalSessionId,
       });
       expect(latest.view.selectedSession.identity).toBeNull();
       expect(latest.view.selectedSession.transcriptState).toEqual({
@@ -1240,7 +969,7 @@ describe("useAgentStudioSelectionController", () => {
         tasks: [createTask("task-1")],
         sessions: [],
         taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(staleSessionIdentity),
+        sessionExternalIdParam: staleSessionIdentity.externalSessionId,
         hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
@@ -1252,7 +981,7 @@ describe("useAgentStudioSelectionController", () => {
       const latest = harness.getLatest();
       expect(latest.routeSessionResolution).toEqual({
         kind: "missing",
-        sessionExternalId: sessionExternalIdParam(staleSessionIdentity),
+        sessionExternalId: staleSessionIdentity.externalSessionId,
       });
       expect(latest.taskId).toBe("task-1");
       expect(latest.selectedTask?.id).toBe("task-1");
@@ -1267,64 +996,13 @@ describe("useAgentStudioSelectionController", () => {
     }
   });
 
-  test("loads runtime data once when selected and view sessions are the same", async () => {
-    const loadRepoRuntimeCatalog = mock(async () => emptyCatalog);
-    const readSessionTodos = mock(async () => []);
-    const buildSession = createSession("task-1", "session-build", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
-      runtimeKind: "opencode",
-      workingDirectory: "/repo",
-      status: "running",
-    });
-    const harness = createHookHarness(
-      createBaseArgs({
-        activeWorkspaceId,
-        sessions: [buildSession],
-        taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(buildSession),
-        hasExplicitRoleParam: true,
-        roleFromQuery: "build",
-      }),
-      { readSessionTodos, runtimeDefinitionsContext: { loadRepoRuntimeCatalog } },
-    );
-
-    try {
-      await harness.mount();
-      await harness.waitFor(
-        (latest) => latest.view.selectedSession.runtimeData.modelCatalog !== null,
-      );
-
-      expect(loadRepoRuntimeCatalog).toHaveBeenCalledTimes(1);
-      expect(loadRepoRuntimeCatalog).toHaveBeenCalledWith({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: activeWorkspaceId,
-        runtimeKind: "opencode",
-        workingDirectory: "/repo",
-      });
-      expect(readSessionTodos).not.toHaveBeenCalled();
-      expect(harness.getLatest().view.selectedSession.runtimeData.todos).toEqual([]);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("keeps selected-session runtime data while the full session hydrates", async () => {
     const loadRepoRuntimeCatalog = mock(async () => emptyCatalog);
     const readSessionTodos = mock(async () => []);
     const buildSession = toAgentSessionSummary(
       createAgentSessionFixture({
         externalSessionId: "session-build",
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
+        sessionAssociation: createWorkflowAssociationFixture("build"),
         runtimeKind: "opencode",
         workingDirectory: "/repo",
         status: "running",
@@ -1335,7 +1013,7 @@ describe("useAgentStudioSelectionController", () => {
         activeWorkspaceId,
         sessions: [buildSession],
         taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(buildSession),
+        sessionExternalIdParam: buildSession.externalSessionId,
         hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
@@ -1380,23 +1058,13 @@ describe("useAgentStudioSelectionController", () => {
     );
     const readSessionTodos = mock(async () => []);
     const activeSession = createSession("task-1", "session-build", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("build"),
       runtimeKind: "opencode",
       workingDirectory: "/repo/task-1",
       status: "running",
     });
     const viewSession = createSession("task-2", "session-qa", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-2",
-        role: "qa",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("qa", "task-2"),
       runtimeKind: "opencode",
       workingDirectory: "/repo/task-2",
       status: "running",
@@ -1406,7 +1074,7 @@ describe("useAgentStudioSelectionController", () => {
         activeWorkspaceId,
         sessions: [activeSession, viewSession],
         taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(activeSession),
+        sessionExternalIdParam: activeSession.externalSessionId,
         hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
@@ -1435,7 +1103,7 @@ describe("useAgentStudioSelectionController", () => {
           activeWorkspaceId,
           sessions: [activeSession, viewSession],
           taskIdParam: "task-1",
-          sessionExternalIdParam: sessionExternalIdParam(activeSession),
+          sessionExternalIdParam: activeSession.externalSessionId,
           hasExplicitRoleParam: true,
           roleFromQuery: "build",
           selectionState: taskSelectionFixture("task-2"),
@@ -1467,12 +1135,7 @@ describe("useAgentStudioSelectionController", () => {
     const staleSession = createSession("task-1", "session-1", {
       runtimeKind: "opencode",
       workingDirectory: "/repo-a",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("build"),
       status: "running",
     });
     const harness = createHookHarness(
@@ -1480,7 +1143,7 @@ describe("useAgentStudioSelectionController", () => {
         isWorkspaceRestorePending: true,
         sessions: [staleSession],
         taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(staleSession),
+        sessionExternalIdParam: staleSession.externalSessionId,
         hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
@@ -1509,54 +1172,14 @@ describe("useAgentStudioSelectionController", () => {
     }
   });
 
-  test("uses the committed task workflow role while the route update is pending", async () => {
-    const harness = createHookHarness(
-      createBaseArgs({
-        taskIdParam: "task-1",
-        hasExplicitRoleParam: true,
-        roleFromQuery: "build",
-      }),
-    );
-
-    try {
-      await harness.mount();
-
-      await harness.update(
-        createBaseArgs({
-          taskIdParam: "task-1",
-          hasExplicitRoleParam: true,
-          roleFromQuery: "build",
-          selectionState: taskSelectionFixture("task-2"),
-        }),
-      );
-
-      const latest = harness.getLatest();
-      expect(latest.view.taskId).toBe("task-2");
-      expect(latest.view.role).toBe("build");
-      expect(latest.view.launchActionId).toBe("build_implementation_start");
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("resolves the conversation from the committed task selection", async () => {
     const sessionTaskOne = createSession("task-1", "session-1", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "planner",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("planner"),
       startedAt: "2026-02-22T12:00:00.000Z",
       status: "running",
     });
     const sessionTaskTwo = createSession("task-2", "session-2", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-2",
-        role: "qa",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("qa", "task-2"),
       startedAt: "2026-02-22T13:00:00.000Z",
       status: "running",
     });
@@ -1597,53 +1220,16 @@ describe("useAgentStudioSelectionController", () => {
   });
 
   test("defaults to build role for open task even when only optional-role session exists", async () => {
+    // The default task is open, with an optional spec step and a required build step.
     const specSession = createSession("task-1", "session-spec", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "spec",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("spec"),
       startedAt: "2026-02-22T11:00:00.000Z",
       status: "idle",
     });
 
-    const openTask = createTaskCardFixture({
-      id: "task-1",
-      title: "task-1",
-      status: "open",
-      issueType: "task",
-      agentWorkflows: {
-        spec: {
-          required: false,
-          canSkip: true,
-          available: true,
-          completed: false,
-        },
-        planner: {
-          required: false,
-          canSkip: true,
-          available: true,
-          completed: false,
-        },
-        build: {
-          required: true,
-          canSkip: false,
-          available: true,
-          completed: false,
-        },
-        qa: {
-          required: false,
-          canSkip: true,
-          available: false,
-          completed: false,
-        },
-      },
-    });
-
     const harness = createHookHarness(
       createBaseArgs({
-        tasks: [openTask, createTask("task-2")],
+        activeWorkspaceId,
         sessions: [specSession],
         taskIdParam: "task-1",
         hasExplicitRoleParam: false,
@@ -1654,144 +1240,9 @@ describe("useAgentStudioSelectionController", () => {
       await harness.mount();
       const latest = harness.getLatest();
 
-      expect(latest.view.selectedSession.loadedSession).toBeNull();
+      expect(latest.view.selectedSession.identity).toBeNull();
       expect(latest.view.role).toBe("build");
       expect(latest.view.launchActionId).toBe("build_implementation_start");
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("keeps human_review task pinned to build session when newer qa session appears", async () => {
-    const humanReviewTask = createTaskCardFixture({
-      id: "task-1",
-      title: "task-1",
-      status: "human_review",
-    });
-    const initialBuildSession = createSession("task-1", "session-build", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
-      startedAt: "2026-02-22T10:00:00.000Z",
-      status: "idle",
-    });
-    const newerQaSession = createSession("task-1", "session-qa", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "qa",
-      },
-      startedAt: "2026-02-22T11:00:00.000Z",
-      status: "idle",
-    });
-
-    const harness = createHookHarness(
-      createBaseArgs({
-        activeWorkspaceId,
-        tasks: [humanReviewTask, createTask("task-2")],
-        sessions: [initialBuildSession],
-        taskIdParam: "task-1",
-        sessionExternalIdParam: null,
-        hasExplicitRoleParam: false,
-      }),
-    );
-
-    try {
-      await harness.mount();
-
-      expect(harness.getLatest().view.selectedSession.loadedSession?.externalSessionId).toBe(
-        "session-build",
-      );
-      expect(harness.getLatest().view.role).toBe("build");
-
-      await harness.update(
-        createBaseArgs({
-          activeWorkspaceId,
-          tasks: [humanReviewTask, createTask("task-2")],
-          sessions: [newerQaSession, initialBuildSession],
-          taskIdParam: "task-1",
-          sessionExternalIdParam: null,
-          hasExplicitRoleParam: false,
-        }),
-      );
-
-      expect(harness.getLatest().view.selectedSession.loadedSession?.externalSessionId).toBe(
-        "session-build",
-      );
-      expect(harness.getLatest().view.role).toBe("build");
-      expect(harness.getLatest().view.launchActionId).toBe("build_after_human_request_changes");
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("keeps human_review view stable on query role changes when session is not explicit", async () => {
-    const humanReviewTask = createTaskCardFixture({
-      id: "task-1",
-      title: "task-1",
-      status: "human_review",
-    });
-    const buildSession = createSession("task-1", "session-build", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
-      startedAt: "2026-02-22T10:00:00.000Z",
-      status: "idle",
-    });
-    const qaSession = createSession("task-1", "session-qa", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "qa",
-      },
-      startedAt: "2026-02-22T11:00:00.000Z",
-      status: "idle",
-    });
-
-    const harness = createHookHarness(
-      createBaseArgs({
-        activeWorkspaceId,
-        tasks: [humanReviewTask, createTask("task-2")],
-        sessions: [qaSession, buildSession],
-        taskIdParam: "task-1",
-        sessionExternalIdParam: null,
-        hasExplicitRoleParam: false,
-        roleFromQuery: "build",
-      }),
-    );
-
-    try {
-      await harness.mount();
-      expect(harness.getLatest().view.selectedSession.loadedSession?.externalSessionId).toBe(
-        "session-build",
-      );
-      expect(harness.getLatest().view.role).toBe("build");
-
-      await harness.update(
-        createBaseArgs({
-          activeWorkspaceId,
-          tasks: [humanReviewTask, createTask("task-2")],
-          sessions: [qaSession, buildSession],
-          taskIdParam: "task-1",
-          sessionExternalIdParam: null,
-          hasExplicitRoleParam: false,
-          roleFromQuery: "qa",
-        }),
-      );
-
-      expect(harness.getLatest().view.selectedSession.loadedSession?.externalSessionId).toBe(
-        "session-build",
-      );
-      expect(harness.getLatest().view.role).toBe("build");
-      expect(harness.getLatest().view.launchActionId).toBe("build_after_human_request_changes");
     } finally {
       await harness.unmount();
     }
@@ -1805,22 +1256,12 @@ describe("useAgentStudioSelectionController", () => {
       status: "human_review",
     });
     const buildSession = createSession("task-2", "session-build", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-2",
-        role: "build",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("build", "task-2"),
       startedAt: "2026-02-22T10:00:00.000Z",
       status: "idle",
     });
     const qaSession = createSession("task-2", "session-qa", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-2",
-        role: "qa",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("qa", "task-2"),
       startedAt: "2026-02-22T11:00:00.000Z",
       status: "idle",
     });

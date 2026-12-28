@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import {
   TEST_RUNNER_ID,
   seedTestRunner,
@@ -8,11 +9,10 @@ import { describe, expect, mock, test } from "bun:test";
 import {
   CLAUDE_RUNTIME_DESCRIPTOR,
   CODEX_RUNTIME_DESCRIPTOR,
-  DEFAULT_AGENT_RUNTIMES,
   OPENCODE_RUNTIME_DESCRIPTOR,
   type RuntimeDescriptor,
 } from "@openducktor/contracts";
-import { createElement, type PropsWithChildren } from "react";
+import { createElement, type PropsWithChildren, useState } from "react";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
@@ -20,10 +20,7 @@ import { documentQueryKeys } from "@openducktor/frontend-core/queries/documents"
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentChatComposer } from "@/components/features/agents/agent-chat/agent-chat-composer";
 import { AgentChatSettingsProvider } from "@/components/features/agents/agent-chat/agent-chat-settings-context";
-import {
-  agentSessionIdentityKey,
-  toAgentSessionIdentity,
-} from "@openducktor/frontend-core/lib/agent-session-identity";
+import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { QueryProvider } from "@/test-utils/query-provider";
 import {
   createAgentSessionsStore,
@@ -38,13 +35,12 @@ import {
   AgentSessionReadModelStateContext,
   AgentSessionsContext,
 } from "@openducktor/frontend-core/sessions/session-contexts";
-import { createAgentChatSendFixture } from "@openducktor/frontend-core/test-support/agent-chat-send-fixture";
 import { AgentChatSendProviders } from "@openducktor/frontend-core/test-support/agent-chat-send-providers";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 import {
-  createChatSettingsFixture,
   createHostRuntimeStatusContextValue,
   createHostRuntimeStatusFixture,
+  createRepoSettingsInputFixture,
   createRuntimeCatalogFixture,
   createSettingsSnapshotFixture,
   createWorkspaceStateFixture,
@@ -52,25 +48,19 @@ import {
 import type { RuntimeDefinitionsContextValue } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import type { HostRuntimeStatusContextValue } from "@/types/state-slices";
 import { readyAgentSessionReadModelLoadState } from "@openducktor/frontend-core/types/agent-session-read-model";
-import { agentStudioChatDraftScopeKey } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
 import {
   createAgentSessionFixture,
-  createSelectedSessionTranscriptStateFixture,
   createTaskCardFixture,
+  createSelectedSession,
+  createRuntimeDefinitionsContextValue,
 } from "./agent-studio-test-utils";
 import { TEST_ROLE_OPTIONS as ROLE_OPTIONS } from "@/components/features/agents/agent-chat/agent-chat-test-fixtures";
 import { buildRoleLabelByRole } from "./agents-page-view-model";
 import { buildAgentStudioSelectedSessionContext } from "./selected-session/selected-session-context";
-import {
-  buildAgentStudioPageModelsArgs,
-  useAgentStudioOrchestrationController,
-} from "./use-agent-studio-orchestration-controller";
+import { useAgentStudioOrchestrationController } from "./use-agent-studio-orchestration-controller";
 
-type BuildArgs = Parameters<typeof buildAgentStudioPageModelsArgs>[0];
-
-const handleSelectAgentProfile = () => {};
-const handleSelectVariant = () => {};
-const createBaseArgs = (): BuildArgs => {
+/** A task with one loaded Planner session, and the composer of its draft. */
+const createBaseArgs = () => {
   const task = createTaskCardFixture({ id: "task-1", title: "Task 1" });
   const session = createAgentSessionFixture({
     runtimeKind: "opencode",
@@ -84,136 +74,27 @@ const createBaseArgs = (): BuildArgs => {
   });
   const sessionSummary = toAgentSessionSummary(session);
 
-  const sessionActions = {
-    handleWorkflowStepSelect: () => {},
-    handleSessionSelectionChange: () => {},
-    handleCreateSession: () => {},
-    handlePrepareMessageFirstSession: () => {},
-    handleQuickAction: () => {},
-    openTaskDetails: () => {},
-    runTaskQuickAction: () => {},
-    isStarting: false,
-    isSessionWorking: false,
-    isWaitingInput: false,
-    messageDelivery: createAgentChatSendFixture(),
-    sessionMentionScope: null,
-    canUseKickoffPrompt: false,
-    kickoffLabel: "Kickoff",
-    canStopSession: false,
-    canResumeSession: false,
-    isResumingSession: false,
-    resumeSessionError: null,
-    persistentResumeError: null,
-    onResumeSession: () => {},
-    onCancelAutoResume: async () => {},
-    startLaunchKickoff: async () => {},
-    sendAgentMessage: async () => null,
-    onSubmitQuestionAnswers: async () => {},
-    isSubmittingQuestionByRequestId: {},
-    isSubmittingApprovalByRequestId: {},
-    approvalReplyErrorByRequestId: {},
-    onReplyApproval: async () => {},
-    stopAgentSession: async () => {},
-    loadAgentSessionHistory: async () => null,
-  };
-
   return {
     selectedSession: buildAgentStudioSelectedSessionContext({
       taskId: "task-1",
       role: "planner",
       selectedTask: task,
       sessionsForTask: [sessionSummary],
-      selectedSession: {
-        preparation: { ready: true, error: null },
+      selectedSession: createSelectedSession({
         identity: toAgentSessionIdentity(session),
         activityState: sessionSummary.activityState,
         selectedModel: session.selectedModel,
         loadedSession: session,
-        runtimeData: {
-          modelCatalog: null,
-          todos: [],
-          isLoadingModelCatalog: false,
-          catalogError: null,
-          todosError: null,
-          runtimePolicyError: null,
-          contextError: null,
-        },
-        runtimeReadiness: {
-          state: "ready",
-          message: null,
-          isLoadingChecks: false,
-          refreshChecks: async () => {},
-        },
-        transcriptState: createSelectedSessionTranscriptStateFixture(),
-        sessionAuxiliaryError: null,
+      }),
+      sessionActions: {
+        onSubmitQuestionAnswers: async () => {},
+        isSubmittingQuestionByRequestId: {},
+        isSubmittingApprovalByRequestId: {},
+        approvalReplyErrorByRequestId: {},
+        onReplyApproval: async () => {},
       },
-
-      sessionActions,
       roleLabelByRole: buildRoleLabelByRole(ROLE_OPTIONS),
     }),
-    sessionActions,
-    modelSelection: {
-      selectedModelSelection: null,
-      speed: null,
-      selectedModelDescriptor: null,
-      supportsAttachments: true,
-      supportsSlashCommands: true,
-      supportsFileSearch: true,
-      supportsSkillReferences: false,
-      supportsSubagentReferences: false,
-      slashCommandCatalog: { commands: [] },
-      slashCommands: [],
-      slashCommandsError: null,
-      isSlashCommandsLoading: false,
-      isMcpPromptsLoading: false,
-      skillCatalog: { skills: [] },
-      skills: [],
-      skillsError: null,
-      isSkillsLoading: false,
-      subagentCatalog: { subagents: [] },
-      subagents: [],
-      subagentsError: null,
-      isSubagentsLoading: false,
-      retrySlashCommands: null,
-      retrySkills: null,
-      retrySubagents: null,
-      onCatalogMenuOpen: () => {},
-      searchFiles: async () => [],
-      agentProfileOptions: [],
-      modelPicker: {
-        runnerId: null,
-        runtimes: [],
-        value: null,
-        selectionPolicy: { kind: "editable" as const },
-        favoriteState: {
-          favorites: [],
-          isLoading: false,
-          readError: null,
-          isMutationPending: false,
-          mutationError: null,
-          canMutate: true,
-          toggleFavorite: () => {},
-          retryRead: () => {},
-          retryMutation: () => {},
-        },
-        onValueChange: () => {},
-        onOpenChange: () => {},
-      },
-      variantOptions: [],
-      handleSelectAgentProfile,
-      handleSelectVariant,
-      selectedSessionContextUsage: null,
-    },
-    chatSettings: createChatSettingsFixture({
-      showThinkingMessages: true,
-      expandFileDiffsByDefault: false,
-      diffStyle: "unified",
-      diffIndicators: "none",
-      diffHeight: "scroll",
-      lineOverflow: "scroll",
-      hunkSeparators: "simple",
-    }),
-    runtimeDefinitions: [structuredClone(OPENCODE_RUNTIME_DESCRIPTOR)],
     composer: {
       workspaceId: "workspace-repo",
       draftScope: {
@@ -225,60 +106,10 @@ const createBaseArgs = (): BuildArgs => {
   };
 };
 
-describe("buildAgentStudioPageModelsArgs", () => {
-  test("maps grouped orchestration context into page-model contracts", () => {
-    const baseArgs = createBaseArgs();
-    const sessionIdentity = baseArgs.selectedSession.selectedSession.identity;
-    if (!sessionIdentity) {
-      throw new Error("Expected the base Agent Studio fixture to include a session identity.");
-    }
-    const mapped = buildAgentStudioPageModelsArgs(baseArgs);
-
-    expect(mapped.selectedSession.role).toBe("planner");
-    expect(mapped.selectedSession.selectedSession.transcriptState).toEqual({
-      kind: "visible",
-    });
-    expect(mapped.selectedSession.selectedSession.runtimeReadiness.state).toBe("ready");
-    expect(mapped.modelSelection.onSelectAgent).toBe(handleSelectAgentProfile);
-    expect(mapped.modelSelection.onSelectVariant).toBe(handleSelectVariant);
-    expect(mapped.chatSettings).toEqual(baseArgs.chatSettings);
-    expect(mapped.composer!.draftScope).toEqual({
-      taskId: "task-1",
-      role: "planner",
-      session: sessionIdentity,
-    });
-    expect(
-      agentStudioChatDraftScopeKey(mapped.composer!.workspaceId, mapped.composer!.draftScope),
-    ).toBe(`workspace-repo:task-1:planner:${agentSessionIdentityKey(sessionIdentity)}`);
-  });
-
-  test("forwards selected-session runtime state without recomputing it", () => {
-    const baseArgs = createBaseArgs();
-    const failed = buildAgentStudioPageModelsArgs({
-      ...baseArgs,
-      selectedSession: {
-        ...baseArgs.selectedSession,
-        selectedSession: {
-          ...baseArgs.selectedSession.selectedSession,
-          transcriptState: createSelectedSessionTranscriptStateFixture({
-            kind: "failed",
-            message: "Selected session failed",
-          }),
-        },
-      },
-    });
-
-    expect(failed.selectedSession.selectedSession.transcriptState).toEqual({
-      kind: "failed",
-      message: "Selected session failed",
-    });
-  });
-});
-
 type ControllerArgs = Parameters<typeof useAgentStudioOrchestrationController>[0];
 
 const createControllerArgs = (
-  base: BuildArgs,
+  base: ReturnType<typeof createBaseArgs>,
   runtime: RuntimeDescriptor,
   selectedSession = base.selectedSession.selectedSession,
 ): ControllerArgs => {
@@ -296,11 +127,6 @@ const createControllerArgs = (
     gitProviderReadError: null,
     selection: {
       routeSessionResolution: { kind: "found", session: summary },
-      selectedSessionFromRoute: summary,
-      taskId: "task-1",
-      selectedTask: base.selectedSession.selectedTask,
-      sessionsForTask: [summary],
-      resolvedRouteSession: summary,
       queryUpdate: null,
       view: {
         taskId: "task-1",
@@ -313,7 +139,7 @@ const createControllerArgs = (
       },
     },
     composer: {
-      ...base.composer!,
+      ...base.composer,
       draftScope: {
         taskId: "task-1",
         role: "planner",
@@ -434,14 +260,7 @@ describe("task chat drafts", () => {
     };
     const args = createControllerArgs(base, OPENCODE_RUNTIME_DESCRIPTOR, selectedSession);
     args.runtimeDefinitions = [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR];
-    args.repoSettings = {
-      worktreeBasePath: "",
-      branchPrefix: "codex/",
-      defaultTargetBranch: { remote: "origin", branch: "main" },
-      beforeWorktreeRemovalHooks: [],
-      actions: { items: [], defaultActionId: null },
-      worktreeCopyPaths: [],
-      agentDefaults: { spec: null, planner: null, build: null, qa: null },
+    args.repoSettings = createRepoSettingsInputFixture({
       defaultModel: {
         runtimeKind: "opencode",
         providerId: "openai",
@@ -449,29 +268,17 @@ describe("task chat drafts", () => {
         variant: "",
         profileId: "",
       },
-    };
+    });
     args.selection = {
       ...args.selection,
       routeSessionResolution: { kind: "none" },
-      selectedSessionFromRoute: null,
-      resolvedRouteSession: null,
-      sessionsForTask: [],
       view: { ...args.selection.view, sessionsForTask: [] },
     };
     const loadRepoRuntimeCatalog = mock(async () =>
       createRuntimeCatalogFixture({
         models: {
           runtime: CODEX_RUNTIME_DESCRIPTOR,
-          models: [
-            {
-              id: "openai/chosen-model",
-              providerId: "openai",
-              providerName: "OpenAI",
-              modelId: "chosen-model",
-              modelName: "Chosen model",
-              variants: [],
-            },
-          ],
+          models: [catalogModel("openai", "OpenAI", "chosen-model", "Chosen model")],
           defaultModelsByProvider: { openai: "chosen-model" },
         },
       }),
@@ -572,10 +379,7 @@ describe("task workflow artifact loading", () => {
         ...base.selectedSession.selectedSession,
         preparation: { ready: false, error: null },
         loadedSession: null,
-        transcriptState: createSelectedSessionTranscriptStateFixture({
-          kind: "session_loading",
-          reason: "preparing",
-        }),
+        transcriptState: { kind: "session_loading" as const, reason: "preparing" as const },
       };
       const args = createControllerArgs(base, OPENCODE_RUNTIME_DESCRIPTOR, pendingSession);
       const sections = hasPlanAndQa ? (["spec", "plan", "qaReport"] as const) : (["spec"] as const);
@@ -662,6 +466,15 @@ function TaskChatProviders({
   loadRepoRuntimeCatalog?: RuntimeDefinitionsContextValue["loadRepoRuntimeCatalog"];
   connection?: ClientConnection;
 }>) {
+  // The fixture clones the definitions, so one value must serve each render.
+  const [contextValue] = useState(() =>
+    createRuntimeDefinitionsContextValue({
+      runtimeDefinitions,
+      availableRuntimeDefinitions: runtimeDefinitions,
+      refreshRuntimeDefinitions: async () => runtimeDefinitions,
+      ...(loadRepoRuntimeCatalog && { loadRepoRuntimeCatalog }),
+    }),
+  );
   return createElement(
     QueryProvider,
     connection ? { connection } : null,
@@ -671,24 +484,7 @@ function TaskChatProviders({
       createElement(
         RuntimeDefinitionsContext.Provider,
         {
-          value: {
-            runtimeDefinitions,
-            availableRuntimeDefinitions: runtimeDefinitions,
-            agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-            isLoadingRuntimeDefinitions: false,
-            runtimeDefinitionsError: null,
-            isLoadingRuntimeSettings: false,
-            runtimeSettingsError: null,
-            hasRuntimeSettingsSnapshot: true,
-            refreshRuntimeSettings: async () => {},
-            refreshRuntimeDefinitions: async () => runtimeDefinitions,
-            loadRepoRuntimeCatalog:
-              loadRepoRuntimeCatalog ??
-              (async () => {
-                throw new Error("Unexpected catalog load");
-              }),
-            loadRepoRuntimeFileSearch: async () => [],
-          },
+          value: contextValue,
         },
         createElement(
           AgentSessionReadModelStateContext.Provider,
