@@ -1,13 +1,23 @@
-import type { GitReadContext, WorkspaceFileScope } from "@openducktor/contracts";
+import type {
+  GitReadContext,
+  WorkspaceFileScope,
+  WorkspaceTextFileReadInput,
+} from "@openducktor/contracts";
 import { Data, Effect } from "effect";
 import {
+  findInCauseChain,
   type HostErrorDetails,
   HostValidationError,
   type HostValidationErrorAggregate,
+  isPathNotFoundError,
 } from "../../effect/host-errors";
 import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { GitFileListOptions, MachineGitPort } from "../../ports/git-port";
-import { isContainedPath, toWorkspaceRelativeCanonicalGitPath } from "./workspace-files-paths";
+import {
+  isContainedPath,
+  requireRelativePath,
+  toWorkspaceRelativeCanonicalGitPath,
+} from "./workspace-files-paths";
 
 export const workspaceFileValidationError = <Details extends object>(
   cause: unknown,
@@ -152,30 +162,35 @@ const canonicalizeContainedWorkspaceFile = (
 /** A read failure of a file request, with the field and details of the access failure. */
 const mapReadAccessFailure = (cause: WorkspaceFileAccessError): HostValidationErrorAggregate =>
   new HostValidationError({
-    message: cause.message,
+    message: findInCauseChain(cause, isPathNotFoundError)
+      ? `The file no longer exists: ${cause.details.relativePath}`
+      : cause.message,
     field: cause.field,
     details: cause.details,
     cause,
   });
 
-/** The chat guard already verified its checkout. Local files can be outside any checkout. */
-export const resolveWorkspaceFilePreview = (
+/** Previews and downloads read a specific file, including files that Git ignores. */
+export const resolveReadableWorkspaceFile = (
   filesystem: FilesystemPort,
   gitPort: Pick<MachineGitPort, "readCheckout">,
-  canonicalRoot: string,
-  relativePath: string,
-  scope: WorkspaceFileScope | undefined,
-  readContext?: GitReadContext,
+  input: Pick<WorkspaceTextFileReadInput, "rootPath" | "relativePath" | "scope" | "readContext">,
 ) =>
   Effect.gen(function* () {
-    if (!scope) yield* requireWorkspaceCheckout(gitPort, canonicalRoot, readContext);
-    return yield* canonicalizeContainedWorkspaceFile(filesystem, canonicalRoot, relativePath).pipe(
-      Effect.mapError(mapReadAccessFailure),
-    );
+    const canonicalRoot = yield* canonicalizeWorkspaceRoot(filesystem, input.rootPath);
+    const relativePath = yield* requireRelativePath(input.relativePath);
+    // The chat guard already verified its checkout. Local files can be outside any checkout.
+    if (!input.scope) yield* requireWorkspaceCheckout(gitPort, canonicalRoot, input.readContext);
+    const canonicalPath = yield* canonicalizeContainedWorkspaceFile(
+      filesystem,
+      canonicalRoot,
+      relativePath,
+    ).pipe(Effect.mapError(mapReadAccessFailure));
+    return { canonicalRoot, relativePath, canonicalPath };
   });
 
-/** Saves and downloads require Git to list both paths unless the user selected a local file. */
-export const resolveAvailableWorkspaceFile = (
+/** Saves require Git to list both paths unless the user selected a local file. */
+export const resolveWritableWorkspaceFile = (
   filesystem: FilesystemPort,
   gitPort: Pick<MachineGitPort, "readCheckout" | "listFiles">,
   canonicalRoot: string,
@@ -226,13 +241,3 @@ export const resolveAvailableWorkspaceFile = (
     }
     return canonicalPath;
   });
-
-/** `resolveAvailableWorkspaceFile` for a read, which reports an access failure as a validation error. */
-export const resolveReadableWorkspaceFile = (
-  ...args: Parameters<typeof resolveAvailableWorkspaceFile>
-) =>
-  resolveAvailableWorkspaceFile(...args).pipe(
-    Effect.mapError((cause) =>
-      cause._tag === "WorkspaceFileAccessError" ? mapReadAccessFailure(cause) : cause,
-    ),
-  );

@@ -403,11 +403,12 @@ A client can list `history.compact_pages.v1` in its optional capabilities to loa
 
 A client can list `tasks.shared_workflow.v1` in its optional capabilities. On that admission, the host can send the `tasks_list` result as `{ projections, tasks }` when the table reduces the result size. Each projection contains `workflow`, `workflowSteps`, `availableActions`, and `agentWorkflows`. Each task carries the other task-card fields and a zero-based `projection` index. The client validates these fields and reconstructs complete task cards in the same order. Clients that omit the capability receive the task-card array. Clients that request it accept both formats.
 
-## File previews
+## File previews and downloads
 
-`filesystem_read_text_file` can preview files that Git ignores. The runner checks that the requested path and the resolved target stay inside the selected directory.
+`filesystem_read_text_file` and `filesystem_prepare_file_download` use the same path checks. Both can read files that Git ignores.
+The runner checks that the requested path and the resolved target stay inside the selected directory.
 A chat request uses the saved session directory. A request without a scope requires a Git checkout. A local file can be outside a checkout.
-Preview access does not give permission to save or download a file.
+For a workspace or chat save, Git must list the file and its resolved target.
 
 ## Media streams
 
@@ -425,7 +426,7 @@ A closed channel or revoked admission stops the stream and invalidates its URLs.
 ### File downloads
 
 A client that negotiated `filesystem.file_download.v1` sends `filesystem_prepare_file_download` with `runnerId`, `rootPath`, `relativePath`, and an optional `scope`.
-For a workspace or chat download, Git must list the file and its resolved target. The runner returns the size and revision of the file and reads no file contents. It has no size limit.
+The runner returns the size and revision of the file and reads no file contents. It has no size limit.
 The host channel adds a `streamId` in the same registry as media leases, with the same channel limit and lifetime. The stream sends `application/octet-stream`. An empty file returns `200` with an empty body.
 The remote host refuses a download with the local file scope, because a stream URL must not cover any host path.
 

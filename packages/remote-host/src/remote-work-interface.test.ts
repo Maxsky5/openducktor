@@ -91,16 +91,9 @@ const fixture = async ({
   runnerFeatures?: { subagents: boolean; modelSelection: boolean; sessionDraftTools: boolean };
 } = {}) => {
   const gitPort = {
-    readCheckout: (root) => Effect.succeed({ root, commonDirectory: root }),
-    listFiles: (root) =>
-      Effect.succeed(
-        root === mediaRoot
-          ? ["video.webm", "notes.txt", "empty.txt"].map((file) => ({
-              kind: "file" as const,
-              path: file,
-            }))
-          : [],
-      ),
+    readCheckout: (root) =>
+      Effect.succeed(root === mediaRoot ? { root, commonDirectory: root } : null),
+    listFiles: () => Effect.die("Media streams and downloads must not list Git files"),
     getCurrentBranch: () => Effect.succeed({ name: "main", detached: false }),
   } satisfies Parameters<typeof createWorkspaceTextFileService>[1];
   const files = createWorkspaceTextFileService(createFilesystemAdapter(), gitPort);

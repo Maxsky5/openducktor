@@ -204,9 +204,9 @@ describe("createWorkspaceTextFileService", () => {
     ).toMatchObject({ code: "unsupported_file" });
   });
 
-  test("prepares a download of any listed file, empty or large, and reports a missing file", async () => {
+  test("downloads empty and large files without listing Git files and reports a missing file", async () => {
     const rootPath = await createRoot();
-    const gitPort = createGitPort(["empty.txt", "big.bin", "gone.txt"]);
+    const gitPort = createGitPort([]);
     const prepare = (relativePath: string) =>
       Effect.runPromise(
         prepareWorkspaceFileDownload(createFilesystemAdapter(), gitPort, {
