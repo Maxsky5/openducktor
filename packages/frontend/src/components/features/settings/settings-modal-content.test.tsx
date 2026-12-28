@@ -28,6 +28,7 @@ import {
   TEST_RUNNER_ID,
   testWorkspaceCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 
 const createMockSnapshot = (overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot =>
   createSettingsSnapshotFixture(overrides);
@@ -69,17 +70,7 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
   isCatalogLoadingForRuntime: () => false,
   catalogResources: [],
   modelSelection: { resources: [], hasCheckout: false, snapshot, workspaces: [] },
-  favoriteState: {
-    favorites: [],
-    isLoading: false,
-    readError: null,
-    isMutationPending: false,
-    mutationError: null,
-    canMutate: true,
-    toggleFavorite: () => {},
-    retryRead: () => {},
-    retryMutation: () => {},
-  },
+  favoriteState: createFavoriteStateFixture(),
   workspaces: [],
   workspaceIds: [],
   selectedWorkspaceId: null,

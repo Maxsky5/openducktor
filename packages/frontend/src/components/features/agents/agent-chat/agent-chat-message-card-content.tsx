@@ -89,7 +89,7 @@ export const MessageHeader = ({
       <span className="inline-flex items-center gap-1">
         {message.role === "thinking" ? <Brain className="size-3" /> : null}
         {message.role === "tool" ? <Hammer className="size-3" /> : null}
-        {roleLabel(message.role, message)}
+        {roleLabel(message)}
       </span>
       {timeLabel ? <span className="font-normal normal-case">{timeLabel}</span> : null}
     </header>

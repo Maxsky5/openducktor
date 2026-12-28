@@ -27,6 +27,7 @@ import { MemoryRouter } from "react-router";
 import { SessionMcpAccordionField } from "./session-mcp-accordion-field";
 import { SessionMcpControl } from "./session-mcp-control";
 import { SessionDetailsOverlay } from "../session-details-overlay";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
 afterEach(() => {
   cleanup();
@@ -484,21 +485,11 @@ describe("SessionMcpControl", () => {
   test("startWorkspaceSessionRuntime waits for pending draft MCP override saves before starting", async () => {
     const events: string[] = [];
     let resolveFirstSave!: () => void;
-    const baseRecord: WorkspaceSession = {
-      id: "ws-draft-1",
-      runtimeKind: "codex",
-      runnerId: TEST_RUNNER_ID,
+    const baseRecord: WorkspaceSession = workspaceSessionRecord("ws-draft-1", {
       externalSessionId: null,
       executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-      roleSnapshot: null,
-      selectedModel: null,
       generatedTitle: null,
-      manualTitle: null,
-      targetBranch: null,
-      createdAt: 1000,
-      updatedAt: 1000,
-      archivedAt: null,
-    };
+    });
     const connection = createTestClientConnection({
       client: {
         workspaceSessionSetDraftMcpServers: async (input) => {

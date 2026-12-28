@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
-import { type AgentModelCatalog, resolvePreferredModelSelection } from "@openducktor/core";
+import { type AgentModelCatalog, coerceVisibleSelectionToCatalog } from "@openducktor/core";
 import {
   resolveChatComposerModelSelections,
   resolveChatComposerSelectedRuntimeKind,
@@ -91,20 +91,7 @@ describe("model-selection-preferences", () => {
     ).toBeNull();
   });
 
-  test("ignores unavailable new-session runtimes but preserves the loaded-session runtime", () => {
-    expect(
-      resolveChatComposerSelectedRuntimeKind({
-        selectedSessionModel: {
-          runtimeKind: "codex",
-          providerId: "openai",
-          modelId: "gpt-5",
-        },
-        draftSelection: null,
-        defaultSelection: null,
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-      }),
-    ).toBe("codex");
-
+  test("ignores unavailable new-session runtimes", () => {
     expect(
       resolveChatComposerSelectedRuntimeKind({
         selectedSessionModel: null,
@@ -149,92 +136,29 @@ describe("model-selection-preferences", () => {
     ).toBeNull();
   });
 
-  test("resolves draft selection by normalizing existing selection then falling back", () => {
+  test("removes a missing variant and a hidden profile from a selection", () => {
     expect(
-      resolvePreferredModelSelection({
-        catalog: CATALOG,
-        preferredSelection: {
-          runtimeKind: "opencode",
-          providerId: "openai",
-          modelId: "gpt-5",
-          variant: "missing-variant",
-          profileId: "hidden-subagent",
-        },
-        fallbackSelection: null,
+      coerceVisibleSelectionToCatalog(CATALOG, {
+        runtimeKind: "opencode",
+        providerId: "openai",
+        modelId: "gpt-5",
+        variant: "missing-variant",
+        profileId: "hidden-subagent",
       }),
     ).toEqual({
       runtimeKind: "opencode",
       providerId: "openai",
       modelId: "gpt-5",
       variant: "default",
-    });
-
-    expect(
-      resolvePreferredModelSelection({
-        catalog: CATALOG,
-        preferredSelection: null,
-        fallbackSelection: {
-          runtimeKind: "opencode",
-          providerId: "anthropic",
-          modelId: "claude-sonnet",
-        },
-      }),
-    ).toEqual({
-      runtimeKind: "opencode",
-      providerId: "anthropic",
-      modelId: "claude-sonnet",
-    });
-
-    expect(
-      resolvePreferredModelSelection({
-        catalog: CATALOG,
-        preferredSelection: null,
-        fallbackSelection: null,
-      }),
-    ).toEqual({
-      runtimeKind: "opencode",
-      providerId: "openai",
-      modelId: "gpt-5",
-      variant: "default",
-      profileId: "spec-agent",
     });
   });
 
-  test("resolves preferred active-session model using selected model before defaults", () => {
+  test("uses the catalog default for a new session without a draft or a default", () => {
     expect(
-      resolvePreferredModelSelection({
-        catalog: CATALOG,
-        preferredSelection: {
-          runtimeKind: "opencode",
-          providerId: "openai",
-          modelId: "gpt-5",
-          variant: "high",
-          profileId: "spec-agent",
-        },
-        fallbackSelection: {
-          runtimeKind: "opencode",
-          providerId: "anthropic",
-          modelId: "claude-sonnet",
-        },
-      }),
-    ).toEqual({
-      runtimeKind: "opencode",
-      providerId: "openai",
-      modelId: "gpt-5",
-      variant: "high",
-      profileId: "spec-agent",
-    });
-
-    expect(
-      resolvePreferredModelSelection({
-        catalog: CATALOG,
-        preferredSelection: {
-          runtimeKind: "opencode",
-          providerId: "missing",
-          modelId: "model",
-        },
-        fallbackSelection: null,
-      }),
+      resolveChatComposerModelSelections({
+        source: { kind: "new_session", composerCatalog: CATALOG, draftSelection: null },
+        defaultSelection: null,
+      }).selectionForNewSession,
     ).toEqual({
       runtimeKind: "opencode",
       providerId: "openai",

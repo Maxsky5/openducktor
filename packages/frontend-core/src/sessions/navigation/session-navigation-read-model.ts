@@ -85,7 +85,6 @@ export type WorkspaceSessionStartupNavigationState = {
 };
 
 export type WorkspaceDraftStartupNavigationState = {
-  startupAttemptId: string;
   isStarting: boolean;
   failed: boolean;
   submittedComposer: AgentChatComposerDraft | null;
@@ -97,16 +96,18 @@ export type SessionNavigationWorkspaceSources = {
   /** Saved task sessions by task ID, for the tasks in `tasks`. */
   taskSessions: ReadonlyMap<string, SessionNavigationRead<AgentSessionRecord[]>>;
   workspaceSessions: SessionNavigationRead<WorkspaceSession[]>;
-  sideChats?: SessionNavigationRead<SideChat[]>;
+  sideChats?: SessionNavigationRead<SideChat[]> | undefined;
   /** The snoozes of the workspace. A host without session snoozes has none. */
-  snoozes?: SessionNavigationRead<SessionSnooze[]>;
-  subagents?: SessionNavigationRead<SubagentLink[]>;
+  snoozes?: SessionNavigationRead<SessionSnooze[]> | undefined;
+  subagents?: SessionNavigationRead<SubagentLink[]> | undefined;
   runs?: readonly (LiveSubagentRun & { runnerId: string })[];
   workspaceDrafts?: readonly WorkspaceSessionDraft[];
   /** Startup state keyed by draft ID, derived from `StartupAttemptStore`. */
-  workspaceDraftStartups?: ReadonlyMap<string, WorkspaceDraftStartupNavigationState>;
+  workspaceDraftStartups?: ReadonlyMap<string, WorkspaceDraftStartupNavigationState> | undefined;
   /** Active or recently handed-off startup state keyed by saved workspace session ID. */
-  workspaceStartupSessions?: ReadonlyMap<string, WorkspaceSessionStartupNavigationState>;
+  workspaceStartupSessions?:
+    | ReadonlyMap<string, WorkspaceSessionStartupNavigationState>
+    | undefined;
   /** Undefined until the activity observer watches the workspace. */
   live: WorkspaceLiveStates | undefined;
 };
@@ -172,7 +173,6 @@ export type SessionNavigationEntry = {
         runnerId?: string | null | undefined;
         lifecycle: WorkspaceSessionDraftLifecycle;
         isStarting: boolean;
-        startupAttemptId: string | null;
       };
 };
 
@@ -733,12 +733,11 @@ const workspaceEntries = (
       startup?.isStarting && baseStatus.kind === "settled" && !baseStatus.failed
         ? { kind: "running" }
         : baseStatus;
-    const hasRecordTitle =
-      Boolean(record.manualTitle?.trim()) || Boolean(record.generatedTitle?.trim());
     const title =
-      !hasRecordTitle && startup?.title?.trim()
-        ? startup.title.trim()
-        : workspaceSessionTitle(record);
+      record.manualTitle ??
+      record.generatedTitle ??
+      startup?.title ??
+      workspaceSessionTitle(record);
     const chat: AgentChatRef = {
       kind: "workspace_session",
       workspaceId: workspace.workspaceId,
@@ -776,10 +775,8 @@ const workspaceEntries = (
 const workspaceDraftEntries = (
   sources: SessionNavigationWorkspaceSources,
 ): SessionNavigationEntry[] => {
-  const drafts = sources.workspaceDrafts;
-  if (!drafts || drafts.length === 0) return [];
   const { workspace, workspaceDraftStartups } = sources;
-  return drafts.map((draft) => {
+  return (sources.workspaceDrafts ?? []).map((draft) => {
     const startup = workspaceDraftStartups?.get(draft.id);
     const isStarting = startup?.isStarting ?? false;
     return navigationEntry(
@@ -812,7 +809,6 @@ const workspaceDraftEntries = (
           ...(draft.options.runnerId && { runnerId: draft.options.runnerId }),
           lifecycle: draft.lifecycle,
           isStarting,
-          startupAttemptId: startup?.startupAttemptId ?? null,
         },
       },
     );

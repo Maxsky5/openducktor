@@ -13,10 +13,8 @@ import {
   useSessionUnread,
   useSetSessionUnread,
 } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
-import {
-  sessionEntryAddress,
-  sessionEntryLocation,
-} from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
+import { sessionEntryLocation } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
+import { sessionAddressOfNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { SESSION_MENU_LABELS } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import { useSessionMenu } from "./session-menu-provider";
@@ -189,7 +187,7 @@ function SessionCopyMenuItems({
 }): ReactElement {
   const { copyToClipboard, copySessionLink } = useSessionMenu();
   const { externalSessionId, workingDirectory } = sessionEntryLocation(entry);
-  const address = sessionEntryAddress(entry);
+  const address = sessionAddressOfNavigationTarget(entry.target);
   return (
     <ContextMenuGroup>
       <ShortcutMenuItem

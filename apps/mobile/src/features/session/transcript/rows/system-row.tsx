@@ -30,7 +30,7 @@ function MessageHeader({
         {message.role === "thinking" ? (
           <Icon name="brain" size={12} colorValue={theme.desktop.mutedForeground} />
         ) : null}
-        <Text style={styles.roleText}>{roleLabel(message.role, message)}</Text>
+        <Text style={styles.roleText}>{roleLabel(message)}</Text>
       </View>
       {timeLabel.length > 0 ? <Text style={styles.time}>{timeLabel}</Text> : null}
     </View>

@@ -10,6 +10,7 @@ import type {
 } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import { createAgentMessageQueueSnapshot } from "@openducktor/frontend-core/test-support/agent-message-send-fixture";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 
 export const buildModel = () => ({
   displayedSessionKey: "session-1",
@@ -66,17 +67,7 @@ export const buildModel = () => ({
     runtimes: [],
     value: { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5" },
     selectionPolicy: { kind: "editable" as const },
-    favoriteState: {
-      favorites: [],
-      isLoading: false,
-      readError: null,
-      isMutationPending: false,
-      mutationError: null,
-      canMutate: true,
-      toggleFavorite: () => {},
-      retryRead: () => {},
-      retryMutation: () => {},
-    },
+    favoriteState: createFavoriteStateFixture(),
     onValueChange: () => {},
     onOpenChange: () => {},
   },

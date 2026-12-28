@@ -40,7 +40,7 @@ export type AgentChatSendDraftInput = {
 
 export type AgentChatSendDraftParts = AgentUserMessagePart[] | Promise<AgentUserMessagePart[]>;
 
-/** Stages a picked device file on the host, or keeps the host path that a draft already has. */
+/** Stages a picked device file on the host. */
 export const createAgentChatSendAttachmentStager =
   (stage: AttachmentStager, runnerId: string | null): StageAgentChatSendAttachment =>
   async (attachment) => {
@@ -51,9 +51,6 @@ export const createAgentChatSendAttachmentStager =
       } catch (cause) {
         throw new Error(`Could not upload "${attachment.name}". ${errorMessage(cause)}`, { cause });
       }
-    }
-    if (attachment.path) {
-      return attachment.path;
     }
     throw new Error(`Attachment "${attachment.name}" is missing local file data.`);
   };

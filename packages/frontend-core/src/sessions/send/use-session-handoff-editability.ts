@@ -25,33 +25,21 @@ export type SessionHandoffOwner =
 export type SessionHandoffEditability = {
   handoff: ReturnType<typeof useRuntimeHandoff>;
   taskHandoff: ReturnType<typeof useTaskRuntimeHandoff>;
-  isHistoricalRuntime: boolean;
   acceptedLink: ReturnType<typeof useRuntimeHandoff>["acceptedLink"];
-  hasActiveHandoffGrace: boolean;
   /** True when the session points at a superseded runtime outside any active handoff grace period. */
   isReadOnlyByHandoff: boolean;
 };
 
-/**
- * Computes runtime handoff state, historical-runtime status, and whether handoff blocks draft
- * editing for one chat or task session.
- */
+/** Computes runtime handoff state and whether handoff blocks draft editing for one chat or task session. */
 export function useSessionHandoffEditability(
   owner: SessionHandoffOwner | null,
   identity: AgentSessionIdentity | null,
   followsHandoff: boolean,
 ): SessionHandoffEditability {
-  const taskScope = useMemo(
-    () =>
-      owner?.kind === "task"
-        ? {
-            workspaceId: owner.workspaceId,
-            taskId: owner.taskId,
-            role: owner.role,
-          }
-        : null,
-    [owner],
-  );
+  const taskScope =
+    owner?.kind === "task"
+      ? { workspaceId: owner.workspaceId, taskId: owner.taskId, role: owner.role }
+      : null;
   const taskHandoff = useTaskRuntimeHandoff(taskScope, identity);
   const taskChat = taskHandoff?.chat ?? null;
   const handoffChat = useMemo(
@@ -82,9 +70,7 @@ export function useSessionHandoffEditability(
   return {
     handoff,
     taskHandoff,
-    isHistoricalRuntime,
     acceptedLink,
-    hasActiveHandoffGrace,
     isReadOnlyByHandoff: isHistoricalRuntime && !hasActiveHandoffGrace,
   };
 }

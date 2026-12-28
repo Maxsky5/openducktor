@@ -5,30 +5,19 @@ import {
 } from "@openducktor/contracts";
 import { z } from "zod";
 import { type AgentSessionTodoItem, normalizeAgentSessionTodoList } from "@openducktor/core";
+import { parseToolOutput } from "../../messages/tool-output-utils";
 
-const todoJsonValueSchema = z.json();
 const todoOutputListSchema = agentSessionTodoPayloadListSchema();
 const todoInputListSchema = agentSessionTodoPayloadListSchema({ allowStringEntries: true });
 
 export const parseTodosFromToolOutput = (
   output: string | undefined,
 ): AgentSessionTodoItem[] | null => {
-  if (!output || output.trim().length === 0) {
-    return null;
-  }
-  try {
-    const parsed = todoJsonValueSchema.parse(JSON.parse(output));
-    if (Array.isArray(parsed)) {
-      return normalizeAgentSessionTodoList(todoOutputListSchema.parse(parsed));
-    }
-    const record = agentToolDataSchema.safeParse(parsed);
-    if (record.success && Array.isArray(record.data.todos)) {
-      return normalizeAgentSessionTodoList(todoOutputListSchema.parse(record.data.todos));
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  const parsed = parseToolOutput(z.json(), output);
+  const todos = Array.isArray(parsed) ? parsed : agentToolDataSchema.safeParse(parsed).data?.todos;
+  return Array.isArray(todos)
+    ? normalizeAgentSessionTodoList(todoOutputListSchema.parse(todos))
+    : null;
 };
 
 export const parseTodosFromToolInput = (

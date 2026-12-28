@@ -82,19 +82,12 @@ export const buildAgentQuestionAnswers = (
   return request.questions.map((question, index) => {
     const entry = draft[index];
     const selected = normalizeSelectionForQuestion(question, entry?.selectedOptionValues ?? []);
-    const freeText = entry?.useFreeText ? (entry.freeText ?? "") : "";
-
-    if (!question.multiple) {
-      if (freeText.length > 0) {
-        return [freeText];
-      }
-      return selected.slice(0, 1);
-    }
+    const freeText = entry?.useFreeText ? entry.freeText : "";
 
     if (freeText.length === 0) {
       return selected;
     }
-    return uniqueValues([...selected, freeText]);
+    return question.multiple ? uniqueValues([...selected, freeText]) : [freeText];
   });
 };
 
@@ -104,7 +97,7 @@ export const isAgentQuestionAnswered = (
   entry: AgentQuestionDraftEntry | undefined,
 ): boolean => {
   const selected = normalizeSelectionForQuestion(question, entry?.selectedOptionValues ?? []);
-  const freeText = entry?.useFreeText ? (entry.freeText ?? "") : "";
+  const freeText = entry?.useFreeText ? entry.freeText : "";
   const hasSelection = question.multiple
     ? selected.length > 0
     : selected.some((value) => value.length > 0);
@@ -129,7 +122,7 @@ export const isAgentQuestionRequestComplete = (
 export const agentQuestionTitle = (
   question: AgentQuestionRequest["questions"][number],
   questionIndex: number,
-): string => question.header?.trim() || `Question ${questionIndex + 1}`;
+): string => question.header.trim() || `Question ${questionIndex + 1}`;
 
 const NO_ANSWER_PREVIEW = "No answer yet";
 
@@ -145,7 +138,7 @@ export const formatAgentQuestionAnswerPreview = (
     (value) =>
       question.options.find((option) => (option.value ?? option.label) === value)?.label ?? value,
   );
-  const freeText = entry?.useFreeText ? (entry.freeText ?? "").trim() : "";
+  const freeText = entry?.useFreeText ? entry.freeText.trim() : "";
   const answers = [...selection, ...(freeText.length > 0 ? [freeText] : [])];
   if (answers.length === 0) return NO_ANSWER_PREVIEW;
   if (question.secret) return HIDDEN_ANSWER_LABEL;

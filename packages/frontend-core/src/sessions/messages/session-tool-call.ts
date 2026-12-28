@@ -23,8 +23,8 @@ import { plural } from "../../lib/plural";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { readOdtToolName } from "./odt-tool-call";
 import { readInputString } from "./tool-input-utils";
-import { getWorkflowToolPhase, type WorkflowToolPhase } from "./tool-lifecycle";
-import { parseToolOutput } from "./tool-output-utils";
+import { isToolMessageActive } from "./tool-lifecycle";
+import { parseCompletedToolOutput, parseToolOutput } from "./tool-output-utils";
 
 /** The names of session and subagent tools in the transcript and tool details. */
 export const SESSION_TOOL_DISPLAY_NAMES: ReadonlyMap<OdtToolName, string> = new Map([
@@ -218,9 +218,8 @@ const EMPTY_LINE = {
   detail: null,
 } as const satisfies Partial<SessionToolLine>;
 
-const readSendLine = (meta: ToolMeta, phase: WorkflowToolPhase): SessionToolLine => {
-  const result =
-    phase === "completed" ? parseToolOutput(sendSessionMessageResultSchema, meta.output) : null;
+const readSendLine = (meta: ToolMeta): SessionToolLine => {
+  const result = parseCompletedToolOutput(sendSessionMessageResultSchema, meta);
   const text = readInputString(meta.input, ["message"]);
   return {
     ...EMPTY_LINE,
@@ -233,12 +232,8 @@ const readSendLine = (meta: ToolMeta, phase: WorkflowToolPhase): SessionToolLine
   };
 };
 
-const isActivePhase = (phase: WorkflowToolPhase): boolean =>
-  phase === "preparing" || phase === "queued" || phase === "executing";
-
-const readWaitLine = (meta: ToolMeta, phase: WorkflowToolPhase): SessionToolLine => {
-  const result =
-    phase === "completed" ? parseToolOutput(waitSessionReplyResultSchema, meta.output) : null;
+const readWaitLine = (meta: ToolMeta): SessionToolLine => {
+  const result = parseCompletedToolOutput(waitSessionReplyResultSchema, meta);
   const target = readInputTarget(meta);
   const reply = result?.reply;
   const replyText = reply?.text.trim();
@@ -252,11 +247,12 @@ const readWaitLine = (meta: ToolMeta, phase: WorkflowToolPhase): SessionToolLine
       message: { text: replyText, isCut: reply.nextTextOffset !== undefined },
     };
   }
+  const isRunning = isToolMessageActive(meta);
   return {
     ...EMPTY_LINE,
     kind: "wait",
-    name: isActivePhase(phase) ? "Waiting for agent" : "Waited for agent",
-    isRunning: isActivePhase(phase),
+    name: isRunning ? "Waiting for agent" : "Waited for agent",
+    isRunning,
     target,
     status: result ? WAIT_STATUS[result.status] : null,
     detail: result?.detail ?? null,
@@ -268,10 +264,9 @@ const readListCount = (result: ListSessionsResult): string =>
     ? `${result.sessions.length} of ${plural(result.total, "session")}`
     : plural(result.total, "session");
 
-const readListLine = (meta: ToolMeta, phase: WorkflowToolPhase): SessionToolLine => {
+const readListLine = (meta: ToolMeta): SessionToolLine => {
   const query = readInputString(meta.input, ["query"]);
-  const result =
-    phase === "completed" ? parseToolOutput(listSessionsResultSchema, meta.output) : null;
+  const result = parseCompletedToolOutput(listSessionsResultSchema, meta);
   return {
     ...EMPTY_LINE,
     kind: "list",
@@ -282,9 +277,8 @@ const readListLine = (meta: ToolMeta, phase: WorkflowToolPhase): SessionToolLine
   };
 };
 
-const readWorkspacesLine = (meta: ToolMeta, phase: WorkflowToolPhase): SessionToolLine => {
-  const result =
-    phase === "completed" ? parseToolOutput(listWorkspacesResultSchema, meta.output) : null;
+const readWorkspacesLine = (meta: ToolMeta): SessionToolLine => {
+  const result = parseCompletedToolOutput(listWorkspacesResultSchema, meta);
   return {
     ...EMPTY_LINE,
     kind: "workspaces",
@@ -293,9 +287,8 @@ const readWorkspacesLine = (meta: ToolMeta, phase: WorkflowToolPhase): SessionTo
   };
 };
 
-const readReadLine = (meta: ToolMeta, phase: WorkflowToolPhase): SessionToolLine => {
-  const result =
-    phase === "completed" ? parseToolOutput(readSessionResultSchema, meta.output) : null;
+const readReadLine = (meta: ToolMeta): SessionToolLine => {
+  const result = parseCompletedToolOutput(readSessionResultSchema, meta);
   return {
     ...EMPTY_LINE,
     kind: "read",
@@ -312,10 +305,7 @@ const readReadLine = (meta: ToolMeta, phase: WorkflowToolPhase): SessionToolLine
   };
 };
 
-const LINE_READERS: ReadonlyMap<
-  OdtToolName,
-  (meta: ToolMeta, phase: WorkflowToolPhase) => SessionToolLine
-> = new Map([
+const LINE_READERS: ReadonlyMap<OdtToolName, (meta: ToolMeta) => SessionToolLine> = new Map([
   [ODT_SEND_SESSION_MESSAGE_TOOL_NAME, readSendLine],
   [ODT_WAIT_SESSION_REPLY_TOOL_NAME, readWaitLine],
   [ODT_WORKSPACE_DISCOVERY_TOOL_NAME, readWorkspacesLine],
@@ -333,7 +323,7 @@ export const readSessionToolLine = (meta: ToolMeta): SessionToolLine | null => {
   if (known !== undefined) return known;
   const odtTool = readOdtToolName(meta.tool);
   const read = odtTool === null ? undefined : LINE_READERS.get(odtTool);
-  const line = read ? read(meta, getWorkflowToolPhase(meta)) : null;
+  const line = read ? read(meta) : null;
   lines.set(meta, line);
   return line;
 };

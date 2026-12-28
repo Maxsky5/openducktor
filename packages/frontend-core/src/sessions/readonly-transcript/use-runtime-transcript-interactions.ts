@@ -38,8 +38,6 @@ export type PendingApprovalActions = {
 };
 
 type RuntimeTranscriptInteractions = {
-  pendingApprovalRequests: readonly AgentApprovalRequest[];
-  pendingQuestionRequests: readonly AgentQuestionRequest[];
   pendingQuestions: PendingQuestionActions;
   approvals: PendingApprovalActions;
 };
@@ -73,8 +71,6 @@ export function useRuntimeTranscriptInteractions({
     });
 
   return {
-    pendingApprovalRequests,
-    pendingQuestionRequests,
     pendingQuestions: {
       canSubmit:
         canReplyToRuntimeRequest &&

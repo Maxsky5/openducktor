@@ -14,7 +14,7 @@ import {
 } from "@openducktor/frontend-core/terminals/terminal-chat-target";
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useCallback, useMemo } from "react";
-import { useSessionSelector } from "@/features/session/use-session-selector";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 import type { WorkOwner } from "@/features/work-owner/work-owner-context";
 import type { TerminalRouteContext } from "@/navigation/terminal-route-params";
 import type {

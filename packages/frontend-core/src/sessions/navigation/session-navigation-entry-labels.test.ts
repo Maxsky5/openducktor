@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { WorkspaceSession } from "@openducktor/contracts";
 import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
 import {
   sessionEntryAccessibleName,
   sessionEntryRoleLabel,
@@ -30,22 +30,6 @@ const workspace: SessionNavigationWorkspace = {
   iconDataUrl: null,
 };
 
-const chat: WorkspaceSession = {
-  runnerId: TEST_RUNNER_ID,
-  id: "chat",
-  runtimeKind: "codex",
-  externalSessionId: "native-chat",
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repos/alpha" },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: "Chat",
-  manualTitle: null,
-  createdAt: NOW - 60 * 60_000,
-  updatedAt: NOW - 60 * 60_000,
-  archivedAt: null,
-  targetBranch: null,
-};
-
 const chatEntry = (overrides: Partial<SessionNavigationEntry> = {}): SessionNavigationEntry => ({
   key: "workspace_session:alpha:chat",
   target: { kind: "workspace_session", workspaceId: "alpha", sessionId: "chat" },
@@ -60,7 +44,7 @@ const chatEntry = (overrides: Partial<SessionNavigationEntry> = {}): SessionNavi
   fault: null,
   chat: { kind: "workspace_session", workspaceId: "alpha", sessionId: "chat" },
   snooze: null,
-  context: { kind: "workspace", session: chat },
+  context: { kind: "workspace", session: workspaceSessionRecord("chat") },
   ...overrides,
 });
 
@@ -136,7 +120,6 @@ describe("session navigation entry labels", () => {
         draftId: "draft-1",
         lifecycle: "retained",
         isStarting: false,
-        startupAttemptId: null,
       },
     });
     expect(sessionEntryTypeLabel(chatEntry())).toBe("Workspace session");

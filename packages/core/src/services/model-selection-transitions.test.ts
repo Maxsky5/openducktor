@@ -6,13 +6,13 @@ import {
 } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelSelection } from "../types/agent-orchestrator";
 import {
+  coerceVisibleSelectionToCatalog,
   resolveInitialModelSelection,
   resolveModelSelectionForModelChange,
   resolveModelSelectionForPair,
   resolveModelSelectionForProfileChange,
   resolveModelSelectionForRuntimeChange,
   resolveModelSelectionForVariantChange,
-  resolvePreferredModelSelection,
 } from "./model-selection-state";
 
 const CATALOG: AgentModelCatalog = {
@@ -325,13 +325,7 @@ describe("model-selection-state", () => {
     };
     const fast = { ...EXPLICIT_SELECTION, providerId: "openai", modelId: "gpt-5", speed: "fast" };
 
-    expect(
-      resolvePreferredModelSelection({
-        catalog,
-        preferredSelection: fast,
-        fallbackSelection: null,
-      })?.speed,
-    ).toBe("fast");
+    expect(coerceVisibleSelectionToCatalog(catalog, fast)?.speed).toBe("fast");
     for (const model of catalog.models) {
       expect(
         resolveModelSelectionForModelChange({
@@ -402,13 +396,7 @@ describe("model-selection-state", () => {
       variant: "removed",
       profileId: "removed-profile",
     };
-    expect(
-      resolvePreferredModelSelection({
-        catalog: CATALOG,
-        preferredSelection: staleSelection,
-        fallbackSelection: null,
-      }),
-    ).toEqual({
+    expect(coerceVisibleSelectionToCatalog(CATALOG, staleSelection)).toEqual({
       runtimeKind: "opencode",
       providerId: "openai",
       modelId: "gpt-5",

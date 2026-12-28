@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { act } from "react";
 import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import type { RuntimeModelCatalogQueryResource } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 import { RepositoryModelPickerField } from "./repository-model-picker-field";
 
 const catalog: AgentModelCatalog = {
@@ -22,17 +23,7 @@ const catalog: AgentModelCatalog = {
   defaultModelsByProvider: {},
 };
 
-const favoriteState: ModelPickerFavoriteState = {
-  favorites: [],
-  isLoading: false,
-  readError: null,
-  isMutationPending: false,
-  mutationError: null,
-  canMutate: true,
-  toggleFavorite: () => {},
-  retryRead: () => {},
-  retryMutation: () => {},
-};
+const favoriteState: ModelPickerFavoriteState = createFavoriteStateFixture();
 
 const resource = (
   overrides: Partial<RuntimeModelCatalogQueryResource> = {},

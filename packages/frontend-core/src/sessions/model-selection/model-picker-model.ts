@@ -16,7 +16,6 @@ import {
 } from "@openducktor/core";
 
 import {
-  formatHarnessAndProfileName,
   formatRuntimeProfileLabel,
   sortRuntimeProfiles,
   type RuntimeProfileDescriptorLike,
@@ -65,14 +64,7 @@ type ModelPickerCatalogResourceInput = {
   error: string | null;
   isAvailable: boolean;
   unavailableReason: string;
-  retry?: () => Promise<void>;
-};
-
-const requiredRetry = (retry: (() => Promise<void>) | undefined): (() => Promise<void>) => {
-  if (!retry) {
-    throw new Error("A loading or failed model catalog must provide a retry action.");
-  }
-  return retry;
+  retry: () => Promise<void>;
 };
 
 export const unavailableModelPickerCatalogResource = (
@@ -96,10 +88,10 @@ export const toModelPickerCatalogResource = ({
     return unavailableModelPickerCatalogResource(unavailableReason);
   }
   if (isLoading && !catalog) {
-    return { status: "loading", catalog: null, retry: requiredRetry(retry) };
+    return { status: "loading", catalog: null, retry };
   }
   if (error) {
-    return { status: "failed", catalog, error, retry: requiredRetry(retry) };
+    return { status: "failed", catalog, error, retry };
   }
   if (!catalog) {
     return unavailableModelPickerCatalogResource(unavailableReason);
@@ -130,7 +122,6 @@ export type ModelPickerRuntime = {
   profileLabel?: string | undefined;
   resource: ModelPickerCatalogResource;
   isEnabledForFavorites: boolean;
-  disabledReason?: string | null;
 };
 
 export const modelPickerRuntimeProfileId = (
@@ -374,11 +365,6 @@ export const buildModelPickerValue = (
   return value;
 };
 
-export const formatModelPickerRuntimeLabel = (
-  label: string,
-  profileLabel?: string | null | undefined,
-): string => formatHarnessAndProfileName(label, profileLabel);
-
 export type ModelPickerFavoriteState = {
   favorites: AgentModelFavorite[] | null;
   isLoading: boolean;
@@ -419,8 +405,6 @@ export type ModelPickerItem = {
   savedFavorites: AgentModelFavorite[];
   isFavorite: boolean;
   isEnabledForFavorites: boolean;
-  runtimeIndex: number;
-  catalogIndex: number;
 };
 
 export const modelPickerValueKey = (value: ModelPickerValue): string => modelProfileKey(value);
@@ -471,9 +455,6 @@ const scoreItem = (item: ModelPickerItem, terms: string[]): number | null => {
   return score;
 };
 
-const compareStableCatalogOrder = (left: ModelPickerItem, right: ModelPickerItem): number =>
-  left.runtimeIndex - right.runtimeIndex || left.catalogIndex - right.catalogIndex;
-
 export const buildModelPickerItems = ({
   runtimes,
   favorites,
@@ -492,7 +473,7 @@ export const buildModelPickerItems = ({
   lockedRuntimeProfileId?: RuntimeProfileId | null | undefined;
 }): ModelPickerItem[] => {
   const terms = normalizeSearchTerms(searchQuery);
-  const items = runtimes.flatMap((runtime, runtimeIndex) => {
+  const items = runtimes.flatMap((runtime) => {
     const profileId = modelPickerRuntimeProfileId(runtime);
     if (!terms.length && activeView !== "favorites" && activeView !== profileId) return [];
     const catalog = selectableModelPickerCatalog(runtime.resource);
@@ -510,7 +491,7 @@ export const buildModelPickerItems = ({
       const key = modelProfileKey(resolveSavedModelAlias(catalog, favorite));
       favoritesByModel.set(key, [...(favoritesByModel.get(key) ?? []), favorite]);
     }
-    return catalog.models.map((model, catalogIndex) => {
+    return catalog.models.map((model) => {
       const value: ModelPickerValue = {
         runtimeKind: runtime.descriptor.kind,
         providerId: model.providerId,
@@ -528,8 +509,6 @@ export const buildModelPickerItems = ({
         savedFavorites,
         isFavorite: savedFavorites.length > 0,
         isEnabledForFavorites: runtime.isEnabledForFavorites,
-        runtimeIndex,
-        catalogIndex,
       };
       if (runtime.profileLabel) {
         item.profileLabel = runtime.profileLabel;
@@ -538,8 +517,7 @@ export const buildModelPickerItems = ({
     });
   });
   const compare = (left: ModelPickerItem, right: ModelPickerItem) =>
-    (prioritizeFavorites ? Number(right.isFavorite) - Number(left.isFavorite) : 0) ||
-    compareStableCatalogOrder(left, right);
+    prioritizeFavorites ? Number(right.isFavorite) - Number(left.isFavorite) : 0;
   if (terms.length > 0) {
     return items
       .flatMap((item) => {
@@ -550,9 +528,7 @@ export const buildModelPickerItems = ({
       .map(({ item }) => item);
   }
   if (activeView === "favorites") {
-    return items
-      .filter((item) => item.isFavorite && item.isEnabledForFavorites)
-      .toSorted(compareStableCatalogOrder);
+    return items.filter((item) => item.isFavorite && item.isEnabledForFavorites);
   }
   return prioritizeFavorites ? items.toSorted(compare) : items;
 };

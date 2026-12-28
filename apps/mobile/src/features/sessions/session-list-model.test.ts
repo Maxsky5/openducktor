@@ -508,7 +508,6 @@ describe("sessionMenuItems", () => {
         draftId: "draft-1",
         lifecycle: "retained" as const,
         isStarting: false,
-        startupAttemptId: null,
       },
     };
     const startingDraft = {
@@ -516,7 +515,6 @@ describe("sessionMenuItems", () => {
       context: {
         ...draftEntry.context,
         isStarting: true,
-        startupAttemptId: "attempt-1",
       },
     };
 

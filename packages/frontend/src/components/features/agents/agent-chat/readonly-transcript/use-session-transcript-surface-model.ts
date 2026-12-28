@@ -6,6 +6,7 @@ import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-se
 import { runtimeReadinessTargetForRuntime } from "@openducktor/frontend-core/lib/runtime-readiness";
 import { useRuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtime-readiness";
 import { useRuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { useAgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import {
   useAgentSession,
   useAgentSessionVisiblePendingInput,
@@ -60,14 +61,15 @@ export function useSessionTranscriptSurfaceModel({
     runtimeReadinessState: runtimeReadiness.state,
     liveSession,
   });
+  const { replyAgentApproval, answerAgentQuestion } = useAgentOperationsContext();
   const transcriptInteractions = useRuntimeTranscriptInteractions({
     target,
     hasLiveSession: sessionHistory.interactionSession !== null,
     pendingApprovalRequests: visiblePendingInput.pendingApprovals,
     pendingQuestionRequests: visiblePendingInput.pendingQuestions,
     isRuntimeReady: runtimeReadiness.state === "ready",
-    replyAgentApproval: sessionHistory.replyAgentApproval,
-    answerAgentQuestion: sessionHistory.answerAgentQuestion,
+    replyAgentApproval: replyAgentApproval,
+    answerAgentQuestion: answerAgentQuestion,
     sessionScope: target?.sessionScope ?? null,
   });
 
@@ -155,8 +157,8 @@ export function useSessionTranscriptSurfaceModel({
     interactionEnabled: chatReadiness.interactionEnabled,
     runtimePresentation,
     emptyState: transcriptSurfaceState.emptyState,
-    pendingApprovalRequests: transcriptInteractions.pendingApprovalRequests,
-    pendingQuestionRequests: transcriptInteractions.pendingQuestionRequests,
+    pendingApprovalRequests: visiblePendingInput.pendingApprovals,
+    pendingQuestionRequests: visiblePendingInput.pendingQuestions,
     todos: EMPTY_TODOS,
     pendingQuestions: transcriptInteractions.pendingQuestions,
     approvals: transcriptInteractions.approvals,

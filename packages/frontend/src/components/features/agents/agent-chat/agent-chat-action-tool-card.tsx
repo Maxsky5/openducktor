@@ -8,7 +8,7 @@ import { AgentChatImageStripFrame } from "./agent-chat-image-strip";
 import { ToolMessageTiming, type ToolMessageActivity } from "./agent-chat-tool-message-timing";
 import { FullToolPartDetails } from "./agent-chat-tool-part-details";
 import { readToolCallError } from "@openducktor/frontend-core/sessions/messages/tool-call-error";
-import { compactText } from "@openducktor/frontend-core/sessions/messages/tool-text-utils";
+import { compactSingleLineText } from "@openducktor/core";
 import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/tool-duration";
 import {
   getToolLifecyclePhase,
@@ -152,7 +152,7 @@ export const ActionToolCard = ({
             {error ? (
               // The Error box holds all of a long error, so the line shows its start.
               <p className="mt-1 break-words text-xs font-medium text-destructive-surface-foreground">
-                {compactText(error.message, 220)}
+                {compactSingleLineText(error.message, 220)}
               </p>
             ) : null}
             {strip}

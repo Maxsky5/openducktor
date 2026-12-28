@@ -60,6 +60,11 @@ describe("citeMarkdownPassage", () => {
     expect(cite(markdown, "See the spec").markdown).toBe("See [the spec](https://a.dev/spec)");
   });
 
+  test("uses the first definition of a repeated reference label", () => {
+    const markdown = "See [the spec][spec].\n\n[spec]: https://a.dev/1\n\n[spec]: https://a.dev/2";
+    expect(cite(markdown, "the spec").markdown).toBe("[the spec](https://a.dev/1)");
+  });
+
   test("keeps the columns of a cited table row", () => {
     const markdown = "| Name | Size |\n| --- | --- |\n| a.ts | 12 |\n| b.ts | 40 |";
     expect(markdownCitationText(markdown)).toBe("Name\tSize\na.ts\t12\nb.ts\t40");

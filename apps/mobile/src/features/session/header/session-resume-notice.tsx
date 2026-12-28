@@ -36,7 +36,7 @@ import { Text } from "@/ui/text";
 import { SessionButton } from "../session-button";
 import { SessionNoticeRow } from "../session-notice-row";
 import { useSessionScreen, useSessionTarget } from "../session-target";
-import { useSessionSelector } from "../use-session-selector";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 
 type ResumeFacts = {
   canResume: boolean;

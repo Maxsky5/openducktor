@@ -1,13 +1,13 @@
 import type { AgentToolData } from "@openducktor/contracts";
 import { z } from "zod";
 import { readInputString } from "@openducktor/frontend-core/sessions/messages/tool-input-utils";
-import { compactText } from "@openducktor/frontend-core/sessions/messages/tool-text-utils";
+import { compactSingleLineText } from "@openducktor/core";
 
 const TITLE_TEXT_MAX_LENGTH = 160;
 
 const stringListSchema = z.array(z.string());
 
-const quote = (text: string): string => `"${compactText(text, TITLE_TEXT_MAX_LENGTH)}"`;
+const quote = (text: string): string => `"${compactSingleLineText(text, TITLE_TEXT_MAX_LENGTH)}"`;
 
 const readStringList = (value: AgentToolData[string] | undefined): string[] => {
   const parsed = stringListSchema.safeParse(value);
@@ -83,10 +83,10 @@ export const browserToolTitle = (action: string, input: AgentToolData | undefine
     case "list":
       return "List tabs";
     case "open":
-      return `Open ${compactText(readInputString(input, ["url"]) ?? "", TITLE_TEXT_MAX_LENGTH)}`;
+      return `Open ${compactSingleLineText(readInputString(input, ["url"]) ?? "", TITLE_TEXT_MAX_LENGTH)}`;
     case "navigate": {
       const url = readInputString(input, ["url"]);
-      if (url !== null) return `Go to ${compactText(url, TITLE_TEXT_MAX_LENGTH)}`;
+      if (url !== null) return `Go to ${compactSingleLineText(url, TITLE_TEXT_MAX_LENGTH)}`;
       return navigateTitle(readInputString(input, ["action"]));
     }
     case "close":

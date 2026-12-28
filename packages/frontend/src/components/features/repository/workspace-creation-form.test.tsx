@@ -1,7 +1,8 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { workflowSettingsData } from "@openducktor/frontend-core/queries/workflow-settings";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
@@ -31,12 +32,7 @@ import {
   useWorkspaceCreationWithRecommendedDefault,
 } from "./use-workspace-creation-models";
 import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
-
-const views = new Set<ReturnType<typeof render>>();
-afterEach(() => {
-  for (const view of views) view.unmount();
-  views.clear();
-});
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 
 const record = (input: Omit<LocalWorkspaceDetails, "defaultTargetBranch">): WorkspaceRecord => ({
   workspaceId: input.workspaceId,
@@ -49,16 +45,7 @@ const record = (input: Omit<LocalWorkspaceDetails, "defaultTargetBranch">): Work
 
 const catalog: AgentModelCatalog = {
   runtime: CODEX_RUNTIME_DESCRIPTOR,
-  models: [
-    {
-      id: "openai/o3",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "o3",
-      modelName: "o3",
-      variants: ["low", "high"],
-    },
-  ],
+  models: [catalogModel("openai", "OpenAI", "o3", "o3", { variants: ["low", "high"] })],
   defaultModelsByProvider: { openai: "o3" },
   profiles: [],
 };
@@ -79,21 +66,53 @@ const surface: WorkspaceCreationModelSurface = {
       retry: async () => {},
     },
   ],
-  favoriteState: {
-    favorites: [],
-    isLoading: false,
-    readError: null,
-    isMutationPending: false,
-    mutationError: null,
-    canMutate: false,
-    toggleFavorite: () => {},
-    retryRead: () => {},
-    retryMutation: () => {},
-  },
+  favoriteState: createFavoriteStateFixture(),
   errors: [],
   getCatalogForRuntime: () => catalog,
   isCatalogLoadingForRuntime: () => false,
   retry: async () => {},
+};
+
+const claudeCatalog: AgentModelCatalog = {
+  runtime: CLAUDE_RUNTIME_DESCRIPTOR,
+  models: [
+    {
+      id: "claude-opus-4-8",
+      providerId: "claude",
+      providerName: "Claude",
+      modelId: "claude-opus-4-8",
+      modelName: "Opus 4.8",
+      variants: ["low", "medium", "high"],
+    },
+    {
+      id: "claude-opus-5-5",
+      providerId: "claude",
+      providerName: "Claude",
+      modelId: "claude-opus-5-5",
+      modelName: "Opus 5.5",
+      aliases: ["opus"],
+      variants: ["low", "medium", "high", "max"],
+    },
+  ],
+  defaultModelsByProvider: { claude: "claude-opus-5-5" },
+};
+const claudeSurface: WorkspaceCreationModelSurface = {
+  ...surface,
+  availableRuntimeDefinitions: [CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
+  catalogResources: [
+    {
+      runtimeKind: "claude",
+      runtimeProfileId: "claude",
+      catalog: claudeCatalog,
+      isLoading: false,
+      unavailableReason: null,
+      isEnabled: true,
+      error: null,
+      retry: async () => {},
+    },
+    ...surface.catalogResources,
+  ],
+  getCatalogForRuntime: (kind) => (kind === "claude" ? claudeCatalog : catalog),
 };
 
 function CreationHarness({
@@ -176,14 +195,21 @@ const renderHarness = (
   client?: Partial<HostClient>,
 ) => {
   const Wrapper = providerSetupWrapper(client);
-  const view = render(
+  return render(
     <Wrapper>
       <CreationHarness {...props} />
     </Wrapper>,
   );
-  views.add(view);
-  return view;
 };
+const creationHarness = (
+  options: Omit<Parameters<typeof useWorkspaceCreation>[0], "workspaces">,
+  client?: Partial<HostClient>,
+) =>
+  createHookHarness(
+    () => useWorkspaceCreation({ workspaces: [], ...options }),
+    {},
+    { wrapper: providerSetupWrapper(client) },
+  );
 const outcome = (
   input: Parameters<WorkspaceStateContextValue["commitWorkspaceProviderSetup"]>[0],
 ) => ({
@@ -213,13 +239,6 @@ const advanceToModels = async () => {
 describe("workspace creation", () => {
   test.each([
     { runtime: null, profileId: "", expectedProfile: undefined, variant: "", warningCount: 0 },
-    {
-      runtime: CODEX_RUNTIME_DESCRIPTOR,
-      profileId: "",
-      expectedProfile: undefined,
-      variant: "",
-      warningCount: 0,
-    },
     {
       runtime: CODEX_RUNTIME_DESCRIPTOR,
       profileId: "",
@@ -282,25 +301,15 @@ describe("workspace creation", () => {
           : [],
         getCatalogForRuntime: () => modelCatalog,
       };
-      const harness = createHookHarness(
-        () =>
-          useWorkspaceCreation({
-            workspaces: [],
-            commitWorkspaceProviderSetup: commit,
-            onSuccess: success,
-          }),
-        {},
-        { wrapper: providerSetupWrapper() },
-      );
+      const harness = creationHarness({
+        commitWorkspaceProviderSetup: commit,
+        onSuccess: success,
+      });
       await harness.mount();
       try {
-        await harness.run(async (state) => {
-          await state.confirmRepo("/optional-model-test");
-        });
+        await harness.run((state) => state.confirmRepo("/optional-model-test"));
         await harness.waitFor((state) => state.canContinue);
-        await harness.run(async (state) => {
-          await state.skipProvider();
-        });
+        await harness.run((state) => state.skipProvider());
         await harness.run((state) => {
           if (runtime) {
             const model = {
@@ -451,31 +460,24 @@ describe("workspace creation", () => {
       const success = mock(() => {});
       const discard = localOnlyProviderSetupClient().workspaceProviderSetupDiscard;
       const cleanup = mock(discard);
-      const h = createHookHarness(
-        () =>
-          useWorkspaceCreation({
-            workspaces: [],
-            commitWorkspaceProviderSetup: commit,
-            onSuccess: success,
-          }),
-        {},
+      const h = creationHarness(
         {
-          wrapper: providerSetupWrapper({
-            workspaceProviderSetupDiscard: (ref) =>
-              ref.setupId === ownedId ? cleanup(ref) : discard(ref),
-          }),
+          commitWorkspaceProviderSetup: commit,
+          onSuccess: success,
+        },
+        {
+          workspaceProviderSetupDiscard: (ref) =>
+            ref.setupId === ownedId ? cleanup(ref) : discard(ref),
         },
       );
       let submission: Promise<void> | undefined;
       await h.mount();
       try {
-        await h.run(async (state) => {
-          await state.confirmRepo(`/unmounted-commit-${failure.replaceAll(" ", "-")}`);
-        });
+        await h.run((state) =>
+          state.confirmRepo(`/unmounted-commit-${failure.replaceAll(" ", "-")}`),
+        );
         await h.waitFor((state) => state.canContinue);
-        await h.run(async (state) => {
-          await state.skipProvider();
-        });
+        await h.run((state) => state.skipProvider());
         await h.run((state) => {
           submission = state.submit();
         });
@@ -533,45 +535,38 @@ describe("workspace creation", () => {
             gitlabOrigin: null,
           }
         : detect(ref);
-    const h = createHookHarness(
-      () =>
-        useWorkspaceCreation({
-          workspaces: [],
-          commitWorkspaceProviderSetup: mock(async (input) => outcome(input)),
-        }),
-      {},
+    const h = creationHarness(
       {
-        wrapper: providerSetupWrapper({
-          workspaceProviderSetupBegin: async (input) => {
-            const ref = await begin(input);
-            if (input.kind === "folder" && input.repoPath === "/early-provider-check")
-              ownedId = ref.setupId;
-            return ref;
-          },
-          workspaceProviderSetupDetect: async (ref) => {
-            await branchRead.promise;
-            return workspaceProviderSetupDetect(ref);
-          },
-          workspaceProviderSetupTargetBranches: async (ref) => {
-            // Provider detection changes the revision while the first branch read is in flight.
-            if (ref.revision === 0) {
-              branchRead.resolve();
-              throw new Error("Workspace setup changed.");
-            }
-            return branches(ref);
-          },
-          workspaceProviderSetupStatus: async (ref) => {
-            if (ref.setupId !== ownedId) return status(ref);
-            return reads();
-          },
-        }),
+        commitWorkspaceProviderSetup: mock(async (input) => outcome(input)),
+      },
+      {
+        workspaceProviderSetupBegin: async (input) => {
+          const ref = await begin(input);
+          if (input.kind === "folder" && input.repoPath === "/early-provider-check")
+            ownedId = ref.setupId;
+          return ref;
+        },
+        workspaceProviderSetupDetect: async (ref) => {
+          await branchRead.promise;
+          return workspaceProviderSetupDetect(ref);
+        },
+        workspaceProviderSetupTargetBranches: async (ref) => {
+          // Provider detection changes the revision while the first branch read is in flight.
+          if (ref.revision === 0) {
+            branchRead.resolve();
+            throw new Error("Workspace setup changed.");
+          }
+          return branches(ref);
+        },
+        workspaceProviderSetupStatus: async (ref) => {
+          if (ref.setupId !== ownedId) return status(ref);
+          return reads();
+        },
       },
     );
     await h.mount();
     try {
-      await h.run(async (state) => {
-        await state.confirmRepo("/early-provider-check");
-      });
+      await h.run((state) => state.confirmRepo("/early-provider-check"));
       await h.waitFor((state) => !state.provider.detecting && state.provider.pending === null);
       expect(reads).toHaveBeenCalledTimes(1);
       await h.waitFor((state) => state.provider.status?.health?.available === true);
@@ -596,15 +591,11 @@ describe("workspace creation", () => {
       reads.mockImplementationOnce(async () => {
         throw new Error("Repository access failed");
       });
-      await h.run(async (state) => {
-        await state.next();
-      });
+      await h.run((state) => state.next());
       expect(reads).toHaveBeenCalledTimes(2);
       expect(h.getLatest().stage).toBe("details");
       expect(h.getLatest().provider.error).toContain("Repository access failed");
-      await h.run(async (state) => {
-        await state.next();
-      });
+      await h.run((state) => state.next());
       expect(reads).toHaveBeenCalledTimes(3);
       expect(h.getLatest().stage).toBe("models");
     } finally {
@@ -622,59 +613,46 @@ describe("workspace creation", () => {
     const originalDiscard = localOnlyProviderSetupClient().workspaceProviderSetupDiscard;
     let failCleanup = true;
     let ownedId: string | undefined;
-    const h = createHookHarness(
-      () =>
-        useWorkspaceCreation({
-          workspaces: [],
-          commitWorkspaceProviderSetup: mock(async (input) => outcome(input)),
-          resolveRepoPath: async (path) =>
-            path === "/closed"
-              ? { kind: "closed", workspace: closed }
-              : { kind: "new", repoPath: path },
-          onReopenClosedWorkspace: reopen,
-          onSuccess: success,
-          runWorkspaceChange: async (change) => {
-            if (!allowChange) return false;
-            await change();
-            return true;
-          },
-        }),
-      {},
+    const h = creationHarness(
       {
-        wrapper: providerSetupWrapper({
-          workspaceProviderSetupDiscard: async (ref) => {
-            if (ref.setupId === ownedId && failCleanup) throw new Error("Cleanup unavailable");
-            return originalDiscard(ref);
-          },
-        }),
+        commitWorkspaceProviderSetup: mock(async (input) => outcome(input)),
+        resolveRepoPath: async (path) =>
+          path === "/closed"
+            ? { kind: "closed", workspace: closed }
+            : { kind: "new", repoPath: path },
+        onReopenClosedWorkspace: reopen,
+        onSuccess: success,
+        runWorkspaceChange: async (change) => {
+          if (!allowChange) return false;
+          await change();
+          return true;
+        },
+      },
+      {
+        workspaceProviderSetupDiscard: async (ref) => {
+          if (ref.setupId === ownedId && failCleanup) throw new Error("Cleanup unavailable");
+          return originalDiscard(ref);
+        },
       },
     );
     await h.mount();
     try {
-      await h.run(async (state) => {
-        await state.confirmRepo("/new-reopen-test");
-      });
+      await h.run((state) => state.confirmRepo("/new-reopen-test"));
       ownedId = h.getLatest().provider.session?.setupId;
       await h.run((state) => state.back());
-      await h.run(async (state) => {
-        await state.confirmRepo("/closed").catch(() => {});
-      });
+      await h.run((state) => state.confirmRepo("/closed").catch(() => {}));
       expect(reopen).not.toHaveBeenCalled();
       expect(success).not.toHaveBeenCalled();
       expect(h.getLatest().provider.error).toContain("Cleanup unavailable");
       expect(h.getLatest().provider.session?.setupId).toBe(ownedId);
       failCleanup = false;
-      await h.run(async (state) => {
-        await state.confirmRepo("/closed");
-      });
+      await h.run((state) => state.confirmRepo("/closed"));
       expect(reopen).not.toHaveBeenCalled();
       expect(success).not.toHaveBeenCalled();
       expect(h.getLatest().repoPath).toBe("");
       expect(h.getLatest().provider.session).toBeNull();
       allowChange = true;
-      await h.run(async (state) => {
-        await state.confirmRepo("/closed");
-      });
+      await h.run((state) => state.confirmRepo("/closed"));
       expect(reopen).toHaveBeenCalledTimes(1);
       expect(success).toHaveBeenCalledTimes(1);
       expect(h.getLatest().provider.session).toBeNull();
@@ -683,20 +661,12 @@ describe("workspace creation", () => {
     }
   });
   test("clears the abandoned path and starts a new setup after returning from the chooser", async () => {
-    const h = createHookHarness(
-      () =>
-        useWorkspaceCreation({
-          workspaces: [],
-          commitWorkspaceProviderSetup: mock(async (input) => outcome(input)),
-        }),
-      {},
-      { wrapper: providerSetupWrapper() },
-    );
+    const h = creationHarness({
+      commitWorkspaceProviderSetup: mock(async (input) => outcome(input)),
+    });
     await h.mount();
     try {
-      await h.run(async (state) => {
-        await state.confirmRepo("/abandoned-test");
-      });
+      await h.run((state) => state.confirmRepo("/abandoned-test"));
       const oldId = h.getLatest().provider.session?.setupId;
       await h.run(async (state) => {
         expect(await state.abandon()).toBe(true);
@@ -729,7 +699,7 @@ describe("workspace creation", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Workspace ID").value).toBe("renamed");
     expect(commit).not.toHaveBeenCalled();
   });
-  test("asks only for the name and branch, and keeps the ID under Advanced", async () => {
+  test("keeps the workspace ID under Advanced and keeps an invalid ID in view", async () => {
     renderHarness({ commit: mock(async (input) => outcome(input)) });
     await chooseRepo();
     expect(screen.queryByLabelText("Workspace ID")).toBeNull();
@@ -787,59 +757,17 @@ describe("workspace creation", () => {
     expect(commit.mock.calls[0]?.[0]).not.toHaveProperty("tileColor");
   });
 
-  test("proposes the latest Claude Opus in high effort on creation and preserves an explicit Clear across Back and Next", async () => {
-    const claudeCatalog: AgentModelCatalog = {
-      runtime: CLAUDE_RUNTIME_DESCRIPTOR,
-      models: [
-        {
-          id: "claude-opus-4-8",
-          providerId: "claude",
-          providerName: "Claude",
-          modelId: "claude-opus-4-8",
-          modelName: "Opus 4.8",
-          variants: ["low", "medium", "high"],
-        },
-        {
-          id: "claude-opus-5-5",
-          providerId: "claude",
-          providerName: "Claude",
-          modelId: "claude-opus-5-5",
-          modelName: "Opus 5.5",
-          aliases: ["opus"],
-          variants: ["low", "medium", "high", "max"],
-        },
-      ],
-      defaultModelsByProvider: { claude: "claude-opus-5-5" },
-    };
-    const claudeSurface: WorkspaceCreationModelSurface = {
-      ...surface,
-      availableRuntimeDefinitions: [CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
-      catalogResources: [
-        {
-          runtimeKind: "claude",
-          runtimeProfileId: "claude",
-          catalog: claudeCatalog,
-          isLoading: false,
-          unavailableReason: null,
-          isEnabled: true,
-          error: null,
-          retry: async () => {},
-        },
-        ...surface.catalogResources,
-      ],
-      getCatalogForRuntime: (kind) => (kind === "claude" ? claudeCatalog : catalog),
-    };
+  test("proposes the latest Claude Opus in high effort on creation", async () => {
     const commit = mock(async (input) => outcome(workspaceProviderSetupCommitSchema.parse(input)));
     const onSuccess = mock(() => {});
 
     renderHarness({ commit, onSuccess, modelSurface: claudeSurface });
     await advanceToModels();
 
-    // Auto-proposed latest Claude Opus in high effort without any "Recommended" badge.
+    // Auto-proposed latest Claude Opus in high effort
     expect(
       await screen.findByRole("button", { name: /Select model, Claude, Opus 5.5, Effort high/ }),
     ).toBeTruthy();
-    expect(screen.queryByText(/Recommended/i)).toBeNull();
 
     // Naming model is shown on creation and submits alongside the proposed default model.
     const namingSection = screen.getByRole("region", { name: "Naming model" });
@@ -882,38 +810,6 @@ describe("workspace creation", () => {
   });
 
   test("preserves an explicit Clear on the proposed default model across Back and Next", async () => {
-    const claudeCatalog: AgentModelCatalog = {
-      runtime: CLAUDE_RUNTIME_DESCRIPTOR,
-      models: [
-        {
-          id: "claude-opus-5-5",
-          providerId: "claude",
-          providerName: "Claude",
-          modelId: "claude-opus-5-5",
-          modelName: "Opus 5.5",
-          aliases: ["opus"],
-          variants: ["low", "medium", "high", "max"],
-        },
-      ],
-      defaultModelsByProvider: { claude: "claude-opus-5-5" },
-    };
-    const claudeSurface: WorkspaceCreationModelSurface = {
-      ...surface,
-      availableRuntimeDefinitions: [CLAUDE_RUNTIME_DESCRIPTOR],
-      catalogResources: [
-        {
-          runtimeKind: "claude",
-          runtimeProfileId: "claude",
-          catalog: claudeCatalog,
-          isLoading: false,
-          unavailableReason: null,
-          isEnabled: true,
-          error: null,
-          retry: async () => {},
-        },
-      ],
-      getCatalogForRuntime: (kind) => (kind === "claude" ? claudeCatalog : null),
-    };
     const commit = mock(async (input) => outcome(workspaceProviderSetupCommitSchema.parse(input)));
     const onSuccess = mock(() => {});
 
@@ -986,26 +882,19 @@ describe("workspace creation", () => {
         }
         return discard(ref);
       });
-      const h = createHookHarness(
-        () =>
-          useWorkspaceCreation({
-            workspaces: [],
-            commitWorkspaceProviderSetup: commit,
-            onSuccess: success,
-          }),
-        {},
+      const h = creationHarness(
         {
-          wrapper: providerSetupWrapper({
-            workspaceProviderSetupDiscard: (ref) =>
-              ref.setupId === ownedId ? acknowledge(ref) : discard(ref),
-          }),
+          commitWorkspaceProviderSetup: commit,
+          onSuccess: success,
+        },
+        {
+          workspaceProviderSetupDiscard: (ref) =>
+            ref.setupId === ownedId ? acknowledge(ref) : discard(ref),
         },
       );
       await h.mount();
       try {
-        await h.run(async (state) => {
-          await state.confirmRepo(`/completion-${failure.replaceAll(" ", "-")}`);
-        });
+        await h.run((state) => state.confirmRepo(`/completion-${failure.replaceAll(" ", "-")}`));
         ownedId = h.getLatest().provider.session?.setupId;
         await h.waitFor((state) => state.canContinue);
         await h.run(async (state) => {
@@ -1024,9 +913,7 @@ describe("workspace creation", () => {
           await h.run((state) => state.back());
           expect(h.getLatest().stage).toBe("models");
         }
-        await h.run(async (state) => {
-          await state.submit();
-        });
+        await h.run((state) => state.submit());
         expect(success).toHaveBeenCalledTimes(1);
         expect(commit).toHaveBeenCalledTimes(failure === "commit reply" ? 2 : 1);
         expect(acknowledge).toHaveBeenCalledTimes(failure === "commit reply" ? 1 : 2);

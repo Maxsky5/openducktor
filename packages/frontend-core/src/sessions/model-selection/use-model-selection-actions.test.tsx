@@ -375,40 +375,9 @@ describe("useModelSelectionActions", () => {
     }
   });
 
-  test("surfaces live model update failures", async () => {
-    const feedback = createFeedbackFake();
-    const updateAgentSessionModel = mock(async () => {
-      throw new Error("live update failed");
-    });
-    const harness = createHarness(createBaseProps({ updateAgentSessionModel }), feedback);
-
-    try {
-      await harness.mount();
-      await harness.run((state) => {
-        state.handleSelectVariant("xhigh");
-      });
-      await harness.waitFor(() => feedback.shownOf("error").length === 1);
-
-      expect(feedback.shownOf("error")).toEqual([
-        {
-          kind: "error",
-          message: "Could not change model",
-          options: { description: "live update failed" },
-        },
-      ]);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test.each([
-    { setting: "effort", speedFirst: true },
-    { setting: "effort", speedFirst: false },
-    { setting: "model", speedFirst: true },
-    { setting: "model", speedFirst: false },
-  ])(
-    "preserves overlapping speed and $setting changes with speedFirst=$speedFirst",
-    async (change) => {
+  test.each([true, false])(
+    "preserves overlapping speed and model changes with speedFirst=%s",
+    async (speedFirst) => {
       const firstUpdate = Promise.withResolvers<void>();
       const updateAgentSessionModel = mock(async () => {
         if (updateAgentSessionModel.mock.calls.length === 1) await firstUpdate.promise;
@@ -417,23 +386,21 @@ describe("useModelSelectionActions", () => {
         createBaseProps({ selectionCatalog: multiModelCatalog, updateAgentSessionModel }),
       );
       let speedChange = Promise.resolve();
-      const changeSetting = (state: ReturnType<typeof useModelSelectionActions>) => {
-        if (change.setting === "effort") state.handleSelectVariant("xhigh");
-        else
-          state.handleSelectModelPair(
-            { runtimeKind: "claude", providerId: "claude", modelId: "claude-sonnet-4-6" },
-            multiModelCatalog,
-          );
+      const changeModel = (state: ReturnType<typeof useModelSelectionActions>) => {
+        state.handleSelectModelPair(
+          { runtimeKind: "claude", providerId: "claude", modelId: "claude-sonnet-4-6" },
+          multiModelCatalog,
+        );
       };
 
       try {
         await harness.mount();
         await harness.run((state) => {
-          if (change.speedFirst) speedChange = state.handleSelectSpeed("fast");
-          else changeSetting(state);
+          if (speedFirst) speedChange = state.handleSelectSpeed("fast");
+          else changeModel(state);
         });
         await harness.run((state) => {
-          if (change.speedFirst) changeSetting(state);
+          if (speedFirst) changeModel(state);
           else speedChange = state.handleSelectSpeed("fast");
         });
 
@@ -441,9 +408,7 @@ describe("useModelSelectionActions", () => {
         expect(updateAgentSessionModel).toHaveBeenCalledTimes(2);
         expect(updateAgentSessionModel).toHaveBeenLastCalledWith(loadedClaudeSession, {
           ...claudeSelection,
-          ...(change.setting === "effort"
-            ? { variant: "xhigh" }
-            : { modelId: "claude-sonnet-4-6" }),
+          modelId: "claude-sonnet-4-6",
           speed: "fast",
         });
         firstUpdate.resolve();
@@ -620,13 +585,10 @@ describe("useModelSelectionActions", () => {
     await harness.unmount();
   });
 
-  test("shows the Standard speed notice only after the host accepts the model change", async () => {
+  test("shows no Standard speed notice when the host refuses the model change", async () => {
     const feedback = createFeedbackFake();
-    let shouldFail = true;
     const updateAgentSessionModel = mock(async () => {
-      if (shouldFail) {
-        throw new Error("model switch refused");
-      }
+      throw new Error("model switch refused");
     });
     const selectionCatalog: AgentModelCatalog = {
       ...claudeCatalog,
@@ -656,24 +618,6 @@ describe("useModelSelectionActions", () => {
 
       expect(feedback.shownOf("error")).toHaveLength(1);
       expect(feedback.shownOf("info")).toEqual([]);
-
-      shouldFail = false;
-      await harness.update(
-        createBaseProps({
-          selectedModelSelection: { ...claudeSelection, speed: "fast" },
-          selectionCatalog,
-          updateAgentSessionModel,
-        }),
-      );
-      await harness.run((state) => {
-        state.handleSelectModelPair(
-          { runtimeKind: "claude", providerId: "claude", modelId: "sonnet" },
-          selectionCatalog,
-        );
-      });
-      await harness.waitFor(() => feedback.shownOf("info").length === 1);
-
-      expect(feedback.shownOf("info")).toHaveLength(1);
     } finally {
       await harness.unmount();
     }

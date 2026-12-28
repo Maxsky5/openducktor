@@ -7,7 +7,7 @@ import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-o
 import type { SelectedSessionRuntimeData } from "@openducktor/frontend-core/types/selected-session-runtime-data";
 import { useMemo } from "react";
 import { useSessionRuntimeReadiness, useSessionTarget } from "./session-target";
-import { useSessionSelector } from "./use-session-selector";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 
 type RuntimeDataInput = {
   selectedModel: AgentSessionState["selectedModel"];

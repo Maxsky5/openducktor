@@ -51,6 +51,11 @@ const createTarget = (overrides: Partial<AgentSessionIdentity> = {}): AgentSessi
   ...overrides,
 });
 
+const childSession = {
+  ...createTarget({ externalSessionId: "child-session" }),
+  sessionAssociation: { kind: "repository" as const, workspaceId: "workspace-1" },
+};
+
 const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   target: createTarget(),
   hasLiveSession: true,
@@ -76,8 +81,6 @@ describe("useRuntimeTranscriptInteractions", () => {
     try {
       await harness.mount();
 
-      expect(harness.getLatest().pendingApprovalRequests).toEqual([sessionApproval]);
-      expect(harness.getLatest().pendingQuestionRequests).toEqual([sessionQuestion]);
       expect(harness.getLatest().approvals.canReply).toBe(true);
       expect(harness.getLatest().pendingQuestions.canSubmit).toBe(true);
     } finally {
@@ -87,7 +90,7 @@ describe("useRuntimeTranscriptInteractions", () => {
 
   test("routes approval replies to the transcript session", async () => {
     const replyAgentApproval = mock(async () => {});
-    const pendingApproval = createApprovalRequest("approval-1");
+    const pendingApproval = createApprovalRequest("approval-1", { responseSession: childSession });
     const harness = createHookHarness(
       createBaseArgs({
         pendingApprovalRequests: [pendingApproval],
@@ -138,7 +141,10 @@ describe("useRuntimeTranscriptInteractions", () => {
   test("tracks question submission until the runtime answer resolves", async () => {
     const deferredAnswer = Promise.withResolvers<void>();
     const answerAgentQuestion = mock(async () => deferredAnswer.promise);
-    const pendingQuestion = createQuestionRequest("question-1");
+    const pendingQuestion = {
+      ...createQuestionRequest("question-1"),
+      responseSession: childSession,
+    };
     const harness = createHookHarness(
       createBaseArgs({
         pendingQuestionRequests: [pendingQuestion],
@@ -169,10 +175,6 @@ describe("useRuntimeTranscriptInteractions", () => {
       await harness.waitFor(
         (state) => state.pendingQuestions.isSubmittingByRequestId["question-1"] === undefined,
       );
-      expect(harness.getLatest().pendingQuestionRequests).toEqual([pendingQuestion]);
-      expect(harness.getLatest().pendingQuestions.isSubmittingByRequestId["question-1"]).toBe(
-        undefined,
-      );
     } finally {
       deferredAnswer.resolve(undefined);
       await harness.unmount();
@@ -198,12 +200,6 @@ describe("useRuntimeTranscriptInteractions", () => {
     try {
       await harness.mount();
 
-      expect(harness.getLatest().pendingQuestionRequests).toMatchObject([
-        {
-          requestId: "message-1",
-          blocking: false,
-        },
-      ]);
       await harness.run(async (state) => {
         await state.pendingQuestions.onSubmit("message-1", [["Staging"]]);
       });
@@ -230,77 +226,12 @@ describe("useRuntimeTranscriptInteractions", () => {
 
     try {
       await harness.mount();
-      expect(harness.getLatest().pendingQuestionRequests).toEqual([question]);
       expect(harness.getLatest().pendingQuestions.canSubmit).toBe(false);
       await harness.run(async (state) => {
         await state.pendingQuestions.onSubmit("history-question", [["A"]]);
       });
       expect(answerAgentQuestion).not.toHaveBeenCalled();
     } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("resets question submission state when the transcript session changes", async () => {
-    const deferredAnswer = Promise.withResolvers<void>();
-    const answerAgentQuestion = mock(async () => deferredAnswer.promise);
-    const pendingQuestion = createQuestionRequest("question-1");
-    const baseArgs = createBaseArgs({
-      pendingQuestionRequests: [pendingQuestion],
-      answerAgentQuestion,
-    });
-    const harness = createHookHarness(baseArgs);
-
-    try {
-      await harness.mount();
-      await harness.run((state) => {
-        void state.pendingQuestions.onSubmit("question-1", [["A"]]);
-      });
-      await harness.waitFor(
-        (state) => state.pendingQuestions.isSubmittingByRequestId["question-1"] === true,
-      );
-
-      await harness.update({
-        ...baseArgs,
-        target: createTarget({ externalSessionId: "session-2" }),
-        pendingQuestionRequests: [],
-      });
-
-      expect(harness.getLatest().pendingQuestions.isSubmittingByRequestId).toEqual({});
-    } finally {
-      deferredAnswer.resolve(undefined);
-      await harness.unmount();
-    }
-  });
-
-  test("resets question submission state when the same session id points to another runtime session", async () => {
-    const deferredAnswer = Promise.withResolvers<void>();
-    const answerAgentQuestion = mock(async () => deferredAnswer.promise);
-    const pendingQuestion = createQuestionRequest("question-1");
-    const baseArgs = createBaseArgs({
-      pendingQuestionRequests: [pendingQuestion],
-      answerAgentQuestion,
-    });
-    const harness = createHookHarness(baseArgs);
-
-    try {
-      await harness.mount();
-      await harness.run((state) => {
-        void state.pendingQuestions.onSubmit("question-1", [["A"]]);
-      });
-      await harness.waitFor(
-        (state) => state.pendingQuestions.isSubmittingByRequestId["question-1"] === true,
-      );
-
-      await harness.update({
-        ...baseArgs,
-        target: createTarget({ workingDirectory: "/repo-b" }),
-        pendingQuestionRequests: [],
-      });
-
-      expect(harness.getLatest().pendingQuestions.isSubmittingByRequestId).toEqual({});
-    } finally {
-      deferredAnswer.resolve(undefined);
       await harness.unmount();
     }
   });

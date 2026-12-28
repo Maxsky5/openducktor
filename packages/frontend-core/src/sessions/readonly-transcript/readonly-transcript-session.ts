@@ -5,7 +5,6 @@ import {
 } from "@openducktor/core";
 import { toAgentSessionIdentity } from "../../lib/agent-session-identity";
 import { mergeHistoryMessages } from "../agent-orchestrator/support/history-message-merge";
-import { haveSameMessageTimestamp } from "../agent-orchestrator/support/message-timestamp";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
 import { historyToChatMessages } from "../agent-orchestrator/support/session-history-chat-messages";
 import type {
@@ -16,6 +15,7 @@ import type {
 } from "../../types/agent-orchestrator";
 import type { AgentChatTranscriptSession } from "../transcript/agent-chat-transcript.types";
 import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-transcript-target";
+import { hashText } from "../transcript/transcript-version";
 
 type ReadonlyTranscriptSessionInput = AgentSessionTranscriptTarget & {
   history: AgentSessionHistoryMessage[];
@@ -23,14 +23,6 @@ type ReadonlyTranscriptSessionInput = AgentSessionTranscriptTarget & {
   chatMessages?: AgentChatMessage[] | undefined;
   pendingQuestions?: AgentQuestionRequest[] | undefined;
   historyPagination?: SessionHistoryPaginationState | undefined;
-};
-
-const updateHash = (hash: number, value: string): number => {
-  let nextHash = hash;
-  for (let index = 0; index < value.length; index += 1) {
-    nextHash = (nextHash * 31 + value.charCodeAt(index)) | 0;
-  }
-  return nextHash;
 };
 
 // History messages are immutable once decoded; cache each message's hash so pagination ticks and
@@ -41,13 +33,13 @@ const messageVersionHash = (message: AgentSessionHistoryMessage): number => {
   const cached = messageVersionHashes.get(message);
   if (cached !== undefined) return cached;
   let hash = 0;
-  hash = updateHash(hash, message.messageId);
-  hash = updateHash(hash, message.role);
-  hash = updateHash(hash, message.timestamp);
-  hash = updateHash(hash, message.timestampIsApproximate ? "approximate" : "exact");
-  hash = updateHash(hash, message.text);
-  hash = updateHash(hash, JSON.stringify(message.parts));
-  hash = updateHash(
+  hash = hashText(hash, message.messageId);
+  hash = hashText(hash, message.role);
+  hash = hashText(hash, message.timestamp);
+  hash = hashText(hash, message.timestampIsApproximate ? "approximate" : "exact");
+  hash = hashText(hash, message.text);
+  hash = hashText(hash, JSON.stringify(message.parts));
+  hash = hashText(
     hash,
     JSON.stringify(message.role === "system" ? (message.notice ?? null) : null),
   );
@@ -93,32 +85,12 @@ export const createReadonlyTranscriptSession = ({
   return session;
 };
 
-const areMessagesEquivalent = (left: AgentChatMessage, right: AgentChatMessage): boolean =>
-  left.id === right.id &&
-  left.role === right.role &&
-  left.content === right.content &&
-  haveSameMessageTimestamp(left, right) &&
-  left.meta === right.meta;
-
-const areMessageListsEquivalent = (
-  left: readonly AgentChatMessage[],
-  right: readonly AgentChatMessage[],
-): boolean => {
-  if (left.length !== right.length) {
-    return false;
-  }
-  return left.every((message, index) => {
-    const nextMessage = right[index];
-    return nextMessage !== undefined && areMessagesEquivalent(message, nextMessage);
-  });
-};
-
 export const mergeReadonlyRuntimeHistory = (
   session: AgentSessionState,
   history: AgentSessionHistoryMessage[],
 ): AgentSessionState => {
   const historyMessages = historyToChatMessages(history, { role: null });
-  const mergedMessageState = settleImageGenerationMessages({
+  const messages = settleImageGenerationMessages({
     ...session,
     messages: mergeHistoryMessages(
       session.externalSessionId,
@@ -126,19 +98,10 @@ export const mergeReadonlyRuntimeHistory = (
       session.messages,
     ),
   });
-  const mergedMessages = mergedMessageState.items;
-
-  if (
-    session.historyLoadState === "loaded" &&
-    areMessageListsEquivalent(session.messages.items, mergedMessages)
-  ) {
-    return session;
-  }
-
   return {
     ...session,
     startedAt: history[0]?.timestamp ?? session.startedAt,
     historyLoadState: "loaded",
-    messages: mergedMessageState,
+    messages,
   };
 };

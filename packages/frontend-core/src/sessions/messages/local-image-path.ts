@@ -26,10 +26,9 @@ export const localImagePathOf = (source: string): string | null => {
 };
 
 /** True when a local host file path uses an image extension that `local_image_read` supports. */
-export const isLocalReadableImagePath = (filePath: string): boolean => {
+const isLocalReadableImagePath = (filePath: string): boolean => {
   const trimmed = filePath.trim();
-  if (trimmed.length === 0 || trimmed.length > 4096 || /[\r\n]/.test(trimmed)) return false;
-  if (URL_SCHEME.test(trimmed) && !/^file:\/\//i.test(trimmed)) return false;
+  if (trimmed.length > 4096 || /[\r\n]/.test(trimmed)) return false;
   return LOCAL_IMAGE_EXTENSION.test(trimmed);
 };
 
@@ -60,17 +59,10 @@ export const resolveLocalImageFilePath = (
  * The saved screenshot files of a browser tool result (`odt_browser_*`). Every runtime keeps the
  * `Saved to file:///….png.` marker in its output text.
  */
-export const browserToolScreenshotPaths = (output: string | undefined): string[] => {
-  const urls = extractSavedBrowserScreenshotUrls(output);
-  if (urls.length === 0) return [];
-  const paths: string[] = [];
-  const seen = new Set<string>();
-  for (const url of urls) {
-    const resolved = localImagePathOf(url);
-    if (resolved !== null && !seen.has(resolved)) {
-      seen.add(resolved);
-      paths.push(resolved);
-    }
-  }
-  return paths;
-};
+export const browserToolScreenshotPaths = (output: string | undefined): string[] => [
+  ...new Set(
+    extractSavedBrowserScreenshotUrls(output)
+      .map(localImagePathOf)
+      .filter((path) => path !== null),
+  ),
+];

@@ -6,11 +6,7 @@ import {
   type RuntimeDescriptor,
 } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
-import type {
-  ModelPickerFavoriteState,
-  ModelPickerItem,
-  ModelPickerRuntime,
-} from "./model-picker-model";
+import type { ModelPickerItem, ModelPickerRuntime } from "./model-picker-model";
 import {
   blockedSpeedReason,
   modelPickerFavoriteDisabledReason,
@@ -19,6 +15,7 @@ import {
   resolveModelPickerPresentation,
   resolveModelTriggerSummary,
 } from "./model-picker-presentation";
+import { createFavoriteStateFixture } from "../../test-support/favorite-state-fixture";
 
 const model: AgentModelCatalog["models"][number] = {
   id: "openai/gpt-5",
@@ -38,21 +35,6 @@ const runtime = (
   descriptor,
   isEnabledForFavorites,
   resource: { status: "ready", catalog: { models: [model], defaultModelsByProvider: {} } },
-});
-
-const favoriteState = (
-  overrides: Partial<ModelPickerFavoriteState> = {},
-): ModelPickerFavoriteState => ({
-  favorites: [],
-  isLoading: false,
-  readError: null,
-  isMutationPending: false,
-  mutationError: null,
-  canMutate: true,
-  toggleFavorite: () => {},
-  retryRead: () => {},
-  retryMutation: () => {},
-  ...overrides,
 });
 
 describe("resolveModelPickerActiveView", () => {
@@ -164,7 +146,7 @@ describe("resolveModelPickerPresentation", () => {
       runtimes: [runtime(OPENCODE_RUNTIME_DESCRIPTOR), runtime(CLAUDE_RUNTIME_DESCRIPTOR)],
       activeView: "opencode",
       searchQuery: "",
-      favoriteState: favoriteState(),
+      favoriteState: createFavoriteStateFixture(),
       lockedRuntimeKind: null,
     });
     expect(presentation.visibleResources.map((entry) => entry.descriptor.kind)).toEqual([
@@ -198,17 +180,18 @@ describe("resolveModelPickerPresentation", () => {
     expect(
       resolveModelPickerPresentation({
         ...input,
-        favoriteState: favoriteState({ isLoading: true }),
+        favoriteState: createFavoriteStateFixture({ isLoading: true }),
       }).emptyMessage,
     ).toBeNull();
     expect(
-      resolveModelPickerPresentation({ ...input, favoriteState: favoriteState() }).emptyMessage,
+      resolveModelPickerPresentation({ ...input, favoriteState: createFavoriteStateFixture() })
+        .emptyMessage,
     ).toBe("No favorite models are available here. Use a model row's star to add one.");
     expect(
       resolveModelPickerPresentation({
         ...input,
         searchQuery: "missing",
-        favoriteState: favoriteState(),
+        favoriteState: createFavoriteStateFixture(),
       }).emptyMessage,
     ).toBe("No models match your search.");
   });
@@ -224,13 +207,15 @@ describe("model row text", () => {
   });
 
   test("explains why favorites cannot change", () => {
-    expect(modelPickerFavoriteDisabledReason(favoriteState())).toBeNull();
+    expect(modelPickerFavoriteDisabledReason(createFavoriteStateFixture())).toBeNull();
     expect(
-      modelPickerFavoriteDisabledReason(favoriteState({ canMutate: false, readError: "Offline" })),
+      modelPickerFavoriteDisabledReason(
+        createFavoriteStateFixture({ canMutate: false, readError: "Offline" }),
+      ),
     ).toBe("Favorites unavailable: Offline");
     expect(
       modelPickerFavoriteDisabledReason(
-        favoriteState({ canMutate: false, isMutationPending: true }),
+        createFavoriteStateFixture({ canMutate: false, isMutationPending: true }),
       ),
     ).toBe("Saving favorite changes.");
   });
@@ -346,7 +331,7 @@ describe("resolveModelTriggerSummary", () => {
       ],
       activeView: "claude-work",
       searchQuery: "",
-      favoriteState: favoriteState(),
+      favoriteState: createFavoriteStateFixture(),
       lockedRuntimeKind: null,
     });
     expect(presentation.emptyMessage).toBe("No Claude · Work models are available.");

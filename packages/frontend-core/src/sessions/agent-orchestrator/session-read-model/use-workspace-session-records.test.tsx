@@ -11,23 +11,14 @@ import {
   createTestHostConnection,
 } from "../../../test-support/test-client-connection";
 import { useWorkspaceSessionRecords } from "./use-workspace-session-records";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
+import { workspaceSessionRecord } from "../../../test-support/workspace-session-fixtures";
 
-const record = (name: string): WorkspaceSession => ({
-  runnerId: TEST_RUNNER_ID,
-  id: "session-1",
-  runtimeKind: "codex",
-  externalSessionId: "native-1",
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: name,
-  targetBranch: null,
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: null,
-});
+const record = (name: string): WorkspaceSession =>
+  workspaceSessionRecord("session-1", {
+    externalSessionId: "native-1",
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    manualTitle: name,
+  });
 
 describe("Workspace Session metadata subscription", () => {
   test("shares one native subscription with notifications until the last consumer leaves", async () => {

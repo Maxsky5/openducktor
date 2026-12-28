@@ -11,9 +11,7 @@ import type { ModelPickerCatalogResource, ModelPickerRuntime } from "./model-pic
 import {
   buildModelPickerItems,
   buildModelPickerRuntimesFromCatalogs,
-  isSameModelPickerValue,
   modelPickerResourceFromCatalogQuery,
-  modelPickerValueKey,
   sortModelPickerRuntimes,
   toModelPickerCatalogResource,
 } from "./model-picker-model";
@@ -93,14 +91,6 @@ describe("model-picker-model", () => {
     expect(favorites(filtered)).toEqual([]);
     expect(favorites(original).map((item) => item.value)).toEqual([model]);
   });
-  test("keys exact runtime, provider, and model tuples", () => {
-    expect(modelPickerValueKey(favorite)).not.toBe(
-      modelPickerValueKey({ ...favorite, runtimeKind: "codex" }),
-    );
-    expect(isSameModelPickerValue(favorite, { ...favorite })).toBe(true);
-    expect(isSameModelPickerValue(favorite, { ...favorite, providerId: "anthropic" })).toBe(false);
-  });
-
   test("puts favorites first only inside a runtime view", () => {
     const items = buildModelPickerItems({
       runtimes,

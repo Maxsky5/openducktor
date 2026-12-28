@@ -1,4 +1,5 @@
 import { type OpenCodeProtocolObject, opencodeProtocolObjectSchema } from "./guards";
+import { compactSingleLineText } from "@openducktor/core";
 import { basenameForPath } from "@openducktor/path-support";
 import { z } from "zod";
 import { resolveOpencodeToolStrategy } from "./tool-strategy-catalog";
@@ -6,14 +7,6 @@ import { resolveOpencodeToolStrategy } from "./tool-strategy-catalog";
 const stringSchema = z.string();
 const finiteNumberSchema = z.number().finite();
 const PREVIEW_MAX_LENGTH = 160;
-
-const compactText = (value: string): string => {
-  const normalized = value.replace(/\s+/g, " ").trim();
-  if (normalized.length <= PREVIEW_MAX_LENGTH) {
-    return normalized;
-  }
-  return `${normalized.slice(0, PREVIEW_MAX_LENGTH)}...`;
-};
 
 const readTrimmedString = (
   source: OpenCodeProtocolObject | undefined,
@@ -255,5 +248,5 @@ export const deriveToolPreview = (input: {
   if (!resolvedPreview) {
     return undefined;
   }
-  return compactText(resolvedPreview);
+  return compactSingleLineText(resolvedPreview, PREVIEW_MAX_LENGTH);
 };

@@ -33,7 +33,7 @@ import { Touchable } from "@/ui/touchable";
 import { useOpenedOnce } from "@/ui/use-opened-once";
 import { useSessionTarget } from "../session-target";
 import { useSessionChat, useSessionTranscript } from "../use-session-transcript";
-import { useSessionSelector } from "../use-session-selector";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 import {
   subagentRowLabel,
   subagentsMenuItemDetail,

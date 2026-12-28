@@ -106,10 +106,6 @@ const resolveModelPickerSummary = ({
     effortOptions: options.effort.options,
     placeholder,
     disabledReason: closedDisabledReason,
-    supportsProfiles:
-      Boolean(options.profile) &&
-      (runtimeDescriptor?.capabilities.optionalSurfaces.supportsProfiles ?? false),
-    supportsVariants: runtimeDescriptor?.capabilities.optionalSurfaces.supportsVariants ?? true,
     supportsSpeed:
       Boolean(options.speed) &&
       (runtimeDescriptor ? runtimeDescriptor.capabilities.speed.support !== "none" : false),

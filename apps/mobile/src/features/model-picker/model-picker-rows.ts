@@ -5,7 +5,6 @@ import {
   type RuntimeProfileId,
 } from "@openducktor/contracts";
 import {
-  formatModelPickerRuntimeLabel,
   hasAvailableModelPickerFavorites,
   isSameModelPickerValue,
   modelPickerRuntimeProfileId,
@@ -15,6 +14,7 @@ import {
   type ModelPickerView,
   modelPickerValueKey,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
+import { formatHarnessAndProfileName } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { resolveModelPickerActiveView } from "@openducktor/frontend-core/sessions/model-selection/model-picker-presentation";
 
 /** One button of the runtime switch: Favorites, or one runtime profile. */
@@ -23,8 +23,6 @@ export type ModelPickerTab = {
   label: string;
   /** The runtime of the tab, or null for Favorites. */
   runtimeKind: RuntimeKind | null;
-  /** Why the tab cannot open, or null when it can. */
-  disabledReason: string | null;
 };
 
 export type ModelPickerHeaderRow = {
@@ -63,14 +61,10 @@ export const modelPickerTabs = (
       view: profileId,
       label: runtime.profileLabel ?? runtime.descriptor.label,
       runtimeKind: runtime.descriptor.kind,
-      disabledReason: runtime.disabledReason ?? null,
     };
   });
   return hasFavorites
-    ? [
-        { view: "favorites", label: "Favorites", runtimeKind: null, disabledReason: null },
-        ...runtimeTabs,
-      ]
+    ? [{ view: "favorites", label: "Favorites", runtimeKind: null }, ...runtimeTabs]
     : runtimeTabs;
 };
 
@@ -182,7 +176,7 @@ export const buildModelPickerRows = ({
       const first = group[0];
       if (!first) return [];
       const profileId = resolveRuntimeProfileId(first.runtime.kind, first.runtimeProfileId);
-      const title = formatModelPickerRuntimeLabel(first.runtime.label, first.profileLabel);
+      const title = formatHarnessAndProfileName(first.runtime.label, first.profileLabel);
       return [
         header(`runtime:${profileId}`, title, first.runtime.kind, false),
         ...group.map((item) => modelRow(item, selectedValue, true)),

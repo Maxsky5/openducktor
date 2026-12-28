@@ -1,10 +1,8 @@
 import { agentToolDataSchema, type AgentToolData } from "@openducktor/contracts";
-import { z } from "zod";
 import { questionOptionDescription } from "../pending-input/pending-input-labels";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { hasNonEmptyText } from "./tool-lifecycle";
-
-const questionJsonValueSchema = z.json();
+import { parseToolOutput } from "./tool-output-utils";
 
 type QuestionToolOption = {
   label: string;
@@ -28,21 +26,6 @@ type AgentToolValue = AgentToolData[string];
 const isAgentToolData = (value: AgentToolValue | undefined): value is AgentToolData =>
   agentToolDataSchema.safeParse(value).success;
 
-const parseJsonIfPossible = (value: string | undefined): AgentToolValue | undefined => {
-  if (!value || value.trim().length === 0) {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
-    return undefined;
-  }
-  try {
-    return questionJsonValueSchema.parse(JSON.parse(trimmed));
-  } catch {
-    return undefined;
-  }
-};
-
 const readQuestionPrompt = (value: AgentToolData): string | null => {
   const candidates = [
     value.question,
@@ -62,8 +45,7 @@ const readQuestionPrompt = (value: AgentToolData): string | null => {
 
 const normalizeAnswerValues = (value: AgentToolValue | undefined): string[] => {
   if (hasNonEmptyText(value)) {
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? [trimmed] : [];
+    return [value.trim()];
   }
   if (Array.isArray(value)) {
     return value.flatMap((entry) => normalizeAnswerValues(entry));
@@ -167,20 +149,12 @@ export const questionToolDetails = (meta: ToolMeta): QuestionToolDetail[] => {
     return [];
   }
 
-  const parsedInput = questionJsonValueSchema.safeParse(meta.input);
-  const parsedMetadata = questionJsonValueSchema.safeParse(meta.metadata);
-  const inputRecord =
-    parsedInput.success && isAgentToolData(parsedInput.data) ? parsedInput.data : undefined;
-  const metadataRecord =
-    parsedMetadata.success && isAgentToolData(parsedMetadata.data)
-      ? parsedMetadata.data
-      : undefined;
-  const inputQuestions = collectQuestionDetails(inputRecord?.questions);
-  const metadataQuestions = collectQuestionDetails(metadataRecord?.questions);
-  const parsedOutput = parseJsonIfPossible(meta.output);
-  const outputQuestions = collectQuestionDetails(
-    parsedOutput && isAgentToolData(parsedOutput) ? parsedOutput.questions : undefined,
-  );
+  const input = meta.input;
+  const metadata = meta.metadata;
+  const output = parseToolOutput(agentToolDataSchema, meta.output);
+  const inputQuestions = collectQuestionDetails(input?.questions);
+  const metadataQuestions = collectQuestionDetails(metadata?.questions);
+  const outputQuestions = collectQuestionDetails(output?.questions);
   const questions =
     inputQuestions.length > 0
       ? inputQuestions
@@ -192,25 +166,24 @@ export const questionToolDetails = (meta: ToolMeta): QuestionToolDetail[] => {
     return [];
   }
 
-  const outputRecord = parsedOutput && isAgentToolData(parsedOutput) ? parsedOutput : undefined;
   const answerGroups = firstNonEmptyAnswerGroups([
-    outputRecord,
-    outputRecord?.answers,
-    outputRecord?.answer,
-    outputRecord?.responses,
-    outputRecord?.response,
-    outputRecord?.result,
-    outputRecord?.value,
-    metadataRecord,
-    metadataRecord?.answers,
-    metadataRecord?.answer,
-    metadataRecord?.responses,
-    metadataRecord?.response,
-    inputRecord,
-    inputRecord?.answers,
-    inputRecord?.answer,
-    inputRecord?.responses,
-    inputRecord?.response,
+    output,
+    output?.answers,
+    output?.answer,
+    output?.responses,
+    output?.response,
+    output?.result,
+    output?.value,
+    metadata,
+    metadata?.answers,
+    metadata?.answer,
+    metadata?.responses,
+    metadata?.response,
+    input,
+    input?.answers,
+    input?.answer,
+    input?.responses,
+    input?.response,
   ]);
 
   return questions.map((entry, index) => ({

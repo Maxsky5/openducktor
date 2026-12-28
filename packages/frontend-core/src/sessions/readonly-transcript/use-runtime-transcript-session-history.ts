@@ -5,10 +5,9 @@ import {
   describeAgentSessionScope,
   type PolicyBoundSessionRef,
   resolveAgentSessionAssociationTransition,
-  type RuntimeKind,
   type RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { use, useCallback, useMemo, useState } from "react";
 import { useRemoteHostCapability } from "../../connection/use-host-capability";
 import { matchesAgentSessionIdentity } from "../../lib/agent-session-identity";
@@ -36,7 +35,6 @@ import { useRuntimeCatalogQuery } from "../../queries/use-runtime-catalog-query"
 import { skippedQueryOptions } from "../../queries/skipped-query";
 import { settingsSnapshotQueryOptions } from "../../queries/workspace";
 import type { AgentSessionState } from "../../types/agent-orchestrator";
-import type { AgentOperationsContextValue } from "../../types/session-slices";
 import type { AgentChatTranscriptSession } from "../transcript/agent-chat-transcript.types";
 import { toAgentChatTranscriptSession } from "../transcript/agent-chat-transcript-session";
 import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-transcript-target";
@@ -66,8 +64,6 @@ type RuntimeTranscriptSessionHistory = {
   skillSurfaceError: string | null;
   retrySkills: (() => void) | null;
   isRetryingSkills: boolean;
-  replyAgentApproval: AgentOperationsContextValue["replyAgentApproval"];
-  answerAgentQuestion: AgentOperationsContextValue["answerAgentQuestion"];
 };
 
 export function useRuntimeTranscriptQueries(args: UseRuntimeTranscriptSessionHistoryArgs) {
@@ -116,13 +112,9 @@ export function useRuntimeTranscriptQueries(args: UseRuntimeTranscriptSessionHis
   const shouldLoadHistory =
     emptyReason === null && runtimeSessionRef !== null && storedSession === null;
   const historyQuery = useQuery(
-    getTranscriptHistoryQueryOptions({
-      shouldLoadHistory: shouldLoadHistory && !usePagedHistory,
-      runtimeReadinessState,
-      runtimeSessionRef,
-      readSessionHistory,
-      queryClient,
-    }),
+    shouldLoadHistory && !usePagedHistory && runtimeReadinessState === "ready"
+      ? sessionHistoryQueryOptions(runtimeSessionRef, readSessionHistory, queryClient)
+      : skippedTranscriptHistoryQueryOptions,
   );
   const pagedHistoryQuery = useReadonlyPagedHistory({
     enabled: shouldLoadHistory && runtimeReadinessState === "ready" && usePagedHistory,
@@ -147,12 +139,7 @@ export function useRuntimeTranscriptSessionHistory(
   args: UseRuntimeTranscriptSessionHistoryArgs,
 ): RuntimeTranscriptSessionHistory {
   const { runtimeReadinessState } = args;
-  const {
-    loadAgentSessionHistory,
-    loadEarlierAgentSessionHistory,
-    replyAgentApproval,
-    answerAgentQuestion,
-  } = useAgentOperationsContext();
+  const { loadAgentSessionHistory, loadEarlierAgentSessionHistory } = useAgentOperationsContext();
   const { loadRepoRuntimeCatalog } = useRuntimeDefinitionsContext();
   const queryClient = useQueryClient();
   const {
@@ -199,12 +186,12 @@ export function useRuntimeTranscriptSessionHistory(
     : historyQuery.isFetching;
   const refetchHistory = usePagedHistory ? pagedHistoryQuery.refetch : historyQuery.refetch;
   const skillsQuery = useRuntimeCatalogQuery({
-    runtimeRef: skillsRuntimeRef({
-      emptyReason,
-      runtimeReadinessState,
-      targetRuntimeKind,
-      runtimeRef,
-    }),
+    // Only an active Claude transcript reads runtime skills, to restore its skill mentions. A
+    // runtime that is not ready gets no ref, so the view shows no earlier read error and no retry.
+    runtimeRef:
+      emptyReason === null && runtimeReadinessState === "ready" && targetRuntimeKind === "claude"
+        ? runtimeRef
+        : null,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
   });
   const skillSurface = resolveRuntimeCatalogSurface(skillsQuery.data?.skills, skillsQuery.error);
@@ -327,8 +314,6 @@ export function useRuntimeTranscriptSessionHistory(
     skillSurfaceError: skillSurface.error,
     retrySkills: skillSurface.error !== null ? retrySkills : null,
     isRetryingSkills,
-    replyAgentApproval,
-    answerAgentQuestion,
   };
 }
 
@@ -395,25 +380,6 @@ const useTranscriptTargetResolution = ({
   return { stableTarget, emptyReason, matchingSession, targetRuntimeKind };
 };
 
-/**
- * Only an active Claude transcript reads runtime skills, to restore its skill mentions. A runtime
- * that is not ready gets no ref, so the view shows no earlier read error and no retry.
- */
-const skillsRuntimeRef = ({
-  emptyReason,
-  runtimeReadinessState,
-  targetRuntimeKind,
-  runtimeRef,
-}: {
-  emptyReason: AgentSessionTranscriptEmptyReason | null;
-  runtimeReadinessState: RuntimeReadinessState;
-  targetRuntimeKind: RuntimeKind | null;
-  runtimeRef: RuntimeWorkingDirectoryRef | null;
-}): RuntimeWorkingDirectoryRef | null =>
-  emptyReason === null && runtimeReadinessState === "ready" && targetRuntimeKind === "claude"
-    ? runtimeRef
-    : null;
-
 type TranscriptScopeResult =
   | {
       kind: "resolved";
@@ -421,23 +387,6 @@ type TranscriptScopeResult =
       storedSession: AgentSessionState | null;
     }
   | { kind: "conflict"; message: string; storedSession: null };
-
-const getTranscriptHistoryQueryOptions = ({
-  shouldLoadHistory,
-  runtimeReadinessState,
-  runtimeSessionRef,
-  readSessionHistory,
-  queryClient,
-}: {
-  shouldLoadHistory: boolean;
-  runtimeReadinessState: RuntimeReadinessState;
-  runtimeSessionRef: PolicyBoundSessionRef | null;
-  readSessionHistory: AgentOperationsContextValue["readSessionHistory"];
-  queryClient: QueryClient;
-}): ReturnType<typeof sessionHistoryQueryOptions> | typeof skippedTranscriptHistoryQueryOptions =>
-  shouldLoadHistory && runtimeReadinessState === "ready" && runtimeSessionRef !== null
-    ? sessionHistoryQueryOptions(runtimeSessionRef, readSessionHistory, queryClient)
-    : skippedTranscriptHistoryQueryOptions;
 
 const getTranscriptState = ({
   scopeResult,

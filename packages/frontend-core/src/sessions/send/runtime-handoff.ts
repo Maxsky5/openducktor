@@ -194,9 +194,8 @@ export const useHandoffModelRuntimes = ({
         profileTargets: catalogProfiles,
         profiles: knownProfiles,
         resources,
-        enabledProfileIds: new Set(enabledProfileIds),
       }),
-    [allRuntimeDefinitions, catalogProfiles, enabledProfileIds, knownProfiles, resources],
+    [allRuntimeDefinitions, catalogProfiles, knownProfiles, resources],
   );
   const merge = useCallback(
     (sourceRuntimes: readonly ModelPickerRuntime[]) =>
@@ -285,7 +284,6 @@ export const useHandoffModelSelection = ({
     handoffPending: selection !== undefined,
     runtimes,
     selectValue,
-    clearHandoff: clear,
   };
 };
 
@@ -320,13 +318,7 @@ const projectHandoffNotice = (
     (latest?.failure
       ? `${latest.failure.message} ${latest.failure.nextAction}`
       : "Sending can share earlier messages and some chat activity.");
-  const direction: RuntimeHandoffDirection = { from, to };
-  if (fromProfileId) {
-    direction.fromProfileId = fromProfileId;
-  }
-  if (toProfileId) {
-    direction.toProfileId = toProfileId;
-  }
+  const direction: RuntimeHandoffDirection = { from, to, fromProfileId, toProfileId };
   return {
     direction,
     destinationModel: selection?.descriptor.modelName ?? destination?.modelId,
@@ -412,7 +404,6 @@ export const useRuntimeHandoff = (
     [delivery, read],
   );
   const enabled = chat !== null && identity !== null;
-  const workspaceId = chat?.workspaceId ?? null;
   const { selection } = state;
   const acceptedLink = latest?.handoff?.acceptedLink;
   const acceptedModel = latest?.handoff?.destination;
@@ -424,7 +415,6 @@ export const useRuntimeHandoff = (
     () => ({
       send,
       enabled,
-      workspaceId,
       identity,
       selection,
       blocked,
@@ -438,7 +428,6 @@ export const useRuntimeHandoff = (
     [
       send,
       enabled,
-      workspaceId,
       identity,
       selection,
       blocked,

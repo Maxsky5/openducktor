@@ -91,7 +91,7 @@ export const StructuredQuestionCard = memo(function StructuredQuestionCard({
       kind="question"
       description={firstQuestion?.header.trim() || firstQuestion?.question}
       isSubagent={request.source?.kind === "subagent"}
-      status={questionAnsweredStatus(draft.answeredCount, draft.requiredCount)}
+      status={questionAnsweredStatus(draft.answeredCount, request.questions.length)}
       feedback={
         failure || isSubmitting || blockedReason ? (
           <QuestionFeedback

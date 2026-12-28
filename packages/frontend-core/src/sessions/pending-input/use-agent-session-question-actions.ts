@@ -1,6 +1,5 @@
 import type { AgentSessionScope } from "@openducktor/core";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { agentSessionIdentityKey, toAgentSessionIdentity } from "../../lib/agent-session-identity";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { AgentQuestionRequest, AgentSessionIdentity } from "../../types/agent-orchestrator";
 import type { AgentOperationsContextValue } from "../../types/session-slices";
 import {
@@ -9,6 +8,7 @@ import {
   selectPendingAgentSessionRequestValues,
   setAgentSessionRequestValue,
 } from "./agent-session-request-state";
+import { usePendingRequestTarget } from "./use-pending-request-target";
 
 type UseAgentSessionQuestionActionsArgs = {
   sessionIdentity: AgentSessionIdentity | null;
@@ -28,44 +28,18 @@ export function useAgentSessionQuestionActions({
   const [submittingQuestionBySessionKey, setSubmittingQuestionBySessionKey] = useState<
     AgentSessionRequestState<boolean>
   >({});
-  const sessionRunnerId = sessionIdentity?.runnerId ?? null;
-  const sessionExternalSessionId = sessionIdentity?.externalSessionId ?? null;
-  const sessionRuntimeKind = sessionIdentity?.runtimeKind ?? null;
-  const sessionWorkingDirectory = sessionIdentity?.workingDirectory ?? null;
-  const sessionKey = sessionIdentity ? agentSessionIdentityKey(sessionIdentity) : null;
-  const pendingQuestionRequestIds = useMemo(
-    () => pendingQuestions.map((request) => request.requestId),
-    [pendingQuestions],
+  const { session, sessionKey, requestIds, findRequest } = usePendingRequestTarget(
+    sessionIdentity,
+    pendingQuestions,
   );
-  const pendingQuestionByRequestId = useMemo(
-    () => new Map(pendingQuestions.map((request) => [request.requestId, request])),
-    [pendingQuestions],
-  );
-  const pendingQuestionByRequestIdRef = useRef(pendingQuestionByRequestId);
-  useLayoutEffect(() => {
-    pendingQuestionByRequestIdRef.current = pendingQuestionByRequestId;
-  }, [pendingQuestionByRequestId]);
   const submittingQuestionKeysRef = useRef(new Set<string>());
 
   const onSubmitQuestionAnswers = useCallback(
     async (requestId: string, answers: string[][]): Promise<void> => {
-      if (
-        !sessionKey ||
-        sessionRunnerId === null ||
-        sessionExternalSessionId === null ||
-        sessionRuntimeKind === null ||
-        sessionWorkingDirectory === null ||
-        !canAnswerQuestions
-      ) {
+      if (!session || !sessionKey || !canAnswerQuestions) {
         return;
       }
-      const sessionActionTarget = toAgentSessionIdentity({
-        runnerId: sessionRunnerId,
-        externalSessionId: sessionExternalSessionId,
-        runtimeKind: sessionRuntimeKind,
-        workingDirectory: sessionWorkingDirectory,
-      });
-      const request = pendingQuestionByRequestIdRef.current.get(requestId);
+      const request = findRequest(requestId);
       if (!request) {
         return;
       }
@@ -79,7 +53,7 @@ export function useAgentSessionQuestionActions({
         setAgentSessionRequestValue(current, sessionKey, requestId, true),
       );
       try {
-        await answerAgentQuestion(sessionActionTarget, request, answers, sessionScope ?? undefined);
+        await answerAgentQuestion(session, request, answers, sessionScope ?? undefined);
       } finally {
         submittingQuestionKeysRef.current.delete(submitKey);
         setSubmittingQuestionBySessionKey((current) =>
@@ -87,16 +61,7 @@ export function useAgentSessionQuestionActions({
         );
       }
     },
-    [
-      answerAgentQuestion,
-      canAnswerQuestions,
-      sessionExternalSessionId,
-      sessionKey,
-      sessionRunnerId,
-      sessionRuntimeKind,
-      sessionScope,
-      sessionWorkingDirectory,
-    ],
+    [answerAgentQuestion, canAnswerQuestions, findRequest, session, sessionKey, sessionScope],
   );
 
   const isSubmittingQuestionByRequestId = useMemo(() => {
@@ -107,9 +72,9 @@ export function useAgentSessionQuestionActions({
     return selectPendingAgentSessionRequestValues(
       submittingQuestionBySessionKey,
       sessionKey,
-      pendingQuestionRequestIds,
+      requestIds,
     );
-  }, [pendingQuestionRequestIds, sessionKey, submittingQuestionBySessionKey]);
+  }, [requestIds, sessionKey, submittingQuestionBySessionKey]);
 
   return {
     isSubmittingQuestionByRequestId,

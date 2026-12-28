@@ -478,7 +478,6 @@ const draftEntry = (): SessionNavigationEntry => ({
     draftId: "draft-1",
     lifecycle: "untouched",
     isStarting: false,
-    startupAttemptId: null,
   },
 });
 

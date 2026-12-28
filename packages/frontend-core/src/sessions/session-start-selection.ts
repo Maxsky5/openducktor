@@ -144,14 +144,7 @@ export const resolveRequiredDefaultSessionSelection = async ({
       );
     }
   }
-  const result: RuntimeBoundModelSelection = {
-    ...validatedSelection,
-    runtimeKind,
-  };
-  if (runtimeProfileId) {
-    result.runtimeProfileId = runtimeProfileId;
-  }
-  return result;
+  return { ...validatedSelection, runtimeKind };
 };
 
 export const availableDefaultSessionSelectionFor = ({

@@ -4,8 +4,7 @@ import { z } from "zod";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import type { DesignerToolIconKind } from "./designer-tool-call";
 import { readInputString } from "./tool-input-utils";
-import { getToolLifecyclePhase } from "./tool-lifecycle";
-import { parseToolOutput } from "./tool-output-utils";
+import { parseCompletedToolOutput } from "./tool-output-utils";
 
 export { readOdtToolName, readOdtWorkflowsToolCallName };
 
@@ -60,9 +59,7 @@ export const ODT_TOOL_CARDS: ReadonlyMap<OdtToolName, OdtToolCard> = new Map([
         title: null,
         note: null,
         pullRequest:
-          getToolLifecyclePhase(meta) === "completed"
-            ? (parseToolOutput(setPullRequestOutputSchema, meta.output)?.pullRequest ?? null)
-            : null,
+          parseCompletedToolOutput(setPullRequestOutputSchema, meta)?.pullRequest ?? null,
       }),
     },
   ],

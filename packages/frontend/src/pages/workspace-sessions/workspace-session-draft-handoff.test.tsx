@@ -68,6 +68,7 @@ import {
   createWorkspaceRecordFixture,
   createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
 const REPO_PATH = "/repo";
 
@@ -103,22 +104,15 @@ const MODEL_CATALOG = createRuntimeCatalogFixture({
 const makeSessionRecord = (
   id: string,
   overrides: Partial<WorkspaceSession> = {},
-): WorkspaceSession => ({
-  id,
-  runtimeKind: "codex",
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: null,
-  executionTarget: { kind: "local_repo_root", workingDirectory: REPO_PATH },
-  roleSnapshot: null,
-  selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: { remote: "origin", branch: "main" },
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: null,
-  ...overrides,
-});
+): WorkspaceSession =>
+  workspaceSessionRecord(id, {
+    externalSessionId: null,
+    executionTarget: { kind: "local_repo_root", workingDirectory: REPO_PATH },
+    selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
+    generatedTitle: null,
+    targetBranch: { remote: "origin", branch: "main" },
+    ...overrides,
+  });
 
 const makeRuntimeSession = (externalSessionId: string): AgentSessionControlSummary => ({
   runnerId: TEST_RUNNER_ID,

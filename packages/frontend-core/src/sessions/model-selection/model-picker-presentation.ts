@@ -92,8 +92,6 @@ export const resolveModelTriggerSummary = ({
   effortOptions,
   placeholder = "Select a model",
   disabledReason = null,
-  supportsProfiles,
-  supportsVariants,
   supportsSpeed,
 }: {
   runtime: RuntimeDescriptor | null;
@@ -105,14 +103,10 @@ export const resolveModelTriggerSummary = ({
   effortOptions?: readonly SelectOption[] | undefined;
   placeholder?: string;
   disabledReason?: string | null;
-  supportsProfiles?: boolean | undefined;
-  supportsVariants?: boolean | undefined;
   supportsSpeed?: boolean | undefined;
 }): ModelTriggerSummary => {
-  const effectiveSupportsProfiles =
-    supportsProfiles ?? runtime?.capabilities.optionalSurfaces.supportsProfiles ?? false;
-  const effectiveSupportsVariants =
-    supportsVariants ?? runtime?.capabilities.optionalSurfaces.supportsVariants ?? true;
+  const supportsProfiles = runtime?.capabilities.optionalSurfaces.supportsProfiles ?? false;
+  const supportsVariants = runtime?.capabilities.optionalSurfaces.supportsVariants ?? true;
   const effectiveSupportsSpeed =
     supportsSpeed ?? (runtime ? runtime.capabilities.speed.support !== "none" : false);
 
@@ -121,14 +115,14 @@ export const resolveModelTriggerSummary = ({
 
   const profileId = selection?.profileId?.trim() || undefined;
   const profileLabel =
-    effectiveSupportsProfiles && profileId
+    supportsProfiles && profileId
       ? catalogProfileLabelFor(catalog, profileId, profileOptions)
       : null;
 
   const variant = selection?.variant?.trim() || undefined;
   const modelAllowsEfforts = !catalogModel || catalogModel.variants.length > 0;
   const effortLabel =
-    effectiveSupportsVariants && variant && modelAllowsEfforts
+    supportsVariants && variant && modelAllowsEfforts
       ? (effortOptions?.find((option) => option.value === variant)?.label ??
         modelEffortLabel(variant))
       : null;

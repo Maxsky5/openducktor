@@ -32,6 +32,7 @@ import {
   workOwnerRefKey,
 } from "./work-owner-params";
 import { agentSessionRecordFixture } from "@openducktor/frontend-core/test-support/agent-session-record-fixture";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
 const workspace: WorkspaceRecord = {
   workspaceId: "ws-1",
@@ -45,10 +46,8 @@ const workspace: WorkspaceRecord = {
 // SAFETY: The resolution reads only the ID and title of a task.
 const task = { id: "task-1", title: "Fix the parser" } as TaskCard;
 
-const record: WorkspaceSession = {
-  id: "chat-1",
+const record: WorkspaceSession = workspaceSessionRecord("chat-1", {
   runtimeKind: "opencode",
-  runnerId: TEST_RUNNER_ID,
   externalSessionId: "ext-1",
   executionTarget: {
     kind: "local_worktree",
@@ -56,15 +55,8 @@ const record: WorkspaceSession = {
     branchName: "chat",
     worktreeState: "present",
   },
-  roleSnapshot: null,
-  selectedModel: null,
   generatedTitle: "Parser chat",
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-};
+});
 
 const ready = <Data>(data: Data): OwnerRead<Data> => ({ data, error: null, isPending: false });
 const loading = <Data>(): OwnerRead<Data> => ({ data: undefined, error: null, isPending: true });

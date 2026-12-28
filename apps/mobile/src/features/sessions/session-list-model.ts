@@ -11,12 +11,12 @@ import {
   type SessionEntryIconTone,
   type SessionEntryTitleTone,
   isSessionEntryWaitingOnBackground,
-  sessionEntryAddress,
   sessionEntryDotTone,
   sessionEntryIconTone,
   sessionEntryLocation,
   sessionEntryTitleTone,
 } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
+import { sessionAddressOfNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
 import type {
   SessionNavigationEntry,
   SessionNavigationGroupId,
@@ -449,7 +449,7 @@ export const sessionMenuItems = (
       id: "copy_session_link",
       title: titleCase(SESSION_MENU_LABELS.copySessionLink),
       icon: "link",
-      disabled: sessionEntryAddress(entry) === null,
+      disabled: sessionAddressOfNavigationTarget(entry.target) === null,
     },
   );
   if (chat) {

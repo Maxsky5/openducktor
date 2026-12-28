@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { navigateToNotificationTarget } from "./notification-navigation-logic";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
 const ref = {
   workspaceId: "inactive",
@@ -10,26 +11,19 @@ const ref = {
   workingDirectory: "/inactive/worktree",
   externalSessionId: "native",
 } as const;
-const record = (): WorkspaceSession => ({
-  id: "chat",
-  runnerId: ref.runnerId,
-  runtimeKind: ref.runtimeKind,
-  externalSessionId: ref.externalSessionId,
-  executionTarget: {
-    kind: "local_worktree",
-    workingDirectory: ref.workingDirectory,
-    branchName: "feature/chat",
-    worktreeState: "present",
-  },
-  selectedModel: null,
-  roleSnapshot: null,
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-});
+const record = (): WorkspaceSession =>
+  workspaceSessionRecord("chat", {
+    runnerId: ref.runnerId,
+    runtimeKind: ref.runtimeKind,
+    externalSessionId: ref.externalSessionId,
+    executionTarget: {
+      kind: "local_worktree",
+      workingDirectory: ref.workingDirectory,
+      branchName: "feature/chat",
+      worktreeState: "present",
+    },
+    generatedTitle: null,
+  });
 describe("Workspace Session notifications", () => {
   test("opens the exact stored workspace session after workspace selection completes", async () => {
     const selection = Promise.withResolvers<void>();

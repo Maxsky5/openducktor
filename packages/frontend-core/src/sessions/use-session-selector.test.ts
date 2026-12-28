@@ -1,10 +1,10 @@
-import "@openducktor/frontend-core/test-support/dom-environment";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import "../test-support/dom-environment";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
-import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
-import { AgentSessionsContext } from "@openducktor/frontend-core/sessions/session-contexts";
-import { createAgentSessionFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { createAgentSessionsStore } from "./agent-sessions-store";
+import { AgentSessionsContext } from "./session-contexts";
+import { createAgentSessionFixture } from "../test-support/shared-test-fixtures";
+import type { AgentSessionState } from "../types/agent-orchestrator";
 import { act, renderHook } from "@testing-library/react";
 import { createElement, type PropsWithChildren } from "react";
 import { shallowEqual, useSessionSelector } from "./use-session-selector";

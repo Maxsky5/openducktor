@@ -149,7 +149,7 @@ export function useSessionNavigationModel(
 
   const live = useWorkspaceSessionLiveSnapshot();
   const startupAttempts = useStartupAttempts();
-  const handoffDraftKeysRef = useRef<ReadonlyMap<string, string>>(new Map());
+  const handoffDraftKeysRef = useRef<ReadonlyMap<string, SavedDraftHandoff>>(new Map());
   const handoffDraftKeys = useMemo(
     () =>
       syncSavedDraftHandoffKeys(
@@ -189,47 +189,29 @@ export function useSessionNavigationModel(
                 ])
               : [],
           );
-          const workspaceStartupSessions = startupSessionsByWorkspace.get(workspace.workspaceId);
-          const workspaceDraftStartups = draftStartupsByWorkspace.get(workspace.workspaceId);
-          const workspaceSources: Parameters<typeof buildSessionNavigationModel>[0][number] = {
-            workspace: {
-              workspaceId: workspace.workspaceId,
-              workspaceName: workspace.workspaceName,
-              checkouts: workspace.checkouts,
-              abbreviation: workspace.abbreviation,
-              tileColor: workspace.tileColor,
-              iconDataUrl: workspace.iconDataUrl,
-            },
+          const { workspaceId } = workspace;
+          return {
+            workspace,
             tasks,
             taskSessions,
             workspaceSessions: withRecordStreamError(
               workspaceSessionReads[index],
               live.sessionRecordsError,
             ),
+            sideChats: inventories[index],
+            snoozes: snoozeReads[index],
+            subagents: subagents[index],
+            runs: workspace.checkouts.flatMap(({ runnerId }) => {
+              const liveRuns = runs.get(runnerWorkspaceKey({ runnerId, workspaceId }));
+              return liveRuns?.runs.map((run) => ({ ...run, runnerId })) ?? [];
+            }),
             workspaceDrafts: allNewSessionDrafts.filter(
-              (draft) => draft.workspaceId === workspace.workspaceId,
+              (draft) => draft.workspaceId === workspaceId,
             ),
-            live: live.statesByWorkspaceId.get(workspace.workspaceId),
+            workspaceDraftStartups: draftStartupsByWorkspace.get(workspaceId),
+            workspaceStartupSessions: startupSessionsByWorkspace.get(workspaceId),
+            live: live.statesByWorkspaceId.get(workspaceId),
           };
-          const inventory = inventories[index];
-          if (inventory) workspaceSources.sideChats = inventory;
-          const snoozes = snoozeReads[index];
-          if (snoozes) workspaceSources.snoozes = snoozes;
-          const links = subagents[index];
-          if (links) workspaceSources.subagents = links;
-          workspaceSources.runs = workspace.checkouts.flatMap(({ runnerId }) => {
-            const live = runs.get(
-              runnerWorkspaceKey({ runnerId, workspaceId: workspace.workspaceId }),
-            );
-            return live?.runs.map((run) => ({ ...run, runnerId })) ?? [];
-          });
-          if (workspaceDraftStartups) {
-            workspaceSources.workspaceDraftStartups = workspaceDraftStartups;
-          }
-          if (workspaceStartupSessions) {
-            workspaceSources.workspaceStartupSessions = workspaceStartupSessions;
-          }
-          return workspaceSources;
         }),
         grouping,
       ),
@@ -549,8 +531,7 @@ const sameContext = (
       right.kind === "workspace_draft" &&
       right.draftId === left.draftId &&
       right.lifecycle === left.lifecycle &&
-      right.isStarting === left.isStarting &&
-      right.startupAttemptId === left.startupAttemptId
+      right.isStarting === left.isStarting
     );
   }
   return right.kind === "task" && right.task === left.task && right.sessions === left.sessions;
@@ -559,29 +540,24 @@ const sameContext = (
 const sessionHandoffMapKey = (workspaceId: string, sessionId: string): string =>
   `${workspaceId}\0${sessionId}`;
 
-const parseSessionHandoffMapKey = (
-  mapKey: string,
-): { workspaceId: string; sessionId: string } | null => {
-  const separator = mapKey.indexOf("\0");
-  return separator === -1
-    ? null
-    : { workspaceId: mapKey.slice(0, separator), sessionId: mapKey.slice(separator + 1) };
-};
+/** The draft that a saved session came from. */
+type SavedDraftHandoff = { workspaceId: string; sessionId: string; originDraftKey: string };
 
 const syncSavedDraftHandoffKeys = (
-  current: ReadonlyMap<string, string>,
+  current: ReadonlyMap<string, SavedDraftHandoff>,
   startupAttempts: ReturnType<typeof useStartupAttempts>,
   workspaces: readonly SessionNavigationWorkspace[],
   workspaceSessionReads: readonly SessionNavigationRead<WorkspaceSession[]>[],
-): ReadonlyMap<string, string> => {
-  let next: Map<string, string> | null = null;
+): ReadonlyMap<string, SavedDraftHandoff> => {
+  let next: Map<string, SavedDraftHandoff> | null = null;
   const activeAttemptSessionKeys = new Set<string>();
   for (const attempt of startupAttempts) {
     if (attempt.ownership.state !== "saved" || attempt.ownership.target.kind !== "workspace") {
       continue;
     }
     const workspaceId = attempt.origin.workspaceId;
-    const mapKey = sessionHandoffMapKey(workspaceId, attempt.ownership.target.record.id);
+    const sessionId = attempt.ownership.target.record.id;
+    const mapKey = sessionHandoffMapKey(workspaceId, sessionId);
     activeAttemptSessionKeys.add(mapKey);
     if (
       attempt.origin.scope.kind !== "workspace" ||
@@ -591,41 +567,27 @@ const syncSavedDraftHandoffKeys = (
       continue;
     }
     next ??= new Map(current);
-    next.set(
-      mapKey,
-      sessionNavigationTargetKey({
+    next.set(mapKey, {
+      workspaceId,
+      sessionId,
+      originDraftKey: sessionNavigationTargetKey({
         kind: "workspace_session_draft",
         workspaceId,
         draftId: attempt.origin.scope.draftId,
       }),
-    );
+    });
   }
 
-  const readByWorkspaceId = new Map<string, SessionNavigationRead<WorkspaceSession[]>>();
-  for (let index = 0; index < workspaces.length; index++) {
-    const workspace = workspaces[index];
-    const read = workspaceSessionReads[index];
-    if (workspace && read) {
-      readByWorkspaceId.set(workspace.workspaceId, read);
-    }
-  }
-
-  const keysToCheck = next ?? current;
-  for (const mapKey of keysToCheck.keys()) {
+  const readByWorkspaceId = new Map(
+    workspaces.map(({ workspaceId }, index) => [workspaceId, workspaceSessionReads[index]]),
+  );
+  for (const [mapKey, { workspaceId, sessionId }] of next ?? current) {
     if (activeAttemptSessionKeys.has(mapKey)) continue;
-    const parsed = parseSessionHandoffMapKey(mapKey);
-    if (!parsed) {
-      next ??= new Map(current);
-      next.delete(mapKey);
-      continue;
-    }
-    const read = readByWorkspaceId.get(parsed.workspaceId);
-    if (!read) {
-      next ??= new Map(current);
-      next.delete(mapKey);
-      continue;
-    }
-    if (read.status === "ready" && !read.data.some((session) => session.id === parsed.sessionId)) {
+    const read = readByWorkspaceId.get(workspaceId);
+    if (
+      !read ||
+      (read.status === "ready" && !read.data.some((session) => session.id === sessionId))
+    ) {
       next ??= new Map(current);
       next.delete(mapKey);
     }
@@ -635,7 +597,7 @@ const syncSavedDraftHandoffKeys = (
 
 const buildWorkspaceStartupSessionsByWorkspace = (
   startupAttempts: ReturnType<typeof useStartupAttempts>,
-  handoffDraftKeys: ReadonlyMap<string, string>,
+  handoffDraftKeys: ReadonlyMap<string, SavedDraftHandoff>,
 ): ReadonlyMap<string, ReadonlyMap<string, WorkspaceSessionStartupNavigationState>> => {
   const byWorkspace = new Map<string, Map<string, WorkspaceSessionStartupNavigationState>>();
   const ensureWorkspace = (workspaceId: string) => {
@@ -646,10 +608,8 @@ const buildWorkspaceStartupSessionsByWorkspace = (
     }
     return entries;
   };
-  for (const [mapKey, originDraftKey] of handoffDraftKeys) {
-    const parsed = parseSessionHandoffMapKey(mapKey);
-    if (!parsed) continue;
-    ensureWorkspace(parsed.workspaceId).set(parsed.sessionId, {
+  for (const { workspaceId, sessionId, originDraftKey } of handoffDraftKeys.values()) {
+    ensureWorkspace(workspaceId).set(sessionId, {
       title: null,
       isStarting: false,
       originDraftKey,
@@ -659,27 +619,14 @@ const buildWorkspaceStartupSessionsByWorkspace = (
     if (attempt.ownership.state !== "saved" || attempt.ownership.target.kind !== "workspace") {
       continue;
     }
-    const workspaceId = attempt.origin.workspaceId;
     const sessionId = attempt.ownership.target.record.id;
-    const originDraftKey =
-      attempt.origin.scope.kind === "workspace" && attempt.origin.scope.draftId
-        ? sessionNavigationTargetKey({
-            kind: "workspace_session_draft",
-            workspaceId,
-            draftId: attempt.origin.scope.draftId,
-          })
-        : handoffDraftKeys.get(sessionHandoffMapKey(workspaceId, sessionId));
-    const entries = ensureWorkspace(workspaceId);
+    const entries = ensureWorkspace(attempt.origin.workspaceId);
     const previous = entries.get(sessionId);
-    const isStarting = startupIsPending(attempt) || previous?.isStarting === true;
-    const state: WorkspaceSessionStartupNavigationState = {
+    entries.set(sessionId, {
+      ...previous,
       title: attempt.label || previous?.title || null,
-      isStarting,
-    };
-    if (originDraftKey) {
-      state.originDraftKey = originDraftKey;
-    }
-    entries.set(sessionId, state);
+      isStarting: startupIsPending(attempt) || previous?.isStarting === true,
+    });
   }
   return byWorkspace;
 };
@@ -703,7 +650,6 @@ const buildWorkspaceDraftStartupsByWorkspace = (
       byWorkspace.set(workspaceId, entries);
     }
     entries.set(attempt.origin.scope.draftId, {
-      startupAttemptId: attempt.id,
       isStarting: startupIsPending(attempt),
       failed: attempt.status.phase === "failed",
       submittedComposer: attempt.submittedComposer ?? null,

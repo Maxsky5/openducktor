@@ -27,6 +27,7 @@ import { readSessionRoute, readSessionRouteTitle } from "./session-route";
 import type { SessionTarget } from "./session-target";
 import { deriveLiveTranscriptState, mergePendingCounts } from "./session-transcript-state";
 import { visibleSessionTargetFor } from "./session-visible-target";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
 const identity = {
   runnerId: TEST_RUNNER_ID,
@@ -35,22 +36,14 @@ const identity = {
   workingDirectory: "/repo",
 };
 
-const chatRecord = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
-  id: "chat-1",
-  runtimeKind: "opencode",
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: "ext-1",
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: "Fix the login form",
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-  targetBranch: null,
-  ...overrides,
-});
+const chatRecord = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession =>
+  workspaceSessionRecord("chat-1", {
+    runtimeKind: "opencode",
+    externalSessionId: "ext-1",
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    manualTitle: "Fix the login form",
+    ...overrides,
+  });
 
 const records = (
   data: WorkspaceSession[] | undefined,

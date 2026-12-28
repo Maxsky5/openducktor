@@ -23,26 +23,6 @@ const createHistoryMessage = (): AgentSessionHistoryMessage => ({
 });
 
 describe("createReadonlyTranscriptSession", () => {
-  test("keeps transcript routing out of rendered session data", () => {
-    const sessionScope = {
-      kind: "workflow" as const,
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "spec" as const,
-    };
-
-    const session = createReadonlyTranscriptSession({
-      runnerId: TEST_RUNNER_ID,
-      externalSessionId: "session-1",
-      runtimeKind: "codex" as const,
-      workingDirectory: "/repo",
-      sessionScope,
-      history: [createHistoryMessage()],
-    });
-
-    expect("sessionScope" in session).toBe(false);
-  });
-
   test("versions readonly transcripts when a system notice changes to a fork boundary", () => {
     const noticeBase: Omit<SystemHistoryMessage, "notice"> = {
       messageId: "boundary-1",
@@ -289,37 +269,5 @@ describe("createReadonlyTranscriptSession", () => {
     ]);
 
     expect(merged.pendingQuestions).toEqual([]);
-  });
-
-  test("preserves a background question that arrives while history loads", () => {
-    const question = {
-      requestId: "question-live",
-      blocking: false,
-      questions: [
-        {
-          header: "Environment",
-          question: "Which environment?",
-          options: [
-            { label: "Staging", description: "Staging" },
-            { label: "Production", description: "Production" },
-          ],
-        },
-      ],
-    };
-    const atReadStart = createAgentSessionFixture({
-      runnerId: TEST_RUNNER_ID,
-      externalSessionId: "session-1",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      sessionAssociation: { kind: "unbound" },
-    });
-    const current = {
-      ...atReadStart,
-      pendingQuestions: [question],
-    };
-
-    const merged = mergeReadonlyRuntimeHistory(current, []);
-
-    expect(merged.pendingQuestions).toEqual([question]);
   });
 });

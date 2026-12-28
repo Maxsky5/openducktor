@@ -141,27 +141,6 @@ export const isSameSelection = (
   );
 };
 
-export const resolvePreferredModelSelection = ({
-  catalog,
-  preferredSelection,
-  fallbackSelection,
-}: {
-  catalog: AgentModelCatalog | null;
-  preferredSelection: AgentModelSelection | null;
-  fallbackSelection: AgentModelSelection | null;
-}): AgentModelSelection | null => {
-  if (catalog && preferredSelection && isCatalogModelDisabled(catalog, preferredSelection))
-    return null;
-  const normalizedPreferred = coerceVisibleSelectionToCatalog(catalog, preferredSelection);
-  if (normalizedPreferred) {
-    return normalizedPreferred;
-  }
-  if (fallbackSelection) {
-    return coerceVisibleSelectionToCatalog(catalog, fallbackSelection);
-  }
-  return pickDefaultVisibleSelectionForCatalog(catalog);
-};
-
 export const resolveInitialModelSelection = ({
   catalog,
   defaultSelection,

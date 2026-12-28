@@ -42,27 +42,17 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
 import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
-const source: WorkspaceSession = {
-  runnerId: TEST_RUNNER_ID,
-  id: "source",
-  runtimeKind: "codex",
-  externalSessionId: "native-source",
+const source: WorkspaceSession = workspaceSessionRecord("source", {
   executionTarget: {
     kind: "local_worktree",
     workingDirectory: "/worktrees/source-feature",
     branchName: "odt/source-feature",
     worktreeState: "present",
   },
-  roleSnapshot: null,
-  selectedModel: null,
   manualTitle: "Source",
-  targetBranch: null,
-  generatedTitle: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-};
+});
 const identity = {
   runnerId: TEST_RUNNER_ID,
   externalSessionId: "native-source",

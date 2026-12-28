@@ -17,6 +17,7 @@ import {
 } from "./repository-agent-selection";
 import { RepositoryDefaultModelBlock } from "./repository-default-model";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 
 const repoConfig: SettingsRepoConfig = {
   workspaceId: "repo",
@@ -67,18 +68,7 @@ const opencodeCatalog: AgentModelCatalog = {
   profiles: [{ id: "build", label: "Builder", mode: "primary" }],
 };
 
-const favoriteState = {
-  favorites: [],
-  isLoading: false,
-  unavailableReason: null,
-  readError: null,
-  isMutationPending: false,
-  mutationError: null,
-  canMutate: true,
-  toggleFavorite: () => {},
-  retryRead: () => {},
-  retryMutation: () => {},
-};
+const favoriteState = createFavoriteStateFixture();
 
 const renderBlock = ({
   descriptor,

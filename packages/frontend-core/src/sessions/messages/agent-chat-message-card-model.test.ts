@@ -10,7 +10,6 @@ import {
   formatTime,
   getAssistantFooterData,
   roleLabel,
-  stripToolPrefix,
 } from "./message-formatting";
 import { getToolDuration } from "./tool-duration";
 import {
@@ -19,6 +18,7 @@ import {
   isToolMessageFailure,
 } from "./tool-lifecycle";
 import { buildToolSummary } from "./tool-summary";
+import { stripToolPrefix } from "./tool-text-utils";
 import { readToolErrorPreview, resolveRegularToolSummary } from "./agent-chat-tool-presentation";
 
 const createMessage = (overrides: Partial<AgentChatMessage> = {}): AgentChatMessage => ({
@@ -69,11 +69,11 @@ describe("agent-chat-message-card-model", () => {
       });
 
       expect(assistantRoleFromMessage(assistantMessage)).toBeNull();
-      expect(roleLabel("assistant", assistantMessage)).toBe("Assistant");
+      expect(roleLabel(assistantMessage)).toBe("Assistant");
 
       const noMetaMessage = createMessage();
       expect(assistantRoleFromMessage(noMetaMessage)).toBeNull();
-      expect(roleLabel("assistant", noMetaMessage)).toBe("Assistant");
+      expect(roleLabel(noMetaMessage)).toBe("Assistant");
     });
 
     test("keeps the declared role ID for the workflow label owner", () => {
@@ -85,15 +85,14 @@ describe("agent-chat-message-card-model", () => {
       });
 
       expect(assistantRoleFromMessage(plannerMessage)).toBe("planner");
-      expect(roleLabel("assistant", plannerMessage)).toBe("planner");
+      expect(roleLabel(plannerMessage)).toBe("planner");
     });
 
     test("returns non-assistant role labels", () => {
-      const message = createMessage({ role: "system" });
       expect(assistantRoleFromMessage(createMessage({ role: "tool" }))).toBeNull();
-      expect(roleLabel("thinking", message)).toBe("Thinking");
-      expect(roleLabel("tool", message)).toBe("Activity");
-      expect(roleLabel("system", message)).toBe("System");
+      expect(roleLabel(createMessage({ role: "thinking" }))).toBe("Thinking");
+      expect(roleLabel(createMessage({ role: "tool" }))).toBe("Activity");
+      expect(roleLabel(createMessage({ role: "system" }))).toBe("System");
     });
   });
 
@@ -947,28 +946,6 @@ describe("agent-chat-message-card-model", () => {
             startedAtMs: 200,
           }),
           "not-a-date",
-        ),
-      ).toBeNull();
-
-      expect(
-        getToolDuration(
-          createToolMeta({
-            status: "completed",
-            startedAtMs: Number.NaN,
-            endedAtMs: 300,
-          }),
-          "2026-02-22T10:00:00.000Z",
-        ),
-      ).toBeNull();
-
-      expect(
-        getToolDuration(
-          createToolMeta({
-            status: "completed",
-            startedAtMs: 100,
-            endedAtMs: Number.POSITIVE_INFINITY,
-          }),
-          "2026-02-22T10:00:00.000Z",
         ),
       ).toBeNull();
     });

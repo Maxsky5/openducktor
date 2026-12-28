@@ -29,6 +29,7 @@ import {
   usePublishVisibleSessionTarget,
   VisibleSessionTargetProvider,
 } from "./visible-session-target";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
 import {
   testRunnersList,
   TEST_RUNNER_ID,
@@ -162,21 +163,11 @@ test("keeps a completion of the visible session unread while the app is hidden, 
 
 test("marks a session unread when its snooze time ends, unless this client shows it", () => {
   const { queryClient, setHidden, unread } = renderReadState();
-  const record: WorkspaceSession = {
-    runnerId: TEST_RUNNER_ID,
-    id: "chat",
+  const record: WorkspaceSession = workspaceSessionRecord("chat", {
     runtimeKind: "opencode",
-    externalSessionId: "native-chat",
     executionTarget: { kind: "local_repo_root", workingDirectory: "/alpha" },
-    roleSnapshot: null,
-    selectedModel: null,
-    targetBranch: null,
     generatedTitle: "Chat",
-    manualTitle: null,
-    createdAt: 1000,
-    updatedAt: 1000,
-    archivedAt: null,
-  };
+  });
   queryClient.setQueryData(workspaceSessionQueryKeys.list("alpha", false), [record]);
   const wake = (timedWake: boolean) => {
     const change: Parameters<typeof updateSessionSnooze>[1] = {

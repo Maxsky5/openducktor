@@ -18,6 +18,7 @@ import {
   gitConflictDescription,
   UNIDENTIFIED_GIT_CONFLICT_DESCRIPTION,
 } from "./conflict-copy";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
 
 const conflict: GitConflict = {
   operation: "rebase",
@@ -126,9 +127,7 @@ describe("conflict assistance", () => {
   });
 
   test("blocks a chat that cannot receive a conflict request", () => {
-    const record: WorkspaceSession = {
-      id: "chat-1",
-      runnerId: TEST_RUNNER_ID,
+    const record: WorkspaceSession = workspaceSessionRecord("chat-1", {
       runtimeKind: "opencode",
       externalSessionId: "ext-1",
       executionTarget: {
@@ -137,15 +136,8 @@ describe("conflict assistance", () => {
         branchName: "chat",
         worktreeState: "present",
       },
-      roleSnapshot: null,
-      selectedModel: null,
       generatedTitle: null,
-      manualTitle: null,
-      createdAt: 1,
-      updatedAt: 1,
-      archivedAt: null,
-      targetBranch: null,
-    };
+    });
     expect(workspaceConflictRecipientBlockedReason(record)).toBeNull();
     expect(workspaceConflictRecipientBlockedReason({ ...record, archivedAt: 2 })).toBe(
       "Restore the saved workspace session before asking for assistance.",

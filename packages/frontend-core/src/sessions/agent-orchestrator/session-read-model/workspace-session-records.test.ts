@@ -24,23 +24,14 @@ import {
   workspaceSessionTargetFaultKey,
 } from "./workspace-session-records";
 import { countMapCopies } from "../../../test-support/map-copy-count";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
+import { workspaceSessionRecord } from "../../../test-support/workspace-session-fixtures";
 
-const record = (): WorkspaceSession => ({
-  runnerId: TEST_RUNNER_ID,
-  id: "workspace-session-1",
-  runtimeKind: "codex",
-  externalSessionId: "native-1",
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: null,
-});
+const record = (): WorkspaceSession =>
+  workspaceSessionRecord("workspace-session-1", {
+    externalSessionId: "native-1",
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    generatedTitle: null,
+  });
 const snapshot = (entry: WorkspaceSession): AgentSessionLiveSnapshot =>
   createLiveSessionSnapshot(
     { ...workspaceSessionIdentity(entry)!, workspaceId: "workspace-1" },

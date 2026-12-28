@@ -9,12 +9,13 @@ import {
   SESSION_LINK_PREFIX,
   type SessionAddress,
 } from "@openducktor/contracts";
-import type { InlineCode, Nodes, Root, RootContent } from "mdast";
+import type { InlineCode, Nodes, RootContent } from "mdast";
 import { fromMarkdown, type Options } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { mathFromMarkdown } from "mdast-util-math";
 import { gfm } from "micromark-extension-gfm";
 import { math } from "micromark-extension-math";
+import { readDefinitions } from "../../lib/markdown-definitions";
 
 /** One session link in a text. `start` and `end` cover the whole Markdown link, code span, or URL. */
 export type SessionLinkMatch = {
@@ -144,28 +145,12 @@ const plainText = (node: Nodes): string => {
   return "";
 };
 
-const readDefinitions = (root: Root): Map<string, string> => {
-  const definitions = new Map<string, string>();
-  const visit = (node: Nodes): void => {
-    // The first definition of an identifier wins, as in CommonMark.
-    if (node.type === "definition" && !definitions.has(node.identifier)) {
-      definitions.set(node.identifier, node.url);
-      return;
-    }
-    if ("children" in node) {
-      for (const child of node.children) visit(child);
-    }
-  };
-  visit(root);
-  return definitions;
-};
-
 const parseSliceBlocks = (fullText: string, baseOffset: number): ParsedBlock[] => {
   const slice = baseOffset === 0 ? fullText : fullText.slice(baseOffset);
   // Micromark drops a leading UTF-8 BOM at document start, shifting every offset left by 1.
   const offsetShift = baseOffset === 0 && fullText.charCodeAt(0) === 0xfeff ? 1 : baseOffset;
   const root = fromMarkdown(slice, SESSION_LINK_MARKDOWN_PARSE_OPTIONS);
-  let definitions: Map<string, string> | null = null;
+  let definitions: ReturnType<typeof readDefinitions> | null = null;
   const blocks: ParsedBlock[] = [];
 
   for (const block of root.children) {
@@ -206,7 +191,7 @@ const parseSliceBlocks = (fullText: string, baseOffset: number): ParsedBlock[] =
         }
         case "linkReference": {
           definitions ??= readDefinitions(root);
-          const url = definitions.get(node.identifier);
+          const url = definitions.get(node.identifier)?.url;
           if (url === undefined) break;
           const range = nodeOffsets(node, offsetShift);
           if (range !== null) pushLink(range, url, plainText(node));
@@ -306,26 +291,14 @@ export const findSessionLinks = (text: string): SessionLinkMatch[] => {
     }
   }
 
-  let prefixIndex = -1;
-  for (let i = scanCache.length - 1; i >= 0; i -= 1) {
-    if (text.startsWith(scanCache[i]!.text)) {
-      prefixIndex = i;
-      break;
-    }
-  }
-
-  let blocks: ParsedBlock[];
-  if (prefixIndex >= 0) {
-    const previous = scanCache[prefixIndex]!;
-    const tailIndex = reusableTailIndex(previous, text);
-    const tailStart = tailIndex > 0 ? (previous.blocks[tailIndex]?.start ?? 0) : 0;
-    blocks =
-      tailStart > 0
-        ? [...previous.blocks.slice(0, tailIndex), ...parseSliceBlocks(text, tailStart)]
-        : parseSliceBlocks(text, 0);
-  } else {
-    blocks = parseSliceBlocks(text, 0);
-  }
+  const prefixIndex = scanCache.findLastIndex((cached) => text.startsWith(cached.text));
+  const previous = scanCache[prefixIndex];
+  const tailIndex = previous ? reusableTailIndex(previous, text) : 0;
+  const tail = previous?.blocks[tailIndex];
+  const blocks =
+    previous && tail && tailIndex > 0
+      ? [...previous.blocks.slice(0, tailIndex), ...parseSliceBlocks(text, tail.start)]
+      : parseSliceBlocks(text, 0);
 
   const matches = blocks.flatMap((block) => block.matches);
   storeScan({ text, blocks, matches }, prefixIndex);

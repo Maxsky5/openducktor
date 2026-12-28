@@ -4,7 +4,6 @@ import type { AgentModelCatalog } from "@openducktor/core";
 import { agentModelInfoParts } from "../../lib/agent-model-presentation";
 import { isFinalAssistantChatMessage } from "../agent-orchestrator/support/messages";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
-import { stripToolPrefix } from "./tool-text-utils";
 
 const MESSAGE_TIME_FORMATTER = new Intl.DateTimeFormat("en-US", {
   hour: "2-digit",
@@ -94,8 +93,6 @@ export const formatRawJsonLikeText = (value: string): string => {
   return value;
 };
 
-export { stripToolPrefix };
-
 export const assistantRoleFromMessage = (message: AgentChatMessage): AgentRole | null => {
   if (message.role !== "assistant") {
     return null;
@@ -106,15 +103,14 @@ export const assistantRoleFromMessage = (message: AgentChatMessage): AgentRole |
   return null;
 };
 
-export const roleLabel = (role: AgentChatMessage["role"], message: AgentChatMessage): string => {
-  if (role === "assistant") {
-    const assistantRole = assistantRoleFromMessage(message);
-    return assistantRole ? assistantRole : "Assistant";
+export const roleLabel = (message: AgentChatMessage): string => {
+  if (message.role === "assistant") {
+    return assistantRoleFromMessage(message) ?? "Assistant";
   }
-  if (role === "thinking") {
+  if (message.role === "thinking") {
     return "Thinking";
   }
-  if (role === "tool") {
+  if (message.role === "tool") {
     return "Activity";
   }
   return "System";

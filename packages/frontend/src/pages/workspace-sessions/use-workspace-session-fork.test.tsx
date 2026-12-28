@@ -17,22 +17,12 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import { createStartupLiveSourceFake } from "@openducktor/frontend-core/test-support/startup-live-source-fake";
 import { WorkspaceSessionForkDialog } from "./workspace-session-fork-dialog";
 import { useWorkspaceSessionFork } from "./use-workspace-session-fork";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
-const source: WorkspaceSession = {
-  runnerId: TEST_RUNNER_ID,
-  id: "source",
-  runtimeKind: "codex",
-  externalSessionId: "native-source",
+const source: WorkspaceSession = workspaceSessionRecord("source", {
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  roleSnapshot: null,
-  selectedModel: null,
   manualTitle: "Source",
-  targetBranch: null,
-  generatedTitle: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-};
+});
 
 const dialogProps = (dialog: ReturnType<typeof useWorkspaceSessionFork>["dialog"]) => {
   if (!isValidElement<ComponentProps<typeof WorkspaceSessionForkDialog>>(dialog))

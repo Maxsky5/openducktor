@@ -30,6 +30,7 @@ import { AppToaster } from "@/components/layout/app-toaster";
 import { StartupNotifications } from "./session-startup-stack";
 import { useOpenStartupSession } from "./use-open-startup-session";
 import { useStartupDialogAttempt, useStartupDialogClose } from "./use-startup-dialog-attempt";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
 test.each([
   ["workspace", "failed"],
@@ -56,10 +57,7 @@ test.each([
       workspaceName: "Origin",
       checkouts: testWorkspaceRecordCheckouts("/origin"),
     });
-    const session: WorkspaceSession = {
-      id: "saved-session",
-      runnerId: TEST_RUNNER_ID,
-      runtimeKind: "codex",
+    const session: WorkspaceSession = workspaceSessionRecord("saved-session", {
       externalSessionId: "native-session",
       executionTarget: {
         kind: "local_worktree",
@@ -67,15 +65,8 @@ test.each([
         branchName: "odt/saved",
         worktreeState: "present",
       },
-      roleSnapshot: null,
-      selectedModel: null,
       generatedTitle: null,
-      manualTitle: null,
-      targetBranch: null,
-      createdAt: 1,
-      updatedAt: 1,
-      archivedAt: null,
-    };
+    });
     const ref = {
       runnerId: TEST_RUNNER_ID,
       workspaceId: workspace.workspaceId,

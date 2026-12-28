@@ -8,6 +8,7 @@ import {
   type SessionStartModalModel,
 } from "./session-start-modal-model";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
+import { createFavoriteStateFixture } from "../../test-support/favorite-state-fixture";
 
 const sourceOption = {
   value: "source-1",
@@ -30,17 +31,7 @@ const createModel = (overrides: Partial<SessionStartModalModel> = {}): SessionSt
   selectedModelSelection: { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
   selectedRuntimeKind: "opencode",
   modelPickerRuntimes: [],
-  favoriteState: {
-    favorites: [],
-    isLoading: false,
-    readError: null,
-    isMutationPending: false,
-    mutationError: null,
-    canMutate: true,
-    toggleFavorite: () => {},
-    retryRead: () => {},
-    retryMutation: () => {},
-  },
+  favoriteState: createFavoriteStateFixture(),
   supportsProfiles: true,
   supportsVariants: true,
   selectionCatalogError: null,

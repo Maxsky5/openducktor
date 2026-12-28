@@ -39,6 +39,7 @@ import {
   type AgentStudioChatDraftScope,
   agentStudioChatDraftScopeKey,
 } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 import {
   createAgentSessionFixture,
   createHookHarness as createSharedHookHarness,
@@ -265,17 +266,7 @@ const createHookArgs = (overrides: HookArgsOverrides = {}): HookArgs => {
       runtimes: [],
       value: null,
       selectionPolicy: { kind: "editable" as const },
-      favoriteState: {
-        favorites: [],
-        isLoading: false,
-        readError: null,
-        isMutationPending: false,
-        mutationError: null,
-        canMutate: true,
-        toggleFavorite: () => {},
-        retryRead: () => {},
-        retryMutation: () => {},
-      },
+      favoriteState: createFavoriteStateFixture(),
       onValueChange: () => {},
       onOpenChange: () => {},
     },

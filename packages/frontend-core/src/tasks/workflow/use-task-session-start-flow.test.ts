@@ -141,6 +141,31 @@ describe("useTaskSessionStartFlow", () => {
     }
   });
 
+  test("reports the session of a task that is not in the list and opens nothing", async () => {
+    const openTaskView = mock<OpenTaskView>(() => {});
+    const { feedback, harness } = createHarness(
+      createArgs({
+        openTaskView,
+        tasks: [],
+        sessions: [builderSession("builder-1", "2026-02-22T10:00:00.000Z")],
+      }),
+    );
+    await harness.mount();
+    try {
+      await harness.run((flow) => flow.onOpenSession("TASK-1", "build"));
+      expect(openTaskView).not.toHaveBeenCalled();
+      expect(feedback.shownOf("error")).toEqual([
+        {
+          kind: "error",
+          message: "Could not open session",
+          options: { description: "The task workflow is not available. Reload the task." },
+        },
+      ]);
+    } finally {
+      await harness.unmount();
+    }
+  });
+
   test("shows the start choices of a QA review before any launch", async () => {
     const args = createArgs({
       tasks: [

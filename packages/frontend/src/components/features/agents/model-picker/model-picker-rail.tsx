@@ -1,11 +1,11 @@
 import {
-  formatModelPickerRuntimeLabel,
   matchesRuntimeProfileLock,
   modelPickerRuntimeProfileId,
   type ModelPickerRuntime,
   type ModelPickerSelectionPolicy,
   type ModelPickerView,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
+import { formatHarnessAndProfileName } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { Star } from "lucide-react";
 import { type ReactElement, useId } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
@@ -14,7 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 
 const runtimeDisplayLabel = (runtime: ModelPickerRuntime): string =>
-  formatModelPickerRuntimeLabel(runtime.descriptor.label, runtime.profileLabel);
+  formatHarnessAndProfileName(runtime.descriptor.label, runtime.profileLabel);
 
 const RuntimeRailButton = ({
   runtime,
@@ -142,7 +142,7 @@ export function ModelPickerRail({
             runtime={runtime}
             active={activeView === profileId}
             showLabels={showLabels}
-            disabledReason={runtime.disabledReason ?? policyDisabledReason}
+            disabledReason={policyDisabledReason}
             onSelect={() => onSelectView(profileId)}
           />
         );

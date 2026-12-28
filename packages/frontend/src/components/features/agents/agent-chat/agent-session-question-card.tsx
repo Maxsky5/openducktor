@@ -37,7 +37,6 @@ export function AgentSessionQuestionCard({
     setSubmitError,
     normalizedDraft,
     answeredCount,
-    requiredCount,
     isComplete,
     hasMultipleQuestions,
     isSummaryTab,
@@ -100,7 +99,7 @@ export function AgentSessionQuestionCard({
           kind="question"
           description={description}
           isSubagent={request.source?.kind === "subagent"}
-          status={questionAnsweredStatus(answeredCount, requiredCount)}
+          status={questionAnsweredStatus(answeredCount, request.questions.length)}
           isExpanded={isExpanded}
           triggerRef={triggerRef}
         />

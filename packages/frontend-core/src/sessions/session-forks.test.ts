@@ -27,6 +27,7 @@ import {
   registerStartupLiveSource,
   releaseStartupPreparationCheckout,
 } from "./startup/startup-prepared-handoff";
+import { workspaceSessionRecord } from "../test-support/workspace-session-fixtures";
 
 const connections: ReturnType<typeof createTestClientConnection>[] = [];
 afterEach(async () => {
@@ -75,21 +76,12 @@ const taskResult = (): AgentWorkflowSessionForkResult => ({
   },
   syncWarning: "The live stream could not publish. Reconnect to refresh.",
 });
-const workspaceRecord = (id: string): WorkspaceSession => ({
-  id,
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex",
-  externalSessionId: id,
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  selectedModel: null,
-  roleSnapshot: null,
-  generatedTitle: null,
-  manualTitle: id,
-  targetBranch: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-});
+const workspaceRecord = (id: string): WorkspaceSession =>
+  workspaceSessionRecord(id, {
+    externalSessionId: id,
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    manualTitle: id,
+  });
 
 describe("session forks", () => {
   test.each(["handoff", "dismiss", "expiry"] as const)(

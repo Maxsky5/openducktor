@@ -43,7 +43,7 @@ import { useCommandGate } from "@/host-session/active-session-context";
 import { type SessionTarget, useSessionScreen } from "@/features/session/session-target";
 import { useSessionFacts } from "@/features/session/use-session-facts";
 import { useSessionRuntimeInfo } from "@/features/session/use-session-runtime-info";
-import { useSessionSelector } from "@/features/session/use-session-selector";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 import type { ComposerFailure } from "@openducktor/frontend-core/sessions/composer/composer-failure";
 import { useSessionComposerPrediction } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import { composerFieldText } from "./composer-presentation";

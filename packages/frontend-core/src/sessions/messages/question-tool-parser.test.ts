@@ -95,21 +95,6 @@ describe("questionToolDetails", () => {
     ]);
   });
 
-  test("falls back to metadata answer groups when output answers are absent", () => {
-    const details = questionToolDetails(
-      createToolMeta({
-        tool: "question",
-        toolType: "question",
-        metadata: {
-          questions: [{ question: "Approve?" }],
-          answers: [["yes"]],
-        },
-      }),
-    );
-
-    expect(details).toEqual([plainQuestion("Approve?", ["yes"])]);
-  });
-
   test("returns prompts with empty answers when no answer groups exist", () => {
     const details = questionToolDetails(
       createToolMeta({

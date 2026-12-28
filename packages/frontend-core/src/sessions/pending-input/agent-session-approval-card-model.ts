@@ -16,18 +16,10 @@ export const resolveApprovalReplyOutcomes = ({
     return [];
   }
 
-  const requestOutcomes = requestSupportedReplyOutcomes ?? runtimeSupportedReplyOutcomes;
-  const runtimeOutcomeSet = new Set(runtimeSupportedReplyOutcomes);
-  const effectiveOutcomeSet = new Set<RuntimeApprovalReplyOutcome>();
-  const effectiveOutcomes: RuntimeApprovalReplyOutcome[] = [];
-  for (const outcome of requestOutcomes) {
-    if (!runtimeOutcomeSet.has(outcome) || effectiveOutcomeSet.has(outcome)) {
-      continue;
-    }
-    effectiveOutcomeSet.add(outcome);
-    effectiveOutcomes.push(outcome);
-  }
-  return effectiveOutcomes;
+  const supported = new Set(runtimeSupportedReplyOutcomes);
+  return [...new Set(requestSupportedReplyOutcomes ?? supported)].filter((outcome) =>
+    supported.has(outcome),
+  );
 };
 
 /** The reply labels that both clients show. `approve_always` with a project grant saves it for the project. */

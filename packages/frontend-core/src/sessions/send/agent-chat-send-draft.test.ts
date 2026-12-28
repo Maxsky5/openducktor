@@ -52,7 +52,7 @@ const textDraft = (text: string): AgentChatComposerDraft => ({
 
 type ResolvePartsInput = Parameters<typeof resolveAgentChatSendDraftParts>[0];
 
-// The send stager keeps the host path of a path-backed attachment. This device has no file to stage.
+// A path-backed attachment needs no stager. This device has no file to stage.
 const stageWithoutDeviceFiles = createAgentChatSendAttachmentStager(async (file) => {
   throw new Error(`The test device cannot stage '${file.name}'.`);
 }, TEST_RUNNER_ID);

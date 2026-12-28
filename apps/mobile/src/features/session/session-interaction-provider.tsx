@@ -13,7 +13,7 @@ import {
   type SessionScreenValue,
   type SessionTarget,
 } from "./session-target";
-import { useSessionSelector } from "./use-session-selector";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 import { useSessionPreparation } from "./use-session-preparation";
 
 const selectPresent = (session: AgentSessionState | null): boolean => session !== null;

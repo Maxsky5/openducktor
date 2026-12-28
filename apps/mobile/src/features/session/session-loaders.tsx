@@ -12,7 +12,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { Button } from "@/ui/button";
 import { SessionNoticeRow } from "./session-notice-row";
 import { useSessionScreen } from "./session-target";
-import { useSessionSelector } from "./use-session-selector";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 
 const wholeSession = (session: AgentSessionState | null): AgentSessionState | null => session;
 

@@ -119,7 +119,6 @@ const resolveMobileStripTile = (
         uri: source.uri,
         recyclingKey: source.id,
         width: DEFAULT_TILE_WIDTH,
-        subtitle: source.filePath,
         mediaType: source.mediaType,
         unavailableLabel: source.unavailableLabel,
       };

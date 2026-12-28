@@ -29,9 +29,6 @@ export type DataUriToolImage = {
   readonly uri: string;
   readonly mediaType: string;
   readonly name: string;
-  readonly filePath?: string | undefined;
-  readonly width?: number | undefined;
-  readonly height?: number | undefined;
   readonly unavailableLabel?: string | undefined;
 };
 
@@ -349,9 +346,6 @@ const isToolImageSourceEqual = (left: ToolImageSource, right: ToolImageSource): 
         right.kind === "data_uri" &&
         left.uri === right.uri &&
         left.mediaType === right.mediaType &&
-        left.filePath === right.filePath &&
-        left.width === right.width &&
-        left.height === right.height &&
         left.unavailableLabel === right.unavailableLabel
       );
     case "deferred_tool_image":

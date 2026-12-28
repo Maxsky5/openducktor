@@ -15,23 +15,14 @@ import { workspaceSessionArchivePreviewQueryOptions } from "./workspace-session-
 import { observeWorkspaceSessionRecords } from "./workspace-session-updates";
 import { connectionReconnectedEvent } from "../recovery/connection-control-events";
 import type { WorkspaceSessionUpdateListener } from "../connection/host-connection";
-import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
+import { workspaceSessionRecord } from "../test-support/workspace-session-fixtures";
 
-const session = (id: string, updatedAt = 1000): WorkspaceSession => ({
-  id,
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex",
-  externalSessionId: `native-${id}`,
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1000,
-  updatedAt,
-  archivedAt: null,
-});
+const session = (id: string, updatedAt = 1000): WorkspaceSession =>
+  workspaceSessionRecord(id, {
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    generatedTitle: null,
+    updatedAt,
+  });
 
 describe("Workspace Session query cache", () => {
   test("a lost record stream invalidates archive previews after reconnect", () => {

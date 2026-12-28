@@ -1,8 +1,6 @@
 import { formatSessionLink } from "@openducktor/contracts";
-import {
-  sessionEntryAddress,
-  sessionEntryLocation,
-} from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
+import { sessionEntryLocation } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
+import { sessionAddressOfNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
 import { SESSION_LINK_COPIED_MESSAGE } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { useSessionSnooze } from "@openducktor/frontend-core/sessions/navigation/use-session-snooze";
@@ -93,7 +91,7 @@ export const useSessionActions = ({
           }
           return;
         case "copy_session_link": {
-          const address = sessionEntryAddress(entry);
+          const address = sessionAddressOfNavigationTarget(entry.target);
           if (address) copy(formatSessionLink(address), SESSION_LINK_COPIED_MESSAGE);
           return;
         }

@@ -5,6 +5,7 @@ import { toInlineCommentDraftStorageKey } from "@openducktor/frontend-core/draft
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 import { buildModelSelection, createComposerDraft } from "./agent-chat-test-fixtures";
 import {
   type AgentChatComposerConfig,
@@ -69,17 +70,7 @@ const buildComposerConfig = (
     runtimes: [],
     value: { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5" },
     selectionPolicy: { kind: "editable" as const },
-    favoriteState: {
-      favorites: [],
-      isLoading: false,
-      readError: null,
-      isMutationPending: false,
-      mutationError: null,
-      canMutate: true,
-      toggleFavorite: () => {},
-      retryRead: () => {},
-      retryMutation: () => {},
-    },
+    favoriteState: createFavoriteStateFixture(),
     onValueChange: () => {},
     onOpenChange: () => {},
   },

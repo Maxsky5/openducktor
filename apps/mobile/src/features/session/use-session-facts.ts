@@ -6,7 +6,7 @@ import {
 import { isAgentSessionBlockedOnInput } from "@openducktor/frontend-core/lib/agent-session-waiting-input";
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useSessionTarget } from "./session-target";
-import { useSessionSelector } from "./use-session-selector";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 
 /**
  * The slow-changing facts of the open session that several views show. A value that one view

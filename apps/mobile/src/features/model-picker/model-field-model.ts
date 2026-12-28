@@ -7,11 +7,11 @@ import {
 
 import type { SelectOption } from "@openducktor/frontend-core/lib/select-option";
 import {
-  formatModelPickerRuntimeLabel,
   modelPickerRuntimeProfileId,
   type ModelPickerRuntime,
   selectableModelPickerCatalog,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
+import { formatHarnessAndProfileName } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import type { SpeedControlModel } from "@openducktor/frontend-core/sessions/model-selection/use-speed-control";
 
 export type ModelSummary = {
@@ -47,7 +47,7 @@ export const modelSummary = (
   const entry = sessionModelDescriptor(catalog, selection);
   const parts: string[] = [];
   if (runtime) {
-    parts.push(formatModelPickerRuntimeLabel(runtime.descriptor.label, runtime.profileLabel));
+    parts.push(formatHarnessAndProfileName(runtime.descriptor.label, runtime.profileLabel));
   }
   // A runtime can also be a provider, such as OpenCode, and its name shows once.
   const provider = entry?.providerName ?? selection.providerId;

@@ -69,7 +69,10 @@ import {
   type SessionHandoffOwner,
   useSessionHandoffEditability,
 } from "@openducktor/frontend-core/sessions/send/use-session-handoff-editability";
-import { shallowEqual, useSessionSelector } from "./use-session-selector";
+import {
+  shallowEqual,
+  useSessionSelector,
+} from "@openducktor/frontend-core/sessions/use-session-selector";
 
 const SESSION_TITLE = "Session";
 

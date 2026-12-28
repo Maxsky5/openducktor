@@ -232,8 +232,7 @@ export const useModelSelectionActions = ({
             "The selected model does not support this speed. Choose Standard or a supported speed.",
           );
         }
-        const nextSelection = withSpeed(currentSelection, speed);
-        return nextSelection ? { selection: nextSelection } : null;
+        return { selection: withSpeed(currentSelection, speed) };
       }),
     [applySelection],
   );

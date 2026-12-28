@@ -11,6 +11,7 @@ import { createStartupAttemptStore, type StartupPresentation } from "./startup-a
 import { HostInvokeError } from "@openducktor/host-client";
 import { canOpenStartupSession } from "./startup-navigation";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
 
 const origin = {
   workspaceId: "workspace",
@@ -32,21 +33,12 @@ const progress = (
   ownership: { state: "unknown" },
   ...extra,
 });
-const savedRecord = (): WorkspaceSession => ({
-  id: "saved",
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex",
-  externalSessionId: "native",
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  selectedModel: null,
-  roleSnapshot: null,
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-});
+const savedRecord = (): WorkspaceSession =>
+  workspaceSessionRecord("saved", {
+    externalSessionId: "native",
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    generatedTitle: null,
+  });
 const preparedProgress = (
   context: StartupOperationContext,
   revision: number,

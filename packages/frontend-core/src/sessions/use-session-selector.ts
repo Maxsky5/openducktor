@@ -1,8 +1,5 @@
-import { useAgentSessionsContext } from "@openducktor/frontend-core/sessions/session-contexts";
-import type {
-  AgentSessionIdentity,
-  AgentSessionState,
-} from "@openducktor/frontend-core/types/agent-orchestrator";
+import { useAgentSessionsContext } from "./session-contexts";
+import type { AgentSessionIdentity, AgentSessionState } from "../types/agent-orchestrator";
 import { useCallback, useRef, useSyncExternalStore } from "react";
 
 type Cached<Value> = {
