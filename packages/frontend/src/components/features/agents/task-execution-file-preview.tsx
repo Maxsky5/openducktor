@@ -30,7 +30,9 @@ import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
 import { Button } from "@/components/ui/button";
 import { FileTypeIcon } from "@/components/ui/file-type-icon";
 import {
+  DIALOG_PADDED_BODY_CLASS_NAME,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -568,11 +570,13 @@ function FileConflictReviewDialog({
             save will replace this version with your draft.
           </DialogDescription>
         </DialogHeader>
-        <section aria-label="Latest file contents">
-          <pre className="max-h-72 overflow-auto rounded-md border border-border bg-muted p-3 text-xs text-foreground">
-            {result?.contents}
-          </pre>
-        </section>
+        <DialogBody className={DIALOG_PADDED_BODY_CLASS_NAME}>
+          <section aria-label="Latest file contents">
+            <pre className="max-h-72 overflow-auto rounded-md border border-border bg-muted p-3 text-xs text-foreground">
+              {result?.contents}
+            </pre>
+          </section>
+        </DialogBody>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
             Keep editing

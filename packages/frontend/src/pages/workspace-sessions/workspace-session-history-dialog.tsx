@@ -123,7 +123,7 @@ function ArchiveDialogFrame({
             {ARCHIVED_CHATS_TEXT.description}
           </DialogDescription>
         </DialogHeader>
-        <DialogBody className="mt-4 flex min-h-0 flex-col gap-3">{children}</DialogBody>
+        <DialogBody className="-mx-6 flex flex-col gap-3 px-6 pt-4">{children}</DialogBody>
       </DialogContent>
     </Dialog>
   );

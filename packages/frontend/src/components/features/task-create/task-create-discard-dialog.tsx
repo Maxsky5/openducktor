@@ -2,6 +2,7 @@ import { Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import {
+  DIALOG_PADDED_BODY_CLASS_NAME,
   Dialog,
   DialogBody,
   DialogContent,
@@ -10,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 
 type TaskCreateDiscardDialogProps = {
   open: boolean;
@@ -31,7 +33,7 @@ export function TaskCreateDiscardDialog({
           <DialogTitle>Discard unsaved changes?</DialogTitle>
         </DialogHeader>
 
-        <DialogBody className="pt-2">
+        <DialogBody className={cn(DIALOG_PADDED_BODY_CLASS_NAME, "pt-2")}>
           <DialogDescription>Your changes to this document have not been saved.</DialogDescription>
         </DialogBody>
 

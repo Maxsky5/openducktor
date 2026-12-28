@@ -4,6 +4,7 @@ import { type ReactElement, type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
+  DIALOG_PADDED_BODY_CLASS_NAME,
   Dialog,
   DialogBody,
   DialogContent,
@@ -13,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useWorkspaceState } from "@/state/app-state-provider";
 
@@ -152,7 +154,12 @@ function LifecycleDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <DialogBody className="flex flex-col gap-3 py-4 text-sm text-muted-foreground">
+        <DialogBody
+          className={cn(
+            DIALOG_PADDED_BODY_CLASS_NAME,
+            "flex flex-col gap-3 py-4 text-sm text-muted-foreground",
+          )}
+        >
           <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
             {children}
           </fieldset>

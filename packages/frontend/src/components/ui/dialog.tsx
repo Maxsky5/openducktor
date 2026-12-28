@@ -146,7 +146,7 @@ function DialogContent({
           data-motion={motion}
           ref={setContentRef}
           className={cn(
-            "t-modal pointer-events-auto relative z-[70] flex outline-none w-full min-h-0 max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-y-auto rounded-xl border border-overlay-border bg-dialog p-6 shadow-xl",
+            "t-modal pointer-events-auto relative z-[70] flex outline-none w-full min-h-0 max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-hidden rounded-xl border border-overlay-border bg-dialog p-6 shadow-xl",
             shouldResize && "t-resize",
             className,
           )}
@@ -164,13 +164,24 @@ function DialogContent({
   );
 }
 
+/**
+ * Bleeds `DialogBody` to the edges of a default `p-6` `DialogContent` so its scrollbar sits at the
+ * dialog border and focus rings stay visible. The 10 px scrollbar gutter takes the rest of the
+ * 24 px right padding.
+ */
+const DIALOG_PADDED_BODY_CLASS_NAME = "-mx-6 pr-3.5 pl-6";
+
 function DialogBody({ className, children, ...props }: React.ComponentProps<"div">) {
   const state = useContext(DialogLoadingContext);
   const loading = state?.loading === true;
   return (
     <div
       data-slot="dialog-body"
-      className={cn("min-w-0 flex-1", className, loading && "px-6")}
+      className={cn(
+        "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain",
+        className,
+        loading && "px-6",
+      )}
       {...props}
       aria-busy={loading || undefined}
     >
@@ -189,7 +200,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn("sticky top-0 z-10 flex shrink-0 flex-col gap-1.5 bg-dialog pr-8", className)}
+      className={cn("flex shrink-0 flex-col gap-1.5 bg-dialog pr-8", className)}
       {...props}
     />
   );
@@ -205,7 +216,7 @@ function DialogFooter({ className, style, ...props }: React.ComponentProps<"div"
     <div
       data-slot="dialog-footer"
       className={cn(
-        "sticky bottom-0 z-10 mt-6 flex shrink-0 flex-col-reverse justify-between gap-2 bg-dialog [&_button]:min-h-11 sm:flex-row sm:[&_button]:min-h-9",
+        "mt-6 flex shrink-0 flex-col-reverse justify-between gap-2 bg-dialog [&_button]:min-h-11 sm:flex-row sm:[&_button]:min-h-9",
         className,
       )}
       {...props}
@@ -238,6 +249,7 @@ function DialogDescription({
 }
 
 export {
+  DIALOG_PADDED_BODY_CLASS_NAME,
   Dialog,
   DialogBody,
   DialogClose,

@@ -2,6 +2,7 @@ import { Link, Save, Unlink } from "lucide-react";
 import { type ChangeEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
+  DIALOG_PADDED_BODY_CLASS_NAME,
   Dialog,
   DialogBody,
   DialogContent,
@@ -12,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 
 const validateLinkDestination = (href: string): string | null => {
   if (!href) {
@@ -65,6 +67,7 @@ export function TaskDescriptionLinkDialog({
     <Dialog open onOpenChange={(open) => !open && onCancel()}>
       <DialogContent className="max-w-lg">
         <form
+          className="flex min-h-0 flex-1 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
             save();
@@ -76,7 +79,7 @@ export function TaskDescriptionLinkDialog({
               Paste a web address that starts with https:// or http://.
             </DialogDescription>
           </DialogHeader>
-          <DialogBody className="mt-4 flex flex-col gap-2 overflow-visible">
+          <DialogBody className={cn(DIALOG_PADDED_BODY_CLASS_NAME, "flex flex-col gap-2 pt-4")}>
             <Label htmlFor="task-description-link-destination">Web address</Label>
             <Input
               id="task-description-link-destination"

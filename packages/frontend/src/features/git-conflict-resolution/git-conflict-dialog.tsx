@@ -1,6 +1,7 @@
 import { memo, type ReactElement, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
+  DIALOG_PADDED_BODY_CLASS_NAME,
   Dialog,
   DialogBody,
   DialogContent,
@@ -9,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 import type { GitConflict } from "@openducktor/frontend-core/git/contracts";
 import {
   getGitConflictCopy,
@@ -58,7 +60,7 @@ export const GitConflictDialog = memo(function GitConflictDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <DialogBody className="pt-4">
+        <DialogBody className={cn(DIALOG_PADDED_BODY_CLASS_NAME, "pt-4")}>
           {conflict ? (
             <div className="space-y-4">
               <div>
