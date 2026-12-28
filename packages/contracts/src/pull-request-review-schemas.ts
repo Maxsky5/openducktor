@@ -2,9 +2,6 @@ import { z } from "zod";
 import { isoTimestampSchema as dateTimeSchema } from "./string-schemas";
 import { gitProviderIdSchema } from "./git-schemas";
 
-export const pullRequestReviewProviderIdSchema = gitProviderIdSchema;
-export type PullRequestReviewProviderId = z.infer<typeof pullRequestReviewProviderIdSchema>;
-
 export const pullRequestReviewStateSchema = z.enum(["open", "draft", "merged", "closed"]);
 export type PullRequestReviewState = z.infer<typeof pullRequestReviewStateSchema>;
 
@@ -48,7 +45,7 @@ const nullableUrlSchema = urlSchema.nullable();
 const nullableDateTimeSchema = dateTimeSchema.nullable();
 
 export const pullRequestReviewPullRequestSchema = z.object({
-  providerId: pullRequestReviewProviderIdSchema,
+  providerId: gitProviderIdSchema,
   number: z.number().int().positive(),
   title: z.string().min(1),
   url: urlSchema,
@@ -129,23 +126,13 @@ export const pullRequestReviewThreadsSummarySchema = z.object({
 
 export const pullRequestReviewContextSchema = z.discriminatedUnion("status", [
   z.object({
-    status: z.literal("unavailable"),
-    providerId: pullRequestReviewProviderIdSchema,
-    reason: z.string().min(1),
-  }),
-  z.object({
-    status: z.literal("no_pull_request"),
-    providerId: pullRequestReviewProviderIdSchema,
-    reason: z.string().min(1),
-  }),
-  z.object({
-    status: z.literal("error"),
-    providerId: pullRequestReviewProviderIdSchema,
+    status: z.enum(["unavailable", "no_pull_request", "error"]),
+    providerId: gitProviderIdSchema,
     reason: z.string().min(1),
   }),
   z.object({
     status: z.literal("loaded"),
-    providerId: pullRequestReviewProviderIdSchema,
+    providerId: gitProviderIdSchema,
     pullRequest: pullRequestReviewPullRequestSchema,
     aggregateStatus: pullRequestReviewAggregateStatusSchema,
     checks: z.array(pullRequestReviewCheckSchema),

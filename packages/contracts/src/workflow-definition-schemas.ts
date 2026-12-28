@@ -32,7 +32,6 @@ export const agentRoleSystemPromptSchema = z.strictObject({
   label: z.string(),
   description: z.string(),
 });
-export type AgentRoleSystemPrompt = z.infer<typeof agentRoleSystemPromptSchema>;
 
 /**
  * An agent role of the host role catalog. Workflows bind roles by ID, so one role keeps its tools,
@@ -215,7 +214,6 @@ export const workflowHumanStepDefinitionSchema = z.strictObject({
   ...workflowStepDefinitionFields,
   kind: z.literal("human"),
 });
-export type WorkflowHumanStepDefinition = z.infer<typeof workflowHumanStepDefinitionSchema>;
 
 export const workflowStepDefinitionSchema = z.discriminatedUnion("kind", [
   workflowAgentStepDefinitionSchema,
@@ -297,30 +295,25 @@ export const workflowEventGuardSchema = z.strictObject({
 });
 export type WorkflowEventGuard = z.infer<typeof workflowEventGuardSchema>;
 
+export const worktreeResetEffectSchema = z.strictObject({
+  id: z.literal("worktree.reset"),
+  /** The roles whose session history the reset deletes, such as the roles that build the code. */
+  clearsSessionsOf: z.array(workflowIdSchema),
+});
+
 /**
- * The host effects. The host owns them, and any workflow event can run them. The host runs the
- * effects of an event in order, then commits the event. When an effect fails, the host commits
- * nothing.
+ * A host effect of an event, with the settings of the workflow for it. The host owns the effects,
+ * and any workflow event can run them. The host runs the effects of an event in order, then commits
+ * the event. When an effect fails, the host commits nothing.
  *
  * - `worktree.reset`: stops the sessions of the task, runs the cleanup script, removes the other
  *   worktrees and branches of the task, restores the task worktree to its start point, and clears
  *   the review artifacts, the pull request link, the merge record, and the session history of the
  *   roles in `clearsSessionsOf`. The sessions of the other roles stay.
  */
-export const HOST_EFFECT_IDS = ["worktree.reset"] as const;
-export const hostEffectIdSchema = z.enum(HOST_EFFECT_IDS);
-export type HostEffectId = z.infer<typeof hostEffectIdSchema>;
-
-export const worktreeResetEffectSchema = z.strictObject({
-  id: z.literal("worktree.reset"),
-  /** The roles whose session history the reset deletes, such as the roles that build the code. */
-  clearsSessionsOf: z.array(workflowIdSchema),
-});
-export type WorktreeResetEffect = z.infer<typeof worktreeResetEffectSchema>;
-
-/** A host effect of an event, with the settings of the workflow for it. */
 export const workflowHostEffectSchema = z.discriminatedUnion("id", [worktreeResetEffectSchema]);
 export type WorkflowHostEffect = z.infer<typeof workflowHostEffectSchema>;
+export type HostEffectId = WorkflowHostEffect["id"];
 
 /**
  * An event that agents of the roles may send with `odt_apply_workflow_event`. The role prompt
@@ -370,7 +363,6 @@ export const workflowAutomationDefinitionSchema = z.strictObject({
 });
 export type WorkflowAutomationDefinition = z.infer<typeof workflowAutomationDefinitionSchema>;
 
-/** A task issue type and its display. The task workflow derives the `issueType` fact from them. */
 /** An issue type that a task workflow supports, with what the workflow shows for it. */
 export const workflowIssueTypeDefinitionSchema = z.strictObject({
   id: issueTypeSchema,

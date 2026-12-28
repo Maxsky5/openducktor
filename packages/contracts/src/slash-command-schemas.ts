@@ -2,7 +2,6 @@ import { z } from "zod";
 
 export const slashCommandSourceValues = ["command", "mcp", "skill", "custom", "system"] as const;
 export const slashCommandSourceSchema = z.enum(slashCommandSourceValues);
-export type SlashCommandSource = z.infer<typeof slashCommandSourceSchema>;
 
 const slashCommandTextSchema = z.string().trim().min(1);
 const slashCommandTriggerSchema = slashCommandTextSchema.regex(/^[^/]+$/, {

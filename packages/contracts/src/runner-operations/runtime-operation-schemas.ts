@@ -20,7 +20,7 @@ import {
 import { hostRuntimeStatusSchema } from "../host-runtime-schemas";
 import { runtimeInstanceSummarySchema } from "../run-schemas";
 import { runnerIdSchema } from "../runner-id-schemas";
-import { agentSessionRoleSchema } from "../session-schemas";
+import { agentRoleSchema } from "../agent-workflow-schemas";
 import { sessionLiveMcpServersResponseSchema } from "../session-mcp-schemas";
 import { agentRuntimeCatalogSchema } from "../runtime-catalog-schemas";
 import { runtimeProfileIdSchema } from "../runtime-profile-schemas";
@@ -92,7 +92,7 @@ const taskSessionRecordSchema = z.strictObject({
   externalSessionId: nonEmptyStringSchema,
   runtimeKind: runtimeKindSchema,
   workingDirectory: nonEmptyStringSchema,
-  role: agentSessionRoleSchema,
+  role: agentRoleSchema,
   runtimeProfileId: runtimeProfileIdSchema.optional(),
 });
 

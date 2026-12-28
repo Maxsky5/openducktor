@@ -55,7 +55,6 @@ export const gitMergeBranchEventSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("workIssued") }),
   z.object({ kind: z.literal("applied"), targetOid: z.string() }),
 ]);
-export type GitMergeBranchEvent = z.infer<typeof gitMergeBranchEventSchema>;
 
 const workingDir = { workingDir: z.string() };
 const repoPath = { repoPath: z.string() };

@@ -35,7 +35,6 @@ export const savedStartupTargetSchema = z.discriminatedUnion("kind", [
     runtimeSession: agentSessionControlSummarySchema.optional(),
   }),
 ]);
-export type SavedStartupTarget = z.infer<typeof savedStartupTargetSchema>;
 
 export const startupOwnershipSchema = z.discriminatedUnion("state", [
   z.strictObject({ state: z.literal("not_saved") }),

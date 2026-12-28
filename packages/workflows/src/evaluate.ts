@@ -121,7 +121,6 @@ export const createWorkflow = <const Definition extends WorkflowDefinition>(
   // An object condition is cached by identity, so a temporary object does not stay in memory.
   const compiledConditions = new WeakMap<object, WorkflowPredicate>();
   const constantConditions = new Map<boolean, WorkflowPredicate>();
-  const identity = { workflowId: definition.id, definitionRevision: definition.revision };
   const states = new Set(definition.states.map((state) => state.id));
   const facts = new Map(
     declaredFacts(definition).map((fact) => [fact.id, { fact, accepts: valueTest(fact) }] as const),
@@ -242,27 +241,14 @@ export const createWorkflow = <const Definition extends WorkflowDefinition>(
       checkInput(input);
       const event = eventById(eventId);
       const denial = findDenial(input, event);
-      if (denial !== null)
-        return { ...identity, kind: "denied", eventId, state: input.state, ...denial };
+      if (denial !== null) return { kind: "denied", ...denial };
       for (const outcome of event.outcomes) {
         if (!outcome.test(input)) continue;
         const to = outcome.to ?? input.state;
-        if (to === input.state)
-          return { ...identity, kind: "unchanged", eventId, state: input.state };
-        if (input.state === TASK_CLOSED_STATE) {
-          return {
-            ...identity,
-            kind: "denied",
-            eventId,
-            state: input.state,
-            reason: "terminal_state",
-          };
-        }
+        if (to === input.state) return { kind: "unchanged" };
+        if (input.state === TASK_CLOSED_STATE) return { kind: "denied", reason: "terminal_state" };
         const decision: Extract<WorkflowDecision, { kind: "transition" }> = {
-          ...identity,
           kind: "transition",
-          eventId,
-          from: input.state,
           to,
         };
         if (outcome.signal !== undefined) decision.signal = outcome.signal;

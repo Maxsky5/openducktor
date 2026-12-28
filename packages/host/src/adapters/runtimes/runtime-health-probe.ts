@@ -1,11 +1,11 @@
-import type { RuntimeHealth, RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeKind } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { errorMessage } from "../../effect/host-errors";
 import type {
   RuntimeExecutableProbeLaunch,
   RuntimeExecutableProbesByKind,
 } from "../../ports/runtime-executable-probe-port";
-import type { RuntimeHealthPort } from "../../ports/runtime-health-port";
+import type { RuntimeHealth, RuntimeHealthPort } from "../../ports/runtime-health-port";
 import type { SystemCommandPort } from "../../ports/system-command-port";
 import { type ToolDiscoveryPort, validateExactToolPath } from "../../ports/tool-discovery-port";
 
@@ -32,7 +32,6 @@ const runtimeHealth = (
   error: string | null,
 ): RuntimeHealth => ({
   kind,
-  enabled: true,
   ok: error === null,
   executablePath,
   version,

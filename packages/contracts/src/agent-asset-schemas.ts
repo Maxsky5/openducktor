@@ -145,7 +145,6 @@ const agentAssetActionsSchema = z.strictObject({
   /** Why the definition has no toggle, or which other setting decides its state. */
   toggleReason: z.string().nullable(),
 });
-export type AgentAssetActions = z.infer<typeof agentAssetActionsSchema>;
 
 const agentAssetDefinitionSchema = z.strictObject({
   /** Equal in every runtime list that reads the same entry. */

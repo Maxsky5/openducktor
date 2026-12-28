@@ -474,7 +474,6 @@ export const workflowDraftEditResultSchema = workflowDraftEditSummarySchema.exte
   workflowId: workflowIdSchema,
   problems: problemsField,
 });
-export type WorkflowDraftEditResult = z.infer<typeof workflowDraftEditResultSchema>;
 
 export const workflowMetadataEditSummarySchema = z.strictObject({
   workflowId: workflowIdSchema,
@@ -489,10 +488,8 @@ export type WorkflowMetadataEditSummary = z.infer<typeof workflowMetadataEditSum
 export const updateWorkflowResultSchema = workflowMetadataEditSummarySchema.extend({
   problems: problemsField,
 });
-export type UpdateWorkflowResult = z.infer<typeof updateWorkflowResultSchema>;
 
 export const workflowPromptSummarySchema = workflowPromptSchema.omit({ template: true });
-export type WorkflowPromptSummary = z.infer<typeof workflowPromptSummarySchema>;
 
 export const workflowPromptEditSummarySchema = z.strictObject({
   outcome: z.enum(["added", "updated", "removed"]),
@@ -506,4 +503,3 @@ export const editWorkflowPromptResultSchema = workflowPromptEditSummarySchema.ex
   workflowId: workflowIdSchema,
   problems: problemsField,
 });
-export type EditWorkflowPromptResult = z.infer<typeof editWorkflowPromptResultSchema>;

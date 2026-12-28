@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { odtCallerIdSchema } from "./odt-browser-tool-schemas";
 import { ODT_MCP_BRIDGE_VERSION } from "./odt-mcp-schemas";
-import { ODT_WORKFLOWS_MCP_SERVER_NAME } from "./odt-tool-names";
 import { knownRuntimeKindSchema } from "./runtime-kind-schemas";
 import { workflowIdSchema } from "./workflow-condition-schemas";
 import { workflowSourceSchema } from "./workflow-library-schemas";
@@ -22,9 +21,6 @@ export const workflowNotFoundDetailsSchema = z.strictObject({
   reason: z.literal(WORKFLOW_NOT_FOUND_REASON),
 });
 export type WorkflowNotFoundDetails = z.infer<typeof workflowNotFoundDetailsSchema>;
-
-/** The name under which runtimes register the MCP server of the Workflow designer role. */
-export { ODT_WORKFLOWS_MCP_SERVER_NAME };
 
 /**
  * The environment variable that selects the server of an `@openducktor/mcp` process. The

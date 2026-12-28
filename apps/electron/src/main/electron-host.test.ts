@@ -11,7 +11,6 @@ import {
   globalConfigSchema,
   type HostRuntimeStatus,
   hostRuntimeSnapshotSchema,
-  type RuntimeHealth,
   type RuntimeKind,
   type RuntimeRoute,
   runtimeLifecycleImpactSchema,
@@ -442,7 +441,6 @@ const createRuntimeHealth = (): RuntimeHealthPort => ({
   getRuntimeHealth: (kind, executablePath) =>
     Effect.succeed({
       kind,
-      enabled: true,
       ok: true,
       executablePath,
       version: `${kind} 1.0.0`,
@@ -1123,12 +1121,11 @@ describe("createElectronHostCommandRouter", () => {
                 ? Effect.never
                 : Effect.succeed({
                     kind: "opencode",
-                    enabled: true,
                     ok: false,
                     executablePath: null,
                     version: null,
                     error: "OpenCode is unavailable.",
-                  } satisfies RuntimeHealth);
+                  });
             },
           },
           systemCommands: createSystemCommands(),

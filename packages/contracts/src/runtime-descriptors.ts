@@ -32,16 +32,17 @@ export const toOpencodeExposedOdtToolIds = (canonicalOdtToolName: string): strin
   ...toOpencodeOdtToolAliases(canonicalOdtToolName),
 ];
 
-const createOpencodeWorkflowToolAliasesByCanonical =
-  (): RuntimeDescriptor["workflowToolAliasesByCanonical"] => {
-    const aliasesByCanonical: RuntimeDescriptor["workflowToolAliasesByCanonical"] = {};
+const createWorkflowToolAliasesByCanonical = (
+  toAliases: (canonicalOdtToolName: string) => string[],
+): RuntimeDescriptor["workflowToolAliasesByCanonical"] => {
+  const aliasesByCanonical: RuntimeDescriptor["workflowToolAliasesByCanonical"] = {};
 
-    for (const toolName of ODT_WORKFLOW_AGENT_TOOL_NAMES) {
-      aliasesByCanonical[toolName] = toOpencodeOdtToolAliases(toolName);
-    }
+  for (const toolName of ODT_WORKFLOW_AGENT_TOOL_NAMES) {
+    aliasesByCanonical[toolName] = toAliases(toolName);
+  }
 
-    return aliasesByCanonical;
-  };
+  return aliasesByCanonical;
+};
 
 export const OPENCODE_RUNTIME_CAPABILITIES = {
   speed: { support: "none" },
@@ -229,17 +230,6 @@ export const toClaudeOdtToolAliases = (canonicalOdtToolName: string): string[] =
   toClaudeOdtToolId(ODT_MCP_SERVER_NAME, canonicalOdtToolName),
 ];
 
-const createClaudeWorkflowToolAliasesByCanonical =
-  (): RuntimeDescriptor["workflowToolAliasesByCanonical"] => {
-    const aliasesByCanonical: RuntimeDescriptor["workflowToolAliasesByCanonical"] = {};
-
-    for (const toolName of ODT_WORKFLOW_AGENT_TOOL_NAMES) {
-      aliasesByCanonical[toolName] = toClaudeOdtToolAliases(toolName);
-    }
-
-    return aliasesByCanonical;
-  };
-
 export const CLAUDE_RUNTIME_CAPABILITIES = {
   speed: { support: "model" },
   provisioningMode: "host_managed",
@@ -410,7 +400,7 @@ export const OPENCODE_RUNTIME_DESCRIPTOR = {
   label: "OpenCode",
   description: "Local OpenCode runtime connected through the OpenDucktor MCP bridge.",
   readOnlyRoleBlockedTools: [...OPENCODE_READ_ONLY_ROLE_BLOCKED_TOOLS],
-  workflowToolAliasesByCanonical: createOpencodeWorkflowToolAliasesByCanonical(),
+  workflowToolAliasesByCanonical: createWorkflowToolAliasesByCanonical(toOpencodeOdtToolAliases),
   capabilities: OPENCODE_RUNTIME_CAPABILITIES,
   updateAction: "Run `opencode upgrade`.",
   enableOnDiscovery: true,
@@ -443,7 +433,7 @@ export const CLAUDE_RUNTIME_DESCRIPTOR = {
   label: "Claude",
   description: "Local Claude Agent SDK runtime connected through the OpenDucktor MCP bridge.",
   readOnlyRoleBlockedTools: [...CLAUDE_READ_ONLY_ROLE_BLOCKED_TOOLS],
-  workflowToolAliasesByCanonical: createClaudeWorkflowToolAliasesByCanonical(),
+  workflowToolAliasesByCanonical: createWorkflowToolAliasesByCanonical(toClaudeOdtToolAliases),
   capabilities: CLAUDE_RUNTIME_CAPABILITIES,
   updateAction: "Run `claude update`.",
   enableOnDiscovery: true,

@@ -220,18 +220,13 @@ const terminalProtocolMessageSchema = z.compile(
   z.discriminatedUnion("type", [...terminalServerMessageOptions, ...terminalClientMessageOptions]),
 );
 
+const terminalClientMessageTypes = new Set<string>(
+  terminalClientMessageOptions.map((option) => option.shape.type.value),
+);
+
 export const isTerminalClientMessage = (
   message: TerminalProtocolMessage,
-): message is TerminalClientMessage =>
-  message.type === "observe_activity" ||
-  message.type === "unobserve_activity" ||
-  message.type === "observe_list" ||
-  message.type === "unobserve_list" ||
-  message.type === "attach" ||
-  message.type === "input" ||
-  message.type === "resize" ||
-  message.type === "ack" ||
-  message.type === "detach";
+): message is TerminalClientMessage => terminalClientMessageTypes.has(message.type);
 
 const terminalProtocolHeaderSchema = z.compile(
   z

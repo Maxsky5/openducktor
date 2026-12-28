@@ -605,14 +605,6 @@ export const formatRuntimeDescriptorSchemaIssue = (
   return `runtime descriptor schema violation at ${issuePath}: ${issue.message}`;
 };
 
-export const runtimeInstanceRefSchema = z
-  .object({
-    kind: runtimeKindSchema,
-    runtimeId: z.string().trim().min(1),
-  })
-  .strict();
-export type RuntimeInstanceRef = z.infer<typeof runtimeInstanceRefSchema>;
-
 /** A runtime kind on the checkout of a workspace on one runner. */
 export const repoRuntimeRefSchema = z
   .object({
@@ -698,21 +690,3 @@ export const runtimeDescriptorSchema = z
   })
   .strict();
 export type RuntimeDescriptor = z.infer<typeof runtimeDescriptorSchema>;
-
-export const runtimeTransportSchema = z.discriminatedUnion("type", [
-  z
-    .object({
-      type: z.literal("local_http"),
-      endpoint: z.string().trim().min(1),
-      workingDirectory: z.string().trim().min(1),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("stdio"),
-      identity: stdioRuntimeIdentitySchema,
-      workingDirectory: z.string().trim().min(1),
-    })
-    .strict(),
-]);
-export type RuntimeTransport = z.infer<typeof runtimeTransportSchema>;

@@ -10,16 +10,6 @@ import {
   runtimeProfileValidationInputSchema,
 } from "./runtime-profile-schemas";
 
-export const runtimeHealthSchema = z.object({
-  kind: runtimeKindSchema,
-  enabled: z.boolean().default(true).optional(),
-  ok: z.boolean(),
-  executablePath: z.string().nullable(),
-  version: z.string().nullable(),
-  error: z.string().nullable().optional(),
-});
-export type RuntimeHealth = z.infer<typeof runtimeHealthSchema>;
-
 export const runtimeExecutableCheckInputSchema = z.discriminatedUnion("mode", [
   z.object({ runnerId: runnerIdSchema, mode: z.literal("discover") }).strict(),
   z
@@ -31,9 +21,7 @@ export const runtimeExecutableCheckInputSchema = z.discriminatedUnion("mode", [
     })
     .strict()
     .refine(
-      (input) =>
-        (input.paths !== undefined && Object.keys(input.paths).length > 0) ||
-        (input.profiles !== undefined && input.profiles.length > 0),
+      (input) => Object.keys(input.paths ?? {}).length > 0 || input.profiles !== undefined,
       "Provide at least one runtime path or profile.",
     ),
 ]);
@@ -74,23 +62,6 @@ export const repoStoreHealthSchema = z.object({
   databasePath: z.string().nullable(),
 });
 export type RepoStoreHealth = z.infer<typeof repoStoreHealthSchema>;
-
-export const toolExecutableSourceCategorySchema = z.enum([
-  "bundled_electron_resource",
-  "environment_override",
-  "provided_path",
-  "system_path",
-  "unavailable",
-]);
-export type ToolExecutableSourceCategory = z.infer<typeof toolExecutableSourceCategorySchema>;
-
-export const toolExecutableProvenanceSchema = z.object({
-  path: z.string().nullable(),
-  sourceCategory: toolExecutableSourceCategorySchema,
-  displayLabel: z.string(),
-  error: z.string().nullable(),
-});
-export type ToolExecutableProvenance = z.infer<typeof toolExecutableProvenanceSchema>;
 
 export const pathCheckSchema = z
   .object({

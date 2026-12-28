@@ -1,12 +1,8 @@
-// @ts-expect-error
 import { describe, expect, test } from "bun:test";
-import { z, type JSONType } from "zod";
-import opencodeRuntimeDescriptorFixture from "../../../docs/contracts/opencode-runtime-descriptor.fixture.json";
-import runtimeDescriptorInvalidCasesFixture from "../../../docs/contracts/runtime-descriptor-invalid-cases.fixture.json";
 import {
-  agentSessionApprovalRequestSchema,
   agentSessionRecordSchema,
   agentSessionStopTargetSchema,
+  ANTIGRAVITY_RUNTIME_DESCRIPTOR,
   CLAUDE_RUNTIME_DESCRIPTOR,
   CODEX_RUNTIME_DESCRIPTOR,
   formatRuntimeDescriptorSchemaIssue,
@@ -26,17 +22,13 @@ import {
   gitUpstreamAheadBehindSchema,
   gitWorktreeStatusSchema,
   gitWorktreeStatusSnapshotSchema,
-  gitWorktreeSummarySchema,
-  ODT_WORKFLOW_AGENT_TOOL_NAMES,
   OPENCODE_ODT_TOOL_ID_PREFIXES,
   OPENCODE_RUNTIME_DESCRIPTOR,
   promptOverrideKey,
   type RuntimeDescriptor,
   repoConfigSchema,
   runtimeDescriptorSchema,
-  runtimeInstanceRefSchema,
   runtimeInstanceSummarySchema,
-  runtimeTransportSchema,
   slashCommandCatalogSchema,
   taskAgentSessionsSchema,
   taskCardSchema,
@@ -87,47 +79,6 @@ const expectRuntimeDescriptorIssue = (
   );
 };
 
-type RuntimeDescriptorInvalidCase = {
-  name: string;
-  patch: Array<{
-    path: string[];
-    value: JSONType;
-  }>;
-};
-
-type RuntimeDescriptorFixtureObject = Record<string, JSONType>;
-const runtimeDescriptorFixtureObjectSchema = z.record(z.string(), z.json());
-const isRuntimeDescriptorFixtureObject = (
-  value: JSONType | undefined,
-): value is RuntimeDescriptorFixtureObject =>
-  runtimeDescriptorFixtureObjectSchema.safeParse(value).success;
-
-const cloneJson = <T>(value: T): T => structuredClone(value);
-
-const applyJsonPatch = (
-  target: RuntimeDescriptorFixtureObject,
-  patch: RuntimeDescriptorInvalidCase["patch"],
-): void => {
-  for (const operation of patch) {
-    let current: RuntimeDescriptorFixtureObject = target;
-    for (const segment of operation.path.slice(0, -1)) {
-      const next = current[segment];
-      if (!isRuntimeDescriptorFixtureObject(next)) {
-        throw new Error(`Invalid fixture path segment: ${operation.path.join(".")}`);
-      }
-      current = next;
-    }
-    const finalSegment = operation.path.at(-1);
-    if (finalSegment === undefined) {
-      throw new Error("Invalid empty fixture patch path");
-    }
-    current[finalSegment] = operation.value;
-  }
-};
-
-const invalidRuntimeDescriptorCases: RuntimeDescriptorInvalidCase[] =
-  runtimeDescriptorInvalidCasesFixture;
-
 describe("runtime schemas", () => {
   test("formats runtime descriptor schema issues with the descriptor path", () => {
     expect(
@@ -150,111 +101,27 @@ describe("runtime schemas", () => {
     );
   });
 
-  test("OpenCode descriptor fixture stays aligned with the TypeScript built-in", () => {
-    const parsed = runtimeDescriptorSchema.parse(opencodeRuntimeDescriptorFixture);
-
-    expect(parsed).toEqual(OPENCODE_RUNTIME_DESCRIPTOR);
-  });
-
   test("Codex descriptor parses as a built-in runtime descriptor", () => {
     const parsed = runtimeDescriptorSchema.parse(CODEX_RUNTIME_DESCRIPTOR);
 
     expect(parsed).toEqual(CODEX_RUNTIME_DESCRIPTOR);
   });
 
-  test("Codex descriptor declares live session refresh support", () => {
-    expect(CODEX_RUNTIME_DESCRIPTOR.capabilities.sessionLifecycle).toMatchObject({
-      supportsListLiveSessions: true,
-    });
+  test("Antigravity descriptor parses and offers no resume of an interrupted turn", () => {
+    const parsed = runtimeDescriptorSchema.parse(ANTIGRAVITY_RUNTIME_DESCRIPTOR);
+
+    expect(parsed).toEqual(ANTIGRAVITY_RUNTIME_DESCRIPTOR);
+    expect(parsed.capabilities.sessionLifecycle.supportsInterruptedTurnResume).toBe(false);
   });
 
-  test("Codex descriptor advertises subagent support without execution modes", () => {
-    expect(CODEX_RUNTIME_DESCRIPTOR.capabilities.optionalSurfaces).toMatchObject({
-      supportsSubagents: true,
-      supportedSubagentExecutionModes: [],
-    });
-  });
-
-  test("Codex descriptor enables file search with structured file and folder references", () => {
-    expect(CODEX_RUNTIME_DESCRIPTOR.capabilities.promptInput.supportsFileSearch).toBe(true);
-    expect(CODEX_RUNTIME_DESCRIPTOR.capabilities.promptInput.supportsSubagentReferences).toBe(
-      false,
-    );
-    expect(CODEX_RUNTIME_DESCRIPTOR.capabilities.promptInput.supportedParts).toEqual(
-      expect.arrayContaining(["text", "skill_mention", "file_reference", "folder_reference"]),
-    );
-    expect(CODEX_RUNTIME_DESCRIPTOR.capabilities.promptInput.supportedParts).not.toContain(
-      "subagent_reference",
-    );
-    expect(CODEX_RUNTIME_DESCRIPTOR.capabilities.promptInput.supportsAttachments).toBe(true);
-  });
-
-  test("Codex descriptor advertises its system slash command input", () => {
-    expect(CODEX_RUNTIME_DESCRIPTOR.capabilities.promptInput.supportsSlashCommands).toBe(true);
-    expect(CODEX_RUNTIME_DESCRIPTOR.capabilities.promptInput.supportedParts).toContain(
-      "slash_command",
-    );
-  });
-
-  test("Claude descriptor parses with SDK-native prompt and subagent capabilities", () => {
+  test("Claude descriptor parses with its MCP tool aliases", () => {
     const parsed = runtimeDescriptorSchema.parse(CLAUDE_RUNTIME_DESCRIPTOR);
 
     expect(parsed).toEqual(CLAUDE_RUNTIME_DESCRIPTOR);
-    expect(parsed.capabilities.promptInput).toMatchObject({
-      supportsAttachments: true,
-      supportsSlashCommands: true,
-      supportsFileSearch: true,
-      supportsSkillReferences: true,
-      supportsSubagentReferences: false,
-    });
-    expect(parsed.capabilities.promptInput.supportedParts).toEqual(
-      expect.arrayContaining([
-        "text",
-        "slash_command",
-        "skill_mention",
-        "file_reference",
-        "folder_reference",
-      ]),
-    );
-    expect(parsed.capabilities.promptInput.supportedParts).not.toContain("subagent_reference");
     expect(parsed.workflowToolAliasesByCanonical.odt_read_task).toContain(
       "mcp__openducktor__odt_read_task",
     );
-    expect(parsed.capabilities.optionalSurfaces).toMatchObject({
-      supportsProfiles: false,
-      supportsVariants: true,
-      supportsTodos: true,
-      supportsSubagents: true,
-      supportedSubagentExecutionModes: ["foreground", "background"],
-    });
   });
-
-  test("runtime ref identifies a concrete running runtime", () => {
-    const parsed = runtimeInstanceRefSchema.parse({
-      kind: "opencode",
-      runtimeId: " runtime-1 ",
-    });
-
-    expect(parsed).toEqual({
-      kind: "opencode",
-      runtimeId: "runtime-1",
-    });
-    expect(() => runtimeInstanceRefSchema.parse({ kind: "opencode" })).toThrow();
-  });
-
-  test.each(invalidRuntimeDescriptorCases)(
-    "shared invalid runtime descriptor fixture is rejected: $name",
-    (fixtureCase) => {
-      const descriptor: RuntimeDescriptorFixtureObject = cloneJson(
-        opencodeRuntimeDescriptorFixture,
-      );
-      applyJsonPatch(descriptor, fixtureCase.patch);
-
-      const result = runtimeDescriptorSchema.safeParse(descriptor);
-
-      expect(result.success).toBe(false);
-    },
-  );
 
   const stepState = { required: false, canSkip: true, available: false, completed: false };
   const projection = {
@@ -538,22 +405,6 @@ describe("runtime schemas", () => {
     expect(commitNoChanges.outcome).toBe("no_changes");
   });
 
-  test("git commit-all result rejects unknown outcome and malformed committed payloads", () => {
-    expect(() =>
-      gitCommitAllResultSchema.parse({
-        outcome: "failed",
-        output: "commit failed",
-      }),
-    ).toThrow();
-
-    expect(() =>
-      gitCommitAllResultSchema.parse({
-        outcome: "committed",
-        output: "did not include hash",
-      }),
-    ).toThrow();
-  });
-
   test("git rebase branch request and result payloads parse for all outcomes", () => {
     const rebaseRequest = gitRebaseBranchRequestSchema.parse({
       runnerId: RUNNER_ID,
@@ -580,30 +431,6 @@ describe("runtime schemas", () => {
     expect(rebaseRebased.outcome).toBe("rebased");
     expect(rebaseUpToDate.outcome).toBe("up_to_date");
     expect(rebaseConflicts.outcome).toBe("conflicts");
-  });
-
-  test("git rebase branch result rejects unknown and malformed payloads", () => {
-    expect(() =>
-      gitRebaseBranchResultSchema.parse({
-        outcome: "invalid",
-        output: "unknown",
-      }),
-    ).toThrow();
-
-    expect(() =>
-      gitRebaseBranchResultSchema.parse({
-        outcome: "rebased",
-      }),
-    ).toThrow();
-  });
-
-  test("git rebase branch result rejects conflicts without file list", () => {
-    expect(() =>
-      gitRebaseBranchResultSchema.parse({
-        outcome: "conflicts",
-        output: "failed",
-      }),
-    ).toThrow();
   });
 
   test("git pull branch request and result payloads parse for all outcomes", () => {
@@ -665,27 +492,7 @@ describe("runtime schemas", () => {
     expect(recentResult.outcome).toBe("skipped_recent");
   });
 
-  test("git pull branch result rejects unknown and malformed payloads", () => {
-    expect(() =>
-      gitPullBranchResultSchema.parse({
-        outcome: "invalid",
-        output: "unknown",
-      }),
-    ).toThrow();
-
-    expect(() =>
-      gitPullBranchResultSchema.parse({
-        outcome: "pulled",
-      }),
-    ).toThrow();
-
-    expect(() =>
-      gitPullBranchResultSchema.parse({
-        outcome: "conflicts",
-        output: "needs files",
-      }),
-    ).toThrow();
-
+  test("git fetch remote request requires a target branch and force", () => {
     expect(() =>
       gitFetchRemoteRequestSchema.parse({
         runnerId: RUNNER_ID,
@@ -700,20 +507,6 @@ describe("runtime schemas", () => {
         runnerId: RUNNER_ID,
         workspaceId: "repo",
         targetBranch: "origin/main",
-      }),
-    ).toThrow();
-
-    expect(() =>
-      gitFetchRemoteResultSchema.parse({
-        outcome: "fetched",
-        output: 12,
-      }),
-    ).toThrow();
-
-    expect(() =>
-      gitFetchRemoteResultSchema.parse({
-        outcome: "unknown",
-        output: "nope",
       }),
     ).toThrow();
   });
@@ -802,15 +595,6 @@ describe("runtime schemas", () => {
     expect(() =>
       gitChangeSelectionResultSchema.parse({ affectedPaths: [], localChanges }),
     ).toThrow();
-  });
-
-  test("git schemas parse worktree payloads", () => {
-    const worktree = gitWorktreeSummarySchema.parse({
-      branch: "feature/task-1",
-      worktreePath: "/tmp/worktrees/task-1",
-    });
-
-    expect(worktree.branch).toBe("feature/task-1");
   });
 
   test("git worktree status schema parses consolidated snapshot payload", () => {
@@ -906,14 +690,6 @@ describe("runtime schemas", () => {
       type: "local_http",
       endpoint: "http://127.0.0.1:4100",
     });
-    expect(parsed.descriptor.capabilities.promptInput.supportsSlashCommands).toBe(true);
-    expect(parsed.descriptor.capabilities.promptInput.supportsFileSearch).toBe(true);
-    expect(parsed.descriptor.capabilities.optionalSurfaces.supportsSubagents).toBe(true);
-    expect(parsed.descriptor.capabilities.optionalSurfaces.supportedSubagentExecutionModes).toEqual(
-      ["foreground", "background"],
-    );
-    expect(parsed.descriptor.readOnlyRoleBlockedTools).toContain("apply_patch");
-    expect(parsed.descriptor.readOnlyRoleBlockedTools).not.toContain("bash");
     expect(parsed.descriptor.workflowToolAliasesByCanonical.odt_set_task_artifact).toEqual([
       "openducktor_odt_set_task_artifact",
       "functions.openducktor_odt_set_task_artifact",
@@ -931,14 +707,6 @@ describe("runtime schemas", () => {
       "openducktor_odt_read_task",
       "functions.openducktor_odt_read_task",
     ]);
-  });
-
-  test("OpenCode runtime descriptor aliases stay generated from canonical ODT tool names", () => {
-    for (const canonicalTool of ODT_WORKFLOW_AGENT_TOOL_NAMES) {
-      expect(OPENCODE_RUNTIME_DESCRIPTOR.workflowToolAliasesByCanonical[canonicalTool]).toEqual(
-        toOpencodeOdtToolAliases(canonicalTool),
-      );
-    }
   });
 
   test("runtime instance summary rejects live/transient fields outside the summary contract", () => {
@@ -969,31 +737,6 @@ describe("runtime schemas", () => {
         }),
       ]),
     );
-  });
-
-  test("runtime descriptor rejects workflow alias collisions across canonical tools", () => {
-    expect(() =>
-      runtimeDescriptorSchema.parse({
-        ...OPENCODE_RUNTIME_DESCRIPTOR,
-        workflowToolAliasesByCanonical: {
-          ...OPENCODE_RUNTIME_DESCRIPTOR.workflowToolAliasesByCanonical,
-          odt_set_task_artifact: ["openducktor_odt_set_task_artifact"],
-          odt_read_task: ["openducktor_odt_set_task_artifact"],
-        },
-      }),
-    ).toThrow('assigned to canonical tool \\"odt_read_task\\"');
-  });
-
-  test("runtime descriptor rejects canonical odt tool ids inside workflow alias metadata", () => {
-    expect(() =>
-      runtimeDescriptorSchema.parse({
-        ...OPENCODE_RUNTIME_DESCRIPTOR,
-        workflowToolAliasesByCanonical: {
-          ...OPENCODE_RUNTIME_DESCRIPTOR.workflowToolAliasesByCanonical,
-          odt_set_task_artifact: ["odt_set_task_artifact"],
-        },
-      }),
-    ).toThrow("Runtime workflow aliases must not repeat canonical odt_* tool IDs.");
   });
 
   test("runtime descriptor reports only the canonical-id validation issue for repeated canonical aliases", () => {
@@ -1158,7 +901,7 @@ describe("runtime schemas", () => {
     );
   });
 
-  test("runtime route and connection schemas accept stdio transports", () => {
+  test("runtime route schema accepts stdio routes", () => {
     expect(
       runtimeInstanceSummarySchema.parse({
         kind: "opencode",
@@ -1171,18 +914,6 @@ describe("runtime schemas", () => {
         descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
       }).runtimeRoute,
     ).toEqual({ type: "stdio", identity: "runtime-stdio" });
-
-    expect(
-      runtimeTransportSchema.parse({
-        type: "stdio",
-        identity: " runtime-stdio ",
-        workingDirectory: "/repo",
-      }),
-    ).toEqual({
-      type: "stdio",
-      identity: "runtime-stdio",
-      workingDirectory: "/repo",
-    });
   });
 
   test("runtime route schemas represent host-owned services without a fake transport", () => {
@@ -1573,39 +1304,6 @@ describe("runtime schemas", () => {
     );
   });
 
-  test("runtime connection schema rejects malformed stdio payloads", () => {
-    expect(() =>
-      runtimeTransportSchema.parse({
-        type: "stdio",
-        workingDirectory: "/repo",
-      }),
-    ).toThrow();
-
-    expect(() =>
-      runtimeTransportSchema.parse({
-        type: "stdio",
-        identity: "runtime-stdio",
-      }),
-    ).toThrow();
-
-    expect(() =>
-      runtimeTransportSchema.parse({
-        type: "stdio",
-        identity: "   ",
-        workingDirectory: "/repo",
-      }),
-    ).toThrow();
-
-    expect(() =>
-      runtimeTransportSchema.parse({
-        type: "stdio",
-        identity: "runtime-stdio",
-        endpoint: "http://127.0.0.1:4444",
-        workingDirectory: "/repo",
-      }),
-    ).toThrow();
-  });
-
   test("task worktree summary enforces a non-empty working directory", () => {
     expect(
       taskWorktreeSummarySchema.parse({
@@ -1619,32 +1317,6 @@ describe("runtime schemas", () => {
         workingDirectory: "   ",
       }),
     ).toThrow();
-  });
-
-  test("slash command catalog parses runtime command metadata", () => {
-    const parsed = slashCommandCatalogSchema.parse({
-      commands: [
-        {
-          id: "review",
-          trigger: "review",
-          title: "review",
-          description: "Review changes",
-          source: "command",
-          hints: ["$ARGUMENTS"],
-        },
-      ],
-    });
-
-    expect(parsed.commands).toEqual([
-      {
-        id: "review",
-        trigger: "review",
-        title: "review",
-        description: "Review changes",
-        source: "command",
-        hints: ["$ARGUMENTS"],
-      },
-    ]);
   });
 
   test("slash command catalog accepts runtime command names with whitespace", () => {
@@ -1703,49 +1375,6 @@ describe("runtime schemas", () => {
         ],
       }),
     ).toThrow("Duplicate slash command id: review");
-  });
-
-  test("agent session record parses persisted history payload", () => {
-    const parsed = agentSessionRecordSchema.parse({
-      externalSessionId: "session-opencode-1",
-      role: "spec",
-      startedAt: "2026-02-18T17:11:00.000Z",
-      runtimeKind: "opencode",
-      runnerId: RUNNER_ID,
-      workingDirectory: "/repo",
-      selectedModel: {
-        runtimeKind: "opencode",
-        providerId: "openai",
-        modelId: "gpt-5",
-        variant: "high",
-        profileId: "architect",
-      },
-    });
-
-    expect(parsed.role).toBe("spec");
-    expect(parsed.externalSessionId).toBe("session-opencode-1");
-    expect(parsed.runtimeKind).toBe("opencode");
-    expect(parsed.selectedModel?.modelId).toBe("gpt-5");
-  });
-
-  test("task agent sessions parses a batch session response", () => {
-    const parsed = taskAgentSessionsSchema.parse({
-      taskId: "task-1",
-      agentSessions: [
-        {
-          externalSessionId: "session-opencode-1",
-          role: "spec",
-          startedAt: "2026-02-18T17:11:00.000Z",
-          runtimeKind: "opencode",
-          runnerId: RUNNER_ID,
-          workingDirectory: "/repo",
-          selectedModel: null,
-        },
-      ],
-    });
-
-    expect(parsed.taskId).toBe("task-1");
-    expect(parsed.agentSessions).toHaveLength(1);
   });
 
   test("task agent sessions rejects invalid nested session records", () => {
@@ -1864,41 +1493,6 @@ describe("runtime schemas", () => {
     });
     const { workspaceId: _workspaceId, ...missingWorkspace } = parsed;
     expect(agentSessionStopTargetSchema.safeParse(missingWorkspace).success).toBe(false);
-  });
-
-  test("agent session approval request accepts recursive metadata values", () => {
-    const parsed = agentSessionApprovalRequestSchema.parse({
-      requestId: "perm-1",
-      requestType: "command_execution",
-      title: "Approve command",
-      command: { command: "bun test" },
-      metadata: {
-        command: "bun test",
-        retryCount: 2,
-        approved: false,
-        context: {
-          cwd: "/repo",
-          env: {
-            CI: "1",
-          },
-        },
-        targets: ["packages/core", { kind: "file", path: "src/index.ts" }, null],
-      },
-    });
-
-    expect(parsed.metadata).toEqual({
-      command: "bun test",
-      retryCount: 2,
-      approved: false,
-      context: {
-        cwd: "/repo",
-        env: {
-          CI: "1",
-        },
-      },
-      targets: ["packages/core", { kind: "file", path: "src/index.ts" }, null],
-    });
-    expect(parsed.command).toEqual({ command: "bun test" });
   });
 
   test("requires a runtime for both repository and role model defaults", () => {

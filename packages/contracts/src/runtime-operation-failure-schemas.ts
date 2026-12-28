@@ -16,7 +16,6 @@ export const openCodeMigrationObservationSchema = z.discriminatedUnion("status",
   }),
   z.strictObject({ status: z.literal("error"), error: z.string() }),
 ]);
-export type OpenCodeMigrationObservation = z.infer<typeof openCodeMigrationObservationSchema>;
 
 export const runtimeOperationFailureSchema = z.strictObject({
   runtimeKind: runtimeKindSchema,

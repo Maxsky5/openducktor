@@ -16,34 +16,27 @@ const looseTodoRecordEntrySchema = z.object({
 });
 type LooseAgentSessionTodoPayloadRecord = z.output<typeof looseTodoRecordEntrySchema>;
 
-const looseTodoEntrySchema = z.union([
-  z.string().transform((value) => ({ kind: "text" as const, value })),
-  looseTodoRecordEntrySchema.transform((value) => ({ kind: "record" as const, value })),
-]);
+const looseTodoTextEntrySchema = z
+  .string()
+  .transform((text): LooseAgentSessionTodoPayloadRecord => ({ text }));
+const looseTodoEntrySchema = z.union([looseTodoTextEntrySchema, looseTodoRecordEntrySchema]);
 const looseTodoEntryListSchema = z.array(z.json()).catch([]);
 
-const normalizeLooseTodoStringEntry = (
-  entry: string,
-  fallbackId: string,
-  options: ParseAgentSessionTodoPayloadOptions,
-): AgentSessionTodoPayloadRecord | null => {
-  if (!options.allowStringEntries) {
-    return null;
-  }
-  const content = entry.trim();
-  if (!content) {
-    return null;
-  }
-  return { id: fallbackId, content };
+export type AgentSessionTodoPayloadRecord = {
+  id: string;
+  content: string;
+  status?: string | undefined;
+  priority?: string | undefined;
+  completed?: boolean | undefined;
 };
 
-const normalizeLooseTodoRecordEntry = (
+const normalizeLooseTodoEntry = (
   entry: LooseAgentSessionTodoPayloadRecord,
   fallbackId: string,
 ): AgentSessionTodoPayloadRecord | null => {
   const id = entry.id?.trim() || entry.todoId?.trim() || fallbackId;
   const content = (entry.content ?? entry.text ?? entry.title ?? "").trim();
-  if (!id || !content) {
+  if (!content) {
     return null;
   }
 
@@ -63,38 +56,20 @@ const normalizeLooseTodoRecordEntry = (
   return todo;
 };
 
-const normalizeLooseTodoEntry = (
-  entry: z.output<typeof looseTodoEntrySchema>,
-  fallbackId: string,
-  options: ParseAgentSessionTodoPayloadOptions,
-): AgentSessionTodoPayloadRecord | null => {
-  if (entry.kind === "text") {
-    return normalizeLooseTodoStringEntry(entry.value, fallbackId, options);
-  }
-  return normalizeLooseTodoRecordEntry(entry.value, fallbackId);
-};
-
-export const agentSessionTodoPayloadSchema = z.object({
-  id: z.string(),
-  content: z.string(),
-  status: z.string().optional(),
-  priority: z.string().optional(),
-  completed: z.boolean().optional(),
-});
-export type AgentSessionTodoPayloadRecord = z.output<typeof agentSessionTodoPayloadSchema>;
-
 export const agentSessionTodoPayloadListSchema = (
   options: ParseAgentSessionTodoPayloadOptions = {},
-) =>
-  looseTodoEntryListSchema
-    .transform((entries) =>
-      entries.flatMap((entry, index) => {
-        const parsed = looseTodoEntrySchema.safeParse(entry);
-        if (!parsed.success) {
-          return [];
-        }
-        const normalized = normalizeLooseTodoEntry(parsed.data, `todo:${index}`, options);
-        return normalized === null ? [] : [normalized];
-      }),
-    )
-    .pipe(z.array(agentSessionTodoPayloadSchema));
+) => {
+  const entrySchema = options.allowStringEntries
+    ? looseTodoEntrySchema
+    : looseTodoRecordEntrySchema;
+  return looseTodoEntryListSchema.transform((entries) =>
+    entries.flatMap((entry, index) => {
+      const parsed = entrySchema.safeParse(entry);
+      if (!parsed.success) {
+        return [];
+      }
+      const normalized = normalizeLooseTodoEntry(parsed.data, `todo:${index}`);
+      return normalized === null ? [] : [normalized];
+    }),
+  );
+};

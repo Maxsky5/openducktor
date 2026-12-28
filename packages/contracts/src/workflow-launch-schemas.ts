@@ -11,9 +11,6 @@ import { gitTargetBranchSchema } from "./git-schemas";
 import { agentSessionGoalObjectiveSchema } from "./agent-session-goal-schemas";
 import { workflowIdSchema } from "./workflow-condition-schemas";
 
-/** A launch action of the task workflow. */
-export const sessionLaunchActionIdSchema = workflowIdSchema;
-
 export const workflowLaunchDecisionSchema = z.discriminatedUnion("startMode", [
   z
     .object({
@@ -53,7 +50,7 @@ export const workflowLaunchRequestSchema = z
     policy: z
       .object({
         kind: z.literal("manual"),
-        actionId: sessionLaunchActionIdSchema,
+        actionId: workflowIdSchema,
         /**
          * The role of the source session. Only the core pull request launch needs it, because any
          * pull request role can run it. The host checks that the source session has this role.

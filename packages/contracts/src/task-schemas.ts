@@ -81,7 +81,7 @@ export const taskRecordDataSchema = z.object({
 });
 export type TaskRecordData = z.infer<typeof taskRecordDataSchema>;
 /** The evaluated flags of one step. The definition holds the step kind, label, and role. */
-const taskWorkflowStepStateSchema = z.strictObject({
+export const taskWorkflowStepStateSchema = z.strictObject({
   id: workflowIdSchema,
   required: z.boolean(),
   available: z.boolean(),
@@ -205,7 +205,6 @@ export const taskCloseInputSchema = z.strictObject({
   /** The close removes the task worktree and its local task branch. */
   removeWorktree: z.boolean(),
 });
-export type TaskCloseInput = z.infer<typeof taskCloseInputSchema>;
 
 /** What a close or a worktree removal does to the worktrees and branches of one task. */
 export const taskWorktreeCleanupImpactSchema = z.object({

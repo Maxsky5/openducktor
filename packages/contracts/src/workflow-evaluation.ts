@@ -49,30 +49,13 @@ export type WorkflowIds = {
   launchAction: string;
 };
 
-type WorkflowEventDecisionFields<Ids extends WorkflowIds> = WorkflowIdentity & {
-  eventId: Ids["event"];
-};
-
 export type WorkflowDecision<Ids extends WorkflowIds = WorkflowIds> =
-  | (WorkflowEventDecisionFields<Ids> & {
-      kind: "denied";
-      state: Ids["state"];
-      reason: "terminal_state" | "source_state";
-    })
-  | (WorkflowEventDecisionFields<Ids> & {
-      kind: "denied";
-      state: Ids["state"];
-      reason: "guard";
-      guardId: string;
-    })
-  | (WorkflowEventDecisionFields<Ids> & {
-      kind: "unchanged";
-      state: Ids["state"];
-    })
-  | (WorkflowEventDecisionFields<Ids> & {
+  | { kind: "denied"; reason: "terminal_state" | "source_state" }
+  | { kind: "denied"; reason: "guard"; guardId: string }
+  | { kind: "unchanged" }
+  | {
       kind: "transition";
-      from: Ids["state"];
       to: Ids["state"];
       signal?: Ids["signal"];
       sourceRole?: Ids["role"];
-    });
+    };

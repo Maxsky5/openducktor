@@ -6,7 +6,6 @@ export const workspaceAgentStudioActiveTaskSchema = z.object({
   role: agentRoleSchema.optional(),
   externalSessionId: z.string().optional(),
 });
-export type WorkspaceAgentStudioActiveTask = z.infer<typeof workspaceAgentStudioActiveTaskSchema>;
 
 export const workspaceAgentStudioStateSchema = z
   .object({

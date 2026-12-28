@@ -17,7 +17,6 @@ import {
   subagentLaunchSchema,
   workflowRolePolicySchema,
 } from "../subagent-policy-schemas";
-export { workflowRolePolicySchema } from "../subagent-policy-schemas";
 import {
   acceptedAgentInputSchema,
   agentSessionBackgroundTaskStopInputSchema,

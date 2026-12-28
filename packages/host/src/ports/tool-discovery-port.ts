@@ -1,4 +1,3 @@
-import type { ToolExecutableSourceCategory } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import type { HostDependencyError, HostValidationError } from "../effect/host-errors";
 
@@ -24,7 +23,11 @@ export type ToolDiscoveryError =
   | HostDependencyError<ToolDiscoveryDetails>
   | HostValidationError<ToolDiscoveryDetails>;
 
-export type ToolDiscoverySourceCategory = Exclude<ToolExecutableSourceCategory, "unavailable">;
+export type ToolDiscoverySourceCategory =
+  | "bundled_electron_resource"
+  | "environment_override"
+  | "provided_path"
+  | "system_path";
 
 export type ResolvedTool = {
   displayLabel: string;

@@ -29,12 +29,8 @@ const runtimePolicySchemas = {
 
 /** The runtime policies of the server. A known runtime kind without a policy gets the default. */
 export const serverAgentRuntimesSchema = z
-  .object({
-    opencode: runtimePolicySchemas.opencode.optional(),
-    codex: runtimePolicySchemas.codex.optional(),
-    claude: runtimePolicySchemas.claude.optional(),
-    antigravity: runtimePolicySchemas.antigravity.optional(),
-  })
+  .object(runtimePolicySchemas)
+  .partial()
   .catchall(z.strictObject({}))
   .transform((value): ServerAgentRuntimes => ({
     ...value,

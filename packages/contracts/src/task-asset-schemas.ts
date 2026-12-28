@@ -113,7 +113,6 @@ export const taskAssetFailureCodeSchema = z.enum([
   "purge",
   "partial_state",
 ]);
-export type TaskAssetFailureCode = z.infer<typeof taskAssetFailureCodeSchema>;
 
 export const taskAssetDurableStateSchema = z.enum([
   "unchanged",
@@ -121,7 +120,6 @@ export const taskAssetDurableStateSchema = z.enum([
   "committed_cleanup_pending",
   "unknown",
 ]);
-export type TaskAssetDurableState = z.infer<typeof taskAssetDurableStateSchema>;
 
 export const taskAssetFailureSchema = z
   .object({

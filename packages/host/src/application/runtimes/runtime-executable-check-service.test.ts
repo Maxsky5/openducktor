@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { RuntimeHealth, RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeKind } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber, Option } from "effect";
 import { HostDependencyError, HostValidationError } from "../../effect/host-errors";
-import type { RuntimeHealthPort } from "../../ports/runtime-health-port";
+import type { RuntimeHealth, RuntimeHealthPort } from "../../ports/runtime-health-port";
 import type { ToolDiscoveryId, ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import { createRuntimeDefinitionsService } from "./runtime-definitions-service";
 import { createRuntimeExecutableCheckService } from "./runtime-executable-check-service";
@@ -70,7 +70,6 @@ const runtimeHealth: RuntimeHealthPort = {
   getRuntimeHealth(kind, executablePath) {
     return Effect.succeed({
       kind,
-      enabled: true,
       ok: true,
       executablePath,
       version: `${kind} 1.0.0`,
@@ -165,7 +164,6 @@ describe("runtime executable check service", () => {
           if (kind === "claude") {
             return Effect.succeed({
               kind,
-              enabled: true,
               ok: false,
               executablePath,
               version: "2.1.200 (Claude Code)",
@@ -209,7 +207,6 @@ describe("runtime executable check service", () => {
               yield* Deferred.await(release);
               return {
                 kind,
-                enabled: true,
                 ok: true,
                 executablePath,
                 version: `${kind} 1.0.0`,

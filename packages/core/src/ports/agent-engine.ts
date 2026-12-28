@@ -83,7 +83,6 @@ export type WithRuntimeSessionScope<
   : never;
 
 export type AgentSessionRef = SessionRef & { sessionScope?: RuntimeSessionScope | undefined };
-export type WorkflowSessionRef = SessionRef & { sessionScope: AgentSessionWorkflowScope };
 export type {
   AgentSessionRuntimePolicy,
   AgentRuntimePolicyBinding,

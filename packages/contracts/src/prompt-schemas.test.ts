@@ -1,4 +1,3 @@
-// @ts-expect-error
 import { describe, expect, test } from "bun:test";
 import {
   agentPromptPlaceholderValues,
