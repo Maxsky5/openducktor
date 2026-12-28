@@ -274,6 +274,28 @@ describe("resolveRecommendedDefaultModel", () => {
     expect(result).toBeNull();
   });
 
+  test.each([
+    { name: "both profiles load", workCatalog: claudeCatalog },
+    { name: "the catalog of the named profile is missing", workCatalog: null },
+  ])("recommends the default profile of a runtime when $name", ({ workCatalog }) => {
+    const recommended = resolveRecommendedDefaultModel({
+      runtimeDefinitions: [CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
+      catalogResources: [
+        makeResource(CLAUDE_RUNTIME_DESCRIPTOR, claudeCatalog),
+        makeResource(CLAUDE_RUNTIME_DESCRIPTOR, workCatalog, { runtimeProfileId: "claude:work" }),
+        makeResource(CODEX_RUNTIME_DESCRIPTOR, codexCatalog),
+      ],
+    });
+
+    expect(recommended).toEqual({
+      runtimeKind: "claude",
+      providerId: "claude",
+      modelId: "claude-opus-5-5",
+      variant: "high",
+      profileId: "",
+    });
+  });
+
   test("returns null when no enabled runtime exposes a matching recommended model", () => {
     const result = resolveRecommendedDefaultModel({
       runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
