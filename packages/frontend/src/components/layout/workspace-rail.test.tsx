@@ -1,5 +1,5 @@
 import { WorkspaceScopeContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, onTestFinished, spyOn, test } from "bun:test";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -158,6 +158,38 @@ describe("WorkspaceRail", () => {
     } finally {
       await act(async () => pendingSwitch.resolve());
     }
+  });
+
+  test("a tile that the user dropped on its own place opens on the next click", async () => {
+    workspaceState.workspaces = [
+      workspaceRecord("alpha", { isActive: true }),
+      workspaceRecord("beta"),
+    ];
+    // Each row is 56 px high, so a short drag of a tile stays over its own row.
+    const rects = spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const isBeta = this.querySelector('[aria-label="BETA"]') && this.matches("[data-active]");
+      return new DOMRect(0, isBeta ? 56 : 0, 56, 56);
+    });
+    onTestFinished(() => rects.mockRestore());
+    renderRail();
+    const beta = screen.getByRole("button", { name: "BETA" });
+    const pointer = { button: 0, isPrimary: true, clientX: 20 };
+
+    fireEvent.pointerDown(beta, { ...pointer, clientY: 84 });
+    fireEvent.pointerMove(document, { ...pointer, clientY: 93 });
+    await waitFor(() => expect(beta.closest('[data-dragging="true"]')).not.toBeNull());
+    fireEvent.pointerUp(document, { ...pointer, clientY: 93 });
+    // The browser sends this click right after the drop.
+    fireEvent.click(beta);
+    expect(selectWorkspaceMock).not.toHaveBeenCalled();
+    // The drag library stops clicks for 50 ms after a drop.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+    await act(async () => fireEvent.click(beta));
+
+    expect(selectWorkspaceMock).toHaveBeenCalledWith("beta");
+    expect(reorderWorkspacesMock).not.toHaveBeenCalled();
   });
 
   test("keeps a dirty draft when workspace selection fails", async () => {
