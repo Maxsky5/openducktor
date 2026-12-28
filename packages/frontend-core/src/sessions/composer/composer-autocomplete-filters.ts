@@ -74,9 +74,9 @@ export const filterSkills = (
   }
 
   return sortedSkills.filter((skill) =>
-    [skill.name, skill.title, skill.displayName]
-      .filter((value): value is string => Boolean(value))
-      .some((value) => value.toLowerCase().includes(normalizedQuery)),
+    [skill.name, skill.title, skill.displayName].some((value) =>
+      value?.toLowerCase().includes(normalizedQuery),
+    ),
   );
 };
 
@@ -96,9 +96,9 @@ export const filterSubagents = (
   }
 
   return sortedSubagents.filter((subagent) =>
-    [subagent.name, subagent.label, subagent.description]
-      .filter((value): value is string => Boolean(value))
-      .some((value) => value.toLowerCase().includes(normalizedQuery)),
+    [subagent.name, subagent.label, subagent.description].some((value) =>
+      value?.toLowerCase().includes(normalizedQuery),
+    ),
   );
 };
 

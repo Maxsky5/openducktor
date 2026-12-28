@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createToolMeta as meta } from "../../test-support/agent-chat-transcript-fixtures";
 import type { AgentToolData, PullRequest } from "@openducktor/contracts";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import {
@@ -21,16 +22,6 @@ import {
   workflowToolStatusLabel,
 } from "./agent-chat-tool-presentation";
 import { TOOL_CALL_FAILED_MESSAGE } from "./tool-call-error";
-
-const meta = (overrides: Partial<ToolMeta> = {}): ToolMeta => ({
-  kind: "tool",
-  partId: "part-1",
-  callId: "call-1",
-  tool: "bash",
-  toolType: "bash",
-  status: "completed",
-  ...overrides,
-});
 
 describe("tool presentation", () => {
   test("summarizes subagent tools without exposing wire data in the transcript", () => {

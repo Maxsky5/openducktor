@@ -1,9 +1,5 @@
 import type { AgentRuntimeTestAdapter } from "../../../test-support/agent-runtime-test-adapter";
-import type {
-  AgentEnginePort,
-  ResumeAgentSessionInput,
-  SendAgentUserMessageInput,
-} from "@openducktor/core";
+import type { AgentEnginePort, SendAgentUserMessageInput } from "@openducktor/core";
 
 const requireOpenCodeRuntime = (runtimeKind: string): void => {
   if (runtimeKind !== "opencode") {
@@ -15,21 +11,6 @@ const openCodeRuntimePolicy = {
   runtimeKind: "opencode",
   runtimePolicy: { kind: "opencode" },
 } as const;
-
-const bindResumeInput = (
-  input: Parameters<AgentEnginePort["resumeSession"]>[0],
-): ResumeAgentSessionInput => {
-  requireOpenCodeRuntime(input.runtimeKind);
-  const boundInput: ResumeAgentSessionInput = {
-    runnerId: input.runnerId,
-    workspaceId: input.workspaceId,
-    workingDirectory: input.workingDirectory,
-    externalSessionId: input.externalSessionId,
-    sessionScope: input.sessionScope,
-    ...openCodeRuntimePolicy,
-  };
-  return boundInput;
-};
 
 const bindMessagePart = (
   part: Parameters<AgentEnginePort["submitUserMessage"]>[0]["parts"][number],
@@ -69,11 +50,6 @@ const bindSendInput = (
   return boundInput;
 };
 
-const validateOpenCodeInput = <Input extends { runtimeKind: string }>(input: Input): Input => {
-  requireOpenCodeRuntime(input.runtimeKind);
-  return input;
-};
-
 const bindPolicyInput = <Input extends { runtimeKind: string }>(input: Input) => {
   requireOpenCodeRuntime(input.runtimeKind);
   return {
@@ -98,22 +74,8 @@ export const createOpenCodeAgentEngineTestAdapter = (
   readGeneratedImage: async () => {
     throw new Error("OpenCode does not support generated image previews.");
   },
-  listRuntimeDefinitions: () => adapter.listRuntimeDefinitions(),
-  loadRuntimeCatalog: (input) => adapter.loadRuntimeCatalog(validateOpenCodeInput(input)),
-  searchFiles: (input) => adapter.searchFiles(validateOpenCodeInput(input)),
-  startSession: async () => {
-    throw new Error("Unexpected startSession");
-  },
-  resumeSession: async (input) => ({
-    ...(await adapter.resumeSession(bindResumeInput(input))),
-    runnerId: input.runnerId,
-  }),
   continueInterruptedTurn: async () => {
     throw new Error("Unexpected continueInterruptedTurn");
-  },
-  releaseSession: (input) => adapter.releaseSession(input),
-  forkSession: async () => {
-    throw new Error("Unexpected forkSession");
   },
   updateSessionModel: (input) =>
     adapter.updateSessionModel({
@@ -146,6 +108,4 @@ export const createOpenCodeAgentEngineTestAdapter = (
     throw new Error("Unexpected loadSessionSubagentHistory");
   },
   loadSessionTodos: (input) => adapter.loadSessionTodos(bindPolicyInput(input)),
-  loadSessionDiff: (input) => adapter.loadSessionDiff(validateOpenCodeInput(input)),
-  loadFileStatus: (input) => adapter.loadFileStatus(validateOpenCodeInput(input)),
 });

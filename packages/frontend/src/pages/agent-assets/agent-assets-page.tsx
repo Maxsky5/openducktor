@@ -5,11 +5,7 @@ import {
   runnerNotice,
   useRunnerSelection,
 } from "@openducktor/frontend-core/queries/runners";
-import {
-  type AgentAssetKind,
-  type AgentAssetScope,
-  REMOTE_AGENT_ASSETS_CAPABILITY,
-} from "@openducktor/contracts";
+import { type AgentAssetKind, type AgentAssetScope } from "@openducktor/contracts";
 import {
   refreshAgentAssetReads,
   useAgentAssetScope,
@@ -23,7 +19,6 @@ import {
   creatableOfSnapshots,
   filterAgentAssetRows,
 } from "@openducktor/frontend-core/agent-assets/agent-asset-rows";
-import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { useSharedValue } from "@openducktor/frontend-core/lib/use-shared-value";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { useQueryClient } from "@tanstack/react-query";
@@ -55,7 +50,6 @@ import {
   AgentAssetLoadFailed,
   AgentAssetNoAssets,
   AgentAssetNoMatches,
-  AgentAssetsUnavailable,
 } from "./agent-asset-empty-state";
 import { AgentAssetScopeProvider } from "./agent-asset-scope";
 import { AgentAssetTable, type AgentAssetTableActions } from "./agent-asset-table";
@@ -75,12 +69,7 @@ const focusedElement = (): HTMLElement | null => {
   return focused instanceof HTMLElement ? focused : null;
 };
 
-export function AgentAssetsPage(): ReactElement {
-  const available = useHostCapability(REMOTE_AGENT_ASSETS_CAPABILITY);
-  return available ? <AgentAssetsContent /> : <AgentAssetsUnavailable />;
-}
-
-function AgentAssetsContent(): ReactElement | null {
+export function AgentAssetsPage(): ReactElement | null {
   const activeWorkspace = useActiveWorkspace();
   const scope = useAgentAssetScope(activeWorkspace);
   const target = useRunnerSelection();

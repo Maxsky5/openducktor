@@ -1,21 +1,17 @@
-import { HTML_PREVIEW_MAX_CONTENT_HEIGHT } from "@openducktor/contracts";
+import {
+  HTML_PREVIEW_MAX_CONTENT_HEIGHT,
+  HTML_PREVIEW_MIN_CONTENT_HEIGHT,
+} from "@openducktor/contracts";
+import { type ScheduleTask, scheduleTask } from "../lib/scheduling";
 
 export type HtmlPreviewHeightGovernorOptions = {
-  minHeight?: number;
   maxHeight?: number;
   maxChangesPerWindow?: number;
-  windowMs?: number;
-  repeatGrowthLimit?: number;
-  repeatGrowthDurationMs?: number;
-  repeatStepMaxPx?: number;
-  repeatGapMaxMs?: number;
-  repeatTolerancePx?: number;
-  freezeRecoveryQuietMs?: number;
   now?: () => number;
   /** Called once the rate-limit window clears if a burst rejected a newer settled height. */
   onDeferredHeight?: (height: number) => void;
   /** Schedules a deferred flush callback; defaults to `setTimeout` / `clearTimeout`. */
-  schedule?: (callback: () => void, delayMs: number) => () => void;
+  schedule?: ScheduleTask;
 };
 
 export type HtmlPreviewHeightGovernor = {
@@ -25,19 +21,16 @@ export type HtmlPreviewHeightGovernor = {
   reset(initialHeight?: number | null): void;
   /** Cancels any pending deferred flush when the viewer unmounts. */
   dispose(): void;
-  /** True while a runaway growth loop has tripped the circuit breaker. */
-  isGrowthFrozen(): boolean;
 };
 
-const DEFAULT_MIN_HEIGHT = 80;
 const DEFAULT_MAX_CHANGES_PER_WINDOW = 60;
-const DEFAULT_WINDOW_MS = 1_000;
-const DEFAULT_REPEAT_GROWTH_LIMIT = 10;
-const DEFAULT_REPEAT_GROWTH_DURATION_MS = 1_000;
-const DEFAULT_REPEAT_STEP_MAX_PX = 64;
-const DEFAULT_REPEAT_GAP_MAX_MS = 500;
-const DEFAULT_REPEAT_TOLERANCE_PX = 1;
-const DEFAULT_FREEZE_RECOVERY_QUIET_MS = 1_000;
+const WINDOW_MS = 1_000;
+const REPEAT_GROWTH_LIMIT = 10;
+const REPEAT_GROWTH_DURATION_MS = 1_000;
+const REPEAT_STEP_MAX_PX = 64;
+const REPEAT_GAP_MAX_MS = 500;
+const REPEAT_TOLERANCE_PX = 1;
+const FREEZE_RECOVERY_QUIET_MS = 1_000;
 
 /**
  * Runtime height governor for auto-sizing HTML preview frames.
@@ -50,25 +43,11 @@ const DEFAULT_FREEZE_RECOVERY_QUIET_MS = 1_000;
 export const createHtmlPreviewHeightGovernor = (
   options: HtmlPreviewHeightGovernorOptions = {},
 ): HtmlPreviewHeightGovernor => {
-  const minHeight = options.minHeight ?? DEFAULT_MIN_HEIGHT;
   const maxHeight = options.maxHeight ?? HTML_PREVIEW_MAX_CONTENT_HEIGHT;
   const maxChangesPerWindow = options.maxChangesPerWindow ?? DEFAULT_MAX_CHANGES_PER_WINDOW;
-  const windowMs = options.windowMs ?? DEFAULT_WINDOW_MS;
-  const repeatGrowthLimit = options.repeatGrowthLimit ?? DEFAULT_REPEAT_GROWTH_LIMIT;
-  const repeatGrowthDurationMs =
-    options.repeatGrowthDurationMs ?? DEFAULT_REPEAT_GROWTH_DURATION_MS;
-  const repeatStepMaxPx = options.repeatStepMaxPx ?? DEFAULT_REPEAT_STEP_MAX_PX;
-  const repeatGapMaxMs = options.repeatGapMaxMs ?? DEFAULT_REPEAT_GAP_MAX_MS;
-  const repeatTolerancePx = options.repeatTolerancePx ?? DEFAULT_REPEAT_TOLERANCE_PX;
-  const freezeRecoveryQuietMs = options.freezeRecoveryQuietMs ?? DEFAULT_FREEZE_RECOVERY_QUIET_MS;
   const now = options.now ?? Date.now;
   const onDeferredHeight = options.onDeferredHeight;
-  const schedule =
-    options.schedule ??
-    ((callback: () => void, delayMs: number) => {
-      const timer = setTimeout(callback, delayMs);
-      return () => clearTimeout(timer);
-    });
+  const schedule = options.schedule ?? scheduleTask;
 
   let currentHeight: number | null = null;
   let growthFrozen = false;
@@ -90,7 +69,7 @@ export const createHtmlPreviewHeightGovernor = (
   };
 
   const clamp = (height: number): number =>
-    Math.max(minHeight, Math.min(maxHeight, Math.ceil(height)));
+    Math.max(HTML_PREVIEW_MIN_CONTENT_HEIGHT, Math.min(maxHeight, Math.ceil(height)));
 
   const accept = (rawHeight: number): number | null => {
     if (!Number.isFinite(rawHeight) || rawHeight <= 0) {
@@ -105,7 +84,7 @@ export const createHtmlPreviewHeightGovernor = (
     const isGrowing = currentHeight !== null && nextHeight > currentHeight;
 
     if (growthFrozen && isGrowing) {
-      if (timestamp - lastGrowthActivityAt < freezeRecoveryQuietMs) {
+      if (timestamp - lastGrowthActivityAt < FREEZE_RECOVERY_QUIET_MS) {
         lastGrowthActivityAt = timestamp;
         return null;
       }
@@ -115,13 +94,13 @@ export const createHtmlPreviewHeightGovernor = (
       lastGrowthStep = null;
     }
 
-    recentChangeTimes = recentChangeTimes.filter((time) => timestamp - time < windowMs);
+    recentChangeTimes = recentChangeTimes.filter((time) => timestamp - time < WINDOW_MS);
     if (recentChangeTimes.length >= maxChangesPerWindow) {
       if (onDeferredHeight) {
         pendingRawHeight = nextHeight;
         if (cancelDeferredFlush === null) {
           const oldest = recentChangeTimes[0] ?? timestamp;
-          const delayMs = Math.max(1, windowMs - (timestamp - oldest));
+          const delayMs = Math.max(1, WINDOW_MS - (timestamp - oldest));
           cancelDeferredFlush = schedule(() => {
             cancelDeferredFlush = null;
             const deferred = pendingRawHeight;
@@ -139,11 +118,11 @@ export const createHtmlPreviewHeightGovernor = (
 
     if (isGrowing && currentHeight !== null) {
       const step = nextHeight - currentHeight;
-      if (step <= repeatStepMaxPx) {
+      if (step <= REPEAT_STEP_MAX_PX) {
         if (
           lastGrowthStep !== null &&
-          Math.abs(step - lastGrowthStep) <= repeatTolerancePx &&
-          timestamp - lastGrowthAt <= repeatGapMaxMs
+          Math.abs(step - lastGrowthStep) <= REPEAT_TOLERANCE_PX &&
+          timestamp - lastGrowthAt <= REPEAT_GAP_MAX_MS
         ) {
           repeatGrowthCount += 1;
         } else {
@@ -153,8 +132,8 @@ export const createHtmlPreviewHeightGovernor = (
         lastGrowthStep = step;
         lastGrowthAt = timestamp;
         if (
-          repeatGrowthCount >= repeatGrowthLimit &&
-          timestamp - repeatGrowthStartAt >= repeatGrowthDurationMs
+          repeatGrowthCount >= REPEAT_GROWTH_LIMIT &&
+          timestamp - repeatGrowthStartAt >= REPEAT_GROWTH_DURATION_MS
         ) {
           growthFrozen = true;
           lastGrowthActivityAt = timestamp;
@@ -194,10 +173,6 @@ export const createHtmlPreviewHeightGovernor = (
       repeatGrowthCount = 0;
     },
 
-    dispose: () => {
-      clearPendingFlush();
-    },
-
-    isGrowthFrozen: () => growthFrozen,
+    dispose: clearPendingFlush,
   };
 };

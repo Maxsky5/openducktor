@@ -20,7 +20,6 @@ export type AgentChatMessageKind = {
   isSubagentMessage: boolean;
   isSessionNoticeMessage: boolean;
   isSystemPromptMessage: boolean;
-  isImageGenerationMessage: boolean;
   /** Kinds that draw a card with their own padding. */
   isRichCardMessage: boolean;
 };
@@ -32,6 +31,10 @@ export const readMessageTimeLabel = (message: AgentChatMessage): string => {
   }
   return message.timestampIsApproximate ? "" : formatTime(message.timestamp);
 };
+
+/** True for the system prompt of a session. Desktop folds it, and mobile leaves it out. */
+export const isSystemPromptMessage = (message: AgentChatMessage): boolean =>
+  message.role === "system" && message.content.startsWith(AGENT_SESSION_SYSTEM_PROMPT_PREFIX);
 
 export const classifyAgentChatMessage = ({
   message,
@@ -53,15 +56,14 @@ export const classifyAgentChatMessage = ({
   const isRegularToolMessage = isToolMessage && !isWorkflowToolMessage;
   const isSubagentMessage = meta?.kind === "subagent";
   const isSessionNoticeMessage = meta?.kind === "session_notice";
-  const isSystemPromptMessage =
-    message.role === "system" && message.content.startsWith(AGENT_SESSION_SYSTEM_PROMPT_PREFIX);
+  const isSystemPrompt = isSystemPromptMessage(message);
   const isRichCardMessage =
     isToolMessage ||
     isSubagentMessage ||
     isSessionNoticeMessage ||
-    isSystemPromptMessage ||
+    isSystemPrompt ||
     isImageGenerationMessage;
-  const systemPromptBody = isSystemPromptMessage
+  const systemPromptBody = isSystemPrompt
     ? message.content.slice(AGENT_SESSION_SYSTEM_PROMPT_PREFIX.length).trimStart()
     : "";
   const showSharedHeader =
@@ -86,8 +88,7 @@ export const classifyAgentChatMessage = ({
     isRegularToolMessage,
     isSubagentMessage,
     isSessionNoticeMessage,
-    isSystemPromptMessage,
-    isImageGenerationMessage,
+    isSystemPromptMessage: isSystemPrompt,
     isRichCardMessage,
   };
 };
@@ -98,20 +99,6 @@ export const canCopyAssistantMessage = (
   isStreamingAssistantMessage: boolean,
 ): boolean =>
   message.role === "assistant" && message.content.trim().length > 0 && !isStreamingAssistantMessage;
-
-/** The system prompt of a session, which shows collapsed behind a toggle. */
-export type AgentChatInstructionsMessage = {
-  toggleLabel: string;
-  markdown: string;
-};
-
-export const resolveInstructionsMessage = (
-  message: AgentChatMessage,
-  systemPromptBody: string,
-): AgentChatInstructionsMessage | null =>
-  message.role === "system" && message.content.startsWith(AGENT_SESSION_SYSTEM_PROMPT_PREFIX)
-    ? { toggleLabel: "Show system prompt", markdown: systemPromptBody }
-    : null;
 
 /** The label of the folded text of a runtime system message. */
 export const systemMessageLabel = (message: AgentChatMessage): string =>

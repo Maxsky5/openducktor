@@ -7,7 +7,6 @@ import type {
   PullRequest,
 } from "@openducktor/contracts";
 import { extractToolErrorPreviewLine } from "@openducktor/core";
-export { findFailureLine, type FailureLine } from "@openducktor/core";
 import { HIDDEN_ANSWER_LABEL } from "../pending-input/agent-session-question-draft";
 import { buildContentEntries } from "../transcript/agent-chat-content-keys";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";

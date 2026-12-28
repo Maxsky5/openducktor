@@ -4,6 +4,7 @@ import {
   type WorkflowProblem,
 } from "@openducktor/contracts";
 import type { ZodType } from "zod";
+import { plural } from "../../lib/plural";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { readInputString } from "./tool-input-utils";
 import { getToolLifecyclePhase } from "./tool-lifecycle";
@@ -71,8 +72,6 @@ const readResult = <Result>(schema: ZodType<Result>, meta: ToolMeta): Result | n
 
 const TOOLS = ODT_WORKFLOW_DESIGNER_TOOLS;
 
-const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
-
 /** The problem count of a draft, as the editor problems bar counts them. */
 const problemsText = (problems: readonly WorkflowProblem[]): string => {
   const errors = problems.filter(({ severity }) => severity === "error").length;
@@ -86,16 +85,7 @@ const problemsText = (problems: readonly WorkflowProblem[]): string => {
     .join(", ");
 };
 
-type EditBatchTool =
-  | "odt_edit_workflow_states"
-  | "odt_edit_workflow_transitions"
-  | "odt_edit_workflow_buttons"
-  | "odt_edit_workflow_steps"
-  | "odt_edit_workflow_artifacts"
-  | "odt_edit_workflow_roles"
-  | "odt_edit_workflow_autopilot";
-
-const EDIT_BATCH_TOOLS: ReadonlySet<OdtWorkflowDesignerToolName> = new Set<EditBatchTool>([
+const EDIT_BATCH_TOOL_NAMES = [
   "odt_edit_workflow_states",
   "odt_edit_workflow_transitions",
   "odt_edit_workflow_buttons",
@@ -103,7 +93,9 @@ const EDIT_BATCH_TOOLS: ReadonlySet<OdtWorkflowDesignerToolName> = new Set<EditB
   "odt_edit_workflow_artifacts",
   "odt_edit_workflow_roles",
   "odt_edit_workflow_autopilot",
-]);
+] as const;
+type EditBatchTool = (typeof EDIT_BATCH_TOOL_NAMES)[number];
+const EDIT_BATCH_TOOLS: ReadonlySet<OdtWorkflowDesignerToolName> = new Set(EDIT_BATCH_TOOL_NAMES);
 
 const isEditBatchTool = (tool: OdtWorkflowDesignerToolName): tool is EditBatchTool =>
   EDIT_BATCH_TOOLS.has(tool);

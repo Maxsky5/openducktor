@@ -1,8 +1,4 @@
-import {
-  HTML_PREVIEW_MAX_CONTENT_HEIGHT,
-  HTML_PREVIEW_MIN_CONTENT_HEIGHT,
-  HTML_PREVIEW_SANDBOX,
-} from "@openducktor/contracts";
+import { HTML_PREVIEW_MAX_CONTENT_HEIGHT, HTML_PREVIEW_SANDBOX } from "@openducktor/contracts";
 import type { HtmlPreviewSurface } from "@openducktor/frontend-core/sessions/html-preview-document";
 import { createHtmlPreviewHeightGovernor } from "@openducktor/frontend-core/sessions/html-preview-height-governor";
 import { z } from "zod";
@@ -117,7 +113,6 @@ export const mountHtmlPreviewFrame = ({
   };
 
   const governor = createHtmlPreviewHeightGovernor({
-    minHeight: HTML_PREVIEW_MIN_CONTENT_HEIGHT,
     maxHeight: HTML_PREVIEW_MAX_CONTENT_HEIGHT,
     onDeferredHeight: applyMeasuredHeight,
   });

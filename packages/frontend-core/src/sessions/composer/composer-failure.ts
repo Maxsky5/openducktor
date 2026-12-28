@@ -13,18 +13,16 @@ export type ComposerFailure = {
   message: string;
 };
 
-const MAX_CAUSE_DEPTH = 5;
-
 /** Finds the error that matches in the cause chain of `error`. Senders wrap host errors. */
 const findCause = <Match>(
   error: Error,
   read: (candidate: Error) => Match | undefined,
 ): Match | null => {
-  let current: Error | null = error;
-  for (let depth = 0; current && depth < MAX_CAUSE_DEPTH; depth += 1) {
+  let current: unknown = error;
+  while (current instanceof Error) {
     const match = read(current);
     if (match !== undefined) return match;
-    current = current.cause instanceof Error ? current.cause : null;
+    current = current.cause;
   }
   return null;
 };

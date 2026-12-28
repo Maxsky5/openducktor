@@ -1,5 +1,5 @@
 import type { RunnerId } from "@openducktor/contracts";
-import { formatRawJsonLikeText } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
+import { formatRawJsonLikeText } from "@openducktor/frontend-core/sessions/messages/message-formatting";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import {
   formatToolInput,

@@ -28,7 +28,6 @@ import { userMessageMeta } from "./user-message-event";
 
 type HistoryPart = AgentSessionHistoryMessage["parts"][number];
 type AssistantMessageMeta = Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "assistant" }>;
-type AssistantTurnDurationInput = Parameters<typeof resolveAssistantTurnDurationMs>[0];
 
 const inheritTimestampAccuracy = (
   chatMessage: AgentChatMessage,
@@ -218,17 +217,12 @@ const convertHistoryToChatMessages = (
       if (message.durationMs !== undefined) {
         assistantDurationMs = message.durationMs;
       } else {
-        const durationInput: AssistantTurnDurationInput = { completedAtMs: timestampMs };
-        if (activityStartedAtMs !== undefined) {
-          durationInput.activityStartedAtMs = activityStartedAtMs;
-        }
-        if (userAnchorAtMs !== undefined) {
-          durationInput.userAnchorAtMs = userAnchorAtMs;
-        }
-        if (previousAssistantCompletedAtMs !== undefined) {
-          durationInput.previousAssistantCompletedAtMs = previousAssistantCompletedAtMs;
-        }
-        assistantDurationMs = resolveAssistantTurnDurationMs(durationInput);
+        assistantDurationMs = resolveAssistantTurnDurationMs({
+          activityStartedAtMs,
+          userAnchorAtMs,
+          previousAssistantCompletedAtMs,
+          completedAtMs: timestampMs,
+        });
       }
     }
     const assistantMeta =

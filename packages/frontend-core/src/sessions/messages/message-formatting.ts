@@ -96,13 +96,6 @@ export const formatRawJsonLikeText = (value: string): string => {
 
 export { stripToolPrefix };
 
-export const toSingleLineMarkdown = (value: string): string => {
-  return value
-    .replace(/\s*\n+\s*/g, " ")
-    .replace(/\s{2,}/g, " ")
-    .trim();
-};
-
 export const assistantRoleFromMessage = (message: AgentChatMessage): AgentRole | null => {
   if (message.role !== "assistant") {
     return null;

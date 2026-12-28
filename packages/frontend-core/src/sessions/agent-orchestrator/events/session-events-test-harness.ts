@@ -38,11 +38,6 @@ import {
   type SessionTurnMetadata,
 } from "../support/session-turn-metadata";
 import { createSessionTurnState } from "../support/session-turn-state";
-import {
-  createAgentSessionCollectionRefFixture,
-  findAgentSessionFixture,
-  getAgentSessionFixture,
-} from "../test-utils";
 import type {
   ReadSession,
   SessionEvent,
@@ -113,19 +108,32 @@ export const buildSession = (overrides: BuildSessionOverrides = {}): AgentSessio
   );
 };
 
-export const getSession = (
-  sessionsRef: { current: AgentSessionCollection },
-  externalSessionId = "session-1",
-): AgentSessionState => getAgentSessionFixture(sessionsRef, externalSessionId);
+type SessionsRef = { current: AgentSessionCollection };
 
 export const findSession = (
-  sessionsRef: { current: AgentSessionCollection },
+  sessionsRef: SessionsRef,
   externalSessionId = "session-1",
-): AgentSessionState | undefined => findAgentSessionFixture(sessionsRef, externalSessionId);
+): AgentSessionState | undefined =>
+  listAgentSessions(sessionsRef.current).find(
+    (session) => session.externalSessionId === externalSessionId,
+  );
 
-export const createSessionsRef = createAgentSessionCollectionRefFixture;
+export const getSession = (
+  sessionsRef: SessionsRef,
+  externalSessionId = "session-1",
+): AgentSessionState => {
+  const session = findSession(sessionsRef, externalSessionId);
+  if (!session) {
+    throw new Error(`Expected session ${externalSessionId}`);
+  }
+  return session;
+};
 
-export const createSessionUpdater = (sessionsRef: { current: AgentSessionCollection }) => {
+export const createSessionsRef = (sessions: AgentSessionState[]): SessionsRef => ({
+  current: createAgentSessionCollection(sessions),
+});
+
+export const createSessionUpdater = (sessionsRef: SessionsRef) => {
   return (
     identity: AgentSessionIdentity,
     updater: (current: AgentSessionState) => AgentSessionState,
@@ -189,10 +197,8 @@ const runtimeRefForSession = (session: AgentSessionState): PolicyBoundSessionRef
   throw new Error(`Unsupported runtime kind '${session.runtimeKind}' in session event test.`);
 };
 
-export const getSessionMessages = (
-  sessionsRef: { current: AgentSessionCollection },
-  externalSessionId = "session-1",
-) => sessionMessagesToArray(getSession(sessionsRef, externalSessionId));
+export const getSessionMessages = (sessionsRef: SessionsRef, externalSessionId = "session-1") =>
+  sessionMessagesToArray(getSession(sessionsRef, externalSessionId));
 
 export type SessionEventAdapter = {
   subscribeEvents: (
@@ -224,7 +230,7 @@ export const listenToAgentSessionEvents = async ({
   clearTurnDuration = () => {},
 }: ObserveSessionOptions & {
   adapter: SessionEventAdapter;
-  sessionsRef: { current: AgentSessionCollection };
+  sessionsRef: SessionsRef;
 }): Promise<() => void> => {
   sessionsRef.current = createAgentSessionCollection(listAgentSessions(sessionsRef.current));
   const sessionRef = runtimeRefForSession(getSession(sessionsRef));
@@ -297,10 +303,8 @@ export const observeSession = async (
   return { handleEvent, sessionsRef, unsubscribe };
 };
 
-export const getLastSessionMessage = (
-  sessionsRef: { current: AgentSessionCollection },
-  externalSessionId = "session-1",
-) => lastSessionMessageForTest(getSession(sessionsRef, externalSessionId));
+export const getLastSessionMessage = (sessionsRef: SessionsRef, externalSessionId = "session-1") =>
+  lastSessionMessageForTest(getSession(sessionsRef, externalSessionId));
 
 export type { AgentSessionState, SessionEvent, SessionEventContext };
 export { createSessionTurnMetadata, handleAssistantPart, sessionMessageAt };

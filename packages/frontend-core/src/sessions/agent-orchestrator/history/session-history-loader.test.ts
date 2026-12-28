@@ -9,7 +9,7 @@ import type { AgentQuestionRequest } from "../../../types/agent-orchestrator";
 import type { UpdateSession } from "../events/session-event-types";
 import { upsertImageGenerationMessage } from "../support/image-generation-messages";
 import { createSessionMessagesState } from "../support/messages";
-import { createTaskCardFixture } from "../test-utils";
+import { createTaskCardFixture } from "../../../test-support/shared-test-fixtures";
 import {
   createLoadAgentSessionHistory,
   loadSessionHistoryIntoStore,

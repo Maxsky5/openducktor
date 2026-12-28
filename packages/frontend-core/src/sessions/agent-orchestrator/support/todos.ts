@@ -55,28 +55,10 @@ export const mergeTodoListPreservingOrder = (
   previous: AgentSessionTodoItem[],
   incoming: AgentSessionTodoItem[],
 ): AgentSessionTodoItem[] => {
-  if (incoming.length === 0) {
-    return [];
-  }
-  const deduped = new Map<string, AgentSessionTodoItem>();
-  for (const todo of incoming) {
-    deduped.set(todo.id, todo);
-  }
-  const normalizedIncoming = [...deduped.values()];
+  const deduped = new Map(incoming.map((todo) => [todo.id, todo]));
   const previousOrder = new Map(previous.map((todo, index) => [todo.id, index]));
+  const orderOf = (todo: AgentSessionTodoItem): number =>
+    previousOrder.get(todo.id) ?? previous.length;
 
-  return normalizedIncoming.toSorted((a, b) => {
-    const aIndex = previousOrder.get(a.id);
-    const bIndex = previousOrder.get(b.id);
-    if (aIndex !== undefined && bIndex !== undefined) {
-      return aIndex - bIndex;
-    }
-    if (aIndex !== undefined) {
-      return -1;
-    }
-    if (bIndex !== undefined) {
-      return 1;
-    }
-    return 0;
-  });
+  return [...deduped.values()].toSorted((a, b) => orderOf(a) - orderOf(b));
 };

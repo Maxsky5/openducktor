@@ -42,6 +42,7 @@ const { mergeSlashCommands } = await importProduct<{
     runtime: SlashCommand[],
     prompts: SlashCommand[],
     system: SlashCommand[],
+    openDucktorTriggers: ReadonlySet<string>,
   ) => SlashCommand[];
 }>("packages/frontend-core/src/sessions/composer/prompt-input/use-chat-composer-slash-commands.ts");
 // SAFETY: agent-session-goal-row.ts exports these values.
@@ -90,6 +91,7 @@ describe("the goal copied from the app", () => {
       [commands.MANUAL_SESSION_COMPACTION_SLASH_COMMAND],
       [],
       [commands.GOAL_SLASH_COMMAND],
+      new Set(["goal", "compact"]),
     );
     expect(merged.map((command) => command.trigger)).toEqual(
       [COMPACT_COMMAND, GOAL_COMMAND].map((command) => command.trigger),

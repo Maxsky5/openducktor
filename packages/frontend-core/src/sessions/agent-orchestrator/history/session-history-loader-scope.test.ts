@@ -2,7 +2,7 @@ import { EMPTY_PROMPT_SETTINGS } from "@openducktor/workflows";
 import { describe, expect, mock, test } from "bun:test";
 import type { PromptSettings } from "@openducktor/workflows";
 import type { AgentSessionState } from "../../../types/agent-orchestrator";
-import { createTaskCardFixture } from "../test-utils";
+import { createTaskCardFixture } from "../../../test-support/shared-test-fixtures";
 import {
   createLoadAgentSessionHistory,
   loadSessionHistoryIntoStore,

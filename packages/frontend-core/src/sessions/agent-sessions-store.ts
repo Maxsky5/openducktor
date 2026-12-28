@@ -20,7 +20,6 @@ import {
   areAgentSessionStatesEquivalent,
   emptyAgentSessionCollection,
   getAgentSession,
-  hasAgentSessionStateChanges,
   listAgentSessions,
   removeAgentSession,
   replaceAgentSession,
@@ -682,7 +681,7 @@ export const createAgentSessionsStore = (
       }
 
       const nextSession = updater(current);
-      if (nextSession === current || !hasAgentSessionStateChanges(current, nextSession)) {
+      if (areAgentSessionStatesEquivalent(current, nextSession)) {
         return null;
       }
 

@@ -4,24 +4,6 @@ import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { extractPathFromInput } from "./tool-input-utils";
 import { relativizeDisplayPath } from "./tool-path-utils";
 
-const FILE_EDIT_TOOLS = new Set([
-  "edit",
-  "multiedit",
-  "write",
-  "create",
-  "file_write",
-  "apply_patch",
-  "str_replace",
-  "str_replace_based_edit_tool",
-  "patch",
-  "insert",
-  "replace",
-]);
-
-export const isFileEditTool = (toolName: string): boolean => {
-  return FILE_EDIT_TOOLS.has(toolName.toLowerCase());
-};
-
 type FileEditDataBase = {
   filePath: string;
   additions: number;

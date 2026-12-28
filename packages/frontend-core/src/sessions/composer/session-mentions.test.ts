@@ -1,7 +1,6 @@
 import "../../test-support/dom-environment";
 import { describe, expect, jest, mock, test } from "bun:test";
 import {
-  REMOTE_SESSION_MENTIONS_CAPABILITY,
   type SessionAddress,
   type SessionDirectoryEntry,
   type SessionDirectoryListInput,
@@ -13,10 +12,7 @@ import { createElement, type PropsWithChildren } from "react";
 import type { ClientConnection } from "../../connection/client-connection";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import { sessionEntryFixture } from "../../test-support/session-directory-fixtures";
-import {
-  createTestClientConnection,
-  createTestHostConnection,
-} from "../../test-support/test-client-connection";
+import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "../../test-support/testing-library-fake-timers";
 import {
   type SessionMentionScope,
@@ -245,7 +241,7 @@ describe("useSessionMentionResults", () => {
     view.unmount();
   });
 
-  test("omits context, filters currentSessionId, and caps at 5 on older hosts without session.directory_context.v1", async () => {
+  test("leaves out the current session and shows at most 5 sessions", async () => {
     const selfEntry = sessionEntryFixture(
       { workspaceId: "ws-1", kind: "workspace", workspaceSessionId: "c-self" },
       "Self chat",
@@ -261,11 +257,7 @@ describe("useSessionMentionResults", () => {
       total: 6,
       nextCursor: null,
     }));
-    const host = createTestHostConnection({
-      hasCapability: (capability) => capability === REMOTE_SESSION_MENTIONS_CAPABILITY,
-      client: { sessionDirectoryList: search },
-    });
-    const connection = createTestClientConnection({ host });
+    const connection = createTestClientConnection({ client: { sessionDirectoryList: search } });
     const scope: SessionMentionScope = {
       directory: {
         workspaceId: "ws-1",
@@ -274,29 +266,13 @@ describe("useSessionMentionResults", () => {
       },
     };
 
-    const view = renderHook<ReturnType<typeof useSessionMentionResults>, { query: string }>(
-      ({ query }) => useSessionMentionResults(scope, query),
-      {
-        initialProps: { query: "" },
-        wrapper: wrapperFor(connection),
-      },
-    );
-
-    // Older hosts without context ranking skip bare `@`.
-    act(() => {
-      jest.advanceTimersByTime(200);
+    const view = renderHook(() => useSessionMentionResults(scope, "chat"), {
+      wrapper: wrapperFor(connection),
     });
-    expect(search).toHaveBeenCalledTimes(0);
-
-    view.rerender({ query: "chat" });
     act(() => {
       jest.advanceTimersByTime(100);
     });
     await waitFor(() => expect(view.result.current.entries).toHaveLength(5));
-    expect(search.mock.calls[0]?.[0]).toMatchObject({
-      limit: 6,
-    });
-    expect(search.mock.calls[0]?.[0]?.context).toBeUndefined();
     expect(view.result.current.entries.map(({ sessionId }) => sessionId)).toEqual(
       others.map(({ sessionId }) => sessionId),
     );

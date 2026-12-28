@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { AgentChatForkButton } from "./agent-chat-fork-actions";
 import { AgentChatMarkdownRenderer } from "./agent-chat-markdown-renderer";
-import { getAssistantFooterData } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
+import { getAssistantFooterData } from "@openducktor/frontend-core/sessions/messages/message-formatting";
 import { isFinalAssistantChatMessage } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 import { canCopyAssistantMessage } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-kind";
 import { isCitableReply } from "@openducktor/frontend-core/citations/chat-citations";

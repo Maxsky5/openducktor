@@ -99,7 +99,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
           kind: "subagent",
           messageId: "assistant-background-task",
           partId: "subtask-background",
-          correlationKey: "part:assistant-background-task:subtask-background",
+          correlationKey: "codex-subagent:assistant-background-task:subtask-background",
           status: "running",
           agent: "fixer",
           prompt: "Run build",
@@ -137,7 +137,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
           kind: "subagent",
           messageId: "assistant-background-task",
           partId: "tool-background-task-running",
-          correlationKey: "part:assistant-background-task:subtask-background",
+          correlationKey: "codex-subagent:assistant-background-task:subtask-background",
           status: "running",
           description: "Background task still running",
           externalSessionId: "child-background-session",
@@ -163,7 +163,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
           kind: "subagent",
           messageId: "user-background-task-completed",
           partId: "text-background-task-completed",
-          correlationKey: "part:assistant-background-task:subtask-background",
+          correlationKey: "codex-subagent:assistant-background-task:subtask-background",
           status: "completed",
           description: "Background task completed: Run build",
           responsePreview: "The build succeeded.",
@@ -296,7 +296,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m1",
         partId: "p-subtask-spawn",
-        correlationKey: "spawn:m1:build:Do work",
+        correlationKey: "codex-subagent:m1:build",
         status: "running",
         agent: "build",
         prompt: "Do work",
@@ -313,7 +313,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m1",
         partId: "p-subtask-complete",
-        correlationKey: "spawn:m1:build:Do work",
+        correlationKey: "codex-subagent:m1:build",
         status: "completed",
         agent: "build",
         prompt: "Do work",
@@ -399,7 +399,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
     }
     expect(subagentMessage.meta.status).toBe("completed");
     expect(subagentMessage.meta.externalSessionId).toBe("session-child-1");
-    expect(subagentMessage.meta.correlationKey).toBe("spawn:m1:build:Do work");
+    expect(subagentMessage.meta.correlationKey).toBe("codex-subagent:m1:build");
     expect(subagentMessage.meta.startedAtMs).toBe(100);
     expect(subagentMessage.meta.endedAtMs).toBe(300);
     const finalAssistantMessage = getSessionMessages(sessionsRef).find(
@@ -539,7 +539,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m1",
         partId: "p-subtask-error",
-        correlationKey: "spawn:m1:explorer:Read the file at ~/maxsky5.omp.json",
+        correlationKey: "codex-subagent:m1:explorer",
         status: "error",
         agent: "explorer",
         prompt: "Read the file at ~/maxsky5.omp.json",
@@ -575,7 +575,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m1",
         partId: "p-subtask-spawn-1",
-        correlationKey: "spawn:m1:build:Do work",
+        correlationKey: "codex-subagent:m1:build",
         status: "running",
         agent: "build",
         prompt: "Do work",
@@ -592,7 +592,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m2",
         partId: "p-subtask-spawn-2",
-        correlationKey: "spawn:m2:build:Do work",
+        correlationKey: "codex-subagent:m2:build",
         status: "running",
         agent: "build",
         prompt: "Do work",
@@ -609,7 +609,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m1",
         partId: "p-subtask-complete-1",
-        correlationKey: "spawn:m1:build:Do work",
+        correlationKey: "codex-subagent:m1:build",
         status: "completed",
         agent: "build",
         prompt: "Do work",
@@ -626,10 +626,10 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
     expect(subagentMessages).toHaveLength(2);
 
     const firstSubagent = subagentMessages.find(
-      (message) => message.id === "subagent:spawn:m1:build:Do work",
+      (message) => message.id === "subagent:codex-subagent:m1:build",
     );
     const secondSubagent = subagentMessages.find(
-      (message) => message.id === "subagent:spawn:m2:build:Do work",
+      (message) => message.id === "subagent:codex-subagent:m2:build",
     );
     if (firstSubagent?.meta?.kind !== "subagent" || secondSubagent?.meta?.kind !== "subagent") {
       throw new Error("Expected subagent meta");
@@ -652,7 +652,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m1",
         partId: "p-subtask-spawn",
-        correlationKey: "spawn:m1:build:Do work",
+        correlationKey: "codex-subagent:m1:build",
         status: "running",
         agent: "build",
         prompt: "Do work",
@@ -669,7 +669,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m1",
         partId: "p-subtask-cancelled",
-        correlationKey: "spawn:m1:build:Do work",
+        correlationKey: "codex-subagent:m1:build",
         status: "cancelled",
         agent: "build",
         prompt: "Do work",
@@ -684,7 +684,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
       (message) => message.role === "system" && message.meta?.kind === "subagent",
     );
     expect(subagentMessages).toHaveLength(1);
-    expect(subagentMessages[0]?.id).toBe("subagent:spawn:m1:build:Do work");
+    expect(subagentMessages[0]?.id).toBe("subagent:codex-subagent:m1:build");
     if (subagentMessages[0]?.meta?.kind !== "subagent") {
       throw new Error("Expected subagent meta");
     }
@@ -692,122 +692,5 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
     expect(subagentMessages[0].meta.externalSessionId).toBe("session-child-1");
     expect(subagentMessages[0].meta.startedAtMs).toBe(100);
     expect(subagentMessages[0].meta.endedAtMs).toBe(250);
-  });
-
-  test("bridges a unique session-scoped subagent update into the existing part-scoped live row", async () => {
-    const { handleEvent, sessionsRef } = await observeSession();
-
-    handleEvent({
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:02.300Z",
-      part: {
-        kind: "subagent",
-        messageId: "m1",
-        partId: "p-subtask-spawn",
-        correlationKey: "part:m1:p-subtask-spawn",
-        status: "running",
-        agent: "build",
-        prompt: "Do work",
-        description: "Starting subagent",
-        startedAtMs: 100,
-      },
-    });
-
-    handleEvent({
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:02.350Z",
-      part: {
-        kind: "subagent",
-        messageId: "m2",
-        partId: "p-subtask-complete",
-        correlationKey: "session:m2:session-child-1",
-        status: "completed",
-        agent: "build",
-        prompt: "Do work",
-        description: "Done subtask",
-        externalSessionId: "session-child-1",
-        startedAtMs: 100,
-        endedAtMs: 300,
-      },
-    });
-
-    const subagentMessages = getSessionMessages(sessionsRef).filter(
-      (message) => message.role === "system" && message.meta?.kind === "subagent",
-    );
-    expect(subagentMessages).toHaveLength(1);
-    const subagent = subagentMessages[0];
-    if (subagent?.meta?.kind !== "subagent") {
-      throw new Error("Expected subagent meta");
-    }
-    expect(subagent.id).toBe("subagent:part:m1:p-subtask-spawn");
-    expect(subagent.meta.correlationKey).toBe("session:m2:session-child-1");
-    expect(subagent.meta.externalSessionId).toBe("session-child-1");
-    expect(subagent.meta.status).toBe("completed");
-    expect(subagent.meta.startedAtMs).toBe(100);
-    expect(subagent.meta.endedAtMs).toBe(300);
-  });
-
-  test("keeps session-scoped subagent updates separate when multiple same-prompt live rows exist", async () => {
-    const { handleEvent, sessionsRef } = await observeSession();
-
-    handleEvent({
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:02.300Z",
-      part: {
-        kind: "subagent",
-        messageId: "m1",
-        partId: "p-subtask-spawn-1",
-        correlationKey: "part:m1:p-subtask-spawn-1",
-        status: "running",
-        agent: "build",
-        prompt: "Do work",
-        description: "Starting subagent 1",
-        startedAtMs: 100,
-      },
-    });
-
-    handleEvent({
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:02.325Z",
-      part: {
-        kind: "subagent",
-        messageId: "m2",
-        partId: "p-subtask-spawn-2",
-        correlationKey: "part:m2:p-subtask-spawn-2",
-        status: "running",
-        agent: "build",
-        prompt: "Do work",
-        description: "Starting subagent 2",
-        startedAtMs: 120,
-      },
-    });
-
-    handleEvent({
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:02.350Z",
-      part: {
-        kind: "subagent",
-        messageId: "m3",
-        partId: "p-subtask-complete",
-        correlationKey: "session:m3:session-child-1",
-        status: "completed",
-        agent: "build",
-        prompt: "Do work",
-        description: "Done subtask",
-        externalSessionId: "session-child-1",
-        startedAtMs: 100,
-        endedAtMs: 300,
-      },
-    });
-
-    const subagentMessages = getSessionMessages(sessionsRef).filter(
-      (message) => message.role === "system" && message.meta?.kind === "subagent",
-    );
-    expect(subagentMessages).toHaveLength(3);
   });
 });

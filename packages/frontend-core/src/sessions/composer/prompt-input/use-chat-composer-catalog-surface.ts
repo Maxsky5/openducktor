@@ -9,9 +9,11 @@ import {
   retryRuntimeCatalog,
   resolveRuntimeCatalogSurface,
 } from "../../../queries/runtime-catalog";
-import { isMcpPromptReadRunning } from "../../../queries/use-runtime-catalog-query";
+import {
+  isMcpPromptReadRunning,
+  useRuntimeCatalogQuery,
+} from "../../../queries/use-runtime-catalog-query";
 import type { ChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
-import { useChatComposerRuntimeCatalogQuery } from "./use-chat-composer-runtime-catalog-query";
 
 type UseChatComposerCatalogSurfaceArgs<Catalog> = {
   promptInputRuntime: ChatComposerPromptInputRuntime;
@@ -31,10 +33,10 @@ export const useChatComposerCatalogSurface = <Catalog>({
   emptyCatalog,
 }: UseChatComposerCatalogSurfaceArgs<Catalog>) => {
   const queryClient = useQueryClient();
-  const catalogQuery = useChatComposerRuntimeCatalogQuery({
-    promptInputRuntime,
-    supports,
+  const catalogQuery = useRuntimeCatalogQuery({
+    runtimeRef: promptInputRuntime.state === "available" ? promptInputRuntime.runtimeRef : null,
     loadRuntimeCatalog,
+    enabled: supports,
   });
   const resolved = resolveRuntimeCatalogSurface(
     selectSurface(catalogQuery.data),

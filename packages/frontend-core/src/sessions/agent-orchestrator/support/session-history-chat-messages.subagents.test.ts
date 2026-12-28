@@ -42,7 +42,7 @@ describe("agent-orchestrator/support/session-history-chat-messages subagents", (
               kind: "subagent",
               messageId: "m-assistant",
               partId: "p-subagent-running",
-              correlationKey: "spawn:m-assistant:build:Do work",
+              correlationKey: "codex-subagent:m-assistant:build",
               status: "running",
               agent: "build",
               prompt: "Do work",
@@ -53,7 +53,7 @@ describe("agent-orchestrator/support/session-history-chat-messages subagents", (
               kind: "subagent",
               messageId: "m-assistant",
               partId: "p-subagent-completed",
-              correlationKey: "spawn:m-assistant:build:Do work",
+              correlationKey: "codex-subagent:m-assistant:build",
               status: "completed",
               agent: "build",
               prompt: "Do work",
@@ -67,8 +67,8 @@ describe("agent-orchestrator/support/session-history-chat-messages subagents", (
       ]),
     );
 
-    expect(subagent.id).toBe("subagent:spawn:m-assistant:build:Do work");
-    expect(subagent.meta.correlationKey).toBe("spawn:m-assistant:build:Do work");
+    expect(subagent.id).toBe("subagent:codex-subagent:m-assistant:build");
+    expect(subagent.meta.correlationKey).toBe("codex-subagent:m-assistant:build");
     expect(subagent.meta.status).toBe("completed");
     expect(subagent.meta.externalSessionId).toBe("session-child-1");
     expect(subagent.meta.startedAtMs).toBe(100);
@@ -89,7 +89,7 @@ describe("agent-orchestrator/support/session-history-chat-messages subagents", (
               kind: "subagent",
               messageId: "m-assistant",
               partId: "p-subagent-error",
-              correlationKey: "spawn:m-assistant:explorer:Read the file at ~/maxsky5.omp.json",
+              correlationKey: "codex-subagent:m-assistant:explorer",
               status: "error",
               agent: "explorer",
               prompt: "Read the file at ~/maxsky5.omp.json",
@@ -121,7 +121,7 @@ describe("agent-orchestrator/support/session-history-chat-messages subagents", (
             kind: "subagent",
             messageId: "m-assistant",
             partId: "p-subagent-running",
-            correlationKey: "part:m-assistant:p-subagent-running",
+            correlationKey: "codex-subagent:m-assistant:p-subagent-running",
             status: "running",
             agent: "explorer",
             prompt: "Read the file at ~/maxsky5.omp.json",
@@ -149,7 +149,7 @@ describe("agent-orchestrator/support/session-history-chat-messages subagents", (
     expect(subagentIndex).toBeLessThan(assistantIndex);
     expect(subagent.meta.status).toBe("running");
     expect(subagent.meta.externalSessionId).toBeUndefined();
-    expect(subagent.meta.correlationKey).toBe("part:m-assistant:p-subagent-running");
+    expect(subagent.meta.correlationKey).toBe("codex-subagent:m-assistant:p-subagent-running");
     expect(subagent.content).toContain("Read the file at ~/maxsky5.omp.json");
   });
 
@@ -166,7 +166,7 @@ describe("agent-orchestrator/support/session-history-chat-messages subagents", (
               kind: "subagent",
               messageId: "m-assistant-first",
               partId: "p-subagent-completed",
-              correlationKey: "session:m-assistant-first:session-child-1",
+              correlationKey: "codex-subagent:m-assistant-first:session-child-1",
               status: "completed",
               agent: "explorer",
               prompt: "Read the file at ~/maxsky5.omp.json",
@@ -187,7 +187,7 @@ describe("agent-orchestrator/support/session-history-chat-messages subagents", (
               kind: "subagent",
               messageId: "m-assistant-second",
               partId: "p-subagent-running",
-              correlationKey: "part:m-assistant-second:p-subagent-running",
+              correlationKey: "codex-subagent:m-assistant-second:p-subagent-running",
               status: "running",
               agent: "explorer",
               prompt: "Read the file at ~/maxsky5.omp.json",
@@ -201,8 +201,8 @@ describe("agent-orchestrator/support/session-history-chat-messages subagents", (
 
     expect(subagents).toHaveLength(2);
     expect(subagents.map((entry) => entry.meta.correlationKey)).toEqual([
-      "session:m-assistant-first:session-child-1",
-      "part:m-assistant-second:p-subagent-running",
+      "codex-subagent:m-assistant-first:session-child-1",
+      "codex-subagent:m-assistant-second:p-subagent-running",
     ]);
   });
 
@@ -219,7 +219,7 @@ describe("agent-orchestrator/support/session-history-chat-messages subagents", (
               kind: "subagent",
               messageId: "m-assistant",
               partId: "p-subagent-running",
-              correlationKey: "part:m-assistant:p-subagent-running",
+              correlationKey: "codex-subagent:m-assistant:p-subagent-running",
               status: "running",
               agent: "build",
               prompt: "Review changes",
@@ -230,7 +230,7 @@ describe("agent-orchestrator/support/session-history-chat-messages subagents", (
               kind: "subagent",
               messageId: "m-assistant",
               partId: "p-subagent-completed",
-              correlationKey: "session:m-assistant:session-child-1",
+              correlationKey: "codex-subagent:m-assistant:session-child-1",
               status: "completed",
               agent: "build",
               prompt: "Review changes",
@@ -244,8 +244,8 @@ describe("agent-orchestrator/support/session-history-chat-messages subagents", (
       ]),
     );
 
-    expect(subagent.id).toBe("subagent:session:m-assistant:session-child-1");
-    expect(subagent.meta.correlationKey).toBe("session:m-assistant:session-child-1");
+    expect(subagent.id).toBe("subagent:codex-subagent:m-assistant:session-child-1");
+    expect(subagent.meta.correlationKey).toBe("codex-subagent:m-assistant:session-child-1");
     expect(subagent.meta.status).toBe("completed");
     expect(subagent.meta.externalSessionId).toBe("session-child-1");
   });

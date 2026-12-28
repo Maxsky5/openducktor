@@ -23,9 +23,9 @@ import { ComputerUseToolMessage } from "./agent-chat-computer-use";
 import { AgentChatHtmlPreview } from "./agent-chat-html-preview";
 import { readHtmlPreviewToolCall } from "@openducktor/frontend-core/sessions/messages/html-preview-tool";
 import { AgentChatMarkdownRenderer } from "./agent-chat-markdown-renderer";
-import { roleLabel } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
+import { roleLabel } from "@openducktor/frontend-core/sessions/messages/message-formatting";
 import {
-  resolveInstructionsMessage,
+  isSystemPromptMessage,
   systemMessageLabel,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-kind";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
@@ -554,11 +554,10 @@ const renderSystemMessage = (
   systemPromptBody: string,
   sessionRuntimeKind: RuntimeKind | null,
 ): ReactElement | null => {
-  const instructions = resolveInstructionsMessage(message, systemPromptBody);
-  if (instructions) {
+  if (isSystemPromptMessage(message)) {
     return (
-      <SystemMessageDisclosure label={instructions.toggleLabel} text={instructions.markdown}>
-        <AgentChatMarkdownRenderer markdown={instructions.markdown} variant="compact" />
+      <SystemMessageDisclosure label="Show system prompt" text={systemPromptBody}>
+        <AgentChatMarkdownRenderer markdown={systemPromptBody} variant="compact" />
       </SystemMessageDisclosure>
     );
   }

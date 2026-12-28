@@ -3,7 +3,6 @@ import {
   type AgentSessionRecord,
   formatSessionId,
   parseSessionId,
-  REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
   REMOTE_SESSION_MENTIONS_CAPABILITY,
   type SessionDirectoryEntry,
   type SessionDirectoryListInput,
@@ -13,7 +12,7 @@ import {
   type WorkspaceSession,
 } from "@openducktor/contracts";
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { connectionHost, connectionOf } from "../connection/client-connection";
+import { connectionHost } from "../connection/client-connection";
 import { useHostCapability } from "../connection/use-host-capability";
 import { errorMessage } from "../lib/errors";
 import { loadSessionDirectoryEntry, sideChatDirectoryInput } from "./session-directory-entry-batch";
@@ -21,8 +20,6 @@ import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query"
 import { workspaceListQueryOptions } from "./workspace";
 
 const SESSION_SEARCH_LIMIT = 5;
-/** Older hosts do not exclude the current session, so ask for one extra entry to keep 5 rows. */
-const LEGACY_SESSION_SEARCH_LIMIT = 6;
 const SESSION_SEARCH_STALE_TIME_MS = 30_000;
 
 export type SessionDirectorySearchQueryKey = readonly [
@@ -72,11 +69,6 @@ export const matchesSessionDirectorySearchScope = (
   queryKey[2] === "search" &&
   queryKey[3] === contextKey;
 
-/** True when the connected host supports `context` ranking on `session_directory_list`. */
-export const supportsSessionDirectoryContext = (queryClient: QueryClient): boolean =>
-  connectionOf(queryClient).host.hasCapability?.(REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY) !==
-  false;
-
 /**
  * Sessions matching the query, ordered by match class, context scope, field priority, text match
  * quality, and recency. A bare `@` query (`""`) with context reads only the current workspace (and
@@ -91,17 +83,16 @@ export const sessionDirectorySearchQueryOptions = (
   queryOptions<SessionDirectoryEntry[]>({
     queryKey: sessionDirectoryQueryKeys.search(workspaceId, query, context),
     queryFn: async () => {
-      const supportsContext = supportsSessionDirectoryContext(queryClient);
-      const currentContextOnly = query.length === 0 && supportsContext && Boolean(context);
+      const currentContextOnly = query.length === 0 && Boolean(context);
       const input: SessionDirectoryListInput = {
         workspaceId,
         query,
         ...sideChatDirectoryInput(queryClient),
         allWorkspaces: !currentContextOnly,
         order: "relevance",
-        limit: supportsContext ? SESSION_SEARCH_LIMIT : LEGACY_SESSION_SEARCH_LIMIT,
+        limit: SESSION_SEARCH_LIMIT,
       };
-      if (supportsContext && context) {
+      if (context) {
         input.context = context;
         if (currentContextOnly && context.kind === "task") {
           input.taskId = context.taskId;

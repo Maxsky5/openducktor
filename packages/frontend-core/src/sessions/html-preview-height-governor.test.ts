@@ -3,7 +3,7 @@ import { createHtmlPreviewHeightGovernor } from "./html-preview-height-governor"
 
 describe("createHtmlPreviewHeightGovernor", () => {
   test("clamps heights to configured bounds and skips duplicate values", () => {
-    const governor = createHtmlPreviewHeightGovernor({ minHeight: 80, maxHeight: 2000 });
+    const governor = createHtmlPreviewHeightGovernor({ maxHeight: 2000 });
 
     expect(governor.accept(0)).toBeNull();
     expect(governor.accept(Number.NaN)).toBeNull();
@@ -23,7 +23,6 @@ describe("createHtmlPreviewHeightGovernor", () => {
       clock += 16;
       height += 10;
       expect(governor.accept(height)).toBe(height);
-      expect(governor.isGrowthFrozen()).toBe(false);
     }
     expect(height).toBe(300);
   });
@@ -32,10 +31,6 @@ describe("createHtmlPreviewHeightGovernor", () => {
     let clock = 1000;
     const governor = createHtmlPreviewHeightGovernor({
       now: () => clock,
-      repeatGrowthLimit: 10,
-      repeatGrowthDurationMs: 1_000,
-      repeatStepMaxPx: 64,
-      freezeRecoveryQuietMs: 1_000,
     });
 
     let height = 200;
@@ -45,13 +40,11 @@ describe("createHtmlPreviewHeightGovernor", () => {
       clock += 50;
       height += 20;
       expect(governor.accept(height)).toBe(height);
-      expect(governor.isGrowthFrozen()).toBe(false);
     }
 
     clock += 50;
     height += 20;
     expect(governor.accept(height)).toBeNull();
-    expect(governor.isGrowthFrozen()).toBe(true);
 
     // Ongoing runaway reports stay blocked, while shrinking still works.
     clock += 50;
@@ -61,11 +54,9 @@ describe("createHtmlPreviewHeightGovernor", () => {
     // Once growth attempts stay quiet past the cooldown, settled updates work again.
     clock += 1_500;
     expect(governor.accept(500)).toBe(500);
-    expect(governor.isGrowthFrozen()).toBe(false);
 
     // Resetting clears the circuit breaker immediately for a new document.
     governor.reset();
-    expect(governor.isGrowthFrozen()).toBe(false);
     expect(governor.accept(420)).toBe(420);
   });
 
@@ -74,7 +65,6 @@ describe("createHtmlPreviewHeightGovernor", () => {
     const governor = createHtmlPreviewHeightGovernor({
       now: () => clock,
       maxChangesPerWindow: 4,
-      windowMs: 1000,
     });
 
     expect(governor.accept(200)).toBe(200);
@@ -82,7 +72,6 @@ describe("createHtmlPreviewHeightGovernor", () => {
     expect(governor.accept(200)).toBe(200);
     expect(governor.accept(400)).toBe(400);
     expect(governor.accept(500)).toBeNull();
-    expect(governor.isGrowthFrozen()).toBe(false);
 
     clock += 1001;
     expect(governor.accept(500)).toBe(500);
@@ -113,7 +102,6 @@ describe("createHtmlPreviewHeightGovernor", () => {
     }
 
     expect(lastImmediate).toBe(690);
-    expect(governor.isGrowthFrozen()).toBe(false);
     expect(deferred).toEqual([]);
     expect(scheduled).not.toBeNull();
 
@@ -124,7 +112,6 @@ describe("createHtmlPreviewHeightGovernor", () => {
     flush.run();
 
     expect(deferred).toEqual([900]);
-    expect(governor.isGrowthFrozen()).toBe(false);
   });
 
   test("cancels a pending deferred flush on reset or dispose", () => {
@@ -134,7 +121,6 @@ describe("createHtmlPreviewHeightGovernor", () => {
     const governor = createHtmlPreviewHeightGovernor({
       now: () => clock,
       maxChangesPerWindow: 2,
-      windowMs: 1_000,
       onDeferredHeight: (height) => deferred.push(height),
       schedule: () => () => {
         canceledCount += 1;
@@ -164,7 +150,6 @@ describe("createHtmlPreviewHeightGovernor", () => {
     const governor = createHtmlPreviewHeightGovernor({
       now: () => clock,
       maxChangesPerWindow: 2,
-      windowMs: 1_000,
       onDeferredHeight: (height) => deferred.push(height),
       schedule: (callback) => {
         flushes.push(callback);

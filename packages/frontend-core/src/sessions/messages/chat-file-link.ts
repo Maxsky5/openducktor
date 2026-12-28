@@ -160,7 +160,7 @@ function resolveWorktreeFile(input: string, rootPath: string, root: ChatFileRoot
   const hasDrive = isWindowsChatPath(path);
   if (path.startsWith("//") || path.startsWith("\\\\"))
     return invalid("Network file paths are not supported.");
-  if ((hasDrive && (!windows || !/^[a-z]:\//i.test(path))) || (windows && path.startsWith("/")))
+  if ((hasDrive && !windows) || (windows && path.startsWith("/")))
     return invalid(ROOT_ERRORS[root].platform);
   if (!path || path.endsWith("/") || /(?:^|\/)\.{1,2}$/.test(path))
     return invalid("The destination must name a file.");
@@ -175,17 +175,15 @@ function resolveWorktreeFile(input: string, rootPath: string, root: ChatFileRoot
   if (!parts) return invalid(ROOT_ERRORS[root].leaves);
   const rootParts = segments(windows ? rootPath.replaceAll("\\", "/") : rootPath);
   if (!rootParts) return invalid(ROOT_ERRORS[root].invalid);
-  if (absolute) {
-    // Compare a root prefix; contained files have additional path segments.
-    // react-doctor-disable-next-line react-doctor/js-length-check-first
-    const matchesRoot = rootParts.every((part, index) =>
-      windows ? part.toLowerCase() === parts[index]?.toLowerCase() : part === parts[index],
-    );
-    if (!matchesRoot) {
-      return resolveLocalFile(input);
-    }
-    parts.splice(0, rootParts.length);
+  // Compare a root prefix; contained files have additional path segments.
+  // react-doctor-disable-next-line react-doctor/js-length-check-first
+  const matchesRoot = rootParts.every((part, index) =>
+    windows ? part.toLowerCase() === parts[index]?.toLowerCase() : part === parts[index],
+  );
+  if (!matchesRoot) {
+    return resolveLocalFile(input);
   }
+  parts.splice(0, rootParts.length);
   if (!parts.length) return invalid("The destination must name a file.");
   return { kind: "file", file: { rootPath, relativePath: parts.join("/") } };
 }

@@ -2,26 +2,8 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { lazy, type MouseEvent, type ReactElement, Suspense } from "react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
-import {
-  createTestClientConnection,
-  createTestHostConnection,
-} from "@openducktor/frontend-core/test-support/test-client-connection";
-import { QueryProvider } from "@/test-utils/query-provider";
 import { agentAssetsPageLoader, usagePageLoader } from "@/pages";
 import { SidebarFooterLinks, SidebarNavigation } from "./sidebar-navigation";
-
-/** The footer links on a host that serves the given optional capabilities. */
-const footerLinks = (capabilities?: readonly string[]) => (
-  <QueryProvider
-    connection={createTestClientConnection({
-      host: createTestHostConnection(
-        capabilities ? { hasCapability: (capability) => capabilities.includes(capability) } : {},
-      ),
-    })}
-  >
-    <SidebarFooterLinks />
-  </QueryProvider>
-);
 
 type RoutePath = "/sessions" | "/kanban";
 
@@ -127,7 +109,11 @@ describe("SidebarNavigation", () => {
   });
 
   test("shows Usage, Workflows, then Agent assets, as footer icon links", () => {
-    render(<MemoryRouter initialEntries={["/kanban"]}>{footerLinks()}</MemoryRouter>);
+    render(
+      <MemoryRouter initialEntries={["/kanban"]}>
+        <SidebarFooterLinks />
+      </MemoryRouter>,
+    );
 
     const links = screen.getAllByRole("link");
     expect(links.map((link) => link.getAttribute("aria-label"))).toEqual([
@@ -142,7 +128,11 @@ describe("SidebarNavigation", () => {
     const usage = spyOn(usagePageLoader, "preload").mockImplementation(() => {});
     const agentAssets = spyOn(agentAssetsPageLoader, "preload").mockImplementation(() => {});
     try {
-      render(<MemoryRouter initialEntries={["/kanban"]}>{footerLinks()}</MemoryRouter>);
+      render(
+        <MemoryRouter initialEntries={["/kanban"]}>
+          <SidebarFooterLinks />
+        </MemoryRouter>,
+      );
       expect(usage).not.toHaveBeenCalled();
 
       fireEvent.pointerEnter(screen.getByRole("link", { name: "Usage" }));
@@ -157,20 +147,11 @@ describe("SidebarNavigation", () => {
     }
   });
 
-  test("leaves out Agent assets on a remote host that does not serve them", () => {
-    render(<MemoryRouter initialEntries={["/kanban"]}>{footerLinks([])}</MemoryRouter>);
-
-    expect(screen.getAllByRole("link").map((link) => link.getAttribute("aria-label"))).toEqual([
-      "Usage",
-      "Workflows",
-    ]);
-  });
-
   test("selects the Workflows footer link on the editor routes of a workflow", () => {
     render(
       <MemoryRouter initialEntries={["/workflows/review-flow/versions/2"]}>
         <SidebarNavigation />
-        {footerLinks()}
+        <SidebarFooterLinks />
       </MemoryRouter>,
     );
 
@@ -186,7 +167,7 @@ describe("SidebarNavigation", () => {
     render(
       <MemoryRouter initialEntries={["/kanban"]}>
         <SidebarNavigation />
-        {footerLinks()}
+        <SidebarFooterLinks />
         <CurrentRouteProbe />
       </MemoryRouter>,
     );

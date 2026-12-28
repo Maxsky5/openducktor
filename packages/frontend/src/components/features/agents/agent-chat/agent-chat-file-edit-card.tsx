@@ -9,7 +9,7 @@ import { PierreFilePairDiffViewer } from "@/components/features/agents/pierre-fi
 import { Badge } from "@/components/ui/badge";
 import { FileTypeIcon } from "@/components/ui/file-type-icon";
 import { cn } from "@/lib/utils";
-import type { FileEditData } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
+import type { FileEditData } from "@openducktor/frontend-core/sessions/messages/file-edit-tool";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import {
   FILE_DIFF_UNAVAILABLE_MESSAGE,

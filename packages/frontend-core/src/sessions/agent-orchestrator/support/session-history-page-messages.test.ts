@@ -239,14 +239,14 @@ describe("session-history-page-messages", () => {
           },
         },
         {
-          id: "subagent:session:sub-1",
+          id: "subagent:codex-subagent:parent:sub-1",
           role: "system",
           content: "Subagent (research): Done",
           timestamp: "2026-12-20T08:05:10.000Z",
           meta: {
             kind: "subagent",
             partId: "sub-part-end",
-            correlationKey: "session:sub-1",
+            correlationKey: "codex-subagent:parent:sub-1",
             externalSessionId: "sub-1",
             status: "completed",
             endedAtMs: 2000,
@@ -695,7 +695,7 @@ describe("session-history-page-messages", () => {
         makeAssistantMessage("m-3", 3, "Intervening reply"),
         makeSubagentMessage("m-4", 4, {
           partId: "sub-end",
-          correlationKey: "session:sub-1",
+          correlationKey: "codex-subagent:parent:sub-1",
           externalSessionId: "sub-1",
           status: "completed",
           endedAtMs: 2000,
@@ -736,7 +736,7 @@ describe("session-history-page-messages", () => {
       makeHistoryMessage("u-2", 4, "Second prompt"),
       makeSubagentMessage("m-3", 5, {
         partId: "sub-end",
-        correlationKey: "session:sub-1",
+        correlationKey: "codex-subagent:parent:sub-1",
         externalSessionId: "sub-1",
         status: "completed",
         endedAtMs: 2000,
@@ -786,7 +786,7 @@ describe("session-history-page-messages", () => {
       "u-0",
       "m-2",
       "u-2",
-      "subagent:session:sub-1",
+      "subagent:codex-subagent:parent:sub-1",
     ]);
   });
 });

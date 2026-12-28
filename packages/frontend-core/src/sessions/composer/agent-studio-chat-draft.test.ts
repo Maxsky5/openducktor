@@ -62,14 +62,6 @@ describe("Agent Studio chat draft adapter", () => {
     expect(agentStudioChatDraftScopeKey("workspace", scope())).toBe("workspace:task-1:planner:new");
   });
 
-  test("isolates the same draft scope across workspaces", () => {
-    const selectedScope = scope({ session: session("session-1") });
-
-    expect(agentStudioChatDraftScopeKey("workspace-a", selectedScope)).not.toBe(
-      agentStudioChatDraftScopeKey("workspace-b", selectedScope),
-    );
-  });
-
   test("uses stable persistence targets for equivalent session identities", () => {
     const selectedSession = session("session-1");
     const drafts = createDraftStore();
@@ -79,24 +71,6 @@ describe("Agent Studio chat draft adapter", () => {
       taskId: "task-1",
       session: selectedSession,
     });
-    const refreshed = createAgentStudioChatDraftPersistence({
-      drafts,
-      workspaceId: "workspace",
-      taskId: "task-1",
-      session: { ...selectedSession },
-    });
-    const otherWorkspace = createAgentStudioChatDraftPersistence({
-      drafts,
-      workspaceId: "other-workspace",
-      taskId: "task-1",
-      session: selectedSession,
-    });
-
-    expect(first).not.toBeNull();
-    expect(refreshed).not.toBeNull();
-    expect(otherWorkspace).not.toBeNull();
-    expect(first?.targetKey).toBe(refreshed?.targetKey);
-    expect(first?.targetKey).not.toBe(otherWorkspace?.targetKey);
     expect(first?.targetKey).toBe(
       toAgentChatDraftStorageKey({ workspaceId: "workspace", ...selectedSession }),
     );

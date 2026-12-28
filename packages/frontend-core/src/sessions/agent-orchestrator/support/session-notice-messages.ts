@@ -10,7 +10,7 @@ const buildSessionNoticeMessage = ({
   content,
   meta,
 }: {
-  id?: string;
+  id?: string | undefined;
   timestamp: string;
   content: string;
   meta: SessionNoticeMeta;
@@ -59,23 +59,16 @@ export const buildSessionErrorNoticeMessage = (
   id?: string,
   usageLimit?: AgentSessionUsageLimit,
 ): AgentChatMessage => {
-  const input: Parameters<typeof buildSessionNoticeMessage>[0] = {
-    timestamp,
-    content: message,
-    meta: {
-      kind: "session_notice",
-      tone: "error",
-      reason: "session_error",
-      title: "Error",
-    },
+  const meta: Extract<SessionNoticeMeta, { reason: "session_error" }> = {
+    kind: "session_notice",
+    tone: "error",
+    reason: "session_error",
+    title: "Error",
   };
-  if (id) {
-    input.id = id;
+  if (usageLimit) {
+    meta.usageLimit = usageLimit;
   }
-  if (usageLimit && input.meta.reason === "session_error") {
-    input.meta.usageLimit = usageLimit;
-  }
-  return buildSessionNoticeMessage(input);
+  return buildSessionNoticeMessage({ id, timestamp, content: message, meta });
 };
 
 /** The notice of a turn warning. The completion id of the turn makes its id. */
@@ -109,15 +102,7 @@ const buildSessionCompactionNoticeMessage = (
   if (summary) {
     meta.summary = summary;
   }
-  const input: Parameters<typeof buildSessionNoticeMessage>[0] = {
-    timestamp,
-    content: message,
-    meta,
-  };
-  if (id) {
-    input.id = id;
-  }
-  return buildSessionNoticeMessage(input);
+  return buildSessionNoticeMessage({ id, timestamp, content: message, meta });
 };
 
 export const buildSessionCompactedNoticeMessage = (

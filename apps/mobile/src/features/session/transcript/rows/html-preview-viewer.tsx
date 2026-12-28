@@ -1,7 +1,4 @@
-import {
-  HTML_PREVIEW_MIN_CONTENT_HEIGHT,
-  HTML_PREVIEW_MOBILE_MAX_INLINE_HEIGHT,
-} from "@openducktor/contracts";
+import { HTML_PREVIEW_MOBILE_MAX_INLINE_HEIGHT } from "@openducktor/contracts";
 import { createHtmlPreviewHeightGovernor } from "@openducktor/frontend-core/sessions/html-preview-height-governor";
 import {
   type ComponentProps,
@@ -149,7 +146,6 @@ export const HtmlPreviewViewer = memo(function HtmlPreviewViewer({
   // oxlint-disable-next-line react/refs -- the governor calls back only from its deferred height timer, never during render
   const [governor] = useState(() =>
     createHtmlPreviewHeightGovernor({
-      minHeight: HTML_PREVIEW_MIN_CONTENT_HEIGHT,
       maxHeight: HTML_PREVIEW_MOBILE_MAX_INLINE_HEIGHT,
       onDeferredHeight: (height) => {
         if (latestRef.current.scroll !== "inline") return;

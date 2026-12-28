@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { ComponentProps, ReactElement } from "react";
 import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
-import type { FileEditData } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
+import type { FileEditData } from "@openducktor/frontend-core/sessions/messages/file-edit-tool";
 import type { AgentOperationsContextValue } from "@openducktor/frontend-core/types/session-slices";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { extractAllFileEditData } from "@openducktor/frontend-core/sessions/messages/file-edit-tool";

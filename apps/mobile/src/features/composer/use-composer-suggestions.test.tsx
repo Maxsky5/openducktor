@@ -40,7 +40,6 @@ const setup = (first: ComposerTrigger, commands: AgentSlashCommand[] = []) => {
   const promptInput = (slashCommands: AgentSlashCommand[]): SessionPromptInput => ({
     slashCommands: {
       supportsSlashCommands: true,
-      slashCommandCatalog: { commands: slashCommands },
       slashCommands,
       slashCommandsError: null,
       isSlashCommandsLoading: false,
@@ -48,14 +47,12 @@ const setup = (first: ComposerTrigger, commands: AgentSlashCommand[] = []) => {
       retrySlashCommands: null,
     },
     skills: {
-      skillCatalog: { skills: [] },
       skills: [],
       skillsError: null,
       isSkillsLoading: false,
       retrySkills: null,
     },
     subagents: {
-      subagentCatalog: { subagents },
       subagents,
       subagentsError: null,
       isSubagentsLoading: false,

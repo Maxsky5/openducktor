@@ -57,6 +57,36 @@ const resolve = async (
   return policy;
 };
 
+const blockedSpeed = {
+  key: "session-1",
+  choice: "fast",
+  levels: [{ id: "fast", label: "Fast" }],
+  blockedReason: "Fast mode requires an active plan.",
+  pending: false,
+  disabled: false,
+  error: null,
+  onChange: () => {},
+};
+
+const codex: AgentModelCatalog["models"][number] = {
+  id: "codex-model",
+  modelId: "codex-model",
+  modelName: "Codex model",
+  providerId: "openai",
+  providerName: "OpenAI",
+  variants: [],
+  attachmentSupport: { image: true, audio: false, video: false, pdf: false },
+};
+const claude = {
+  ...codex,
+  id: "claude-model",
+  modelId: "claude-model",
+  modelName: "Claude model",
+  providerId: "claude",
+  providerName: "Claude",
+  attachmentSupport: { ...codex.attachmentSupport!, pdf: true },
+};
+
 describe("useComposerPolicy", () => {
   test("applies the rules of a picked command to a typed /goal that runs as the command", async () => {
     const pendingSendItems = [
@@ -234,24 +264,6 @@ describe("useComposerPolicy", () => {
   });
 
   test("uses the handoff model for attachments until the user cancels the handoff", async () => {
-    const codex: AgentModelCatalog["models"][number] = {
-      id: "codex-model",
-      modelId: "codex-model",
-      modelName: "Codex model",
-      providerId: "openai",
-      providerName: "OpenAI",
-      variants: [],
-      attachmentSupport: { image: true, audio: false, video: false, pdf: false },
-    };
-    const claude = {
-      ...codex,
-      id: "claude-model",
-      modelId: "claude-model",
-      modelName: "Claude model",
-      providerId: "claude",
-      providerName: "Claude",
-      attachmentSupport: { ...codex.attachmentSupport!, pdf: true },
-    };
     const pdf = createComposerAttachment({
       name: "brief.pdf",
       kind: "pdf",
@@ -296,16 +308,7 @@ describe("useComposerPolicy", () => {
   test("blocks send when a non-standard speed is blocked by account availability", async () => {
     const blocked = await resolve({
       model: model({
-        speed: {
-          key: "session-1",
-          choice: "fast",
-          levels: [{ id: "fast", label: "Fast" }],
-          blockedReason: "Fast mode requires an active plan.",
-          pending: false,
-          disabled: false,
-          error: null,
-          onChange: () => {},
-        },
+        speed: blockedSpeed,
       }),
     });
     expect(blocked.sendDisabled).toBe(true);
@@ -313,16 +316,7 @@ describe("useComposerPolicy", () => {
 
     const standard = await resolve({
       model: model({
-        speed: {
-          key: "session-1",
-          choice: "standard",
-          levels: [{ id: "fast", label: "Fast" }],
-          blockedReason: "Fast mode requires an active plan.",
-          pending: false,
-          disabled: false,
-          error: null,
-          onChange: () => {},
-        },
+        speed: { ...blockedSpeed, choice: "standard" },
       }),
     });
     expect(standard.sendDisabled).toBe(false);
@@ -330,17 +324,6 @@ describe("useComposerPolicy", () => {
   });
 
   test("keeps active-turn steering enabled when next-turn speed is blocked", async () => {
-    const blockedSpeed = {
-      key: "session-1",
-      choice: "fast",
-      levels: [{ id: "fast", label: "Fast" }],
-      blockedReason: "Fast mode requires an active plan.",
-      pending: false,
-      disabled: false,
-      error: null,
-      onChange: () => {},
-    };
-
     const steerPrimary = await resolve({
       primaryMode: "steer",
       model: model({
@@ -380,24 +363,14 @@ describe("useComposerPolicy", () => {
   });
 
   test("offers audio for a steer without allowing it on the next turn", async () => {
-    const next = {
-      id: "next",
-      providerId: "test",
-      providerName: "Test",
-      modelId: "next",
-      modelName: "Next",
-      variants: [],
-      attachmentSupport: { image: true, audio: false, video: false, pdf: false },
-    };
     const running = {
-      ...next,
+      ...codex,
       id: "running",
-      modelId: "running",
-      attachmentSupport: { ...next.attachmentSupport, audio: true },
+      attachmentSupport: { ...codex.attachmentSupport!, audio: true },
     };
     const session = model({
       isSessionWorking: true,
-      selectedModelDescriptor: next,
+      selectedModelDescriptor: codex,
       runningTurnModel: running,
     });
     const draft = {
@@ -416,7 +389,7 @@ describe("useComposerPolicy", () => {
     for (const input of [
       { model: { ...session, foregroundTurnActive: false } },
       { model: { ...session, steerBlockedReason: "Cannot steer" } },
-      { model: session, handoffSelection: { descriptor: next, supportsAttachments: true } },
+      { model: session, handoffSelection: { descriptor: codex, supportsAttachments: true } },
     ]) {
       expect((await resolve(input)).steerAttachmentSupport).toBeUndefined();
     }
@@ -440,24 +413,6 @@ describe("useComposerPolicy", () => {
       blockedReason: null,
     });
 
-    const codex = {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT-5",
-      variants: [],
-      attachmentSupport: { image: true, audio: false, video: false, pdf: false },
-    };
-    const claude = {
-      id: "anthropic/claude-sonnet-4",
-      providerId: "anthropic",
-      providerName: "Anthropic",
-      modelId: "claude-sonnet-4",
-      modelName: "Claude Sonnet 4",
-      variants: [],
-      attachmentSupport: { image: true, audio: false, video: false, pdf: true },
-    };
     const pdf = {
       id: "att-pdf",
       name: "spec.pdf",
@@ -501,10 +456,6 @@ describe("useComposerPolicy", () => {
 });
 
 describe("useComposerPolicy prediction", () => {
-  const emptyDraft = (): AgentChatComposerDraft => ({
-    segments: [createTextSegment("", "text-1")],
-    attachments: [],
-  });
   const prediction = () => {
     const dismissed: string[] = [];
     return {
@@ -518,7 +469,7 @@ describe("useComposerPolicy prediction", () => {
 
   test("offers the prediction of an idle session with an empty draft", async () => {
     const { model: composerPrediction, dismissed } = prediction();
-    const policy = await resolve({ model: model({ composerPrediction }), draft: emptyDraft() });
+    const policy = await resolve({ model: model({ composerPrediction }), draft: textDraft("") });
 
     expect(policy.prediction?.text).toBe("Run the tests");
     policy.prediction?.suppress();
@@ -532,7 +483,7 @@ describe("useComposerPolicy prediction", () => {
         canSend: false,
         isSettling: true,
       }),
-      draft: emptyDraft(),
+      draft: textDraft(""),
     });
 
     expect(policy.prediction?.text).toBe("Run the tests");
@@ -601,14 +552,7 @@ describe("useComposerPolicy prediction", () => {
       {
         model: model({ composerPrediction: prediction().model }),
         handoffSelection: {
-          descriptor: {
-            id: "claude-model",
-            modelId: "claude-model",
-            modelName: "Claude model",
-            providerId: "claude",
-            providerName: "Claude",
-            variants: [],
-          },
+          descriptor: claude,
           supportsAttachments: true,
         },
       },
@@ -646,7 +590,7 @@ describe("useComposerPolicy prediction", () => {
       },
     ],
   ])("offers no prediction with %s", async (_label, input) => {
-    const policy = await resolve({ draft: emptyDraft(), ...input });
+    const policy = await resolve({ draft: textDraft(""), ...input });
 
     expect(policy.prediction).toBeNull();
   });

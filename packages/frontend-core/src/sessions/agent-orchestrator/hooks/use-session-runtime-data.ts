@@ -26,7 +26,7 @@ import { isMatchingFreshCodexSessionAwaitingKickoff } from "../support/fresh-cod
 import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import { resolveSessionRuntimeDataRefs } from "../support/session-runtime-data-refs";
 import {
-  resolveAgentSessionRuntimePolicyFromSnapshot,
+  resolveCodexSessionRuntimePolicy,
   resolveSettingsIndependentAgentSessionRuntimePolicy,
 } from "../support/session-runtime-policy";
 import { resolveSessionRuntimeScope } from "../support/session-runtime-scope";
@@ -187,13 +187,12 @@ function useWorkflowSessionRuntimePolicy(
       const workflowRole = selectedRole
         ? taskQuery.data?.taskWorkflow.catalogRole(selectedRole)
         : undefined;
-      const policyInput: Parameters<typeof resolveAgentSessionRuntimePolicyFromSnapshot>[0] = {
-        ...runtimePolicyTarget,
-        snapshot: settingsSnapshot,
-      };
-      if (workflowRole) policyInput.workflowRole = workflowRole;
       return {
-        runtimePolicy: resolveAgentSessionRuntimePolicyFromSnapshot(policyInput),
+        runtimePolicy: resolveCodexSessionRuntimePolicy({
+          sessionScope: runtimePolicyTarget.sessionScope,
+          snapshot: settingsSnapshot,
+          workflowRole,
+        }),
         error: null,
       };
     } catch (error) {

@@ -108,10 +108,6 @@ export type UserMessageOrigin =
   | { kind: "tools" }
   | { kind: "automation"; name: string };
 
-/** True for a message that another agent or outside tools sent, which shows as an agent message. */
-const isFromAgent = (origin: UserMessageOrigin | null): boolean =>
-  origin?.kind === "session" || origin?.kind === "tools";
-
 /** The words before the sender of a queued message that another agent or the tools sent. */
 export const QUEUED_AGENT_MESSAGE_SENDER_PREFIX = "From";
 
@@ -263,8 +259,6 @@ export type UserMessageContent = {
   isUnread: boolean;
   /** Who sent a message that the user did not type, or null for a message of the user. */
   origin: UserMessageOrigin | null;
-  /** True when another agent or outside tools sent the message: it shows as an agent message. */
-  fromAgent: boolean;
   /** True when the message shows a bubble: text, chips, or files. */
   hasBody: boolean;
   /** The cited passages that the message carries after its text. */
@@ -395,9 +389,7 @@ const buildUserMessageContentNodes = (
   } else {
     let cursor = 0;
     for (const range of inlineRanges) {
-      if (range.start < cursor || range.start > rawText.length || range.end > rawText.length) {
-        continue;
-      }
+      if (range.start < cursor) continue;
       pushText(nodes, rawText.slice(cursor, range.start), `text-${cursor}`);
       nodes.push({ kind: "reference", key: `reference-${range.start}`, part: range.part });
       renderedInline.add(range.part);
@@ -529,7 +521,6 @@ export const buildUserMessageContent = (
     attachments,
     isUnread: meta ? awaitsRuntime(meta.state) : false,
     origin,
-    fromAgent: isFromAgent(origin),
     hasBody: contentNodes !== null || attachments.length > 0,
     citations,
     reviewComments,
@@ -563,10 +554,6 @@ export type QueuedMessageContent = {
    */
   items: QueuedMessageItem[];
   origin: UserMessageOrigin | null;
-  /** True when another agent or outside tools sent the message. */
-  fromAgent: boolean;
-  /** True when the message has text, chips, or files to show. */
-  hasBody: boolean;
 };
 
 /** The message part that an item reads as, for the space after a command. */
@@ -617,8 +604,6 @@ export const buildQueuedMessageContent = (
   return {
     items,
     origin,
-    fromAgent: isFromAgent(origin),
-    hasBody: items.length > 0 || parts.some((part) => part.kind === "attachment"),
   };
 };
 

@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { createSettingsSnapshotFixture } from "../../../test-support/shared-test-fixtures";
 import {
-  resolveAgentSessionRuntimePolicyFromSnapshot,
+  resolveCodexSessionRuntimePolicy,
   resolveRuntimeSessionContextRef,
+  resolveSettingsIndependentAgentSessionRuntimePolicy,
 } from "./session-runtime-policy";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
@@ -29,8 +30,7 @@ describe("session runtime policy", () => {
     });
 
     expect(
-      resolveAgentSessionRuntimePolicyFromSnapshot({
-        runtimeKind: "codex",
+      resolveCodexSessionRuntimePolicy({
         sessionScope: { kind: "repository", workspaceId: "workspace-1" },
         snapshot,
       }),
@@ -47,18 +47,9 @@ describe("session runtime policy", () => {
   });
 
   test("gives an Antigravity session a policy without settings", () => {
-    expect(
-      resolveAgentSessionRuntimePolicyFromSnapshot({
-        runtimeKind: "antigravity",
-        sessionScope: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "qa",
-        },
-        snapshot: createSettingsSnapshotFixture(),
-      }),
-    ).toEqual({ kind: "antigravity" });
+    expect(resolveSettingsIndependentAgentSessionRuntimePolicy("antigravity")).toEqual({
+      kind: "antigravity",
+    });
   });
 
   test("does not infer repository scope for an unbound session", async () => {

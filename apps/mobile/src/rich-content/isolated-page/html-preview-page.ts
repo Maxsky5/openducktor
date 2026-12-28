@@ -110,7 +110,6 @@ export const buildHtmlPreviewWrapper = ({
   });
   const pageHtml = buildHtmlPreviewDocument(html, themeCss, {
     containScroll: isInline,
-    maxContentHeight: HTML_PREVIEW_MOBILE_MAX_INLINE_HEIGHT,
     allowVerticalScrollAtMaxHeight: false,
   });
   return `<!doctype html>

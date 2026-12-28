@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ToolMeta } from "./agent-chat-message-card-model.types";
+import { createToolMeta as meta } from "../../test-support/agent-chat-transcript-fixtures";
 import {
   countTextLines,
   isShellCommandCall,
@@ -13,16 +13,6 @@ import {
   readShellCommandTitle,
   splitLeadingDirectoryChange,
 } from "./shell-command-call";
-
-const meta = (overrides: Partial<ToolMeta> = {}): ToolMeta => ({
-  kind: "tool",
-  partId: "part-1",
-  callId: "call-1",
-  tool: "bash",
-  toolType: "bash",
-  status: "completed",
-  ...overrides,
-});
 
 describe("shell command calls", () => {
   test("says when the output of a running command shows, by its runtime", () => {

@@ -13,15 +13,11 @@ import {
 } from "@openducktor/core";
 import { SideChatContext, type SideChatScope } from "../../side-chats";
 import { use, useMemo } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { toReusablePromptSlashCommand } from "../../send/agent-chat-reusable-prompts";
-import {
-  resolveRuntimeCatalogSurface,
-  retryRuntimeCatalog,
-} from "../../../queries/runtime-catalog";
-import { isMcpPromptReadRunning } from "../../../queries/use-runtime-catalog-query";
 import type { ChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
-import { useChatComposerRuntimeCatalogQuery } from "./use-chat-composer-runtime-catalog-query";
+import { useChatComposerCatalogSurface } from "./use-chat-composer-catalog-surface";
+
+const EMPTY_SLASH_COMMAND_CATALOG: AgentSlashCommandCatalog = { commands: [] };
 
 const SIDE_COMMAND: AgentSlashCommand = {
   id: "system:side",
@@ -41,8 +37,8 @@ const SIDE_COMMAND: AgentSlashCommand = {
 export const mergeSlashCommands = (
   runtimeSlashCommands: AgentSlashCommand[],
   reusablePromptSlashCommands: AgentSlashCommand[],
-  systemSlashCommands: AgentSlashCommand[] = [],
-  openDucktorTriggers: ReadonlySet<string> = RESERVED_SYSTEM_SLASH_COMMAND_TRIGGERS,
+  systemSlashCommands: AgentSlashCommand[],
+  openDucktorTriggers: ReadonlySet<string>,
 ): AgentSlashCommand[] => {
   const isReserved = (command: AgentSlashCommand) =>
     RESERVED_SYSTEM_SLASH_COMMAND_TRIGGERS.has(command.trigger.toLowerCase());
@@ -130,34 +126,28 @@ export const useChatComposerSlashCommands = ({
   const scope = sideChats ?? context;
   const literalPrompt = scope?.kind === "delegated";
   const sideAvailable = scope?.kind === "parent" && scope.blockedReason === null;
-  const queryClient = useQueryClient();
-  const slashCommandsQuery = useChatComposerRuntimeCatalogQuery({
+  const readsCatalog = !literalPrompt && runtimeSupportsSlashCommands;
+  const { catalog, error, isLoading, isMcpPromptsLoading, retry } = useChatComposerCatalogSurface({
     promptInputRuntime,
-    supports: !literalPrompt && runtimeSupportsSlashCommands,
+    supports: readsCatalog,
     loadRuntimeCatalog,
+    selectSurface: (runtimeCatalog) => runtimeCatalog?.slashCommands,
+    emptyCatalog: EMPTY_SLASH_COMMAND_CATALOG,
   });
-  const resolved = resolveRuntimeCatalogSurface(
-    slashCommandsQuery.data?.slashCommands,
-    slashCommandsQuery.error,
-  );
-  const runtimeSlashCommandCatalog =
-    promptInputRuntime.state === "available" ? resolved.catalog : null;
   const reusablePromptSlashCommands = useMemo(
     () => reusablePrompts.map(toReusablePromptSlashCommand),
     [reusablePrompts],
   );
-  const runtimeSlashCommands = useMemo(() => {
-    const commands = runtimeSupportsSlashCommands
-      ? (runtimeSlashCommandCatalog?.commands ?? [])
-      : [];
-    return promptInputRuntime.state === "available"
-      ? filterSlashCommandsForComposerScope(commands, promptInputRuntime.scope)
-      : [];
-  }, [promptInputRuntime, runtimeSupportsSlashCommands, runtimeSlashCommandCatalog?.commands]);
-  const catalogCommands = runtimeSlashCommandCatalog?.commands;
+  const runtimeSlashCommands = useMemo(
+    () =>
+      promptInputRuntime.state === "available"
+        ? filterSlashCommandsForComposerScope(catalog.commands, promptInputRuntime.scope)
+        : [],
+    [promptInputRuntime, catalog.commands],
+  );
   const openDucktorTriggers = useMemo(
-    () => openDucktorTriggersOf(goalsAvailable, catalogCommands ?? []),
-    [goalsAvailable, catalogCommands],
+    () => openDucktorTriggersOf(goalsAvailable, catalog.commands),
+    [goalsAvailable, catalog.commands],
   );
   const goalCommand = useMemo(
     () =>
@@ -186,35 +176,8 @@ export const useChatComposerSlashCommands = ({
       sideAvailable,
     ],
   );
-  const slashCommandCatalog = useMemo<AgentSlashCommandCatalog>(
-    () => ({ commands: slashCommands }),
-    [slashCommands],
-  );
-  let slashCommandsError: string | null = null;
-  let isSlashCommandsLoading = false;
-  let isMcpPromptsLoading = false;
-  if (runtimeSupportsSlashCommands && promptInputRuntime.state === "unavailable") {
-    slashCommandsError = promptInputRuntime.error;
-  } else if (runtimeSupportsSlashCommands && promptInputRuntime.state === "available") {
-    slashCommandsError = resolved.error;
-    isMcpPromptsLoading = isMcpPromptReadRunning(slashCommandsQuery);
-    isSlashCommandsLoading = slashCommandsQuery.isLoading || isMcpPromptsLoading;
-  }
-  const runtimeRef =
-    promptInputRuntime.state === "available" ? promptInputRuntime.runtimeRef : null;
-  const retrySlashCommands = useMemo(
-    () =>
-      runtimeSupportsSlashCommands && runtimeRef !== null
-        ? () => {
-            void retryRuntimeCatalog({
-              queryClient,
-              runtimeRef,
-              loadRuntimeCatalog,
-            });
-          }
-        : null,
-    [loadRuntimeCatalog, queryClient, runtimeRef, runtimeSupportsSlashCommands],
-  );
+  // Other surfaces read the same catalog, so an unsupported surface can still see its read.
+  const promptsLoading = readsCatalog && isMcpPromptsLoading;
   const supportsSlashCommands =
     !literalPrompt && (runtimeSupportsSlashCommands || slashCommands.length > 0);
 
@@ -222,25 +185,15 @@ export const useChatComposerSlashCommands = ({
   return useMemo(
     () => ({
       supportsSlashCommands,
-      slashCommandCatalog,
       slashCommands,
-      slashCommandsError,
-      isSlashCommandsLoading,
-      isMcpPromptsLoading,
-      retrySlashCommands,
+      slashCommandsError: error,
+      isSlashCommandsLoading: isLoading || promptsLoading,
+      isMcpPromptsLoading: promptsLoading,
+      retrySlashCommands: retry,
     }),
-    [
-      isSlashCommandsLoading,
-      isMcpPromptsLoading,
-      retrySlashCommands,
-      slashCommandCatalog,
-      slashCommands,
-      slashCommandsError,
-      supportsSlashCommands,
-    ],
+    [error, isLoading, promptsLoading, retry, slashCommands, supportsSlashCommands],
   ) satisfies {
     supportsSlashCommands: boolean;
-    slashCommandCatalog: AgentSlashCommandCatalog;
     slashCommands: AgentSlashCommandCatalog["commands"];
     slashCommandsError: string | null;
     isSlashCommandsLoading: boolean;

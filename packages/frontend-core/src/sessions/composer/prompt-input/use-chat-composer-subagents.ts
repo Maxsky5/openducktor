@@ -30,15 +30,13 @@ export const useChatComposerSubagents = ({
 
   return useMemo(
     () => ({
-      subagentCatalog: catalog,
       subagents: catalog.subagents,
       subagentsError: error,
       isSubagentsLoading: isLoading,
       retrySubagents: retry,
     }),
-    [catalog, error, isLoading, retry],
+    [catalog.subagents, error, isLoading, retry],
   ) satisfies {
-    subagentCatalog: AgentSubagentCatalog;
     subagents: AgentSubagentCatalog["subagents"];
     subagentsError: string | null;
     isSubagentsLoading: boolean;

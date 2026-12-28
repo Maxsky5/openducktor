@@ -1,4 +1,5 @@
 import { agentSessionIdentityKey } from "../lib/agent-session-identity";
+import { sameItems } from "../lib/same-items";
 import { pendingInputIdentity } from "../lib/pending-input-identity";
 import type {
   AgentApprovalRequest,
@@ -38,25 +39,9 @@ export const hasSamePendingInputFields = (
 export const areSameVisiblePendingInput = (
   previous: AgentSessionVisiblePendingInput,
   next: AgentSessionVisiblePendingInput,
-): boolean => {
-  if (
-    previous.pendingApprovals.length !== next.pendingApprovals.length ||
-    previous.pendingQuestions.length !== next.pendingQuestions.length
-  ) {
-    return false;
-  }
-  for (let index = 0; index < previous.pendingApprovals.length; index += 1) {
-    if (previous.pendingApprovals[index] !== next.pendingApprovals[index]) {
-      return false;
-    }
-  }
-  for (let index = 0; index < previous.pendingQuestions.length; index += 1) {
-    if (previous.pendingQuestions[index] !== next.pendingQuestions[index]) {
-      return false;
-    }
-  }
-  return true;
-};
+): boolean =>
+  sameItems(previous.pendingApprovals, next.pendingApprovals) &&
+  sameItems(previous.pendingQuestions, next.pendingQuestions);
 
 const EMPTY_AGENT_SESSION_VISIBLE_PENDING_INPUT: AgentSessionVisiblePendingInput = Object.freeze({
   pendingApprovals: Object.freeze(new Array<AgentApprovalRequest>()),

@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import type { RuntimeReadinessState } from "../../../lib/runtime-readiness";
 import {
   type AgentSessionFixtureOverrides,
   createAgentSessionFixture,
@@ -19,9 +18,7 @@ import {
 } from "./session-transcript-state";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
-type CreateSessionOverrides = AgentSessionFixtureOverrides;
-
-const createSession = (overrides: CreateSessionOverrides = {}): AgentSessionState => {
+const createSession = (overrides: AgentSessionFixtureOverrides = {}): AgentSessionState => {
   return createAgentSessionFixture(
     {
       runnerId: TEST_RUNNER_ID,
@@ -44,18 +41,6 @@ const createSession = (overrides: CreateSessionOverrides = {}): AgentSessionStat
   );
 };
 
-const deriveLoadedTranscriptStateForSession = ({
-  session,
-  runtimeReadinessState,
-}: {
-  session: AgentSessionState;
-  runtimeReadinessState: RuntimeReadinessState;
-}) =>
-  deriveLoadedAgentSessionTranscriptState({
-    session,
-    runtimeReadinessState,
-  });
-
 const historyFailure = {
   code: "invalid_runtime_response" as const,
   summary: "Codex returned invalid conversation history.",
@@ -67,7 +52,7 @@ const historyFailure = {
 
 describe("deriveLoadedAgentSessionTranscriptState", () => {
   test("shows the history loader instead of a partial live tail before history is requested", () => {
-    const transcriptState = deriveLoadedTranscriptStateForSession({
+    const transcriptState = deriveLoadedAgentSessionTranscriptState({
       session: createSession({
         historyLoadState: "not_requested",
         messages: [
@@ -89,7 +74,7 @@ describe("deriveLoadedAgentSessionTranscriptState", () => {
   });
 
   test("keeps a transcript visible after a prior history failure", () => {
-    const transcriptState = deriveLoadedTranscriptStateForSession({
+    const transcriptState = deriveLoadedAgentSessionTranscriptState({
       session: createSession({
         historyLoadState: "failed",
         historyLoadFailure: historyFailure,
@@ -109,7 +94,7 @@ describe("deriveLoadedAgentSessionTranscriptState", () => {
   });
 
   test("keeps a loaded transcript visible with its gap recovery failure", () => {
-    const transcriptState = deriveLoadedTranscriptStateForSession({
+    const transcriptState = deriveLoadedAgentSessionTranscriptState({
       session: createSession({
         historyLoadState: "loaded",
         historyLoadFailure: historyFailure,
@@ -129,7 +114,7 @@ describe("deriveLoadedAgentSessionTranscriptState", () => {
   });
 
   test("surfaces cold history failures when there is no transcript to render", () => {
-    const transcriptState = deriveLoadedTranscriptStateForSession({
+    const transcriptState = deriveLoadedAgentSessionTranscriptState({
       session: createSession({
         historyLoadState: "failed",
         historyLoadFailure: historyFailure,
@@ -146,7 +131,7 @@ describe("deriveLoadedAgentSessionTranscriptState", () => {
   });
 
   test("renders running sessions immediately without view readiness loading", () => {
-    const transcriptState = deriveLoadedTranscriptStateForSession({
+    const transcriptState = deriveLoadedAgentSessionTranscriptState({
       session: createSession({
         status: "running",
         historyLoadState: "loaded",
@@ -167,44 +152,8 @@ describe("deriveLoadedAgentSessionTranscriptState", () => {
     expect(transcriptState).toEqual({ kind: "visible" });
   });
 
-  test("loads a cold running session transcript before rendering it", () => {
-    const transcriptState = deriveLoadedTranscriptStateForSession({
-      session: createSession({
-        status: "running",
-        historyLoadState: "not_requested",
-        runtimeKind: "codex",
-        workingDirectory: "/tmp/repo/worktree",
-        messages: [],
-      }),
-      runtimeReadinessState: "ready",
-    });
-
-    expect(transcriptState).toEqual({
-      kind: "session_loading",
-      reason: "history",
-    });
-  });
-
-  test("keeps a cold running session in loading state while history is in flight", () => {
-    const transcriptState = deriveLoadedTranscriptStateForSession({
-      session: createSession({
-        status: "running",
-        historyLoadState: "loading",
-        runtimeKind: "codex",
-        workingDirectory: "/tmp/repo/worktree",
-        messages: [],
-      }),
-      runtimeReadinessState: "ready",
-    });
-
-    expect(transcriptState).toEqual({
-      kind: "session_loading",
-      reason: "history",
-    });
-  });
-
   test("shows the history loader instead of a partial live tail while history is loading", () => {
-    const transcriptState = deriveLoadedTranscriptStateForSession({
+    const transcriptState = deriveLoadedAgentSessionTranscriptState({
       session: createSession({
         status: "running",
         historyLoadState: "loading",
@@ -264,15 +213,6 @@ describe("runtime-bound transcript state", () => {
     });
 
     expect(transcriptState).toEqual({ kind: "session_loading", reason: "history" });
-  });
-
-  test("surfaces preparing loading once runtime is ready", () => {
-    const transcriptState = deriveRuntimeBoundTranscriptLoadingState({
-      reason: "preparing",
-      runtimeReadinessState: "ready",
-    });
-
-    expect(transcriptState).toEqual({ kind: "session_loading", reason: "preparing" });
   });
 });
 

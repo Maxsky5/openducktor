@@ -57,7 +57,6 @@ export const PULL_REQUEST_PICKER_TEXT = {
 export const classifyPullRequestQuery = (query: string): PullRequestSearchQuery | null => {
   if (query.length === 0) return { kind: "recent" };
   if (/^\d+$/u.test(query)) {
-    // A number that no pull request can have finds nothing, as an unknown number does.
     const number = Number(query);
     return number >= 1 && number <= PULL_REQUEST_NUMBER_MAX ? { kind: "number", number } : null;
   }

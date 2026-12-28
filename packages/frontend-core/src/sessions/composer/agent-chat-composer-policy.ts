@@ -151,18 +151,11 @@ const deriveComposerPolicy = ({
     : "Load session settings before sending. Use Retry settings if the read failed.";
 
   // The composer cannot send now, whatever the draft holds.
-  const inputBlocked =
-    model.canSend === false ||
-    externalBlockedReason !== null ||
-    isSubmitting ||
-    isComposerInputDisabled;
+  const blockedNow = externalBlockedReason !== null || isSubmitting || isComposerInputDisabled;
+  const inputBlocked = model.canSend === false || blockedNow;
   // Send opens a moment after a settling session shows. A prediction that waits for it would
   // change the height of the composer.
-  const predictionBlocked =
-    (model.canSend === false && !model.isSettling) ||
-    externalBlockedReason !== null ||
-    isSubmitting ||
-    isComposerInputDisabled;
+  const predictionBlocked = (model.canSend === false && !model.isSettling) || blockedNow;
   const sendInputBlocked =
     inputBlocked ||
     hasSlashAttachmentConflict ||

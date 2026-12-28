@@ -1,5 +1,5 @@
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
-import { findFailureLine } from "@openducktor/frontend-core/sessions/messages/agent-chat-tool-presentation";
+import { findFailureLine } from "@openducktor/core";
 import {
   countTextLines,
   EMPTY_SHELL_OUTPUT,

@@ -93,7 +93,6 @@ describe("useChatComposerSkills", () => {
 
       expect(loadRuntimeCatalog).not.toHaveBeenCalled();
       expect(harness.getLatest()).toEqual({
-        skillCatalog: EMPTY_CATALOG,
         skills: [],
         skillsError: null,
         isSkillsLoading: false,
@@ -225,7 +224,6 @@ describe("useChatComposerSkills", () => {
       await harness.waitFor((state) => state.composer.skillsError === "catalog offline");
 
       expect(harness.getLatest().composer.skills).toEqual([]);
-      expect(harness.getLatest().composer.skillCatalog).toEqual(EMPTY_CATALOG);
 
       let rejectRetry: ((reason: Error) => void) | undefined;
       const retry = new Promise<AgentRuntimeCatalog>((_resolve, reject) => {

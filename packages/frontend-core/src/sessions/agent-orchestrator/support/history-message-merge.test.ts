@@ -865,14 +865,14 @@ describe("agent-orchestrator/support/history-message-merge", () => {
     const subagentMeta = {
       kind: "subagent" as const,
       partId: "subagent-part-1",
-      correlationKey: "session:parent:child",
+      correlationKey: "codex-subagent:parent:child",
       externalSessionId: "child",
       status: "completed" as const,
     };
     const merged = mergedMessages(
       [
         {
-          id: "subagent:session:parent:child",
+          id: "subagent:codex-subagent:parent:child",
           role: "system",
           content: "Subagent completed",
           timestamp: "2026-03-01T09:00:00.000Z",
@@ -882,7 +882,7 @@ describe("agent-orchestrator/support/history-message-merge", () => {
       ],
       [
         {
-          id: "subagent:session:parent:child",
+          id: "subagent:codex-subagent:parent:child",
           role: "system",
           content: "Subagent completed",
           timestamp: "2026-03-01T09:00:03.000Z",
@@ -967,14 +967,14 @@ describe("agent-orchestrator/support/history-message-merge", () => {
     const merged = mergedMessages(
       [
         {
-          id: "subagent:part:msg-200:child-a",
+          id: "subagent:codex-subagent:msg-200:child-a",
           role: "system",
           content: "Subagent (build): Finished A",
           timestamp: "2026-03-01T09:00:02.000Z",
           meta: {
             kind: "subagent",
             partId: "part-a-completed",
-            correlationKey: "part:msg-200:child-a",
+            correlationKey: "codex-subagent:msg-200:child-a",
             status: "completed",
             agent: "build",
             prompt: "Inspect repo",
@@ -987,14 +987,14 @@ describe("agent-orchestrator/support/history-message-merge", () => {
       ],
       [
         {
-          id: "subagent:session:msg-200:child-a",
+          id: "subagent:codex-subagent:msg-100:child-a",
           role: "system",
           content: "Subagent (build): Error A",
           timestamp: "2026-03-01T09:00:03.000Z",
           meta: {
             kind: "subagent",
             partId: "session-a-error",
-            correlationKey: "session:msg-200:child-a",
+            correlationKey: "codex-subagent:msg-100:child-a",
             status: "error",
             agent: "build",
             prompt: "Inspect repo",
@@ -1009,12 +1009,12 @@ describe("agent-orchestrator/support/history-message-merge", () => {
 
     expect(merged).toHaveLength(1);
     expect(merged[0]).toMatchObject({
-      id: "subagent:part:msg-200:child-a",
+      id: "subagent:codex-subagent:msg-200:child-a",
       role: "system",
       content: "Subagent (build): Finished A",
       meta: {
         kind: "subagent",
-        correlationKey: "part:msg-200:child-a",
+        correlationKey: "codex-subagent:msg-200:child-a",
         status: "error",
         agent: "build",
         prompt: "Inspect repo",
@@ -1030,14 +1030,14 @@ describe("agent-orchestrator/support/history-message-merge", () => {
     const merged = mergedMessages(
       [
         {
-          id: "subagent:part:msg-200:child-a-1",
+          id: "subagent:codex-subagent:msg-200:child-a-1",
           role: "system",
           content: "Subagent (build): Part one",
           timestamp: "2026-03-01T09:00:02.000Z",
           meta: {
             kind: "subagent",
             partId: "part-a-1",
-            correlationKey: "part:msg-200:child-a-1",
+            correlationKey: "codex-subagent:msg-200:child-a-1",
             status: "completed",
             agent: "build",
             prompt: "Inspect repo",
@@ -1048,14 +1048,14 @@ describe("agent-orchestrator/support/history-message-merge", () => {
           },
         },
         {
-          id: "subagent:part:msg-200:child-a-2",
+          id: "subagent:codex-subagent:msg-200:child-a-2",
           role: "system",
           content: "Subagent (build): Part two",
           timestamp: "2026-03-01T09:00:03.000Z",
           meta: {
             kind: "subagent",
             partId: "part-a-2",
-            correlationKey: "part:msg-200:child-a-2",
+            correlationKey: "codex-subagent:msg-200:child-a-2",
             status: "completed",
             agent: "build",
             prompt: "Inspect repo",
@@ -1068,14 +1068,14 @@ describe("agent-orchestrator/support/history-message-merge", () => {
       ],
       [
         {
-          id: "subagent:session:msg-200:child-a",
+          id: "subagent:codex-subagent:msg-100:child-a",
           role: "system",
           content: "Subagent (build): Current session row",
           timestamp: "2026-03-01T09:00:01.000Z",
           meta: {
             kind: "subagent",
             partId: "session-a",
-            correlationKey: "session:msg-200:child-a",
+            correlationKey: "codex-subagent:msg-100:child-a",
             status: "running",
             agent: "build",
             prompt: "Inspect repo",
@@ -1089,80 +1089,10 @@ describe("agent-orchestrator/support/history-message-merge", () => {
 
     expect(merged).toHaveLength(2);
     expect(merged.map((message) => message.id)).toEqual([
-      "subagent:part:msg-200:child-a-1",
-      "subagent:part:msg-200:child-a-2",
+      "subagent:codex-subagent:msg-200:child-a-1",
+      "subagent:codex-subagent:msg-200:child-a-2",
     ]);
     expect(merged.every((message) => message.meta?.kind === "subagent")).toBe(true);
-    expect(merged[0]?.meta?.kind === "subagent" ? merged[0].meta.startedAtMs : null).toBe(90);
-    expect(merged[1]?.meta?.kind === "subagent" ? merged[1].meta.startedAtMs : null).toBe(110);
-  });
-
-  test("bridges a unique current session-scoped subagent row only once", () => {
-    const merged = mergedMessages(
-      [
-        {
-          id: "subagent:part:msg-200:child-a-1",
-          role: "system",
-          content: "Subagent (build): Part one",
-          timestamp: "2026-03-01T09:00:02.000Z",
-          meta: {
-            kind: "subagent",
-            partId: "part-a-1",
-            correlationKey: "part:msg-200:child-a-1",
-            status: "completed",
-            agent: "build",
-            prompt: "Inspect repo",
-            description: "Part one",
-            startedAtMs: 100,
-            endedAtMs: 300,
-          },
-        },
-        {
-          id: "subagent:part:msg-200:child-a-2",
-          role: "system",
-          content: "Subagent (build): Part two",
-          timestamp: "2026-03-01T09:00:03.000Z",
-          meta: {
-            kind: "subagent",
-            partId: "part-a-2",
-            correlationKey: "part:msg-200:child-a-2",
-            status: "completed",
-            agent: "build",
-            prompt: "Inspect repo",
-            description: "Part two",
-            startedAtMs: 110,
-            endedAtMs: 310,
-          },
-        },
-      ],
-      [
-        {
-          id: "subagent:session:msg-200:child-a",
-          role: "system",
-          content: "Subagent (build): Current session row",
-          timestamp: "2026-03-01T09:00:01.000Z",
-          meta: {
-            kind: "subagent",
-            partId: "session-a",
-            correlationKey: "session:msg-200:child-a",
-            status: "running",
-            agent: "build",
-            prompt: "Inspect repo",
-            description: "Current session row",
-            externalSessionId: "child-a",
-            startedAtMs: 90,
-          },
-        },
-      ],
-    );
-
-    expect(merged).toHaveLength(2);
-    expect(merged[0]?.meta?.kind === "subagent" ? merged[0].meta.externalSessionId : null).toBe(
-      "child-a",
-    );
-    expect(
-      merged[1]?.meta?.kind === "subagent" ? merged[1].meta.externalSessionId : null,
-    ).toBeUndefined();
     expect(merged[0]?.meta?.kind === "subagent" ? merged[0].meta.startedAtMs : null).toBe(90);
     expect(merged[1]?.meta?.kind === "subagent" ? merged[1].meta.startedAtMs : null).toBe(110);
   });
@@ -1235,14 +1165,14 @@ describe("agent-orchestrator/support/history-message-merge", () => {
     const merged = mergedMessages(
       [
         {
-          id: "subagent:part:msg-200:child-a",
+          id: "subagent:codex-subagent:msg-200:child-a",
           role: "system",
           content: "Subagent (build): Failed A",
           timestamp: "2026-03-01T09:00:03.000Z",
           meta: {
             kind: "subagent",
             partId: "part-a-error",
-            correlationKey: "part:msg-200:child-a",
+            correlationKey: "codex-subagent:msg-200:child-a",
             status: "error",
             agent: "build",
             prompt: "Inspect repo",
@@ -1255,14 +1185,14 @@ describe("agent-orchestrator/support/history-message-merge", () => {
       ],
       [
         {
-          id: "subagent:session:msg-200:child-a",
+          id: "subagent:codex-subagent:msg-100:child-a",
           role: "system",
           content: "Subagent (build): Still running A",
           timestamp: "2026-03-01T09:00:02.000Z",
           meta: {
             kind: "subagent",
             partId: "session-a-running",
-            correlationKey: "session:msg-200:child-a",
+            correlationKey: "codex-subagent:msg-100:child-a",
             status: "running",
             agent: "build",
             prompt: "Inspect repo",
@@ -1686,7 +1616,7 @@ describe("agent-orchestrator/support/history-message-merge", () => {
             meta: {
               kind: "subagent",
               partId: `subagent-part-${absoluteIndex}`,
-              correlationKey: `session:turn-${absoluteIndex}`,
+              correlationKey: `codex-subagent:turn-${absoluteIndex}`,
               externalSessionId: `subagent-session-${absoluteIndex}`,
               agent: "build",
               prompt: `task ${absoluteIndex}`,

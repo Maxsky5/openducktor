@@ -1,10 +1,7 @@
 import { REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY, type WorkspaceRef } from "@openducktor/contracts";
 import type { AgentEnginePort } from "@openducktor/core";
-import { useCallback, useMemo, useState } from "react";
-import {
-  type AgentMessageQueuesStore,
-  createAgentMessageQueuesStore,
-} from "../agent-message-queues-store";
+import { useCallback, useMemo } from "react";
+import type { AgentMessageQueuesStore } from "../agent-message-queues-store";
 import type { AgentSessionsStore } from "../agent-sessions-store";
 import { loadAgentSessionContextFromQuery } from "../../queries/agent-session-context";
 import {
@@ -42,7 +39,6 @@ import { useRepoSessionReadModel } from "./hooks/use-repo-session-read-model";
 import { loadPromptSettings } from "../../queries/prompt-settings";
 import { closeProjectedBackgroundQuestions } from "./session-read-model/agent-session-live-projection";
 import { useClientConnection } from "../../connection/client-connection-react";
-import { createAgentOrchestratorDependencies } from "./support/orchestrator-dependencies";
 import type { AgentOrchestratorDependencies } from "./support/orchestrator-ports";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
@@ -53,11 +49,12 @@ type UseAgentOrchestratorOperationsArgs = {
   refreshTaskData: (scope: WorkspaceRef, taskIdOrIds?: string | string[]) => Promise<void>;
   agentEngine: AgentEnginePort;
   sessionStore?: AgentSessionsStore;
-  messageQueues?: AgentMessageQueuesStore;
+  /** The host owns every queue for the app lifetime. This store only mirrors them. */
+  messageQueues: AgentMessageQueuesStore;
   /**
    * Keep this object stable. An inline object rebuilds session history callbacks on each render.
    */
-  dependencies?: AgentOrchestratorDependencies;
+  dependencies: AgentOrchestratorDependencies;
   /** Page sizing of the chats that load their history in pages. */
   historyPaging?: SessionHistoryPagingOptions | undefined;
 };
@@ -77,20 +74,13 @@ export function useAgentOrchestratorOperations({
   refreshTaskData,
   agentEngine,
   sessionStore: store,
-  messageQueues: sharedQueues,
-  dependencies,
+  messageQueues,
+  dependencies: { queryClient, hostPort, liveSessionHostPort },
   historyPaging,
 }: UseAgentOrchestratorOperationsArgs): AgentOrchestratorState {
   const workspaceId = activeWorkspace?.workspaceId ?? null;
   const taskIds = useMemo(() => tasks.map((task) => task.id), [tasks]);
   const connection = useClientConnection();
-  const resolvedDependencies = useMemo(
-    () => dependencies ?? createAgentOrchestratorDependencies(connection),
-    [connection, dependencies],
-  );
-  const { queryClient, hostPort, liveSessionHostPort } = resolvedDependencies;
-  // The host owns every queue for the app lifetime. This store only mirrors them.
-  const [messageQueues] = useState(() => sharedQueues ?? createAgentMessageQueuesStore());
   const { sessionStore, taskRef, currentWorkspaceIdRef, repoEpochRef, sessionTurnState } =
     useOrchestratorSessionState({
       workspaceId,
@@ -279,21 +269,14 @@ export function useAgentOrchestratorOperations({
       workspaceId,
     ],
   );
-  const historyLoadActions = useMemo<AgentSessionHistoryLoadContextValue>(
-    () => ({
-      loadAgentSessionHistory: sessionHistoryLoaders.loadAgentSessionHistory,
-    }),
-    [sessionHistoryLoaders],
-  );
-
   return useMemo<AgentOrchestratorState>(
     () => ({
       sessionStore,
       messageQueues,
       operations,
-      historyLoadActions,
+      historyLoadActions: sessionHistoryLoaders,
       readModelState,
     }),
-    [historyLoadActions, messageQueues, operations, readModelState, sessionStore],
+    [messageQueues, operations, readModelState, sessionHistoryLoaders, sessionStore],
   );
 }

@@ -7,7 +7,6 @@ import {
 } from "./message-timestamp";
 import {
   findLastSessionMessageByRole,
-  getSessionMessages,
   removeSessionMessageById,
   type SessionMessageOwner,
   upsertSessionMessage,
@@ -138,86 +137,33 @@ export const createSubagentMessage = ({
   return message;
 };
 
-const isPartScopedSubagentKey = (correlationKey: string): boolean =>
-  correlationKey.startsWith("part:");
-
-const isSessionScopedSubagentKey = (correlationKey: string): boolean =>
-  correlationKey.startsWith("session:");
-
 /**
- * Lookup tables for the current subagent rows. Without them the merge scans the
- * whole current transcript for every loaded subagent row, which is quadratic and
- * stalls the renderer on long sessions.
+ * The current subagent rows by child session, the newest first. Without it the
+ * merge scans the whole current transcript for every loaded subagent row, which is
+ * quadratic and stalls the renderer on long sessions.
  */
-export type SubagentMessageIndex = {
-  byExternalSessionId: ReadonlyMap<string, readonly AgentChatMessage[]>;
-  byAgentPromptKey: ReadonlyMap<string, readonly AgentChatMessage[]>;
-};
-
-const subagentAgentPromptMatchKey = (message: AgentChatMessage): string | null => {
-  if (!isSubagentMessage(message)) {
-    return null;
-  }
-  const agent = message.meta.agent?.trim();
-  const prompt = message.meta.prompt?.trim();
-  if (!agent || !prompt) {
-    return null;
-  }
-  return `${agent}\u0001${prompt}`;
-};
-
-const appendSubagentIndexEntry = (
-  index: Map<string, AgentChatMessage[]>,
-  key: string,
-  message: AgentChatMessage,
-): void => {
-  const existing = index.get(key);
-  if (existing) {
-    existing.push(message);
-    return;
-  }
-  index.set(key, [message]);
-};
+export type SubagentMessageIndex = ReadonlyMap<string, readonly SubagentMessage[]>;
 
 export const buildSubagentMessageIndex = (
   messages: readonly AgentChatMessage[],
 ): SubagentMessageIndex => {
-  const byExternalSessionId = new Map<string, AgentChatMessage[]>();
-  const byAgentPromptKey = new Map<string, AgentChatMessage[]>();
+  const index = new Map<string, SubagentMessage[]>();
 
   // Walk backwards so every entry list keeps descending message order.
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (!message || !isSubagentMessage(message)) {
+  for (let messageIndex = messages.length - 1; messageIndex >= 0; messageIndex -= 1) {
+    const message = messages[messageIndex];
+    if (!isSubagentMessage(message) || !message.meta.externalSessionId) {
       continue;
     }
-    const externalSessionId = message.meta.externalSessionId;
-    if (externalSessionId) {
-      appendSubagentIndexEntry(byExternalSessionId, externalSessionId, message);
-    }
-    const agentPromptKey = subagentAgentPromptMatchKey(message);
-    if (agentPromptKey !== null) {
-      appendSubagentIndexEntry(byAgentPromptKey, agentPromptKey, message);
+    const existing = index.get(message.meta.externalSessionId);
+    if (existing) {
+      existing.push(message);
+    } else {
+      index.set(message.meta.externalSessionId, [message]);
     }
   }
 
-  return { byExternalSessionId, byAgentPromptKey };
-};
-
-const canLinkSessionScopedSubagentToPartScopedRow = (
-  incoming: Pick<SubagentMeta, "correlationKey" | "externalSessionId" | "agent" | "prompt">,
-  candidate: SubagentMessage,
-): boolean => {
-  return Boolean(
-    incoming.externalSessionId &&
-    isSessionScopedSubagentKey(incoming.correlationKey) &&
-    !candidate.meta.externalSessionId &&
-    isPartScopedSubagentKey(candidate.meta.correlationKey) &&
-    incoming.agent !== undefined &&
-    incoming.prompt !== undefined &&
-    candidate.meta.agent === incoming.agent &&
-    candidate.meta.prompt === incoming.prompt,
-  );
+  return index;
 };
 
 const findLastSubagentMessage = (
@@ -234,7 +180,7 @@ const findLastSubagentMessage = (
 
 const resolveSubagentMessageUpdateTarget = (
   owner: SessionMessageOwner,
-  incoming: Pick<SubagentMeta, "correlationKey" | "externalSessionId" | "agent" | "prompt">,
+  incoming: Pick<SubagentMeta, "correlationKey" | "externalSessionId">,
 ) => {
   const correlationMessage = findLastSubagentMessage(
     owner,
@@ -248,29 +194,12 @@ const resolveSubagentMessageUpdateTarget = (
           !areDifferentSubagentCalls(message.meta, incoming),
       )
     : undefined;
-  const partScopedRowMatches =
-    correlationMessage || sessionMessage
-      ? []
-      : getSessionMessages(owner).filter(
-          (message): message is SubagentMessage =>
-            isSubagentMessage(message) &&
-            canLinkSessionScopedSubagentToPartScopedRow(incoming, message),
-        );
-  const bridgedPartScopedMessage =
-    partScopedRowMatches.length === 1 ? partScopedRowMatches[0] : undefined;
-  const message = correlationMessage ?? sessionMessage ?? bridgedPartScopedMessage;
   const duplicateMessageId =
-    correlationMessage &&
-    sessionMessage &&
-    correlationMessage.id !== sessionMessage.id &&
-    message?.id === correlationMessage.id
+    correlationMessage && sessionMessage && correlationMessage.id !== sessionMessage.id
       ? sessionMessage.id
       : null;
 
-  return { message, duplicateMessageId } satisfies {
-    message: SubagentMessage | undefined;
-    duplicateMessageId: string | null;
-  };
+  return { message: correlationMessage ?? sessionMessage, duplicateMessageId };
 };
 
 const mergeSubagentMeta = (
@@ -444,55 +373,6 @@ export const mergeSubagentMessages = (
   );
 };
 
-const matchesLoadedSubagent = (
-  loadedMessage: AgentChatMessage,
-  candidate: AgentChatMessage,
-): boolean => {
-  if (!isSubagentMessage(loadedMessage) || !isSubagentMessage(candidate)) {
-    return false;
-  }
-  if (candidate.id === loadedMessage.id) {
-    return false;
-  }
-  if (areDifferentSubagentCalls(loadedMessage.meta, candidate.meta)) return false;
-
-  const loadedSessionId = loadedMessage.meta.externalSessionId;
-  if (loadedSessionId) {
-    return candidate.meta.externalSessionId === loadedSessionId;
-  }
-
-  return false;
-};
-
-const canAbsorbLoadedPartSubagentIntoCurrentSessionRow = (
-  loadedMessage: AgentChatMessage,
-  candidate: AgentChatMessage,
-): boolean => {
-  if (!isSubagentMessage(loadedMessage) || !isSubagentMessage(candidate)) {
-    return false;
-  }
-  if (loadedMessage.meta.externalSessionId || !candidate.meta.externalSessionId) {
-    return false;
-  }
-  if (!isPartScopedSubagentKey(loadedMessage.meta.correlationKey)) {
-    return false;
-  }
-  if (!isSessionScopedSubagentKey(candidate.meta.correlationKey)) {
-    return false;
-  }
-
-  const loadedAgent = loadedMessage.meta.agent?.trim();
-  const candidateAgent = candidate.meta.agent?.trim();
-  const loadedPrompt = loadedMessage.meta.prompt?.trim();
-  const candidatePrompt = candidate.meta.prompt?.trim();
-
-  if (!loadedAgent || !candidateAgent || !loadedPrompt || !candidatePrompt) {
-    return false;
-  }
-
-  return loadedAgent === candidateAgent && loadedPrompt === candidatePrompt;
-};
-
 export const findCurrentSubagentMessagesForLoadedHistory = ({
   subagentIndex,
   loadedMessage,
@@ -512,34 +392,16 @@ export const findCurrentSubagentMessagesForLoadedHistory = ({
   }
 
   const loadedSessionId = loadedMessage.meta.externalSessionId;
-  if (loadedSessionId) {
-    for (const candidate of subagentIndex.byExternalSessionId.get(loadedSessionId) ?? []) {
-      if (seenIds.has(candidate.id) || absorbedCurrentMessageIds.has(candidate.id)) {
-        continue;
-      }
-      if (matchesLoadedSubagent(loadedMessage, candidate)) {
-        matches.push(candidate);
-        seenIds.add(candidate.id);
-      }
+  if (!loadedSessionId) {
+    return matches;
+  }
+  for (const candidate of subagentIndex.get(loadedSessionId) ?? []) {
+    if (seenIds.has(candidate.id) || absorbedCurrentMessageIds.has(candidate.id)) {
+      continue;
     }
-    return matches;
-  }
-
-  const agentPromptKey = subagentAgentPromptMatchKey(loadedMessage);
-  if (agentPromptKey === null) {
-    return matches;
-  }
-  const bridgedSessionRows = (subagentIndex.byAgentPromptKey.get(agentPromptKey) ?? []).filter(
-    (candidate) =>
-      !seenIds.has(candidate.id) &&
-      !absorbedCurrentMessageIds.has(candidate.id) &&
-      canAbsorbLoadedPartSubagentIntoCurrentSessionRow(loadedMessage, candidate),
-  );
-
-  if (matches.length === 0 && bridgedSessionRows.length === 1) {
-    const [bridgedSessionRow] = bridgedSessionRows;
-    if (bridgedSessionRow) {
-      matches.push(bridgedSessionRow);
+    if (!areDifferentSubagentCalls(loadedMessage.meta, candidate.meta)) {
+      matches.push(candidate);
+      seenIds.add(candidate.id);
     }
   }
 
@@ -687,26 +549,6 @@ const pickKey = (existingMeta: SubagentMeta, incomingMeta: SubagentMeta): string
   ) {
     return incomingMeta.correlationKey;
   }
-  if (
-    existingMeta.correlationKey !== incomingMeta.correlationKey &&
-    existingMeta.externalSessionId &&
-    !incomingMeta.externalSessionId
-  ) {
-    return existingMeta.correlationKey;
-  }
-  if (isPartScopedSubagentKey(existingMeta.correlationKey)) {
-    return existingMeta.correlationKey;
-  }
-  if (isPartScopedSubagentKey(incomingMeta.correlationKey)) {
-    return incomingMeta.correlationKey;
-  }
-  if (existingMeta.correlationKey.startsWith("spawn:")) {
-    return existingMeta.correlationKey;
-  }
-  if (incomingMeta.correlationKey.startsWith("spawn:")) {
-    return incomingMeta.correlationKey;
-  }
-
   return existingMeta.correlationKey;
 };
 

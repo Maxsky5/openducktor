@@ -10,8 +10,20 @@ import type {
   AgentChatMessage,
   AgentQuestionRequest,
 } from "../types/agent-orchestrator";
+import type { ToolMeta } from "../sessions/messages/agent-chat-message-card-model.types";
 import type { AgentChatTranscriptSession } from "../sessions/transcript/agent-chat-transcript.types";
 import { toAgentChatTranscriptSession } from "../sessions/transcript/agent-chat-transcript-session";
+
+/** The meta of a completed shell command call. */
+export const createToolMeta = (overrides: Partial<ToolMeta> = {}): ToolMeta => ({
+  kind: "tool",
+  partId: "part-1",
+  callId: "call-1",
+  tool: "bash",
+  toolType: "bash",
+  status: "completed",
+  ...overrides,
+});
 
 /** Transcript fixtures that the transcript, message, and pending input tests share. */
 export const baseSelection: AgentModelSelection = {

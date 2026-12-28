@@ -128,13 +128,7 @@ describe("useAgentChatComposerSubmit", () => {
   );
 
   test("clears the draft at once and keeps it cleared after a send", async () => {
-    let finishSend: (result: AgentChatSendResult) => void = () => {};
-    const onSend = mock(
-      (_draft: AgentChatComposerDraft, _mode: AgentMessageSubmitMode) =>
-        new Promise<AgentChatSendResult>((resolve) => {
-          finishSend = resolve;
-        }),
-    );
+    const { onSend, settle } = deferredSend();
     const harness = await mountComposer({ onSend, reportError: () => {} });
     let sending: Promise<void> = Promise.resolve();
     await harness.run((state) => {
@@ -144,7 +138,7 @@ describe("useAgentChatComposerSubmit", () => {
     expect(draftToSerializedText(harness.getLatest().draftState.draft)).toBe("");
     expect(draftToSerializedText(onSend.mock.calls[0]?.[0] ?? draftWith(""))).toBe("Fix the build");
     await harness.run(async () => {
-      finishSend(true);
+      settle(() => true);
       await sending;
     });
     expect(draftToSerializedText(harness.getLatest().draftState.draft)).toBe("");

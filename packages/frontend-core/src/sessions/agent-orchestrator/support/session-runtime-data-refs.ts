@@ -33,10 +33,6 @@ export type ResolveSessionRuntimeDataRefsInput = {
   runtimeDefinitions: RuntimeDescriptor[];
 };
 
-const emptySessionRuntimeDataRefs: SessionRuntimeDataRefs = Object.freeze({
-  kind: "none",
-});
-
 const runtimeSupportsTodos = (
   runtimeDefinitions: RuntimeDescriptor[],
   selectedSessionIdentity: AgentSessionIdentity,
@@ -57,7 +53,7 @@ export const resolveSessionRuntimeDataRefs = ({
   runtimeDefinitions,
 }: ResolveSessionRuntimeDataRefsInput): SessionRuntimeDataRefs => {
   if (!selectedSession) {
-    return emptySessionRuntimeDataRefs;
+    return { kind: "none" };
   }
 
   if (!workspaceId) {
@@ -79,7 +75,7 @@ export const resolveSessionRuntimeDataRefs = ({
     catalogRef.runtimeProfileId = runtimeProfileId;
   }
 
-  if (!runtimeSupportsTodos(runtimeDefinitions, selectedSession.identity)) {
+  if (!runtimePolicy || !runtimeSupportsTodos(runtimeDefinitions, selectedSession.identity)) {
     return {
       kind: "available",
       catalogRef,
@@ -87,25 +83,15 @@ export const resolveSessionRuntimeDataRefs = ({
     };
   }
 
-  if (!runtimePolicy) {
-    return {
-      kind: "available",
-      catalogRef,
-      todosRef: null,
-    };
-  }
-
-  const sessionForTodos: AgentSessionIdentity & {
-    runtimeProfileId?: RuntimeProfileId | undefined;
-    selectedModel?: AgentSessionState["selectedModel"];
-  } = {
-    ...selectedSession.identity,
-    selectedModel: selectedSession.selectedModel,
-  };
-  if (runtimeProfileId !== undefined) {
-    sessionForTodos.runtimeProfileId = runtimeProfileId;
-  }
-  const todosRef = toRuntimeSessionRefWithPolicy(workspaceId, sessionForTodos, runtimePolicy);
+  const todosRef = toRuntimeSessionRefWithPolicy(
+    workspaceId,
+    {
+      ...selectedSession.identity,
+      runtimeProfileId,
+      selectedModel: selectedSession.selectedModel,
+    },
+    runtimePolicy,
+  );
   const sessionScope = resolveSessionRuntimeScope(selectedSession.sessionAssociation);
   return {
     kind: "available",

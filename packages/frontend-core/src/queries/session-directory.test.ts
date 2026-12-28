@@ -2,8 +2,6 @@ import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   formatSessionId,
-  REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
-  REMOTE_SIDE_CHATS_CAPABILITY,
   type SessionAddress,
   type SessionDirectoryEntry,
   type SessionDirectoryListInput,
@@ -57,42 +55,35 @@ describe("session entry reads", () => {
     }
   });
 
-  test("gates context and search limit on session.directory_context.v1 capability", async () => {
+  test("sends the context of the composer with a search for 5 sessions", async () => {
     const context: SessionDirectorySearchContext = {
       kind: "task",
       taskId: "odt-42",
       externalSessionId: "ses-9",
     };
-    for (const supported of [false, true]) {
-      const received: SessionDirectoryListInput[] = [];
-      const host = createTestHostConnection({
-        hasCapability: (capability) =>
-          capability === REMOTE_SIDE_CHATS_CAPABILITY ||
-          (capability === REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY && supported),
-        client: {
-          sessionDirectoryList: async (input) => {
-            received.push(input);
-            return { entries: [], total: 0, nextCursor: null };
-          },
+    const received: SessionDirectoryListInput[] = [];
+    const { queryClient } = createTestClientConnection({
+      client: {
+        sessionDirectoryList: async (input) => {
+          received.push(input);
+          return { entries: [], total: 0, nextCursor: null };
         },
-      });
-      const { queryClient } = createTestClientConnection({ host });
-      await queryClient.fetchQuery(
-        sessionDirectorySearchQueryOptions(queryClient, "ws-1", "plan", context),
-      );
-      const expected: SessionDirectoryListInput = {
+      },
+    });
+    await queryClient.fetchQuery(
+      sessionDirectorySearchQueryOptions(queryClient, "ws-1", "plan", context),
+    );
+    expect(received).toEqual([
+      {
         workspaceId: "ws-1",
         query: "plan",
         includeSideChats: true,
         allWorkspaces: true,
         order: "relevance",
-        limit: supported ? 5 : 6,
-      };
-      if (supported) {
-        expected.context = context;
-      }
-      expect(received).toEqual([expected]);
-    }
+        limit: 5,
+        context,
+      },
+    ]);
   });
 
   test("keys autocomplete searches without context collisions while preserving search invalidation", async () => {

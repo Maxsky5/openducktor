@@ -7,7 +7,6 @@ import type {
   AgentGeneratedImageBatch,
   AgentGeneratedImageBatchResult,
   AgentGeneratedImageBatchInput,
-  AgentSessionControlForkInput,
   AgentSessionForkPoint,
   AgentSessionResumeIntent,
   AgentMessageQueueManageInput,
@@ -15,7 +14,6 @@ import type {
   AgentSessionUsageLimitAutoResumeCancelInput,
   AgentMessageSubmitInput,
   AgentMessageSubmitResult,
-  AgentSessionControlStartInput,
   AgentSessionControlSummary,
   AgentSessionModelSettings,
   AgentSessionScope,
@@ -354,10 +352,6 @@ export type AgentSessionTitleUpdateResult =
   | { readonly status: "renamed"; readonly summary: AgentSessionSummary }
   | { readonly status: "not_attached" };
 
-interface AgentRuntimeDefinitionsPort {
-  listRuntimeDefinitions(): RuntimeDescriptor[];
-}
-
 export interface AgentCatalogPort {
   loadRuntimeCatalog(input: LoadAgentRuntimeCatalogInput): Promise<AgentRuntimeCatalogRead>;
   searchFiles(input: SearchAgentFilesInput): Promise<AgentFileSearchResult[]>;
@@ -380,13 +374,9 @@ export interface AgentSessionLivePort {
 
 /** Runtime-neutral session controls owned by the host application boundary. */
 interface AgentSessionControlPort {
-  startSession(input: AgentSessionControlStartInput): Promise<AgentSessionControlSummary>;
-  resumeSession(input: AgentSessionResumeIntent): Promise<AgentSessionControlSummary>;
   continueInterruptedTurn(
     input: Omit<AgentSessionResumeIntent, "resumeMode">,
   ): Promise<AgentSessionControlSummary>;
-  releaseSession(input: SessionRef): Promise<void>;
-  forkSession(input: AgentSessionControlForkInput): Promise<AgentSessionControlSummary>;
   updateSessionModel(input: UpdateControlledAgentSessionModelInput): Promise<void>;
   /** Sends a message now, or adds it to the session queue while the agent works. */
   submitUserMessage(input: AgentMessageSubmitInput): Promise<AgentMessageSubmitResult>;
@@ -455,9 +445,6 @@ export type AgentGeneratedImageSource =
   | { representation: "inline"; base64: string };
 
 export type AgentEnginePort = AgentGeneratedImageReadPort &
-  AgentRuntimeDefinitionsPort &
-  AgentCatalogPort &
   AgentSessionControlPort &
   AgentSessionHistoryPort &
-  AgentSessionToolPartReadPort &
-  AgentWorkspaceInspectionPort;
+  AgentSessionToolPartReadPort;

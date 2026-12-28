@@ -214,25 +214,6 @@ test("a session that closes before its preparation starts prepares again without
   }
 });
 
-test("preparation blocks submission until success and keeps a failed attempt visible", async () => {
-  const { wrapper } = setup();
-  const pending = Promise.withResolvers<void>();
-  const prepare = mock(() => pending.promise);
-  const view = renderHook(
-    () => useChatSessionPreparation({ identity, targetKey: "A", enabled: true, prepare }),
-    { wrapper },
-  );
-  try {
-    expect(view.result.current).toEqual({ ready: false, error: null });
-    await act(async () => pending.reject(new Error("Runtime could not attach")));
-    expect(view.result.current).toEqual({ ready: false, error: "Runtime could not attach" });
-    view.rerender();
-    expect(prepare).toHaveBeenCalledTimes(1);
-  } finally {
-    view.unmount();
-  }
-});
-
 test("switching chats discards a late result from the old chat", async () => {
   const { wrapper } = setup();
   const old = Promise.withResolvers<void>();

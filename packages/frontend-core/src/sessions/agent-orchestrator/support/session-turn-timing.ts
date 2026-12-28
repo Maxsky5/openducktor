@@ -1,5 +1,4 @@
 import type { AgentSessionState } from "../../../types/agent-orchestrator";
-import { z } from "zod";
 import {
   type AssistantTurnTimingState,
   readTurnTimingFromLoadedMessages,
@@ -25,17 +24,9 @@ export type SessionTurnTiming = {
   clearAll: () => void;
 };
 
-const numericTimestampSchema = z.number();
-const isNumericTimestamp = (timestamp: string | number): timestamp is number =>
-  numericTimestampSchema.safeParse(timestamp).success;
-
 const toTimestampMs = (timestamp: string | number): number | undefined => {
-  if (isNumericTimestamp(timestamp)) {
-    return Number.isFinite(timestamp) ? timestamp : undefined;
-  }
-
-  const parsed = Date.parse(timestamp);
-  return Number.isNaN(parsed) ? undefined : parsed;
+  const timestampMs = new Date(timestamp).getTime();
+  return Number.isNaN(timestampMs) ? undefined : timestampMs;
 };
 
 export const createSessionTurnTiming = (): SessionTurnTiming => {
@@ -88,17 +79,12 @@ export const createSessionTurnTiming = (): SessionTurnTiming => {
             })
           : currentTiming;
       const userAnchorAtMs = currentTiming.userAnchorAtMs;
-      const timing: Parameters<typeof resolveAssistantTurnDurationMs>[0] = { completedAtMs };
-      if (activityStartedAtMs !== undefined) {
-        timing.activityStartedAtMs = activityStartedAtMs;
-      }
-      if (userAnchorAtMs !== undefined) {
-        timing.userAnchorAtMs = userAnchorAtMs;
-      }
-      if (previousAssistantCompletedAtMs !== undefined) {
-        timing.previousAssistantCompletedAtMs = previousAssistantCompletedAtMs;
-      }
-      return resolveAssistantTurnDurationMs(timing);
+      return resolveAssistantTurnDurationMs({
+        activityStartedAtMs,
+        userAnchorAtMs,
+        previousAssistantCompletedAtMs,
+        completedAtMs,
+      });
     },
     clearTurnDuration: (sessionKey, completedTimestamp) => {
       const completedAtMs =

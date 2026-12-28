@@ -44,7 +44,7 @@ export const resolveAgentSessionRuntimePolicy = async ({
   runtimeKind: RuntimeKind;
   sessionScope?: AgentSessionScope | null;
   loadSettingsSnapshot: LoadSettingsSnapshotForRuntimePolicy;
-  loadWorkflowRole?: LoadWorkflowRoleForRuntimePolicy;
+  loadWorkflowRole?: LoadWorkflowRoleForRuntimePolicy | undefined;
 }): Promise<AgentSessionRuntimePolicy> => {
   const settingsIndependentPolicy =
     resolveSettingsIndependentAgentSessionRuntimePolicy(runtimeKind);
@@ -61,36 +61,18 @@ export const resolveAgentSessionRuntimePolicy = async ({
       ? loadWorkflowRole(sessionScope.taskId, sessionScope.role)
       : undefined,
   ]);
-  const input: Parameters<typeof resolveAgentSessionRuntimePolicyFromSnapshot>[0] = {
-    runtimeKind,
-    snapshot,
-  };
-  if (sessionScope !== undefined) {
-    input.sessionScope = sessionScope;
-  }
-  if (workflowRole !== undefined) input.workflowRole = workflowRole;
-  return resolveAgentSessionRuntimePolicyFromSnapshot(input);
+  return resolveCodexSessionRuntimePolicy({ sessionScope, snapshot, workflowRole });
 };
 
-export const resolveAgentSessionRuntimePolicyFromSnapshot = ({
-  runtimeKind,
+export const resolveCodexSessionRuntimePolicy = ({
   sessionScope,
   snapshot,
   workflowRole,
 }: {
-  runtimeKind: RuntimeKind;
-  sessionScope?: AgentSessionScope | null;
+  sessionScope?: AgentSessionScope | null | undefined;
   snapshot: SettingsSnapshot;
-  workflowRole?: SessionPolicyRole;
+  workflowRole?: SessionPolicyRole | undefined;
 }): AgentSessionRuntimePolicy => {
-  const settingsIndependentPolicy =
-    resolveSettingsIndependentAgentSessionRuntimePolicy(runtimeKind);
-  if (settingsIndependentPolicy) {
-    return settingsIndependentPolicy;
-  }
-  if (runtimeKind !== "codex") {
-    throw new Error(`Unsupported runtime kind '${runtimeKind}' for session runtime policy.`);
-  }
   const role = sessionScope?.kind === "workflow" ? sessionScope.role : null;
   if (role !== null && workflowRole?.id !== role)
     throw new Error(
@@ -112,22 +94,16 @@ export const resolveRuntimeSessionContextRef = async (
   loadWorkflowRole?: LoadWorkflowRoleForRuntimePolicy,
 ): Promise<PolicyBoundSessionRef> => {
   const sessionScope = resolveSessionRuntimeScope(session.sessionAssociation);
-  const policyInput: Parameters<typeof resolveAgentSessionRuntimePolicy>[0] = {
+  const runtimePolicy = await resolveAgentSessionRuntimePolicy({
     runtimeKind: session.identity.runtimeKind,
     sessionScope,
     loadSettingsSnapshot,
-  };
-  if (loadWorkflowRole) policyInput.loadWorkflowRole = loadWorkflowRole;
-  const runtimePolicy = await resolveAgentSessionRuntimePolicy(policyInput);
-  const sessionRef: PolicyBoundSessionRef = {
-    ...toRuntimeSessionRefWithPolicy(
-      workspaceId,
-      { ...session.identity, selectedModel: session.selectedModel },
-      runtimePolicy,
-    ),
-  };
-  if (sessionScope) {
-    sessionRef.sessionScope = sessionScope;
-  }
-  return sessionRef;
+    loadWorkflowRole,
+  });
+  const sessionRef = toRuntimeSessionRefWithPolicy(
+    workspaceId,
+    { ...session.identity, selectedModel: session.selectedModel },
+    runtimePolicy,
+  );
+  return sessionScope ? { ...sessionRef, sessionScope } : sessionRef;
 };

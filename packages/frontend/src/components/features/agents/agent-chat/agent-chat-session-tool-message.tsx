@@ -1,5 +1,5 @@
 import { readMessageTimeLabel } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-kind";
-import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
+import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/tool-duration";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import {
   previewLine,

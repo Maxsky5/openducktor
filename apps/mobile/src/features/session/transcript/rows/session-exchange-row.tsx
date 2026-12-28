@@ -1,4 +1,4 @@
-import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
+import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/tool-duration";
 import {
   previewLine,
   type SessionToolTarget,

@@ -225,6 +225,18 @@ describe("user message citations", () => {
     comment: "Why this file?",
   };
   const block = formatCitationsBlock([citation]);
+  const comments = formatReviewCommentsBlock([
+    {
+      filePath: "src/a.ts",
+      diffScope: "uncommitted",
+      side: "new",
+      startLine: 2,
+      endLine: 2,
+      codeContext: [{ lineNumber: 2, text: "const a = 1;", isSelected: true }],
+      language: "ts",
+      text: "Rename a.",
+    },
+  ]);
   const userMessage = (content: string, parts: AgentUserMessageDisplayPart[] = []) =>
     buildMessage("user", content, { meta: { kind: "user", state: "read", parts } });
 
@@ -248,18 +260,6 @@ describe("user message citations", () => {
   });
 
   test("splits the review comments and the citations off the text", () => {
-    const comments = formatReviewCommentsBlock([
-      {
-        filePath: "src/a.ts",
-        diffScope: "uncommitted",
-        side: "new",
-        startLine: 2,
-        endLine: 2,
-        codeContext: [{ lineNumber: 2, text: "const a = 1;", isSelected: true }],
-        language: "ts",
-        text: "Rename a.",
-      },
-    ]);
     const content = buildUserMessageContent(userMessage(`Look.\n\n${comments}\n\n${block}`));
     expect(content.nodes).toEqual([{ kind: "text", key: "text", text: "Look." }]);
     expect(content.reviewComments.map((comment) => comment.comment)).toEqual(["Rename a."]);
@@ -267,18 +267,6 @@ describe("user message citations", () => {
   });
 
   test("reads a terminal chip and review comments that end before the context envelope", () => {
-    const comments = formatReviewCommentsBlock([
-      {
-        filePath: "src/a.ts",
-        diffScope: "uncommitted",
-        side: "new",
-        startLine: 2,
-        endLine: 2,
-        codeContext: [{ lineNumber: 2, text: "const a = 1;", isSelected: true }],
-        language: "ts",
-        text: "Rename a.",
-      },
-    ]);
     const excerpt = { terminalName: "Build", firstRow: 1, lastRow: 1, text: "error" };
     const text = formatMessageContextText({
       sender: null,
@@ -462,7 +450,6 @@ describe("message context content", () => {
     ]);
     expect(content.items.map((item) => item.kind)).toEqual(["text", "session", "text", "part"]);
     expect(content.origin?.kind).toBe("session");
-    expect(content).toMatchObject({ fromAgent: true, hasBody: true });
   });
 
   test("previews a queued message on one line, after its sender, without the envelope", () => {

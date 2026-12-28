@@ -23,31 +23,27 @@ const createQueryClient = (): QueryClient =>
     },
   });
 
-const sessionTarget = (
-  runtimeKind: "codex" | "opencode" = "opencode",
-): ChatComposerPromptInputRuntime => ({
+const sessionTarget: ChatComposerPromptInputRuntime = {
   state: "available",
   scope: "session",
   runtimeRef: {
     runnerId: TEST_RUNNER_ID,
     workspaceId: "workspace-1",
-    runtimeKind,
+    runtimeKind: "opencode",
     workingDirectory: "/repo/worktree",
   },
-});
+};
 
-const repoTarget = (
-  runtimeKind: "codex" | "opencode" = "opencode",
-): ChatComposerPromptInputRuntime => ({
+const repoTarget: ChatComposerPromptInputRuntime = {
   state: "available",
   scope: "repo",
   runtimeRef: {
     runnerId: TEST_RUNNER_ID,
     workspaceId: "workspace-1",
-    runtimeKind,
+    runtimeKind: "codex",
     workingDirectory: "/repo",
   },
-});
+};
 
 describe("createChatComposerFileSearch", () => {
   test("fails fast on unready runtime before unsupported capability handling", async () => {
@@ -72,7 +68,7 @@ describe("createChatComposerFileSearch", () => {
   test("returns empty results for ready sessions on runtimes without file search", async () => {
     const loadFileSearchForRepo = mock(async () => makeFileSearchResults());
     const searchFiles = createChatComposerFileSearch({
-      promptInputRuntime: sessionTarget(),
+      promptInputRuntime: sessionTarget,
       supportsFileSearch: false,
       queryClient: createQueryClient(),
       loadFileSearchForRepo,
@@ -102,28 +98,7 @@ describe("createChatComposerFileSearch", () => {
   test("searches repo files through a supported Codex repo runtime before a session starts", async () => {
     const loadFileSearchForRepo = mock(async () => makeFileSearchResults());
     const searchFiles = createChatComposerFileSearch({
-      promptInputRuntime: repoTarget("codex"),
-      supportsFileSearch: true,
-      queryClient: createQueryClient(),
-      loadFileSearchForRepo,
-    });
-
-    await expect(searchFiles("")).resolves.toEqual(makeFileSearchResults());
-    expect(loadFileSearchForRepo).toHaveBeenCalledWith(
-      {
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "workspace-1",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-      },
-      "",
-    );
-  });
-
-  test("searches session-scoped files through the Codex session working directory", async () => {
-    const loadFileSearchForRepo = mock(async () => makeFileSearchResults());
-    const searchFiles = createChatComposerFileSearch({
-      promptInputRuntime: sessionTarget("codex"),
+      promptInputRuntime: repoTarget,
       supportsFileSearch: true,
       queryClient: createQueryClient(),
       loadFileSearchForRepo,
@@ -135,7 +110,7 @@ describe("createChatComposerFileSearch", () => {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "workspace-1",
         runtimeKind: "codex",
-        workingDirectory: "/repo/worktree",
+        workingDirectory: "/repo",
       },
       "src",
     );

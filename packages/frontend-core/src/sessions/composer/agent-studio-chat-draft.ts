@@ -1,6 +1,5 @@
 import type { HandoffNativeSession } from "@openducktor/contracts";
 import type { AgentChatDraftPersistence } from "../send/agent-chat-draft-scope";
-import type { AgentChatDraftSessionIdentity } from "../../drafts/agent-chat-draft-storage";
 import type { AgentChatDraftStore } from "../../drafts/agent-chat-draft-store";
 import { agentSessionIdentityKey, toAgentSessionIdentity } from "../../lib/agent-session-identity";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
@@ -30,23 +29,6 @@ export const agentStudioChatDraftScopeKey = (
   { taskId, role, session }: AgentStudioChatDraftScope,
 ): string => [workspaceId ?? "", taskId, role, sessionScopeKey(session)].join(":");
 
-const toPersistenceIdentity = (
-  workspaceId: string | null,
-  session: AgentSessionIdentity | null,
-): AgentChatDraftSessionIdentity | null => {
-  if (!workspaceId || !session) {
-    return null;
-  }
-
-  return {
-    workspaceId,
-    runnerId: session.runnerId,
-    externalSessionId: session.externalSessionId,
-    runtimeKind: session.runtimeKind,
-    workingDirectory: session.workingDirectory,
-  };
-};
-
 export const createAgentStudioChatDraftPersistence = ({
   drafts,
   workspaceId,
@@ -58,10 +40,13 @@ export const createAgentStudioChatDraftPersistence = ({
   taskId: string;
   session: AgentSessionIdentity | null;
 }): AgentChatDraftPersistence | null => {
-  const identity = toPersistenceIdentity(workspaceId, session);
-  if (!identity) {
+  if (!workspaceId || !session) {
     return null;
   }
 
-  return createScopedChatDraftPersistence(drafts, identity, taskId);
+  return createScopedChatDraftPersistence(
+    drafts,
+    { workspaceId, ...toAgentSessionIdentity(session) },
+    taskId,
+  );
 };

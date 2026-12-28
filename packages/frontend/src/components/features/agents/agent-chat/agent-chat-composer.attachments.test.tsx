@@ -292,7 +292,6 @@ describe("AgentChatComposer attachments", () => {
       onSend,
       displayedSessionKey: "session-a",
       draftScope: persistedDraftScope("draft-a", identity, drafts),
-      slashCommandCatalog: { commands: [slashCommand] },
       slashCommands: [slashCommand],
     };
     const rendered = render(<AgentChatComposer model={model} />);

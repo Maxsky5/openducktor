@@ -9,7 +9,9 @@ export type AssistantTurnTimingState = {
   previousAssistantCompletedAtMs?: number;
 };
 
-export type AssistantTurnDurationWindow = AssistantTurnTimingState & { completedAtMs: number };
+export type AssistantTurnDurationWindow = {
+  [Key in keyof AssistantTurnTimingState]: AssistantTurnTimingState[Key] | undefined;
+} & { completedAtMs: number };
 
 // Turn timing runs for each message of a history read, so it checks numbers without a schema.
 const isFiniteTimestamp = (value: number | undefined): value is number => Number.isFinite(value);

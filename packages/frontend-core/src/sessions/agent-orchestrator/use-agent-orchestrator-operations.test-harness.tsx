@@ -12,15 +12,15 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "../../test-support/test-client-connection";
+import { createAgentMessageQueuesStore } from "../agent-message-queues-store";
 import type { AgentSessionState } from "../../types/agent-orchestrator";
 import { useAgentOrchestratorOperations } from "./use-agent-orchestrator-operations";
 import { createLiveSnapshotEnvelope } from "../../test-support/agent-session-live-fixture";
 import { TEST_RUNNER_ID, testWorkspaceRecordCheckouts } from "../../test-support/runner-fixture";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
-export type OrchestratorDependencies = NonNullable<
-  Parameters<typeof useAgentOrchestratorOperations>[0]["dependencies"]
->;
+type HookArgs = Parameters<typeof useAgentOrchestratorOperations>[0];
+type OrchestratorDependencies = HookArgs["dependencies"];
 
 export const createAgentSessionLiveSnapshotFixture = (
   overrides: Omit<Partial<AgentSessionLiveSnapshot>, "ref"> & {
@@ -135,29 +135,15 @@ export const createTestDependencies = (
   };
 };
 
-const createDefaultActiveWorkspace = (activeRepo: string | null) =>
+const createActiveWorkspace = (activeRepo: string | null): HookArgs["activeWorkspace"] =>
   activeRepo === null
     ? null
     : {
         workspaceId: activeRepo.split("/").filter(Boolean).at(-1) ?? "workspace",
         workspaceName: "Workspace",
         checkouts: testWorkspaceRecordCheckouts(activeRepo),
-        branchPrefix: "odt",
-        defaultTargetBranch: null,
-        defaultBuildProfileId: null,
-        defaultBuildProvider: null,
-        defaultBuildModel: null,
-        defaultBuildVariant: null,
-        defaultQaProfileId: null,
-        defaultQaProvider: null,
-        defaultQaModel: null,
-        defaultQaVariant: null,
-        git: {},
-        hooks: { beforeWorktreeRemoval: [] },
-        isActive: true,
       };
 
-type ActiveWorkspace = ReturnType<typeof createDefaultActiveWorkspace>;
 type OrchestratorHookState = ReturnType<typeof useAgentOrchestratorOperations>;
 
 export const listHarnessSessions = (state: OrchestratorHookState): AgentSessionState[] =>
@@ -166,102 +152,54 @@ export const listHarnessSessions = (state: OrchestratorHookState): AgentSessionS
     return session ? [session] : [];
   });
 
-export const createHookHarness = (args: {
+type HarnessArgs = {
   activeRepo: string | null;
-  activeWorkspace?: ActiveWorkspace;
   tasks: TaskCard[];
   isLoadingTasks?: boolean;
-  refreshTaskData: (scope: import("@openducktor/contracts").WorkspaceRef) => Promise<void>;
   agentEngine?: AgentEnginePort;
   /** Create these with `createTestDependencies`; the hook renders under their connection. */
   dependencies: OrchestratorDependencies;
-}) => {
-  let latest: OrchestratorHookState | null = null;
-  let currentArgs = {
-    ...args,
-    activeWorkspace: args.activeWorkspace ?? createDefaultActiveWorkspace(args.activeRepo),
-    isLoadingTasks: args.isLoadingTasks ?? false,
-    agentEngine:
-      args.agentEngine ?? createOpenCodeAgentEngineTestAdapter(new AgentRuntimeTestAdapter()),
-  };
+};
 
-  const Harness = () => {
-    latest = useAgentOrchestratorOperations(currentArgs);
-    return null;
+export const createHookHarness = ({ activeRepo, ...args }: HarnessArgs) => {
+  let currentArgs: HookArgs = {
+    isLoadingTasks: false,
+    refreshTaskData: async () => {},
+    agentEngine: createOpenCodeAgentEngineTestAdapter(new AgentRuntimeTestAdapter()),
+    messageQueues: createAgentMessageQueuesStore(),
+    ...args,
+    activeWorkspace: createActiveWorkspace(activeRepo),
   };
   const wrapper = ({ children }: PropsWithChildren): ReactElement =>
     createElement(
       ClientConnectionProvider,
-      { connection: connectionOf(currentArgs.dependencies.queryClient) },
+      { connection: connectionOf(args.dependencies.queryClient) },
       children,
     );
-
-  const sharedHarness = createSharedHookHarness(Harness, undefined, {
-    wrapper,
-  });
-
-  const mount = async () => {
-    await sharedHarness.mount();
-  };
-
-  const unmount = async () => {
-    try {
-      await sharedHarness.unmount();
-    } finally {
-      latest = null;
-    }
-  };
-
-  const updateArgs = async (
-    nextArgs: Partial<{
-      activeRepo: string | null;
-      activeWorkspace: ActiveWorkspace;
-      tasks: TaskCard[];
-      isLoadingTasks: boolean;
-      refreshTaskData: (scope: import("@openducktor/contracts").WorkspaceRef) => Promise<void>;
-      agentEngine: AgentEnginePort;
-      dependencies: OrchestratorDependencies;
-    }>,
-  ) => {
-    let activeWorkspace = currentArgs.activeWorkspace;
-    if (nextArgs.activeWorkspace !== undefined) {
-      activeWorkspace = nextArgs.activeWorkspace;
-    } else if (nextArgs.activeRepo !== undefined) {
-      activeWorkspace = createDefaultActiveWorkspace(nextArgs.activeRepo);
-    }
-
-    currentArgs = {
-      ...currentArgs,
-      ...nextArgs,
-      activeWorkspace,
-    };
-    await sharedHarness.update(undefined);
-  };
-
-  const run = async (callback: () => Promise<void> | void) => {
-    await sharedHarness.run(async () => {
-      await callback();
-    });
-  };
-
-  const waitFor = async (predicate: (state: OrchestratorHookState) => boolean) => {
-    await sharedHarness.waitFor(() => latest !== null && predicate(latest));
-    return getLatest();
-  };
-
-  const getLatest = () => {
-    if (!latest) {
-      throw new Error("Hook state unavailable");
-    }
-    return latest;
-  };
+  const { mount, unmount, run, getLatest, update, waitFor } = createSharedHookHarness(
+    useAgentOrchestratorOperations,
+    currentArgs,
+    { wrapper },
+  );
 
   return {
     mount,
     unmount,
-    updateArgs,
     run,
-    waitFor,
     getLatest,
+    updateArgs: async ({
+      activeRepo: nextRepo,
+      ...nextArgs
+    }: Partial<Omit<HarnessArgs, "dependencies">>) => {
+      currentArgs = { ...currentArgs, ...nextArgs };
+      if (nextRepo !== undefined) {
+        currentArgs.activeWorkspace = createActiveWorkspace(nextRepo);
+      }
+      await update(currentArgs);
+    },
+    waitFor: async (predicate: (state: OrchestratorHookState) => boolean) => {
+      await waitFor(predicate);
+      return getLatest();
+    },
   };
 };
