@@ -1,6 +1,7 @@
 import { must } from "../../motion/dom";
 import type { SceneBuilder } from "../../motion/scene";
 import { approvalChoices } from "../../replicas/mobile/approval-choices";
+import { arrivals } from "../../replicas/mobile/arrivals";
 import { finger } from "../../replicas/mobile/finger";
 import { menus } from "../../replicas/mobile/menus";
 import { rail } from "../../replicas/mobile/rail";
@@ -8,16 +9,14 @@ import { APPROVE_ACTION } from "../../replicas/mobile/review-actions";
 import { screens } from "../../replicas/mobile/screens";
 import { stepList } from "../../replicas/mobile/steps";
 import { toolRuns } from "../../replicas/mobile/tool-runs";
-import { topButton } from "../../replicas/mobile/top-button";
 import { workflowCards } from "../../replicas/mobile/workflow-card";
 import { composerActivity } from "../../replicas/shell/composer";
-import { transcript } from "../../replicas/transcript/rows";
 import type { RailStep } from "../../replicas/mobile/MobileRail";
 import { type Activity, ROLES, type RoleId } from "../../replicas/vocabulary";
 import { REVIEW_RAIL } from "../../sample/mobile-review";
 import { RUNS, WORKING_RAIL } from "./sample";
 
-/** Seconds that the approval reads the task details. Its loader shows at least 500 ms. */
+/** Seconds that the approval reads the task details. Its loader shows until the reads end. */
 const DETAILS = 0.6;
 
 /** Seconds that the host takes to send the pull request prompt to the reused session. */
@@ -59,11 +58,9 @@ export const build: SceneBuilder = (scene) => {
   const session = phone.screen("session");
   const builder = phone.screen("pull-request");
   const start = phone.screen("start");
-  topButton(scene, session);
-  topButton(scene, builder);
   const runs = toolRuns(scene, builder);
   const cards = workflowCards(scene, builder);
-  const rows = transcript(scene, builder);
+  const rows = arrivals(scene, builder);
   const row = (screen: HTMLElement, id: string): HTMLElement => must(screen, `[data-row="${id}"]`);
 
   // Start: the Builder session of the task in Human Review. The session that the app pushes later
@@ -142,8 +139,8 @@ export const build: SceneBuilder = (scene) => {
   const reported = created + 0.7;
   scene.mark("report", reported);
   const said = rows.say(row(builder, "report"), reported);
+  rows.show(row(builder, "worked"), said);
   scene.at(said, () => {
-    row(builder, "worked").hidden = false;
     sessionState(builder, REVIEW_RAIL, "idle");
   });
   scene.mark("done", said);

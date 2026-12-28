@@ -2,8 +2,7 @@
   :where(.stage) {
     /* Actions: the session page with the repository actions, the terminals, and the Open In menu. */
     .actions-studio {
-      height: auto;
-      min-height: calc(640 * var(--u));
+      height: calc(640 * var(--u));
     }
     .actions-studio .st-panel-body {
       flex: 1 1 0;
@@ -11,13 +10,13 @@
     /* A narrow stage stacks the branches, so the panel needs more height to show the files. */
     @container stage (width <= 459px) {
       .actions-studio {
-        min-height: calc(760 * var(--u));
+        height: calc(760 * var(--u));
       }
     }
     /* A wide stage shows the Builder session next to the right panel. */
     @container stage (width >= 700px) {
       .actions-studio {
-        min-height: calc(760 * var(--u));
+        height: calc(760 * var(--u));
       }
     }
     /*

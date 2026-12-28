@@ -6,6 +6,9 @@ import { Button } from "../ui/Button";
 import { RequestCard } from "./RequestCard";
 import "./ApprovalCard.css";
 
+/** The title that the Codex adapter gives to the approval of a command. */
+const APPROVAL_TITLE = "Bash approval requested";
+
 export function ApprovalCard({
   summary,
   command,
@@ -17,11 +20,12 @@ export function ApprovalCard({
     <RequestCard
       kind="approval"
       title="Approval required"
+      description={APPROVAL_TITLE}
       icon={ShieldAlert}
       meta={<small>Action required</small>}
     >
       <div className="st-approval-text">
-        <strong>Bash approval requested</strong>
+        <strong>{APPROVAL_TITLE}</strong>
         <p>{summary}</p>
         <p>Command: {command}</p>
         <p>Action: Bash</p>

@@ -1,0 +1,113 @@
+@layer replica {
+  :where(.stage) {
+    /* RuntimeHandoffCue: mb-2 over the composer box. */
+    .ho-notice {
+      margin-bottom: calc(8 * var(--u));
+    }
+    /* AgentTranscriptSeparator with the classes of the handoff: flex items-center gap-3 px-1
+       text-xs text-secondary-foreground, pt-1 pb-1 in the notice and pt-6 pb-2 in the marker. */
+    .ho-divider {
+      display: flex;
+      align-items: center;
+      gap: calc(12 * var(--u));
+      padding: calc(4 * var(--u));
+      color: var(--secondary-foreground);
+      font-size: calc(12 * var(--u));
+      line-height: calc(16 * var(--u));
+    }
+    .ho-marker > .ho-divider {
+      padding-top: calc(24 * var(--u));
+      padding-bottom: calc(8 * var(--u));
+    }
+    .ho-divider > i {
+      flex: 1;
+      min-width: calc(2 * var(--u));
+      height: calc(1 * var(--u));
+      background: var(--border);
+    }
+    /* flex items-center justify-center gap-x-3 gap-y-1.5. */
+    .ho-label {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: calc(6 * var(--u)) calc(12 * var(--u));
+      min-width: 0;
+      font-weight: 500;
+      text-align: center;
+    }
+    .ho-title {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      gap: calc(6 * var(--u));
+      white-space: nowrap;
+    }
+    /* size-6 rounded-full bg-primary-emphasis/10 text-primary-emphasis. */
+    .ho-badge {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: calc(24 * var(--u));
+      height: calc(24 * var(--u));
+      border-radius: 50%;
+      background: color-mix(in oklab, var(--primary-emphasis) 10%, transparent);
+      color: var(--primary-emphasis);
+    }
+    /* The two sides: gap-2 text-sm, each with a size-3.5 mark. */
+    .ho-sides {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: calc(8 * var(--u));
+      min-width: 0;
+      font-size: calc(14 * var(--u));
+      line-height: calc(20 * var(--u));
+    }
+    .ho-side {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(6 * var(--u));
+      min-width: 0;
+      white-space: nowrap;
+    }
+    .ho-side > .runtime-logo {
+      flex: none;
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    .ho-arrow {
+      flex: none;
+      color: var(--primary-emphasis);
+    }
+    .ho-to {
+      display: inline-flex;
+      min-width: 0;
+      color: var(--foreground);
+      font-weight: 600;
+    }
+    /* What the send shares, and Cancel: flex flex-wrap justify-center gap-x-3 gap-y-1.5 px-2. */
+    .ho-details {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: calc(6 * var(--u)) calc(12 * var(--u));
+      min-height: calc(24 * var(--u));
+      padding: 0 calc(8 * var(--u));
+      color: color-mix(in oklab, var(--foreground) 75%, transparent);
+      font-size: calc(12 * var(--u));
+      line-height: 1.625;
+      text-align: center;
+    }
+    .ho-cancel {
+      gap: calc(6 * var(--u));
+      line-height: calc(16 * var(--u));
+    }
+    /* A narrow chat puts the sides under the title: @max-[30rem]/handoff:flex-col. */
+    @container stage (width <= 500px) {
+      .ho-label {
+        flex-direction: column;
+      }
+    }
+  }
+}

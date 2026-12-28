@@ -4,8 +4,6 @@
 // documentation shows to the views of the website.
 import { ASTRO_VIEWS } from "../astro/views";
 import type { SceneViews } from "../frame/SceneFrame";
-import { AgentBrowserView } from "../scenes/agent-browser/view";
-import { AnnotateView } from "../scenes/annotate/view";
 import { ArtifactsView } from "../scenes/artifacts/view";
 import { ApproveMergedView } from "../scenes/approve-merged/view";
 import { BrowserView } from "../scenes/browser/view";
@@ -30,6 +28,11 @@ import { PrCommentsView } from "../scenes/pr-comments/view";
 import { QuestionView } from "../scenes/question/view";
 import { QueueView } from "../scenes/queue/view";
 import { TerminalView } from "../scenes/terminal/view";
+import { FileTabsView } from "../scenes/file-tabs/view";
+import { TerminalOutputView } from "../scenes/terminal-output/view";
+import { CiteView } from "../scenes/cite/view";
+import { SnoozeView } from "../scenes/snooze/view";
+import { WorkflowEditorView } from "../scenes/workflow-editor/view";
 
 export const PAGE_VIEWS = {
   ...ASTRO_VIEWS,
@@ -38,8 +41,6 @@ export const PAGE_VIEWS = {
   question: QuestionView,
   terminal: TerminalView,
   browser: BrowserView,
-  annotate: AnnotateView,
-  "agent-browser": AgentBrowserView,
   "new-session": NewSessionView,
   fork: ForkView,
   "import-session": ImportSessionView,
@@ -58,5 +59,10 @@ export const PAGE_VIEWS = {
   artifacts: ArtifactsView,
   gitlab: GitlabView,
   "approve-merged": ApproveMergedView,
+  "workflow-editor": WorkflowEditorView,
   "keyboard-shortcuts": KeyboardShortcutsView,
+  "file-tabs": FileTabsView,
+  "terminal-output": TerminalOutputView,
+  cite: CiteView,
+  snooze: SnoozeView,
 } as const satisfies SceneViews;

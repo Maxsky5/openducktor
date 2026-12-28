@@ -3,17 +3,11 @@
 // and the timeline of the scene when the view comes near the screen, so the page loads no view
 // code and no GSAP until a scene can show, and it shows the static frame until the timeline loads.
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
-import { MOTION_QUERY } from "../motion/preference";
+import { MOTION_QUERY, whenNear } from "../motion/preference";
 import { isChapterScene, SCENES, type SceneName } from "../registry";
 
 /** Starts the page player on the root of a view. Returns the function that stops it. */
 type MountPlayer = (root: HTMLElement) => () => void;
-
-/**
- * A view starts to load its player when it is one screen height or less from the screen, so the
- * player is ready before the view shows.
- */
-const LOAD_MARGIN = "100% 0px";
 
 const players = new Map<SceneName, Promise<MountPlayer>>();
 
@@ -67,10 +61,8 @@ export function ScenePlayer({ name, failure, children }: ScenePlayerProps): Reac
       throw new Error(`The ${name} scene did not render its root.`);
     let mounted = true;
     let stop: (() => void) | undefined;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        observer.disconnect();
+    const load = (): void => {
+      stop = whenNear(root, () => {
         loadPlayer(name).then(
           (mount) => {
             if (mounted) stop = mount(root);
@@ -80,20 +72,14 @@ export function ScenePlayer({ name, failure, children }: ScenePlayerProps): Reac
             if (mounted) setFailed(true);
           },
         );
-      },
-      { rootMargin: LOAD_MARGIN },
-    );
+      });
+    };
     const listeners = new AbortController();
     const motion = matchMedia(MOTION_QUERY);
-    if (isChapterScene(name) || motion.matches) observer.observe(root);
-    else
-      motion.addEventListener("change", () => observer.observe(root), {
-        once: true,
-        signal: listeners.signal,
-      });
+    if (isChapterScene(name) || motion.matches) load();
+    else motion.addEventListener("change", load, { once: true, signal: listeners.signal });
     return () => {
       mounted = false;
-      observer.disconnect();
       listeners.abort();
       stop?.();
     };

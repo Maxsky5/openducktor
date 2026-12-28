@@ -1,11 +1,12 @@
 // A session row of session-navigation-list.tsx. The first line shows the status dot, the
 // workspace, the task status, the Draft or the Starting badge of a new workspace session, and the
-// attention pill or the time. The second line shows the role icon or the chat icon, the title, a
+// attention pill or the time. A snoozed row shows an alarm clock before the time that is left. The
+// second line shows the role icon or the chat icon, the title, a
 // terminal icon while a command runs, and the runtime. A draft shows the icon of a new session in
 // the place of the chat icon. A row with a position hint shows the hint in the place of the icon
 // while the window shows the hints.
-import { Check, MessageCirclePlus, MessagesSquare, SquareTerminal } from "lucide-react";
-import type { ReactElement } from "react";
+import { AlarmClock, Check, MessageCirclePlus, MessagesSquare, SquareTerminal } from "lucide-react";
+import type { ReactElement, ReactNode } from "react";
 import { flag } from "../flag";
 import { RoleIcon } from "../ui/RoleIcon";
 import { RuntimeIcon } from "../ui/RuntimeIcon";
@@ -23,13 +24,20 @@ type NavRowProps = {
 };
 
 /** The runtime of the row. A runtime that a later step gives shows only then. */
-function RowRuntime({ entry }: { entry: NavEntry }): ReactElement | null {
-  const kind = entry.runtime ?? entry.laterRuntime;
-  if (!kind) return null;
-  return (
-    <span className="nav-runtime" hidden={!entry.runtime} data-nav-runtime="">
-      <RuntimeIcon kind={kind} />
-    </span>
+function RowRuntime({ entry }: { entry: NavEntry }): ReactNode {
+  const kinds = [...new Set([entry.runtime, entry.laterRuntime])];
+  return kinds.map(
+    (kind) =>
+      kind && (
+        <span
+          className="nav-runtime"
+          hidden={kind !== entry.runtime}
+          data-nav-runtime={kind}
+          key={kind}
+        >
+          <RuntimeIcon kind={kind} />
+        </span>
+      ),
   );
 }
 
@@ -41,6 +49,7 @@ export function NavRow({ entry, hint }: NavRowProps): ReactElement {
         className="nav-row"
         data-selected={flag(entry.selected)}
         data-unread={flag(navUnread(entry))}
+        data-snoozed={flag(Boolean(entry.snooze))}
         data-nav-row=""
       >
         <span className="nav-line">
@@ -57,11 +66,14 @@ export function NavRow({ entry, hint }: NavRowProps): ReactElement {
               {entry.draft && DRAFT_LABELS[entry.draft]}
             </span>
           )}
-          <span className="attention-pill" hidden={!entry.attention} data-nav-attention="">
-            {entry.attention}
-          </span>
-          <span className="nav-time" hidden={!time} data-nav-time="">
-            {time}
+          <span className="nav-meta">
+            <span className="attention-pill" hidden={!entry.attention} data-nav-attention="">
+              {entry.attention}
+            </span>
+            <AlarmClock className="nav-snoozed" />
+            <span className="nav-time" hidden={!time} data-nav-time="">
+              {time}
+            </span>
           </span>
         </span>
         <span className="nav-line">
@@ -92,6 +104,11 @@ export function NavRow({ entry, hint }: NavRowProps): ReactElement {
         <span className="nav-check" data-nav-check="">
           <Check />
         </span>
+        {entry.snoozable && (
+          <span className="nav-snooze-button" data-nav-snooze-button="">
+            <AlarmClock className="i14" />
+          </span>
+        )}
       </span>
     </li>
   );

@@ -126,7 +126,8 @@
       font-weight: 600;
     }
     :where([data-theme="dark"]) & .rc-step-number {
-      background: color-mix(in oklab, var(--primary) 20%, transparent);
+      background: color-mix(in oklab, var(--primary) var(--tile-tint), transparent);
+      box-shadow: inset 0 0 0 calc(1 * var(--u)) var(--border);
       color: var(--primary-foreground);
     }
     .rc-step-title {

@@ -1,0 +1,64 @@
+@layer replica {
+  :where(.stage) {
+    /* The selection covers the height of its line, as the browser paints it, with the ::selection
+       color of the app. --selected is the selected part of the passage, from 0 to 1. */
+    .cit-selection {
+      --selected: 0;
+      padding: calc(2.4 * var(--u)) 0;
+      background: linear-gradient(var(--text-highlight) 0 0) 0 0 / calc(var(--selected) * 100%) 100%
+        no-repeat;
+    }
+    /* The mark of a comment box that is open, and of a pending comment: a tint of 12% and an
+       underline of 1.5 pixels at 70%. */
+    .cit-passage[data-marked] {
+      background: color-mix(in oklab, var(--citation-accent) 12%, transparent);
+      text-decoration: underline;
+      text-decoration-color: color-mix(in oklab, var(--citation-accent) 70%, transparent);
+      text-decoration-thickness: calc(1.5 * var(--u));
+    }
+    /* An outline button in the size xs, on the opaque surface of a floating layer: h-6 px-2 text-xs
+       border-overlay-border bg-popover shadow-md hover:bg-accent. Its place is the middle of its
+       bottom edge. */
+    .cit-button {
+      position: absolute;
+      top: 0;
+      left: 0;
+      z-index: 20;
+      display: inline-flex;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      height: calc(24 * var(--u));
+      padding: 0 calc(8 * var(--u));
+      border: calc(1 * var(--u)) solid var(--overlay-border);
+      border-radius: calc(10 * var(--u));
+      background: var(--popover);
+      box-shadow: var(--shadow-md);
+      color: var(--foreground);
+      font-size: calc(12 * var(--u));
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .cit-button[data-hover] {
+      background: var(--accent);
+    }
+    /* The pin: 18 pixels, rounded-full bg-citation-accent text-background, with an icon of 10
+       pixels. */
+    .cit-pin {
+      position: absolute;
+      top: 0;
+      left: 0;
+      z-index: 10;
+      display: grid;
+      place-items: center;
+      width: calc(18 * var(--u));
+      height: calc(18 * var(--u));
+      border-radius: 50%;
+      background: var(--citation-accent);
+      color: var(--background);
+    }
+    .cit-pin > .lucide {
+      width: calc(10 * var(--u));
+      height: calc(10 * var(--u));
+    }
+  }
+}

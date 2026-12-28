@@ -70,7 +70,11 @@
     }
     .wfe-sender > .lucide {
       flex: none;
-      color: color-mix(in oklab, var(--muted-foreground) 60%, transparent);
+      color: color-mix(
+        in oklab,
+        var(--muted-foreground) min(100%, calc(60% + var(--faint-lift) * 100%)),
+        transparent
+      );
     }
     .wfe-sender-text {
       display: flex;

@@ -2,5 +2,14 @@
   "title": "Coding sessions",
   "icon": "MessagesSquare",
   "defaultOpen": true,
-  "pages": ["terminals", "web-pages", "processes"]
+  "pages": [
+    "messages",
+    "answers",
+    "subagents",
+    "goals",
+    "files",
+    "terminals",
+    "web-pages",
+    "processes"
+  ]
 }

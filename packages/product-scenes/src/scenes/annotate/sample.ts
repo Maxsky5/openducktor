@@ -26,9 +26,6 @@ export const ANNOTATIONS = [
 export const ANNOTATION_MESSAGE = "Fix these two points.";
 export const MESSAGE_TIME = "10:48:21 AM";
 
-/** The file that the Builder changes for the annotations. */
-export const EMPTY_STATE_FILE = "src/notebooks/EmptyNotebook.tsx";
-
 /** The time of the edit of the empty notebook. */
 export const EDIT_TIME = "10:48:44 AM";
 

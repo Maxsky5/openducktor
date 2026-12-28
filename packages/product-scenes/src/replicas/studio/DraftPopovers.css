@@ -66,13 +66,13 @@
     .sd-option[data-active] .sd-option-description {
       color: var(--accent-foreground);
     }
-    /* The check: ml-2 size-4 text-primary, opacity-100 on the selected location. */
+    /* The check: ml-2 size-4 text-primary-emphasis, opacity-100 on the selected location. */
     .sd-check {
       flex: none;
       width: calc(16 * var(--u));
       height: calc(16 * var(--u));
       margin-left: calc(8 * var(--u));
-      color: var(--primary);
+      color: var(--primary-emphasis);
       opacity: 0;
     }
     .sd-check[data-checked] {

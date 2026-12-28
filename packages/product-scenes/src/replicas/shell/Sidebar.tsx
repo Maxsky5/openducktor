@@ -1,10 +1,12 @@
 // The open sidebar of workspace-sidebar.tsx in the macOS window: the hide button in the title bar,
-// the brand with the command palette button, the Kanban link, the New task split button, the scope
-// and grouping controls, the session list, and the footer: the icon buttons Settings, Usage, and
-// Workflows, and Diagnostics at the end. The Kanban link of the current page has `aria-current`,
-// and the Usage link of the current page has `data-current`.
+// the brand, the command palette button, the Kanban link, the New task split button, the scope
+// and grouping controls, the session list, and the footer: the icon buttons Settings, Usage,
+// Workflows, and Agent assets, and Diagnostics at the end. The Kanban link of the current page has
+// `aria-current`, and a footer link of the current page has `data-current`.
 import {
   Activity,
+  AlarmClock,
+  Blocks,
   ChartSpline,
   ChevronDown,
   CircleAlert,
@@ -24,7 +26,14 @@ import { WORKSPACE } from "../../sample/workspace";
 import { flag } from "../flag";
 import type { KeyLabels } from "../keys";
 import { Kbd } from "../ui/Kbd";
-import { type NavData, type NavGroupId, navGroupViews, navPositions, positionHint } from "./nav";
+import {
+  foldedGroups,
+  type NavData,
+  type NavGroupId,
+  navGroupViews,
+  navPositions,
+  positionHint,
+} from "./nav";
 import { NavRow } from "./NavRow";
 import "./NavGroups.css";
 import "./Sidebar.css";
@@ -39,21 +48,26 @@ type SidebarProps = {
   page?: SidebarPage | undefined;
 };
 
-/**
- * The pages of the sidebar links that the scenes show as current: Kanban of SidebarNavigation, and
- * Usage of SidebarFooterLinks in sidebar-navigation.tsx.
- */
-export type SidebarPage = "kanban" | "usage";
+/** The links of the footer beside Settings: SidebarFooterLinks in sidebar-navigation.tsx. */
+const FOOTER_LINKS = [
+  { page: "usage", Icon: ChartSpline },
+  { page: "workflows", Icon: Workflow },
+  { page: "agent-assets", Icon: Blocks },
+] as const satisfies readonly { page: string; Icon: LucideIcon }[];
+
+/** The pages that have a link in the sidebar: Kanban of SidebarNavigation, and the footer links. */
+export type SidebarPage = "kanban" | (typeof FOOTER_LINKS)[number]["page"];
 
 const ICONS = {
   needs_you: CircleAlert,
   running: Activity,
   recent: Clock,
+  snoozed: AlarmClock,
 } as const satisfies Record<NavGroupId, LucideIcon>;
 
 export function Sidebar({ nav, keys, version, page }: SidebarProps): ReactElement {
   const groups = navGroupViews(nav.entries);
-  const collapsed = nav.collapsed ?? [];
+  const collapsed = foldedGroups(nav);
   const omitted = nav.omitted ?? [];
   const positions = nav.hints ? navPositions(nav) : new Map<string, number>();
   const hintOf = (id: string): string | undefined => {
@@ -73,12 +87,13 @@ export function Sidebar({ nav, keys, version, page }: SidebarProps): ReactElemen
               <strong>OpenDucktor</strong>
               {version && <small>{version}</small>}
             </div>
-            <span className="sb-search">
-              <Search className="i14" />
-              <Kbd keys={[keys.modifier, "K"]} />
-            </span>
           </div>
         </div>
+        <span className="sb-search">
+          <Search />
+          <span>Search anything…</span>
+          <Kbd keys={[keys.modifier, "K"]} />
+        </span>
         <div className="sb-actions">
           <span
             className="sb-kanban"
@@ -138,20 +153,20 @@ export function Sidebar({ nav, keys, version, page }: SidebarProps): ReactElemen
         })}
       </div>
       <div className="sb-footer" data-nav-footer="">
-        <span className="sb-foot-button">
+        <span className="sb-foot-button" data-settings-button="">
           <Settings />
         </span>
         <span className="sb-foot-links">
-          <span
-            className="sb-foot-button"
-            data-footer-link="usage"
-            data-current={flag(page === "usage")}
-          >
-            <ChartSpline />
-          </span>
-          <span className="sb-foot-button">
-            <Workflow />
-          </span>
+          {FOOTER_LINKS.map(({ page: link, Icon }) => (
+            <span
+              className="sb-foot-button"
+              data-footer-link={link}
+              data-current={flag(page === link)}
+              key={link}
+            >
+              <Icon />
+            </span>
+          ))}
         </span>
         <span className="sb-diagnostics">
           <ShieldCheck />

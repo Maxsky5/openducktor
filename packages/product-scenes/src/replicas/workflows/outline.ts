@@ -7,7 +7,7 @@ import type { OutlineSectionId } from "./text";
 
 export function outlinePanel(scene: Scene, root: HTMLElement) {
   const outline = must(root, ".wfe-outline");
-  /** The row of element `key`, such as `state:test` or `event:move_to_test`. */
+  /** The row of element `key`, such as `state:rejected` or `event:move_to_rejected`. */
   const row = (key: string): HTMLElement => must(outline, `[data-outline-row="${key}"]`);
   const count = (section: OutlineSectionId): HTMLElement =>
     must(outline, `[data-outline-section="${section}"] [data-count]`);

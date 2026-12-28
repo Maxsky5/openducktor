@@ -7,7 +7,8 @@
 import type { BoardData } from "../../replicas/board/model";
 import { type Notification, workflowNotification } from "../../replicas/vocabulary";
 import { TASKS } from "../../sample/tasks";
-import { taskId } from "../../sample/workspace";
+import { taskId, WORKSPACE } from "../../sample/workspace";
+import type { OperationStep } from "../../replicas/tasks/OperationToast";
 
 /** The task whose branch is merged. */
 const TASK = "c7v2" as const;
@@ -22,7 +23,7 @@ export const TARGET = "origin/main";
 export const MERGED_TIP = `Branch merged into ${TARGET}`;
 
 /** The roles of the saved sessions of the task, which the card links. */
-const LINKS = ["Builder", "QA"] as const;
+const LINKS = ["Spec", "Planner", "Builder", "QA"] as const;
 
 /** The card of the task in Human Review: Merged, Close Task, and the links. */
 export const MERGED_CARD = {
@@ -48,11 +49,15 @@ export const BOARD: BoardData = {
 /** The card of the closed task in Done: a closed task has no Merged badge and no actions. */
 export const DONE_CARD = { name: "import", task: TASK } as const;
 
-/** The success toast of closeTask, which removes the worktree and the local branch. */
-export const CLOSED_FEEDBACK = {
-  title: "Task closed",
-  description: `${TASK_IDENTITY.id}. Its worktree and local branch were removed.`,
-} as const;
+/** The origin of the close in its notification, as backgroundAttemptOrigin writes it. */
+export const CLOSE_ORIGIN = `${WORKSPACE} · ${TASK_IDENTITY.id}`;
+
+/** The steps of a close that removes the worktree and the local branch, as the host reports them. */
+export const CLOSE_STEPS = [
+  { id: "worktrees", label: "Remove worktrees" },
+  { id: "branches", label: "Delete local branches" },
+  { id: "task-close", label: "Close task" },
+] as const satisfies readonly OperationStep[];
 
 /** The in-app notification of the Done state. */
 export const CLOSED_NOTIFICATION: Notification = workflowNotification(
@@ -61,4 +66,4 @@ export const CLOSED_NOTIFICATION: Notification = workflowNotification(
 );
 
 /** The templates of the view. */
-export type ApproveMergedTemplate = "done-card" | "toast-feedback" | "toast-closed";
+export type ApproveMergedTemplate = "done-card" | "toast-operation" | "toast-closed";

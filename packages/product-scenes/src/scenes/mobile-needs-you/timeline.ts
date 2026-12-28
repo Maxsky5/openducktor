@@ -1,15 +1,14 @@
 import { must } from "../../motion/dom";
 import { pop, shrinkOut } from "../../motion/effects";
 import type { SceneBuilder } from "../../motion/scene";
+import { arrivals } from "../../replicas/mobile/arrivals";
 import { finger } from "../../replicas/mobile/finger";
 import { rail } from "../../replicas/mobile/rail";
 import { sessionGroups } from "../../replicas/mobile/session-groups";
 import { screens } from "../../replicas/mobile/screens";
 import { stepList } from "../../replicas/mobile/steps";
 import { toolRuns } from "../../replicas/mobile/tool-runs";
-import { topButton } from "../../replicas/mobile/top-button";
 import { composerActivity } from "../../replicas/shell/composer";
-import { transcript } from "../../replicas/transcript/rows";
 import { PHONE_SESSIONS, WAITING_BUILD } from "../../sample/mobile";
 import { RAIL } from "./sample";
 
@@ -30,13 +29,12 @@ export const build: SceneBuilder = (scene) => {
   const tap = finger(scene, root).tap;
   const list = sessionGroups(scene, root);
   const session = phone.screen("session");
-  const rows = transcript(scene, session);
+  const rows = arrivals(scene, session);
   const runs = toolRuns(scene, session);
   const row = (id: string): HTMLElement => must(session, `[data-row="${id}"]`);
   const card = must(session, '[data-request="permission"]');
   const setActivity = composerActivity(session);
   const setRail = rail(session);
-  topButton(scene, session);
 
   // Start: the Builder waits for its permission, and the Sessions tab shows it in Needs you.
   phone.only("sessions");

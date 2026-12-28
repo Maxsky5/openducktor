@@ -82,6 +82,7 @@
     }
     .mob-startup-steps {
       display: grid;
+      padding-bottom: calc(4 * var(--u));
     }
     /* StartupStepRow: a 36 point row with the 20 point icon column and the label, 8 points apart.
        A line joins the icon of a step to the icon of the next step, 2 points from each. The last
@@ -160,7 +161,7 @@
       padding: calc(4 * var(--u)) calc(12 * var(--u));
       border: calc(1 * var(--u)) solid var(--input);
       border-radius: calc(10 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       color: var(--foreground);
       font-size: calc(13 * var(--u));
       font-weight: 500;

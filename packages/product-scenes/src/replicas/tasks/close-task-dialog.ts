@@ -1,6 +1,6 @@
 // The Close task confirmation of CloseTaskDialog.tsx: it opens over the window with the loader of
 // its reads. Then its content shows at once, and the dialog takes the size of the content, as
-// observeDialogResize of dialog-resize.ts resizes it. The close runs from its confirm button.
+// observeDialogResize of dialog-resize.ts resizes it. Its confirm button closes the dialog.
 import { must } from "../../motion/dom";
 import type { Scene } from "../../motion/scene";
 import { modal } from "../studio/modal";
@@ -10,7 +10,6 @@ type CloseTaskDialogSteps = {
   confirm: () => HTMLElement;
   reset: () => void;
   open: (at: number, seconds: number) => number;
-  submit: (at: number) => void;
   close: (at: number) => void;
 };
 
@@ -24,7 +23,6 @@ export function closeTaskDialog(scene: Scene, root: HTMLElement): CloseTaskDialo
   const reset = (): void => {
     overlay.hidden = true;
     box.toggleAttribute("data-loading", true);
-    box.removeAttribute("data-closing");
   };
 
   /**
@@ -39,9 +37,5 @@ export function closeTaskDialog(scene: Scene, root: HTMLElement): CloseTaskDialo
     return read;
   };
 
-  /** The close runs from `at`: the confirm button spins, and the dialog is disabled. */
-  const submit = (at: number): void =>
-    scene.at(at, () => box.toggleAttribute("data-closing", true));
-
-  return { confirm: (): HTMLElement => confirm, reset, open: openAndRead, submit, close };
+  return { confirm: (): HTMLElement => confirm, reset, open: openAndRead, close };
 }

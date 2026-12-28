@@ -53,10 +53,17 @@ export async function openNavigation(page: Page): Promise<void> {
   if ((await open.count()) > 0) return;
   // A locator click can scroll the page to the button first, which changes the reading position
   // that the history tests check. A reader taps the sticky button where it is.
-  const box = await page
-    .locator("#nd-subnav")
-    .getByRole("button", { name: "Open Sidebar" })
-    .boundingBox();
+  const button = page.locator("#nd-subnav").getByRole("button", { name: "Open Sidebar" });
+  // The shade of a menu that just closed covers the button until it fades out.
+  await expect
+    .poll(() =>
+      button.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }),
+    )
+    .toBe(true);
+  const box = await button.boundingBox();
   if (!box) throw new Error("The menu button of the narrow header is not visible.");
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }

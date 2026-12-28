@@ -1,0 +1,60 @@
+---
+icon: MessageCircleQuestionMark
+title: Answer the agent
+description: Answer the questions of an agent, reply to its permission requests, and allow a call that a harness blocked.
+---
+
+When an agent asks a question, needs a permission, or reports that the task is blocked, its session moves to **Needs you** in the sidebar. The agent waits until you answer. You can also answer from your [phone](/mobile/sessions/#answer-pending-input).
+
+## Answer a question [#answer-a-question]
+
+<ProductDemo id="question" />
+
+<Steps>
+<Step>In the sidebar, select the session in **Needs you**.</Step>
+<Step>Select an option, and the next question opens. When a question takes several answers, or when you write your own in **Other answer**, select <Action>Next</Action>.</Step>
+<Step>After the last question, select <Action>Confirm Answers</Action>. The agent continues, and the session moves to **Running**.</Step>
+</Steps>
+
+To answer without opening the session, point to its row in **Needs you**.
+
+<AnnotatedScreenshot
+  id="needs-you-preview"
+  alt="The Kanban board with the pointer on the Spec session Color-code tags in Needs you. Beside the row, a preview shows the task, the workflow steps, the question with the options Fixed palette and Free color picker, and Open session."
+  parts={[
+    { at: "needs-you-row", title: "Needs you row", text: "The session that waits for you. Point to it to open the preview." },
+    { at: "preview", title: "Preview", text: "The question of the agent. Select an option, then Confirm Answers." },
+    { at: "open-session", title: "Open session", text: "Opens the full session page." },
+  ]}
+/>
+
+## Reply to a permission request [#answer-a-permission-request]
+
+An agent asks for a permission before some actions, for example before it runs a command. Select a reply on the **Approval required** card.
+
+<Screenshot id="approval-card" alt="An Approval required card. Codex asks to run bun add date-fns and gives its reason. The card has the Approve once and Reject buttons." />
+
+| Reply | What it does |
+|---|---|
+| <Action>Approve once</Action> | Allows this request only. |
+| <Action>Approve for session</Action> | Allows the same request until the session ends. |
+| <Action>Always allow</Action> or <Action>Allow for project</Action> | Also allows the same request in later sessions. |
+
+Each harness offers [its own replies](/harnesses/#capabilities). To get fewer requests, set the [permissions of the harness](/harnesses/#permissions).
+
+## Allow a blocked call [#allow-a-blocked-call]
+
+Some calls never reach you. Claude Code auto mode, the Codex automatic review, a deny rule, or a read-only role can block a call at once. The transcript then shows the call with its source and its reason, for example **Blocked by auto mode**.
+
+For a call that Claude Code auto mode or the Codex automatic review blocked, select <Action>Allow</Action>. The agent gets your consent for that one call and can try it again. The button stays only while the session runs.
+
+The harness checks the new try again, so a rule can still block it.
+
+Claude Code auto mode cannot check a call when a hook or Claude Code changed its input. That call shows no <Action>Allow</Action>. To run it, turn off the hook or use another permission mode.
+
+## Next [#next]
+
+<Cards>
+  <Card title="Notifications" href="/notifications/">Get an alert when a session needs you.</Card>
+  <Card title="Mobile" href="/mobile/">Answer your agents from your phone.</Card>
+</Cards>

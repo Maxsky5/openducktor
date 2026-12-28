@@ -24,6 +24,13 @@ export const WORKSPACES = [
 
 export type WorkspaceName = (typeof WORKSPACES)[number]["name"];
 
+/** The initials on the tile of the workspace `name`. */
+export function workspaceTile(name: WorkspaceName): string {
+  const workspace = WORKSPACES.find((item) => item.name === name);
+  if (!workspace) throw new Error(`The sample has no workspace ${name}.`);
+  return workspace.tile;
+}
+
 /** A task id of the workspace, as the product builds it from the first ten letters of its name. */
 export function taskId(suffix: string, workspace: string = WORKSPACE): string {
   return `${workspace.slice(0, 10)}-${suffix}`;

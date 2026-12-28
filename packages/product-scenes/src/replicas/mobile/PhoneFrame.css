@@ -3,15 +3,17 @@
     /*
      * The phone of the mobile replicas. One design pixel is one dp. The tokens copy the
      * semantic colors of apps/mobile/src/theme/colors.ts and the shadows of tokens.ts: the app
-     * takes the desktop theme, and the slate palette for its other neutrals, or the zinc palette
-     * in the dark theme. `--m-status` is the
-     * top safe area: the 24 dp status bar of the emulator of the screenshots.
+     * takes the desktop theme, and the slate palette for its other neutrals, or the neutral
+     * palette in the dark theme. `--raised` of the desktop theme is the `surface` of the app: the
+     * cards, the bars, and the buttons. `--m-status` is the top safe area: the 24 dp status bar
+     * of the emulator of the screenshots.
      */
     .mob-phone {
       --m-status: 24;
       --m-secondary: oklch(44.6% 0.043 257.281);
       --m-quaternary: oklch(70.4% 0.04 256.788);
       --m-fill-strong: oklch(92.9% 0.013 255.508);
+      --m-border-strong: var(--input);
       --m-tint: var(--primary);
       --m-red: var(--rose-500);
       --m-scrim: rgb(2 6 24 / 0.4);
@@ -43,8 +45,9 @@
     }
     :where([data-theme="dark"]) & .mob-phone {
       --m-secondary: var(--sidebar-foreground);
-      --m-quaternary: oklch(44.2% 0.017 285.786);
-      --m-fill-strong: oklch(37% 0.013 285.805);
+      --m-quaternary: oklch(43.9% 0 0);
+      --m-fill-strong: oklch(37.1% 0 0);
+      --m-border-strong: oklch(43.9% 0 0);
       --m-tint: var(--violet-400);
       --m-red: var(--rose-400);
       --m-scrim: rgb(0 0 0 / 0.65);
@@ -72,6 +75,10 @@
       border-radius: calc(33 * var(--u));
       background: var(--chat-background);
       isolation: isolate;
+    }
+    /* The light icons show over the camera, so the edge of the display is dark too. */
+    .mob-display[data-bar="light"] {
+      background: #0b0d12;
     }
     /* The Android status bar: the time in the system font at the left, the icons at the right. */
     .mob-status {
@@ -103,10 +110,12 @@
     .mob-display[data-bar="light"] .mob-status {
       color: #fff;
     }
-    /* A layer of the display: one screen of the app. screens.ts slides it in and out. */
+    /* A layer of the display: one screen of the app. screens.ts slides it in and out. A screen keeps
+       its own layers, so the tab bar and the header stay under a screen that slides over them. */
     .mob-screen {
       position: absolute;
       inset: 0;
+      isolation: isolate;
       display: flex;
       flex-direction: column;
       overflow: hidden;

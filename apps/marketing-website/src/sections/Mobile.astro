@@ -1,0 +1,39 @@
+---
+import Scene from "@openducktor/product-scenes/astro";
+import { GitCompareArrows, MessageSquareReply, Workflow } from "@lucide/astro";
+import { links } from "../content/site";
+import ArrowLink from "../ui/ArrowLink.astro";
+import IconItem from "../ui/IconItem.astro";
+import WideHead from "../ui/WideHead.astro";
+import "./Mobile.css";
+---
+
+<section id="mobile" class="section mobile" aria-labelledby="mobile-title">
+  <div class="wrap-wide">
+    <WideHead eyebrow="Mobile" id="mobile-title">
+      <Fragment slot="title">Answer your agents from your phone.</Fragment>
+      Pair the mobile app with your computer, and your phone shows the same sessions, live. The
+      agents, Git, and your files stay on the computer. The phone sends your answers to it.
+    </WideHead>
+    <Scene name="anywhere" />
+    <ul class="mobile-facts">
+      <IconItem title="Answer and steer">
+        <MessageSquareReply slot="icon" size={20} />
+        Reply to a question, approve a command, or send the next message while the agent works.
+      </IconItem>
+      <IconItem title="Run the workflow">
+        <Workflow slot="icon" size={20} />
+        Create a task, start each step, and approve the finished work from the board.
+      </IconItem>
+      <IconItem title="Review the diff">
+        <GitCompareArrows slot="icon" size={20} />
+        Read the changes, and comment on the lines. The agent gets your comments with your message.
+      </IconItem>
+    </ul>
+    <p class="mobile-get">
+      For iOS and Android. The app is not in the stores yet: install the Android app from a GitHub
+      release, or build the app from its source.
+      <ArrowLink href={links.mobile}>Get the mobile app</ArrowLink>
+    </p>
+  </div>
+</section>

@@ -72,9 +72,6 @@
     }
     /* Badge at its own size: px-2.5 py-0.5 text-xs font-medium. */
     .glc-badge {
-      padding: calc(2 * var(--u)) calc(10 * var(--u));
-      font-size: calc(12 * var(--u));
-      line-height: calc(16 * var(--u));
       white-space: nowrap;
     }
     /* The switch label: flex items-center gap-2 text-xs font-medium. */

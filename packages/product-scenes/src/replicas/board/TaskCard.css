@@ -6,7 +6,7 @@
       isolation: isolate;
       min-width: 0;
       border: calc(1 * var(--u)) solid var(--board-card-border);
-      border-radius: calc(12 * var(--u));
+      border-radius: calc(16 * var(--u));
       background: var(--board-card);
       box-shadow:
         inset 0 calc(1 * var(--u)) 0 var(--board-card-highlight),
@@ -82,20 +82,24 @@
       padding-top: calc(10 * var(--u));
       border-top: calc(1 * var(--u)) solid var(--board-card-divider);
     }
-    .card-footer[data-links] {
+    .card-footer:has(.card-link:not([hidden])) {
       padding-top: 0;
     }
-    .card-footer:not(:has([data-card-action], .card-links)) {
+    .card-footer:not(:has([data-card-action], .card-link:not([hidden]))) {
       display: none;
     }
-    /* The links to the saved sessions of the task: ghost buttons with the role and an icon. */
+    /* The links to the saved sessions of the task: ghost buttons with the role and an icon. The
+       height of a link already spaces wrapped rows. */
     .card-links {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: calc(8 * var(--u));
+      gap: 0 calc(8 * var(--u));
     }
-    .card-links span {
+    .card-links:not(:has(.card-link:not([hidden]))) {
+      display: none;
+    }
+    .card-link {
       display: inline-flex;
       align-items: center;
       gap: calc(4 * var(--u));
@@ -104,9 +108,6 @@
       color: var(--muted-foreground);
       font-size: calc(12 * var(--u));
       font-weight: 500;
-    }
-    .card-links u {
-      text-decoration: none;
     }
     /* Active sessions: the running beam and the waiting glow, as in the desktop styles. */
     .card[data-activity="working"] {
@@ -151,9 +152,9 @@
       display: none;
     }
     /* A card in flight hides the card under it, in both themes: its translucent surface sits on
-       the page color. */
+       the color of the page. */
     .card[data-flying] {
-      background: linear-gradient(var(--card), var(--card)), var(--background);
+      background: linear-gradient(var(--board-card), var(--board-card)), var(--card);
       pointer-events: none;
     }
     .card[data-fresh] {

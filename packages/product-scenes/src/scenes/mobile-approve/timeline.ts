@@ -8,7 +8,6 @@ import { APPROVE_ACTION } from "../../replicas/mobile/review-actions";
 import { screens } from "../../replicas/mobile/screens";
 import { stepList } from "../../replicas/mobile/steps";
 import { toast } from "../../replicas/mobile/toast";
-import { topButton } from "../../replicas/mobile/top-button";
 
 /** Seconds that the host takes to merge locally, and to push and close the task. */
 const MERGE = 1.25;
@@ -30,7 +29,6 @@ export const build: SceneBuilder = (scene) => {
   const menu = menus(scene, root);
   const approval = approvalChoices(scene, root);
   const session = phone.screen("session");
-  topButton(scene, session);
   const publish = phone.screen("publish");
   const doneToast = toast(scene, root, "done");
 

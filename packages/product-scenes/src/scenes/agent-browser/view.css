@@ -1,0 +1,18 @@
+@layer views {
+  :where(.stage) {
+    /* The screenshot of the page area of the browser tab, 420 by 368 pixels, at the 142 pixel height
+       of a thumbnail inside its border. */
+    .abr-shot {
+      position: relative;
+      width: calc(162 * var(--u));
+      height: 100%;
+    }
+    .abr-shot > .fn {
+      inset: 0 auto auto 0;
+      width: calc(420 * var(--u));
+      height: calc(368 * var(--u));
+      transform: scale(0.3859);
+      transform-origin: 0 0;
+    }
+  }
+}

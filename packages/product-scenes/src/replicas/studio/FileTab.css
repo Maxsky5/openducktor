@@ -1,0 +1,16 @@
+@layer replica {
+  :where(.stage) {
+    .file-tab[data-preview] > .ptab-label {
+      font-style: italic;
+      font-synthesis: style;
+    }
+    /* Unsaved changes: size-1.5 shrink-0 rounded-full bg-foreground after the label. */
+    .file-tab-unsaved {
+      flex: none;
+      width: calc(6 * var(--u));
+      height: calc(6 * var(--u));
+      border-radius: 50%;
+      background: var(--foreground);
+    }
+  }
+}

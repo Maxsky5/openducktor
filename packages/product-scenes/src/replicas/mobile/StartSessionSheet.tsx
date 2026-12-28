@@ -3,18 +3,19 @@
 // start mode, such as Start Builder, names that mode in the lead and shows no Session mode control.
 // A launch with more than one, such as the pull request launch, asks how to start: the Session mode
 // control, then the Existing session that a reuse or a fork starts from. Then the target branch,
-// the runtime and model, the effort and speed tracks, the Goal mode switch of a launch with a goal,
-// and the switch that customizes the first message. A reuse keeps the runtime, the model, and the
-// effort of its source session, so these fields are read-only. The footer holds Run in background
+// the runtime and model, the effort and speed tracks, the MCP servers of a new or a forked session,
+// the Goal mode switch of a launch with a goal, and the switch that customizes the first message. A
+// reuse keeps the runtime, the model, and the effort of its source session, so these fields are
+// read-only. The footer holds Run in background
 // above Cancel and Start session. While a start runs, the sheet has `data-busy`: the form shows the
 // progress of the start, Run in background becomes Continue in background, which stays enabled,
 // and the model hint of a reuse says that the start runs. A start that sets up a worktree shows
 // its startup progress in the place of the form. The title and the lead follow
 // use-session-start-modal-coordinator.ts in packages/frontend-core.
-import { GitBranch, Layers, MessageSquare, Play, ZapOff } from "lucide-react";
+import { Cable, GitBranch, Layers, MessageSquare, Play, ZapOff } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import type { Session } from "../../sample/sessions";
-import { modelName, RUNTIME_LABELS } from "../../sample/models";
+import { effortLabel, modelName, RUNTIME_LABELS } from "../../sample/models";
 import { RuntimeIcon } from "../ui/RuntimeIcon";
 import type { Role } from "../vocabulary";
 import { FormField, SegmentedControl, SelectTrigger, SwitchCard } from "./FormRows";
@@ -22,7 +23,6 @@ import { StepSlider } from "./StepSlider";
 import { SheetButton, WorkflowSheet } from "./WorkflowSheet";
 import "./StartSessionSheet.css";
 
-/** The labels of the runtimes, as the runtime descriptors name them. */
 /** The fixed text of the start sheet. */
 export const START_SHEET_TEXT = {
   freshLead: "Start a new session.",
@@ -34,6 +34,8 @@ export const START_SHEET_TEXT = {
   reuseModelHint: "Reuse mode keeps the source session runtime and model.",
   startingModelHint: "Session start is in progress.",
   speedHint: "Higher levels may cost more. Applies to the next turn.",
+  mcpServers: "MCP servers",
+  mcpDefaults: "Runtime defaults",
   goalMode: "Goal mode",
   goalModeDescription:
     "The agent gets a goal instead of a first message, and works until the goal is met.",
@@ -43,6 +45,17 @@ export const START_SHEET_TEXT = {
   continueInBackground: "Continue in background",
   confirm: "Start session",
 } as const;
+
+/**
+ * What Codex says about each effort level of a model. The Effort field shows the description of
+ * the chosen level, which the runtime gives to the app.
+ */
+const EFFORT_HINTS = new Map([
+  ["low", "Fast responses with lighter reasoning"],
+  ["medium", "Balances speed and reasoning depth for everyday tasks"],
+  ["high", "Greater reasoning depth for complex problems"],
+  ["xhigh", "Extra high reasoning depth for complex problems"],
+]);
 
 /** A way to start a session: a new session, the source session, or a copy of it. */
 export type StartMode = "fresh" | "reuse" | "fork";
@@ -155,7 +168,11 @@ export function StartSessionSheet({
           disabled={reuse}
         />
       </FormField>
-      <FormField label="Effort" value={session.effort}>
+      <FormField
+        label="Effort"
+        value={effortLabel(session.effort)}
+        hint={session.runtime === "codex" ? EFFORT_HINTS.get(session.effort) : undefined}
+      >
         <StepSlider
           stops={efforts.length}
           value={efforts.indexOf(session.effort)}
@@ -166,6 +183,11 @@ export function StartSessionSheet({
       {session.speed && (
         <FormField label="Speed" value="Standard" hint={START_SHEET_TEXT.speedHint}>
           <StepSlider stops={2} value={0} fill="standard" mark={<ZapOff />} />
+        </FormField>
+      )}
+      {!reuse && (
+        <FormField label={START_SHEET_TEXT.mcpServers}>
+          <SelectTrigger value={START_SHEET_TEXT.mcpDefaults} leading={<Cable />} />
         </FormField>
       )}
       {goal && (

@@ -64,7 +64,6 @@ export function MobileSteerView(props: SceneViewProps): ReactElement {
               composer={{
                 queue: <QueuePanel text={MESSAGES.queued.text} hidden />,
               }}
-              awayFromTop
             />
             <ActionMenu menu="send" title="Send message" actions={SEND_ACTIONS} />
           </PhoneFrame>

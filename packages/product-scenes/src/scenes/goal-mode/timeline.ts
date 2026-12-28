@@ -6,7 +6,6 @@ import { FRAMES, HOOK_PATH, TEST_PATH } from "../../sample/studio";
 import { STORY_SESSIONS } from "../../sample/studio-nav";
 import {
   GENERATED_GOAL,
-  GOAL_FILES,
   GOAL_SESSION,
   type GoalModeTemplate,
   type GoalRowId,
@@ -24,7 +23,7 @@ const STARTING = 0.5;
  * Goal mode: the visitor starts the Builder from the Planner session of a task in Ready for dev.
  * In the start dialog, Goal mode replaces the first message with a goal, and Generate goal writes a
  * sharper one. Start session disables the form, the startup progress shows in the dialog, then the
- * dialog goes and the Builder session opens. The goal row rises out of the composer, and Codex
+ * dialog goes and the Builder session opens. The goal row rises out of the composer, and OpenCode
  * starts each next goal turn by itself. When the Builder reports the build as completed and the
  * goal is met, the row shows Complete. The markup holds the last frame.
  */
@@ -38,7 +37,7 @@ export const build: SceneBuilder<GoalModeTemplate> = (scene) => {
   // Start: the Planner session of the task in Ready for dev, with its plan in the Artifacts tab.
   studio.setSessionShown("planner");
   studio.apply(FRAMES.plan);
-  studio.panels.clearFiles();
+  studio.panels.showFiles([]);
   studio.panels.setAhead(0);
   goal.reset("active");
 
@@ -88,7 +87,7 @@ export const build: SceneBuilder<GoalModeTemplate> = (scene) => {
   dialog.unmount(opened);
 
   // The Builder session opens on the Diffs tab. It has no token use yet, so the composer shows no
-  // context meter. The goal row rises, and the Builder works with no first message.
+  // context meter. The goal shows in the chat in place of a first message, and the goal row rises.
   studio.switchSession("goal", opened);
   studio.clearContext(opened);
   studio.patch(opened, {
@@ -112,23 +111,22 @@ export const build: SceneBuilder<GoalModeTemplate> = (scene) => {
   scene.mark("turns", opened + 0.3);
 
   /** An edit call joins its run, and its file lands in the Diffs tab. */
-  const land = (edit: HTMLElement, path: string, files: number, at: number): number => {
+  const land = (edit: HTMLElement, path: string, at: number): number => {
     studio.rows.show(edit, at);
     studio.panels.landFile(path, at + 0.2);
-    studio.panels.totals(GOAL_FILES.slice(0, files), at + 0.2);
     return at + 0.4;
   };
 
-  // Turn 1: the Builder reads the task and the guide, and writes the hook and the app shell.
+  // Turn 1: the Builder reads the task and the app shell, and writes the hook and the app shell.
   let at = studio.rows.tool(row("write", "read-task"), opened + 0.8, 0.3);
-  at = studio.rows.tool(row("write", "read-guide"), at + 0.25, 0.2);
-  at = land(row("write", "hook"), HOOK_PATH, 1, at + 0.25);
-  at = land(row("write", "shell"), SHELL_PATH, 2, at);
+  at = studio.rows.tool(row("write", "read-shell"), at + 0.25, 0.2);
+  at = land(row("write", "hook"), HOOK_PATH, at + 0.25);
+  at = land(row("write", "shell"), SHELL_PATH, at);
   const wrote = studio.rows.say(row("write", "final"), at + 0.2);
   studio.context({ ...GOAL_SESSION, used: TURN_USE[0] }, 0, opened + 0.8, wrote);
 
-  // Turn 2: Codex starts the next goal turn by itself. The Builder writes and runs the tests.
-  at = land(row("test", "test"), TEST_PATH, 3, wrote + 0.5);
+  // Turn 2: OpenCode starts the next goal turn by itself. The Builder writes and runs the tests.
+  at = land(row("test", "test"), TEST_PATH, wrote + 0.5);
   scene.mark("turn-2", wrote + 0.5);
   const tested = studio.rows.tool(row("test", "run"), at + 0.2, 1.2);
   const ran = studio.rows.say(row("test", "final"), tested + 0.3);

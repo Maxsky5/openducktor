@@ -6,7 +6,7 @@
 // `data-phase` and the state of each step. A view that ends on the ready session renders it with
 // `ready`.
 import { ArrowUpRight, Check, ChevronDown, ChevronUp, LoaderCircle, X } from "lucide-react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { flag } from "../flag";
 import { type StartupStep, StartupSteps } from "../studio/StartupProgress";
 import "../studio/StartupProgress.css";
@@ -24,16 +24,53 @@ type StartupToastProps = {
   ready?: boolean;
 };
 
-/** The titles of a startup notification while the session starts and when it is ready. */
-type StartupToastTitles = { running: string; ready: string };
+/** The titles of a notification while its work runs and when it is ready. */
+export type ToastTitles = { running: string; ready: string };
 
 /** The titles of the notification of a task session of `role`, as startup-summary.ts words them. */
-export function startupToastTitles(role: string): StartupToastTitles {
+export function startupToastTitles(role: string): ToastTitles {
   return { running: `Starting ${role} session`, ready: `${role} session ready` };
 }
 
 /** The activity of a pending start without steps. */
 export const STARTING_ACTIVITY = "Starting session";
+
+type ToastTitleProps = {
+  titles: ToastTitles;
+  /** The number of steps. A notification without steps shows no count. */
+  steps: number;
+  /** The steps that are complete in the markup. */
+  done?: number;
+  children?: ReactNode;
+};
+
+/**
+ * The title row of a notification with steps: the status icon, the title, and the step count, which
+ * leaves when the work is ready.
+ */
+export function ToastTitle({ titles, steps, done = 0, children }: ToastTitleProps): ReactElement {
+  return (
+    <div className="toast-title sut-title">
+      <span className="sut-icon">
+        <LoaderCircle className="sut-running spin" />
+        <Check className="sut-ready" />
+      </span>
+      <span className="sut-name">
+        <span className="sut-running">{titles.running}</span>
+        <span className="sut-ready">{titles.ready}</span>
+      </span>
+      <span className="sut-meta">
+        {steps > 0 && (
+          <span className="sut-count sut-running">
+            <span data-step-count="">{done}</span>
+            {`/${steps}`}
+          </span>
+        )}
+        {children}
+      </span>
+    </div>
+  );
+}
 
 export function StartupToast({
   role,
@@ -48,33 +85,19 @@ export function StartupToast({
       <span className="toast-close sut-ready">
         <X />
       </span>
-      <div className="sut-title">
-        <span className="sut-icon">
-          <LoaderCircle className="sut-running spin" />
-          <Check className="sut-ready" />
-        </span>
-        <span className="sut-name">
-          <span className="sut-running">{titles.running}</span>
-          <span className="sut-ready">{titles.ready}</span>
-        </span>
-        <span className="sut-meta">
-          {trace && (
-            <span className="sut-count sut-running">
-              <span data-step-count="">{ready ? steps.length : 0}</span>
-              {`/${steps.length}`}
-            </span>
-          )}
+      <div className="toast-content">
+        <ToastTitle titles={titles} steps={steps.length} done={ready ? steps.length : 0}>
           <span className="sut-toggle" data-trace={flag(trace)}>
-            {trace ? <ChevronUp /> : <ChevronDown />}
+            {trace ? <ChevronUp className="i14" /> : <ChevronDown className="i14" />}
           </span>
-        </span>
-      </div>
-      <div className="sut-body">
-        <div className="sut-text">
-          <p>{origin}</p>
-          {!trace && <p className="sut-running">{STARTING_ACTIVITY}</p>}
+        </ToastTitle>
+        <div className="sut-body">
+          <div className="sut-text">
+            <p>{origin}</p>
+            {!trace && <p className="sut-running">{STARTING_ACTIVITY}</p>}
+          </div>
+          {trace && <StartupSteps steps={steps} state={ready ? "completed" : "pending"} />}
         </div>
-        {trace && <StartupSteps steps={steps} state={ready ? "completed" : "pending"} />}
       </div>
       <span className="toast-open sut-ready">
         Open

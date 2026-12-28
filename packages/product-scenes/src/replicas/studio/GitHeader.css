@@ -147,7 +147,7 @@
       left: calc(6 * var(--u));
       height: calc(2 * var(--u));
       border-radius: 999px;
-      background: var(--primary);
+      background: var(--primary-emphasis);
       content: "";
     }
     .gh-count {

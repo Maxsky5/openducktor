@@ -75,6 +75,14 @@
       color: var(--muted-foreground);
       white-space: nowrap;
     }
+    /* The shortcut of an action, at the end of the row: font-mono text-xs text-muted-foreground. */
+    .pal-key {
+      flex: none;
+      margin-left: auto;
+      color: var(--muted-foreground);
+      font-family: var(--mono);
+      font-size: calc(12 * var(--u));
+    }
     /* The marks of the query: the primary violet at 15%, or 35% in the dark theme. */
     .pal-row mark {
       border-radius: calc(3 * var(--u));
@@ -84,7 +92,7 @@
     :where([data-theme="dark"]) & .pal-row mark {
       background: color-mix(in oklab, var(--primary) 35%, transparent);
     }
-    /* The workspace tile in its xs size: a 20 pixel circle. */
+    /* The workspace tile in its xs size: a 20 pixel circle, without a shadow. */
     .pal-tile {
       display: grid;
       flex: 0 0 auto;
@@ -93,9 +101,8 @@
       height: calc(20 * var(--u));
       border-radius: 50%;
       background: var(--workspace-rail-tile);
-      box-shadow: var(--shadow-sm);
       color: var(--foreground);
-      font-size: calc(8 * var(--u));
+      font-size: calc(9 * var(--u));
       font-weight: 600;
     }
     .pal-id {

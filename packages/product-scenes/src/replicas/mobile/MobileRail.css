@@ -8,75 +8,32 @@
       gap: calc(3 * var(--u));
       padding: calc(8 * var(--u)) calc(12 * var(--u));
       border-bottom: calc(1 * var(--u)) solid var(--border);
-      background: var(--card);
+      background: var(--raised);
     }
-    /* The connector before a step, in the ring color of that step. */
+    /* The connector between two steps: the muted foreground, so only the steps carry the tone. */
     .mob-rail-link {
       flex: 0 0 auto;
       width: calc(8 * var(--u));
       height: calc(2 * var(--u));
       border-radius: calc(1 * var(--u));
-      background: color-mix(in oklab, var(--muted-foreground) 40%, transparent);
-    }
-    .mob-rail-link[data-tone="done"] {
-      background: var(--success-ring);
-    }
-    .mob-rail-link[data-tone="in_progress"] {
-      background: var(--info-ring);
-    }
-    .mob-rail-link[data-tone="waiting_input"] {
-      background: var(--warning-ring);
-    }
-    .mob-rail-link[data-tone="rejected"] {
-      background: var(--rejected-ring);
-    }
-    /* The desktop theme has no destructive ring, so the destructive accent stands in. */
-    .mob-rail-link[data-tone="failed"] {
-      background: var(--destructive-accent);
-    }
-    .mob-rail-link[data-tone="blocked"] {
-      background: color-mix(in oklab, var(--muted-foreground) 20%, transparent);
-    }
-    /* The selection ring: ring-2 ring-offset-1. Every step keeps the same size. */
-    .mob-rail-ring {
-      flex: 1;
-      min-width: 0;
-      padding: calc(1 * var(--u));
-      border: calc(2 * var(--u)) solid transparent;
-      border-radius: calc(13 * var(--u));
-    }
-    .mob-rail-ring[data-selected]:has([data-tone="in_progress"]) {
-      border-color: var(--info-ring);
-    }
-    .mob-rail-ring[data-selected]:has([data-tone="done"]) {
-      border-color: var(--success-ring);
-    }
-    .mob-rail-ring[data-selected]:has(:is([data-tone="waiting_input"], [data-tone="blocked"])) {
-      border-color: var(--warning-ring);
-    }
-    .mob-rail-ring[data-selected]:has(:is([data-tone="available"], [data-tone="optional"])) {
-      border-color: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
-    }
-    .mob-rail-ring[data-selected]:has([data-tone="rejected"]) {
-      border-color: var(--rejected-ring);
-    }
-    .mob-rail-ring[data-selected]:has([data-tone="failed"]) {
-      border-color: var(--destructive-accent);
+      background: var(--muted-foreground);
     }
     /* A tile is 40 dp high at least. Its marks, its name, and its 4 dp padding make it 41 dp. */
     .mob-rail-step {
       --tone-text: var(--foreground);
       --tone-icon: var(--foreground);
       display: flex;
+      flex: 1;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       gap: calc(2 * var(--u));
+      min-width: 0;
       min-height: calc(40 * var(--u));
       padding: calc(4 * var(--u));
       border: calc(1 * var(--u)) solid var(--input);
       border-radius: calc(10 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       color: var(--tone-text);
     }
     .mob-rail-step[data-tone="optional"] {
@@ -95,10 +52,10 @@
       background: var(--success-tint);
     }
     .mob-rail-step[data-tone="waiting_input"] {
-      --tone-text: var(--attention-foreground);
-      --tone-icon: var(--attention-foreground);
-      border-color: var(--attention-border);
-      background: var(--attention);
+      --tone-text: var(--warning-muted);
+      --tone-icon: var(--warning-muted);
+      border-color: var(--warning-border);
+      background: var(--warning-tint);
     }
     .mob-rail-step[data-tone="rejected"] {
       --tone-text: var(--rejected-muted);
@@ -113,10 +70,34 @@
       background: var(--destructive-tint);
     }
     .mob-rail-step[data-tone="blocked"] {
-      --tone-text: var(--secondary-foreground);
+      --tone-text: var(--muted-foreground);
       --tone-icon: var(--muted-foreground);
       border-color: var(--border);
       background: var(--muted);
+    }
+    /* workflowViewedPaint: the step of the session has the solid fill of its tone, and its icon,
+       its mark, and its name take the text color of that fill. */
+    .mob-rail-step[data-viewed] {
+      --viewed-fill: var(--foreground);
+      --tone-text: var(--solid-foreground);
+      --tone-icon: var(--tone-text);
+      border-color: transparent;
+      border-style: solid;
+      background: var(--viewed-fill);
+    }
+    .mob-rail-step[data-viewed][data-tone="done"] {
+      --viewed-fill: var(--solid-success);
+    }
+    .mob-rail-step[data-viewed][data-tone="in_progress"] {
+      --viewed-fill: var(--solid-info);
+    }
+    .mob-rail-step[data-viewed]:is([data-tone="rejected"], [data-tone="failed"]) {
+      --viewed-fill: var(--destructive-fill);
+      --tone-text: var(--destructive-foreground);
+    }
+    .mob-rail-step[data-viewed][data-tone="waiting_input"] {
+      --viewed-fill: var(--solid-warning);
+      --tone-text: var(--solid-warning-foreground);
     }
     .mob-rail-marks {
       display: flex;
@@ -133,7 +114,7 @@
       width: calc(11 * var(--u));
       height: calc(11 * var(--u));
     }
-    .mob-rail-mark[data-for="done"] {
+    .mob-rail-step:not([data-viewed]) .mob-rail-mark[data-for="done"] {
       color: var(--success-accent);
     }
     :is(

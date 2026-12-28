@@ -1,0 +1,47 @@
+@layer views {
+  :where(.stage) {
+    /*
+     * Terminal output: the session page cropped to the top bar, the chat, and the bottom panel. The
+     * panel is as tall as its strip, its padding, and 16 rows of 16.2 pixels, so the terminal shows
+     * whole rows, as xterm does, and the whole error of the failed test.
+     */
+    .tx-window {
+      --design-width: 960;
+      display: flex;
+      flex-direction: column;
+      height: calc(700 * var(--u));
+      overflow: hidden;
+    }
+    .tx-panel {
+      flex: 0 0 calc(303.2 * var(--u));
+    }
+    .tx-panel .bp-content {
+      height: 100%;
+    }
+    /* The restart button of terminal-restart-button.tsx: a ghost icon button at the end of the
+       strip. */
+    .tx-restart {
+      display: grid;
+      flex: 0 0 auto;
+      place-items: center;
+      width: calc(28 * var(--u));
+      height: calc(28 * var(--u));
+      margin-left: auto;
+      color: var(--muted-foreground);
+    }
+    .tx-restart .lucide {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    @container stage (width <= 500px) {
+      .tx-window {
+        --design-width: 440;
+        height: calc(770 * var(--u));
+      }
+      /* 18 rows, because the long path takes three rows. */
+      .tx-panel {
+        flex-basis: calc(335.6 * var(--u));
+      }
+    }
+  }
+}

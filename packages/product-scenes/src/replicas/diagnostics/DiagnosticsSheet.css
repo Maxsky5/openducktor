@@ -35,7 +35,7 @@
       display: flex;
       align-items: center;
       gap: calc(8 * var(--u));
-      font-size: calc(18 * var(--u));
+      font-size: calc(20 * var(--u));
       font-weight: 600;
       letter-spacing: -0.025em;
       line-height: calc(28 * var(--u));

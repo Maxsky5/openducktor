@@ -2,38 +2,42 @@
 
 OpenDucktor is an Agentic Development Environment built around tasks, repositories, and local agent runtimes.
 
-It uses a workspace-scoped SQLite task store as the task source of truth, orchestrates Specification, Planner, Builder, and QA sessions, and keeps documents, approvals, and delivery state attached to each task instead of scattered across chat threads.
+Each task on the Kanban board moves through a workflow, and agents run its steps. The specification, the plan, the QA report, and the pull request stay on the task.
 
 Read the user documentation at [doc.openducktor.dev](https://doc.openducktor.dev/).
 
-![OpenDucktor Kanban board](docs/assets/screenshots/kanban-board.png)
+![OpenDucktor Kanban board](docs/assets/screenshots/kanban-board.webp)
 
 <details>
 <summary>More screenshots</summary>
 
-![Welcome step of the setup wizard](docs/assets/screenshots/onboarding-welcome.png)
+![Welcome step of the setup wizard](docs/assets/screenshots/onboarding-welcome.webp)
 
-![Configure coding agents step of the setup wizard](docs/assets/screenshots/onboarding-coding-agents.png)
+![Configure coding agents step of the setup wizard](docs/assets/screenshots/onboarding-coding-agents.webp)
 
-![Start Spec session dialog with the runtime and model picker](docs/assets/screenshots/start-spec-session.png)
+![Start Spec session dialog with the runtime and model picker](docs/assets/screenshots/start-spec-session.webp)
 
-![Spec session with the specification document panel](docs/assets/screenshots/agent-studio-spec.png)
+![Spec session with the specification document panel](docs/assets/screenshots/agent-studio-spec.webp)
 
-![Builder session with the branch changes panel and a diff](docs/assets/screenshots/agent-studio-builder.png)
+![Spec session with a question that needs an answer](docs/assets/screenshots/agent-studio-question.webp)
 
-![Builder plan review with a question that needs an answer](docs/assets/screenshots/agent-studio-builder-question.png)
+![Builder session with the branch changes panel and a diff](docs/assets/screenshots/agent-studio-builder.webp)
 
-![File preview beside the workspace file tree](docs/assets/screenshots/agent-studio-file-preview.png)
+![Builder session with a file open beside the chat](docs/assets/screenshots/agent-studio-file-preview.webp)
 
-![Builder session with pull request checks and comments](docs/assets/screenshots/agent-studio-pull-request.png)
+![Builder session with pull request checks and comments](docs/assets/screenshots/agent-studio-pull-request.webp)
 
-![A session that creates a task](docs/assets/screenshots/agent-chat-create-task.png)
+![A session that creates a task](docs/assets/screenshots/agent-chat-create-task.webp)
 
-![Agent runtimes settings with sandbox mode](docs/assets/screenshots/settings-agent-runtimes.png)
+![Workflow editor with a custom bug triage workflow](docs/assets/screenshots/workflow-editor.webp)
 
-![Per-role default models for a repository](docs/assets/screenshots/settings-default-models.png)
+![Usage page with the tokens of each runtime](docs/assets/screenshots/usage.webp)
 
-![Notification settings](docs/assets/screenshots/settings-notifications.png)
+![Agent runtimes settings with sandbox mode](docs/assets/screenshots/settings-agent-runtimes.webp)
+
+![Per-role default models for a repository](docs/assets/screenshots/settings-default-models.webp)
+
+![Notification settings](docs/assets/screenshots/settings-notifications.webp)
 
 </details>
 
@@ -67,71 +71,52 @@ The web runner opens OpenDucktor in your browser on macOS, Linux, or Windows. It
 npx @openducktor/web
 ```
 
-See [Install and update](https://doc.openducktor.dev/install-and-update/) for requirements, more install options, the browser runner, and update steps. See [Remote control](https://doc.openducktor.dev/remote-control/) to use OpenDucktor from a phone or another computer.
+[Install and update](https://doc.openducktor.dev/install-and-update/) has more install options and the update steps. To use OpenDucktor from a phone or another computer, see [Remote control](https://doc.openducktor.dev/remote-control/) and [Mobile](https://doc.openducktor.dev/mobile/#get-the-app).
 
-## User Prerequisites
+## Prerequisites
 
-OpenDucktor runs on macOS, Windows, and Linux.
+- Git 2.41 or later.
+- OpenCode V2, Codex, Claude Code, or Antigravity, installed and signed in. See the [minimum versions](https://doc.openducktor.dev/harnesses/#install).
+- For pull requests on GitHub, the GitHub CLI (`gh`), signed in with `gh auth login`.
+- For GitLab and Azure DevOps, a sign-in or an access token in OpenDucktor. A self-managed GitLab needs version 17.4 or later.
 
-- `git` 2.41 or later
-- `opencode`, `codex`, or `claude`
-- `gh` plus `gh auth login` if you use GitHub and want OpenDucktor to open pull requests for you
-- No CLI for GitLab: sign in or add an access token in OpenDucktor. Self-managed GitLab needs version 17.4 or later.
+Complete the native migration of OpenCode before you open sessions of OpenCode V1.
 
-OpenDucktor supports local OpenCode, Codex, and Claude Code runtimes. OpenCode remains the default runtime. Runtime discovery checks configured overrides, common local install locations, and `PATH`.
+## Features
 
-The OpenCode runtime requires OpenCode V2. Complete native migration before you open existing V1 sessions. See the [runtime integration guide](docs/runtime-integration-guide.md) for shared runtime contracts.
+- A Kanban board for each repository, with import of GitHub, GitLab, and Azure DevOps issues.
+- Custom workflows with a visual editor and YAML import and export.
+- Autopilot rules that start the next step when a task changes state.
+- Workspace sessions for work without a task.
+- A default model, an effort, and permissions for each role.
+- Delegation to a model of another runtime, side chats, and a change of runtime in the same session.
+- Goal mode, where an agent works turn after turn until its goal is met.
+- Terminals, a file editor, diffs with review comments, and a browser that agents can use.
+- The CI checks, reviews, and comments of a pull request next to the session.
+- Editable system prompts, reusable prompts, and repository actions.
+- Settings and workflows that a team shares through the repository.
+- A usage page with the tokens and the estimated cost of each runtime.
+- An MCP server, [`@openducktor/mcp`](packages/openducktor-mcp/README.md), that gives other agents the tasks and the sessions.
 
-Task data is stored in an OpenDucktor-managed SQLite database, so no external task-store CLI is required for normal app use.
+## How it works
 
-## Core Features
+The built-in workflow has four agent steps:
 
-- Task-first workflow with a Kanban board as the main operational view.
-- Role-specific agent sessions for Specification, Planner, Builder, and QA.
-- Autopilot rules that can automatically start the next workflow action when task transitions are observed.
-- Task-linked documents for specifications, implementation plans, and QA reports.
-- A canonical Git worktree for each task, shared by fresh Specification, Planner, Builder, and QA sessions while the runtime process remains repository-scoped.
-- Runtime-aware task workflows for OpenCode, Codex, and Claude Code, including model selection, history loading, permissions, questions, and workflow-tool routing through the runtime descriptor model.
-- Global and repository-level prompt customization for adapting agent behavior to your workflow.
-- A built-in OpenDucktor MCP server used internally by managed agent sessions and available externally through `@openducktor/mcp`.
-- A local web runner available through `@openducktor/web` for running the shared frontend with the TypeScript host in a browser.
-- Built-in terminal tabs to run commands and watch long-lived processes alongside a task.
-- A CI and pull-request review pane that shows checks, review outcomes, and GitHub comments for a task's pull request.
+1. Spec asks you about the open decisions and writes the specification.
+2. Planner reads the specification and the code, and writes the implementation plan.
+3. Builder writes the code and the tests, and commits them on the task branch.
+4. QA checks the build against the specification and the plan. A rejection sends the task back to the Builder.
 
-## How It Works
+You then review the changes, and merge the task branch or open a pull request. A task or a bug can skip Spec and Planner.
 
-OpenDucktor is built around local tasks stored in the OpenDucktor task store, with the desktop app orchestrating the workflow around them.
+The sessions of a task share one Git worktree, so your own checkout does not change. The agents read and change the task through the `openducktor` MCP server. The host validates each change and keeps the tasks in a local SQLite database.
 
-At a high level:
+## Logs
 
-1. Tasks and workflow state live in a workspace-scoped SQLite database.
-2. OpenDucktor starts role-specific sessions for Specification, Planner, Builder, and QA.
-3. Agent-authored outputs such as specs, plans, and QA reports are stored back on the task.
-4. The first fresh task session creates the task's canonical worktree; later fresh roles reuse it, and only Builder advances the task to `in_progress`.
-5. Reviews, approvals, and pull request delivery remain connected to that same task.
+The logs are in `~/.openducktor/logs`, or in `$OPENDUCKTOR_CONFIG_DIR/logs` if you set that variable:
 
-Under the hood, OpenDucktor exposes its own MCP server, `openducktor`.
-
-Desktop-managed sessions use that MCP internally, and the same task surface is also available outside the app through `@openducktor/mcp`.
-
-That keeps the workflow task-centric and auditable: agents act through a controlled task interface, while OpenDucktor keeps task state, documents, approvals, and delivery history connected in one place.
-
-## Current Scope
-
-- Platform support today: macOS, Windows, and Linux desktop builds.
-- Supported runtimes today: OpenCode (`opencode`), Codex (`codex`), and Claude Code (`claude`)
-  - OpenCode remains the default runtime.
-  - More runtimes may be added through the runtime descriptor and adapter model.
-- The project is in active development and changes between versions
-
-## Troubleshooting Logs
-
-OpenDucktor keeps application lifecycle logs in `~/.openducktor/logs` by default, or in `$OPENDUCKTOR_CONFIG_DIR/logs` when the config directory is overridden.
-
-- Electron desktop logs: `openducktor-electron-YYYY-MM-DD.log`
-- Local web runner logs: `openducktor-web-YYYY-MM-DD.log`
-
-Files rotate on the host's local calendar day. OpenDucktor retains the current date and the preceding 29 dates.
+- Desktop app: `openducktor-electron-YYYY-MM-DD.log`
+- Web runner: `openducktor-web-YYYY-MM-DD.log`
 
 ## Documentation
 
@@ -142,13 +127,14 @@ Developer documentation:
 - [docs/README.md](docs/README.md)
 - [docs/architecture-overview.md](docs/architecture-overview.md)
 - [docs/runtime-integration-guide.md](docs/runtime-integration-guide.md)
+- [docs/host-database.md](docs/host-database.md)
 - [docs/web-runner.md](docs/web-runner.md)
 - [docs/task-workflow-status-model.md](docs/task-workflow-status-model.md)
 
 ## Contributing
 
-Contributor setup, local build instructions, packaging details, and verification commands live in [CONTRIBUTING.md](CONTRIBUTING.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up, build, and test the project. To report a vulnerability, follow [SECURITY.md](SECURITY.md).
 
 ## License
 
-This repository is licensed under the Apache License 2.0. See [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](LICENSE).

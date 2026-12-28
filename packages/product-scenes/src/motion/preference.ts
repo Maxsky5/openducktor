@@ -1,8 +1,30 @@
-// The motion preference of the visitor: the reduced motion setting of the system, and the pause
-// control of the header. This module has no GSAP, so a page without views does not load it.
+// When a page may load and play a view: the reduced motion setting of the system, the pause control
+// of the header, and the distance to the screen. This module has no GSAP, so a page that plays no
+// view does not load it.
 
 /** The media query of visitors who accept motion. Every player and the page head use it. */
 export const MOTION_QUERY = "(prefers-reduced-motion: no-preference)";
+
+/**
+ * A view gets its player when it is one screen height or less from the screen. The page then
+ * builds only the views that the visitor comes near, and each player is ready before its view
+ * shows.
+ */
+const NEAR_MARGIN = "100% 0px";
+
+/** Runs `build` once, when `root` comes near the screen. Returns the function that cancels it. */
+export function whenNear(root: HTMLElement, build: () => void): () => void {
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      build();
+    },
+    { rootMargin: NEAR_MARGIN },
+  );
+  observer.observe(root);
+  return () => observer.disconnect();
+}
 
 const listeners = new Set<() => void>();
 let paused = false;

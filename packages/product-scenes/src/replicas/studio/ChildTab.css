@@ -1,0 +1,34 @@
+@layer replica {
+  :where(.stage) {
+    /* The runtime icon: size-3.5. */
+    .replica .ptab-icon > .runtime-logo {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    /* The dot of childState: absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-1
+       ring-panel. */
+    .ct-dot {
+      position: absolute;
+      right: calc(-2 * var(--u));
+      bottom: calc(-2 * var(--u));
+      width: calc(6 * var(--u));
+      height: calc(6 * var(--u));
+      border-radius: 50%;
+      background: var(--muted-foreground);
+      box-shadow: 0 0 0 calc(1 * var(--u)) var(--panel);
+    }
+    /* bg-info-accent motion-safe:animate-pulse. */
+    .ct-dot[data-child-dot="running"] {
+      background: var(--info-accent);
+      animation: child-dot 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    .ct-dot[data-child-dot="done"] {
+      background: var(--success-accent);
+    }
+  }
+  @keyframes child-dot {
+    50% {
+      opacity: 0.5;
+    }
+  }
+}

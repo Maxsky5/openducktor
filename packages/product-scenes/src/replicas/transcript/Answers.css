@@ -40,6 +40,7 @@
     .st-answer-none {
       color: var(--muted-foreground);
       font-style: italic;
+      font-synthesis: style;
     }
     .st-answers[data-answered] .st-answer-none,
     .st-answers:not([data-answered]) .st-answer {

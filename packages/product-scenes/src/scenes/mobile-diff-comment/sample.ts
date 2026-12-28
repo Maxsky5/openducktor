@@ -1,10 +1,11 @@
 // The sample data of the Comment on a diff scene of the mobile app. The Builder of the search
 // shortcut task committed the hook and ended its turn. The menu title joins the role, the runtime,
 // and the model, as sessionHeaderText of session-header-text.ts does. The actions come from
-// session-header.tsx, work-view-links.ts, and changes-rows.tsx. The message that Send builds
-// follows formatReviewCommentsBlock of review-comment-message.ts in packages/contracts. The
+// session-header.tsx, work-view-links.ts, and changes-rows.tsx. The chip of the comment names its
+// target as reviewCommentTarget of review-comment-target.ts in packages/frontend-core does. The
 // times are fictional.
 import {
+  Cable,
   CircleCheck,
   ClipboardList,
   Copy,
@@ -12,12 +13,15 @@ import {
   FileDiff,
   Files,
   Folder,
+  Link,
   Maximize2,
+  MessagesSquare,
   Terminal,
 } from "lucide-react";
 import type { MenuAction } from "../../replicas/mobile/ActionMenu";
 import type { ChangesRow } from "../../replicas/mobile/ChangesScreen";
 import { commentRangeLabel } from "../../replicas/mobile/diff-comment-text";
+import { type FeedbackComment, feedbackTarget } from "../../replicas/mobile/FeedbackChip";
 import type { RailStep } from "../../replicas/mobile/MobileRail";
 import type { MobileCall } from "../../replicas/mobile/ToolRun";
 import type { RoleId } from "../../replicas/vocabulary";
@@ -43,11 +47,14 @@ export const MENU_TITLE = `Builder · Codex · ${modelPath(BUILDER_SESSION)} · 
 export const SESSION_ACTIONS: readonly MenuAction[] = [
   { id: "task-details", title: "Task Details", icon: ClipboardList },
   { id: "copy-task-id", title: "Copy Task ID", icon: Copy },
+  { id: "copy-session-link", title: "Copy Session Link", icon: Link },
   { id: "changes", title: "Changes", icon: FileDiff },
   { id: "files", title: "Files", icon: Folder },
   { id: "artifacts", title: "Artifacts", icon: Files },
   { id: "checks", title: "CI Checks", icon: CircleCheck },
   { id: "terminals", title: "Terminals", icon: Terminal },
+  { id: "mcp-servers", title: "MCP Servers", icon: Cable },
+  { id: "side-chats", title: "Side chats", icon: MessagesSquare },
 ];
 
 /** The menu of a changed file that is not deleted. */
@@ -121,23 +128,11 @@ export const COMMENT = {
 /** The message that the visitor types in the session. */
 export const TYPED = "Please fix this before QA.";
 
-/** The message that Send builds: the typed text, then the pending comment. */
-export const SENT_MESSAGE = [
-  TYPED,
-  "## Git Diff Comments",
-  [
-    "### Comment 1",
-    `File: \`${HOOK_PATH}\``,
-    "Diff: branch changes",
-    "Change: added",
-    `Lines: ${RANGE.first}-${RANGE.last}`,
-    "Context:",
-    "```typescript",
-    ...[RANGE.first, RANGE.last].map((line) => `${line} | ${HOOK_LINES[line - 1] ?? ""}`),
-    "```",
-    `Instruction: ${COMMENT_TEXT}`,
-  ].join("\n"),
-].join("\n\n");
+/** The comment as the composer and the sent message show it: its file, its lines, and its text. */
+export const COMMENT_CHIP: FeedbackComment = {
+  target: feedbackTarget(HOOK_PATH, RANGE.first, RANGE.last),
+  text: COMMENT_TEXT,
+};
 
 /** The time of the sent message. */
 export const SENT_TIME = "9:52:18 AM";

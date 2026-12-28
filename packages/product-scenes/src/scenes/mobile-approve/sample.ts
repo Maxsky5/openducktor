@@ -25,5 +25,8 @@ export const REMOTE_BRANCH = "origin/main";
 export const MERGED_COMMIT = "3f9c2a7d1e04b58c6a9f0e2d7b4c1a8e5f3d9c6b";
 export const DESTINATIONS = ["github.com:sam/fieldnotes.git"] as const;
 
-/** The toast of a completed direct merge: the message and the remote branch. */
-export const DONE = { message: "Task moved to Done", description: REMOTE_BRANCH } as const;
+/** The toast of a completed direct merge: the message, and the remote branch that got the merge. */
+export const DONE = {
+  message: "Task moved to Done",
+  description: `Merged into ${REMOTE_BRANCH}.`,
+} as const;

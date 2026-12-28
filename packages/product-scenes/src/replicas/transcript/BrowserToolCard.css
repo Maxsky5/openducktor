@@ -68,8 +68,26 @@
       line-height: calc(16 * var(--u));
     }
     /* A running call has no result yet, so it has no screenshot. */
-    [data-running] > .st-action-shot {
+    [data-running] > .st-action-shot,
+    [data-running] + .st-action-strip {
       display: none;
+    }
+    /* The image strip: mt-1.5 with py-0.5, and each thumbnail is h-36 rounded-lg border border-border
+       bg-card shadow-2xs, as wide as its image. */
+    .st-action-strip {
+      display: flex;
+      margin-top: calc(6 * var(--u));
+      padding: calc(2 * var(--u)) 0;
+    }
+    .st-action-thumb {
+      position: relative;
+      flex: none;
+      height: calc(144 * var(--u));
+      overflow: hidden;
+      border: calc(1 * var(--u)) solid var(--border);
+      border-radius: calc(12 * var(--u));
+      background: var(--card);
+      box-shadow: 0 calc(1 * var(--u)) rgb(0 0 0 / 0.05);
     }
     /* ToolMessageTiming: ml-auto inline-flex shrink-0 items-center gap-2 text-[11px]. */
     .st-action-time {

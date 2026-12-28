@@ -21,10 +21,10 @@ With a startup default workspace:
   "mcpServers": {
     "openducktor_external": {
       "command": "bunx",
-        "args": [
-          "@openducktor/mcp",
-          "--workspace-id", "my-workspace"
-        ]
+      "args": [
+        "@openducktor/mcp",
+        "--workspace-id", "my-workspace"
+      ]
     }
   }
 }
@@ -98,10 +98,14 @@ The OpenDucktor host owns SQLite task-store readiness, workflow transitions, and
 - `odt_set_task_artifact`
 - `odt_delete_task_artifact`
 - `odt_update_task`
+- `odt_list_sessions`
+- `odt_read_session`
+- `odt_send_session_message`
+- `odt_wait_session_reply`
 
 The remaining `odt_*` mutation tools are intended for OpenDucktor workflow automation and remain available on the same server: `odt_apply_workflow_event` sends a workflow event that the task workflow declares for agents, and `odt_set_pull_request` saves the pull request of a task. See [External MCP](../../docs/external-mcp.md#send-a-workflow-event).
 
-The `odt_browser_*` tools are only for agent sessions that OpenDucktor starts. The server lists them only when `ODT_ALLOWED_TOOLS` names them, so external clients never get them. See [External MCP](../../docs/external-mcp.md#browser-tools).
+The `odt_browser_*` tools, `odt_publish_html`, and the subagent tools (`odt_list_subagent_models`, `odt_start_subagent`, `odt_get_subagent`, `odt_answer_subagent_question`, and `odt_stop_subagent`) are only for agent sessions that OpenDucktor starts. The server lists them only when `ODT_ALLOWED_TOOLS` names them, so external clients never get them. See [External MCP](../../docs/external-mcp.md#browser-tools).
 
 ## `odt_list_workspaces`
 

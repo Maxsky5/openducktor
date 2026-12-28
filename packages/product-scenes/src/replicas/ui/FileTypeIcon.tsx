@@ -8,7 +8,7 @@ import { classes } from "../classes";
 import "./FileTypeIcon.css";
 
 /** The file types of the samples, by the token of the icon resolver of @pierre/trees. */
-export type FileType = "typescript" | "typescript-test" | "react" | "markdown";
+export type FileType = "typescript" | "typescript-test" | "react" | "markdown" | "json";
 
 /** One path of an icon symbol in its 16 by 16 box. */
 export type IconPath = { d: string; opacity?: string; evenOdd?: true };
@@ -35,6 +35,11 @@ export const FILE_TYPE_ICONS = {
     },
   ],
   markdown: [{ d: "M1 12V4h2l2 2.5L7 4h2v8H7V7.5l-2 2-2-2V12zm9-3 3 3.5L16 9h-2V4h-2v5z" }],
+  json: [
+    {
+      d: "M13.25 11.5V9.75a.5.5 0 0 1 .36-.48l.55-.15a1.16 1.16 0 0 0 0-2.24l-.55-.15a.5.5 0 0 1-.36-.48V4.5a2.5 2.5 0 0 0-2.5-2.5h-.25a.5.5 0 0 0 0 1h.25a1.5 1.5 0 0 1 1.5 1.5v1.75a1.5 1.5 0 0 0 1.09 1.44l.54.15a.16.16 0 0 1 0 .32l-.54.15a1.5 1.5 0 0 0-1.09 1.44v1.75a1.5 1.5 0 0 1-1.5 1.5h-.25a.5.5 0 0 0 0 1h.25a2.5 2.5 0 0 0 2.5-2.5m-10.5 0V9.75a.5.5 0 0 0-.36-.48l-.55-.15a1.16 1.16 0 0 1 0-2.24l.55-.15a.5.5 0 0 0 .36-.48V4.5A2.5 2.5 0 0 1 5.25 2h.25a.5.5 0 0 1 0 1h-.25a1.5 1.5 0 0 0-1.5 1.5v1.75a1.5 1.5 0 0 1-1.09 1.44l-.54.15a.16.16 0 0 0 0 .32l.54.15a1.5 1.5 0 0 1 1.09 1.45v1.74a1.5 1.5 0 0 0 1.5 1.5h.25a.5.5 0 0 1 0 1h-.25a2.5 2.5 0 0 1-2.5-2.5",
+    },
+  ],
 } as const satisfies Record<FileType, readonly IconPath[]>;
 
 /**
@@ -46,6 +51,7 @@ export const FILE_TYPE_COLORS = {
   "typescript-test": "light-dark(#d52c36, #ff6762)",
   react: "light-dark(#1ca1c7, #68cdf2)",
   markdown: "light-dark(#199f43, #5ecc71)",
+  json: "light-dark(#d47628, #ffa359)",
 } as const satisfies Record<FileType, string>;
 
 /**
@@ -64,6 +70,7 @@ export function fileTypeOf(path: string): FileType | null {
   if (path.endsWith(".tsx")) return "react";
   if (path.endsWith(".ts")) return "typescript";
   if (path.endsWith(".md")) return "markdown";
+  if (path.endsWith(".json")) return "json";
   return null;
 }
 

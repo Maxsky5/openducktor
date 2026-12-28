@@ -32,6 +32,17 @@ export function catFile<Id extends string>(
   return bash(id, `cat ${path}`, duration, time, "read");
 }
 
+/** A file that a runtime reads with its own tool, which OpenCode names `read`. */
+export function readFile<Id extends string>(
+  id: Id,
+  path: string,
+  duration: string,
+  time: string,
+  name: "Read" | "read" = "Read",
+): CallRow & { id: Id } {
+  return call(id, { tool: "read", name, summary: path, file: true, duration, time });
+}
+
 /** A file edit, such as an apply_patch call of Codex, that changes one file. */
 export function edit<Id extends string>(
   id: Id,

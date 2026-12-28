@@ -9,7 +9,7 @@
       justify-content: space-between;
       gap: calc(8 * var(--u)) calc(12 * var(--u));
       min-height: calc(64 * var(--u));
-      padding: calc(16 * var(--u)) calc(24 * var(--u));
+      padding: calc(16 * var(--u));
     }
     .board-filters {
       display: flex;
@@ -18,7 +18,7 @@
       gap: calc(8 * var(--u));
       min-width: 0;
     }
-    /* The search field: h-8 border-input bg-card shadow-sm text-sm, the search icon, and the
+    /* The search field: h-8 border-field-border bg-card shadow-sm text-sm, the search icon, and the
        placeholder. It grows to 224 pixels and shrinks first when the row is full. */
     .board-search {
       display: flex;
@@ -29,7 +29,7 @@
       min-width: 0;
       height: calc(32 * var(--u));
       padding: 0 calc(10 * var(--u));
-      border: calc(1 * var(--u)) solid var(--input);
+      border: calc(1 * var(--u)) solid var(--field-border);
       border-radius: calc(10 * var(--u));
       background: var(--card);
       box-shadow: var(--shadow-sm);
@@ -97,7 +97,7 @@
       .board-head {
         flex-wrap: nowrap;
         min-height: calc(48 * var(--u));
-        padding: calc(8 * var(--u)) calc(20 * var(--u));
+        padding: calc(8 * var(--u)) calc(16 * var(--u));
       }
       .board-filter,
       .board-actions {

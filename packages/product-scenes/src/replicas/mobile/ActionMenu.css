@@ -19,21 +19,20 @@
       background: rgb(0 0 0 / 0.25);
     }
     /* The card: a 12 point corner, the border, the surface, the overlay shadow, and 6 points of
-       padding. It fades in and grows from 94 %. menus.ts places it. */
+       padding. menus.ts places it. */
     .mob-menu {
       position: absolute;
       top: 0;
       left: 0;
       opacity: var(--menu-progress, 1);
-      transform: translate(var(--menu-x), var(--menu-y))
-        scale(calc(0.94 + 0.06 * var(--menu-progress, 1)));
+      transform: translate(var(--menu-x), var(--menu-y));
       display: flex;
       flex-direction: column;
       width: calc(248 * var(--u));
       padding: calc(6 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(12 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       color: var(--foreground);
       box-shadow: var(--m-shadow-overlay);
     }

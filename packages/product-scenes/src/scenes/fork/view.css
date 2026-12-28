@@ -6,7 +6,7 @@
      * height. A phone stage keeps the height of the other scenes, and the dialog body scrolls.
      */
     .fk-window {
-      --window-height: 704;
+      --window-height: 784;
     }
     @container stage (width <= 500px) {
       .fk-window {

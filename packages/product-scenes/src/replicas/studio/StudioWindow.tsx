@@ -5,7 +5,7 @@
 // room, and it groups the sessions by task. The History icon of the product is RotateCcwClock in
 // Lucide 1.
 import { RotateCcwClock, Zap } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { OPEN_IN_TERMINAL } from "../../sample/worktree";
 import { classes } from "../classes";
 import type { KeyLabels } from "../keys";
@@ -21,7 +21,7 @@ import { OpenInMenu } from "./OpenInMenu";
 import { PanelTabs } from "./PanelTabs";
 import { PanelToggles } from "./PanelToggles";
 import { RepoActions } from "./RepoActions";
-import { SessionHeader, SplitAction, TaskTitle } from "./SessionHeader";
+import { SessionDetails, SessionHeader, SplitAction, TaskTitle } from "./SessionHeader";
 import { WorkflowRail } from "./WorkflowRail";
 import "./StudioWindow.css";
 
@@ -36,14 +36,19 @@ type StudioWindowProps = {
   pr?: ReactNode;
   /** The Open In group of the top bar. The default opens the worktree in Terminal. */
   openIn?: ReactNode;
+  /**
+   * More tabs of the right panel after its tool tabs, such as a side chat. The strip then scrolls
+   * to its end when the tabs overflow it.
+   */
+  tabs?: ReactNode;
   /** The view of each tab of the right panel. The view of `frame.panel` shows. */
   panels?: Partial<Record<PanelId, ReactNode>>;
   /** The bottom panel. When it is present, the bottom panel toggle is pressed. */
   bottom?: ReactNode;
   /** The parts over the window, under the pointer, such as a dialog. */
   overlay?: ReactNode;
-  /** The goal row on the top edge of the composer. */
-  goal?: ReactNode;
+  /** The parts of the composer that a scene adds, such as the goal row or a draft. */
+  composer?: Omit<ComponentProps<typeof Composer>, "session" | "keys">;
   className?: string;
 };
 
@@ -56,6 +61,7 @@ function StudioHeader({
   return (
     <SessionHeader title={<TaskTitle task="k3x9" />}>
       {pr}
+      <SessionDetails />
       <RepoActions />
       <span className="sh-icon sh-hide-narrow">
         <RotateCcwClock />
@@ -73,10 +79,11 @@ export function StudioWindow({
   children,
   pr,
   openIn,
+  tabs,
   panels = {},
   bottom,
   overlay,
-  goal,
+  composer,
   className,
 }: StudioWindowProps): ReactElement {
   return (
@@ -102,21 +109,25 @@ export function StudioWindow({
             <ChatColumn>
               <Thread>{children}</Thread>
               <div className="st-stack" data-stack="" />
-              <Composer
-                session={frame.session}
-                keys={keys}
-                sendBadge={{ kind: "comments", count: 0 }}
-                goal={goal}
-              >
-                <span className="when-waiting" data-waiting="">
-                  {WAITING.question}
-                </span>
+              <Composer {...composer} session={frame.session} keys={keys}>
+                {composer?.children ?? (
+                  <span className="when-waiting" data-waiting="">
+                    {WAITING.question}
+                  </span>
+                )}
               </Composer>
             </ChatColumn>
           </div>
           <ResizeHandle orientation="vertical" className="st-handle" />
           <div className="st-panel">
-            <PanelTabs active={frame.panel} checks={{ hidden: !frame.checksTab }} />
+            <PanelTabs
+              active={frame.panel}
+              checks={{ hidden: !frame.checksTab }}
+              fadeStart={tabs !== undefined}
+              showEnd={tabs !== undefined}
+            >
+              {tabs}
+            </PanelTabs>
             <div className="st-panel-body" data-panel-body="">
               {Object.entries(panels).map(([id, view]) => (
                 <div className="st-view" data-tab-view={id} hidden={id !== frame.panel} key={id}>

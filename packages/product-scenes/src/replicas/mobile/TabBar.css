@@ -17,7 +17,7 @@
       overflow: visible;
     }
     .mob-tabbar-fill {
-      fill: var(--card);
+      fill: var(--raised);
     }
     .mob-tabbar-edge {
       fill: none;
@@ -95,7 +95,7 @@
       min-width: calc(18 * var(--u));
       height: calc(18 * var(--u));
       padding: 0 calc(5 * var(--u));
-      border: calc(2 * var(--u)) solid var(--card);
+      border: calc(2 * var(--u)) solid var(--raised);
       border-radius: calc(9 * var(--u));
       background: var(--m-red);
       color: #fff;

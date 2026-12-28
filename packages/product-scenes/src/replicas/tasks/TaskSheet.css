@@ -135,6 +135,29 @@
     .ts-card-head svg {
       flex: none;
     }
+    /* The summary: rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium
+       normal-case tracking-normal text-foreground, in violet in the dark theme. */
+    .ts-card-title small {
+      flex: none;
+      padding: calc(2 * var(--u)) calc(8 * var(--u));
+      border: calc(1 * var(--u)) solid var(--border);
+      border-radius: 999px;
+      background: var(--muted);
+      color: var(--foreground);
+      font-size: calc(11 * var(--u));
+      font-weight: 500;
+      letter-spacing: 0;
+      line-height: calc(16 * var(--u));
+      text-transform: none;
+    }
+    :where([data-theme="dark"]) & .ts-card-title small {
+      border-color: color-mix(in oklab, var(--violet-800) var(--chip-edge), transparent);
+      background: color-mix(in oklab, var(--violet-500) var(--chip-fill), transparent);
+      color: var(--violet-200);
+    }
+    .ts-view {
+      gap: calc(4 * var(--u));
+    }
     /* The expand button: a ghost icon button in size-7. */
     .ts-card-tool {
       width: calc(28 * var(--u));

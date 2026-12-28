@@ -51,7 +51,7 @@
     }
     .sb-brand strong {
       display: block;
-      color: var(--sidebar-foreground);
+      color: var(--foreground);
       font-size: calc(16 * var(--u));
       font-weight: 600;
       letter-spacing: calc(-0.4 * var(--u));
@@ -63,17 +63,22 @@
       font-size: calc(11 * var(--u));
       line-height: calc(16 * var(--u));
     }
-    /* CommandPaletteTrigger: an outline button with the search icon and the shortcut. */
+    /* CommandPaletteTrigger: h-9 w-full gap-2 rounded-md border-sidebar-border bg-muted/40 px-3
+       text-sm font-normal text-sidebar-muted-foreground. */
     .sb-search {
-      display: inline-flex;
+      display: flex;
       align-items: center;
-      gap: calc(6 * var(--u));
-      height: calc(32 * var(--u));
-      margin-left: auto;
-      padding: 0 calc(8 * var(--u));
+      gap: calc(8 * var(--u));
+      height: calc(36 * var(--u));
+      padding: 0 calc(12 * var(--u));
       border: calc(1 * var(--u)) solid var(--sidebar-border);
       border-radius: calc(10 * var(--u));
+      background: color-mix(in oklab, var(--muted) 40%, transparent);
       color: var(--sidebar-muted-foreground);
+      font-size: calc(14 * var(--u));
+    }
+    .sb-search > span:first-of-type {
+      flex: 1;
     }
     .sb-actions {
       display: flex;

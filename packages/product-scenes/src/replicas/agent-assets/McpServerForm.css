@@ -1,0 +1,265 @@
+@layer replica {
+  :where(.stage) {
+    /* The positioner of the dialog: p-4 around DialogContent. */
+    .mf-overlay {
+      padding: calc(16 * var(--u));
+    }
+    /* DialogContent: h-[85vh] max-w-5xl flex-col overflow-clip p-0, rounded-xl border shadow-xl. */
+    .mf-dialog {
+      --card: var(--dialog);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      max-width: calc(1024 * var(--u));
+      height: calc(0.85 * var(--window-height, 900) * var(--u));
+      overflow: hidden;
+      border: calc(1 * var(--u)) solid var(--overlay-border);
+      border-radius: calc(16 * var(--u));
+      background: var(--dialog);
+      box-shadow: var(--shadow-xl);
+      color: var(--popover-foreground);
+    }
+    /* DialogHeader: border-b px-6 pt-6 pb-4 pr-14, gap-1.5. */
+    .mf-head {
+      display: flex;
+      flex: none;
+      flex-direction: column;
+      gap: calc(6 * var(--u));
+      padding: calc(24 * var(--u)) calc(56 * var(--u)) calc(16 * var(--u)) calc(24 * var(--u));
+      border-bottom: calc(1 * var(--u)) solid var(--border);
+    }
+    .mf-head > b {
+      font-size: calc(18 * var(--u));
+      font-weight: 600;
+      line-height: calc(24 * var(--u));
+    }
+    .mf-head > p {
+      color: var(--muted-foreground);
+      font-size: calc(14 * var(--u));
+      line-height: calc(24 * var(--u));
+    }
+    .mf-close {
+      position: absolute;
+      top: calc(12 * var(--u));
+      right: calc(12 * var(--u));
+      display: grid;
+      place-items: center;
+      width: calc(36 * var(--u));
+      height: calc(36 * var(--u));
+      color: var(--muted-foreground);
+    }
+    /* md:grid-cols-[minmax(13rem,max-content)_minmax(0,1fr)]. */
+    .mf-body {
+      display: grid;
+      flex: 1;
+      grid-template-columns: minmax(calc(208 * var(--u)), max-content) minmax(0, 1fr);
+      min-height: 0;
+    }
+    /* FormSidebar: bg-pane/50 p-3 md:border-r, with a column of buttons, gap-1. The app keeps the
+       gutter of the scrollbar at its end. */
+    .mf-side {
+      min-height: 0;
+      padding: calc(12 * var(--u)) calc(22 * var(--u)) calc(12 * var(--u)) calc(12 * var(--u));
+      overflow: hidden;
+      border-right: calc(1 * var(--u)) solid var(--border);
+      background: color-mix(in oklab, var(--pane) 50%, transparent);
+    }
+    .mf-pages.ui-combobox {
+      display: none;
+    }
+    .mf-nav {
+      display: flex;
+      flex-direction: column;
+      gap: calc(4 * var(--u));
+    }
+    .mf-page.ui-button {
+      justify-content: flex-start;
+      padding: 0 calc(12 * var(--u));
+    }
+    .mf-nav-label {
+      padding: calc(16 * var(--u)) calc(12 * var(--u)) calc(4 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      font-weight: 500;
+      line-height: calc(16 * var(--u));
+    }
+    /* The fields: px-6 pt-5 pb-8 in a scroll area with a gutter of 10 pixels, gap-6. */
+    .mf-fields {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: calc(24 * var(--u));
+      min-width: 0;
+      min-height: 0;
+      padding: calc(20 * var(--u)) calc(34 * var(--u)) calc(32 * var(--u)) calc(24 * var(--u));
+      overflow: hidden;
+    }
+    .mf-section,
+    .mf-field {
+      display: flex;
+      flex: none;
+      flex-direction: column;
+      gap: calc(8 * var(--u));
+    }
+    .mf-field {
+      gap: calc(6 * var(--u));
+    }
+    .mf-label {
+      font-size: calc(14 * var(--u));
+      font-weight: 500;
+      line-height: calc(20 * var(--u));
+    }
+    .mf-pair,
+    .mf-runtimes {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: calc(8 * var(--u));
+    }
+    /* grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]. */
+    .mf-runtimes {
+      grid-template-columns: repeat(auto-fit, minmax(calc(144 * var(--u)), 1fr));
+    }
+    /* OptionCard and RuntimeCard: gap-2.5 rounded-lg border border-input bg-card px-3 py-2, and
+       border-primary-emphasis when checked. A card with a hint has min-h-14 items-start. */
+    .mf-card {
+      display: flex;
+      align-items: flex-start;
+      gap: calc(10 * var(--u));
+      min-width: 0;
+      min-height: calc(56 * var(--u));
+      padding: calc(8 * var(--u)) calc(12 * var(--u));
+      border: calc(1 * var(--u)) solid var(--input);
+      border-radius: calc(12 * var(--u));
+      background: var(--card);
+      transition: border-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .mf-card[data-hover] {
+      border-color: var(--option-hover-border);
+    }
+    .mf-card[data-checked] {
+      border-color: var(--primary-emphasis);
+    }
+    .mf-runtime {
+      align-items: center;
+      min-height: calc(44 * var(--u));
+    }
+    /* OptionCardMark: size-4 rounded-full border-[1.5px] border-muted-foreground, at mt-0.5. */
+    .mf-radio {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: calc(16 * var(--u));
+      height: calc(16 * var(--u));
+      margin-top: calc(2 * var(--u));
+      border: calc(1.5 * var(--u)) solid var(--muted-foreground);
+      border-radius: 50%;
+      color: transparent;
+    }
+    .mf-radio > .lucide {
+      width: calc(12 * var(--u));
+      height: calc(12 * var(--u));
+      stroke-width: 3;
+    }
+    .mf-card[data-checked] > .mf-radio {
+      border-color: var(--primary-emphasis);
+      background: var(--primary-emphasis);
+      color: var(--primary-foreground);
+    }
+    .mf-card-text {
+      display: flex;
+      flex-direction: column;
+      gap: calc(2 * var(--u));
+      min-width: 0;
+    }
+    .mf-card b {
+      font-size: calc(14 * var(--u));
+      font-weight: 500;
+      line-height: calc(20 * var(--u));
+      white-space: nowrap;
+    }
+    .mf-card small {
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      line-height: calc(16 * var(--u));
+    }
+    /* A checked Checkbox: size-4 rounded-[4px] border-primary bg-primary, with a size-3.5 check. */
+    .mf-check {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: calc(16 * var(--u));
+      height: calc(16 * var(--u));
+      border: calc(1 * var(--u)) solid var(--primary);
+      border-radius: calc(4 * var(--u));
+      background: var(--primary);
+      box-shadow: var(--shadow-xs);
+      color: var(--primary-foreground);
+    }
+    .mf-check > .lucide {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    .mf-runtime-name {
+      display: flex;
+      align-items: center;
+      gap: calc(6 * var(--u));
+      min-width: 0;
+    }
+    .mf-runtime-name > .runtime-logo {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    /* The empty list: h-9 gap-1.5 rounded-md border border-dashed border-muted-foreground/40. */
+    .mf-add {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: calc(6 * var(--u));
+      height: calc(36 * var(--u));
+      border: calc(1 * var(--u)) dashed
+        color-mix(in oklab, var(--muted-foreground) 40%, transparent);
+      border-radius: calc(10 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(14 * var(--u));
+    }
+    /* DialogFooter: flex-row items-center gap-2 border-t px-6 py-4. */
+    .mf-foot {
+      display: flex;
+      flex: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: calc(8 * var(--u));
+      padding: calc(16 * var(--u)) calc(24 * var(--u));
+      border-top: calc(1 * var(--u)) solid var(--border);
+    }
+    /* The fields are disabled while the form saves: dashed cards, and dimmed marks and inputs. */
+    .mf-dialog[data-saving] .mf-card {
+      border-style: dashed;
+    }
+    .mf-dialog[data-saving] :is(.mf-radio, .mf-check, .mf-fields .ui-input) {
+      opacity: 0.5;
+    }
+    .mf-dialog[data-saving] .mf-card b {
+      opacity: 0.6;
+    }
+    /* Below the md breakpoint, the pages are in a select over the fields. */
+    @container stage (width <= 500px) {
+      .mf-body {
+        grid-template-rows: auto minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .mf-side {
+        padding: calc(12 * var(--u));
+        border-right: 0;
+        border-bottom: calc(1 * var(--u)) solid var(--border);
+      }
+      .mf-pages.ui-combobox {
+        display: flex;
+      }
+      .mf-nav {
+        display: none;
+      }
+    }
+  }
+}

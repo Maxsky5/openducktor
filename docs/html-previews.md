@@ -1,6 +1,6 @@
 # HTML previews in session transcripts
 
-An agent publishes a titled HTML page in its current session with the `odt_publish_html` tool. The transcript shows the page as a preview item at the position of the tool call. The same preview item works in task sessions and Workspace Sessions on OpenCode, Codex, and Claude Code.
+An agent publishes a titled HTML page in its current session with the `odt_publish_html` tool. The transcript shows the page as a preview item at the position of the tool call. The same preview item works in task sessions and Workspace Sessions on every runtime.
 
 The host writes each finished HTML document atomically as UTF-8 to `<configDir>/session-html-previews/<workspaceId>/<previewId>.html`. Runtime history stores only `{ htmlPreview: { previewId, title, byteSize } }`. Clients read the HTML on demand through the `session_html_preview_read` host command. Dedicated folder storage keeps large HTML and inlined image payloads out of SQLite, and compact tool results keep raw HTML out of model context.
 

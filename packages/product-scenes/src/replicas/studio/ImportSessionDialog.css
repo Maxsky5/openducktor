@@ -1,10 +1,15 @@
 @layer replica {
   :where(.stage) {
-    /* DialogContent with sm:max-w-3xl gap-0 p-0. After the choice of a runtime, the dialog has
-       h-[min(48rem,calc(100dvh-2rem))], so the list fills the space between the header and the
-       footer. */
+    /* DialogContent with sm:max-w-3xl gap-0 p-0. It scrolls, so dialog.css keeps the 10 pixels of
+       its scrollbar free at the right of the header, the body, and the footer. After the choice of
+       a runtime, the dialog has h-[min(48rem,calc(100dvh-2rem))], so the list fills the space
+       between the header and the footer. */
     .is-dialog {
       width: calc(768 * var(--u));
+      padding-right: calc(10 * var(--u));
+    }
+    .is-dialog > .sc-close {
+      right: calc(22 * var(--u));
     }
     .is-dialog[data-chosen] {
       height: min(calc(768 * var(--u)), 100%);
@@ -28,9 +33,6 @@
       display: grid;
       flex: none;
       gap: calc(10 * var(--u));
-    }
-    .is-placeholder {
-      color: var(--muted-foreground);
     }
     .is-value {
       display: flex;
@@ -56,11 +58,11 @@
     .is-options[hidden] {
       display: none;
     }
-    /* CommandGroup: p-1. */
+    /* CommandGroup: p-1, and the free 10 pixels of the scrollbar of the list. */
     .is-options-group {
       display: flex;
       flex-direction: column;
-      padding: calc(4 * var(--u));
+      padding: calc(4 * var(--u)) calc(14 * var(--u)) calc(4 * var(--u)) calc(4 * var(--u));
     }
     /* CommandItem: flex items-center gap-2 rounded-md px-2 py-1.5 text-sm. The highlighted item
        has bg-accent text-accent-foreground. The label row has gap-2, with the icon in
@@ -258,8 +260,8 @@
     .is-count[hidden] {
       display: none;
     }
-    /* Below the sm breakpoint, the dialog is at the top and narrower, and a row stacks its text over the time
-       and Import, which share one row. */
+    /* Below the sm breakpoint, the dialog is at the top and narrower, and a row stacks its text
+       over the time and Import, which share one row. */
     @container stage (width <= 699px) {
       /* The positioner has items-start below sm, so the dialog stays at the top and grows down. */
       .is-overlay {

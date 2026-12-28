@@ -1,0 +1,162 @@
+@layer replica {
+  :where(.stage) {
+    /* The row of a card in the transcript: my-1. */
+    .sa-row {
+      padding: calc(4 * var(--u)) 0;
+    }
+    /* grid w-full grid-cols-[minmax(0,1fr)_auto] items-center rounded-lg border
+       border-muted-foreground/25 bg-chat-surface. */
+    .sa {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      border: calc(1 * var(--u)) solid color-mix(in oklab, var(--muted-foreground) 25%, transparent);
+      border-radius: calc(12 * var(--u));
+      background: var(--chat-surface);
+    }
+    /* min-h-9 w-full gap-1.5 rounded-[inherit] px-2.5 py-1.5, and hover:bg-foreground/4. The content
+       has gap-2.5 between the icon, the text, and the timing. */
+    .sa-main {
+      display: flex;
+      align-items: center;
+      gap: calc(10 * var(--u));
+      min-width: 0;
+      min-height: calc(36 * var(--u));
+      padding: calc(6 * var(--u)) calc(10 * var(--u));
+      border-radius: inherit;
+      transition: background-color 150ms;
+    }
+    .sa-main[data-hover] {
+      background: color-mix(in oklab, var(--foreground) 4%, transparent);
+    }
+    .sa-icon {
+      position: relative;
+      display: inline-flex;
+      flex: 0 0 auto;
+      width: calc(16 * var(--u));
+      height: calc(16 * var(--u));
+    }
+    /* The status dot: absolute -top-1 -right-1 rounded-full bg-chat-surface ring-2
+       ring-chat-surface, around a dot of 8 pixels. */
+    .sa-mark {
+      position: absolute;
+      top: calc(-4 * var(--u));
+      right: calc(-4 * var(--u));
+      display: grid;
+      place-items: center;
+      width: calc(8 * var(--u));
+      height: calc(8 * var(--u));
+      border-radius: 50%;
+      background: var(--chat-surface);
+      box-shadow: 0 0 0 calc(2 * var(--u)) var(--chat-surface);
+    }
+    .sa-dot {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: var(--status-read);
+    }
+    .sa[data-subagent="done"] .sa-dot {
+      background: var(--success-accent);
+    }
+    /* The running dot of the sidebar at scale-80. */
+    .sa-live {
+      scale: 0.8;
+    }
+    .sa:not([data-subagent="running"]) .sa-live,
+    .sa[data-subagent="running"] .sa-dot {
+      display: none;
+    }
+    /* A card of 32rem or more puts the state beside the title: flex-row items-baseline gap-2.5. */
+    .sa-text {
+      display: flex;
+      flex: 1;
+      align-items: baseline;
+      gap: calc(10 * var(--u));
+      min-width: 0;
+    }
+    .sa-title {
+      flex: 0 0 auto;
+      max-width: calc(100% - 112 * var(--u));
+      overflow: hidden;
+      color: var(--foreground);
+      font-size: calc(13 * var(--u));
+      font-weight: 500;
+      line-height: calc(16 * var(--u));
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .sa-detail {
+      min-width: 0;
+      overflow: hidden;
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      line-height: calc(16 * var(--u));
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .sa-timing {
+      display: flex;
+      flex: 0 0 auto;
+      align-items: center;
+      gap: calc(12 * var(--u));
+      font-size: calc(12 * var(--u));
+      line-height: calc(16 * var(--u));
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .sa-duration {
+      color: var(--foreground);
+      font-weight: 500;
+    }
+    .sa-time {
+      color: var(--muted-foreground);
+      font-size: calc(11 * var(--u));
+    }
+    /* The chevron is 6 pixels after the content. A run that starts has no session to open. */
+    .sa-chevron {
+      flex: 0 0 auto;
+      margin-left: calc(-4 * var(--u));
+      color: var(--muted-foreground);
+    }
+    .sa-main[data-hover] .sa-chevron {
+      color: var(--foreground);
+    }
+    .sa[data-subagent="starting"] .sa-chevron {
+      display: none;
+    }
+    /* Stop subagent: mr-1.5 size-7 border border-border text-destructive. */
+    .sa-stop {
+      display: grid;
+      place-items: center;
+      width: calc(28 * var(--u));
+      height: calc(28 * var(--u));
+      margin-right: calc(6 * var(--u));
+      border: calc(1 * var(--u)) solid var(--border);
+      border-radius: calc(10 * var(--u));
+      color: var(--destructive);
+    }
+    .sa-stop .lucide {
+      fill: currentColor;
+    }
+    .sa[data-subagent="done"] .sa-stop {
+      display: none;
+    }
+    /* A narrower card puts the state under the title, and the time under the run time. */
+    @container stage (width <= 500px) {
+      .sa-text {
+        flex-direction: column;
+        align-items: stretch;
+        gap: calc(2 * var(--u));
+      }
+      .sa-title {
+        max-width: none;
+      }
+      .sa-timing {
+        flex-direction: column;
+        align-items: flex-end;
+        gap: calc(2 * var(--u));
+      }
+    }
+  }
+}

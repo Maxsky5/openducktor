@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { LAUNCH_KINDS } from "./replicas/studio/PanelLauncher";
+import { LAUNCH_KINDS, SEARCH_FILES } from "./replicas/studio/PanelLauncher";
 import {
   BLANK_PAGE,
   BROWSER_ADDRESS_PLACEHOLDER,
@@ -9,7 +9,7 @@ import {
   PAGE_TITLE,
   SHARED_BADGE,
 } from "./sample/browser";
-import { importProduct } from "./test-support/product-source";
+import { importProduct, readProduct } from "./test-support/product-source";
 
 type TabKindRule = { label: string; description: string };
 type BrowserTabData = { tab: { title: string | null; url: string } | null };
@@ -41,6 +41,11 @@ describe("the panels and the browser copied from the app", () => {
       const copied: TabKindRule = { label: kind.label, description: kind.description };
       expect(copied).toEqual({ label: rule?.label ?? "", description: rule?.description ?? "" });
     }
+  });
+
+  test("the launcher has the file search of the app", async () => {
+    const search = await readProduct("packages/frontend/src/features/file-tabs/file-search.tsx");
+    expect(search).toContain(`placeholder="${SEARCH_FILES}"`);
   });
 
   test("a browser tab shows Blank page, then the host, then the page title", () => {

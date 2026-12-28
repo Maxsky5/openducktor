@@ -1,14 +1,13 @@
 import { must } from "../../motion/dom";
 import { fadeIn, shrinkOut } from "../../motion/effects";
 import type { SceneBuilder } from "../../motion/scene";
+import { arrivals } from "../../replicas/mobile/arrivals";
 import { composerDraft } from "../../replicas/mobile/draft";
 import { finger } from "../../replicas/mobile/finger";
 import { menus } from "../../replicas/mobile/menus";
 import { screens } from "../../replicas/mobile/screens";
 import { stepList } from "../../replicas/mobile/steps";
 import { toolRuns } from "../../replicas/mobile/tool-runs";
-import { topButton } from "../../replicas/mobile/top-button";
-import { transcript } from "../../replicas/transcript/rows";
 import { MESSAGES } from "./sample";
 
 /** The messages that come in while the scene plays, in order. The tool runs show their calls. */
@@ -35,13 +34,12 @@ export const build: SceneBuilder = (scene) => {
   const { tap, hold } = finger(scene, root);
   const menu = menus(scene, root);
   const session = phone.screen("session");
-  const rows = transcript(scene, session);
+  const rows = arrivals(scene, session);
   const runs = toolRuns(scene, session);
   const row = (id: string): HTMLElement => must(session, `[data-row="${id}"]`);
   const draft = composerDraft(scene, session);
   const queue = must(session, "[data-queue]");
   const card = must(queue, "[data-queue-card]");
-  topButton(scene, session);
 
   // Start: the Builder runs the search tests, and the queue is empty.
   phone.only("session");
@@ -49,16 +47,11 @@ export const build: SceneBuilder = (scene) => {
   runs.later("readTest", "keymapTests");
   const endTests = runs.running("test");
 
-  /**
-   * Shows `id` as a message that the agent reads `READ` seconds later. The message shows at once
-   * at the bottom of the transcript, as a new row of the app.
-   */
+  /** Shows `id` as a message that the agent reads `READ` seconds later. */
   const deliver = (id: string, at: number): number => {
     const message = row(id);
     message.toggleAttribute("data-unread", true);
-    scene.at(at, () => {
-      message.hidden = false;
-    });
+    rows.show(message, at);
     scene.at(at + READ, () => message.removeAttribute("data-unread"));
     return at + READ;
   };

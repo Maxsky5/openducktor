@@ -23,6 +23,19 @@ export function selectTab(strip: HTMLElement, body: HTMLElement, id: string): vo
 }
 
 /**
+ * The scroll area of session-panel.tsx scrolls to the selected tab at the end of `strip`, so the
+ * tabs that do not fit hide at the start, and the start edge fades.
+ */
+export function fitStrip(strip: HTMLElement): void {
+  const shown = all(strip, ":scope > *").filter((item) => item.offsetWidth > 0);
+  const first = shown.at(0);
+  const last = shown.at(-1);
+  if (!first || !last) return;
+  const used = last.offsetLeft + last.offsetWidth - first.offsetLeft;
+  strip.toggleAttribute("data-fade-start", used > strip.clientWidth);
+}
+
+/**
  * Opens a session panel at the playhead. The panel grows from the outer edge, and the chat gives
  * it room. Its content keeps its open size at that edge, as session-panel-split.css keeps it, so
  * the content slides in and does not reflow.

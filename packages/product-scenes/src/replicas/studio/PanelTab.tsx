@@ -24,7 +24,9 @@ export function PanelTab({
   return (
     <span className="ptab" data-active={flag(active)} hidden={hidden} data-ptab={id}>
       <span className="ptab-icon">{children}</span>
-      <span className="ptab-label">{label}</span>
+      <span className="ptab-label" data-ptab-label="">
+        {label}
+      </span>
       <span className="ptab-close">
         <X />
       </span>

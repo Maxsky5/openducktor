@@ -45,10 +45,15 @@
     .mob-row[data-unread] .mob-row-title {
       font-weight: 700;
     }
-    /* The glow of a running dot: a flat 15 dp disc in the running color at 28%, with no blur. */
+    /* The glow of a running dot on Android: a still, flat 15 dp disc in the running color at 28%,
+       with no blur and no ring. */
     .mob-row .mob-dot[data-dot="running"]::before {
       background: color-mix(in oklab, var(--status-running) 28%, transparent);
       box-shadow: none;
+      animation: none;
+    }
+    .mob-row .mob-dot[data-dot="running"]::after {
+      display: none;
     }
     .mob-row-ws {
       flex: 1;
@@ -74,6 +79,19 @@
       font-weight: 500;
       line-height: calc(14 * var(--u));
       letter-spacing: calc(0.2 * var(--u));
+    }
+    /* The snooze mark, 4 points before the time until the session wakes. */
+    .mob-row-snooze.lucide {
+      flex: 0 0 auto;
+      width: calc(13 * var(--u));
+      height: calc(13 * var(--u));
+      margin-right: calc(-4 * var(--u));
+      color: var(--sidebar-muted-foreground);
+    }
+    /* A session that needs you shows what it asks in place of its snooze. */
+    .mob-row:not([data-snoozed]) .mob-row-snooze,
+    .mob-row[data-surface="attention"] .mob-row-snooze {
+      display: none;
     }
     .mob-row-time {
       flex: 0 0 auto;

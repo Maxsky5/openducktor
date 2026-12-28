@@ -6,6 +6,7 @@ import { fadeIn } from "../../motion/effects";
 import type { Scene } from "../../motion/scene";
 import { EASE } from "../../motion/tokens";
 import { contextUse, type Session } from "../../sample/sessions";
+import { composerHints } from "./composer-hints";
 import type { Focus, RailTones, StudioFrame } from "./model";
 import { composerActivity, contextMeter } from "../shell/composer";
 import { type Activity, ROLES, type RoleId } from "../vocabulary";
@@ -26,6 +27,7 @@ export function studioWindow<Template extends string>(scene: Scene<Template>) {
   const track = must(root, "[data-track]");
   const split = must(root, "[data-split]");
   const trigger = modelTrigger(must(root, "[data-composer] [data-model-trigger]"));
+  const hints = must(root, "[data-composer] [data-hints]");
   const actionLabel = must(root, "[data-action]");
   const steps = all(root, "[data-step]");
   const setComposer = composerActivity(root);
@@ -55,7 +57,10 @@ export function studioWindow<Template extends string>(scene: Scene<Template>) {
     setComposer(activity);
     split.toggleAttribute("data-disabled", activity !== "idle");
   };
-  const setSession = (session: Session): void => trigger.set(session);
+  const setSession = (session: Session): void => {
+    trigger.set(session);
+    hints.textContent = composerHints(session.runtime);
+  };
   const setFocus = (focus: Focus): void => {
     root.dataset.focus = focus;
   };

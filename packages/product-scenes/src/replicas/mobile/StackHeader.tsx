@@ -15,7 +15,7 @@ export function StackHeader({
   subtitle?: string;
 }): ReactElement {
   return (
-    <header className="mob-stack-header">
+    <div className="mob-stack-header">
       <span className="mob-stack-nav">
         <span className="mob-stack-back" data-back="" data-feedback="opacity">
           <ArrowLeft />
@@ -28,6 +28,6 @@ export function StackHeader({
       <span className="mob-stack-action">
         <RefreshCw />
       </span>
-    </header>
+    </div>
   );
 }

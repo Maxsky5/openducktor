@@ -22,9 +22,9 @@ import { PaletteRow } from "./PaletteRow";
 import "./Palette.css";
 
 type PaletteProps = {
-  /** The keys of the footer hints. */
+  /** The keys of the footer hints and of the shortcuts. */
   keys: KeyLabels;
-  /** The task actions list Reset Task and Delete task. A short palette leaves them out. */
+  /** The task actions list Reset Task and Delete Task. A short palette leaves them out. */
   destructive?: boolean;
 };
 
@@ -76,12 +76,12 @@ export function Palette({ keys, destructive = true }: PaletteProps): ReactElemen
         <div className="pal-list" data-pal-list="home">
           <div className="pal-group">
             <p>Needs you</p>
-            <PaletteRow row={WAITING_TASK} selected />
+            <PaletteRow row={WAITING_TASK} keys={keys} selected />
           </div>
           <div className="pal-group">
             <p>Actions</p>
             {SUGGESTED.map((row) => (
-              <PaletteRow row={row} key={row.id} />
+              <PaletteRow row={row} keys={keys} key={row.id} />
             ))}
           </div>
         </div>
@@ -100,7 +100,12 @@ export function Palette({ keys, destructive = true }: PaletteProps): ReactElemen
                   data-pal-text={texts(row).join("\n")}
                   key={row.id}
                 >
-                  <PaletteRow row={row} query={QUERY} selected={row.id === SEARCH_TARGET} />
+                  <PaletteRow
+                    row={row}
+                    keys={keys}
+                    query={QUERY}
+                    selected={row.id === SEARCH_TARGET}
+                  />
                 </div>
               ))}
             </div>
@@ -122,7 +127,7 @@ export function Palette({ keys, destructive = true }: PaletteProps): ReactElemen
           <div className="pal-group">
             <p>Task actions</p>
             {targetActions.map((row, index) => (
-              <PaletteRow row={row} selected={index === 0} key={row.id} />
+              <PaletteRow row={row} keys={keys} selected={index === 0} key={row.id} />
             ))}
           </div>
         </div>
@@ -130,17 +135,12 @@ export function Palette({ keys, destructive = true }: PaletteProps): ReactElemen
           <div className="pal-group">
             <p>Task actions</p>
             {WAITING_ACTIONS.map((row, index) => (
-              <PaletteRow row={row} selected={index === 0} key={row.id} />
+              <PaletteRow row={row} keys={keys} selected={index === 0} key={row.id} />
             ))}
           </div>
         </div>
         <PaletteReply />
-        <PaletteFooter
-          enter={target.hints.enter}
-          keys={keys}
-          next={target.hints.next}
-          edit={target.hints.edit}
-        />
+        <PaletteFooter enter={target.hints.enter} keys={keys} />
       </div>
     </div>
   );

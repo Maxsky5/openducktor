@@ -7,6 +7,7 @@ import {
   boardOf,
   laneCount,
   moveCard,
+  placeActions,
   setActivity,
   setLaneCount,
   swapIn,
@@ -40,12 +41,11 @@ export const build: SceneBuilder<AutopilotTemplate> = (scene) => {
   setLaneCount(lane("open"), laneCount(lane("open")));
   setLaneCount(lane("human_review"), laneCount(lane("human_review")));
   lane("human_review").toggleAttribute("data-collapsed", true);
-  actions.replaceChildren(...scene.template("spec-running").childNodes);
+  placeActions(scene, actions, "spec-running");
   setActivity(task, "working");
   must(badges, "[data-pr-badge]").remove();
-  must(other, "[data-card-actions]").replaceChildren(
-    ...scene.template("builder-running").childNodes,
-  );
+  const otherActions = must(other, "[data-card-actions]");
+  placeActions(scene, otherActions, "builder-running", ["Spec", "Planner"]);
   setActivity(other, "working");
   gsap.set(track, { x: 0 });
 
@@ -58,10 +58,10 @@ export const build: SceneBuilder<AutopilotTemplate> = (scene) => {
 
   /**
    * Autopilot starts the agent from the card, and no pointer moves. A new session starts, then
-   * runs, and its notification shows. A resumed session runs at once. Returns the time when
-   * the agent runs.
+   * runs, and its notification shows. A fork of a session starts as a new session does. A resumed
+   * session runs at once. Returns the time when the agent runs.
    */
-  const start = (role: AutopilotRole, at: number, session: "new" | "resumed"): number => {
+  const start = (role: AutopilotRole, at: number, session: "new" | "fork" | "resumed"): number => {
     scene.at(at, () =>
       scene.run(
         gsap.fromTo(
@@ -81,7 +81,7 @@ export const build: SceneBuilder<AutopilotTemplate> = (scene) => {
       swapIn(scene, actions, `${role}-running`, at);
       return at;
     }
-    swapIn(scene, actions, `${role}-starting`, at);
+    swapIn(scene, actions, session === "fork" ? "fork-starting" : `${role}-starting`, at);
     notify(scene, toasts, `toast-${role}`, at + 0.3, 3);
     swapIn(scene, actions, `${role}-running`, at + 0.7);
     return at + 0.7;
@@ -119,7 +119,7 @@ export const build: SceneBuilder<AutopilotTemplate> = (scene) => {
   badge("rejected", t);
   t = start("builder", t + 0.4, "resumed");
   // The other Builder asks a question. Autopilot does not answer for you.
-  swapIn(scene, must(other, "[data-card-actions]"), "builder-waiting", t + 0.5);
+  swapIn(scene, otherActions, "builder-waiting", t + 0.5);
   scene.at(t + 0.5, () => setActivity(other, "waiting"));
   notify(scene, toasts, "toast-question", t + 0.7, 3.4);
 
@@ -130,7 +130,7 @@ export const build: SceneBuilder<AutopilotTemplate> = (scene) => {
 
   // 6. QA approves. Autopilot forks the Builder session to open the pull request.
   t = advance("human_review", "approve", t + 1.3);
-  t = start("builder", t + 0.3, "new");
+  t = start("builder", t + 0.3, "fork");
   badge("pr", t + 0.9);
   running(task, false, t + 1.3);
   swapIn(scene, actions, "approve", t + 1.3);

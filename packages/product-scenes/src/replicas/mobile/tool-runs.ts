@@ -1,26 +1,22 @@
 // The steps of the tool runs of ToolRun.tsx in a mobile session, as tool-run-rows.tsx,
 // tool-status.tsx, and fold-reveal.tsx move them in
-// apps/mobile/src/features/session/transcript/rows. A call that joins an open run fades and rises
-// in. While a call runs, moving bars take the place of its icon. When it ends, the icon of its tool
-// grows in with icon-swap.ts, and its run time shows. Its name and its command stay in place. The
-// app fades them in again from transparent, but their text does not change, so the replica keeps
-// them still and the line does not blink. A run folds with the FLIP motion of
+// apps/mobile/src/features/session/transcript/rows. A new run and a call that joins an open run
+// fade and rise in. While a call runs, moving bars take the place of its icon. When it ends, the
+// icon of its tool grows in with icon-swap.ts, and its run time shows. Its name and its command stay
+// still. A run folds with the FLIP motion of
 // transcript-fold-motion.ts: the run takes its new height at once, and the run and the rows over
 // it glide from their old place to the new one, because the transcript keeps its latest row in
 // place. The rows under the run cover its calls on the screen color while they move.
 import { all, must } from "../../motion/dom";
-import { designPixel } from "../../motion/effects";
 import { gsap } from "../../motion/gsap";
 import type { Scene } from "../../motion/scene";
 import { asCallKind, runCounts, runTitle } from "../transcript/tool-runs";
-import { APP_EASE_OUT, FOLD_GLIDE } from "./app-motion";
+import { FOLD_GLIDE } from "./app-motion";
+import { rise, riseRow } from "./arrivals";
 import { swapIcon } from "./icon-swap";
 
 /** FOLD_MOTION_MS of transcript-fold-motion.ts: the rows move for 280 ms after a run resizes. */
 export const FOLD_MOTION = 0.28;
-
-/** LINE_ENTER of tool-run-rows.tsx: a call that comes fades and rises 4 points in 200 ms. */
-const LINE_ENTER = { rise: 4, duration: 0.2 };
 
 /** The steps that change the tool runs of a mobile session. */
 type ToolRunSteps = {
@@ -92,7 +88,7 @@ export function toolRuns(scene: Scene, screen: HTMLElement): ToolRunSteps {
 
   /**
    * The call `id` comes and runs until the returned function ends it. The first call of a run
-   * shows with its run at once. A call that joins a run that shows fades and rises in.
+   * comes in with its run. A call that joins a run that shows comes in alone.
    */
   const start = (id: string, at: number): ((end: number) => void) => {
     const call = callOf(id);
@@ -103,21 +99,10 @@ export function toolRuns(scene: Scene, screen: HTMLElement): ToolRunSteps {
       count(run);
       if (run.hidden) {
         run.hidden = false;
+        scene.run(riseRow(run));
         return;
       }
-      scene.run(
-        gsap.fromTo(
-          call,
-          { autoAlpha: 0, y: LINE_ENTER.rise * designPixel(call) },
-          {
-            autoAlpha: 1,
-            y: 0,
-            duration: LINE_ENTER.duration,
-            ease: APP_EASE_OUT,
-            clearProps: "opacity,visibility,transform",
-          },
-        ),
-      );
+      scene.run(rise([call]));
     });
     return (end) => finish(call, end);
   };

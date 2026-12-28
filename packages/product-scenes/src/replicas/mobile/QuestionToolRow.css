@@ -27,7 +27,7 @@
       white-space: nowrap;
       text-overflow: ellipsis;
     }
-    /* The summary in the foreground color at 75 percent, as the timing. */
+    /* The summary in the foreground color at 75 percent. */
     .mob-tool-summary {
       flex: 1 1 0;
       min-width: 0;

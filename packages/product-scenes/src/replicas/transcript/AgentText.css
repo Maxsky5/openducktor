@@ -39,7 +39,7 @@
     .st-sig {
       display: flex;
       align-items: center;
-      gap: calc(8 * var(--u));
+      gap: calc(6 * var(--u));
       margin-top: calc(8 * var(--u));
       color: var(--muted-foreground);
       font-size: calc(12 * var(--u));
@@ -50,7 +50,6 @@
       display: inline-flex;
       align-items: center;
       gap: calc(2 * var(--u));
-      margin-left: calc(-2 * var(--u));
     }
     .st-sig-action {
       display: grid;
@@ -63,7 +62,10 @@
       width: calc(12 * var(--u));
       height: calc(12 * var(--u));
     }
-    .st-sig-action[data-hover] {
+    :where([data-theme="dark"]) & .st-sig-action {
+      color: color-mix(in oklab, var(--foreground) 85%, transparent);
+    }
+    .st-sig .st-sig-action[data-hover] {
       color: var(--foreground);
     }
     .st-sig i {

@@ -9,12 +9,8 @@ import type { Pointer } from "../shell/cursor";
 import { type Request, WAITING } from "../vocabulary";
 import { startDialog } from "./start-dialog";
 
-/** The requests of the window `root`. The dialogs and the request cards are templates of the view. */
-export function studioRequests<Template extends string>(
-  scene: Scene<Template>,
-  root: HTMLElement,
-  cursor: Pointer,
-) {
+/** The requests that dock above the composer of `root`. The cards are templates of the view. */
+export function requestStack<Template extends string>(scene: Scene<Template>, root: HTMLElement) {
   const stack = must(root, "[data-stack]");
   const composer = must(root, "[data-composer]");
 
@@ -53,9 +49,18 @@ export function studioRequests<Template extends string>(
     return at + 0.35;
   };
 
+  return { dock, undock };
+}
+
+/** The requests of the window `root`. The dialogs and the request cards are templates of the view. */
+export function studioRequests<Template extends string>(
+  scene: Scene<Template>,
+  root: HTMLElement,
+  cursor: Pointer,
+) {
   /** Opens the session start dialog of template `name`, and starts the session. */
   const startSession = (name: Template, at: number): number =>
     startDialog(scene, root, cursor, scene.template(name), at);
 
-  return { dock, undock, startSession };
+  return { ...requestStack(scene, root), startSession };
 }

@@ -14,9 +14,12 @@
     .po [hidden] {
       display: none;
     }
-    .po-head strong {
-      display: block;
-      margin-bottom: calc(8 * var(--u));
+    /* The header: space-y-2, with the title or the row of the back link. */
+    .po-head {
+      display: grid;
+      gap: calc(8 * var(--u));
+    }
+    .po-head > strong {
       font-size: calc(14 * var(--u));
       font-weight: 600;
       line-height: calc(20 * var(--u));
@@ -35,12 +38,14 @@
       flex-direction: column;
       gap: calc(16 * var(--u));
     }
-    .po-head .pc-crumbs {
-      margin-bottom: calc(8 * var(--u));
-    }
     /* The Changed only filter is off: the toggle variant of Button, an outline when off. */
     .po-filter {
       flex-shrink: 0;
+      gap: calc(6 * var(--u));
+      padding: 0 calc(12 * var(--u));
+    }
+    .po-filter > svg {
+      color: var(--muted-foreground);
     }
     .po-toolbar {
       display: flex;
@@ -62,14 +67,18 @@
       color: var(--muted-foreground);
       font-size: calc(14 * var(--u));
     }
+    /* The groups are 24 pixels apart: gap-6 in the 16 pixels of the screen. */
     .po-group {
       display: flex;
       flex-direction: column;
-      gap: calc(6 * var(--u));
+      gap: calc(8 * var(--u));
+    }
+    .po-group + .po-group {
+      margin-top: calc(8 * var(--u));
     }
     .po-group-head {
       display: grid;
-      gap: calc(2 * var(--u));
+      gap: calc(4 * var(--u));
     }
     .po-group-head strong {
       font-size: calc(14 * var(--u));
@@ -102,12 +111,13 @@
     .po-text {
       display: grid;
       flex: 1;
+      gap: calc(2 * var(--u));
       min-width: 0;
     }
     .po-label {
-      font-size: calc(13 * var(--u));
+      font-size: calc(14 * var(--u));
       font-weight: 500;
-      line-height: calc(18 * var(--u));
+      line-height: calc(20 * var(--u));
     }
     .po-label,
     .po-detail {

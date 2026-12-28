@@ -9,6 +9,7 @@ import {
   CATALOGS,
   type ModelChoice,
   modelKey,
+  type ModelRef,
   RUNTIMES,
   RUNTIME_LABELS,
   type RuntimeKind,
@@ -17,6 +18,7 @@ import { flag } from "../flag";
 import { Input } from "../ui/Input";
 import { RuntimeIcon } from "../ui/RuntimeIcon";
 import { ModelOptions } from "./ModelOptions";
+import { QuickEffort } from "./QuickEffort";
 import "./ModelPicker.css";
 
 export type ModelPickerProps = {
@@ -26,9 +28,21 @@ export type ModelPickerProps = {
   value: ModelChoice;
   /** The values whose options bar a scene can show. The value is one of them. */
   options: readonly ModelChoice[];
+  /** The model whose row shows its effort bars when the pointer of a scene comes on it. */
+  quickEffort?: ModelRef;
+  /** The picker is closed in the static frame. */
+  hidden?: boolean;
 };
 
-function ModelList({ kind, selected }: { kind: RuntimeKind; selected: string }): ReactElement {
+function ModelList({
+  kind,
+  selected,
+  quickEffort,
+}: {
+  kind: RuntimeKind;
+  selected: string;
+  quickEffort: ModelRef | undefined;
+}): ReactElement {
   return (
     <ul className="mp-list" data-list={kind}>
       {CATALOGS[kind].map((model) => {
@@ -41,6 +55,7 @@ function ModelList({ kind, selected }: { kind: RuntimeKind; selected: string }):
                 <b>{model.name}</b>
                 {model.provider !== RUNTIME_LABELS[kind] && <small>{model.provider}</small>}
               </span>
+              {quickEffort && modelKey(quickEffort) === key && <QuickEffort model={quickEffort} />}
               <span className="mp-meta">
                 {model.capabilities.length > 0 && (
                   <span className="mp-caps">
@@ -62,13 +77,19 @@ function ModelList({ kind, selected }: { kind: RuntimeKind; selected: string }):
   );
 }
 
-export function ModelPicker({ view, value, options }: ModelPickerProps): ReactElement {
+export function ModelPicker({
+  view,
+  value,
+  options,
+  quickEffort,
+  hidden = false,
+}: ModelPickerProps): ReactElement {
   const selected = modelKey(value);
   if (!options.some((option) => modelKey(option) === selected)) {
     throw new Error(`The model picker has no options bar for ${selected}.`);
   }
   return (
-    <div className="mp" data-picker="" data-view={view}>
+    <div className="mp" hidden={hidden} data-picker="" data-view={view}>
       <div className="mp-body">
         <div className="mp-rail">
           <span className="mp-rail-button" data-rail="favorites">
@@ -87,7 +108,7 @@ export function ModelPicker({ view, value, options }: ModelPickerProps): ReactEl
             </Input>
           </div>
           {RUNTIMES.map((kind) => (
-            <ModelList kind={kind} selected={selected} key={kind} />
+            <ModelList kind={kind} selected={selected} quickEffort={quickEffort} key={kind} />
           ))}
         </div>
       </div>

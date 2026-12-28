@@ -1,0 +1,65 @@
+---
+icon: Goal
+title: Goal mode
+description: Give the Builder a goal in place of a first message, and let it work turn after turn until the goal is met.
+---
+
+In Goal mode, the agent gets a goal instead of a first message. Its harness then starts each next turn by itself, until the goal is met.
+
+<ProductDemo id="goal-mode" />
+
+## Start in Goal mode [#start-goal]
+
+<Steps>
+<Step>Select <Action>Start Builder</Action>, <Action>Address QA Feedbacks</Action>, or <Action>Request Changes</Action>. On the session page, **Start Builder** has the name **Start Implementation**. Only these steps show Goal mode.</Step>
+<Step>Turn on **Goal mode**. The **Goal** field shows a default goal: the outcome, and the conditions that must be true at the end.</Step>
+<Step>Edit the goal, or select <Action>Generate goal</Action>. A model writes a goal from the task, its documents, and the default goal.</Step>
+<Step>Select <Action>Start session</Action>.</Step>
+</Steps>
+
+- The agent gets only the goal, so **Customize first message** hides. A goal can have 4000 characters.
+- **Generate goal** uses the [Default model](/settings-reference/#repository-agents-default-model) of the repository and the [Goal Writer](/agent-prompts/#goal-writer) prompt.
+- If your harness does not support goals, the switch is off and tells you why. See [What each harness supports](/harnesses/#capabilities).
+
+<Callout type="info" title="Codex models with the Persistent effort">
+When a Codex model of your account offers the Persistent effort, a goal of a new session runs as one long turn with this effort. Select such a model before you start.
+
+No goal row shows, and you cannot pause, resume, or clear the goal. To interrupt the turn, select **Stop session**.
+</Callout>
+
+## Follow the goal [#goal-row]
+
+The goal row shows above the composer: **Goal**, the status, and the objective. Select the row to read the whole goal.
+
+| Status | What it means |
+|---|---|
+| **Active** | The agent works toward the goal. |
+| **Paused**, **Blocked**, **Limit reached** | The goal waits. The row shows the reason that the harness gives. |
+| **Waiting for your message** | Your next message continues the goal. |
+| **Complete** | The goal is met. |
+| **Goal ended** | The goal stopped. |
+
+The row has <Action>Pause goal</Action>, <Action>Resume goal</Action>, and <Action>Clear goal</Action>. Some harnesses can only clear a goal.
+
+A goal does not end when the task moves to another lane. The Builder can keep working after it reports the build as completed. Before OpenDucktor removes a task worktree, it stops the sessions that work on a goal.
+
+## Set a goal with /goal [#goal-command]
+
+In the composer of a session, type `/goal`, then the objective, and send the message. The harness must [support goals](/harnesses/#capabilities).
+
+<ProductDemo id="goal-command" />
+
+To change a running goal, send `/goal pause`, `/goal resume`, or `/goal clear`.
+
+- A `/goal` message holds only text, with no files or attachments.
+- In a new workspace session, `/goal` and the objective can be the first message.
+- In a new [side chat](/coding-sessions/subagents/#side-chat), send a normal message first. With Antigravity, a goal can be the first message.
+- While the agent works in a normal turn, a `/goal` message waits in the queue. You cannot steer it.
+- While a goal drives the work, a new `/goal` message applies at once, and your other queued messages wait until the goal stops.
+
+## Next [#next]
+
+<Cards>
+  <Card title="Answer the agent" href="/coding-sessions/answers/">Reply when an agent stops for a question or a permission.</Card>
+  <Card title="Autopilot" href="/autopilot/">Start the next agent when a step ends.</Card>
+</Cards>

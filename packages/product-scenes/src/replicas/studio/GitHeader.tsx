@@ -26,6 +26,8 @@ type GitHeaderProps = {
   branches?: { current: string; target: string } | undefined;
   /** The panel offers Detect PR, as the panel of a task does. */
   detect?: boolean | undefined;
+  /** The number of files on the Uncommitted changes tab: the files that the next commit takes. */
+  uncommitted?: number | undefined;
   /** The number of files on the Branch changes tab. */
   files: number;
   /** The task has a pull request, so Detect PR does not show. */
@@ -65,14 +67,27 @@ function Action({
   );
 }
 
+/** A tab of the header that counts its files. */
+export type FileTab = "uncommitted" | "branch";
+
+/** The number of files on a tab. A tab without files shows no count. */
+function FileCount({ tab, files }: { tab: FileTab; files: number }): ReactElement {
+  return (
+    <span className="gh-count" data-file-count={tab} hidden={files === 0}>
+      {files}
+    </span>
+  );
+}
+
 export function GitHeader({
   counts,
   branches = { current: TASK_BRANCH, target: TARGET_BRANCH },
   detect = true,
+  uncommitted = 0,
   files,
   pullRequest = false,
 }: GitHeaderProps): ReactElement {
-  const [uncommitted, branch, history] = GIT_HEADER_TEXT.tabs;
+  const [local, branch, history] = GIT_HEADER_TEXT.tabs;
   return (
     <div className="gh">
       <div className="gh-branches">
@@ -116,12 +131,13 @@ export function GitHeader({
         </span>
       </div>
       <div className="gh-tabs">
-        <span className="gh-tab">{uncommitted}</span>
+        <span className="gh-tab">
+          {local}
+          <FileCount tab="uncommitted" files={uncommitted} />
+        </span>
         <span className="gh-tab" data-active="">
           {branch}
-          <span className="gh-count" data-branch-count="" hidden={files === 0}>
-            {files}
-          </span>
+          <FileCount tab="branch" files={files} />
         </span>
         <span className="gh-tab">{history}</span>
       </div>

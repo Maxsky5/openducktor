@@ -1,13 +1,14 @@
 @layer replica {
   :where(.stage) {
-    /* EditorHeader: flex h-14 shrink-0 items-center gap-3 border-b border-border px-4. */
+    /* LayoutHeader of workflow-editor-layout.tsx: flex h-14 shrink-0 items-center gap-3 border-b
+       border-border px-3. */
     .wfe-header {
       display: flex;
       flex: none;
       align-items: center;
       gap: calc(12 * var(--u));
       height: calc(56 * var(--u));
-      padding: 0 calc(16 * var(--u));
+      padding: 0 calc(12 * var(--u));
       border-bottom: calc(1 * var(--u)) solid var(--border);
     }
     /* The workflow name: min-w-0 max-w-[50%] truncate text-sm font-semibold. */
@@ -89,6 +90,25 @@
     .wfe-more {
       color: var(--muted-foreground);
     }
+    /* PanelToggleButton: size-7 text-muted-foreground, or text-foreground while its panel is open,
+       with a size-4 icon. A rule of h-5 w-px sets the back button apart. */
+    .wfe-rule {
+      flex: none;
+      width: calc(1 * var(--u));
+      height: calc(20 * var(--u));
+      background: var(--border);
+    }
+    .wfe-toggle {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: calc(28 * var(--u));
+      height: calc(28 * var(--u));
+      color: var(--muted-foreground);
+    }
+    .wfe-toggle[data-open] {
+      color: var(--foreground);
+    }
     /* Publish: a size sm button with gap-1.5 in a ml-1 slot. */
     .wfe-publish {
       display: flex;
@@ -100,6 +120,9 @@
     /* A phone stage: the header takes two lines, and the status goes last, alone on the second
        line, whatever its length. Undo, Redo, and More commands do not show. */
     @container stage (width <= 500px) {
+      .wfe-header :is(.wfe-rule, .wfe-toggle) {
+        display: none;
+      }
       .wfe-header {
         flex-wrap: wrap;
         row-gap: calc(6 * var(--u));

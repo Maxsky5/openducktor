@@ -38,7 +38,9 @@ When the draft has an error, you cannot select **Save settings**. The footer nam
 | `Fix the placeholder error in QA Kickoff (Spec, Plan, Build, System prompts).` | Open the named prompt. Correct the placeholder, or turn off the append or override that has it. With more errors, the message is `Fix 2 prompt placeholder errors. The first is in` and a prompt. See [Agent prompts](/agent-prompts/#errors). |
 | `1 reusable prompt field error.` | Give each prompt a valid, unique name and content. See [Reusable prompts](#reusable-prompts). |
 | `1 custom role field error.` | Give each role a unique name and a system prompt. See [Custom agent roles](#custom-agent-roles). |
+| `Fix 1 path in Files copied to worktrees before saving.` | Correct each path that the field lists. See [Files copied to worktrees](#repository-scripts-files-copied-to-worktrees). |
 | `1 runtime executable error.` | Correct the path, or turn off the harness. See [Executable path](#harnesses-executable-path). |
+| `1 runtime profile field error.` | Correct the marked name, variable, or argument of the profile. See [Runtime profiles](#harnesses-runtime-profiles). |
 | `1 OpenCode permission field error.` | Fill the empty selector or pattern. See [OpenCode permissions](#harnesses-opencode-permissions). |
 | `Confirm the Codex safety acknowledgement before saving.` | Turn on the acknowledgement. See [Codex safety acknowledgement](#harnesses-codex-safety-acknowledgement). |
 | `Fix Claude settings:` and a field | Correct the field in the policy group that shows the error count. The group opens by itself. |
@@ -84,7 +86,7 @@ A save sends only the values that you changed. If another client of the host cha
 | Desktop app | All sections. |
 | Local browser runner | All sections. **Updates** shows **Browser runner**. |
 | Hosted or remote browser client | All sections except **Remote control**, because only the host computer can share the host. **Updates** shows **Browser runner**. |
-| Mobile app | No Settings dialog. Its **Settings** tab has **Theme** and **Show Thinking Messages** for that device only. |
+| Mobile app | No Settings dialog. Its **Settings** tab has **Theme**, **Show Thinking Messages**, **Group Tool Calls**, and **Collapse Finished Tool Calls** for that device only. |
 
 The mobile app also uses these host settings: reusable prompts, **Steer messages by default**, **Auto-resume after usage limits**, **Suggest next prompt**, **Expand file diffs by default**, **Done tasks visible for**, **Empty columns**, and **Remove task worktree on close**. Change them from a desktop or browser client.
 
@@ -101,7 +103,7 @@ The tour shows once after the first-run setup. **Show tour** shows it again.
 
 ### Settings files [#save-changes-settings-file]
 
-The host keeps shared settings in its database, `database.sqlite`. It keeps the personal preferences of the host in `config.json`. These are the Appearance, Sessions, Notifications, Kanban, and Reusable prompts settings. Both files are in `~/.openducktor`. To use another folder, set the `OPENDUCKTOR_CONFIG_DIR` environment variable.
+The host keeps shared settings in its database, `database.sqlite`. It keeps the personal preferences of the host in `config.json`. These are the Keyboard shortcuts, Appearance, Sessions, Notifications, Kanban, and Reusable prompts settings. Both files are in `~/.openducktor`. To use another folder, set the `OPENDUCKTOR_CONFIG_DIR` environment variable.
 
 ## Keyboard shortcuts [#keyboard-shortcuts]
 
@@ -230,11 +232,15 @@ Sets up OpenCode, Codex, Claude Code, and Antigravity. Select a harness in the l
 
 ### Runtime profiles [#harnesses-runtime-profiles]
 
-- Every harness starts with one default profile that you cannot remove. Select **Add profile** to create more named profiles for separate accounts, executables, environment variables, or launch arguments.
-- **Login folder**: Available for Claude Code (`CLAUDE_CONFIG_DIR`) and Codex (`CODEX_HOME`). Each profile with its own login folder runs with that account and history. OpenCode and Antigravity share one login across profiles.
-- **Environment variables**: Add ordinary key-value variables or mark a variable as **Secret**. Secret values are write-only, stored in the operating system secure store, and never shown again after you save. Host-managed variables such as `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_SERVER_PASSWORD`, and `ODT_*` are blocked.
-- **Launch arguments**: Available for OpenCode, Codex, and Claude Code, passed in the listed order. Antigravity accepts no custom launch arguments. Protocol and permission-bypass arguments are blocked.
-- Removing a profile or changing its login folder opens a confirmation dialog when saved sessions, running sessions, or workspace defaults reference that profile. Saved sessions keep their profile record and show as **Removed** until you keep or remove them; they never fall back to another profile.
+- Every harness starts with one default profile that you cannot remove. To add a named profile for a separate account, executable, or launch setup, select the add button below the list, for example **Add Codex profile**.
+- **Profile name**: Up to 64 characters. Each profile of a harness needs a different name.
+- **Login folder**: Optional, for Claude Code (`CLAUDE_CONFIG_DIR`) and Codex (`CODEX_HOME`). A profile with its own login folder uses the account and the history of that folder. Sign in to the folder in a terminal first, with the command that the field shows. OpenCode and Antigravity share one login across profiles.
+- **Environment variables**: OpenDucktor saves them in the settings and passes them to the harness.
+- **Secrets**: Variables with a hidden value. OpenDucktor keeps the values in the secure store of the operating system, and never shows them again after you save.
+- You cannot set variables that OpenDucktor manages, such as `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_SERVER_PASSWORD`, and `ODT_*`.
+- **Launch arguments**: For OpenCode, Codex, and Claude Code, in the listed order. OpenDucktor refuses the arguments that change its protocol or bypass permissions. Antigravity accepts no launch arguments.
+- When you save the removal of a profile, a dialog asks you to confirm. The saved sessions of the profile stay in the lists with a **Removed** mark, and they cannot open again in OpenDucktor. The login folder and its history stay.
+- When you save a new login folder for a profile with saved sessions, a dialog asks you to confirm. These sessions can fail to open, because their history is in the earlier folder.
 - The harness permission policy applies to every profile of that harness.
 - Use [Models](#models) in the profile to choose the available models.
 
@@ -252,7 +258,7 @@ Select **Undo** to reverse the last bulk change before you make another model ch
 
 - OpenDucktor does not start a disabled harness, and new sessions cannot use it.
 - The default is off until the first-run setup turns on the harnesses that you choose. Antigravity stays off until you turn it on.
-- When a workspace uses a disabled harness, [Agents](#repository-agents) shows a warning, such as `Default Model runtime "Codex" is disabled.`
+- When a workspace uses a disabled harness, [Agents](#repository-agents) shows a warning, such as `Default Model runtime "Codex" is disabled.` For a removed profile, the warning ends with `was removed.`
 - When the change stops running sessions, [Apply runtime changes](#harnesses-apply-runtime-changes) opens before the save.
 
 ### Executable path [#harnesses-executable-path]
@@ -559,8 +565,8 @@ The dialog errors are `Enter an action name.`, `Enter a command.`, and `Add a co
 
 - **Files copied to worktrees (one path per line)** sets the files and folders that OpenDucktor copies from the repository into each new task worktree or workspace session worktree, such as `.env`. A folder copies with its content.
 - The default is blank.
-- Give each path relative to the repository root. Keep each path inside the repository, and leave out `.git`. Settings does not check the paths when you save.
-- A bad path fails the worktree setup with `Configured worktree copy source is unavailable:`, `Configured worktree copy path must be relative:`, `Configured worktree copy path cannot traverse outside the repository:`, or `Configured worktree copy path cannot include the repository metadata directory:`. Correct the line, then start the work again.
+- Give each path relative to the repository root. Keep each path inside the repository, and leave out `.git`. The field lists each path that breaks a rule, with its fix, and you cannot save until you correct it.
+- Settings does not check that a file exists. A missing file stops the worktree setup with `Configured worktree copy source is unavailable:` and the path. Correct the line, then start the work again.
 
 ### Git [#repository-git]
 
@@ -611,8 +617,7 @@ For the model that each new session uses, see [Which model a session uses](/mode
 #### Default model [#repository-agents-default-model]
 
 - Sets the model of new workspace sessions and of the roles without a default. The options at the bottom of the model picker also set the **Effort**, the **Agent**, and the **Speed**. **Standard** saves no speed. For the harnesses that have each option, see [What each harness supports](/harnesses/#capabilities).
-- When the harness sets the effort itself, the picker shows `Effort is managed by the runtime.`
-- **Generate goal** in [Goal mode](/coding-sessions/#goal-mode) also uses this model, with the [Goal Writer](/agent-prompts/#goal-writer) prompt. Without a default model, **Generate goal** is off.
+- **Generate goal** in [Goal mode](/coding-sessions/goals/) also uses this model, with the [Goal Writer](/agent-prompts/#goal-writer) prompt. Without a default model, **Generate goal** is off.
 - The default is none, unless you set a model when you added the workspace.
 
 #### Agent defaults by role [#repository-agents-role-defaults]
@@ -625,7 +630,7 @@ For the model that each new session uses, see [Which model a session uses](/mode
 #### Naming model [#repository-agents-naming-model]
 
 - Sets the model and the **Effort** of the model that names work in this workspace. It has no **Agent** and no **Speed**.
-- The model writes the title of a new workspace session from its first message. It also names the branch of a new task worktree, and the branch of a new workspace session worktree when you leave **Branch name** empty. See [Name work with a model](/workspace-sessions/#naming-model).
+- The model writes the title of a new workspace session or [side chat](/coding-sessions/subagents/#side-chat) from its first message. It also names the branch of a new task worktree, and the branch of a new workspace session worktree when you leave **Branch name** empty. See [Name work with a model](/workspace-sessions/#naming-model).
 - An Antigravity naming model saves each naming request as a conversation in your Antigravity history.
 - The default is none. Without a naming model, OpenDucktor makes no naming request. Titles and workspace session branches come from the first message. Task branches come from the task title. **Clear** removes the naming model.
 - One naming request waits at most 15 seconds. After that time, OpenDucktor uses the names that it uses without a naming model.
@@ -752,12 +757,14 @@ Sets message delivery and transcript display for task sessions and workspace ses
 
 - Shows consecutive commands, file reads, searches, and other tool calls as one group that you can fold. When off, each call has its own row.
 - The default is on.
+- The mobile app has its own switch on each device.
 
 ### Collapse finished tool calls [#chat-collapse-finished-tool-calls]
 
 - Folds a group of tool calls when all its calls ended and the agent wrote after it. A group that you open stays open.
 - It needs **Group tool calls**.
 - The default is on.
+- The mobile app has its own switch on each device.
 
 ### Show conversation minimap [#chat-show-conversation-minimap]
 

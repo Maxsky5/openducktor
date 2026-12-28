@@ -1,11 +1,12 @@
 // One odt_browser_* call in the transcript, from agent-chat-browser-tool.tsx and
 // agent-chat-action-tool-card.tsx: a card with the Globe icon, the "Browser" label, the title of
 // the action, the Screenshot button of a call that saved a screenshot, the timing, and the chevron
-// of the closed Input and Output sections. A running call shows three pulsing bars in place of its
-// duration, as agent-chat-tool-message-timing.tsx does, and has no Screenshot button yet. A scene
+// of the closed Input and Output sections. The screenshot shows under the row in the image strip of
+// agent-chat-image-strip.tsx. A running call shows three pulsing bars in place of its duration, as
+// agent-chat-tool-message-timing.tsx does, and has no screenshot yet. A scene
 // sets `data-running` on the `data-tool` summary.
 import { ChevronDown, Globe, ImageIcon } from "lucide-react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { flag } from "../flag";
 import { RunningBars } from "./RunningBars";
 import "./BrowserToolCard.css";
@@ -15,8 +16,8 @@ type BrowserToolCardProps = {
   title: string;
   duration: string;
   time: string;
-  /** The call saved a screenshot. */
-  screenshot?: boolean;
+  /** The screenshot that the call saved: a copy of the page, which fills the thumbnail. */
+  screenshot?: ReactNode;
   running?: boolean;
   row?: string;
 };
@@ -25,7 +26,7 @@ export function BrowserToolCard({
   title,
   duration,
   time,
-  screenshot = false,
+  screenshot,
   running = false,
   row,
 }: BrowserToolCardProps): ReactElement {
@@ -49,6 +50,11 @@ export function BrowserToolCard({
           </span>
           <ChevronDown className="st-action-chevron" />
         </div>
+        {screenshot && (
+          <div className="st-action-strip">
+            <div className="st-action-thumb">{screenshot}</div>
+          </div>
+        )}
       </div>
     </div>
   );

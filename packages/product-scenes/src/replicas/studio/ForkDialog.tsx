@@ -1,12 +1,15 @@
 // The Fork session dialog of workspace-session-fork-dialog.tsx, with the words of FORK_CHAT_TEXT in
 // workspace-session-fork-form.ts: Work location with Same folder and New worktree, the source
-// folder, and the fields of New worktree. It uses the dialog shell of SessionDialog.css. After
-// Fork session, the dialog shows the startup progress in the `progress` slot: the box gets
-// `data-progress`, it narrows, and the description, the form, and the footer hide.
+// folder, the fields of New worktree, and the MCP servers of the session. It uses the dialog shell
+// of SessionDialog.css. After Fork session, the dialog shows the startup progress in the `progress`
+// slot: the box gets `data-progress`, it narrows, and the description, the form, and the footer
+// hide.
 import { Folder, GitBranch, GitFork, LoaderCircle, X } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
+import type { RuntimeKind } from "../../sample/models";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
+import { McpServersField } from "./McpServersField";
 import { WorkLocationField, type WorkLocationOption } from "./WorkLocationField";
 import { WorktreeNameField } from "./WorktreeFields";
 import "./StartDialog.css";
@@ -55,6 +58,8 @@ type ForkDialogProps = {
   location: ForkLocation;
   source: ForkSource;
   worktree: ForkWorktree;
+  /** The runtime of the source session, which gives its MCP servers. */
+  runtime: RuntimeKind;
   /** The startup progress, which shows after Fork session. */
   progress: ReactNode;
 };
@@ -113,6 +118,7 @@ export function ForkDialog({
   location,
   source,
   worktree,
+  runtime,
   progress,
 }: ForkDialogProps): ReactElement {
   return (
@@ -126,6 +132,7 @@ export function ForkDialog({
           <WorkLocationField value={location} options={LOCATIONS} />
           <SourceFolder source={source} />
           <WorktreeFields worktree={worktree} hidden={location !== "new_worktree"} />
+          <McpServersField runtime={runtime} />
         </div>
         <div className="sc-progress">{progress}</div>
         <div className="sc-foot">

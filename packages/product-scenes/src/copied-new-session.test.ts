@@ -210,6 +210,10 @@ describe("the new session copied from the app", () => {
       "packages/frontend-core/src/workspace-sessions/create/workspace-session-role-choices.ts",
     );
     expect(roleChoices).toContain(`{ value: NO_CUSTOM_AGENT_ROLE, label: "${DRAFT_TEXT.noRole}" }`);
+    const servers = await readProduct(
+      "packages/frontend/src/components/features/agents/session-mcp/session-mcp-control.tsx",
+    );
+    expect(servers).toContain(`>${DRAFT_TEXT.mcp}</span>`);
   });
 
   test("an empty branch name shows the default prefix in its placeholder", async () => {

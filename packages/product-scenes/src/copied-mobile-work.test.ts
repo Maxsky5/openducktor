@@ -1,31 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { NO_CHANGES, SCOPE_TABS } from "./replicas/mobile/ChangesScreen";
 import { COMMENT_PLACEHOLDER } from "./replicas/mobile/DiffScreen";
+import { feedbackTarget } from "./replicas/mobile/FeedbackChip";
 import { commentRangeLabel, selectionLabel } from "./replicas/mobile/diff-comment-text";
 import { QUEUE_STATUS_LABELS } from "./replicas/mobile/MessageQueue";
-import { pendingCommentsText } from "./replicas/mobile/PendingCommentsNotice";
 import {
   COMMENT,
+  COMMENT_CHIP,
   HOOK,
   RANGE,
-  SENT_MESSAGE,
   SESSION_ACTIONS,
-  TYPED,
 } from "./scenes/mobile-diff-comment/sample";
 import { importProduct, readProduct } from "./test-support/product-source";
-
-type ContextLine = { lineNumber: number; text: string; isSelected: boolean };
-type Draft = {
-  id: string;
-  filePath: string;
-  diffScope: "target";
-  side: "new";
-  startLine: number;
-  endLine: number;
-  text: string;
-  codeContext: ContextLine[];
-  language: string | null;
-};
 
 // SAFETY: diff-comment-model.ts exports this function and imports only types of the app.
 const diffCommentModel = await importProduct<{
@@ -58,14 +44,10 @@ const { emptyDiffCopy } = await importProduct<{
     upstreamStatus: undefined;
   }) => { title: string };
 }>("packages/frontend-core/src/git/model/empty-diff-copy.ts");
-// SAFETY: review-comment-message.ts exports this function.
-const { formatReviewCommentsBlock } = await importProduct<{
-  formatReviewCommentsBlock: (drafts: Draft[]) => string;
-}>("packages/contracts/src/review-comment-message.ts");
-// SAFETY: highlight.ts exports this function.
-const { languageForFilePath } = await importProduct<{
-  languageForFilePath: (path: string) => string | null;
-}>("apps/mobile/src/rich-content/code/highlight.ts");
+// SAFETY: review-comment-target.ts exports this function.
+const { reviewCommentTarget } = await importProduct<{
+  reviewCommentTarget: (filePath: string, startLine: number, endLine: number) => string;
+}>("packages/frontend-core/src/drafts/review-comment-target.ts");
 // SAFETY: changes-model.ts exports these options.
 const { CHANGES_SCOPE_OPTIONS } = await importProduct<{
   CHANGES_SCOPE_OPTIONS: readonly { value: string; label: string }[];
@@ -121,16 +103,21 @@ describe("the work views of the mobile app copied in the replicas", () => {
       );
     }
     expect(COMMENT.range).toBe(commentRangeLabel(RANGE.first, RANGE.last));
-    expect(pendingCommentsText(1)).toBe("1 pending review comment goes with your next message");
     expect(await readProduct("apps/mobile/src/features/review/diff-comment-flow.tsx")).toContain(
       `"${COMMENT_PLACEHOLDER}"`,
     );
   });
 
-  test("the session menu of a task session lists the work views of the app", () => {
+  test("the session menu of a task session lists the actions and the work views of the app", async () => {
     const links = buildWorkViewLinks({ workspaceId: "workspace", taskId: "task" });
-    // Task Details and Copy Task ID come first, as session-header.tsx adds them.
-    const views = SESSION_ACTIONS.slice(2);
+    // session-header.tsx writes the other actions in its code, so the test reads it as text.
+    const header = await readProduct("apps/mobile/src/features/session/header/session-header.tsx");
+    const first = SESSION_ACTIONS.findIndex(({ id }) => id === links[0]?.key);
+    const views = SESSION_ACTIONS.slice(first, first + links.length);
+    const written = SESSION_ACTIONS.filter((action) => !views.includes(action));
+    const places = written.map(({ title }) => header.indexOf(`title: "${title}"`));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
     expect(views.map(({ id, title }) => [id, title])).toEqual(
       links.map(({ key, label }) => [key, label]),
     );
@@ -157,25 +144,15 @@ describe("the work views of the mobile app copied in the replicas", () => {
     expect(copy.title).toBe(NO_CHANGES);
   });
 
-  test("the sent message holds the comment as the app formats it", () => {
-    const lines = [RANGE.first, RANGE.last];
-    const comment = formatReviewCommentsBlock([
-      {
-        id: "comment",
-        filePath: HOOK.path,
-        diffScope: "target",
-        side: "new",
-        startLine: RANGE.first,
-        endLine: RANGE.last,
-        text: COMMENT.text,
-        codeContext: lines.map((line) => ({
-          lineNumber: line,
-          text: HOOK.lines[line - 1] ?? "",
-          isSelected: true,
-        })),
-        language: languageForFilePath(HOOK.path),
-      },
-    ]);
-    expect(SENT_MESSAGE).toBe(`${TYPED}\n\n${comment}`);
+  test("the chip of a comment names its file and its lines as the app does", async () => {
+    expect(COMMENT_CHIP).toEqual({
+      target: reviewCommentTarget(HOOK.path, RANGE.first, RANGE.last),
+      text: COMMENT.text,
+    });
+    expect(feedbackTarget(HOOK.path, 9, 9)).toBe(reviewCommentTarget(HOOK.path, 9, 9));
+    // The composer and the sent message show the chips.
+    expect(await readProduct("apps/mobile/src/features/composer/session-composer.tsx")).toContain(
+      "<PendingFeedbackChips",
+    );
   });
 });

@@ -13,6 +13,10 @@
       padding: 0 calc(4 * var(--u));
       color: var(--muted-foreground);
       font-size: calc(12 * var(--u));
+      line-height: calc(16 * var(--u));
+    }
+    .diag-group-head small {
+      font-size: inherit;
     }
     .diag-group-head p {
       font-weight: 600;

@@ -14,13 +14,12 @@ import { WorkspaceSessionHeader } from "../../replicas/studio/WorkspaceSessionHe
 import { ForkDialog } from "../../replicas/studio/ForkDialog";
 import { StartupProgress } from "../../replicas/studio/StartupProgress";
 import { AgentText } from "../../replicas/transcript/AgentText";
-import { TranscriptSeparator } from "../../replicas/transcript/TranscriptSeparator";
+import { FORK_BOUNDARY, TranscriptSeparator } from "../../replicas/transcript/TranscriptSeparator";
 import { UserMessage } from "../../replicas/transcript/UserMessage";
 import { signature } from "../../sample/sessions";
 import {
   FOLLOW_UP,
   FOLLOW_UP_TIME,
-  FORK_BOUNDARY,
   FORK_TITLE,
   NAV,
   ORIGIN,
@@ -46,7 +45,7 @@ function Turn({
       <UserMessage time={turn.time} row={`${row}-message`}>
         {turn.message}
       </UserMessage>
-      <AgentText signature={signature(SESSION)} worked={turn.worked} row={`${row}-reply`} actions>
+      <AgentText signature={signature(SESSION)} worked={turn.worked} row={`${row}-reply`}>
         <p>{turn.reply}</p>
       </AgentText>
     </>
@@ -71,6 +70,7 @@ export function ForkView(props: SceneViewProps): ReactElement {
             location="new_worktree"
             source={SOURCE}
             worktree={WORKTREE}
+            runtime={SESSION.runtime}
             progress={<StartupProgress origin={ORIGIN} steps={STEPS} />}
           />
         }

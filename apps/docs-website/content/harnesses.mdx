@@ -43,13 +43,14 @@ Each harness has a built-in default profile, and you can add more named profiles
 
 <Steps>
 <Step>Open [**Settings**](/settings-reference/#open-settings), then **Agent runtimes**, then the harness.</Step>
-<Step>Select <Action>Add profile</Action> and enter a profile name.</Step>
-<Step>Configure the executable, optional login folder, environment variables, or launch arguments, then turn on **Enabled**.</Step>
+<Step>Select the button that adds a profile, such as <Action>Add Codex profile</Action>, and enter a name.</Step>
+<Step>Set the executable, the login folder, the variables, or the launch arguments, then turn on **Enabled**.</Step>
 <Step>Select <Action>Save settings</Action>.</Step>
 </Steps>
 
 - **Login folder**: Claude Code (`CLAUDE_CONFIG_DIR`) and Codex (`CODEX_HOME`) accept a separate login folder per profile. Sign in from a terminal using that folder first, then save the profile. OpenCode and Antigravity share one login across profiles.
-- **Environment variables**: Add ordinary variables or secret variables. Secret values stay in the operating system secure store and are never returned to the interface or logs.
+- **Environment variables**: the variables that OpenDucktor gives to the harness.
+- **Secrets**: variables whose value stays in the secure store of your system. OpenDucktor never shows the value again.
 - **Launch arguments**: OpenCode, Codex, and Claude Code accept ordered launch arguments. Antigravity accepts no custom launch arguments. OpenDucktor blocks arguments and environment variables that conflict with its protocol, MCP wiring, or role permissions.
 - **Permissions**: The harness permission policy applies to every profile of that harness.
 
@@ -59,11 +60,11 @@ All four harnesses run every agent role. Each one supports questions, permission
 
 | Feature | OpenCode | Codex | Claude Code | Antigravity |
 |---|---|---|---|---|
-| Session forks | Yes | Yes | Yes | No |
-| [Steer a message](/coding-sessions/#queue) | 2.0.24 or later | 0.106.0 or later | Yes | Yes |
-| [Goal mode](/coding-sessions/#goal-mode) | 2.2.1 or later | 0.166.0 or later | Yes | Yes |
-| <Action>Pause goal</Action> and <Action>Resume goal</Action> | Yes | Yes | No | No |
-| <Action>Stop session</Action> during a goal | Pauses the goal | Pauses the goal | Keeps the goal | Keeps the goal |
+| [Session forks](/coding-sessions/subagents/#fork) | Yes | Yes | Yes | When the installed version supports them |
+| [Steer a message](/coding-sessions/messages/#queue) | 2.0.24 or later | 0.106.0 or later | Yes | Yes |
+| [Goal mode](/coding-sessions/goals/) | 2.2.1 or later | 0.166.0 or later | Yes | Yes |
+| <Action>Pause goal</Action> and <Action>Resume goal</Action> | Yes | Yes, without the [Persistent effort](/coding-sessions/goals/#start-goal) | No | No |
+| <Action>Stop session</Action> during a goal | Pauses the goal | Pauses the goal, or ends it with the Persistent effort | Keeps the goal | Keeps the goal |
 | Image generation | No | Yes | No | No |
 | [Resume a stopped turn](/coding-sessions/#resume-turn) | Yes | Yes | Yes | No. Send a new message. |
 | [Auto-resume after a usage limit](/coding-sessions/#usage-limit) | No | Yes, with a ChatGPT sign-in | Yes | No |
@@ -75,8 +76,9 @@ All four harnesses run every agent role. Each one supports questions, permission
 | Subagents in the background | Yes | No | Yes | No. A subagent shows as a tool call. |
 | Mention a subagent with `@` | Yes | No | No | No |
 | [Switch to another harness](/models/#runtime-handoff) | Yes | 0.136.0 or later | Yes | Yes |
+| [MCP servers for one session](/coding-sessions/#mcp-servers) | On and off | On and off | Off for a server of your configuration files. On for a server of `.mcp.json`, with 2.1.332 or later. | No |
 | Session titles from the [Naming model](/workspace-sessions/#naming-model) | Yes | Yes | Yes | No. Sessions keep the Antigravity title. |
-| [Permission replies](/coding-sessions/#answer-a-permission-request) | <Action>Approve once</Action>, <Action>Allow for project</Action>, <Action>Reject</Action> | <Action>Approve once</Action>, <Action>Approve for session</Action>, <Action>Always allow</Action>, <Action>Reject</Action> | <Action>Approve once</Action>, <Action>Reject</Action> | <Action>Approve once</Action>, <Action>Reject</Action> |
+| [Permission replies](/coding-sessions/answers/#answer-a-permission-request) | <Action>Approve once</Action>, <Action>Allow for project</Action>, <Action>Reject</Action> | <Action>Approve once</Action>, <Action>Approve for session</Action>, <Action>Always allow</Action>, <Action>Reject</Action> | <Action>Approve once</Action>, <Action>Reject</Action> | <Action>Approve once</Action>, <Action>Reject</Action> |
 
 ## Control what agents can do [#permissions]
 
@@ -117,6 +119,7 @@ These settings let agents act without your approval or outside the sandbox:
 - Codex **Approval prompts**: **Never**
 - Claude Code **Approval mode**: **Bypass permissions**
 - Claude Code **Bash sandbox**: off
+- Antigravity **Session mode**: **Bypass permissions**
 
 Use them only in a repository that you trust.
 </Callout>

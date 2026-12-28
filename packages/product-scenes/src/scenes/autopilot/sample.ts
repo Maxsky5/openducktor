@@ -14,9 +14,22 @@ const TASK = TASKS.c7v2.title;
 export const BOARD: BoardData = {
   open: [{ name: "print", task: "e3k8", action: "Start Spec" }],
   in_progress: [
-    { name: "tags", task: "g2s6", session: { role: "Builder", status: "Waiting input" } },
+    {
+      name: "tags",
+      task: "g2s6",
+      session: { role: "Builder", status: "Waiting input" },
+      links: ["Spec", "Planner"],
+    },
   ],
-  human_review: [{ name: "import", task: "c7v2", action: "Approve Task", pr: 58 }],
+  human_review: [
+    {
+      name: "import",
+      task: "c7v2",
+      action: "Approve Task",
+      pr: 58,
+      links: ["Spec", "Planner", "Builder", "QA"],
+    },
+  ],
 };
 
 /** The buttons and the sessions that the cards of the board show during the scene. */
@@ -29,7 +42,10 @@ export const CARD_ACTIONS = {
   "spec-running": { session: { role: "Spec", status: "Running" } },
   "planner-starting": { session: { role: "Planner", status: "Starting" } },
   "planner-running": { session: { role: "Planner", status: "Running" } },
-  "builder-starting": { session: { role: "Builder", status: "Starting" } },
+  // The task is in Ready for Dev until its Builder runs, and a planned feature has no other action
+  // there.
+  "builder-starting": { session: { role: "Builder", status: "Starting" }, menu: false },
+  "fork-starting": { session: { role: "Builder", status: "Starting" } },
   "builder-running": { session: { role: "Builder", status: "Running" } },
   "qa-starting": { session: { role: "QA", status: "Starting" } },
   "qa-running": { session: { role: "QA", status: "Running" } },

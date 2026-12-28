@@ -3,7 +3,7 @@ import { type Frame, fadeOut, showFrame, takeFrame } from "./frame";
 import { gsap } from "./gsap";
 import { checkLength, createPlayback } from "./playback";
 import { type PlayZone, watchPlayback, whileMotionAllowed } from "./player";
-import { isPausedByVisitor } from "./preference";
+import { isPausedByVisitor, whenNear } from "./preference";
 import { createScene, type SceneBuilder } from "./scene";
 import { tabState, targetIndex } from "./tabs";
 import { EASE } from "./tokens";
@@ -47,8 +47,10 @@ function chapterOf(
  * A tab list of product scenes. Without JavaScript the panels stay stacked under their own
  * headings. With JavaScript the tabs select one panel. When motion is allowed, each chapter
  * plays while the player is on screen and shows its progress in its tab. The next chapter
- * opens after the hold. A tab click restarts that chapter. Returns the function that stops the
- * player and removes its listeners, for a host that removes the view, such as React.
+ * opens after the hold, and the chapter plays again instead while the keyboard focus is on its
+ * tab. A tab click restarts that chapter. While the visitor pauses motion, a tab shows the static
+ * frame of its chapter. Returns the function that stops the player and removes its listeners, for a
+ * host that removes the view, such as React.
  */
 export function mountChapters(
   root: HTMLElement,
@@ -111,20 +113,39 @@ export function mountChapters(
 
   const stopMotion = whileMotionAllowed(() => {
     const playback = createPlayback((cover, done) => fadeOut(cover, STEP_FADE, done));
+    let near = false;
+    // The chapter that plays. Its scene changes the markup of its stage.
+    let played: Chapter | undefined;
+    /** Puts back the markup of the stage that played, and of the stage that gave its frame. */
+    const restore = (emptied?: HTMLElement): void => {
+      for (const item of chapters)
+        if (item === played || item.stage === emptied) item.stage.innerHTML = item.markup;
+      played = undefined;
+    };
+    // The open chapter has no timeline yet: the player is far from the screen, or the visitor
+    // paused motion. The chapter shows its static frame until then.
+    let waiting = true;
     start = (chapter, frame) => {
       const last = frame ? showFrame(frame, chapter.stage) : undefined;
-      for (const item of chapters) item.stage.innerHTML = item.markup;
+      restore(frame?.stage);
+      waiting = !near || isPausedByVisitor();
+      if (waiting) {
+        playback.stop();
+        return;
+      }
       const timeline = gsap.timeline({
         paused: true,
         onUpdate: () => chapter.tab.style.setProperty("--progress", timeline.progress().toFixed(4)),
       });
+      played = chapter;
       chapter.build(createScene(chapter.panel, chapter.stage, timeline));
       timeline.to({}, { duration: HOLD });
       const built = timeline.duration();
       timeline.eventCallback("onComplete", () => {
         checkLength(chapter.id, timeline, built);
         const next = chapters[(chapters.indexOf(chapter) + 1) % chapters.length];
-        if (next) select(next, false);
+        // The selection does not leave a tab that has the keyboard focus.
+        if (next) select(chapter.tab.matches(":focus-visible") ? chapter : next, false);
       });
       if (last) {
         // A narrow screen shows the text of the chapter above the window.
@@ -142,14 +163,25 @@ export function mountChapters(
       }
       playback.start(timeline, last);
     };
-    const stopWatch = watchPlayback(root, playback.sync, CHAPTER_ZONE);
-    start(current);
+    const startWaiting = (): void => {
+      if (waiting && near && !isPausedByVisitor()) start?.(current);
+    };
+    const stopNear = whenNear(root, () => {
+      near = true;
+      startWaiting();
+    });
+    const sync = (running: boolean): void => {
+      startWaiting();
+      playback.sync(running);
+    };
+    const stopWatch = watchPlayback(root, sync, CHAPTER_ZONE);
     return () => {
+      stopNear();
       stopWatch();
       playback.stop();
       start = undefined;
+      restore();
       for (const chapter of chapters) {
-        chapter.stage.innerHTML = chapter.markup;
         chapter.tab.style.removeProperty("--progress");
         // A tab click starts the fade of the chapter text out of the media context.
         const copy = must(chapter.panel, "[data-chapter-copy]");

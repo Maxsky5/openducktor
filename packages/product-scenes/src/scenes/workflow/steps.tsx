@@ -3,6 +3,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { Stock } from "../../frame/Stock";
 import type { KeyLabels } from "../../replicas/keys";
+import { FeedbackChip, PendingFeedback } from "../../replicas/feedback/FeedbackChip";
 import { Toast } from "../../replicas/shell/Toast";
 import { ToastStack } from "../../replicas/shell/ToastStack";
 import { ChecksPanel } from "../../replicas/studio/ChecksPanel";
@@ -31,6 +32,7 @@ import {
   PR_TITLE,
   QA_SESSION,
   REVIEW_COMMENT,
+  REVIEW_TARGET,
   REVIEWED_HOOK_LINES,
 } from "../../sample/studio";
 import { TASKS } from "../../sample/tasks";
@@ -255,6 +257,13 @@ function ReviewStage({ keys }: StageProps): ReactElement {
             updated="10:26:35 AM"
             checks={CI_CHECKS.map((name) => ({ name, state: "success" }))}
           />
+        ),
+      }}
+      composer={{
+        feedback: (
+          <PendingFeedback hidden>
+            <FeedbackChip kind="diff" target={REVIEW_TARGET} text={REVIEW_COMMENT} removable />
+          </PendingFeedback>
         ),
       }}
       overlay={<ToastStack />}

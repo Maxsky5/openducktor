@@ -1,7 +1,7 @@
 // The sample data of the workflow-editor scene: the custom workflow Quick fix of the Fieldnotes
 // workspace. Version 1 moves a bug from Backlog to Fixing with the Start fixing button, and from
-// Fixing to Done with Mark fixed. The visitor adds the state Test, draws a transition from Fixing
-// to Test, gives it a board button, and publishes version 2. The positions, the line routes, and
+// Fixing to Done with Mark fixed. The visitor adds the state Rejected, draws a transition from Fixing
+// to Rejected, gives it a board button, and publishes version 2. The positions, the line routes, and
 // the content boxes are those of the product: autoLayout and placeNewState of canvas-layout.ts,
 // and routeLinks of edge-routes.ts. The words of the transitions and the problems come from the
 // workflow check. src/copied-workflow-editor.test.ts builds the same workflow with the product
@@ -39,15 +39,15 @@ export const VERSION = 1;
 export const STATES = {
   open: { id: "open", label: "Backlog", tone: "neutral" },
   fixing: { id: "fixing", label: "Fixing", tone: "pending" },
-  test: { id: "test", label: "Test", tone: "info" },
+  rejected: { id: "rejected", label: "Rejected", tone: "info" },
   closed: { id: "closed", label: "Done", tone: "success" },
 } as const satisfies Record<string, CanvasState>;
 
 /** The states in the order of the definition: addState puts the new state before Done. */
-export const STATE_LIST = [STATES.open, STATES.fixing, STATES.test, STATES.closed] as const;
+export const STATE_LIST = [STATES.open, STATES.fixing, STATES.rejected, STATES.closed] as const;
 
 /** The name that the visitor types for the new state. */
-export const NEW_STATE = STATES.test;
+export const NEW_STATE = STATES.rejected;
 
 /**
  * The transitions. A board button sends each one at the end. addEvent names the new transition
@@ -56,19 +56,19 @@ export const NEW_STATE = STATES.test;
 export const LINES = [
   { id: "start_fixing", text: "Start fixing", triggered: true },
   { id: "mark_fixed", text: "Mark fixed", triggered: true },
-  { id: "move_to_test", text: "Move to Test", triggered: true },
+  { id: "move_to_rejected", text: "Move to Rejected", triggered: true },
 ] as const satisfies readonly CanvasLine[];
 
 type LineId = (typeof LINES)[number]["id"];
 
 /** The transition that the visitor draws. */
-export const NEW_LINE: LineId = "move_to_test";
+export const NEW_LINE: LineId = "move_to_rejected";
 
 /** The rows of the Transitions section: the name of each transition and its route. */
 export const OUTLINE_TRANSITIONS = [
   { id: "start_fixing", name: "Start fixing", route: "Backlog → Fixing", triggered: true },
   { id: "mark_fixed", name: "Mark fixed", route: "Fixing → Done", triggered: true },
-  { id: "move_to_test", name: "Move to Test", route: "Fixing → Test", triggered: true },
+  { id: "move_to_rejected", name: "Move to Rejected", route: "Fixing → Rejected", triggered: true },
 ] as const satisfies readonly OutlineTransition[];
 
 /** The board buttons of version 1, and the button that the visitor adds. */
@@ -79,12 +79,15 @@ export const ISSUE_TYPES = 1;
 
 /**
  * The size of the canvas in each layout of the view, with the details closed and open: the window
- * of 1440 by 780 with the collapsed sidebar, the phone stage of 470 by 900 with the details under
- * the canvas, and the frame of the app tour, 1300 wide in TOUR_FRAME_ASPECT, without the sidebar.
+ * of 1440 by 780 with the collapsed sidebar, the tablet stage of 1150 by 814 without the sidebar,
+ * the phone stage of 470 by 900 with the details under the canvas, and the frame of the app tour,
+ * 1300 wide in TOUR_FRAME_ASPECT, without the sidebar.
  */
 export const CANVAS_SIZE = {
   wide: { width: 1045, height: 685 },
   narrow: { width: 644, height: 685 },
+  tablet: { width: 875, height: 685 },
+  tabletNarrow: { width: 474, height: 685 },
   phone: { width: 468, height: 748 },
   phoneNarrow: { width: 468, height: 468 },
   framed: { width: 1027, height: 521 },
@@ -109,8 +112,8 @@ export const REVEAL = {
     neighbours: { x: 0, y: 376, width: 240, height: 68 },
   },
   line: {
-    selection: { x: 126, y: 303, width: 167, height: 26 },
-    neighbours: { x: 0, y: 188, width: 293, height: 256 },
+    selection: { x: 126, y: 303, width: 198, height: 26 },
+    neighbours: { x: 0, y: 188, width: 324, height: 256 },
   },
 } as const satisfies Record<string, RevealTarget>;
 
@@ -119,27 +122,27 @@ const START_FIXING: LineRoute = {
   label: { x: 126, y: 115, width: 147, height: 26 },
 };
 
-/** Mark fixed around the box of Test, with both lines on the bottom of Fixing. */
+/** Mark fixed around the box of Rejected, with both lines on the bottom of Fixing. */
 const MARK_FIXED_AROUND: LineRoute = {
   path: "M 80 256 L 80 268 Q 80 276 72 276 L -24 276 Q -32 276 -32 284 L -32 488 Q -32 496 -24 496 L 112 496 Q 120 496 120 504 L 120 516",
   label: { x: -170, y: 373, width: 132, height: 26 },
 };
 
 /** The line of the new transition before and after its board button. */
-const MOVE_TO_TEST = {
-  untriggered: { path: "M 120 256 L 120 376", label: { x: 126, y: 303, width: 167, height: 26 } },
-  triggered: { path: "M 120 256 L 120 376", label: { x: 126, y: 303, width: 147, height: 26 } },
+const MOVE_TO_REJECTED = {
+  untriggered: { path: "M 120 256 L 120 376", label: { x: 126, y: 303, width: 198, height: 26 } },
+  triggered: { path: "M 120 256 L 120 376", label: { x: 126, y: 303, width: 178, height: 26 } },
 } as const satisfies Record<string, LineRoute>;
 
-/** The positions of the boxes in this session: Test takes the place of Done, one row up. */
+/** The positions of the boxes in this session: Rejected takes the place of Done, one row up. */
 const SESSION_POSITIONS = {
   open: { x: 0, y: 0 },
   fixing: { x: 0, y: 188 },
-  test: { x: 0, y: 376 },
+  rejected: { x: 0, y: 376 },
   closed: { x: 0, y: 516 },
 } as const satisfies Record<string, Point>;
 
-/** The content of the session frames, with the line of Mark fixed around Test. */
+/** The content of the session frames, with the line of Mark fixed around Rejected. */
 const SESSION_CONTENT = { x: -170, y: 0, width: 443, height: 584 } as const;
 
 /**
@@ -172,27 +175,27 @@ export const FRAMES = {
   },
   connected: {
     positions: SESSION_POSITIONS,
-    content: { ...SESSION_CONTENT, width: 463 },
+    content: { ...SESSION_CONTENT, width: 494 },
     routes: {
       start_fixing: START_FIXING,
       mark_fixed: MARK_FIXED_AROUND,
-      move_to_test: MOVE_TO_TEST.untriggered,
+      move_to_rejected: MOVE_TO_REJECTED.untriggered,
     },
   },
   triggered: {
     positions: SESSION_POSITIONS,
-    content: SESSION_CONTENT,
+    content: { ...SESSION_CONTENT, width: 474 },
     routes: {
       start_fixing: START_FIXING,
       mark_fixed: MARK_FIXED_AROUND,
-      move_to_test: MOVE_TO_TEST.triggered,
+      move_to_rejected: MOVE_TO_REJECTED.triggered,
     },
   },
   republished: {
     positions: {
       open: { x: 0, y: 0 },
       fixing: { x: 0, y: 188 },
-      test: { x: 0, y: 424 },
+      rejected: { x: 0, y: 424 },
       closed: { x: 0, y: 612 },
     },
     routes: {
@@ -201,12 +204,12 @@ export const FRAMES = {
         path: "M 80 256 L 80 268 Q 80 276 72 276 L -24 276 Q -32 276 -32 284 L -32 584 Q -32 592 -24 592 L 112 592 Q 120 592 120 600 L 120 612",
         label: { x: -170, y: 421, width: 132, height: 26 },
       },
-      move_to_test: {
+      move_to_rejected: {
         path: "M 120 256 L 120 424",
-        label: { x: 126, y: 327, width: 147, height: 26 },
+        label: { x: 126, y: 327, width: 178, height: 26 },
       },
     },
-    content: { x: -170, y: 0, width: 443, height: 680 },
+    content: { x: -170, y: 0, width: 474, height: 680 },
   },
 } as const satisfies Record<string, CanvasFrame>;
 
@@ -218,19 +221,19 @@ export const NEW_LINE_ENDS: readonly [Point, Point] = [
 
 /** The warning of the new state until a transition reaches it. */
 export const STATE_PROBLEM =
-  'Tasks cannot reach "Test" from "Backlog". Draw a transition to it, or delete the state.';
+  'Tasks cannot reach "Rejected" from "Backlog". Draw a transition to it, or delete the state.';
 
 /** The new transition in its details. */
 export const NEW_EVENT: InspectedEvent = {
-  name: "Move to Test",
+  name: "Move to Rejected",
   from: STATES.fixing.id,
-  to: STATES.test,
+  to: STATES.rejected,
   summary: {
-    untriggered: "Nothing starts this transition yet. It moves the task to Test.",
-    triggered: "The Move to Test button moves the task to Test.",
+    untriggered: "Nothing starts this transition yet. It moves the task to Rejected.",
+    triggered: "The Move to Rejected button moves the task to Rejected.",
   },
   problem:
-    'Nothing triggers the transition from "Fixing" to "Test", so it never moves a task. Add a board button for it, or let agents send it.',
+    'Nothing triggers the transition from "Fixing" to "Rejected", so it never moves a task. Add a board button for it, or let agents send it.',
 };
 
 /** The bug on version 1 in Fixing, which the publication offers to move to version 2. */

@@ -20,6 +20,8 @@ type WorkflowEditorProps = {
   details: ReactNode;
   /** An element is selected, so its details show. */
   detailsOpen: boolean;
+  /** The right panel of the editor layout, such as the chat of the Workflow designer. */
+  side?: ReactNode;
 };
 
 export function WorkflowEditor({
@@ -29,10 +31,11 @@ export function WorkflowEditor({
   problems,
   details,
   detailsOpen,
+  side,
 }: WorkflowEditorProps): ReactElement {
   return (
     <div className="wfe">
-      <EditorHeader {...header} />
+      <EditorHeader {...header} panels={side !== undefined} />
       <div className="wfe-panels">
         <div className="wfe-outline-panel">
           <OutlinePanel {...outline} />
@@ -46,6 +49,12 @@ export function WorkflowEditor({
         <div className="wfe-details" data-details="" hidden={!detailsOpen}>
           {details}
         </div>
+        {side && (
+          <>
+            <ResizeHandle orientation="vertical" />
+            <div className="wfe-side">{side}</div>
+          </>
+        )}
       </div>
     </div>
   );

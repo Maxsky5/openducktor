@@ -10,7 +10,7 @@ Some commands of OpenDucktor have default keys, and you can change them. You can
 
 ## Open a session by its position [#positions]
 
-Hold <kbd>Cmd</kbd> on macOS or <kbd>Ctrl</kbd> on Windows and Linux. Each session of the sidebar and each workspace of the workspace rail shows its key.
+Hold <kbd>Cmd</kbd> on macOS or <kbd>Ctrl</kbd> on Windows and Linux. The first 10 sessions of the sidebar and the first 10 workspaces of the workspace rail show their key. Folded groups and snoozed sessions do not count.
 
 - Press a number from <kbd>1</kbd> to <kbd>0</kbd> to open the session at that position.
 - Add <kbd>Shift</kbd> to open the workspace at that position.
@@ -50,6 +50,7 @@ The command shows the **Custom** badge. For the other options of each command, s
 | Close current panel tab, desktop app | <kbd>Cmd</kbd>+<kbd>W</kbd> |
 | Close current panel tab, browser runner | <kbd>Control</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> |
 | Edit task | <kbd>Cmd</kbd>+<kbd>E</kbd> |
+| Copy session link | <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> |
 | Select session at position 1 to 10 | <kbd>Cmd</kbd>+<kbd>1</kbd> to <kbd>0</kbd> |
 | Select workspace at position 1 to 10 | <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> to <kbd>0</kbd> |
 
@@ -74,13 +75,14 @@ The command shows the **Custom** badge. For the other options of each command, s
 | Close current panel tab, desktop app | <kbd>Ctrl</kbd>+<kbd>W</kbd> |
 | Close current panel tab, browser runner | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> |
 | Edit task | <kbd>Ctrl</kbd>+<kbd>E</kbd> |
+| Copy session link | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> |
 | Select session at position 1 to 10 | <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>0</kbd> |
 | Select workspace at position 1 to 10 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> to <kbd>0</kbd> |
 
 </Tab>
 </Tabs>
 
-The other commands have no default keys, such as **Go to Usage**, **Go to Workflows**, and **Running processes and ports**.
+The other commands have no default keys, such as **Go to Usage**, **Go to Workflows**, **Go to Agent assets**, and **Running processes and ports**.
 
 ## Fixed keys [#fixed-keys]
 
@@ -90,8 +92,10 @@ You cannot change these keys.
 
 | What it does | Keys |
 |---|---|
-| Sends the message, or queues it while the agent works. See [Queue a message](/coding-sessions/#queue). | <kbd>Enter</kbd> |
+| Sends the message, or queues it while the agent works. See [Queue a message](/coding-sessions/messages/#queue). | <kbd>Enter</kbd> |
 | Steers the message into the running turn. In an empty composer while the agent works, steers each queued message in queue order. [Steer messages by default](/settings-reference/#chat-steer-messages-by-default) swaps it with <kbd>Enter</kbd>. | <kbd>Cmd</kbd>+<kbd>Enter</kbd> on macOS, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> on Windows and Linux |
+| Puts the [predicted next prompt](/settings-reference/#chat-suggest-next-prompt) in an empty composer that shows one. | <kbd>Tab</kbd> or <kbd>Right</kbd> |
+| Hides the predicted next prompt for this turn. | <kbd>Esc</kbd> |
 | Recalls the previous sent prompt in an empty composer, and moves back to older prompts. | <kbd>Up</kbd> |
 | Moves forward to newer recalled prompts, and then to the empty composer. | <kbd>Down</kbd> |
 
@@ -99,7 +103,6 @@ You cannot change these keys.
 
 | What it does | Keys |
 |---|---|
-| Runs the main action of the selected task. | <kbd>Cmd</kbd>+<kbd>Enter</kbd> on macOS, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> on Windows and Linux |
 | Shows the actions of a task or a workspace session. <kbd>Right</kbd> works when the cursor is at the end of the search. | <kbd>Tab</kbd> or <kbd>Right</kbd> |
 | In an action list with an empty search, goes back to the main list. | <kbd>Backspace</kbd> |
 | Opens the workspace filter. | <kbd>Option</kbd>+<kbd>Down</kbd> on macOS, <kbd>Alt</kbd>+<kbd>Down</kbd> on Windows and Linux |

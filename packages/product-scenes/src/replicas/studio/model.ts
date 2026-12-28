@@ -16,9 +16,10 @@ type StepTone =
 export type RailTones = readonly [StepTone, StepTone, StepTone, StepTone];
 /**
  * The panels that the views show, by the tab kinds of panel-tab-kinds.ts. The `document` kind is the
- * Artifacts tab. The Files tab stays in the strip, and no view opens it.
+ * Artifacts tab. The Files tab stays in the strip, and no view opens it. The `child` tab holds a
+ * side chat or a subagent, and its scene adds it to the strip.
  */
-export type PanelId = "document" | "diffs" | "ci_checks";
+export type PanelId = "document" | "diffs" | "ci_checks" | "child";
 export type Focus = "chat" | "panel";
 export type GitFile = {
   path: string;
@@ -78,11 +79,6 @@ export type StudioFrame = {
   panelSize?: "wide";
   nav: readonly NavEntry[];
 };
-
-/** The Git panel lists files in path order, as git diff does. */
-export function byPath(files: readonly GitFile[]): GitFile[] {
-  return files.toSorted((left, right) => (left.path < right.path ? -1 : 1));
-}
 
 /**
  * The state of a check row in task-execution-ci-check-card.tsx: a passing, a failing, or a pending

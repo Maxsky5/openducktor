@@ -1,11 +1,20 @@
 // The Sessions tab of the mobile app: the header, the scope switch of the open workspaces, the
-// groups Needs you, Running, and Recent of the desktop sidebar, and the tab bar with the Needs you
-// badge. Sources: sessions-screen.tsx, session-group-header.tsx, and session-list-model.ts in
+// groups Needs you, Running, Recent, and Snoozed of the desktop sidebar, and the tab bar with the
+// Needs you badge. Snoozed starts folded, as in the app. Recent and Snoozed hide without a session.
+// Sources: sessions-screen.tsx, session-group-header.tsx, and session-list-model.ts in
 // apps/mobile/src/features/sessions. session-groups.ts moves a row between the groups.
-import { Activity, ChevronDown, CircleAlert, Clock, type LucideIcon } from "lucide-react";
+import {
+  Activity,
+  AlarmClock,
+  ChevronDown,
+  CircleAlert,
+  Clock,
+  type LucideIcon,
+} from "lucide-react";
 import type { ReactElement } from "react";
 import { WORKSPACE } from "../../sample/workspace";
-import { type NavEntry, type NavGroupId, navGroupViews } from "../shell/nav";
+import { flag } from "../flag";
+import { foldedGroups, type NavEntry, type NavGroupId, navGroupViews } from "../shell/nav";
 import { SessionsHeader } from "./MobileHeader";
 import { MobileScreen } from "./MobileScreen";
 import { SessionRow } from "./SessionRow";
@@ -16,11 +25,12 @@ const GROUP_ICONS = {
   needs_you: CircleAlert,
   running: Activity,
   recent: Clock,
+  snoozed: AlarmClock,
 } satisfies Record<NavGroupId, LucideIcon>;
 
 /**
- * The SegmentedControl of the list scope. It shows with more than one open workspace, as in the
- * sample, and the list shows every open workspace.
+ * The SegmentedControl of the list scope, which shows for any number of workspaces. The list shows
+ * every open workspace.
  */
 function ScopeSwitch(): ReactElement {
   return (
@@ -42,6 +52,7 @@ type SessionsTabProps = {
 
 export function SessionsTab({ entries, hidden }: SessionsTabProps): ReactElement {
   const views = navGroupViews(entries);
+  const folded = foldedGroups({ scope: "all", entries });
   const needsYou = views.find((view) => view.group === "needs_you")?.count ?? 0;
   return (
     <MobileScreen id="sessions" background="sidebar" hidden={hidden}>
@@ -56,6 +67,7 @@ export function SessionsTab({ entries, hidden }: SessionsTabProps): ReactElement
               className="mob-group"
               hidden={view.hidden}
               data-nav-group={view.group}
+              data-collapsed={flag(folded.includes(view.group))}
             >
               <div className="mob-group-cell">
                 <span className="mob-group-bar">
@@ -67,7 +79,11 @@ export function SessionsTab({ entries, hidden }: SessionsTabProps): ReactElement
                   <ChevronDown className="mob-group-chevron" />
                 </span>
               </div>
-              <ul className="mob-group-list" data-nav-list={view.group}>
+              <ul
+                className="mob-group-list"
+                hidden={folded.includes(view.group)}
+                data-nav-list={view.group}
+              >
                 {view.entries.map((entry) => (
                   <SessionRow key={entry.id} entry={entry} />
                 ))}

@@ -1,8 +1,9 @@
 // A session row of the Sessions tab, as session-row.tsx in apps/mobile/src/features/sessions. The
 // first line shows the read dot, the workspace, the task status, and what the session asks or the
-// time. The second line shows the role or chat icon, the title, and the runtime mark. The card is
-// amber while the session needs you and blue while it runs. session-groups.ts changes a row.
-import { MessagesSquare } from "lucide-react";
+// time. A snoozed session shows the snooze mark and the time until it wakes. The second line shows
+// the role or chat icon, the title, and the runtime mark. The card is amber while the session needs
+// you and blue while it runs. session-groups.ts changes a row.
+import { AlarmClock, MessagesSquare } from "lucide-react";
 import type { ReactElement } from "react";
 import { flag } from "../flag";
 import { type NavEntry, navDot, navTime, navTone, navUnread } from "../shell/nav";
@@ -22,6 +23,7 @@ export function SessionRow({ entry }: { entry: NavEntry }): ReactElement {
         data-surface={rowSurface(entry)}
         data-title={titleTone(entry)}
         data-unread={flag(navUnread(entry))}
+        data-snoozed={flag(entry.snooze !== undefined)}
         data-nav-row=""
       >
         <span className="mob-row-line">
@@ -33,6 +35,7 @@ export function SessionRow({ entry }: { entry: NavEntry }): ReactElement {
           <span className="mob-chip" hidden={!entry.attention} data-nav-attention="">
             {entry.attention}
           </span>
+          <AlarmClock className="mob-row-snooze" />
           <span className="mob-row-time" hidden={!time} data-nav-time="">
             {time}
           </span>

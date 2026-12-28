@@ -64,7 +64,7 @@ function Home(): ReactElement {
           Search all prompts
         </span>
         <Button variant="outline" className="po-filter">
-          <ListFilter className="i16" />
+          <ListFilter className="i14" />
           Changed only
         </Button>
       </div>

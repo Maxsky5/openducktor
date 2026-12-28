@@ -73,9 +73,17 @@
       background: color-mix(in oklab, var(--sky-500) 15%, transparent);
       color: var(--sky-600);
     }
+    .wfe-node-tile[data-tone="warning"] {
+      background: color-mix(in oklab, var(--amber-500) 15%, transparent);
+      color: var(--amber-600);
+    }
     .wfe-node-tile[data-tone="review"] {
       background: color-mix(in oklab, var(--indigo-500) 15%, transparent);
       color: var(--indigo-600);
+    }
+    .wfe-node-tile[data-tone="approval"] {
+      background: color-mix(in oklab, var(--cyan-500) 15%, transparent);
+      color: var(--cyan-600);
     }
     .wfe-node-tile[data-tone="success"] {
       background: color-mix(in oklab, var(--green-500) 15%, transparent);
@@ -87,8 +95,14 @@
     :where([data-theme="dark"]) & .wfe-node-tile[data-tone="info"] {
       color: var(--sky-300);
     }
+    :where([data-theme="dark"]) & .wfe-node-tile[data-tone="warning"] {
+      color: var(--amber-300);
+    }
     :where([data-theme="dark"]) & .wfe-node-tile[data-tone="review"] {
       color: var(--indigo-300);
+    }
+    :where([data-theme="dark"]) & .wfe-node-tile[data-tone="approval"] {
+      color: var(--cyan-300);
     }
     :where([data-theme="dark"]) & .wfe-node-tile[data-tone="success"] {
       color: var(--green-300);
@@ -103,6 +117,17 @@
       line-height: calc(20 * var(--u));
       white-space: nowrap;
       text-overflow: ellipsis;
+    }
+    /* ProblemMarker of problem-marker.tsx for a warning: a size-3.5 triangle in
+       text-warning-muted. */
+    .wfe-node-problem {
+      display: flex;
+      flex: none;
+      color: var(--warning-muted);
+    }
+    .wfe-node-problem > .lucide {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
     }
     /* workflow-state-source: a React Flow handle on the middle of each side, at least 12 screen
        pixels at any zoom, with a border of 2 screen pixels. The dots show on the box under the

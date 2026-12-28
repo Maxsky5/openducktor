@@ -179,22 +179,8 @@ export const KICKOFF = {
 export const REVIEW_COMMENT =
   "Also return early when event.defaultPrevented is true. Then a component that handles Cmd+K itself keeps it.";
 
-/** The message that Send builds from the pending comment, as use-inline-comment-draft-store.ts formats it. */
-export const REVIEW_MESSAGE = [
-  "## Git Diff Comments",
-  [
-    "### Comment 1",
-    "File: `src/search/use-search-shortcut.ts`",
-    "Diff: branch changes",
-    "Change: added",
-    "Lines: 10",
-    "Context:",
-    "```typescript",
-    `10 | ${MODIFIER_CHECK}`,
-    "```",
-    `Instruction: ${REVIEW_COMMENT}`,
-  ].join("\n"),
-].join("\n\n");
+/** The line of the review comment, as its chip in the composer and in the message names it. */
+export const REVIEW_TARGET = `${HOOK_PATH.slice(HOOK_PATH.lastIndexOf("/") + 1)}:10`;
 
 export const CI_CHECKS = ["lint", "typecheck", "test", "build"];
 export const PR_TITLE = "feat(search): open search from anywhere with Cmd+K";

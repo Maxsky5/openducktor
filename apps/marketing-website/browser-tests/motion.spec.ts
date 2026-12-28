@@ -1,6 +1,7 @@
 import {
   advance,
   expect,
+  horizontalOverflow,
   pauseClock,
   playOnFakeClock,
   reload,
@@ -81,33 +82,38 @@ test("when motion is allowed, one control pauses and resumes every product view"
   await expect(parade).toHaveAttribute("data-motion", "paused");
 });
 
+/** The scenes that play alone in a section. scene-tabs.spec.ts plays the scenes of the tab lists. */
 const scenes = [
   "hero",
-  "workflow-editor",
+  "workflow-designer",
   "palette",
   "runtimes",
   "autopilot",
-  "chat",
-  "mcp",
-  "prompts",
-  "goal-mode",
+  "team-share",
+  "agent-assets",
   "actions",
+  "prompts",
+  "mcp",
+  "anywhere",
   "usage",
   "processes",
   "local",
 ];
+
 /**
  * The markup of a view holds the frame that visitors without motion see, most often the last
  * frame of the loop. The opening view holds its first frame, so the page does not change under
  * the first paint. The prompt editor holds the typed append from the middle of its loop, because
  * the loop ends while the settings save. The command palette holds its search results from the
- * middle of its loop, because the loop ends with the palette closed. The runtime defaults hold
+ * middle of its loop, because the loop ends with the palette closed. The Agent assets page holds the
+ * table with the new server, because the loop ends on the skills. The runtime defaults hold
  * the last frame with the model picker still open, so they show a model list.
  */
 const stillFrames = new Map([
   ["hero", "first"],
   ["palette", "middle"],
   ["prompts", "middle"],
+  ["agent-assets", "middle"],
 ]);
 const stillOnly = new Map([["runtimes", "[data-picker]"]]);
 
@@ -163,10 +169,21 @@ for (const id of scenes) {
       await scrollIntoPlayZone(page.locator(`[data-scene="${id}"]`));
       await runUntil(page, async () => (await cover.count()) > 0, 60);
       await expect(cover).toHaveCount(1);
+      expect(await horizontalOverflow(page)).toBe(0);
       expect(errors).toEqual([]);
     },
   );
 }
+
+test("the phone shows the request that the visitor approves", async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.endsWith("-light"), "One theme plays the scene.");
+  await playOnFakeClock(page);
+  const scene = page.locator('[data-scene="anywhere"]');
+  await scrollIntoPlayZone(scene);
+  const approve = scene.locator('[data-request="permission"] [data-reply="approve_once"]');
+  await runUntil(page, () => approve.isVisible(), 10);
+  await expect(approve).toBeVisible();
+});
 
 test("a switch to reduced motion while the views play puts back their static frames", async ({
   page,
@@ -292,7 +309,7 @@ test(
     test.setTimeout(120_000);
     await playOnFakeClock(page);
     const scene = page.locator('[data-scene="chat"]');
-    await scrollIntoPlayZone(scene);
+    await scrollIntoPlayZone(page.locator('[data-scene-tabs="sessions"]'));
     const stage = scene.locator("[data-stage]");
     // The task details of the new task slide in over the chat.
     await runUntil(page, async () => (await stage.locator("[data-sheet]").count()) > 0, 40);

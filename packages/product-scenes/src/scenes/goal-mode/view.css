@@ -1,0 +1,17 @@
+@layer views {
+  :where(.stage) {
+    /*
+     * Goal mode: the window is as tall as the Start Builder session dialog with the goal field and
+     * the margin of its positioner, so the dialog shows every field without a scroll.
+     */
+    .gm-window {
+      height: calc(792 * var(--u));
+    }
+    /* On a narrow stage, the texts of the dialog take more lines. */
+    @container stage (width <= 699px) {
+      .gm-window {
+        height: calc(912 * var(--u));
+      }
+    }
+  }
+}

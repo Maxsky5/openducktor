@@ -21,7 +21,7 @@
     }
 
     /* The toolbar: flex shrink-0 flex-col border-b border-border bg-card, and the row of controls in
-       it: flex h-9 items-center gap-0.5 px-1. */
+       it: flex h-9 items-center gap-0.5 pl-1 pr-2. */
     .bw-toolbar {
       display: flex;
       flex: 0 0 auto;
@@ -34,7 +34,7 @@
       align-items: center;
       gap: calc(2 * var(--u));
       height: calc(36 * var(--u));
-      padding: 0 calc(4 * var(--u));
+      padding: 0 calc(8 * var(--u)) 0 calc(4 * var(--u));
     }
 
     /* A toolbar button: a ghost icon Button with size-7 shrink-0 text-muted-foreground, and an icon
@@ -68,10 +68,10 @@
       background: color-mix(in oklab, var(--accent) 60%, transparent);
       color: var(--foreground);
     }
-    /* aria-pressed:bg-info-surface aria-pressed:text-info-surface-foreground
+    /* aria-pressed:bg-info-hover aria-pressed:text-info-surface-foreground
        aria-pressed:hover:bg-info-surface-hover. */
     .bw-tool[aria-pressed="true"] {
-      background: var(--info-surface);
+      background: var(--info-hover);
       color: var(--info-surface-foreground);
     }
     .bw-tool[aria-pressed="true"][data-hover] {
@@ -160,13 +160,14 @@
       display: none;
     }
     /* The heading: text-sm font-semibold, then text-xs text-muted-foreground. */
-    .bw-newtab h2 {
+    .bw-newtab-head strong {
+      display: block;
       color: var(--foreground);
       font-size: calc(14 * var(--u));
       font-weight: 600;
       line-height: calc(20 * var(--u));
     }
-    .bw-newtab header p {
+    .bw-newtab-head p {
       margin-top: calc(4 * var(--u));
       color: var(--muted-foreground);
       font-size: calc(12 * var(--u));

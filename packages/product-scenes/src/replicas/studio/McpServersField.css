@@ -1,0 +1,37 @@
+@layer replica {
+  :where(.stage) {
+    /* rounded-md border border-input bg-card around a trigger of h-9 px-3 gap-2 text-sm. */
+    .msf {
+      display: flex;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      min-width: 0;
+      height: calc(38 * var(--u));
+      padding: 0 calc(12 * var(--u));
+      border: calc(1 * var(--u)) solid var(--input);
+      border-radius: calc(10 * var(--u));
+      background: var(--card);
+      font-size: calc(14 * var(--u));
+      white-space: nowrap;
+    }
+    .msf > svg {
+      flex: none;
+      color: var(--muted-foreground);
+    }
+    /* The count: shrink-0 font-medium tabular-nums. */
+    .msf-count {
+      flex: none;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+    /* The names: min-w-0 truncate text-xs text-muted-foreground. */
+    .msf > small {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      text-overflow: ellipsis;
+    }
+  }
+}

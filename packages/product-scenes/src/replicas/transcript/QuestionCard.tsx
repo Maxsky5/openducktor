@@ -26,6 +26,7 @@ export function QuestionCard({ questions }: { questions: readonly Question[] }):
     <RequestCard
       kind="question"
       title="Input needed"
+      description={questions[0]?.header ?? ""}
       icon={CircleDotDashed}
       meta={<small data-answered-count="">0/{questions.length} answered</small>}
     >

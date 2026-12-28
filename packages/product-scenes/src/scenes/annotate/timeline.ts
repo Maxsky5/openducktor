@@ -1,5 +1,5 @@
 import { all, must } from "../../motion/dom";
-import { fadeIn, pop } from "../../motion/effects";
+import { fadeIn, growIn, pop } from "../../motion/effects";
 import type { SceneBuilder } from "../../motion/scene";
 import { browserTab } from "../../replicas/browser/browsing";
 import { sessionPanel } from "../../replicas/browser/session-panel";
@@ -7,15 +7,17 @@ import { composerActivity, composerDraft } from "../../replicas/shell/composer";
 import { pointer } from "../../replicas/shell/cursor";
 import { follow, transcript } from "../../replicas/transcript/rows";
 import { tooltip } from "../../replicas/ui/tip";
+import { EASE } from "../../motion/tokens";
 import { ANNOTATE_TIP, ANNOTATION_MESSAGE, ANNOTATIONS } from "./sample";
 
 /**
  * The visitor annotates the page in a browser tab. Annotate turns on the element picker. A click
- * selects an element, and its comment box opens. Save adds a numbered marker, and the counts of
- * Pending annotations and of Send go up. The visitor sends a short message, which carries the
- * annotations, and the Builder changes the page. The dev server updates the page in the tab. A
- * phone stage shows one panel at a time: the visitor annotates one element, goes back to the chat
- * to send, then shows the panel again. The markup holds the last frame.
+ * selects an element, and its comment box opens. Save adds a numbered marker, the count of Pending
+ * annotations goes up, and the annotation shows as a chip in the composer. The visitor sends a
+ * short message, which carries the annotations, and the Builder changes the page. The dev server
+ * updates the page in the tab. A phone stage shows one panel at a time: the visitor annotates one
+ * element, goes back to the chat to send, then shows the panel again. The markup holds the last
+ * frame.
  */
 export const build: SceneBuilder = (scene) => {
   const root = must(scene.stage, "[data-root]");
@@ -27,7 +29,7 @@ export const build: SceneBuilder = (scene) => {
   const rows = transcript(scene, root);
   const setActivity = composerActivity(root);
   const composer = composerDraft(scene, root);
-  const badge = must(composer.button, "[data-send-badge]");
+  const pending = must(root, "[data-pending-feedback]");
   const annotate = browser.tool("annotate");
   const row = (name: string): HTMLElement => must(track, `[data-row="${name}"]`);
   const bottomToggle = must(root, '[data-toggle="bottom"]');
@@ -42,20 +44,22 @@ export const build: SceneBuilder = (scene) => {
   scene.at(0, () => panel.fit());
   browser.page.dataset.version = "before";
   browser.reset();
-  badge.textContent = "";
+  for (const chip of all(pending, "[data-chip]")) chip.hidden = true;
   for (const part of all(track, '[data-annotation="2"]')) part.hidden = notes.length < 2;
   must(browser.page, '[data-fn="import-link"]').hidden = notes.length < 2;
   setActivity("idle");
 
-  /** The counts of Pending annotations and of Send. */
-  const count = (n: number): void => {
-    badge.textContent = n > 0 ? String(n) : "";
-    if (n > 0) scene.run(pop(badge, 1.3));
+  /** The chip of annotation `n` shows in the composer, and the first one opens the row. */
+  const addChip = (n: number): void => {
+    must(pending, `[data-annotation="${n}"]`).hidden = false;
+    if (!pending.hidden) return;
+    pending.hidden = false;
+    scene.run(growIn(pending, 0.2, EASE.chat));
   };
 
   // Annotate turns on the element picker, and the pointer becomes a crosshair over the page.
   const onAnnotate = cursor.point(() => annotate, 0.3);
-  scene.at(onAnnotate + 0.1, () => tip.show(annotate, ANNOTATE_TIP));
+  scene.at(onAnnotate + 0.1, () => tip.show(annotate, ANNOTATE_TIP, "top"));
   const pressed = cursor.click(() => annotate, onAnnotate + 0.5, 0.05);
   scene.at(pressed, () => {
     tip.hide();
@@ -65,7 +69,8 @@ export const build: SceneBuilder = (scene) => {
   let saved = pressed + 0.1;
   notes.forEach(({ element, label, note }, index) => {
     saved = browser.pick(element, saved + 0.15, label, note, index + 1);
-    scene.at(saved, () => count(index + 1));
+    scene.at(saved, () => addChip(index + 1));
+    composer.ready(saved);
   });
   // The pointer leaves the page, so it is an arrow again.
   scene.at(saved + 0.15, () => cursor.crosshair(false));
@@ -79,14 +84,14 @@ export const build: SceneBuilder = (scene) => {
   }
 
   // The visitor types a short message and sends it. The message carries the annotations, so the
-  // markers and the counts go.
+  // markers, the count, and the chips go.
   const focused = cursor.click(() => composer.editor, ready, 0.7);
   composer.focus(focused + 0.1);
   const typed = composer.type(ANNOTATION_MESSAGE, focused + 0.25, 22);
   const sent = cursor.click(() => composer.button, typed + 0.1, 0.45);
   composer.send(sent);
   scene.at(sent, () => {
-    count(0);
+    pending.hidden = true;
     browser.clear();
     setActivity("working");
   });

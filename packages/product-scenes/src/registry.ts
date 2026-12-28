@@ -4,7 +4,6 @@
 // The React views load from views.ts.
 import { TOUR_SCENES } from "./tour-scenes";
 import type { SceneBuilder } from "./motion/scene";
-import type { ChatOptions } from "./scenes/chat/view";
 import type { HeroOptions } from "./scenes/hero/view";
 import type { PaletteOptions } from "./scenes/palette/view";
 
@@ -44,7 +43,7 @@ export const SCENES = {
     timeline: async () => (await import("./scenes/mcp/timeline")).build,
   },
   prompts: {
-    size: { width: 760, height: 660 },
+    size: { width: 760, height: 700 },
     timeline: async () => (await import("./scenes/prompts/timeline")).build,
   },
   actions: {
@@ -88,7 +87,7 @@ export const SCENES = {
     timeline: async () => (await import("./scenes/new-session/timeline")).build,
   },
   fork: {
-    size: { width: 960, height: 704 },
+    size: { width: 960, height: 784 },
     timeline: async () => (await import("./scenes/fork/timeline")).build,
   },
   "import-session": {
@@ -132,7 +131,7 @@ export const SCENES = {
     timeline: async () => (await import("./scenes/mobile-approve/timeline")).build,
   },
   "goal-mode": {
-    size: { width: 1440, height: 780 },
+    size: { width: 1440, height: 792 },
     timeline: async () => (await import("./scenes/goal-mode/timeline")).build,
   },
   "goal-command": {
@@ -156,7 +155,7 @@ export const SCENES = {
     timeline: async () => (await import("./scenes/gitlab/timeline")).build,
   },
   "approve-merged": {
-    size: { width: 1040, height: 640 },
+    size: { width: 1040, height: 680 },
     timeline: async () => (await import("./scenes/approve-merged/timeline")).build,
   },
   "keyboard-shortcuts": {
@@ -168,10 +167,58 @@ export const SCENES = {
     timeline: async () => (await import("./scenes/usage/timeline")).build,
   },
   processes: {
-    size: { width: 1100, height: 640 },
+    size: { width: 1100, height: 620 },
     timeline: async () => (await import("./scenes/processes/timeline")).build,
   },
   "workflow-editor": TOUR_SCENES["workflow-editor"],
+  anywhere: {
+    size: { width: 1440, height: 800 },
+    timeline: async () => (await import("./scenes/anywhere/timeline")).build,
+  },
+  delegate: {
+    size: { width: 1440, height: 780 },
+    timeline: async () => (await import("./scenes/delegate/timeline")).build,
+  },
+  "side-chat": {
+    size: { width: 1440, height: 780 },
+    timeline: async () => (await import("./scenes/side-chat/timeline")).build,
+  },
+  handoff: {
+    size: { width: 1100, height: 720 },
+    timeline: async () => (await import("./scenes/handoff/timeline")).build,
+  },
+  "file-tabs": {
+    size: { width: 1100, height: 620 },
+    timeline: async () => (await import("./scenes/file-tabs/timeline")).build,
+  },
+  "terminal-output": {
+    size: { width: 960, height: 700 },
+    timeline: async () => (await import("./scenes/terminal-output/timeline")).build,
+  },
+  "html-preview": {
+    size: { width: 1040, height: 760 },
+    timeline: async () => (await import("./scenes/html-preview/timeline")).build,
+  },
+  cite: {
+    size: { width: 1040, height: 680 },
+    timeline: async () => (await import("./scenes/cite/timeline")).build,
+  },
+  "agent-assets": {
+    size: { width: 1440, height: 780 },
+    timeline: async () => (await import("./scenes/agent-assets/timeline")).build,
+  },
+  "team-share": {
+    size: { width: 1400, height: 690 },
+    timeline: async () => (await import("./scenes/team-share/timeline")).build,
+  },
+  "workflow-designer": {
+    size: { width: 1440, height: 860 },
+    timeline: async () => (await import("./scenes/workflow-designer/timeline")).build,
+  },
+  snooze: {
+    size: { width: 1040, height: 720 },
+    timeline: async () => (await import("./scenes/snooze/timeline")).build,
+  },
 } as const satisfies Record<string, SceneEntry | ChapterEntry>;
 
 export type SceneName = keyof typeof SCENES;
@@ -194,7 +241,6 @@ export type LoopSceneName = Exclude<SceneName, ChapterSceneName>;
 type OptionsOf = {
   hero: HeroOptions;
   palette: PaletteOptions;
-  chat: ChatOptions;
 };
 
 /** The options that a host gives to the scene `Name`. A scene without options takes none. */

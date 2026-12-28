@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { CLOSE_TASK_DIALOG_TEXT, mergedStatusText } from "./replicas/tasks/CloseTaskDialog";
+import { CLOSE_TASK_TITLES, OPERATION_STEP_STATUS } from "./replicas/tasks/OperationToast";
 import {
   BOARD,
+  CLOSE_ORIGIN,
+  CLOSE_STEPS,
   MERGED_CARD,
   MERGED_TIP,
   TARGET,
@@ -73,6 +76,29 @@ const markup = (
   ])
 ).join("\n");
 
+type StepStatus = Record<"pending" | "running" | "completed", string>;
+// SAFETY: background-operation-presentation.ts exports these values, and a missing export fails the
+// test.
+const operation = await importProduct<{
+  backgroundOperationTitle: (attempt: { action: string; phase: string }) => string;
+  backgroundStepStatus: StepStatus;
+}>("packages/frontend-core/src/operations/background-operation-presentation.ts");
+// SAFETY: background-operation-store.ts exports this function, and a missing export fails the test.
+const { backgroundAttemptOrigin } = await importProduct<{
+  backgroundAttemptOrigin: (attempt: {
+    workspace: { workspaceId: string };
+    target: { kind: "task"; taskId: string };
+  }) => string;
+}>("packages/frontend-core/src/operations/background-operation-store.ts");
+// The labels of the steps are in the source of the host only.
+const closeSource = (
+  await Promise.all(
+    ["task-closure", "task-cleanup-plan"].map((name) =>
+      readProduct(`packages/host/src/application/tasks/support/${name}.ts`),
+    ),
+  )
+).join("\n");
+
 /** A saved session of `role` on the task. */
 const session = (role: string, task: TaskCard): SavedSession => ({
   externalSessionId: `${role}-1`,
@@ -90,7 +116,7 @@ describe("the close of a merged task copied from the app", () => {
     const footer = getTaskFooter({
       task,
       taskSessions: [],
-      historicalSessions: ["build", "qa"].map((role) => session(role, task)),
+      historicalSessions: ["spec", "planner", "build", "qa"].map((role) => session(role, task)),
       hasActiveSession: false,
       taskActivityState: "idle",
       mergedTarget: TARGET,
@@ -124,10 +150,26 @@ describe("the close of a merged task copied from the app", () => {
     expect(close.TASK_CLOSE_COPY.removeWorktreeLabel).toBe(text.removeWorktree);
     expect(close.TASK_CLOSE_COPY.closeNotes).toEqual(text.closeNotes);
     expect(close.taskCloseConfirmLabel(false)).toBe(text.confirm);
-    expect(close.taskCloseConfirmLabel(true)).toBe(text.closing);
     expect(markup).toContain(`loadingLabel="${text.loading}"`);
     expect(close.TASK_CLOSE_COPY.noUncommittedChanges).toBe(text.noUncommittedChanges);
     for (const words of [text.worktreeDetails, text.cancel]) expect(markup).toContain(words);
     expect(markup).toContain(`>${text.afterClosing}<`);
+  });
+
+  test("the notification of the close uses the titles, the states, and the steps of the app", () => {
+    for (const [phase, title] of [
+      ["running", CLOSE_TASK_TITLES.running],
+      ["succeeded", CLOSE_TASK_TITLES.ready],
+    ] as const)
+      expect(operation.backgroundOperationTitle({ action: "Close task", phase })).toBe(title);
+    expect(operation.backgroundStepStatus).toMatchObject(OPERATION_STEP_STATUS);
+    expect(
+      backgroundAttemptOrigin({
+        workspace: { workspaceId: "fieldnotes" },
+        target: { kind: "task", taskId: TASK_IDENTITY.id },
+      }),
+    ).toBe(CLOSE_ORIGIN);
+    for (const { id, label } of CLOSE_STEPS)
+      expect(closeSource).toContain(`{ id: "${id}", label: "${label}" }`);
   });
 });

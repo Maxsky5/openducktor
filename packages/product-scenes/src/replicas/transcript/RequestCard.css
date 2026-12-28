@@ -22,18 +22,42 @@
     .request[data-kind="approval"] .request-head {
       border-bottom-color: var(--warning-border);
     }
-    .request-head > span {
+    .request-text {
+      flex: 1;
+      min-width: 0;
+    }
+    .request-title {
       display: flex;
       align-items: center;
       gap: calc(8 * var(--u));
       font-size: calc(13 * var(--u));
       font-weight: 600;
+      line-height: calc(20 * var(--u));
     }
-    .request-head > span .lucide {
+    .request-title .lucide {
       color: var(--muted-foreground);
     }
-    .request[data-kind="approval"] .request-head > span .lucide {
+    .request[data-kind="approval"] .request-title .lucide {
       color: var(--warning-muted);
+    }
+    /* block truncate text-xs font-normal text-muted-foreground. */
+    .request-description {
+      display: block;
+      overflow: hidden;
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      font-weight: 400;
+      line-height: calc(16 * var(--u));
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    /* The status and the chevron: flex shrink-0 items-center gap-1. */
+    .request-meta {
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: calc(4 * var(--u));
+      color: var(--foreground);
     }
     /* The question count uses the foreground color. The approval header stays muted. */
     .request-head small {

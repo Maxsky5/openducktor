@@ -122,12 +122,19 @@
   .section {
     padding-block: var(--section-space);
   }
+  /*
+   * The page has about 30,000 elements, and most of them are in the app windows of the scenes. The
+   * browser skips the layout and the paint of a window that is far from the screen. A window has a
+   * fixed size and clips its content, so the page keeps its height, and a link to a section lands
+   * on the section.
+   */
+  .replica.app-window {
+    content-visibility: auto;
+  }
   @media (width <= 767px) {
-    .wrap {
-      width: calc(100% - 32px);
-    }
+    .wrap,
     .wrap-wide {
-      width: calc(100% - 24px);
+      width: calc(100% - 32px);
     }
   }
 }

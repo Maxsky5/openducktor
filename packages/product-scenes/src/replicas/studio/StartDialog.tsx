@@ -4,7 +4,8 @@
 // implementation start and the pull request launch actions. The start runner of
 // use-session-start-modal-runner.ts offers Run in background for each start: the dialog then
 // closes, and the startup notification shows the progress. Runtime and model is one model picker
-// trigger with the model, the effort, and a speed above Standard. The title names the role, and the
+// trigger with the model, the effort, and a speed above Standard. A start with a new session then
+// shows its MCP servers. The title names the role, and the
 // description follows the start modes, as use-session-start-modal-coordinator.ts builds them. A
 // launch with a goal shows the Goal mode switch above Customize first message, and a start that
 // makes a new worktree shows its startup progress in the dialog. While the start runs, the dialog
@@ -20,6 +21,7 @@ import { Segment } from "../ui/Segment";
 import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import { GoalField } from "./GoalField";
+import { McpServersField } from "./McpServersField";
 import { ModelFields } from "./ModelFields";
 import "./StartDialog.css";
 
@@ -32,8 +34,6 @@ type StartDialogProps = {
   mode?: Mode;
   existing?: string;
   target?: string;
-  /** The dialog offers Run in background next to Start session. */
-  background?: boolean;
   /**
    * The launch offers Goal mode: Start Implementation, Fix QA Rejection, and Apply Human Changes of
    * the built-in workflow.
@@ -101,14 +101,13 @@ export function StartDialog({
   mode = "fresh",
   existing,
   target,
-  background = false,
   goal = false,
   goalText,
   progress,
 }: StartDialogProps): ReactElement {
   return (
     <div className="st-overlay">
-      <div className="st-dialog" data-dialog-box="">
+      <div className="st-dialog sd-dialog" data-dialog-box="">
         <span className="st-dialog-close">
           <X />
         </span>
@@ -136,6 +135,7 @@ export function StartDialog({
             </div>
           )}
           <ModelFields session={session} readOnly={mode === "reuse"} />
+          {mode !== "reuse" && <McpServersField runtime={session.runtime} />}
           <div className="st-instructions">
             {goal && <GoalField text={goalText} />}
             <div className="st-kickoff" data-after-goal={flag(goal)} data-kickoff="">
@@ -151,13 +151,11 @@ export function StartDialog({
             Cancel
           </Button>
           <span className="st-dialog-actions">
-            {background && (
-              <Button variant="secondary" data-background>
-                <Layers className="i16" />
-                <span className="st-ready">{START_FOOTER_TEXT.background}</span>
-                <span className="st-starting">{START_FOOTER_TEXT.continue}</span>
-              </Button>
-            )}
+            <Button variant="secondary" data-background>
+              <Layers className="i16" />
+              <span className="st-ready">{START_FOOTER_TEXT.background}</span>
+              <span className="st-starting">{START_FOOTER_TEXT.continue}</span>
+            </Button>
             <Button className="st-start" data-start>
               <Play className="i16 st-ready" />
               <LoaderCircle className="i16 spin st-starting" />

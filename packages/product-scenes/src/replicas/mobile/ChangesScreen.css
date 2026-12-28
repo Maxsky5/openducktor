@@ -19,7 +19,7 @@
       padding: 0 calc(12 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(12 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       box-shadow: var(--m-shadow-card);
     }
     .mob-branch-line {
@@ -89,7 +89,7 @@
       padding: calc(12 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(12 * var(--u));
-      background: var(--card);
+      background: var(--raised);
     }
     /* The semibold subhead count next to the Pending badge, over one footnote line. */
     .mob-pending-comments-text {
@@ -360,7 +360,7 @@
       display: block;
       height: calc(8 * var(--u));
       border-bottom: calc(1 * var(--u)) solid var(--diff-divider);
-      background: var(--pierre-page, var(--card));
+      background: var(--pierre-page, var(--raised));
     }
     /* The footnote under the list. It shows only while no comment is pending. */
     .mob-changes-hint {

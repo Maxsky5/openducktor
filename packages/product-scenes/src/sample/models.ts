@@ -1,5 +1,5 @@
 // Sample model catalogs for the model picker replicas. The model and provider names are fictional.
-// The Claude runtime lists "Default (recommended)" first, as the product does. Antigravity lists
+// The Claude runtime lists each model once, with its default model first. Antigravity lists
 // the thinking levels of a model as its effort, as antigravity-models.ts groups them. Each runtime
 // lists four models, so the picker keeps its height when the rail shows another runtime.
 
@@ -108,13 +108,6 @@ export const CATALOGS: Catalogs = {
   ],
   claude: [
     {
-      id: "default",
-      name: "Default (recommended)",
-      provider: "Claude",
-      capabilities: ["image", "pdf"],
-      variants: LOW_TO_HIGH,
-    },
-    {
       id: "claude-lyra-3",
       name: "Lyra 3",
       provider: "Claude",
@@ -131,6 +124,13 @@ export const CATALOGS: Catalogs = {
     {
       id: "claude-finch-2",
       name: "Finch 2",
+      provider: "Claude",
+      capabilities: ["image", "pdf"],
+      variants: LOW_TO_HIGH,
+    },
+    {
+      id: "claude-lyra-2",
+      name: "Lyra 2",
       provider: "Claude",
       capabilities: ["image", "pdf"],
       variants: LOW_TO_HIGH,

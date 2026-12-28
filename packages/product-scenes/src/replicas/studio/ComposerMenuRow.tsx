@@ -1,4 +1,6 @@
-// A row of a composer menu: AgentChatComposerMenuRow of agent-chat-composer-menu.tsx. A round icon,
+// A row of the slash menu or of the skill menu, with AgentChatComposerMenuRow of
+// agent-chat-composer-menu.tsx. The rows of the reference menu are in ReferenceMenuRow.tsx, and they
+// have no chevron. A round icon,
 // the name with the source badge of a slash command, a second line, the description, and a
 // chevron. A skill has a purple icon, as agent-chat-composer-skill-menu.tsx draws it.
 import { ChevronRight } from "lucide-react";
@@ -14,13 +16,16 @@ type ComposerMenuRowProps = {
   badge?: string | undefined;
   /** The argument hints of a slash command, such as those of /goal, in a monospace font. */
   hint?: string | undefined;
-  /** The label of a skill, or the path of a file. */
+  /** The label of a skill. */
   detail?: string | undefined;
   description?: string | undefined;
-  /** The kind of the row. A dark slash command, file, or skill icon takes the hue of its chip. */
-  tone?: "muted" | "slash" | "file" | "skill";
+  /** The kind of the row. A dark slash command or skill icon takes the hue of its chip. */
+  tone?: "muted" | "slash" | "skill";
   active?: boolean;
-  /** The text that a typed query filters, such as the trigger of a slash command. The name by default. */
+  /**
+   * The text that a typed query filters, such as the trigger of a slash command. The name by
+   * default.
+   */
   match?: string;
 };
 

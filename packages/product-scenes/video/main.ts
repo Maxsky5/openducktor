@@ -70,7 +70,7 @@ function optionsOf(version: string): OptionsByScene {
     palette: { version },
     runtimes: {},
     autopilot: {},
-    chat: { compact: false },
+    chat: {},
     mcp: {},
     prompts: {},
     actions: {},
@@ -105,6 +105,18 @@ function optionsOf(version: string): OptionsByScene {
     processes: {},
     usage: {},
     "workflow-editor": {},
+    anywhere: {},
+    delegate: {},
+    "side-chat": {},
+    handoff: {},
+    "file-tabs": {},
+    "terminal-output": {},
+    "html-preview": {},
+    cite: {},
+    "agent-assets": {},
+    "team-share": {},
+    "workflow-designer": {},
+    snooze: {},
   };
 }
 

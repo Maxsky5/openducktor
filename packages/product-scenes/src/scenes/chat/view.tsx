@@ -1,30 +1,34 @@
 // A workspace chat on the session page: the top bar of workspace-session-header.tsx, and the agent
 // chat surface with its composer, slash menu, and task tools. The right panel is hidden. The
 // templates hold the task details of a new task and the start dialog of its Builder. The last
-// frame shows the startup notification of the ready Builder. Sources: packages/frontend/src/pages/workspace-sessions and
+// frame shows the startup notification of the ready Builder. Sources:
+// packages/frontend/src/pages/workspace-sessions and
 // packages/frontend/src/components/features/agents/agent-chat.
-import { Bot, ChevronRight, Terminal } from "lucide-react";
+import { Terminal } from "lucide-react";
 import type { ReactElement } from "react";
 import { SceneFrame, type SceneViewProps } from "../../frame/SceneFrame";
 import { Stock } from "../../frame/Stock";
-import { flag } from "../../replicas/flag";
 import { AppWindow } from "../../replicas/shell/AppWindow";
 import { Pointer } from "../../replicas/shell/Pointer";
 import { StartupToast } from "../../replicas/shell/StartupToast";
 import { ToastStack } from "../../replicas/shell/ToastStack";
 import { ChatColumn } from "../../replicas/studio/ChatColumn";
 import { Composer, ComposerDraft } from "../../replicas/studio/Composer";
+import { ComposerMenu } from "../../replicas/studio/ComposerMenu";
+import { ComposerMenuRow } from "../../replicas/studio/ComposerMenuRow";
 import { RepoActions } from "../../replicas/studio/RepoActions";
 import { StartDialog } from "../../replicas/studio/StartDialog";
 import { WorkspaceSessionHeader } from "../../replicas/studio/WorkspaceSessionHeader";
 import { TaskSheet } from "../../replicas/tasks/TaskSheet";
 import { AgentText } from "../../replicas/transcript/AgentText";
+import { ReferenceChip } from "../../replicas/transcript/ReferenceChip";
 import { TaskResult } from "../../replicas/transcript/TaskResult";
 import { Thread } from "../../replicas/transcript/Thread";
 import { ToolRow } from "../../replicas/transcript/ToolRow";
 import { ToolRun } from "../../replicas/transcript/ToolRun";
 import { call } from "../../sample/calls";
 import { UserMessage } from "../../replicas/transcript/UserMessage";
+import { Paragraph } from "../../replicas/ui/InlineCode";
 import { COMMANDS } from "../../sample/commands";
 import { signature } from "../../sample/sessions";
 import { BUILDER_SESSION } from "../../sample/studio";
@@ -38,6 +42,7 @@ import {
   type ChatTemplate,
   CREATED_TASKS,
   EXISTING,
+  FIRST_TURN,
   MENU_TASK,
   MESSAGE,
   ORIGIN,
@@ -45,16 +50,6 @@ import {
   STEPS,
 } from "./sample";
 import "./view.css";
-
-/** The options of the chat scene. */
-export type ChatOptions = {
-  /**
-   * The window is short, such as on a page of the documentation. The transcript then follows the
-   * stream, and its first rows leave at the top. The website shows the full window, so the still
-   * frame of reduced motion shows the request too.
-   */
-  compact: boolean;
-};
 
 /**
  * The last frame: the turn ended, and the chat settled at the top of Recent. The Builder of the
@@ -69,13 +64,7 @@ function ChatStock(): ReactElement {
         <TaskSheet task={MENU_TASK} />
       </Stock>
       <Stock name={"builder-dialog" satisfies ChatTemplate}>
-        <StartDialog
-          role="Builder"
-          session={BUILDER_SESSION}
-          target="origin/main"
-          background
-          goal
-        />
+        <StartDialog role="Builder" session={BUILDER_SESSION} target="origin/main" goal />
       </Stock>
     </>
   );
@@ -86,9 +75,6 @@ function ChatHeader(): ReactElement {
   return (
     <WorkspaceSessionHeader title={CHAT.title}>
       <RepoActions />
-      <span className="sh-icon">
-        <Bot className="i14" />
-      </span>
     </WorkspaceSessionHeader>
   );
 }
@@ -96,34 +82,36 @@ function ChatHeader(): ReactElement {
 /** The reusable prompts whose trigger matches the slash query. */
 function SlashMenu(): ReactElement {
   return (
-    <div className="ch-slash" data-slash="">
+    <ComposerMenu label="Slash commands" name="slash" count={COMMANDS.length}>
       {COMMANDS.map((command, index) => (
-        <span className="ch-command" data-active={flag(index === 0)} key={command.trigger}>
-          <span className="ch-command-icon">
-            <Terminal className="i14" />
-          </span>
-          <span className="ch-command-text">
-            <span className="ch-command-name">
-              <span>{`/${command.trigger}`}</span>
-              <small>custom</small>
-            </span>
-            <span className="ch-command-desc">{command.description}</span>
-          </span>
-          <ChevronRight className="ch-command-chevron" />
-        </span>
+        <ComposerMenuRow
+          key={command.trigger}
+          name={`/${command.trigger}`}
+          icon={<Terminal />}
+          badge="custom"
+          tone="slash"
+          description={command.description}
+          active={index === 0}
+          match={command.trigger}
+        />
       ))}
-    </div>
+    </ComposerMenu>
   );
 }
 
 /**
- * The turn: the message, the task search, and the tasks that the agent creates. The search is a
+ * The first turn, which the scene shows from its start, then its own turn: the message, the search and the tasks that the agent creates. The search is a
  * tool run of one call, which folds when the answer comes. Each create_task call shows on its own
  * line, with its task under it.
  */
 function ChatThread(): ReactElement {
   return (
     <Thread>
+      <UserMessage time={FIRST_TURN.time}>{FIRST_TURN.message}</UserMessage>
+      <ToolRun calls={FIRST_TURN.calls} folded />
+      <AgentText signature={signature(CHAT_SESSION)} worked={FIRST_TURN.worked}>
+        <Paragraph text={FIRST_TURN.reply} />
+      </AgentText>
       <UserMessage time="10:24:12 AM" row="message">
         {MESSAGE}
       </UserMessage>
@@ -168,15 +156,12 @@ function ChatThread(): ReactElement {
   );
 }
 
-export function ChatView({
-  options: { compact },
-  ...props
-}: SceneViewProps & { options: ChatOptions }): ReactElement {
+export function ChatView(props: SceneViewProps): ReactElement {
   return (
     <SceneFrame
       {...props}
       name="chat"
-      alt="A session outside a task, with the Product planner role on Claude Code. The visitor types /tasks- and picks the reusable prompt /tasks-from-request, then adds the request Export notebooks to Markdown and PDF. The agent searches the tasks for export and finds the Markdown export task. Then it creates the two tasks that are missing: a PDF export and an Export item in the notebook menu. The visitor opens the menu task from its card, and its details slide in over the session. The visitor clicks Start Builder and selects Run in background. The dialog closes, and a notification shows the startup steps of the Builder: Create task worktree, Set branch upstream, and Start session. The session stays on screen. The notification shows Builder session ready, and the new Builder session shows in the Running group of the sidebar."
+      alt="A session outside a task, with the Product planner role on Claude Code. The agent already said what an export needs. The visitor types /tasks- and picks the reusable prompt /tasks-from-request, then adds the request Export notebooks to Markdown and PDF. The agent searches the tasks for export and finds the Markdown export task. Then it creates the two tasks that are missing: a PDF export and an Export item in the notebook menu. The visitor opens the menu task from its card, and its details slide in over the session. The visitor clicks Start Builder and selects Run in background. The dialog closes, and a notification shows the startup steps of the Builder: Create task worktree, Set branch upstream, and Start session. The session stays on screen. The notification shows Builder session ready, and the new Builder session shows in the Running group of the sidebar."
       stock={<ChatStock />}
     >
       <AppWindow
@@ -184,7 +169,6 @@ export function ChatView({
         keys={props.keys}
         className="chat-window"
         data-runtime={CHAT_SESSION.runtime}
-        data-compact={flag(compact)}
         overlay={<Pointer />}
       >
         <ChatHeader />
@@ -192,9 +176,7 @@ export function ChatView({
           <ChatThread />
           <Composer session={CHAT_SESSION} keys={props.keys} menu={<SlashMenu />}>
             <ComposerDraft>
-              <span className="ch-chip" hidden data-chip="">
-                {`/${COMMANDS[0]?.trigger}`}
-              </span>
+              <ReferenceChip kind="slash" label={`/${COMMANDS[0]?.trigger}`} hidden data-chip="" />
             </ComposerDraft>
           </Composer>
         </ChatColumn>

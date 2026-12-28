@@ -17,15 +17,24 @@ import { ROLE_LABELS, ROLES, type RoleId } from "../vocabulary";
 import type { RailTones } from "./model";
 import "./WorkflowRail.css";
 
-type WorkflowRailProps = { tones: RailTones; selected: RoleId; compact?: boolean };
+type WorkflowRailProps = {
+  tones: RailTones;
+  /** The viewed step. The Workflow card of the task sheet has none. */
+  selected: RoleId | null;
+  /** The compact rail of the session preview. */
+  compact?: boolean;
+  /** The rail in the Workflow card of the task sheet, without the edge of the page rail. */
+  card?: boolean;
+};
 
 export function WorkflowRail({
   tones,
   selected,
   compact = false,
+  card = false,
 }: WorkflowRailProps): ReactElement {
   return (
-    <div className="wr" data-size={compact ? "compact" : undefined}>
+    <div className="wr" data-size={compact ? "compact" : card ? "card" : undefined}>
       <div className="wr-steps">
         {ROLES.map((role, index) => {
           const next = ROLES[index + 1];
@@ -44,6 +53,7 @@ export function WorkflowRail({
                   <LoaderCircle className="i14 spin working" />
                   <CircleDotDashed className="i14 idle" />
                   <CircleDashed className="i14 waiting" />
+                  <CircleDashed className="i12 optional" />
                   <TriangleAlert className="i14 alert" />
                   <Circle className="i12 available" />
                 </span>

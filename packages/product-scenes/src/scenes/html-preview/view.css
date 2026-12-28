@@ -1,0 +1,25 @@
+@layer views {
+  :where(.stage) {
+    /* The window shows the whole answer in the static frame, from the message to the composer. A
+       tablet stage keeps the text at its full size, so the window has less room for its page. */
+    .hp-window {
+      --design-width: 780;
+      flex: none;
+      height: calc(760 * var(--u));
+    }
+    @container stage (width >= 960px) {
+      .hp-window {
+        --design-width: 1040;
+      }
+    }
+    @container stage (width <= 500px) {
+      .hp-window {
+        --design-width: 440;
+        height: calc(944 * var(--u));
+      }
+      .hp-window :is(.ra, .oi, .sh-icon) {
+        display: none;
+      }
+    }
+  }
+}

@@ -1,0 +1,33 @@
+@layer views {
+  /*
+   * The tab list of loop scenes. The panels share one grid cell, so the list always has the height
+   * of its tallest panel, and the page does not move when the next tab opens. As in a feature tile,
+   * the scene fills its panel, and its content never sets its height.
+   */
+  .scene-tabs {
+    margin-top: 0;
+  }
+  .scene-tabs[data-tabs] .chapter-panel {
+    display: flex;
+    flex-direction: column;
+    grid-area: 2 / 1;
+    min-width: 0;
+  }
+  .scene-tabs :is(.scene, .stage) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .scene-tabs .replica {
+    flex: 1 0 auto;
+    contain: size;
+  }
+}
+@layer state {
+  /* A closed panel keeps its room in the cell. It is out of sight, focus, and assistive technology. */
+  .scene-tabs[data-tabs] .chapter-panel[hidden] {
+    display: flex;
+    visibility: hidden;
+  }
+}

@@ -37,7 +37,7 @@
       gap: calc(4 * var(--u));
       padding: calc(4 * var(--u)) calc(12 * var(--u)) calc(4 * var(--u)) calc(4 * var(--u));
       border-top: calc(1 * var(--u)) solid var(--border);
-      background: var(--card);
+      background: var(--raised);
       color: var(--foreground);
     }
     /* Clear: a plain IconButton with a 44 point touch area and a 20 point icon. */

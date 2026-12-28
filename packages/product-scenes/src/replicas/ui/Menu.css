@@ -1,0 +1,50 @@
+@layer replica {
+  :where(.stage) {
+    /* DropdownMenuContent of dropdown-menu.tsx: overflow-hidden rounded-lg border
+       border-overlay-border bg-popover p-1 text-popover-foreground shadow-lg. A replica gives its
+       width, and a scene gives its place. */
+    .ui-menu {
+      position: absolute;
+      z-index: 26;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: calc(4 * var(--u));
+      border: calc(1 * var(--u)) solid var(--overlay-border);
+      border-radius: calc(12 * var(--u));
+      background: var(--popover);
+      box-shadow: var(--shadow-lg);
+      color: var(--popover-foreground);
+    }
+    .ui-menu[hidden] {
+      display: none;
+    }
+    /* DropdownMenuItem: flex items-center gap-2 rounded-md px-2 py-1.5 text-sm. The item under the
+       pointer has focus:bg-accent, and the icons are text-muted-foreground. */
+    .ui-menu-item {
+      display: flex;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      padding: calc(6 * var(--u)) calc(8 * var(--u));
+      border-radius: calc(10 * var(--u));
+      font-size: calc(14 * var(--u));
+      line-height: calc(20 * var(--u));
+      white-space: nowrap;
+    }
+    .ui-menu-item > .lucide {
+      flex: none;
+      color: var(--muted-foreground);
+    }
+    .ui-menu-item[data-hover] {
+      background: var(--accent);
+      color: var(--accent-foreground);
+    }
+    /* DropdownMenuSeparator: -mx-1 my-1 h-px bg-border. */
+    .ui-menu-line {
+      flex: none;
+      height: calc(1 * var(--u));
+      margin: calc(4 * var(--u)) calc(-4 * var(--u));
+      background: var(--border);
+    }
+  }
+}

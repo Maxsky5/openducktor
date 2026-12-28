@@ -1,20 +1,15 @@
-// The pull request link of a task card in pull-request-link.tsx: open, or merged.
-import { ExternalLink, GitMerge, GitPullRequest } from "lucide-react";
+// The pull request link of a task card in kanban-task-card.tsx: pull-request-link.tsx, open or
+// merged.
 import type { ReactElement } from "react";
-import { flag } from "../flag";
-import { Badge } from "./Badge";
+import { PullRequestLink } from "../studio/PullRequestLink";
+import "./Badge.css";
 
-export function PrBadge({
-  number,
-  merged = false,
-}: {
-  number: number;
-  merged?: boolean;
-}): ReactElement {
+type PrBadgeProps = { number: number; merged?: boolean };
+
+export function PrBadge({ number, merged = false }: PrBadgeProps): ReactElement {
   return (
-    <Badge tone="pr" data-merged={flag(merged)} data-pr-badge>
-      {merged ? <GitMerge /> : <GitPullRequest />}PR #{number}
-      <ExternalLink className="i12" />
-    </Badge>
+    <span className="pr-badge" data-pr-badge="">
+      <PullRequestLink number={number} merged={merged} />
+    </span>
   );
 }

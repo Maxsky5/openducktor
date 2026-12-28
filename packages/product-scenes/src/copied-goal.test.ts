@@ -62,14 +62,9 @@ const { SPEC_PLAN_BUILD_DEFINITION } = await importProduct<{
 }>("packages/workflows/src/builtin/spec-plan-build/definition.ts");
 // SAFETY: runtime-descriptors.ts exports the capabilities of each runtime.
 const runtimes = await importProduct<{
-  CODEX_RUNTIME_CAPABILITIES: Capabilities;
   OPENCODE_RUNTIME_CAPABILITIES: Capabilities;
   CLAUDE_RUNTIME_CAPABILITIES: Capabilities;
 }>("packages/contracts/src/runtime-descriptors.ts");
-// SAFETY: codex-app-server-request-schemas.ts exports the goal states of Codex.
-const { codexAppServerThreadGoalStatusSchema } = await importProduct<{
-  codexAppServerThreadGoalStatusSchema: { options: readonly string[] };
-}>("packages/contracts/src/codex-app-server-request-schemas.ts");
 
 const STATUSES: readonly GoalStatus[] = [
   "active",
@@ -127,11 +122,8 @@ describe("the goal copied from the app", () => {
     expect(actions("active", false)).toEqual(["clear"]);
   });
 
-  test("the runtimes of the scenes can pause a goal, and Codex reports a met goal", () => {
-    expect(GOAL_SESSION.runtime).toBe("codex");
-    expect(runtimes.CODEX_RUNTIME_CAPABILITIES.goals.supportsPauseResume).toBe(true);
-    expect(codexAppServerThreadGoalStatusSchema.options).toContain("complete");
-    expect(COMMAND_SESSION.runtime).toBe("opencode");
+  test("the runtime of the scenes can pause a goal", () => {
+    for (const session of [GOAL_SESSION, COMMAND_SESSION]) expect(session.runtime).toBe("opencode");
     expect(runtimes.OPENCODE_RUNTIME_CAPABILITIES.goals.supportsPauseResume).toBe(true);
     expect(runtimes.CLAUDE_RUNTIME_CAPABILITIES.goals.supportsPauseResume).toBe(false);
   });

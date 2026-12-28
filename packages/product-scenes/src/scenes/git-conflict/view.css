@@ -6,6 +6,12 @@
       --design-width: 960;
       height: calc(520 * var(--u));
     }
+    /* The dialogs fit in the window without a scroll. */
+    @container stage (501px <= width <= 699px) {
+      .gc-window {
+        height: calc(560 * var(--u));
+      }
+    }
     @container stage (width <= 500px) {
       .gc-window {
         --design-width: 440;

@@ -6,7 +6,7 @@ description: Read the changes of a task, comment on diff lines for the Builder, 
 
 The work views show what the agents did on the host.
 
-<Screenshot id="phone-session-menu" alt="A task session with the Session actions menu open: Task Details, Copy Task ID, Changes, Files, Artifacts, CI Checks, and Terminals.">
+<Screenshot id="phone-session-menu" alt="A task session with the Session actions menu open: Task Details, Copy Task ID, Copy Session Link, Changes, Files, Artifacts, CI Checks, Terminals, MCP Servers, and Side chats.">
 
 Open them from the **Session actions** menu of a session, or from the **Work** card of the [task details](/mobile/tasks/#task-details):
 
@@ -46,7 +46,7 @@ When a rebase or a merge stops on a conflict, **Changes** shows the conflicted f
 <Step>In **Changes**, tap a file to show its diff, or open its full diff.</Step>
 <Step>Tap a line. To comment on more lines, tap the last line of the range.</Step>
 <Step>Tap <Action>Comment</Action>, write what to change, and tap <Action>Comment</Action> again. The comment shows **Pending**.</Step>
-<Step>Tap <Action>Send</Action>. The session opens, and your comments go with your next message.</Step>
+<Step>Tap <Action>Send</Action>. The session opens, and your comments show as chips above the message field. They go with your next message.</Step>
 </Steps>
 
 ## Files [#files]
@@ -81,7 +81,7 @@ The phone has no editor.
 
 <AnnotatedScreenshot
   id="phone-terminal"
-  alt="A terminal of the task fieldnotes-170l after ls. Under it, the key bar shows esc, tab, ctrl, alt, and the arrows, then Select all, Copy, Clear, Paste, and the keyboard button."
+  alt="A terminal of the task fieldnotes-170l after ls and bun test, with 4 tests that pass. Under it, the key bar shows esc, tab, ctrl, alt, and the arrows, then Select all, Copy, Clear, Paste, and the keyboard button."
   parts={[
     { at: "close", title: "Close", text: "Closes the terminal. While a command runs, confirm Stop and close." },
     { at: "keys", title: "Keys", text: "esc, tab, ctrl, alt, and the arrows. Scroll the row for ⇧ tab, ⌫, del, and ↵." },
@@ -94,5 +94,5 @@ The phone has no editor.
 
 <Cards>
   <Card title="Tasks" href="/mobile/tasks/">Approve the work or send it back.</Card>
-  <Card title="Review the work on the desktop" href="/coding-sessions/#inspect-work">Learn the work views of the desktop.</Card>
+  <Card title="Review the work on the desktop" href="/coding-sessions/files/#inspect-work">Learn the work views of the desktop.</Card>
 </Cards>

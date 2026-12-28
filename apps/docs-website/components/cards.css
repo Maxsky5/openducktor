@@ -62,3 +62,10 @@ a[data-card="true"]:hover::after {
     transition: none;
   }
 }
+
+/* Six cards make two rows of three, so the second row has no empty place. */
+@media (width >= 768px) {
+  .docs-cards:has(> :nth-child(6):last-child) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

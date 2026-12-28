@@ -1,0 +1,75 @@
+---
+icon: FileDiff
+title: Files and changes
+description: Review the changes of an agent, comment on the lines, open and edit files beside the chat, and use the pages and images that an agent shows.
+---
+
+The right panel of a session shows what the agent changed. You can read, comment, and edit without leaving the conversation.
+
+## Review the changes [#inspect-work]
+
+<Steps>
+<Step>Open the **Diffs** tab. **Branch changes** compares the task branch with its target branch.</Step>
+<Step>To comment on a line, point to it and select <Action>+</Action> in the gutter. Type your comment, then select <Action>Comment</Action>.</Step>
+<Step>Send your next message. The agent gets your comments with it.</Step>
+</Steps>
+
+<AnnotatedScreenshot
+  id="session-diff"
+  alt="The Diffs tab with Branch changes selected. Editor.tsx shows removed and added lines, and the New comment box under line 11 has the Cancel and Comment buttons."
+  parts={[
+    { at: "views", title: "Views", text: "Uncommitted changes, Branch changes, and History." },
+    { at: "changed-files", title: "Changed files", text: "Search the files. Select a file to open its diff." },
+    { at: "diff", title: "Diff", text: "The removed lines in red and the added lines in green." },
+    { at: "comment", title: "Comment", text: "Your comment on line 11. The agent gets it with your next message." },
+  ]}
+/>
+
+If source code appears in one text color, see [Files and diffs in Troubleshooting](/troubleshooting/#files-and-diffs).
+
+## Open and edit a file [#files]
+
+<ProductDemo id="file-tabs" />
+
+Select a file link in a message, or a file in the **Files** tab. The file opens in a tab beside the chat. To find a file by name, select <Action>+</Action> at the end of the tabs, and type in **Search files**.
+
+- The next file that you open takes the place of a tab with an italic name. To keep a tab, double-click its name or edit the file.
+- To save your edits, press <kbd>Cmd</kbd>+<kbd>S</kbd> on macOS or <kbd>Ctrl</kbd>+<kbd>S</kbd> on Windows and Linux. A dot marks a tab with unsaved changes. A reload keeps the tabs, but not the unsaved changes.
+- You can edit a text file of up to 1 MiB. An HTML file also has a <Action>Preview</Action>. Images, audio, and video open in a viewer.
+
+Right-click a file link, a tab, or a file of the panels to open its menu. From the keyboard, press the <kbd>Menu</kbd> key or <kbd>Shift</kbd>+<kbd>F10</kbd>.
+
+- **Open in** opens the file in your editor, and **Open with** lists the other apps that the host finds.
+- **Open with default app** opens the file in the app that your computer uses for its type.
+- **Reveal in Finder**, **Reveal in File Explorer**, or **Reveal in Files** shows the file in the file manager.
+- **Download** saves a copy on this device.
+- **Copy file name**, **Copy relative path**, and **Copy full path** copy the name or the path.
+
+The open and reveal items show only when the app runs on the host computer.
+
+To close several tabs, right-click a tab, then select **Close other tabs**, **Close tabs to the right**, or **Close all tabs**. If a file has unsaved changes, or a terminal runs a command, one question asks before the tabs close.
+
+## Use an interactive page [#html-previews]
+
+An agent can answer with a page that works in the conversation, such as a mockup, a chart, or a comparison. Ask for it:
+
+<AgentMessage>{`
+How does search rank the notes? Answer with an interactive page, so I can try other weights.
+`}</AgentMessage>
+
+<ProductDemo id="html-preview" />
+
+To see the page larger, select <Action>Open full screen</Action> at its top right. There you can try the page at the width of a phone, a tablet, or a desktop, zoom, load it again, and read its source.
+
+The page runs in an isolated frame. It cannot read your files, your app data, or your sign-ins. It can load scripts and images over HTTPS, and a link in it opens in your browser.
+
+## Look at images [#images]
+
+The screenshots and the images that an agent reads or takes show as a strip under its tool call. Select one to open the viewer. You can zoom, go to the next image, copy, or download it.
+
+## Next [#next]
+
+<Cards>
+  <Card title="Web pages" href="/coding-sessions/web-pages/">Open your dev server beside the session, and point the agent to a part of it.</Card>
+  <Card title="Git and pull requests" href="/git-and-pull-requests/">Merge the work or open a pull request.</Card>
+</Cards>

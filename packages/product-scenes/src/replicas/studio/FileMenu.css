@@ -1,0 +1,13 @@
+@layer replica {
+  :where(.stage) {
+    /* w-64. A scene puts the menu at the pointer. */
+    .file-menu {
+      top: 0;
+      left: 0;
+      width: calc(256 * var(--u));
+    }
+    .file-menu-more {
+      margin-left: auto;
+    }
+  }
+}

@@ -179,15 +179,15 @@
       font-size: calc(11.5 * var(--u));
       line-height: calc(16 * var(--u));
     }
-    /* ToolTiming: the run time and the clock time in the foreground color at 75 percent. A line
-       that runs shows no run time. */
+    /* ToolTiming: the run time and the clock time in the muted color. A line that runs shows no run
+       time. */
     .mob-call-timing {
       display: flex;
       flex: 0 0 auto;
       align-items: center;
       gap: calc(8 * var(--u));
       margin-left: auto;
-      color: color-mix(in oklab, var(--foreground) 75%, transparent);
+      color: var(--muted-foreground);
       font-size: calc(11.5 * var(--u));
       line-height: calc(16 * var(--u));
       font-variant-numeric: tabular-nums;

@@ -1,5 +1,13 @@
 @layer replica {
   :where(.stage) {
+    /* DialogContent scrolls, so dialog.css keeps the 10 pixels of its scrollbar free at the right of
+       the header, the body, and the footer. The progress does not scroll. */
+    .fd-dialog:not([data-progress]) {
+      padding-right: calc(10 * var(--u));
+    }
+    .fd-dialog > .sc-close {
+      right: calc(22 * var(--u));
+    }
     /* DialogBody of the fork form: flex flex-col gap-4 px-6 py-4. */
     .fd-body {
       gap: calc(16 * var(--u));

@@ -1,0 +1,39 @@
+@layer views {
+  :where(.stage) {
+    /* The window shows the reply with the passage and the whole second turn in the static frame. */
+    .ct-window {
+      --design-width: 780;
+      flex: none;
+      height: calc(680 * var(--u));
+    }
+    /* A numbered list of a reply, as the prose classes of markdown-renderer.tsx draw it: 22.75
+       pixels before the text, 2 pixels around an item, and muted numbers. */
+    .ct-steps {
+      margin: 0;
+      padding-left: calc(22.75 * var(--u));
+      list-style: decimal;
+    }
+    .ct-steps li {
+      position: relative;
+      margin: calc(2 * var(--u)) 0;
+      padding-left: calc(5.25 * var(--u));
+    }
+    .ct-steps li::marker {
+      color: var(--muted-foreground);
+    }
+    @container stage (width >= 960px) {
+      .ct-window {
+        --design-width: 1040;
+      }
+    }
+    @container stage (width <= 500px) {
+      .ct-window {
+        --design-width: 440;
+        height: calc(800 * var(--u));
+      }
+      .ct-window :is(.ra, .oi, .sh-icon) {
+        display: none;
+      }
+    }
+  }
+}

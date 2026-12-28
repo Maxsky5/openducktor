@@ -61,11 +61,6 @@ export function commandPalette(scene: Scene, root: HTMLElement): CommandPalette 
       item.toggleAttribute("data-selected", item === row);
     if (!row || current === "reply") return;
     label("enter").textContent = data(row, "enter");
-    const { next, edit } = row.dataset;
-    hint("next").hidden = next === undefined;
-    if (next) label("next").textContent = next;
-    hint("edit").hidden = edit === undefined;
-    if (edit) label("edit").textContent = edit;
     hint("tab").hidden = !row.hasAttribute("data-tab");
   };
 
@@ -77,7 +72,7 @@ export function commandPalette(scene: Scene, root: HTMLElement): CommandPalette 
     hint("enter").hidden = next === "reply";
     hint("workspace").hidden = next !== "home" && next !== "search";
     label("close").textContent = next === "home" || next === "search" ? "Close" : "Back";
-    if (next === "reply") for (const name of ["next", "edit", "tab"]) hint(name).hidden = true;
+    if (next === "reply") hint("tab").hidden = true;
     highlight(rows()[0]);
   };
 

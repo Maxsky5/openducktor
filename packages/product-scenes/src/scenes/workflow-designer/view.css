@@ -1,0 +1,64 @@
+@layer views {
+  :where(.stage) {
+    /*
+     * The workflow editor in a window of 1440 by 860 with the collapsed sidebar and the right panel.
+     * The canvas keeps one viewport, the fit of the whole new workflow for the layout of the stage.
+     */
+    .wfds-window {
+      --fit-x: var(--wide-x);
+      --fit-y: var(--wide-y);
+      --fit-zoom: var(--wide-zoom);
+      height: calc(860 * var(--u));
+    }
+    /* The words of a new chat lie over the empty transcript. */
+    .wfds-thread {
+      position: relative;
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
+    }
+    /*
+     * A tablet stage, such as a page of the documentation, drops the sidebar and makes the right
+     * panel narrower, so the text stays large. The body keeps a title bar for the window controls.
+     */
+    @container stage (width <= 959px) {
+      .wfds-window {
+        --design-width: 1150;
+        --fit-x: var(--tablet-x);
+        --fit-y: var(--tablet-y);
+        --fit-zoom: var(--tablet-zoom);
+        height: calc(920 * var(--u));
+      }
+      .wfds-window :is(.rail, .sb-collapsed) {
+        display: none;
+      }
+      .wfds-window > .app-body {
+        padding-top: calc(34 * var(--u));
+        background: var(--sidebar);
+      }
+      .wfds-window .wfe-side {
+        flex-basis: calc(372 * var(--u));
+      }
+    }
+    /*
+     * A phone stage shows the narrow editor in a window 470 design pixels wide: the canvas, and the
+     * chat of the designer under it, without the startup card.
+     */
+    @container stage (width <= 500px) {
+      .wfds-window {
+        --design-width: 470;
+        --fit-x: var(--phone-x);
+        --fit-y: var(--phone-y);
+        --fit-zoom: var(--phone-zoom);
+        height: calc(1050 * var(--u));
+      }
+      .wfds-window .wfe-side {
+        flex-basis: calc(300 * var(--u));
+      }
+      .wfds-window .isu-owner {
+        display: none;
+      }
+    }
+  }
+}

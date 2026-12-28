@@ -1,0 +1,148 @@
+@layer replica {
+  :where(.stage) {
+    /* CARD_CLASS_NAME of comment-card.tsx: flex flex-col text-[13px] leading-5. The box at the
+       selection has the card surface, gap-2.5 p-3 rounded-lg border bg-card, 320 pixels wide, with
+       shadow-lg. */
+    .cit-box,
+    .cit-card {
+      position: absolute;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      font-size: calc(13 * var(--u));
+      line-height: calc(20 * var(--u));
+    }
+    .cit-box {
+      top: 0;
+      left: 0;
+      gap: calc(10 * var(--u));
+      width: calc(320 * var(--u));
+      padding: calc(12 * var(--u));
+      border: calc(1 * var(--u)) solid var(--border);
+      border-radius: calc(12 * var(--u));
+      background: var(--card);
+      box-shadow: var(--shadow-lg);
+    }
+    /* The popover of a chip: w-96 rounded-lg border border-overlay-border bg-popover shadow-lg, with
+       gap-3 p-4. It opens 6 pixels above the chip, and it keeps 8 pixels to the edge of the window,
+       which is 30 pixels from the text of a user bubble. */
+    .cit-card {
+      right: calc(-22 * var(--u));
+      bottom: calc(100% + 6 * var(--u));
+      gap: calc(12 * var(--u));
+      width: calc(384 * var(--u));
+      padding: calc(16 * var(--u));
+      border: calc(1 * var(--u)) solid var(--overlay-border);
+      border-radius: calc(12 * var(--u));
+      background: var(--popover);
+      box-shadow: var(--shadow-lg);
+      color: var(--popover-foreground);
+      transform-origin: 12% 100%;
+    }
+    .cit-title {
+      display: flex;
+      align-items: center;
+      gap: calc(8 * var(--u));
+    }
+    .cit-title b {
+      font-size: calc(14 * var(--u));
+      font-weight: 500;
+      line-height: calc(20 * var(--u));
+    }
+    /* The text field: min-h-20 px-3 py-2 rounded-md border border-field-border bg-card shadow-sm. It
+       has the focus as soon as it opens, so its border is the ring color. */
+    .cit-field {
+      position: relative;
+      display: block;
+      height: calc(80 * var(--u));
+      padding: calc(7 * var(--u)) calc(11 * var(--u));
+      border: calc(1 * var(--u)) solid var(--ring);
+      border-radius: calc(10 * var(--u));
+      background: var(--card);
+      box-shadow: var(--shadow-sm);
+      white-space: pre-wrap;
+    }
+    .cit-field .typed::after {
+      height: calc(16 * var(--u));
+    }
+    .cit-placeholder {
+      position: absolute;
+      top: calc(7 * var(--u));
+      right: calc(11 * var(--u));
+      left: calc(11 * var(--u));
+      color: var(--muted-foreground);
+    }
+    .cit-field[data-filled] .cit-placeholder {
+      display: none;
+    }
+    .cit-grip {
+      position: absolute;
+      right: calc(2 * var(--u));
+      bottom: calc(2 * var(--u));
+      width: calc(9 * var(--u));
+      height: calc(9 * var(--u));
+      fill: none;
+      stroke: var(--muted-foreground);
+    }
+    .replica .cit-grip {
+      stroke-width: 1;
+    }
+    .cit-foot {
+      display: flex;
+      justify-content: space-between;
+    }
+    .cit-foot [data-hover] {
+      background: color-mix(in oklab, var(--primary) 90%, transparent);
+    }
+    /* CitationQuote: relative pl-3 with a bar of 2 pixels at its start edge, and muted compact
+       text. */
+    .cit-quote {
+      position: relative;
+      padding-left: calc(12 * var(--u));
+      color: var(--muted-foreground);
+    }
+    .cit-quote::before {
+      content: "";
+      position: absolute;
+      top: calc(2 * var(--u));
+      bottom: calc(2 * var(--u));
+      left: 0;
+      width: calc(2 * var(--u));
+      border-radius: 999px;
+      background: var(--citation-accent);
+    }
+    .cit-quote ol {
+      margin: 0;
+      padding-left: calc(18 * var(--u));
+      list-style: decimal;
+    }
+    /* The list styles of the Markdown renderer keep the text of an item in the foreground color, so
+       only its number is muted. */
+    .cit-quote li {
+      padding-left: calc(5.6 * var(--u));
+      color: var(--foreground);
+    }
+    .cit-quote li::marker {
+      color: var(--muted-foreground);
+    }
+    /* Show in source: a ghost button h-8 px-3 text-xs with -ml-2, in the muted color. */
+    .cit-source {
+      display: inline-flex;
+      align-items: center;
+      align-self: flex-start;
+      gap: calc(8 * var(--u));
+      height: calc(32 * var(--u));
+      margin-left: calc(-8 * var(--u));
+      padding: 0 calc(12 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      font-weight: 500;
+    }
+    @container stage (width <= 500px) {
+      /* The bubble of a phone stage is 26 pixels from the edge of the window. */
+      .cit-card {
+        right: calc(-18 * var(--u));
+      }
+    }
+  }
+}

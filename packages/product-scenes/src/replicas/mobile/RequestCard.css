@@ -6,7 +6,7 @@
       min-width: 0;
       border: calc(1 * var(--u)) solid var(--input);
       border-radius: calc(16 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       box-shadow: var(--m-shadow-card);
     }
     .mob-request[data-kind="permission"] {
@@ -95,7 +95,7 @@
       padding: 0 calc(12 * var(--u));
       border: calc(1 * var(--u)) solid var(--input);
       border-radius: calc(10 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       color: var(--foreground);
       font-size: calc(13 * var(--u));
       font-weight: 500;

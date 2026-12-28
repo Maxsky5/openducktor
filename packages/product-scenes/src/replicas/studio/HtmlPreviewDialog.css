@@ -1,0 +1,93 @@
+@layer replica {
+  :where(.stage) {
+    /* DialogContent with h-[calc(100dvh-4rem)] max-w-6xl overflow-hidden p-0: the width of the
+       window less the p-4 of the positioner, up to 72rem, and the height of the window less 4rem. */
+    .st-dialog.hd {
+      width: min(calc(1152 * var(--u)), calc(100% - 32 * var(--u)));
+      height: calc(100% - 64 * var(--u));
+      padding: 0;
+      overflow: hidden;
+    }
+    /* DialogHeader with border-b border-border px-4 py-3 pr-12, and a row with gap-3. */
+    .hd-head {
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: calc(12 * var(--u));
+      padding: calc(12 * var(--u)) calc(48 * var(--u)) calc(12 * var(--u)) calc(16 * var(--u));
+      border-bottom: calc(1 * var(--u)) solid var(--border);
+    }
+    .hd-head b {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      font-size: calc(14 * var(--u));
+      font-weight: 500;
+      line-height: calc(24 * var(--u));
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    /* Preview and Source: toggle buttons in the size xs, gap-1. The pressed one takes the accent of
+       the sidebar and a clear border. */
+    .hd-modes {
+      display: flex;
+      flex-shrink: 0;
+      gap: calc(4 * var(--u));
+    }
+    .hd-modes span {
+      display: inline-flex;
+      align-items: center;
+      height: calc(24 * var(--u));
+      padding: 0 calc(8 * var(--u));
+      border: calc(1 * var(--u)) solid var(--button-border);
+      border-radius: calc(10 * var(--u));
+      background: var(--button-surface);
+      font-size: calc(12 * var(--u));
+      font-weight: 500;
+    }
+    .hd-modes span[data-pressed] {
+      border-color: transparent;
+      background: var(--sidebar-accent);
+      color: var(--sidebar-accent-foreground);
+    }
+    /* The bar of HtmlPreviewViewport: justify-between gap-1 border-b border-border px-2 py-1, with
+       ghost buttons 28 pixels tall. */
+    .hd-bar {
+      display: flex;
+      flex: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: calc(4 * var(--u));
+      padding: calc(4 * var(--u)) calc(8 * var(--u));
+      border-bottom: calc(1 * var(--u)) solid var(--border);
+      font-size: calc(12 * var(--u));
+      font-weight: 500;
+    }
+    .hd-bar-width {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(6 * var(--u));
+      height: calc(28 * var(--u));
+      padding: 0 calc(8 * var(--u));
+    }
+    .hd-bar-width > .lucide:last-child {
+      color: var(--muted-foreground);
+    }
+    .hd-zoom {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(2 * var(--u));
+    }
+    .hd-zoom-percent {
+      width: calc(56 * var(--u));
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+    }
+    .hd-bar-icon {
+      display: grid;
+      place-items: center;
+      width: calc(28 * var(--u));
+      height: calc(28 * var(--u));
+    }
+  }
+}

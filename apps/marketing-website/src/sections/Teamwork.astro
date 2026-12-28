@@ -1,0 +1,36 @@
+---
+import SceneTabs from "../ui/SceneTabs.astro";
+import WideHead from "../ui/WideHead.astro";
+---
+
+<section id="teamwork" class="section teamwork" aria-labelledby="teamwork-title">
+  <div class="wrap-wide">
+    <WideHead eyebrow="Agents together" id="teamwork-title">
+      <Fragment slot="title">One agent can ask another one for help.</Fragment>
+      Codex builds, Claude Code reviews, and you read one session. An agent can give a part of its
+      work to a model of another runtime, and it gets the result when that work is done. You can
+      also move a session to another runtime and keep the conversation.
+    </WideHead>
+    <SceneTabs
+      name="teamwork"
+      label="Agents together"
+      tabs={[
+        {
+          scene: { name: "delegate" },
+          label: "Delegate",
+          text: "Type @ and a model of any runtime, and say what to delegate. The parent agent continues its own work.",
+        },
+        {
+          scene: { name: "side-chat" },
+          label: "Side chat",
+          text: "Type /side and a question while the agent works. The answer comes in a tab beside the session.",
+        },
+        {
+          scene: { name: "handoff" },
+          label: "Switch runtime",
+          text: "Select a model of another runtime. Your next message continues the session there, in the same checkout.",
+        },
+      ]}
+    />
+  </div>
+</section>

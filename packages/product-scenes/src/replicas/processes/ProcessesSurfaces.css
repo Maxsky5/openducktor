@@ -135,7 +135,11 @@
       bottom: calc(6 * var(--u));
       width: calc(10 * var(--u));
       height: calc(10 * var(--u));
-      color: color-mix(in oklab, var(--muted-foreground) 60%, transparent);
+      color: color-mix(
+        in oklab,
+        var(--muted-foreground) min(100%, calc(60% + var(--faint-lift) * 100%)),
+        transparent
+      );
       background:
         linear-gradient(135deg, transparent 42%, currentColor 42% 52%, transparent 52%),
         linear-gradient(135deg, transparent 72%, currentColor 72% 82%, transparent 82%);

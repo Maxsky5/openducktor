@@ -5,23 +5,26 @@
 // request waits, the card has the warning outline and the placeholder says Waiting. Stop shows in
 // both states. A scene changes `data-activity` with composerActivity of
 // replicas/shell/composer.ts. A scene types a draft into `data-typed` and sets `data-draft` on the
-// card: the draft and its caret replace the placeholder and Send opens.
+// card: the draft and its caret replace the placeholder and Send opens. The diff comments that go
+// with the next message show as chips at the top of the card, and they open Send too.
 import { ChevronsUpDown, Paperclip, SendHorizontal } from "lucide-react";
 import type { CSSProperties, ReactElement, ReactNode } from "react";
-import { modelName } from "../../sample/models";
+import { effortLabel, modelName } from "../../sample/models";
 import type { Session } from "../../sample/sessions";
 import { Ray } from "../ui/Ray";
 import { RuntimeIcon } from "../ui/RuntimeIcon";
 import type { Activity } from "../vocabulary";
+import { type FeedbackComment, FeedbackChips } from "./FeedbackChip";
 import "./MobileComposer.css";
 
 /**
- * The placeholders of the field: the compact mobile trigger labels of composer-presentation.ts for
- * a runtime with file search, commands, and skills, and the word of session-composer.tsx while a
- * request waits.
+ * The placeholders of the field: the compact trigger labels of composer-presentation.ts, and the
+ * word of session-composer.tsx while a request waits. Every runtime searches files and offers
+ * commands and skills. The host offers the models of the other runtimes, and `#` finds pull
+ * requests.
  */
 export const COMPOSER_PLACEHOLDERS = {
-  ready: "@ files · / commands · $ skills",
+  ready: "@ files, models · / commands · $ skills · # PRs",
   waiting: "Waiting",
 } as const;
 
@@ -30,22 +33,18 @@ type MobileComposerProps = {
   activity: Activity;
   /** The Message Queue on the top edge of the card, as `QueuePanel` of MessageQueue.tsx. */
   queue?: ReactNode;
-  /** The notice at the top of the card, such as the pending review comments. */
-  notice?: ReactNode;
   /**
-   * The review comments that go with the next message. Their count sits on the corner of Send
-   * while the card has `data-comments`, and Send opens then. The card has it when the count is
-   * above 0, and a scene removes it when the message goes.
+   * The diff comments that go with the next message. The card has `data-comments` while it holds
+   * them, and a scene removes it when the message goes.
    */
-  pendingCount?: number;
+  comments?: readonly FeedbackComment[];
 };
 
 export function MobileComposer({
   session,
   activity,
   queue,
-  notice,
-  pendingCount = 0,
+  comments = [],
 }: MobileComposerProps): ReactElement {
   const meter: CSSProperties & { "--used": number } = { "--used": session.used };
   return (
@@ -56,10 +55,10 @@ export function MobileComposer({
         data-activity={activity}
         data-composer=""
         data-feedback="none"
-        data-comments={pendingCount > 0 ? "" : undefined}
+        data-comments={comments.length > 0 ? "" : undefined}
       >
         <Ray className="mob-composer-ray" />
-        {notice}
+        {comments.length > 0 && <FeedbackChips comments={comments} pending />}
         <p className="mob-composer-field">
           <span className="mob-composer-typed" data-typed="" />
           <span className="mob-caret" />
@@ -78,7 +77,7 @@ export function MobileComposer({
             <span className="mob-composer-model">
               <RuntimeIcon kind={session.runtime} />
               <span className="mob-composer-model-name">{modelName(session)}</span>
-              <span className="mob-composer-effort">· {session.effort}</span>
+              <span className="mob-composer-effort">· {effortLabel(session.effort)}</span>
               <ChevronsUpDown />
             </span>
           </span>
@@ -97,15 +96,8 @@ export function MobileComposer({
             <span className="mob-composer-stop" data-stop="" data-feedback="scale">
               <i />
             </span>
-            <span className="mob-composer-send-holder">
-              <span className="mob-composer-send" data-send="" data-feedback="scale">
-                <SendHorizontal />
-              </span>
-              {pendingCount > 0 && (
-                <span className="mob-composer-count" data-send-count="">
-                  {pendingCount}
-                </span>
-              )}
+            <span className="mob-composer-send" data-send="" data-feedback="scale">
+              <SendHorizontal />
             </span>
           </span>
         </div>

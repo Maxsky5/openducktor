@@ -56,4 +56,17 @@ export const VIEWS = {
   usage: async () => (await import("./scenes/usage/view")).UsageView,
   processes: async () => (await import("./scenes/processes/view")).ProcessesView,
   "workflow-editor": TOUR_VIEWS["workflow-editor"],
+  anywhere: async () => (await import("./scenes/anywhere/view")).AnywhereView,
+  delegate: async () => (await import("./scenes/delegate/view")).DelegateView,
+  "side-chat": async () => (await import("./scenes/side-chat/view")).SideChatView,
+  handoff: async () => (await import("./scenes/handoff/view")).HandoffView,
+  "file-tabs": async () => (await import("./scenes/file-tabs/view")).FileTabsView,
+  "terminal-output": async () => (await import("./scenes/terminal-output/view")).TerminalOutputView,
+  "html-preview": async () => (await import("./scenes/html-preview/view")).HtmlPreviewView,
+  cite: async () => (await import("./scenes/cite/view")).CiteView,
+  "agent-assets": async () => (await import("./scenes/agent-assets/view")).AgentAssetsView,
+  "team-share": async () => (await import("./scenes/team-share/view")).TeamShareView,
+  "workflow-designer": async () =>
+    (await import("./scenes/workflow-designer/view")).WorkflowDesignerView,
+  snooze: async () => (await import("./scenes/snooze/view")).SnoozeView,
 } as const satisfies SceneViewLoaders;

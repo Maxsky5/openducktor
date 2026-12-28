@@ -1,0 +1,32 @@
+@layer views {
+  :where(.stage) {
+    /*
+     * The open sidebar next to a chat. The window is tall enough for the four groups of the list,
+     * so the row stays in view on its way down and up.
+     */
+    .nz-window {
+      --design-width: 1040;
+      --window-height: 720;
+    }
+    /* The story is in the sidebar, so a tablet stage keeps it and drops the workspace rail. */
+    @container stage (width <= 959px) {
+      .nz-window {
+        --design-width: 984;
+      }
+      .nz-window .rail {
+        display: none;
+      }
+    }
+    /* A phone stage shows only the sidebar. */
+    @container stage (width <= 500px) {
+      .nz-window {
+        --design-width: 400;
+        --window-height: 760;
+      }
+      .nz-window .toast-stack {
+        right: calc(16 * var(--u));
+        width: calc(100% - 32 * var(--u));
+      }
+    }
+  }
+}

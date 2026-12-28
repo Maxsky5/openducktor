@@ -58,16 +58,16 @@ test("the header links go to their sections below the sticky header", async ({
   expect(hrefs).toEqual([
     "#workflow",
     "#palette",
-    "#features",
+    "#sessions",
+    "#mobile",
     "#oversight",
-    "#local",
     "#install",
     "#faq",
   ]);
   for (const href of hrefs) await expect(page.locator(href)).toHaveCount(1);
   test.skip(!testInfo.project.name.startsWith("desktop"), "The phone header has no section links.");
   for (const [name, heading] of [
-    ["Local", "#local-title"],
+    ["Mobile", "#mobile-title"],
     ["FAQ", "#faq-title"],
   ] as const) {
     await page
@@ -103,6 +103,17 @@ test("the opening links to each terminal install below the sticky header", async
     const terminalTop = await terminal.evaluate((element) => element.getBoundingClientRect().top);
     expect(terminalTop).toBeGreaterThanOrEqual(headerBottom);
   }
+});
+
+test("the page keeps its height when the browser skips the windows that are far away", async ({
+  page,
+}) => {
+  // A smooth scroll to a section ends at the place that the page had when it started. A section
+  // that gets another height when it comes on the screen moves the sections after it.
+  const height = (): Promise<number> => page.evaluate(() => document.documentElement.scrollHeight);
+  const skipped = await height();
+  await page.addStyleTag({ content: "* { content-visibility: visible !important; }" });
+  expect(await height()).toBe(skipped);
 });
 
 test("light is the default even on dark systems; the switch changes the page and the product views", async ({

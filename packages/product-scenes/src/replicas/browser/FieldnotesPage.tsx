@@ -95,7 +95,7 @@ function EmptyArt(): ReactElement {
 
 function NotebookNav(): ReactElement {
   return (
-    <nav className="fn-nav">
+    <div className="fn-nav">
       <div className="fn-brand">
         <svg className="fn-logo" viewBox="0 0 24 24" aria-hidden="true">
           <rect width="24" height="24" rx="7" fill="#5100ff" />
@@ -130,7 +130,7 @@ function NotebookNav(): ReactElement {
         <span className="fn-avatar">JL</span>
         <span className="fn-account-name">June Lee</span>
       </div>
-    </nav>
+    </div>
   );
 }
 
@@ -144,38 +144,38 @@ export function FieldnotesPage({
     <div className="fn" data-fn-page="" data-notebook={notebook} data-version={version}>
       <NotebookNav />
       <main className="fn-main" data-fn-main="">
-        <header className="fn-top">
-          <h1 className="fn-title" data-for="inbox">
+        <div className="fn-top">
+          <strong className="fn-title" data-for="inbox">
             Inbox <span className="fn-title-count">12 notes</span>
-          </h1>
-          <h1 className="fn-title" data-for="travel">
+          </strong>
+          <strong className="fn-title" data-for="travel">
             Travel <span className="fn-title-count">0 notes</span>
-          </h1>
+          </strong>
           <span className="fn-search" data-fn="search">
             <Search className="fn-search-icon" />
             <span className="fn-search-text">Search notes</span>
             <span className="fn-search-query typed" data-fn-query="" />
             <kbd className="fn-kbd">⌘K</kbd>
           </span>
-        </header>
-        <section className="fn-notes" data-for="inbox">
+        </div>
+        <div className="fn-notes" data-for="inbox">
           {NOTES.map(({ title, line, date }) => (
-            <article className="fn-note" data-fn-note="" key={title}>
+            <div className="fn-note" data-fn-note="" key={title}>
               <div className="fn-note-head">
-                <h3 className="fn-note-title" data-fn-note-title="">
+                <strong className="fn-note-title" data-fn-note-title="">
                   {title}
-                </h3>
+                </strong>
                 <span className="fn-note-date">{date}</span>
               </div>
               <p className="fn-note-line">{line}</p>
-            </article>
+            </div>
           ))}
-        </section>
-        <section className="fn-empty" data-for="travel">
+        </div>
+        <div className="fn-empty" data-for="travel">
           <EmptyArt />
-          <h2 className="fn-empty-title" data-fn="empty-title">
+          <strong className="fn-empty-title" data-fn="empty-title">
             This notebook is empty
-          </h2>
+          </strong>
           <p className="fn-empty-subtitle" data-fn="empty-subtitle">
             {EMPTY_SUBTITLE}
           </p>
@@ -188,7 +188,7 @@ export function FieldnotesPage({
               Import notes
             </span>
           </div>
-        </section>
+        </div>
       </main>
     </div>
   );

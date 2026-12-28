@@ -81,6 +81,7 @@ export function AnnotatedScreenshot({
             <span
               key={at}
               className="docs-part-box"
+              data-pin={box.pin}
               style={{
                 left: percent(box.x),
                 top: percent(box.y),

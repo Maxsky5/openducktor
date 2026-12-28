@@ -1,63 +1,93 @@
 @layer replica {
   :where(.stage) {
-    /* A Sonner toast as the desktop app configures it. */
+    /* A Sonner toast as sonner.tsx in packages/frontend/src/components/ui configures it. The rules
+       of Sonner are outside the cascade layers of the app, so its padding, border, shadow, font, and
+       line heights win over the classes of the app. The content and Open stack in one column with
+       the notificationClassNames of sonner-feedback.ts. */
     .toast {
       position: relative;
-      display: grid;
+      display: flex;
+      flex-direction: column;
       gap: calc(6 * var(--u));
       padding: calc(16 * var(--u));
-      padding-right: calc(44 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(8 * var(--u));
-      background: color-mix(in oklab, var(--card) 95%, transparent);
+      background: var(--card);
+      box-shadow: 0 calc(4 * var(--u)) calc(12 * var(--u)) rgb(0 0 0 / 0.1);
       color: var(--foreground);
-      box-shadow:
-        0 calc(20 * var(--u)) calc(25 * var(--u)) calc(-5 * var(--u))
-          color-mix(in oklab, var(--foreground) 10%, transparent),
-        0 calc(8 * var(--u)) calc(10 * var(--u)) calc(-6 * var(--u))
-          color-mix(in oklab, var(--foreground) 10%, transparent);
-      backdrop-filter: blur(calc(8 * var(--u)));
-      line-height: 1.43;
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     }
-    .toast strong {
-      display: block;
+    .toast-content {
+      display: flex;
+      flex-direction: column;
+      gap: calc(2 * var(--u));
+      min-width: 0;
+    }
+    /* The title: text-sm, with pr-7 for the close button. */
+    .toast-title {
+      padding-right: calc(28 * var(--u));
       font-size: calc(14 * var(--u));
-      font-weight: 600;
+      font-weight: 500;
+      line-height: 1.5;
     }
-    .toast p {
-      font-size: calc(12 * var(--u));
-      line-height: 1.33;
+    /* The description: text-xs text-muted-foreground. */
+    .toast-text {
       color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      line-height: 1.4;
     }
+    /* Open: !h-9 !w-full !rounded-md !text-xs !font-medium, with gap-2 and a size-3.5 icon. */
     .toast-open {
       display: flex;
       align-items: center;
       justify-content: center;
       gap: calc(8 * var(--u));
-      width: calc(100% + 28 * var(--u));
+      width: 100%;
       height: calc(36 * var(--u));
-      margin-top: calc(6 * var(--u));
-      border-radius: calc(6 * var(--u));
+      border-radius: calc(10 * var(--u));
       background: var(--primary);
       color: var(--primary-foreground);
       font-size: calc(12 * var(--u));
       font-weight: 500;
     }
-    /* A success toast: border-l-4 border-l-success-accent, and the Sonner icon in the 16 pixel slot
-       with margins of -3 and 4 pixels, before the title and the description, gap 6px. */
-    .toast[data-kind="success"] {
-      display: flex;
-      align-items: center;
-      gap: calc(6 * var(--u));
-      border-left: calc(4 * var(--u)) solid var(--success-accent);
+    /* The close button: !size-7 at !right-3 !top-3, with the round edge and the 12 pixel icon of
+       Sonner. */
+    .toast-close {
+      position: absolute;
+      top: calc(12 * var(--u));
+      right: calc(12 * var(--u));
+      display: grid;
+      place-items: center;
+      width: calc(28 * var(--u));
+      height: calc(28 * var(--u));
+      border: calc(1 * var(--u)) solid var(--border);
+      border-radius: 50%;
+      background: var(--card);
+      color: var(--foreground);
     }
+    .toast-close > .lucide {
+      width: calc(12 * var(--u));
+      height: calc(12 * var(--u));
+      stroke-width: 1.5;
+    }
+    /* The feedback of an action: one row with the icon, the content, and the action button, all on
+       the first line with !items-start. */
+    .toast[data-kind="success"] {
+      flex-direction: row;
+      align-items: flex-start;
+    }
+    .toast[data-kind="success"] > .toast-content {
+      flex: 1;
+    }
+    /* The icon: mt-0.5 text-success-accent in the 16 pixel slot of Sonner with its margins of -3
+       and 4 pixels. */
     .toast-icon {
       display: flex;
       flex: none;
       align-items: center;
       width: calc(16 * var(--u));
       height: calc(16 * var(--u));
-      margin: 0 calc(4 * var(--u)) 0 calc(-3 * var(--u));
+      margin: calc(2 * var(--u)) calc(4 * var(--u)) 0 calc(-3 * var(--u));
       color: var(--success-accent);
     }
     .toast-icon > svg {
@@ -66,44 +96,24 @@
       height: calc(20 * var(--u));
       margin-left: calc(-1 * var(--u));
     }
-    .toast-text {
-      display: grid;
-      flex: 1;
-      gap: calc(6 * var(--u));
-      min-width: 0;
-    }
-    /* The action button of Sonner: h-6 px-2 rounded text-xs font-medium at the end of the row,
-       in !bg-primary !text-primary-foreground. */
+    /* The action button: !h-7 !rounded-md !px-3 !text-xs, 4 pixels up and 32 pixels before the edge,
+       clear of the close button. The title needs no room of its own next to it. */
     .toast-action {
       display: flex;
       flex: none;
       align-items: center;
-      height: calc(24 * var(--u));
-      margin-left: auto;
-      padding: 0 calc(8 * var(--u));
-      border-radius: calc(4 * var(--u));
+      height: calc(28 * var(--u));
+      margin: calc(-4 * var(--u)) calc(32 * var(--u)) 0 auto;
+      padding: 0 calc(12 * var(--u));
+      border-radius: calc(10 * var(--u));
       background: var(--primary);
       color: var(--primary-foreground);
       font-size: calc(12 * var(--u));
       font-weight: 500;
       white-space: nowrap;
     }
-    .toast-close {
-      position: absolute;
-      top: calc(12 * var(--u));
-      right: calc(12 * var(--u));
-      display: grid;
-      place-items: center;
-      width: calc(24 * var(--u));
-      height: calc(24 * var(--u));
-      border: calc(1 * var(--u)) solid var(--border);
-      border-radius: calc(6 * var(--u));
-      background: var(--card);
-      color: var(--muted-foreground);
-    }
-    .toast-close .lucide {
-      width: calc(14 * var(--u));
-      height: calc(14 * var(--u));
+    .toast:has(.toast-action) .toast-title {
+      padding-right: 0;
     }
   }
 }

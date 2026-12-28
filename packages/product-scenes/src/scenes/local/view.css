@@ -13,6 +13,10 @@
         --design-width: 420;
         height: calc(820 * var(--u));
       }
+      /* The version has no room beside the name of a runtime and its two states. */
+      .diag-sheet .diag-title code {
+        display: none;
+      }
     }
   }
 }

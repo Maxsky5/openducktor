@@ -6,7 +6,11 @@ import { CONFIG_PATH, taskId, WORKSPACE } from "./workspace";
 export const TASK_BRANCH = "odt/fieldnotes-k3x9-open-search-shortcut";
 
 /** The default worktree of a task: <config directory>/worktrees/<workspace id>/<task id>. */
-export const WORKTREE_PATH = `${CONFIG_PATH}/worktrees/${WORKSPACE}/${taskId("k3x9")}`;
+export const worktreePath = (task: string): string =>
+  `${CONFIG_PATH}/worktrees/${WORKSPACE}/${taskId(task)}`;
+
+/** The worktree of the sample task. */
+export const WORKTREE_PATH = worktreePath("k3x9");
 
 /** A tool that opens a worktree, with the fallback icon that the product shows without an app icon. */
 export type OpenInTool = { label: string; icon: "folder" | "terminal" | "app" };

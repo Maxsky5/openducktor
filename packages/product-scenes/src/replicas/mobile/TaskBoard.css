@@ -19,7 +19,8 @@
       gap: calc(8 * var(--u));
       min-width: 0;
     }
-    /* The active workspace tile: 28 points on the sidebar accent, with the card shadow. */
+    /* The active workspace tile: 28 points in the active colors of the desktop rail, with the card
+       shadow. */
     .mob-board-tile {
       display: flex;
       flex: 0 0 auto;
@@ -28,8 +29,8 @@
       width: calc(28 * var(--u));
       height: calc(28 * var(--u));
       border-radius: calc(8 * var(--u));
-      background: var(--sidebar-accent);
-      color: var(--sidebar-accent-foreground);
+      background: var(--workspace-rail-tile-active);
+      color: var(--workspace-rail-tile-active-foreground);
       box-shadow: var(--m-shadow-card);
       font-size: calc(11 * var(--u));
       font-weight: 600;

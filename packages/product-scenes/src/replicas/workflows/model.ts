@@ -47,6 +47,13 @@ export type CanvasState = {
 /** The route of one transition line: its SVG path and its label box. */
 export type LineRoute = { readonly path: string; readonly label: Box };
 
+/**
+ * Who sends a transition, which picks the icon of its label: senderLook of sender-icon.tsx. A board
+ * button has the pointer, the built-in Builder has its role icon, and a custom role without an icon
+ * has the robot.
+ */
+export type LineSender = "button" | "builder" | "agent";
+
 /** A transition line: what its label says and how it looks when the frame starts. */
 export type CanvasLine = {
   readonly id: string;
@@ -54,6 +61,8 @@ export type CanvasLine = {
   readonly text: string;
   /** A button or an agent sends the transition. Else the line is dotted. */
   readonly triggered: boolean;
+  /** Who sends the transition. The default is a board button. */
+  readonly sender?: LineSender;
 };
 
 /** How a box or a line shows against the selection, as CanvasEmphasis of state-node.tsx. */

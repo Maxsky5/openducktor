@@ -51,6 +51,8 @@
       color: var(--muted-foreground);
       font-family: var(--mono);
       font-size: calc(12 * var(--u));
+      font-weight: 400;
+      line-height: calc(16 * var(--u));
       text-overflow: ellipsis;
       white-space: nowrap;
     }
@@ -82,12 +84,12 @@
       display: inline-flex;
       flex: 0 0 auto;
       align-items: center;
-      gap: calc(6 * var(--u));
+      gap: calc(8 * var(--u));
       height: calc(32 * var(--u));
       padding: 0 calc(12 * var(--u));
-      border: calc(1 * var(--u)) solid var(--input);
+      border: calc(1 * var(--u)) solid var(--button-border);
       border-radius: calc(10 * var(--u));
-      background: var(--card);
+      background: var(--button-surface);
       color: var(--foreground);
       font-size: calc(12 * var(--u));
       font-weight: 500;

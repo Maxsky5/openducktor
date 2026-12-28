@@ -73,7 +73,7 @@
       height: calc(40 * var(--u));
       border: calc(1 * var(--u)) solid color-mix(in oklab, var(--info-border) 60%, transparent);
       border-radius: calc(12 * var(--u));
-      background: color-mix(in oklab, var(--card) 70%, transparent);
+      background: color-mix(in oklab, var(--raised) 70%, transparent);
       color: var(--info-muted);
     }
     .mob-approve-tone-icon .lucide {

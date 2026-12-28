@@ -1,0 +1,62 @@
+@layer views {
+  :where(.stage) {
+    /*
+     * File tabs: a session page cropped to the top bar, the chat, and the right panel. The visitor
+     * made the right panel wider, so the code lines keep their length.
+     */
+    .ft-window {
+      --design-width: 1100;
+      height: calc(620 * var(--u));
+    }
+    .ft-window .tpage-right {
+      flex-basis: 46%;
+    }
+    .ft-tab-view {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .ft-tab-view[hidden] {
+      display: none;
+    }
+    /* The static frame has no pointer, so the menu sits under the first link of the reply. The
+       timeline puts it at the pointer. */
+    .ft-window .file-menu {
+      top: calc(256 * var(--u));
+      left: calc(86 * var(--u));
+    }
+    .ft-back {
+      display: none;
+    }
+    /*
+     * A phone stage shows the chat, or the right panel over it with Back to workspace, as a narrow
+     * window shows one panel at a time. A scene switches data-focus.
+     */
+    @container stage (width <= 500px) {
+      .ft-window {
+        --design-width: 440;
+        height: calc(640 * var(--u));
+      }
+      .ft-window .file-menu {
+        top: calc(289 * var(--u));
+      }
+      .ft-window .ft-back {
+        display: inline-flex;
+        flex: none;
+      }
+      .ft-window[data-focus="panel"] .tpage-chat,
+      .ft-window:not([data-focus="panel"]) .tpage-right,
+      .ft-window .ui-handle {
+        display: none;
+      }
+      .ft-window .tpage-right {
+        flex: 1;
+      }
+      .ft-window :is([data-ptab="diffs"], [data-ptab="files"]) {
+        display: none;
+      }
+    }
+  }
+}

@@ -1,0 +1,47 @@
+@layer replica {
+  :where(.stage) {
+    /* SettingsSectionPicker in the header: min-w-0 max-w-64 flex-1, between the title and Close. */
+    .cset-head {
+      gap: calc(12 * var(--u));
+    }
+    .cset-section {
+      flex: 1;
+      max-width: calc(256 * var(--u));
+    }
+    .cset-section.ui-combobox {
+      height: calc(32 * var(--u));
+    }
+    /* RepositorySidebar under the lg breakpoint: flex items-center gap-2 border-b bg-pane p-2. */
+    .cset-bar {
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      padding: calc(8 * var(--u));
+      border-bottom: calc(1 * var(--u)) solid var(--border);
+      background: var(--pane);
+    }
+    .cset-bar > .ui-combobox {
+      flex: 1 1 0;
+    }
+    /* WorkspaceTile, size xs: size-5 with text-[0.5625rem] font-semibold. */
+    .cset-tile {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: calc(20 * var(--u));
+      height: calc(20 * var(--u));
+      border-radius: calc(10 * var(--u));
+      background: var(--workspace-rail-tile);
+      box-shadow: var(--shadow-sm);
+      font-size: calc(9 * var(--u));
+      font-weight: 600;
+    }
+    /* The pane scrolls in the app. */
+    .cset-pane {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+  }
+}

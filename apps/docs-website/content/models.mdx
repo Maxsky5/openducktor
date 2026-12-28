@@ -18,13 +18,13 @@ On desktop or web, open **Settings** > **Agent runtimes**. Select a harness and 
 <Step>Select <Action>Save settings</Action> to apply the changes or **Cancel** to discard them.</Step>
 </Steps>
 
-<Screenshot id="settings-models" alt="The OpenCode profile with the model list open. The profile and provider each show an enabled count. Switches turn individual models on and off." />
+<Screenshot id="settings-models" alt="The OpenCode profile with the model list open. The profile and provider each show an enabled count. A switch turns each model on or off, and three models are off." />
 
 All workspaces on the same runner use the choices for that profile. New models start enabled. A disabled model stays disabled if the provider removes it and adds it again.
 
 **Enable all** also enables unavailable models when they return. The menu shows how many saved choices this affects. To reverse a bulk change, select **Undo** before you change another model or leave the profile.
 
-A change to this list keeps the runtime running. The model picker, favorites, [model mentions](/coding-sessions/#delegate), and agent searches show only enabled models. Enable a model again to see its saved favorite.
+A change to this list keeps the runtime running. The model picker, favorites, [model mentions](/coding-sessions/subagents/#delegate), and agent searches show only enabled models. Enable a model again to see its saved favorite.
 
 You can continue a session on its current model, including queued messages. To start a new session, fork, switch models, or delegate work, select an enabled model.
 
@@ -67,7 +67,7 @@ A new task session uses the first model that is set.
 
 <AnnotatedScreenshot
   id="session-model-picker"
-  alt="The model picker of a Claude session. The left column shows Favorites and one icon for each harness. The Claude list shows the starred models Opus 5.5 and Haiku 5.5 first. The bottom bar shows Effort at high and Speed at Fast."
+  alt="The model picker of a Claude session. The left column shows Favorites and one icon for each harness. The Claude list shows the starred models Haiku 5.5 and Opus 5.5 first, and Opus 5.5 is selected. The bottom bar shows Effort at High and Speed at Fast."
   parts={[
     { at: "favorites", title: "Favorites", text: "The models that you starred, from all harnesses." },
     { at: "harnesses", title: "Harnesses", text: "One icon for each harness. Select one to see its models." },
@@ -82,7 +82,7 @@ The start dialog, the composer, and Settings use the same picker. When you have 
 
 <AnnotatedScreenshot
   id="session-composer-model"
-  alt="The composer of a Claude session. Under the message box, one model button shows Opus 5.5, the effort high, and a lightning icon for Fast."
+  alt="The composer of a Claude session. Under the message, one model button shows Opus 5.5, the effort High, and a lightning icon for Fast."
   parts={[
     { at: "model", title: "Model", text: "Opens the picker. Select a model for the next message." },
     { at: "effort", title: "Effort", text: "How much the model thinks before it answers." },
@@ -96,19 +96,23 @@ The start dialog, the composer, and Settings use the same picker. When you have 
 
 For the options of each harness, see [What each harness supports](/harnesses/#capabilities).
 
-A change in the composer applies to the next turn.
+A change in the composer applies to the next turn. While Codex works, it applies to the running turn when Codex accepts it. Otherwise, a notice tells you that the change waits for the next turn.
 
 ## Continue a session in another harness [#runtime-handoff]
 
 You can move a session to a model of another harness or another runtime profile of the same harness. The target profile continues in the same checkout, with the same role.
 
+<ProductDemo id="handoff" />
+
 <Steps>
 <Step>In the composer of a session, open the model picker. On mobile, open **Message options** first.</Step>
-<Step>Select a model of another harness. The composer shows the two harnesses and the earlier content that the new harness gets.</Step>
+<Step>Select a model of another harness. To set its effort at the same time, select an effort bar in the row of the model. **Handoff pending** shows above the composer, with the two models.</Step>
 <Step>Wait until the agent and its subagents stop. Answer the pending requests, clear the queue, then send your message.</Step>
 </Steps>
 
-The transcript marks the switch, and tells you if the earlier content did not fit. To cancel before you send, select <Action>Cancel</Action>, or a model of the current harness. If the switch does not complete, see [Troubleshooting](/troubleshooting/#handoff-not-delivered).
+The new harness can get your earlier messages and some of the chat activity. The transcript marks the switch, and tells you if the earlier content did not fit.
+
+To cancel before you send, select <Action>Cancel</Action>, or a model of the current harness. Your draft stays in the composer until the new harness accepts it. If the switch does not complete, see [Troubleshooting](/troubleshooting/#handoff-not-delivered).
 
 ## Next [#next]
 

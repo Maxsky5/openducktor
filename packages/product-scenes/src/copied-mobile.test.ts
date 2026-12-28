@@ -9,14 +9,14 @@ import { REQUEST_LABELS } from "./replicas/mobile/RequestCard";
 import { SCAN_HINT } from "./replicas/mobile/ScanScreen";
 import { APP_VERSION_LABEL, SETUP_TEXT } from "./replicas/mobile/SetupScreen";
 import { TAB_BAR_EDGE } from "./replicas/mobile/TabBar";
+import { TOAST_ICONS } from "./replicas/mobile/MobileToast";
 import { switchStatus } from "./replicas/settings/RemoteControl";
 import {
   PAIRING_CODE_LIFETIME_MS,
   REMOTE_HTTP_WARNING,
 } from "./replicas/settings/remote-control-text";
 import { navGroupViews } from "./replicas/shell/nav";
-import { PHONE_SESSIONS } from "./sample/mobile";
-import { REQUEST } from "./scenes/mobile-needs-you/sample";
+import { PHONE_SESSIONS, BUILDER_REQUEST } from "./sample/mobile";
 import * as question from "./scenes/mobile-question/sample";
 import { SEND_ACTIONS } from "./scenes/mobile-steer/sample";
 import { importProduct, readProduct } from "./test-support/product-source";
@@ -24,6 +24,12 @@ import { importProduct, readProduct } from "./test-support/product-source";
 type Outcome = "approve_once" | "approve_turn" | "approve_session" | "approve_always" | "reject";
 type QuestionRequest = { requestId: string; questions: readonly (typeof question.QUESTION)[] };
 type DraftEntry = { selectedOptionValues: string[]; freeText: string; useFreeText: boolean };
+type PromptInput = {
+  supportsFileSearch: boolean;
+  supportsSubagentReferences: boolean;
+  supportsSlashCommands: boolean;
+  supportsSkillReferences: boolean;
+};
 type FlowAction = { kind: string; label: string; enabled?: boolean };
 
 // SAFETY: session-navigation-entry-labels.ts exports these labels, and a missing export fails the
@@ -72,6 +78,7 @@ const approvals = await importProduct<{
 }>("packages/frontend-core/src/sessions/pending-input/agent-session-approval-card-model.ts");
 // SAFETY: the contracts export these values.
 const contracts = await importProduct<{
+  RUNTIME_DESCRIPTORS_BY_KIND: Record<string, { capabilities: { promptInput: PromptInput } }>;
   REMOTE_HTTP_WARNING: string;
   REMOTE_PAIRING_CODE_LIFETIME_MS: number;
 }>("packages/contracts/src/index.ts");
@@ -103,8 +110,8 @@ const { composerFieldText, sendDeliveryMenu } = await importProduct<{
       supportsSubagentReferences: boolean;
       supportsSlashCommands: boolean;
       supportsSkillReferences: boolean;
-      sessionMentionScope: null;
-      pullRequestSource: null;
+      sessionMentionScope: { directory: object | null; modelCheckout?: object };
+      pullRequestSource: object | null;
     },
   ) => { placeholder: string; hint: string | null };
   sendDeliveryMenu: (input: {
@@ -170,9 +177,9 @@ describe("the mobile app copied in the replicas", () => {
   });
 
   test("the permission card shows the replies of the app in its order and looks", () => {
-    expect(approvals.approvalRequestDescription(REQUEST)).toBe(REQUEST.title);
-    expect(REQUEST.mutation).toBe(approvalMutationLabel("unknown") ?? "");
-    for (const reply of REQUEST.replies) {
+    expect(approvals.approvalRequestDescription(BUILDER_REQUEST)).toBe(BUILDER_REQUEST.title);
+    expect(BUILDER_REQUEST.mutation).toBe(approvalMutationLabel("unknown") ?? "");
+    for (const reply of BUILDER_REQUEST.replies) {
       // SAFETY: the sample uses only the outcomes of the contracts.
       const outcome = reply.outcome as Outcome;
       expect(approvals.approvalOutcomeLabel(outcome, {})).toBe(reply.label);
@@ -245,22 +252,19 @@ describe("the mobile app copied in the replicas", () => {
     expect(await readProduct("apps/mobile/src/features/composer/session-composer.tsx")).toContain(
       `isWaitingInput ? "${COMPOSER_PLACEHOLDERS.waiting}"`,
     );
-    expect(
-      composerFieldText(
+    // The host offers its sessions and the models of its runtimes, and the composer finds pull
+    // requests.
+    for (const { capabilities } of Object.values(contracts.RUNTIME_DESCRIPTORS_BY_KIND)) {
+      const field = composerFieldText(
+        { placeholder: "", placeholderHints: [] },
         {
-          placeholder: "@ for files and subagents; / for commands; $ for skills",
-          placeholderHints: ["@ for files and subagents", "/ for commands", "$ for skills"],
+          ...capabilities.promptInput,
+          sessionMentionScope: { directory: {}, modelCheckout: {} },
+          pullRequestSource: {},
         },
-        {
-          supportsFileSearch: true,
-          supportsSubagentReferences: true,
-          supportsSlashCommands: true,
-          supportsSkillReferences: true,
-          sessionMentionScope: null,
-          pullRequestSource: null,
-        },
-      ).placeholder,
-    ).toBe(COMPOSER_PLACEHOLDERS.ready);
+      );
+      expect(field.placeholder).toBe(COMPOSER_PLACEHOLDERS.ready);
+    }
   });
 
   test("the steer scene shows the send menu choices and icons of the app", () => {
@@ -281,6 +285,14 @@ describe("the mobile app copied in the replicas", () => {
       expect(exportNames(action.icon)).toContain(
         componentName(ICONS[menu.items[index]?.icon ?? ""]),
       );
+    }
+  });
+
+  test("the toasts show the icons of the app", async () => {
+    const host = await readProduct("apps/mobile/src/feedback/feedback-host.tsx");
+    for (const [kind, Icon] of Object.entries(TOAST_ICONS)) {
+      const name = new RegExp(`KIND_ICONS = {[^}]*\\b${kind}: "([^"]+)"`).exec(host)?.[1];
+      expect(exportNames(Icon)).toContain(componentName(ICONS[name ?? ""]));
     }
   });
 

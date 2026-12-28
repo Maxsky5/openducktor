@@ -1,0 +1,65 @@
+---
+// A tab list of product scenes: one tab and one product view for each scene. The tabs play one after
+// the other, as the steps of the workflow scene do, and a click selects one. The markup has the
+// hooks of motion/chapters.ts in @openducktor/product-scenes, and the page script of Scene.astro
+// mounts it. Without JavaScript, the views stack under their own headings.
+import type { ComponentProps } from "astro/types";
+import Scene from "@openducktor/product-scenes/astro";
+import "./Chapters.css";
+import "./SceneTabs.css";
+
+/** A tab: its scene, its short name, and the sentence that says what the scene shows. */
+interface Tab {
+  scene: ComponentProps<typeof Scene>;
+  label: string;
+  text: string;
+}
+interface Props {
+  /** The name of the tab list, which starts the ids of its tabs and its panels. */
+  name: string;
+  /** The label of the tab list for assistive technology. */
+  label: string;
+  tabs: Tab[];
+}
+const { name, label, tabs } = Astro.props;
+---
+
+<div class="chapters scene-tabs" data-scene-tabs={name}>
+  <div class="chapter-tabs" role="tablist" aria-label={label} hidden>
+    {tabs.map((tab, index) => (
+      <button
+        class="chapter-tab"
+        type="button"
+        role="tab"
+        id={`${name}-tab-${tab.scene.name}`}
+        aria-controls={`${name}-panel-${tab.scene.name}`}
+        aria-label={tab.label}
+        aria-describedby={`${name}-text-${tab.scene.name}`}
+        aria-selected={index === 0 ? "true" : "false"}
+        tabindex={index === 0 ? 0 : -1}
+        data-chapter={tab.scene.name}
+      >
+        <span class="chapter-bar" aria-hidden="true">
+          <i />
+        </span>
+        <strong>{tab.label}</strong>
+        <span class="chapter-text" id={`${name}-text-${tab.scene.name}`}>
+          {tab.text}
+        </span>
+      </button>
+    ))}
+  </div>
+  {tabs.map((tab) => (
+    <div
+      class="chapter-panel"
+      id={`${name}-panel-${tab.scene.name}`}
+      data-chapter-panel={tab.scene.name}
+    >
+      <h3 class="chapter-heading">{tab.label}</h3>
+      <p class="chapter-copy" data-chapter-copy="">
+        {tab.text}
+      </p>
+      <Scene {...tab.scene} />
+    </div>
+  ))}
+</div>

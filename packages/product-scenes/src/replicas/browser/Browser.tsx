@@ -12,6 +12,7 @@ import {
   Bot,
   CodeXml,
   MessageSquareText,
+  Proportions,
   RotateCw,
   SlidersHorizontal,
   SquareDashedMousePointer,
@@ -108,6 +109,9 @@ export function Browser({
               {state === "blank" ? "" : address}
             </span>
           </span>
+          <span className="bw-tool" data-popover="" data-bw-tool="size">
+            <Proportions />
+          </span>
           <span className="bw-tool" data-bw-tool="annotate" aria-pressed={pressed(annotate)}>
             <SquareDashedMousePointer />
           </span>
@@ -132,15 +136,15 @@ export function Browser({
       </div>
       <div className="bw-page" data-bw-page="">
         <FieldnotesPage notebook={notebook} version={version} />
-        <section className="bw-newtab">
-          <header>
-            <h2>{NEW_TAB_PAGE.title}</h2>
+        <div className="bw-newtab">
+          <div className="bw-newtab-head">
+            <strong>{NEW_TAB_PAGE.title}</strong>
             <p>
               Type a web address above, such as <code>localhost:3000</code>.
             </p>
-          </header>
+          </div>
           <p className="bw-newtab-empty">{NEW_TAB_PAGE.empty}</p>
-        </section>
+        </div>
         <div className="bw-overlay">
           <div className="bw-layer">
             <span className="bw-marker" data-bw-marker="1" hidden>

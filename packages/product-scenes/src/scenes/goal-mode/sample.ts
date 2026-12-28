@@ -1,11 +1,12 @@
 // The sample data of the goal mode scene: the default goal of Start Implementation, the goal that a
-// model writes, and the Builder session that works toward the goal on Codex. Codex starts each
-// next goal turn by itself, so the turns have no user message. The times are fictional.
+// model writes, and the Builder session that works toward the goal on OpenCode, which can pause and
+// resume a goal. OpenCode writes the message of a new goal into the session. It starts each next goal
+// turn by itself, so the next turns have no user message. The model and the times are fictional.
 import type { StartupStep } from "../../replicas/studio/StartupProgress";
 import type { Row, SessionData } from "../../replicas/transcript/model";
-import { bash, catFile, edit, readTask } from "../../sample/calls";
-import { signature } from "../../sample/sessions";
-import { BUILDER_SESSION, FIXED_FILES, HOOK_PATH, TASK_ID, TEST_PATH } from "../../sample/studio";
+import { bash, edit, readFile, readTask } from "../../sample/calls";
+import { type Session, signature } from "../../sample/sessions";
+import { FIXED_FILES, HOOK_PATH, TASK_ID, TEST_PATH } from "../../sample/studio";
 import { TASKS } from "../../sample/tasks";
 import { WORKSPACE } from "../../sample/workspace";
 
@@ -43,11 +44,18 @@ export const GENERATED_GOAL = [
   `Change only the search hook, the app shell, and their tests. Use taskId ${TASK_ID} for every task-bound odt_* tool call. Ask the user when the spec and the code conflict.`,
 ].join("\n");
 
-/** The Builder session on Codex, with its context use after the last goal turn. */
-export const GOAL_SESSION = BUILDER_SESSION;
+/** The Builder session on OpenCode, with its context use after the last goal turn. */
+export const GOAL_SESSION = {
+  runtime: "opencode",
+  profile: "build",
+  model: "vega-2-pro",
+  effort: "medium",
+  window: 1_000_000,
+  used: 11.2,
+} satisfies Session;
 
 /** The context use of the Builder after each goal turn, in percent of the window. */
-export const TURN_USE = [11.6, 19.2, GOAL_SESSION.used] as const;
+export const TURN_USE = [4.6, 7.7, GOAL_SESSION.used] as const;
 
 /** The startup steps of a new task worktree on a new branch from origin/main. */
 export const STEPS: readonly StartupStep[] = [
@@ -72,8 +80,9 @@ const sig = signature(GOAL_SESSION);
  */
 const TURNS = {
   write: [
+    { kind: "user", id: "goal", time: "09:46:28 AM", text: GENERATED_GOAL, goal: true },
     readTask(TASK_ID, "131ms", "09:46:32 AM"),
-    catFile("read-guide", "AGENTS.md", "6ms", "09:46:35 AM"),
+    readFile("read-shell", "src/app/app-shell.tsx", "6ms", "09:46:35 AM", "read"),
     edit("hook", HOOK_PATH, { add: 21, del: 0 }, "44ms", "09:47:02 AM"),
     edit("shell", "src/app/app-shell.tsx", { add: 3, del: 0 }, "37ms", "09:47:19 AM"),
     {

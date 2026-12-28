@@ -103,12 +103,13 @@
       width: calc(12 * var(--u));
       height: calc(12 * var(--u));
     }
-    /* DialogBody: min-w-0 flex-1 px-6 pb-6, which scrolls in the app. */
+    /* DialogBody: min-w-0 flex-1 px-6 pb-6. It scrolls in the app, and dialog.css keeps the 10
+       pixels of its scrollbar free at the right. */
     .ctd-body {
       flex: 1 1 auto;
       min-width: 0;
       min-height: 0;
-      padding: 0 calc(24 * var(--u)) calc(24 * var(--u));
+      padding: 0 calc(34 * var(--u)) calc(24 * var(--u)) calc(24 * var(--u));
       overflow: hidden;
     }
     /* DialogLoadingContent: min-h-40 flex-col justify-center gap-5 py-6. The spinner is in a size-9
@@ -265,17 +266,6 @@
     .ctd-dialog[data-loading] :is(.ctd-content, .ctd-foot),
     .ctd-dialog:not([data-loading]) .ctd-loading {
       display: none;
-    }
-    /* While the close runs, the switch and the buttons are disabled, and Close task spins. */
-    .ctd-busy,
-    .ctd-dialog[data-closing] .ctd-idle {
-      display: none;
-    }
-    .ctd-dialog[data-closing] .ctd-busy {
-      display: inline;
-    }
-    .ctd-dialog[data-closing] :is(.ctd-cleanup .ui-switch, .ctd-foot .ui-button) {
-      opacity: 0.5;
     }
     /* A phone stage: below the sm breakpoint, the dialog sits at the top of the window and takes
        its width, and the footer stacks its buttons with min-h-11, Close task on top. */

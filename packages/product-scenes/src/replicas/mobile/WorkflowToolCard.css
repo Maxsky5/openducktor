@@ -59,7 +59,7 @@
       padding: 0 calc(10 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: 999px;
-      background: var(--card);
+      background: var(--raised);
       color: var(--muted-foreground);
       font-size: calc(12 * var(--u));
       font-weight: 600;

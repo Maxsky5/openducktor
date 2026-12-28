@@ -1,7 +1,7 @@
 ---
 icon: MessagesSquare
 title: Coding sessions
-description: Start an agent on a task, talk to it, answer its questions, and review its work.
+description: Start an agent on a task, follow its work, resume a stopped turn, and snooze the sessions that can wait.
 ---
 
 An agent works on a task in a session. Each role of a task, such as the Spec agent or the Builder, has its own session.
@@ -16,10 +16,39 @@ An agent works on a task in a session. Each role of a task, such as the Spec age
     { at: "workflow-rail", title: "Workflow rail", text: "The roles of the task, in order. A check marks a finished role. Select a role to open its session." },
     { at: "next-step", title: "Next step", text: "The button that starts the next step of the task, for example Start Spec." },
     { at: "transcript", title: "Transcript", text: "The agent works here. You see its messages, its commands, its file edits, and its questions." },
-    { at: "composer", title: "Composer", text: "Type a message to the agent. Type @ for files, / for commands, $ for skills, and # for pull requests." },
+    { at: "composer", title: "Composer", text: "Type a message to the agent. Type @ for files, / for commands, $ for skills, and # for pull requests. See Messages." },
     { at: "right-panel", title: "Right panel", text: "The artifacts, diffs, files, and CI checks of the task. Select + to open a terminal or a web page." },
   ]}
 />
+
+<Cards>
+  <Card title="Messages" href="/coding-sessions/messages/">Queue, steer, and add references to a message.</Card>
+  <Card title="Answer the agent" href="/coding-sessions/answers/">Reply to questions and permission requests.</Card>
+  <Card title="Subagents and side chats" href="/coding-sessions/subagents/">Delegate work to another model.</Card>
+  <Card title="Goal mode" href="/coding-sessions/goals/">Let the agent work until a goal is met.</Card>
+  <Card title="Files and changes" href="/coding-sessions/files/">Review the diff, and open files.</Card>
+  <Card title="Terminals" href="/coding-sessions/terminals/">Run commands in the worktree of the session.</Card>
+  <Card title="Web pages" href="/coding-sessions/web-pages/">Let the agent test your app in the browser.</Card>
+  <Card title="Processes and ports" href="/coding-sessions/processes/">Find and stop the commands that still run.</Card>
+</Cards>
+
+## Start a session [#start-a-session]
+
+<Steps>
+<Step>On a task card, or in the top bar of the session page, select the button of a role, for example <Action>Start Spec</Action>. The session page has other names for some buttons, such as **Start Implementation** for <Action>Start Builder</Action>.</Step>
+<Step>In the dialog, check the model, then select <Action>Start session</Action>. The session page opens and the agent starts.</Step>
+</Steps>
+
+<Screenshot id="start-session-dialog" alt="The Start Spec session dialog. Runtime and model shows one model button with Haiku 5.5 and low effort. MCP servers shows 1 of 1 enabled. Below them are the Customize first message switch, and the Cancel, Run in background, and Start session buttons." />
+
+| Option | Use it to |
+|---|---|
+| **Runtime and model** | Choose the runtime profile and model of this session, and its **Effort**, **Agent**, or **Speed**. See [Change the model of one session](/models/#session-model). |
+| **Customize first message** | Edit the instructions before you start. Type `@` to select a [model for a subagent](/coding-sessions/subagents/#delegate). Press Enter to add a line. |
+| **Target branch** | Choose the branch that the work merges into. It shows for <Action>Start Builder</Action> and <Action>Generate Pull Request</Action>. See [Git and pull requests](/git-and-pull-requests/). |
+| **Session mode** | Continue an earlier session of the role with **Reuse existing**, or start a new one with **Start fresh**. It shows for <Action>Request QA Review</Action>, <Action>Address QA Feedbacks</Action>, <Action>Request Changes</Action>, and <Action>Resolve Git Conflict</Action>. For <Action>Generate Pull Request</Action>, choose **Reuse existing** or **Fork existing**. |
+| **Goal mode** | Give the Builder a goal instead of a first message. It shows for <Action>Start Builder</Action>, <Action>Address QA Feedbacks</Action>, and <Action>Request Changes</Action>. See [Work toward a goal](/coding-sessions/goals/). |
+| <Action>Run in background</Action> | Start the session and stay on the current page. |
 
 ## Follow the agent [#follow-the-agent]
 
@@ -27,123 +56,21 @@ When the agent moves the task, a card with the event as its title shows in the t
 
 Consecutive commands, file reads, and searches show as one group that you can fold. An answered question shows as one row, with your answer under each question. Select a row to see its details. To change how groups show, see [Group tool calls](/settings-reference/#chat-group-tool-calls).
 
-## Start a session [#start-a-session]
+## Choose the MCP servers of a session [#mcp-servers]
+
+A new session starts with the MCP servers of its harness. You can turn a server on or off for this session only.
 
 <Steps>
-<Step>On a task card, or in the top bar of the session page, select the button of a role, for example <Action>Start Spec</Action>.</Step>
-<Step>In the dialog, check the model, then select <Action>Start session</Action>. The session page opens and the agent starts.</Step>
+<Step>Open **MCP servers** in the start dialog. For a new workspace session, select <Action>MCP</Action> under the composer.</Step>
+<Step>Turn each server on or off, then start the session. After the start, you cannot change the servers.</Step>
 </Steps>
 
-<Screenshot id="start-session-dialog" alt="The Start Spec session dialog. Runtime and model shows one model button with Haiku 5.5 and low effort. Below it are the Customize first message switch, and the Cancel, Run in background, and Start session buttons." />
+To see the state of each server, open **Session details** at the top right, then **MCP servers**.
 
-| Option | Use it to |
-|---|---|
-| **Runtime and model** | Choose the runtime profile and model of this session, and its **Effort**, **Agent**, or **Speed**. See [Change the model of one session](/models/#session-model). |
-| **Customize first message** | Edit the instructions before you start. Type `@` to select a [model for a subagent](#delegate). Press Enter to add a line. |
-| **Target branch** | Choose the branch that the work merges into. It shows for <Action>Start Builder</Action> and <Action>Generate Pull Request</Action>. See [Git and pull requests](/git-and-pull-requests/). |
-| **Session mode** | Continue an earlier session of the role with **Reuse existing**, or start a new one with **Start fresh**. It shows for <Action>Request QA Review</Action>, <Action>Address QA Feedbacks</Action>, <Action>Request Changes</Action>, and <Action>Resolve Git Conflict</Action>. For <Action>Generate Pull Request</Action>, choose **Reuse existing** or **Fork existing**. |
-| **Goal mode** | Give the Builder a goal instead of a first message. It shows for <Action>Start Builder</Action>, <Action>Address QA Feedbacks</Action>, and <Action>Request Changes</Action>. See [Work toward a goal](#goal-mode). |
-| <Action>Run in background</Action> | Start the session and stay on the current page. |
+- With Claude Code, you can turn off a server of your configuration files, but not a server of a plugin, a cloud connector, or your organization. You can turn on only a server of the `.mcp.json` file of the repository, from version 2.1.332.
+- Antigravity uses the same servers in each session.
 
-## Send messages [#send-messages]
-
-To add a reference to a message, type its key in the composer, then select an item in the menu.
-
-<ProductDemo id="composer" />
-
-| Key | What it adds |
-|---|---|
-| `/` | A command of the harness, `/goal`, or one of your [reusable prompts](/customize-openducktor/#add-a-reusable-prompt). With some harnesses, also a skill. |
-| `@` | A file, a session, a side chat, or a [model](#delegate). Some harnesses also offer native subagents. |
-| `$` | A skill. |
-| `#` | A pull request of the repository. |
-
-A reusable prompt must be at the start of the message. A message with a reusable prompt cannot also have files, skills, subagents, or attachments.
-
-### Reference a pull request [#pull-request]
-
-Type `#` to list the newest pull requests of the repository. Type a number, such as `#42`, to find that pull request. Type a word to find pull requests by title. The list shows the state, the number, and the title of each pull request.
-
-Select a pull request to add it as a chip, such as **#42**. Point to the chip to see the title. The agent gets the title and the link of the pull request. In the transcript, select the chip to open the pull request in the browser.
-
-In a task session, the pull request of the task shows first. On GitHub, a title search finds whole words in all pull requests and parts of words in recent pull requests. On Azure DevOps, a title search finds only recent pull requests. The list tells you when the search covers recent pull requests only.
-
-To keep `#` as text, press <kbd>Esc</kbd>, or type a space. When the list shows no pull request, <kbd>Enter</kbd> sends the message with the `#` text.
-
-The list needs a [Git provider](/git-and-pull-requests/) for the repository. Without one, it shows <Action>Open Settings</Action>.
-
-### Queue a message [#queue]
-
-While the agent works, <kbd>Enter</kbd> queues your message. The queued messages show above the composer. When the agent ends its turn, it gets the oldest queued message. Each next message waits for the end of the next turn.
-
-<ProductDemo id="queue" />
-
-To send a queued message to the agent at once, while it works, point to the message and select <Action>Steer now</Action>, the lightning icon.
-
-To send a new message to the agent at once, press <kbd>Cmd</kbd>+<kbd>Enter</kbd> on macOS or <kbd>Ctrl</kbd>+<kbd>Enter</kbd> on Windows and Linux. To swap the keys, see [Steer messages by default](/settings-reference/#chat-steer-messages-by-default).
-
-To send all queued messages to the agent at once, while it works, press the same keys in an empty composer. The messages go in queue order. If a message cannot steer, that message and the messages after it stay in the queue. A notice tells you why.
-
-If you stop the agent or a reply fails while messages wait in the queue, **Queue paused** shows above the composer. To send the queued messages, select <Action>Resume queue</Action>. After a [usage limit](#usage-limit), the queue continues by itself when the resumed turn finishes.
-
-### Ask in a side chat [#side-chat]
-
-After you send the first message, type `/side` and your question. For example, type `/side Which tests cover this change?` while the agent works. To open an empty side chat, type `/side` alone or select **Side chat** in the right panel’s **New tab** menu.
-
-The side chat uses the same checkout, role, model, and permissions. It starts from the latest point the runtime can fork. If the runtime cannot fork now, a notice tells you that the chat uses a copy of the conversation. The copy can omit older messages.
-
-Answer requests and stop work in the tab that needs it. You can change the model or runtime in the side chat. Use **Mention in parent** to insert a reference to the side chat in the parent draft. Review the draft before you send it.
-
-Close a used side chat to hide its tab. Open it again from **New tab** or the session details. Closing an empty chat discards it. A side chat follows its parent when you archive or restore the parent.
-
-### Delegate work to a subagent [#delegate]
-
-You can ask a Builder to get a separate review while it continues its work. The subagent works in the same checkout and can see uncommitted changes. A review title does not prevent edits. A read-only parent can start only read-only work.
-
-<Steps>
-<Step>In the composer, type a model name or ID after `@`, for example `@opus`. Add a harness or profile to narrow the results, for example `@opus:opencode`.</Step>
-<Step>Check the harness, profile, and provider. Select the model. The runtime icon and model name appear together in the composer and in the sent message. To check the provider again, hover over the name, press Tab to focus it, or tap it on mobile. To remove the mention, put the cursor after it and press Backspace. The parent keeps its own model.</Step>
-<Step>Tell the parent what to delegate. For example, ask it to use the selected model to review the uncommitted changes in a file while it adds tests. Send the message.</Step>
-</Steps>
-
-The parent gives the subagent a title and a prompt. It must include any context that the subagent needs from the conversation. OpenDucktor sends the prompt as plain text.
-
-The subagent keeps the parent's OpenDucktor role limits and allowed tools. If the parent is read-only, the subagent is also read-only.
-
-The selected application uses its own rules for files, commands, network access and approvals. For example, when OpenCode asks Codex to review a file, Codex uses its own settings to decide whether to ask you first.
-
-If the model becomes unavailable, the draft keeps the mention. Remove it and type `@` to choose an [enabled model](/models/#model-availability).
-
-The parent receives the result automatically. The subagent card shows the result or a request for input. The dot on the runtime icon shows the subagent state. It glows blue while the subagent runs, turns green when it finishes and turns red if it fails. The card shows the state, the start of the reply or the error beside the title. In a narrow panel, it shows this text below the title.
-
-Hold the pointer over the card or focus it with the keyboard to open **Subagent details**. On mobile, press and hold the card. The details identify the type of subagent. The runtime icon appears beside the model name. A named profile appears on the same line. On mobile, tap the model name to see the exact selection. Press and hold the name to copy the details. If an OpenDucktor subagent fails, read the cause on its card and **Next step** in its details.
-
-- Open an **OpenDucktor subagent** from its card or the subagent list. Read the prompt and replies, send follow-ups, and answer requests in that session. Each new turn has its own card. A steer updates the current run.
-- Open a **Native subagent** to inspect the transcript that the harness supplies. Use the parent to answer requests.
-
-### Find the subagents of a session [#subagents]
-
-The session details show the subagents of the session. Waiting and running subagents come first, then the newest. The list shows 5 subagents. Select **Show 20 more** to see more. Select **Open Subagents tab** to see all the subagents in a panel tab.
-
-The **Subagents** tab shows the subagents of the session, and the subagents of each subagent below it. Open it from **Open Subagents tab** or from the **New tab** menu of the right or bottom panel. Each row shows the state, the runtime, the task, the pending requests, and the run time. The footer counts the subagents by state. Select a row to open the subagent in the same panel. Use the arrow keys to move between rows and Enter to open one.
-
-Subagent tabs can show in the right panel and in the bottom panel. Drag a subagent tab or use **Move to** to move it. A side chat that you start yourself stays in the right panel.
-
-A subagent shows a run time when its harness gives its start time. Older Codex sessions do not give it, so their subagents show no run time.
-
-In the OpenDucktor subagent session, select **Run details** to inspect each prompt and outcome. On mobile, use the checklist button. If the prompt contains a model reference, select **Show original** to see the exact instructions from the parent. Select **Show formatted** to see the model names again. Check what the subagent needs before you stop it or resend a result.
-
-Only you can give private answers or approve an action. The parent can answer an ordinary question if the task or your instructions already give the answer. Select a request in **Needs you** to open the session that needs input.
-
-Closing a tab leaves the work running. The square **Stop subagent** button on a card stops that subagent and its descendants. **Stop session** in the parent stops all its delegated work. File changes remain in the checkout.
-
-Select **Delivery unknown** or **Delivery failed** on the card to check the delivery problem. Read both transcripts before you act. OpenDucktor does not repeat the prompt or result automatically. **Resend result** can send a duplicate if the parent already received the result.
-
-### Fork from a reply [#fork]
-
-To try another way, select <Action>Fork from this reply</Action> on a reply of the agent. A new session of the same role starts with the conversation up to that reply, and it opens. The first session does not change.
-
-Antigravity shows the fork action only when the selected runtime supports the requested point. If it can fork only the whole idle session, wait for the reply to finish and select the newest reply.
+To add or change servers for all sessions, use the [Agent assets](/agent-assets/) page.
 
 ## Resume a stopped turn [#resume-turn]
 
@@ -166,52 +93,6 @@ To turn the auto-resume off, see [Auto-resume after usage limits](/settings-refe
 
 If a session did not resume, see [Troubleshooting](/troubleshooting/#auto-resume-missed).
 
-## Work toward a goal [#goal-mode]
-
-<ProductDemo id="goal-mode" />
-
-In Goal mode, the Builder gets a goal instead of a first message. Its harness then starts each next turn by itself, until the goal is met.
-
-### Start in Goal mode [#start-goal]
-
-<Steps>
-<Step>Select <Action>Start Builder</Action>, <Action>Address QA Feedbacks</Action>, or <Action>Request Changes</Action>. Only these steps show Goal mode.</Step>
-<Step>Turn on **Goal mode**. The **Goal** field shows a default goal: the outcome, and the conditions that must be true at the end.</Step>
-<Step>Edit the goal, or select <Action>Generate goal</Action>. A model writes a goal from the task, its documents, and the default goal.</Step>
-<Step>Select <Action>Start session</Action>.</Step>
-</Steps>
-
-- The agent gets only the goal. **Customize first message** hides while Goal mode is on. A goal can have 4000 characters.
-- **Generate goal** uses the [Default model](/settings-reference/#repository-agents-default-model) of the repository, and the [Goal Writer](/agent-prompts/#goal-writer) prompt. Without a default model, the button is off.
-- Your harness must support goals. If it does not, the switch is off and tells you why. See [What each harness supports](/harnesses/#capabilities).
-
-### Follow the goal [#goal-row]
-
-The goal row shows above the composer: **Goal**, the status, and the objective. Select the row to read the whole goal.
-
-| Status | What it means |
-|---|---|
-| **Active** | The agent works toward the goal. |
-| **Paused**, **Blocked**, **Limit reached** | The goal waits. The row shows the reason that the harness gives. |
-| **Waiting for your message** | Your next message continues the goal. |
-| **Complete** | The goal is met. |
-| **Goal ended** | The goal stopped. |
-
-The row has <Action>Pause goal</Action>, <Action>Resume goal</Action>, and <Action>Clear goal</Action>. Some harnesses can only clear a goal. See [What each harness supports](/harnesses/#capabilities).
-
-A goal does not end when the task moves to another lane. The Builder can keep working after it reports the build as completed, until the goal is met. Before OpenDucktor removes a task worktree, it stops the sessions that work on a goal.
-
-### Set a goal with /goal [#goal-command]
-
-<ProductDemo id="goal-command" />
-
-In the composer of a session, type `/goal`, then the objective, and send the message. The message shows a **Goal** chip. To change a running goal, send `/goal pause`, `/goal resume`, or `/goal clear`.
-
-- A `/goal` message holds only text, with no files or attachments.
-- In a new workspace session, `/goal` and the objective can be the first message. A new session has no goal to pause, resume, or clear.
-- While the agent works in a normal turn, a `/goal` message waits in the queue. You cannot steer it.
-- While a goal drives the work, your other queued messages wait until the goal stops. A `/goal` message applies at once.
-
 ## Background tasks [#background-tasks]
 
 An agent can start work that continues after its reply ends, for example a dev server, a background command, or a background subagent. The session stays **Running** until this work ends.
@@ -221,9 +102,9 @@ An agent can start work that continues after its reply ends, for example a dev s
 | Moving mark | The agent writes a reply. |
 | Still hourglass, violet | The reply ended, but background tasks still run. The agent waits on them. |
 
-- The session counts as running everywhere: the **Running** group of the sidebar, the workspace rail, and the Kanban board.
-- The session goes **Idle** when all work ends. OpenDucktor sends the "agent finished" notification then.
-- You can send a message while the agent waits on background tasks. The agent replies at once, and the tasks keep running.
+You can send a message while the agent waits. It replies at once, and the tasks keep running.
+
+OpenDucktor sends the **Session idle** [notification](/notifications/#events) only when all work ends. It is off by default.
 
 ### Stop a background task [#stop-background-task]
 
@@ -240,58 +121,11 @@ The **Background tasks** bar shows above the composer while a task runs. It show
 - <Action>Stop</Action> on the session stops the agent and all its background tasks.
 - To see the ports of a command, or to stop a command that you started yourself, use [Processes and ports](/coding-sessions/processes/).
 
-## Answer the agent [#answer-pending-input]
-
-When an agent asks a question, needs a permission, or reports that the task is blocked, its session moves to **Needs you**. The agent waits until you answer. You can also answer from your phone. See [Answer the agent](/mobile/sessions/#answer-pending-input).
-
-### Answer a question [#answer-a-question]
-
-<Steps>
-<Step>In the sidebar, select the session in **Needs you**.</Step>
-<Step>Select an option, and the next question opens. To write your own answer, select **Other answer**, then <Action>Next</Action>.</Step>
-<Step>After the last question, select <Action>Confirm Answers</Action>. The agent continues, and the session moves to **Running**.</Step>
-</Steps>
-
-<ProductDemo id="question" />
-
-To answer without opening the session, point to its row in **Needs you**. A preview opens with the question. Answer it there, or select <Action>Open session</Action>.
-
-<AnnotatedScreenshot
-  id="needs-you-preview"
-  alt="The Kanban board with the pointer on the Spec session Show tag counts in the sidebar in Needs you. Beside the row, a preview shows the task, the workflow steps, the question with the options Hide empty tags and Show all tags, and Open session."
-  parts={[
-    { at: "needs-you-row", title: "Needs you row", text: "The session that waits for you. Point to it to open the preview." },
-    { at: "preview", title: "Preview", text: "The question of the agent. Select an option, then Confirm Answers." },
-    { at: "open-session", title: "Open session", text: "Opens the full session page." },
-  ]}
-/>
-
-### Reply to a permission request [#answer-a-permission-request]
-
-An agent asks for a permission before it does some actions, for example before it runs a command. Select a reply on the **Approval required** card.
-
-<Screenshot id="approval-card" alt="An Approval required card. Codex asks to run a shell command, the card shows the command, and it has the Approve once and Reject buttons." />
-
-Some harnesses also show these replies. For each harness, see [What each harness supports](/harnesses/#capabilities).
-
-| Reply | What it does |
-|---|---|
-| <Action>Approve for session</Action> | Allows the same request until the session ends. |
-| <Action>Always allow</Action> or <Action>Allow for project</Action> | Also allows the same request in later sessions. |
-
-To get fewer requests, set the [permissions of each harness](/harnesses/#permissions).
-
-### Allow a blocked call [#allow-a-blocked-call]
-
-Some calls never reach you. Claude Code auto mode, the Codex automatic review, a deny rule, or a read-only role can block a call at once. The transcript then shows the call with its source and reason, for example **Blocked by auto mode**. The Codex automatic review also shows its risk level.
-
-For a call that Claude Code auto mode or the Codex automatic review blocked, select <Action>Allow</Action>. The agent gets your consent for that one call and can try it again. The harness checks the new try again, so a rule can still block it. The Allow button stays only while the session runs.
-
-Claude Code auto mode cannot check a call when a hook or Claude Code changed its input. That call shows no <Action>Allow</Action>, because Claude Code blocks it again on each try. To run it, turn off the hook or use another permission mode.
-
 ## Snooze a session [#snooze]
 
 Snooze a session to move it out of your way until later. A snooze does not stop the agent, and it does not archive the session. A running agent continues its work.
+
+<ProductDemo id="snooze" />
 
 <Steps>
 <Step>In the sidebar, point to the row of a task session or a workspace session, then select the alarm clock in place of its time. You can also right-click the row and select <Action>Snooze session</Action>.</Step>
@@ -303,81 +137,35 @@ Snooze a session to move it out of your way until later. A snooze does not stop 
 | <Action>1 hour</Action>, <Action>3 hours</Action> | After this time. |
 | <Action>This evening</Action> | Today at 6:00 PM. It shows only before 6:00 PM. |
 | <Action>Tomorrow</Action> | Tomorrow at 9:00 AM. |
-| <Action>Next week</Action> | Next Monday at 9:00 AM. It does not show on a Sunday, because it is the same time as **Tomorrow**. |
-| <Action>Indefinitely</Action> | Only when you wake it or when the session needs you. |
-| <Action>Custom…</Action> | At the date and time that you set. Select <Action>Snooze</Action> to confirm. The time must be in the future. |
+| <Action>Next week</Action> | Next Monday at 9:00 AM. It does not show on a Sunday, because **Tomorrow** is the same time. |
+| <Action>Indefinitely</Action> | When you wake it, or when it needs you. |
+| <Action>Custom…</Action> | At the date and the time that you set. Select <Action>Snooze</Action> to confirm. |
 
-The menu shows the wake time beside each timed choice. All times use the clock and the time zone of your device.
+<Screenshot id="snooze-menu" alt="The snooze menu beside the session Review the search code: 1 hour, 3 hours, This evening, Tomorrow, and Next week, each with its wake time, then Indefinitely and Custom." />
+
+The menu shows the wake time beside each timed choice, in the time zone of your device. You cannot snooze a session that is in **Needs you**.
 
 ### Find a snoozed session [#snoozed-group]
 
-The session moves to the **Snoozed** group at the bottom of the sidebar. The group shows only when it has a session, and it starts folded. Select its header to show its sessions. The sessions that wake first show first.
+The session moves to the **Snoozed** group at the bottom of the sidebar. The group shows only when it has a session, and it starts folded. Each row shows the time until the session wakes.
 
-- Each row shows an alarm clock and the time until the session wakes, for example **3h**. A session snoozed **Indefinitely** shows no time.
-- A running session keeps its running dot in **Snoozed**.
-- Point to the row to see the wake time in the preview.
-- The collapsed sidebar does not show **Snoozed**.
-- The session shortcuts skip snoozed sessions: the jump to a numbered session, and the move to the next or previous session.
-- You can open a snoozed session from the sidebar or the [command palette](/command-palette/). Opening it does not end the snooze.
+You can open a snoozed session from the group or from the [command palette](/command-palette/). Opening it does not end the snooze. The session shortcuts skip snoozed sessions, and the collapsed sidebar does not show them.
 
 ### Wake a session [#wake]
 
-A snooze ends when one of these events occurs:
+The wake time ends the snooze. OpenDucktor can send a [**Snooze ended** notification](/notifications/#events). To wake a session yourself, point to its row and select the crossed-out alarm clock, or right-click the row and select <Action>Wake session</Action>.
 
-- The wake time arrives. OpenDucktor can send a [**Snooze ended** notification](/notifications/#events).
-- The agent asks a question or asks for a permission, also in a subagent or a side chat of the session.
-- The task of the session moves to **Blocked**.
-- The session fails.
-- You archive the session.
-- You send a message to the session or to one of its side chats. A message that Autopilot or another session sends does not end the snooze.
-- You point to the row and select the crossed-out alarm clock, or you right-click the row and select <Action>Wake session</Action>.
+A session also wakes before its time in these cases:
 
-When the snooze ends, the session goes back to its usual group. A snoozed session that needs you moves to **Needs you** at once.
+- The agent asks a question or needs a permission, also in a subagent or a side chat.
+- The task moves to **Blocked**, or the session fails.
+- You send a message to the session or to one of its side chats, or you archive it. A message that Autopilot or another session sends does not end the snooze.
 
-You cannot snooze a session while it is in **Needs you**. Its menu shows **Snooze session** as unavailable, with the reason.
-
-The host keeps the snoozes. The desktop app, the browser runner, and the mobile app of the same host show the same snoozed sessions.
-
-## Review the work [#inspect-work]
-
-Open the **Diffs** tab. **Branch changes** compares the task branch with its target branch.
-
-To comment on a line, point to it and select <Action>+</Action> in the gutter. The agent gets your comments with your next message.
-
-If source code appears in one text color, see [Files and diffs in Troubleshooting](/troubleshooting/#files-and-diffs).
-
-<AnnotatedScreenshot
-  id="session-diff"
-  alt="The Diffs tab with Branch changes selected. Editor.tsx shows removed and added lines, and a comment box under line 11 has the Cancel and Comment buttons."
-  parts={[
-    { at: "views", title: "Views", text: "Uncommitted changes, Branch changes, and History." },
-    { at: "changed-files", title: "Changed files", text: "Search the files. Select a file to open its diff." },
-    { at: "diff", title: "Diff", text: "The removed lines in red and the added lines in green." },
-    { at: "comment", title: "Comment", text: "Your comment on line 11. The agent gets it with your next message." },
-  ]}
-/>
-
-## Work with files [#files]
-
-Right-click a file link in a message, a file tab, a file in the **Files** tab, or a file in the **Diffs** tab. The file menu opens. You can also open it with the <kbd>Menu</kbd> key or <kbd>Shift</kbd>+<kbd>F10</kbd>.
-
-- **Open in** opens the file in your editor. **Open with** lists the other apps that the host finds.
-- **Open with default app** opens the file in the app that your computer uses for its type.
-- **Reveal in Finder**, **Reveal in File Explorer**, or **Reveal in Files** shows the file in the file manager.
-- **Download** saves a copy of the file on this device.
-- **Copy file name**, **Copy relative path**, and **Copy full path** copy the file name or its path.
-
-The open and reveal items show only when the app runs on the host computer. A file tab also shows the editor button and <Action>More file actions</Action> in its header.
-
-Right-click a panel tab to close several tabs: **Close other tabs**, **Close tabs to the right**, or **Close all tabs**. If a file has unsaved changes or a terminal runs a command, one question asks before the tabs close.
+A session that needs you goes to **Needs you** at once. The host keeps the snoozes, so your phone and your other computers show the same groups.
 
 ## Next [#next]
 
 <Cards>
-  <Card title="Terminals" href="/coding-sessions/terminals/">Run commands in the task worktree beside a session.</Card>
-  <Card title="Web pages" href="/coding-sessions/web-pages/">Open your dev server beside a session.</Card>
-  <Card title="Processes and ports" href="/coding-sessions/processes/">Open the ports of a dev server, or stop it.</Card>
+  <Card title="Messages" href="/coding-sessions/messages/">Queue a message, steer the agent, and comment on a reply.</Card>
   <Card title="Notifications" href="/notifications/">Get an alert when a session needs you.</Card>
-  <Card title="Git and pull requests" href="/git-and-pull-requests/">Merge the work or open a pull request.</Card>
-  <Card title="Command palette" href="/command-palette/">Start and answer sessions from the keyboard.</Card>
 </Cards>

@@ -1,0 +1,106 @@
+@layer replica {
+  :where(.stage) {
+    /* SidePanel: flex h-full min-h-0 flex-col bg-sidebar. The chat fills it under the strip. */
+    .wdp {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--sidebar);
+    }
+    .wdp > .st-chat {
+      flex: 1;
+      min-height: 0;
+    }
+    /* The strip: flex h-9 shrink-0 items-center gap-2 border-b border-border px-1, with gap-1 px-0.5
+       in the tab list. */
+    .wdp-strip {
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: calc(4 * var(--u));
+      height: calc(36 * var(--u));
+      padding: 0 calc(6 * var(--u));
+      border-bottom: calc(1 * var(--u)) solid var(--border);
+    }
+    /* A tab without Close: pl-2 pr-2.5. */
+    .wdp-tab {
+      padding-right: calc(10 * var(--u));
+    }
+    /* DesignerSessionSwitcher: a ghost button h-7 px-2 text-xs font-medium with a chevron, and New
+       chat in size-7, in text-muted-foreground. */
+    .wdp-sessions {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      justify-content: flex-end;
+      gap: calc(2 * var(--u));
+      min-width: 0;
+      margin-left: calc(4 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      font-weight: 500;
+    }
+    .wdp-switcher {
+      display: flex;
+      align-items: center;
+      gap: calc(6 * var(--u));
+      min-width: 0;
+      height: calc(28 * var(--u));
+      padding: 0 calc(8 * var(--u));
+    }
+    .wdp-title {
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .wdp-switcher > .lucide {
+      flex: none;
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    .wdp-new {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: calc(28 * var(--u));
+      height: calc(28 * var(--u));
+    }
+    .wdp-new[data-disabled] {
+      opacity: 0.5;
+    }
+    .wdp-new > .lucide {
+      width: calc(16 * var(--u));
+      height: calc(16 * var(--u));
+    }
+    /* DesignerNewChat: centered, gap-2 px-6 text-center, a size-6 icon, a text-sm font-semibold
+       title, and max-w-xs text-sm text-muted-foreground. It lies over the empty transcript, which
+       takes its place at the first message. */
+    .wdp-intro {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: calc(8 * var(--u));
+      padding: 0 calc(24 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(14 * var(--u));
+      line-height: calc(20 * var(--u));
+      text-align: center;
+    }
+    .wdp-intro > .lucide {
+      width: calc(24 * var(--u));
+      height: calc(24 * var(--u));
+    }
+    .wdp-intro > b {
+      color: var(--foreground);
+      font-weight: 600;
+    }
+    .wdp-intro > p {
+      max-width: calc(320 * var(--u));
+    }
+  }
+}

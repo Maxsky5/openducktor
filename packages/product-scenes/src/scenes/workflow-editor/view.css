@@ -35,6 +35,29 @@
       display: none;
     }
     /*
+     * A tablet stage, such as a page of the documentation, drops the sidebar, so the text stays
+     * large. The body keeps a title bar for the window controls.
+     */
+    @container stage (500px < width <= 959px) {
+      .wfes-window[data-sidebar="collapsed"] {
+        --design-width: 1150;
+        --start-x: var(--tablet-start-x);
+        --start-y: var(--tablet-start-y);
+        --start-zoom: var(--tablet-start-zoom);
+        --fit-x: var(--tablet-fit-x);
+        --fit-y: var(--tablet-fit-y);
+        --fit-zoom: var(--tablet-fit-zoom);
+        height: calc(814 * var(--u));
+      }
+      .wfes-window[data-sidebar="collapsed"] :is(.rail, .sb-collapsed) {
+        display: none;
+      }
+      .wfes-window[data-sidebar="collapsed"] > .app-body {
+        padding-top: calc(34 * var(--u));
+        background: var(--sidebar);
+      }
+    }
+    /*
      * A phone stage shows the narrow editor in a window 470 design pixels wide, where the workflow
      * fits at the readable zoom. A tall workflow shows from its top, with the "More below"
      * control, and the last fit keeps clear of the toast over the bottom of the canvas.

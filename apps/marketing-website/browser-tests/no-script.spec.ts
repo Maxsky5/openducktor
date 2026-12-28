@@ -16,6 +16,10 @@ test.describe("without JavaScript", () => {
       await expect(page.locator(`#workflow-panel-${id} .chapter-heading`)).toBeVisible();
       await expect(page.locator(`#workflow-panel-${id} [data-stage]`)).toBeVisible();
     }
+    for (const scene of ["delegate", "handoff", "chat", "goal-mode"]) {
+      await expect(page.locator(`[data-chapter-panel="${scene}"] .chapter-heading`)).toBeVisible();
+      await expect(page.locator(`[data-chapter-panel="${scene}"] [data-stage]`)).toBeVisible();
+    }
     for (const [id, title, , command] of installs) {
       await expect(page.locator(`#install-${id}`)).toHaveText(title);
       await expect(

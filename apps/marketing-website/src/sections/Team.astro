@@ -1,0 +1,80 @@
+---
+import Scene from "@openducktor/product-scenes/astro";
+import { links } from "../content/site";
+import FeatureGrid from "../ui/FeatureGrid.astro";
+import FeatureTile from "../ui/FeatureTile.astro";
+import SectionHead from "../ui/SectionHead.astro";
+---
+
+<section id="team" class="section team" aria-labelledby="team-title">
+  <div class="wrap-wide">
+    <SectionHead eyebrow="Your setup" id="team-title">
+      <Fragment slot="title">Set it up once, for each runtime and each teammate.</Fragment>
+      <p>
+        Your models, prompts, actions, and workflows can live in the repository. Your MCP servers,
+        skills, and subagents show on one page.
+      </p>
+    </SectionHead>
+    <FeatureGrid>
+      <FeatureTile
+        id="team-share"
+        label="Shared settings"
+        title="Share your settings and workflows through Git."
+        size="full"
+      >
+        Select Save in repository on a setting. When you save the settings, OpenDucktor writes it to{" "}
+        <code>.openducktor.json</code>. A teammate pulls the file, reviews it, and trusts the
+        checkout once. New tasks then use the same models, prompts, and actions. A command that
+        changes later needs a new review.
+        <Scene name="team-share" slot="view" />
+      </FeatureTile>
+      <FeatureTile
+        id="team-assets"
+        label="Agent assets"
+        title="The MCP servers, skills, and subagents of every runtime, on one page."
+        size="full"
+      >
+        See which runtime has which MCP server, and turn it on or off. Add one server to several
+        runtimes at once, without a config file for each of them.
+        <Scene name="agent-assets" slot="view" />
+      </FeatureTile>
+      <FeatureTile
+        id="team-actions"
+        label="Actions"
+        title="Run your project commands in the task worktree."
+        size="full"
+      >
+        An action is a named command of the repository, such as your dev server or your tests. Run
+        it from the top bar of a session: each run opens a new terminal in the worktree of the task,
+        or in the folder of a session without a task. An action can also run when OpenDucktor
+        creates a worktree, and the agent can wait until it finishes.
+        <Scene name="actions" slot="view" />
+      </FeatureTile>
+      <FeatureTile
+        id="team-prompts"
+        label="Prompts"
+        title="Add to any built-in prompt and keep its updates."
+        size="half"
+      >
+        The settings show each built-in prompt that OpenDucktor sends to an agent and the final text
+        that the agent gets. Append instructions to a prompt for all repositories or for one
+        repository, and the built-in text still gets each update. You can also replace a prompt.
+        <Scene name="prompts" slot="view" />
+      </FeatureTile>
+      <FeatureTile
+        id="team-mcp"
+        label="MCP"
+        title="Use your tasks from any MCP client."
+        size="half"
+      >
+        Add{" "}
+        <a class="text-link" href={links.mcp}>
+          <code>@openducktor/mcp</code>
+        </a>{" "}
+        to another agent. It can search, read, create, and update your tasks. It sends each call to
+        the running app, so the board shows a new task at once.
+        <Scene name="mcp" slot="view" />
+      </FeatureTile>
+    </FeatureGrid>
+  </div>
+</section>

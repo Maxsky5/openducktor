@@ -1,0 +1,122 @@
+@layer replica {
+  :where(.stage) {
+    /* The chip: inline-flex h-7 min-w-0 max-w-80 shrink items-center rounded-lg border border-border
+       bg-card text-xs hover:bg-muted, or bg-foreground/4 in the dark theme. Its button has gap-1.5
+       pl-2 pr-2.5, or pr-0.5 before the cross. */
+    .fk-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(6 * var(--u));
+      min-width: 0;
+      max-width: calc(320 * var(--u));
+      height: calc(28 * var(--u));
+      padding: 0 calc(10 * var(--u)) 0 calc(8 * var(--u));
+      border: calc(1 * var(--u)) solid var(--border);
+      border-radius: calc(12 * var(--u));
+      background: var(--card);
+      font-size: calc(12 * var(--u));
+      line-height: calc(16 * var(--u));
+      white-space: nowrap;
+      transition: background 150ms;
+    }
+    .fk-chip[data-removable] {
+      padding-right: calc(4 * var(--u));
+    }
+    .fk-chip:is([data-hover], [data-open]) {
+      background: var(--muted);
+    }
+    :where([data-theme="dark"]) & .fk-chip {
+      background: color-mix(in oklab, var(--foreground) 4%, transparent);
+    }
+    :where([data-theme="dark"]) & .fk-chip:is([data-hover], [data-open]) {
+      background: color-mix(in oklab, var(--foreground) 8%, transparent);
+    }
+    .fk-icon {
+      flex-shrink: 0;
+      color: var(--citation-accent);
+    }
+    /* text-amber-600 dark:text-amber-400 for diff lines, and text-sky-600 dark:text-sky-400 for a
+       page. */
+    .fk-icon[data-kind="diff"] {
+      color: var(--amber-600);
+    }
+    .fk-icon[data-kind="page"] {
+      color: var(--sky-600);
+    }
+    :where([data-theme="dark"]) & .fk-icon[data-kind="diff"] {
+      color: var(--amber-400);
+    }
+    :where([data-theme="dark"]) & .fk-icon[data-kind="page"] {
+      color: var(--sky-400);
+    }
+    .fk-target {
+      flex-shrink: 0;
+      max-width: 65%;
+      overflow: hidden;
+      color: var(--muted-foreground);
+      font-weight: 500;
+      text-overflow: ellipsis;
+    }
+    .fk-text {
+      min-width: 0;
+      overflow: hidden;
+      color: var(--foreground);
+      text-overflow: ellipsis;
+    }
+    /* The cross: inline-flex size-5 rounded-md text-muted-foreground, 2 pixels after the text. */
+    .fk-remove {
+      display: grid;
+      flex-shrink: 0;
+      place-items: center;
+      width: calc(20 * var(--u));
+      height: calc(20 * var(--u));
+      margin-left: calc(-4 * var(--u));
+      color: var(--muted-foreground);
+    }
+    /* PendingFeedbackRow: flex gap-1.5 px-2.5 pt-2.5. */
+    .fk-pending {
+      display: flex;
+      flex-wrap: wrap;
+      gap: calc(6 * var(--u));
+      padding: calc(10 * var(--u)) calc(10 * var(--u)) 0;
+    }
+    /* The bubble of UserMessageBubble: rounded-xl rounded-br-sm px-3.5 py-2 bg-chat-surface
+       shadow-chat. */
+    .fk-bubble {
+      max-width: 80%;
+      padding: calc(8 * var(--u)) calc(14 * var(--u));
+      border-radius: calc(16 * var(--u)) calc(16 * var(--u)) calc(8 * var(--u)) calc(16 * var(--u));
+      background: var(--chat-surface);
+      box-shadow: var(--chat-shadow);
+      color: var(--foreground);
+    }
+    /* SentFeedbackRow: flex flex-wrap gap-1.5, with mb-2 before the text. */
+    .fk-sent {
+      position: relative;
+      display: flex;
+      flex-wrap: wrap;
+      gap: calc(6 * var(--u));
+    }
+    .fk-sent:has(+ .fk-message) {
+      margin-bottom: calc(8 * var(--u));
+    }
+    /* The attachments: flex flex-wrap items-center gap-2 mt-2 mb-1. */
+    .fk-files {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      margin: calc(8 * var(--u)) 0 calc(4 * var(--u));
+    }
+    .fk-message {
+      line-height: calc(24 * var(--u));
+      white-space: pre-wrap;
+      overflow-wrap: break-word;
+    }
+    @container stage (width <= 500px) {
+      .fk-bubble {
+        max-width: 100%;
+      }
+    }
+  }
+}

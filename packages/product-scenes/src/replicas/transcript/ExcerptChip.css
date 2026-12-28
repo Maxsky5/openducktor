@@ -1,0 +1,67 @@
+@layer replica {
+  :where(.stage) {
+    /* AGENT_CHAT_TERMINAL_EXCERPT_CHIP_BASE_CLASS_NAME: inline-flex h-6 max-w-72 items-center gap-1.5
+       rounded-full border border-emerald-200 bg-emerald-100 px-2.5 text-xs font-medium
+       text-emerald-800, and in the dark theme an emerald-500 fill with emerald-200 text. */
+    .excerpt-chip {
+      --emerald-100: oklch(95% 0.052 163.051);
+      display: inline-flex;
+      align-items: center;
+      gap: calc(6 * var(--u));
+      max-width: calc(288 * var(--u));
+      height: calc(24 * var(--u));
+      padding: 0 calc(10 * var(--u));
+      border: calc(1 * var(--u)) solid var(--emerald-200);
+      border-radius: 999px;
+      background: var(--emerald-100);
+      color: var(--emerald-800);
+      font-size: calc(12 * var(--u));
+      font-weight: 500;
+      line-height: calc(16 * var(--u));
+      white-space: nowrap;
+      /* The chip is as tall as a line of the draft, so it does not make the line taller. */
+      vertical-align: top;
+    }
+    :where([data-theme="dark"]) & .excerpt-chip {
+      border-color: color-mix(in oklab, var(--emerald-800) var(--chip-edge), transparent);
+      background: color-mix(in oklab, var(--emerald-500) var(--chip-fill), transparent);
+      color: var(--emerald-200);
+    }
+    .excerpt-chip > .lucide {
+      flex: none;
+    }
+    :where([data-theme="dark"]) & .excerpt-chip > .lucide {
+      color: var(--emerald-300);
+    }
+    .excerpt-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    /* The rows: font-mono text-[11px] tabular-nums opacity-75. */
+    .excerpt-rows {
+      flex: none;
+      font-family: var(--mono);
+      font-size: calc(11 * var(--u));
+      font-variant-numeric: tabular-nums;
+      opacity: 0.75;
+    }
+    /* The remove button of the draft: -mr-1 size-4 rounded-full opacity-65. */
+    .excerpt-remove {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: calc(16 * var(--u));
+      height: calc(16 * var(--u));
+      margin-right: calc(-4 * var(--u));
+      opacity: 0.65;
+    }
+    /* mx-0.5 mr-2 in the draft, and mx-1 in a sent message. */
+    .st-editor .excerpt-chip {
+      margin: 0 calc(8 * var(--u)) 0 calc(2 * var(--u));
+    }
+    .st-user .excerpt-chip {
+      margin: 0 calc(4 * var(--u));
+    }
+  }
+}

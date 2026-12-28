@@ -59,10 +59,10 @@ const MOVE = 0.3;
 const HOLD = 2.3;
 
 /**
- * Quick fix, version 1, is published. The visitor adds the state Test with Add a state: the
+ * Quick fix, version 1, is published. The visitor adds the state Rejected with Add a state: the
  * dialog takes its name, and the box takes the place of Done, which moves one row down. The draft
- * saves, and the details of Test warn that no task can reach it. The visitor drags a line from
- * Fixing onto Test. The new transition has no trigger, so its line is dotted and its details warn.
+ * saves, and the details of Rejected warn that no task can reach it. The visitor drags a line from
+ * Fixing onto Rejected. The new transition has no trigger, so its line is dotted and its details warn.
  * Add a button gives it a board button, and the draft is ready. The visitor publishes it: the
  * editor opens version 2 again in auto layout, and a toast confirms the publication. The markup
  * holds the last frame.
@@ -82,11 +82,11 @@ export const build: SceneBuilder = (scene: Scene) => {
   const typed = must(nameInput, "[data-typed]");
   const create = must(root, "[data-create]");
   const confirm = must(root, "[data-publish-dialog] [data-confirm]");
-  const toast = must(root, "[data-toasts] > .toast");
+  const toast = must(root, "[data-toasts] > [data-toast]");
   const testKey = `state:${NEW_STATE.id}`;
   const lineKey = `event:${NEW_LINE}`;
 
-  // Start: version 1 is published, with no selection. Test and its transition do not exist yet.
+  // Start: version 1 is published, with no selection. Rejected and its transition do not exist yet.
   flow.reset(FRAMES.published, NEW_STATE.id, NEW_LINE);
   view.showStart();
   header.reset(VERSION);
@@ -136,7 +136,7 @@ export const build: SceneBuilder = (scene: Scene) => {
   scene.at(placed + MOVE - 0.1, () => {
     const box = flow.node(NEW_STATE.id);
     box.hidden = false;
-    flow.place(NEW_STATE.id, FRAMES.added.positions.test);
+    flow.place(NEW_STATE.id, FRAMES.added.positions.rejected);
     scene.run(fadeIn(box, 0.15));
   });
   const selected = placed + MOVE + 0.15;
@@ -144,10 +144,11 @@ export const build: SceneBuilder = (scene: Scene) => {
     flow.emphasize(STATE_SELECTED);
     outline.select(testKey);
     outline.setProblem(testKey, true);
+    must(flow.node(NEW_STATE.id), "[data-node-problem]").hidden = false;
   });
   details.open("state", selected, () => scene.run(view.fitTo(FRAMES.added.content, REVEAL.state)));
 
-  // 3. The visitor drags a line from the dot under Fixing onto Test. The box under the pointer
+  // 3. The visitor drags a line from the dot under Fixing onto Rejected. The box under the pointer
   //    shows its dots, and the dot under the pointer takes the selection colour.
   const fixingDot = (): HTMLElement => flow.dot(STATES.fixing.id, "bottom");
   const reached = cursor.point(() => flow.aim(fixingDot()), selected + 0.3 + READ, 0.8);
@@ -162,7 +163,7 @@ export const build: SceneBuilder = (scene: Scene) => {
   scene.mark("connect", reached);
   const dropped = flow.drag(
     FRAMES.connected.positions.fixing,
-    { id: NEW_STATE.id, at: FRAMES.connected.positions.test },
+    { id: NEW_STATE.id, at: FRAMES.connected.positions.rejected },
     reached + 0.2,
     0.8,
   );
@@ -174,7 +175,7 @@ export const build: SceneBuilder = (scene: Scene) => {
     flow.hover(STATES.fixing.id, false);
     cursor.crosshair(false);
     // Two lines now leave the bottom of Fixing, so Mark fixed takes the next place on that side.
-    flow.route(NEW_LINE, FRAMES.connected.routes.move_to_test);
+    flow.route(NEW_LINE, FRAMES.connected.routes.move_to_rejected);
     scene.run(flow.morph("mark_fixed", FRAMES.connected.routes.mark_fixed, 0.2));
     flow.showLine(NEW_LINE, true);
     scene.run(view.revealTo(FRAMES.connected.content, REVEAL.line));
@@ -195,6 +196,7 @@ export const build: SceneBuilder = (scene: Scene) => {
     );
     outline.setCount("transitions", LINES.length);
     outline.setProblem(testKey, false);
+    must(flow.node(NEW_STATE.id), "[data-node-problem]").hidden = true;
     outline.setProblem(lineKey, true);
     outline.select(lineKey);
   });
@@ -215,7 +217,7 @@ export const build: SceneBuilder = (scene: Scene) => {
     flow.setTriggered(NEW_LINE, true);
     scene.run(
       gsap.to(flow.label(NEW_LINE), {
-        "--lw": FRAMES.triggered.routes.move_to_test.label.width,
+        "--lw": FRAMES.triggered.routes.move_to_rejected.label.width,
         duration: 0.2,
         ease: EASE.move,
       }),
@@ -230,7 +232,11 @@ export const build: SceneBuilder = (scene: Scene) => {
   const saved = header.edit(buttonAdded);
 
   // 6. The visitor publishes the draft. The dialog offers to move the task on version 1.
-  const publishing = cursor.click(() => must(header.publish, ".ui-button"), saved + 0.65, 0.75);
+  const publishing = cursor.click(
+    () => must(header.publish, "[data-publish-button]"),
+    saved + 0.65,
+    0.75,
+  );
   scene.mark("publish", publishing);
   publishDialog.open(publishing + 0.05);
   const confirmed = cursor.click(() => confirm, publishing + 0.3 + 1.0, 0.6);
@@ -261,7 +267,7 @@ export const build: SceneBuilder = (scene: Scene) => {
       scene.run(flow.glide(id, FRAMES.republished.positions[id], MOVE));
     const { routes } = FRAMES.republished;
     scene.run(flow.morph("mark_fixed", routes.mark_fixed, MOVE));
-    scene.run(flow.morph(NEW_LINE, routes.move_to_test, MOVE));
+    scene.run(flow.morph(NEW_LINE, routes.move_to_rejected, MOVE));
     scene.run(view.fitToMarkup(FRAMES.republished.content, MOVE));
   });
   cursor.hide(done + 0.3);

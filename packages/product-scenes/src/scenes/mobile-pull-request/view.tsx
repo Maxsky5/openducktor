@@ -113,7 +113,6 @@ export function MobilePullRequestView(props: SceneViewProps): ReactElement {
               steps={REVIEW_RAIL}
               role="build"
               activity="idle"
-              awayFromTop
               rows={
                 <>
                   <FixTurn />

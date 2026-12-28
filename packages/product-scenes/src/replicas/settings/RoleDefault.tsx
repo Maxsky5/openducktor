@@ -1,17 +1,22 @@
 // The Agent defaults by role section of repository-model-defaults-fields.tsx: a card with its
-// header and one row for each role. A row has the role label, Clear, and the model picker trigger
-// that sums up the runtime, the model, the effort, and the speed of the role default.
+// header and one row for each role. A row has the role label, Save in repository, Clear, and the
+// model picker trigger that sums up the runtime, the model, the effort, and the speed of the role
+// default. A role without a default uses the workspace default, so its two controls are off.
+import { ChevronsUpDown } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import type { ModelChoice } from "../../sample/models";
+import { flag } from "../flag";
 import { ModelTrigger } from "../models/ModelTrigger";
 import { Button } from "../ui/Button";
+import { SharingControl } from "./SharedModels";
 import "./RoleDefault.css";
 
 /** The default of one role of the built-in workflow. */
 export type RoleDefaultData = {
   role: "spec" | "planner" | "build" | "qa";
   label: string;
-  value: ModelChoice;
+  /** The default of the role. Null shows Use workspace default. */
+  value: ModelChoice | null;
 };
 
 /** One role row: flex-col gap-2 rounded-lg border border-border/80 bg-muted/20 p-3. */
@@ -28,12 +33,27 @@ export function RoleDefault({
     <div className="rd-row" data-role={role}>
       <div className="rd-head">
         <p>{label}</p>
-        <Button variant="ghost" size="xs" className="rd-clear">
-          Clear
-        </Button>
+        <span className="model-card-actions">
+          <SharingControl status="local" data-disabled={flag(value === null)} />
+          <Button
+            variant="ghost"
+            size="xs"
+            className="model-card-clear"
+            data-disabled={flag(value === null)}
+          >
+            Clear
+          </Button>
+        </span>
       </div>
       <div className="rd-field">
-        <ModelTrigger value={value} variant="form" />
+        {value ? (
+          <ModelTrigger value={value} variant="form" />
+        ) : (
+          <span className="mt">
+            Use workspace default
+            <ChevronsUpDown className="mt-chevron" />
+          </span>
+        )}
         {picker}
       </div>
     </div>

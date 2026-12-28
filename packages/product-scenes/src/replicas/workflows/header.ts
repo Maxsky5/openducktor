@@ -59,6 +59,19 @@ export function editorHeader(scene: Scene, root: HTMLElement) {
     return saved;
   };
 
+  /**
+   * An agent changed the draft at `at`: the open editor reads the new draft from the host. The
+   * editor saves nothing itself, so the save status stays, and an agent edit gives no undo step.
+   * The status shows the unpublished changes, and Publish comes in.
+   */
+  const draftFromHost = (at: number): void =>
+    scene.at(at, () => {
+      setVersion(shown, true);
+      if (!publish.hidden) return;
+      publish.hidden = false;
+      scene.run(fadeIn(publish, 0.15));
+    });
+
   /** The editor opens the new version: no draft, no Publish, and nothing to undo. */
   const published = (at: number, number: number): void =>
     scene.at(at, () => {
@@ -75,5 +88,5 @@ export function editorHeader(scene: Scene, root: HTMLElement) {
     publish.hidden = true;
   };
 
-  return { publish, reset, edit, published };
+  return { publish, reset, edit, draftFromHost, published };
 }

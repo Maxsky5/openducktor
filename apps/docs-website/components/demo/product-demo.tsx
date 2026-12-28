@@ -10,7 +10,7 @@ const CAPTIONS = {
   workflow: "One feature from the spec to your review. Select a step to see it.",
   runtimes: "Choose a model of another harness for a role.",
   autopilot: "Autopilot starts the next agent. You answer questions and approve the task.",
-  chat: "A workspace session creates the missing tasks, then starts a Builder in the background.",
+  chat: "A workspace session creates the missing tasks. Then you start a Builder in the background.",
   "new-session":
     "Choose a new worktree, then send the first message. The naming model names the branch and the session.",
   fork: "Fork a session from an earlier reply into a new worktree, then send another follow-up.",
@@ -55,10 +55,30 @@ const CAPTIONS = {
   "keyboard-shortcuts":
     "Hold Command to see the number of each session, and press a number to open its session. Then record new keys for Fork from message in Settings, and save them.",
   "workflow-editor":
-    "Add the state Test, connect Fixing to it, give the transition a button, then publish version 2.",
+    "Add the state Rejected, connect Fixing to it, give the transition a button, then publish version 2.",
   usage: "Open Usage from the sidebar, point at the busiest day, then switch from Tokens to Cost.",
   processes:
     "Open Processes from the rail, stop the test watcher, detach the list, then open the board: the window stays.",
+  anywhere:
+    "A session of the computer on your phone. Approve the command, and the agent continues.",
+  delegate:
+    "A Builder on Codex asks a Claude model for a review, continues its own work, and gets the result.",
+  "side-chat":
+    "Ask a question with /side while the agent works, then mention the side chat in the session.",
+  handoff: "Select a model of another harness, and your next message continues the session there.",
+  "html-preview": "The agent answers with an interactive page. Use it in the conversation.",
+  cite: "Select a passage of a reply, comment on it, and send the comment with your message.",
+  "file-tabs": "Open a file from a message, edit it in its tab, and save it.",
+  "terminal-output":
+    "Select the failed lines in the terminal, add them to the chat, and ask the agent to fix them.",
+  snooze:
+    "Snooze a session until tomorrow. It moves to Snoozed, and it wakes when the agent needs you.",
+  "agent-assets": "Open Agent assets, and add one MCP server to every harness.",
+  "team-share":
+    "Save a setting in the repository. A teammate pulls it, reviews it, and trusts the checkout.",
+  "workflow-designer":
+    "Tell the Workflow designer what to change. The canvas shows each change, then you publish it.",
+  actions: "Run the actions of the repository from the top bar. Each run opens a terminal.",
 } as const satisfies { [Name in PageSceneProps["name"]]?: string };
 
 type DemoScene = keyof typeof CAPTIONS;
@@ -67,12 +87,10 @@ const isDemoScene = (id: string): id is DemoScene => Object.hasOwn(CAPTIONS, id)
 
 /**
  * The props of the scene of a demonstration. The docs know no release, so a window with the app
- * sidebar shows no version, as the app does. A short window keeps the chat at the height of the
- * other demonstrations of the docs.
+ * sidebar shows no version, as the app does.
  */
 function sceneProps(name: DemoScene): PageSceneProps {
   if (name === "hero" || name === "palette") return { name, options: { version: null } };
-  if (name === "chat") return { name, options: { compact: true } };
   return { name };
 }
 

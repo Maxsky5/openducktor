@@ -37,7 +37,7 @@
     .mob-scope-option[data-selected] {
       border-color: var(--input);
       background: var(--segmented-selected);
-      color: var(--foreground);
+      color: var(--segmented-selected-foreground);
       box-shadow: var(--m-shadow-card);
     }
     /* The group header of session-group-header.tsx: a muted bar with the icon, the name, the
@@ -94,10 +94,14 @@
       background: var(--info-surface);
       color: var(--info-muted);
     }
+    /* CollapseChevron: it points down while the group is open and turns right when it is folded. */
     .mob-group-chevron.lucide {
       width: calc(14 * var(--u));
       height: calc(14 * var(--u));
       color: var(--sidebar-muted-foreground);
+    }
+    .mob-group[data-collapsed] .mob-group-chevron {
+      transform: rotate(-90deg);
     }
     .mob-group-list {
       display: block;

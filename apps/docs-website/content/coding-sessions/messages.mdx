@@ -1,0 +1,91 @@
+---
+icon: MessageSquareText
+title: Messages
+description: Add files, pull requests, and terminal output to a message, queue or steer it, and comment on the exact passage of a reply.
+---
+
+The composer is at the bottom of each session. While the agent works, you can queue the next message, or send it into the running turn.
+
+## Add a reference [#references]
+
+Type a key in the composer, then select an item in the menu.
+
+<ProductDemo id="composer" />
+
+| Key | What it adds |
+|---|---|
+| `@` | A file, a session, a side chat, or a [model](/coding-sessions/subagents/#delegate). Some harnesses also offer their own subagents. |
+| `/` | A command of the harness, `/goal`, or one of your [reusable prompts](/customize-openducktor/#add-a-reusable-prompt). With some harnesses, also a skill. |
+| `$` | A skill. |
+| `#` | A pull request of the repository. |
+
+A reusable prompt must be at the start of the message. A message with a reusable prompt cannot also have files, skills, subagents, or attachments.
+
+### Pull requests [#pull-request]
+
+Type `#` to list the newest pull requests of the repository. A number, such as `#42`, finds that pull request, and a word searches the titles. In a task session, the pull request of the task shows first.
+
+Select a pull request, and it shows as a chip in your message. The agent gets its title and its link. In the transcript, select the chip to open the pull request in the browser.
+
+- On GitHub, a title search finds whole words in all pull requests and parts of words in recent ones. On Azure DevOps, it finds only recent pull requests.
+- To keep `#` as text, press <kbd>Esc</kbd>, or type a space.
+- The list needs a [Git provider](/git-and-pull-requests/) for the repository. Without one, it shows <Action>Open Settings</Action>.
+
+## Queue or steer a message [#queue]
+
+While the agent works, <kbd>Enter</kbd> queues your message. The queue shows above the composer. The agent gets the oldest message when it ends its turn, then the next one after that turn.
+
+<ProductDemo id="queue" />
+
+| To do this | Do this |
+|---|---|
+| Send a queued message into the running turn | Point to the message, then select <Action>Steer now</Action>, the lightning icon. |
+| Send a new message into the running turn | Press <kbd>Cmd</kbd>+<kbd>Enter</kbd> on macOS, or <kbd>Ctrl</kbd>+<kbd>Enter</kbd> on Windows and Linux. To swap the keys, see [Steer messages by default](/settings-reference/#chat-steer-messages-by-default). |
+| Send the whole queue into the running turn | Press the same keys in an empty composer. If a message cannot steer, that message and the messages after it stay in the queue. |
+
+If you stop the agent, or a reply fails, **Message queue paused** shows. To send the messages, select <Action>Resume queue</Action>. The host keeps the queue, so it is still there after a restart.
+
+After a [usage limit](/coding-sessions/#usage-limit), the queue continues by itself when the resumed turn finishes.
+
+## Comment on a passage [#comment-on-a-passage]
+
+Point the agent to the exact sentence that you question, in a reply or in an artifact such as the plan.
+
+<ProductDemo id="cite" />
+
+<Steps>
+<Step>Select the text in the reply, or in the **Artifacts** tab, then select <Action>Comment</Action>.</Step>
+<Step>Type what the agent should know about this passage, then select <Action>Comment</Action>. A chip shows in the composer.</Step>
+<Step>Send your next message. The agent gets the quote and your comment with it.</Step>
+</Steps>
+
+To change or remove a comment before you send it, select its chip or the marked text. In the sent message, select the chip, then <Action>Show in source</Action>, to go back to the passage.
+
+You cannot comment on HTML and image artifacts. On the phone, you can read these comments, but you cannot add them.
+
+## Send terminal output [#terminal-output]
+
+When a command fails in a [terminal](/coding-sessions/terminals/), give the agent the lines that matter.
+
+<ProductDemo id="terminal-output" />
+
+<Steps>
+<Step>Select the lines in the terminal, then select <Action>Add to chat</Action>. A chip with the name of the terminal and the line numbers goes in the composer at your cursor.</Step>
+<Step>Type what the agent must do with the lines, and send the message.</Step>
+</Steps>
+
+To read the lines again, point to the chip. New output of the terminal does not change them.
+
+## Reuse a message or a suggestion [#reuse]
+
+- To send an earlier message again: in an empty composer, press <kbd>↑</kbd> to get your last message. Press it again for older ones, and <kbd>↓</kbd> to come back.
+- To use a suggestion: when a turn ends, some harnesses predict your next message, and the empty composer shows it. Press <kbd>Tab</kbd> to accept it, or <kbd>Esc</kbd> to hide it. To turn suggestions off, see [Suggest next prompt](/settings-reference/#chat-suggest-next-prompt).
+
+For the harnesses that suggest messages, see [What each harness supports](/harnesses/#capabilities).
+
+## Next [#next]
+
+<Cards>
+  <Card title="Subagents and side chats" href="/coding-sessions/subagents/">Ask another model for help while the agent works.</Card>
+  <Card title="Goal mode" href="/coding-sessions/goals/">Give the agent a goal, and let it work until the goal is met.</Card>
+</Cards>

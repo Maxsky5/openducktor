@@ -8,7 +8,8 @@ import type { Scene } from "../../motion/scene";
 import { EASE } from "../../motion/tokens";
 import { laneCountLabel } from "../format";
 import { scrollFor } from "./board-scroll";
-import type { Activity, LaneId } from "../vocabulary";
+import { fillActions, sessionRoles } from "./session-links";
+import type { Activity, LaneId, Role } from "../vocabulary";
 
 function laneOf(element: Element): HTMLElement {
   const lane = element.closest("[data-lane]");
@@ -75,7 +76,23 @@ export function openLane(scene: Scene, lane: HTMLElement, at: number, duration =
   return at + duration;
 }
 
-/** Replaces the children of `target` with the children of template `name`, with its state. */
+/**
+ * Build time: shows the actions of template `name` in the action group `target` of a card. `saved`
+ * holds the roles that have a saved session at the start of the scene.
+ */
+export function placeActions<Template extends string>(
+  scene: Scene<Template>,
+  target: HTMLElement,
+  name: Template,
+  saved: readonly Role[] = [],
+): void {
+  fillActions(target, scene.template(name), new Set(saved));
+}
+
+/**
+ * Shows the actions of template `name` in the action group `target` of a card at `at`. The session
+ * that ran before becomes a link of the card.
+ */
 export function swapIn<Template extends string>(
   scene: Scene<Template>,
   target: HTMLElement,
@@ -84,18 +101,7 @@ export function swapIn<Template extends string>(
 ): void {
   const next = scene.templateOf(name);
   scene.at(at, () => {
-    const root = cloneTemplate(next);
-    // The root of a template carries the state of the part, such as a split button that joins its
-    // menu, or a session that waits for input, so the target takes its data attributes.
-    for (const attribute of target.getAttributeNames()) {
-      if (attribute.startsWith("data-") && !root.hasAttribute(attribute)) {
-        target.removeAttribute(attribute);
-      }
-    }
-    for (const { name: attribute, value } of root.attributes) {
-      if (attribute.startsWith("data-")) target.setAttribute(attribute, value);
-    }
-    target.replaceChildren(...root.childNodes);
+    fillActions(target, cloneTemplate(next), sessionRoles(target));
     scene.run(settleIn(target.children));
   });
 }
@@ -252,7 +258,7 @@ function moveLanes(move: gsap.core.Timeline, landing: Landing, duration: number)
         narrowed,
       )
       .from(
-        all(source, "[data-lane-dot], [data-lane-rail]"),
+        all(source, "[data-lane-dot], [data-lane-side]"),
         { autoAlpha: 0, duration: 0.25, clearProps: "opacity,visibility", immediateRender: false },
         narrowed,
       );

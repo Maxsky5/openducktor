@@ -12,7 +12,7 @@ import { FRAME } from "./view";
 /** The framing of the dialog: it shows large next to the captions. */
 const DIALOG: Framing = { ...BESIDE, maxZoom: 1.5 };
 /** The start dialog at its largest, with Goal mode on: 672 px wide, as in StartDialog.css. */
-const DIALOG_SIZE = { width: 672, height: 700 } as const;
+const DIALOG_SIZE = { width: 672, height: 752 } as const;
 /** The zoom of the chat column of the session: the whole column fits the height of the frame. */
 const CHAT_ZOOM = 1.2;
 /** How much faster the Builder works while its turns play as a time lapse. */

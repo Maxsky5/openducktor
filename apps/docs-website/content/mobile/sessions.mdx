@@ -10,19 +10,19 @@ The **Sessions** tab lists the sessions of the host. Tap one to open its transcr
 
 <AnnotatedScreenshot
   id="phone-sessions"
-  alt="The Sessions tab. Needs you lists the Spec session Show tag counts in the sidebar, marked Question. Running is empty, and Recent lists 13 sessions."
+  alt="The Sessions tab with All workspaces selected. Needs you lists Group notes by day, marked Permission, and Show tag counts in the sidebar, marked Question. Running lists two sessions, and Recent lists 16."
   parts={[
     { at: "session-tools", title: "Session tools", text: "Group sessions by task, Archived Sessions, and Search sessions. Search matches the title, the workspace, the role, the task ID, and the folder." },
     { at: "needs-you", title: "Needs you", text: "The sessions that wait for your answer. The chip tells why: Question, Permission, or Blocked." },
     { at: "running", title: "Running", text: "The sessions where an agent works." },
     { at: "recent", title: "Recent", text: "The other sessions. Tap a section title to fold it." },
-    { at: "a-session", title: "A session", text: "The workspace, the task status, and the time of the last activity, then the role and the title." },
+    { at: "a-session", title: "A session", text: "The workspace, the time of the last activity, and the title. The session of a task also shows the task status and the icon of its role." },
   ]}
 />
 
-Pull down to read the list again. With more than one open workspace, a switch above the list shows your workspace or **All workspaces**. **Group sessions by task** is a host setting, so all your clients group the same way.
+Pull down to read the list again. A switch above the list shows your workspace or **All workspaces**. **Group sessions by task** is a host setting, so all your clients group the same way.
 
-<Screenshot id="phone-session-row-menu" alt="The Sessions tab with the menu of the session Color-code tags open: Mark as Unread, Copy Working Directory, and Copy External Session ID.">
+<Screenshot id="phone-session-row-menu" alt="The Sessions tab with the menu of the workspace session Extend the bug triage flow open: Mark as Unread, Rename Session, Snooze Session, Copy Working Directory, Copy External Session ID, Copy Session Link, and Archive Session.">
 
 Long press a row for its menu:
 
@@ -30,6 +30,7 @@ Long press a row for its menu:
 - **Snooze Session**, or **Wake Session** for a snoozed session. See [Snooze a session](#snooze).
 - **Copy Working Directory**
 - **Copy External Session ID**
+- **Copy Session Link**
 - **Rename Session** and **Archive Session**, for a workspace session
 
 To archive a workspace session, you can also swipe its row to the left.
@@ -40,6 +41,8 @@ To archive a workspace session, you can also swipe its row to the left.
 
 Snooze a session to remove it from the main sections until later. The agent does not stop, and the session stays in the list. The session comes back at the time that you select, or before that time when it needs you.
 
+<Screenshot id="phone-snooze-menu" alt="The Snooze session menu at 9:41 AM: 1 Hour until 10:41 AM, 3 Hours until 12:41 PM, This Evening at 6:00 PM, Tomorrow at Fri 9:00 AM, Next Week at Mon 9:00 AM, Indefinitely, and Custom.">
+
 Long press a row, then tap **Snooze Session**. The menu shows the snooze times. A timed choice shows its wake time under its name.
 
 - **1 Hour** or **3 Hours**.
@@ -48,6 +51,8 @@ Long press a row, then tap **Snooze Session**. The menu shows the snooze times. 
 - **Next Week**: next Monday at 9:00 AM. It does not show on a Sunday, because it is the same time as **Tomorrow**.
 - **Indefinitely**: the session comes back only when you wake it or when it needs you.
 - **Custom…**: set a date and a time, then tap <Action>Snooze</Action>. The fields start at tomorrow, 9:00 AM. The time must be in the future.
+
+</Screenshot>
 
 The **Snoozed** section shows after **Recent** when it has sessions. It starts folded, so tap its header to show its sessions. Each row shows an alarm clock and the time until the session wakes, such as `3h`. A session that you snoozed **Indefinitely** shows only the alarm clock. A running session continues to show that it runs.
 
@@ -75,7 +80,7 @@ The host keeps the snoozes, so the desktop app, the web app, and the phone show 
 <IconList>
 <IconItem icon="RotateCcwClock" title="Task sessions">All the sessions of the task. Tap one to open it.</IconItem>
 <IconItem icon="Zap" title="Quick actions">The next steps, such as **Start Builder** or **Approve Task**. A step that is not available tells why.</IconItem>
-<IconItem icon="Ellipsis" title="Session actions">**Task Details**, **Copy Task ID**, the pull request, the subagents, and the [work views](/mobile/review-work/).</IconItem>
+<IconItem icon="Ellipsis" title="Session actions">**Task Details**, the pull request, the copy actions, the side chats, the subagents, the MCP servers, and the [work views](/mobile/review-work/).</IconItem>
 <IconItem icon="Paperclip" title="Attachments">Adds a picture or a file. It is off when the model accepts no attachments.</IconItem>
 <IconItem icon="ChevronsUpDown" title="Message options">The model and its effort. Tap them to set the model, the effort, and, when the runtime offers them, the agent and the speed of your next message.</IconItem>
 <IconItem icon="CircleDashed" title="Context">How full the context of the model is. Tap it for the token counts.</IconItem>
@@ -92,7 +97,7 @@ A wide screen shows the side chat beside the parent. On a smaller screen, use **
 
 Open **Side chats** to return to a chat you used. If you close an empty chat, the host discards it.
 
-To [delegate work](/coding-sessions/#delegate), type `@opus` or another model name. Tap the model with the correct harness, profile, and provider. Tell the parent what to delegate and send the message. The parent keeps its model.
+To [delegate work](/coding-sessions/subagents/#delegate), type `@opus` or another model name. Tap the model with the correct harness, profile, and provider. Tell the parent what to delegate and send the message. The parent keeps its model.
 
 Tap a card or select a session in **Subagents**. Press and hold a card to open **Subagent details**.
 
@@ -105,11 +110,11 @@ Tap a card or select a session in **Subagents**. Press and hold a card to open *
 
 <ProductDemo id="mobile-needs-you" />
 
-<Screenshot id="phone-question" alt="The Spec session Show tag counts in the sidebar with an Input needed card: Should the sidebar show tags with zero notes? The agent recommends Hide empty tags. The card offers Hide empty tags, Show all tags, Other answer, Reset, and Confirm Answers.">
+<Screenshot id="phone-question" alt="The Spec session Show tag counts in the sidebar with an Input needed card: Should the sidebar hide tags with zero notes or show them with a count of 0? The card offers Hide empty tags, which the agent recommends, Show all tags, Other answer, Reset, and Confirm Answers.">
 
 Tap a session under **Needs you**. It opens at the card that waits for you.
 
-- **Approval required**: read the command, then tap <Action>Approve once</Action>, another approval, or <Action>Reject</Action>. The runtime of the session decides which approvals show. See [Coding sessions](/coding-sessions/#answer-a-permission-request).
+- **Approval required**: read the command, then tap <Action>Approve once</Action>, another approval, or <Action>Reject</Action>. The runtime of the session decides which approvals show. See [Coding sessions](/coding-sessions/answers/#answer-a-permission-request).
 - **Input needed**: tap an answer, or <Action>Other answer</Action>. With more than one question, tap <Action>Next</Action> after each answer, then <Action>Review Answers</Action> and <Action>Confirm Answers</Action>.
 
 A **Blocked** task opens its latest session, or its task details. After your answer, the session moves to **Running**.
@@ -140,7 +145,7 @@ The list needs a Git provider for the repository. You set it up in the repositor
 
 ### Follow a goal [#goal]
 
-When the Builder works in [Goal mode](/coding-sessions/#goal-mode), the goal row shows above the composer: **Goal**, the status, the objective, and icon buttons to pause, resume, or clear the goal. Tap the objective to read the whole goal.
+When the Builder works in [Goal mode](/coding-sessions/goals/), the goal row shows above the composer: **Goal**, the status, the objective, and icon buttons to pause, resume, or clear the goal. Tap the objective to read the whole goal.
 
 - To set or change a goal, send `/goal` with the objective, or `/goal pause`, `/goal resume`, or `/goal clear`. The message shows a **Goal** chip.
 - While a goal drives the work, your other queued messages wait until the goal stops.
@@ -156,7 +161,7 @@ A running session that waits on [background tasks](/coding-sessions/#background-
 
 Tap <Action>+</Action> in the tab bar, then <Action>New Session</Action>. A new session is a [workspace session](/workspace-sessions/): it belongs to no task. The host creates it when you send the first message.
 
-<Screenshot id="phone-new-session" alt="The New Session screen with Start a new session and Send your first message in fieldnotes. Above the composer, chips show New worktree, the target branch main, and No role. The composer holds the message “Find why search is slow in large notebooks.” and the model Haiku 5.5 with low effort.">
+<Screenshot id="phone-new-session" alt="The New Session screen with Start a new session and Send your first message in fieldnotes. Above the composer, chips show the workspace fieldnotes, New worktree, the target branch main, and the start of No role. The composer holds the message “Find why search is slow in large notebooks.” and the model Haiku 5.5 with low effort.">
 
 <Steps>
 <Step>To change a choice, tap its chip above the composer: the work location, the target branch, or the custom role. With more than one workspace, a chip also shows the workspace. You add custom roles on the desktop.</Step>

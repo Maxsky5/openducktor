@@ -12,7 +12,8 @@
       backdrop-filter: blur(calc(8 * var(--u)));
     }
     /* DialogContent: at most the height of the window less 2rem. The dialog scrolls, and its
-       header and its footer stay (sticky top-0 and bottom-0). */
+       header and its footer stay (sticky top-0 and bottom-0). dialog.css keeps the 10 pixels of the
+       scrollbar free at the right. */
     .st-dialog {
       position: relative;
       display: flex;
@@ -21,7 +22,7 @@
       max-height: calc(100% - 32 * var(--u));
       overflow-y: auto;
       scrollbar-width: none;
-      padding: calc(24 * var(--u));
+      padding: calc(24 * var(--u)) calc(34 * var(--u)) calc(24 * var(--u)) calc(24 * var(--u));
       border: calc(1 * var(--u)) solid var(--overlay-border);
       border-radius: calc(16 * var(--u));
       background: var(--dialog);
@@ -32,7 +33,8 @@
     .st-dialog {
       --card: var(--dialog);
     }
-    /* The close button: absolute right-3 top-3 size-9 rounded-md, with an X in size-4. */
+    /* The close button: absolute right-3 top-3 size-9 rounded-md, with an X in size-4. In the start
+       dialog, it keeps clear of the scrollbar too. */
     .st-dialog-close {
       position: absolute;
       z-index: 20;
@@ -44,6 +46,9 @@
       height: calc(36 * var(--u));
       border-radius: calc(10 * var(--u));
       color: var(--muted-foreground);
+    }
+    .sd-dialog > .st-dialog-close {
+      right: calc(22 * var(--u));
     }
     .st-dialog-head {
       position: sticky;
@@ -60,10 +65,11 @@
       font-weight: 600;
       line-height: calc(24 * var(--u));
     }
+    /* DialogDescription: text-sm leading-6. */
     .st-dialog-head p {
       color: var(--muted-foreground);
       font-size: calc(14 * var(--u));
-      line-height: calc(20 * var(--u));
+      line-height: calc(24 * var(--u));
     }
     .st-dialog-body {
       display: grid;
@@ -177,7 +183,7 @@
     }
     .st-dialog[data-starting]
       :is(
-        .st-dialog-body :is(.ui-combobox, .mt, .ui-switch, .ui-button, .ui-segment),
+        .st-dialog-body :is(.ui-combobox, .mt, .msf, .ui-switch, .ui-button, .ui-segment),
         .st-cancel,
         .st-start
       ) {
@@ -189,6 +195,9 @@
       .st-dialog[data-progress] {
         width: calc(408 * var(--u));
         padding: calc(20 * var(--u));
+      }
+      .sd-dialog > .st-dialog-close {
+        right: calc(12 * var(--u));
       }
       .st-modes > .ui-segment {
         font-size: calc(13 * var(--u));

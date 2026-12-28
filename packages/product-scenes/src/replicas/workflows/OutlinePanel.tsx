@@ -1,8 +1,8 @@
 // The element list of the workflow editor: outline-panel.tsx and outline-group.tsx in
 // packages/frontend/src/features/workflows/editor/panels. The search, the Workflow settings card,
 // the sections with their tile, title, count, fold chevron, and add button, the rows of the states
-// and the transitions, and the Advanced card. A scene sets `data-current` on the selected row,
-// shows a row marker with `hidden`, and changes a count.
+// the transitions, the roles, and the steps, and the Advanced card. A scene sets `data-current` on
+// the selected row, shows a row marker with `hidden`, and changes a count.
 import {
   AlertTriangle,
   Bot,
@@ -25,7 +25,7 @@ import type { ReactElement, ReactNode } from "react";
 import { flag } from "../flag";
 import { IconTile, type KindColor } from "./IconTile";
 import type { CanvasState } from "./model";
-import { OUTLINE_SECTIONS, OUTLINE_TEXT, type OutlineSectionId } from "./text";
+import { OUTLINE_SECTIONS, OUTLINE_TEXT, type OutlineSectionId, routeText } from "./text";
 import "./tones.css";
 import "./OutlinePanel.css";
 
@@ -98,10 +98,39 @@ function CardRow({ title, Icon }: { title: string; Icon: LucideIcon }): ReactEle
   );
 }
 
+/** A row of the Roles or the Steps section. */
+export type OutlineItem = { readonly id: string; readonly name: string };
+
+type ItemsSectionProps = { id: "roles" | "steps"; items: readonly OutlineItem[] };
+
+/** The Roles or the Steps section: the robot of an agent on each row. An empty one is folded. */
+function ItemsSection({ id, items }: ItemsSectionProps): ReactElement {
+  return (
+    <Section id={id} count={items.length}>
+      {items.length === 0
+        ? undefined
+        : items.map((item) => (
+            <li key={item.id} data-outline-row={`${id}:${item.id}`}>
+              <span className="wfe-row">
+                <Bot className="wfe-row-icon" data-kind={id} />
+                <span className="wfe-row-text">
+                  <span>{item.name}</span>
+                </span>
+              </span>
+            </li>
+          ))}
+    </Section>
+  );
+}
+
 type OutlinePanelProps = {
   states: readonly CanvasState[];
   transitions: readonly OutlineTransition[];
   buttons: number;
+  /** The roles that the workflow binds. */
+  roles?: readonly OutlineItem[];
+  /** The agent steps. */
+  steps?: readonly OutlineItem[];
   issueTypes: number;
 };
 
@@ -109,6 +138,8 @@ export function OutlinePanel({
   states,
   transitions,
   buttons,
+  roles = [],
+  steps = [],
   issueTypes,
 }: OutlinePanelProps): ReactElement {
   return (
@@ -144,7 +175,7 @@ export function OutlinePanel({
                 <span className="wfe-row-text">
                   <span>{transition.name}</span>
                   <small data-route="" hidden={!transition.triggered}>
-                    {transition.route}
+                    {routeText(transition.route)}
                   </small>
                   <small
                     className="wfe-no-trigger"
@@ -160,8 +191,8 @@ export function OutlinePanel({
           ))}
         </Section>
         <Section id="buttons" count={buttons} />
-        <Section id="roles" count={0} />
-        <Section id="steps" count={0} />
+        <ItemsSection id="roles" items={roles} />
+        <ItemsSection id="steps" items={steps} />
         <Section id="artifacts" count={0} />
         <Section id="issueTypes" count={issueTypes} />
         <div className="wfe-advanced">

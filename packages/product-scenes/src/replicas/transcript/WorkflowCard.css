@@ -63,6 +63,18 @@
     .st-card[data-running] .st-pill {
       display: block;
     }
+    /* WorkflowToolLine: min-w-0 break-words text-[11px] text-current/75, 8 pixels under the header. A
+       running call has no result yet, and a call without a target then has no line. */
+    .st-card-line {
+      margin-top: calc(8 * var(--u));
+      color: color-mix(in oklab, currentColor 75%, transparent);
+      font-size: calc(11 * var(--u));
+      line-height: 1.5;
+      overflow-wrap: break-word;
+    }
+    .st-card[data-running] :is(.st-card-result, .st-card-line:not([data-named])) {
+      display: none;
+    }
     /* The timing: text-current/75. */
     .st-card-head .st-time {
       color: color-mix(in oklab, currentColor 75%, transparent);
