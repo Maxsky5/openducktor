@@ -1,4 +1,4 @@
-import type { IPersistence } from "@azure/msal-node-extensions";
+import type { SecurePersistence } from "../../../infrastructure/security/os-secure-store";
 import { PublicClientApplication } from "@azure/msal-node";
 import { Effect } from "effect";
 import { HostValidationError, toHostOperationError } from "../../../effect/host-errors";
@@ -34,7 +34,7 @@ export const createWorkspaceProviderSetupCredentials = (input: {
       indexOwned: boolean;
     }
   >();
-  const memoryStore = (key: string): IPersistence => ({
+  const memoryStore = (key: string): SecurePersistence => ({
     save: async (value) => {
       records.set(key, value);
       for (const transfer of transfers.values()) {
@@ -45,13 +45,9 @@ export const createWorkspaceProviderSetupCredentials = (input: {
     },
     load: async () => records.get(key) ?? null,
     delete: async () => records.delete(key),
-    reloadNecessary: async () => false,
-    getFilePath: () => key,
-    getLogger: () => new PublicClientApplication({ auth: { clientId: "memory" } }).getLogger(),
-    verifyPersistence: async () => true,
-    createForPersistenceValidation: async () => memoryStore(key),
   });
   const memoryStorage: AzureDevOpsProtectedStorage = {
+    cachePlugin: () => Effect.die("Staged Azure sign-in uses an in-memory client."),
     readConnection: (scope) => Effect.sync(() => records.get(`${scope}\nconnection`) ?? null),
     open: (scope, record) => Effect.succeed(memoryStore(`${scope}\n${record}`)),
   };

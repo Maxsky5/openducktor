@@ -83,7 +83,10 @@ testWithNativeStorage(
         await expect(Effect.runPromise(storage.readConnection(scope))).resolves.toBe(payload);
 
         if (process.platform === "win32") {
-          const contents = await readFile(persistence.getFilePath());
+          const key = createHash("sha256").update(scope).digest("hex");
+          const contents = await readFile(
+            path.join(configDir, "credentials", "azure-devops", `${key}.connection.cache`),
+          );
           expect(contents.includes("synthetic-test-value")).toBe(false);
         }
 

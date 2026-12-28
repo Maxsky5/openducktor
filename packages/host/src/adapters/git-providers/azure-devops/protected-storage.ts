@@ -1,23 +1,39 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
-import type { IPersistence } from "@azure/msal-node-extensions";
+import { readdir } from "node:fs/promises";
+import {
+  recordExists,
+  type HeadlessSecrets,
+} from "../../../infrastructure/security/headless-secret-store";
+import type { ICachePlugin } from "@azure/msal-node";
 import { Effect } from "effect";
 import { toHostOperationError } from "../../../effect/host-errors";
-import { openOsSecurePersistence } from "../../../infrastructure/security/os-secure-store";
+import {
+  openOsSecurePersistence,
+  openMsalCachePlugin,
+  type SecurePersistence,
+} from "../../../infrastructure/security/os-secure-store";
 
-const SERVICE_NAME = "OpenDucktor Azure DevOps";
+const AZURE_SERVICE = "OpenDucktor Azure DevOps";
 
 export type AzureDevOpsProtectedStorage = {
+  cachePlugin(scope: string): Effect.Effect<ICachePlugin, ReturnType<typeof toHostOperationError>>;
   readConnection(
     scope: string,
   ): Effect.Effect<string | null, ReturnType<typeof toHostOperationError>>;
   open(
     scope: string,
     record: "connection" | "msal",
-  ): Effect.Effect<IPersistence, ReturnType<typeof toHostOperationError>>;
+  ): Effect.Effect<SecurePersistence, ReturnType<typeof toHostOperationError>>;
 };
 
-export const createAzureDevOpsProtectedStorage = ({ configDir }: { configDir: string }) => {
+export const createAzureDevOpsProtectedStorage = ({
+  configDir,
+  headless,
+}: {
+  configDir: string;
+  headless?: HeadlessSecrets | undefined;
+}) => {
   const directory = path.join(configDir, "credentials", "azure-devops");
   const recordName = (scope: string, record: "connection" | "msal") => {
     const key = createHash("sha256").update(scope).digest("hex");
@@ -25,17 +41,26 @@ export const createAzureDevOpsProtectedStorage = ({ configDir }: { configDir: st
   };
   const recordPath = (name: string) => path.join(directory, `${name}.cache`);
 
-  const createPersistence = (scope: string, record: "connection" | "msal") => {
+  const account = (scope: string, record: "connection" | "msal") => {
     const name = recordName(scope, record);
-    return openOsSecurePersistence({
+    return {
+      configDir,
+      headless,
       cachePath: recordPath(name),
-      serviceName: SERVICE_NAME,
+      serviceName: AZURE_SERVICE,
       accountName: name,
       providerLabel: "Azure DevOps",
-    });
+    };
   };
 
+  const createPersistence = (scope: string, record: "connection" | "msal") =>
+    openOsSecurePersistence(account(scope, record));
   return {
+    cachePlugin: (scope) =>
+      Effect.tryPromise({
+        try: () => openMsalCachePlugin(account(scope, "msal")),
+        catch: (cause) => toHostOperationError(cause, "azureDevOps.connection.loadMsalPersistence"),
+      }),
     readConnection(scope: string) {
       return Effect.tryPromise({
         try: async () => {
@@ -56,4 +81,23 @@ export const createAzureDevOpsProtectedStorage = ({ configDir }: { configDir: st
       });
     },
   } satisfies AzureDevOpsProtectedStorage;
+};
+
+/** The Azure credential index names each marker with the SHA-256 hash of its scope. */
+export const azureCredentialAccounts = async (root: string) => {
+  const directory = path.join(root, "credentials", "azure-devops", "workspace-scopes");
+  if (!(await recordExists(directory))) return [];
+  const accounts = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    for (const name of await readdir(path.join(directory, entry.name))) {
+      if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
+      for (const suffix of ["connection", "msal"])
+        accounts.push({
+          serviceName: AZURE_SERVICE,
+          accountName: name.slice(0, 64) + "." + suffix,
+        });
+    }
+  }
+  return accounts;
 };

@@ -45,7 +45,11 @@ describe("Azure DevOps connection", () => {
     const connection = createAzureDevOpsConnectionAdapter({
       clientId: undefined,
       credentialIndex: createCredentialIndex(),
-      protectedStorage: { readConnection: () => Effect.succeed(null), open },
+      protectedStorage: {
+        cachePlugin: () => Effect.die("unexpected cache access"),
+        readConnection: () => Effect.succeed(null),
+        open,
+      },
     });
 
     await Effect.runPromise(
@@ -66,7 +70,11 @@ describe("Azure DevOps connection", () => {
         list: () => Effect.succeed([...scopes.values()]),
         forget: (_workspaceId, scope) => Effect.sync(() => void scopes.delete(scope)),
       },
-      protectedStorage: { readConnection: () => Effect.succeed(null), open },
+      protectedStorage: {
+        cachePlugin: () => Effect.die("unexpected cache access"),
+        readConnection: () => Effect.succeed(null),
+        open,
+      },
       fetchImplementation: mock(async () =>
         Response.json(repositoryResponse()),
       ) as unknown as typeof fetch,
@@ -88,6 +96,7 @@ describe("Azure DevOps connection", () => {
       clientId: undefined,
       credentialIndex: createCredentialIndex(),
       protectedStorage: {
+        cachePlugin: () => Effect.die("unexpected cache access"),
         readConnection: () => Effect.succeed(null),
         open,
       },
@@ -116,6 +125,7 @@ describe("Azure DevOps connection", () => {
       clientId: undefined,
       credentialIndex: createCredentialIndex(),
       protectedStorage: {
+        cachePlugin: () => Effect.die("unexpected cache access"),
         readConnection: () => Effect.succeed(null),
         open: () =>
           Effect.succeed({
@@ -136,6 +146,7 @@ describe("Azure DevOps connection", () => {
   test("keeps the working PAT when replacement validation fails", async () => {
     const records = new Map<string, string>();
     const protectedStorage: AzureDevOpsProtectedStorage = {
+      cachePlugin: () => Effect.die("unexpected cache access"),
       readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
       open: (scope, record) =>
         Effect.succeed({
@@ -175,6 +186,7 @@ describe("Azure DevOps connection", () => {
     const records = new Map<string, string>();
     const scopes = new Map<string, { scope: string; deployment: "services" | "server" }>();
     const protectedStorage: AzureDevOpsProtectedStorage = {
+      cachePlugin: () => Effect.die("unexpected cache access"),
       readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
       open: (scope, record) =>
         Effect.succeed({
@@ -214,6 +226,7 @@ describe("Azure DevOps connection", () => {
       clientId: undefined,
       credentialIndex: createCredentialIndex(),
       protectedStorage: {
+        cachePlugin: () => Effect.die("unexpected cache access"),
         readConnection: () => Effect.succeed(null),
         open: (scope, record) =>
           Effect.succeed({
@@ -243,6 +256,7 @@ describe("Azure DevOps connection", () => {
       clientId: undefined,
       credentialIndex: createCredentialIndex(),
       protectedStorage: {
+        cachePlugin: () => Effect.die("unexpected cache access"),
         readConnection: () => Effect.succeed(null),
         open: () =>
           Effect.succeed({
@@ -274,6 +288,7 @@ describe("Azure DevOps connection", () => {
     });
     const records = new Map<string, string>();
     const protectedStorage: AzureDevOpsProtectedStorage = {
+      cachePlugin: () => Effect.die("unexpected cache access"),
       readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
       open: (scope, record) =>
         Effect.succeed({
@@ -329,6 +344,7 @@ describe("Azure DevOps connection", () => {
       clientId: undefined,
       credentialIndex: createCredentialIndex(),
       protectedStorage: {
+        cachePlugin: () => Effect.die("unexpected cache access"),
         readConnection: () => Effect.succeed(null),
         open: () =>
           Effect.succeed({
@@ -361,6 +377,7 @@ describe("Azure DevOps connection", () => {
   test("keeps the working PAT when replacement validation stalls after its headers", async () => {
     const records = new Map<string, string>();
     const protectedStorage: AzureDevOpsProtectedStorage = {
+      cachePlugin: () => Effect.die("unexpected cache access"),
       readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
       open: (scope, record) =>
         Effect.succeed({
@@ -430,6 +447,7 @@ describe("Azure DevOps connection", () => {
     });
     const records = new Map<string, string>();
     const protectedStorage: AzureDevOpsProtectedStorage = {
+      cachePlugin: () => Effect.die("unexpected cache access"),
       readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
       open: (scope, record) =>
         Effect.succeed({
@@ -502,6 +520,7 @@ describe("Azure DevOps connection", () => {
       clientId: "client-id",
       credentialIndex: createCredentialIndex(),
       protectedStorage: {
+        cachePlugin: () => Effect.die("unexpected cache access"),
         readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
         open: (scope, record) =>
           Effect.succeed({
@@ -554,6 +573,7 @@ describe("Azure DevOps connection", () => {
       clientId: "client-id",
       credentialIndex: createCredentialIndex(),
       protectedStorage: {
+        cachePlugin: () => Effect.die("unexpected cache access"),
         readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
         open: (scope, record) =>
           Effect.succeed({
@@ -597,6 +617,7 @@ describe("Azure DevOps connection", () => {
     const records = new Map<string, string>();
     const operations: string[] = [];
     const protectedStorage: AzureDevOpsProtectedStorage = {
+      cachePlugin: () => Effect.die("unexpected cache access"),
       readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
       open: (scope, record) =>
         Effect.succeed({
@@ -663,6 +684,7 @@ describe("Azure DevOps connection", () => {
     });
     const records = new Map<string, string>();
     const protectedStorage: AzureDevOpsProtectedStorage = {
+      cachePlugin: () => Effect.die("unexpected cache access"),
       readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
       open: (scope, record) =>
         Effect.succeed({

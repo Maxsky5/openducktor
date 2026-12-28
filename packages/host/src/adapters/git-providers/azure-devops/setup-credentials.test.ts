@@ -54,6 +54,7 @@ function harness() {
     Effect.succeed(persistence(`${scope}:${record}`)),
   );
   const storage: AzureDevOpsProtectedStorage = {
+    cachePlugin: () => Effect.die("unexpected cache access"),
     readConnection: (scope) => Effect.succeed(records.get(`${scope}:connection`) ?? null),
     open,
   };
