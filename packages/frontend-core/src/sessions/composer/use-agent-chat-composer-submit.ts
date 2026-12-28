@@ -7,6 +7,7 @@ import {
   type AgentChatComposerDraft,
   createEmptyComposerDraft,
 } from "../../drafts/agent-chat-composer-draft";
+import { draftHasMeaningfulContent } from "../../drafts/agent-chat-composer-message-parts";
 import {
   draftSteerBlockedReason,
   hasForegroundTurn,
@@ -56,8 +57,8 @@ type UseAgentChatComposerSubmitArgs = {
   reportError: (failure: ComposerFailure) => void;
   /** Runs after the composer clears the draft and when it restores a failed draft. */
   onDraftReplaced: () => void;
-  /** Runs when the send ends while the composer still shows the same chat. */
-  onSettledInScope: () => void;
+  /** Runs when the composer clears the draft of a send. */
+  onSent?: (() => void) | undefined;
 };
 
 /**
@@ -74,7 +75,7 @@ export function useAgentChatComposerSubmit({
   defaultSendDisabled,
   reportError,
   onDraftReplaced,
-  onSettledInScope,
+  onSent,
 }: UseAgentChatComposerSubmitArgs): (mode: AgentMessageSubmitMode) => Promise<void> {
   const context = use(SideChatContext);
   const scope = sideChats ?? context;
@@ -108,7 +109,7 @@ export function useAgentChatComposerSubmit({
           return;
         setDisplayedDraft(createEmptyComposerDraft());
         onDraftReplaced();
-        onSettledInScope();
+        onSent?.();
       };
       const question = scope?.kind === "delegated" ? null : sideChatQuestion(submittedDraft);
       if (question) {
@@ -161,9 +162,16 @@ export function useAgentChatComposerSubmit({
         clearSubmittedDraft(submittedSnapshot);
         setDisplayedDraft(createEmptyComposerDraft());
         onDraftReplaced();
-        onSettledInScope();
+        onSent?.();
       }
-      const isSameScope = (): boolean => modelRef.current.draftScope.key === submittedSnapshot.key;
+      /** Puts the failed draft back, unless the user opened another chat or typed a newer draft. */
+      const restoreFailedDraft = (): void => {
+        const showsDraft =
+          modelRef.current.draftScope.key === submittedSnapshot.key &&
+          !draftHasMeaningfulContent(draftRef.current);
+        restoreSubmittedDraft(submittedSnapshot);
+        if (showsDraft) onDraftReplaced();
+      };
       const reportSendFailure = (error: Error) => {
         reportError(
           describeComposerFailure(error, {
@@ -196,22 +204,10 @@ export function useAgentChatComposerSubmit({
           }
           return;
         }
-        if (!result) {
-          restoreSubmittedDraft(submittedSnapshot);
-          if (isSameScope()) {
-            onDraftReplaced();
-            onSettledInScope();
-          }
-          return;
-        }
-        if (isSameScope()) onSettledInScope();
+        if (!result) restoreFailedDraft();
       } catch (error) {
         reportSendFailure(error instanceof Error ? error : new Error(String(error)));
-        if (!isHandoff) restoreSubmittedDraft(submittedSnapshot);
-        if (isSameScope()) {
-          onDraftReplaced();
-          onSettledInScope();
-        }
+        if (!isHandoff) restoreFailedDraft();
       } finally {
         // A failed send restores this draft, and the user can send it again.
         if (sendingDraftRef.current === submittedDraft) sendingDraftRef.current = null;
@@ -222,7 +218,7 @@ export function useAgentChatComposerSubmit({
       createSubmittedDraftSnapshot,
       draftRef,
       onDraftReplaced,
-      onSettledInScope,
+      onSent,
       reportError,
       restoreSubmittedDraft,
       scope,

@@ -681,7 +681,6 @@ describe("/side", () => {
               runningTurnModel: null,
             },
             onDraftReplaced: () => {},
-            onSettledInScope: () => {},
             reportError,
           });
           return { draftState, submit, slashCommands };
