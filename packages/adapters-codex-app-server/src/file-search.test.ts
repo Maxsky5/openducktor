@@ -67,6 +67,14 @@ describe("searchCodexFiles", () => {
     expect(calls).toEqual([{ query: "", roots: ["/repo/worktree"], cancellationToken: null }]);
   });
 
+  test("returns no results when Codex returns an empty files array", async () => {
+    const client = createClient({ files: [] }, []);
+
+    await expect(
+      searchCodexFiles(client, { query: "src", workingDirectory: "/repo/worktree" }),
+    ).resolves.toEqual([]);
+  });
+
   test("does not map escaped absolute paths to project-relative references", async () => {
     const calls: Array<{ query: string; roots: string[]; cancellationToken: string | null }> = [];
     const client = createClient(

@@ -1036,6 +1036,24 @@ describe("CodexAppServerAdapter history loading", () => {
     });
   });
 
+  test("keeps the runtime-owned system prompt after a message without one", async () => {
+    const { adapter } = createHarness();
+    await adapter.startSession(codexStartSessionInput());
+    await adapter.sendUserMessage(
+      codexUserMessageInput({
+        systemPrompt: undefined,
+        parts: [{ kind: "text", text: "Continue." }],
+      }),
+    );
+
+    const history = await adapter.loadSessionHistory(codexSessionRef());
+
+    expect(history[0]).toMatchObject({
+      role: "system",
+      text: "System prompt:\n\nUse the repo rules.",
+    });
+  });
+
   test("recovers first-turn output after reattachment without reading a pending rollout", async () => {
     const runtimeStream = createRuntimeStreamSubscription();
     const baseTransport = new RecordingTransport("runtime-live", false);
