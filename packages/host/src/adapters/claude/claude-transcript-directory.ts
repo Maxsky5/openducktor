@@ -16,16 +16,26 @@ export const scopeMetadataSchema = z.object({
 const RELOCATED_TAIL_BYTES = 64 * 1024;
 
 /**
- * The working directory of a root transcript, or `null` when no record has one: the last
- * `relocated` directory at the end of the file, else the `cwd` of its first record that has one.
+ * `not_started` is a transcript without a message: Claude writes metadata records without a `cwd`
+ * before the first message. `missing` is a transcript that has messages but no directory.
+ */
+type ClaudeTranscriptDirectory =
+  | { kind: "found"; directory: string }
+  | { kind: "not_started" }
+  | { kind: "missing" };
+
+/**
+ * The working directory of a root transcript: the last `relocated` directory at the end of the
+ * file, else the `cwd` of its first record that has one.
  * The SDK `getSessionInfo` looks for that `cwd` in the first 64 KB only, so it finds none when the
  * first prompt has a large image.
  */
 export const readClaudeTranscriptWorkingDirectory = (
   path: string,
-): Effect.Effect<string | null, HostOperationError | AgentRuntimeQueryError> =>
+): Effect.Effect<ClaudeTranscriptDirectory, HostOperationError | AgentRuntimeQueryError> =>
   Effect.gen(function* () {
     let cwd: string | undefined;
+    let hasMessages = false;
     const scan = (
       consume: (record: z.infer<typeof scopeMetadataSchema>) => void,
       range: { tailBytes: number } | { stopWhen: () => boolean },
@@ -54,9 +64,11 @@ export const readClaudeTranscriptWorkingDirectory = (
     if (cwd === undefined)
       yield* scan(
         (record) => {
+          if (record.type === "user" || record.type === "assistant") hasMessages = true;
           if (record.cwd !== undefined) cwd = record.cwd;
         },
         { stopWhen: () => cwd !== undefined },
       );
-    return cwd ?? null;
+    if (cwd !== undefined) return { kind: "found", directory: cwd };
+    return { kind: hasMessages ? "missing" : "not_started" };
   });

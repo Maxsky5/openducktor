@@ -107,15 +107,32 @@ test("reads the relocated directory at the end of the transcript", async () => {
   expect(await readDirectory(id)).toEqual({ kind: "read", directory: join(config, "moved") });
 });
 
-test("fails a transcript without an absolute working directory", async () => {
+test("reads no directory while Claude has not written the first message", async () => {
+  const id = randomUUID();
+  await writeTranscript("starting", id, []);
+  expect(await readDirectory(id)).toEqual({ kind: "read", directory: null });
+
+  const startRows = [
+    { type: "session-owner", via: "login", sessionId: id },
+    { type: "queue-operation", operation: "enqueue", sessionId: id },
+    { type: "queue-operation", operation: "dequeue", sessionId: id },
+  ];
+  await writeTranscript("starting", id, startRows);
+  expect(await readDirectory(id)).toEqual({ kind: "read", directory: null });
+
+  await writeTranscript("starting", id, [
+    ...startRows,
+    { type: "user", cwd: config, sessionId: id },
+  ]);
+  expect(await readDirectory(id)).toEqual({ kind: "read", directory: config });
+});
+
+test("fails a transcript that has messages but no absolute working directory", async () => {
   for (const cwd of [undefined, "", "relative/worktree"]) {
     const id = randomUUID();
-    await writeTranscript("missing", id, [{ type: "custom-title", customTitle: "Saved", cwd }]);
+    await writeTranscript("missing", id, [{ type: "user", cwd, sessionId: id }]);
     await expectFailure(id, /no absolute working directory/);
   }
-  const empty = randomUUID();
-  await writeTranscript("missing", empty, []);
-  await expectFailure(empty, /no absolute working directory/);
 });
 
 test("fails a transcript that cannot be parsed", async () => {
