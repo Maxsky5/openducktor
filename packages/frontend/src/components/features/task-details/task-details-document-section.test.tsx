@@ -5,7 +5,18 @@ import { replaceNavigatorClipboard } from "@/test-utils/mock-clipboard";
 import { withMockedToast } from "@/test-utils/mock-toast";
 import { TaskDetailsDocumentSection } from "./task-details-document-section";
 
-await import("./task-details-markdown-content");
+test("shows the description in the first render", () => {
+  const view = render(
+    <TaskDetailsDocumentSection
+      title="Description"
+      icon={<FileText />}
+      markdown="The whole description"
+      empty="No description."
+      defaultExpanded
+    />,
+  );
+  expect(view.getByText("The whole description")).toBeTruthy();
+});
 
 test("keeps the fullscreen description readable and copyable after the task description clears", async () => {
   await withMockedToast(async () => {

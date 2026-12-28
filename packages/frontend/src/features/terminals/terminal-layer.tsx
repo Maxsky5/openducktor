@@ -1,16 +1,18 @@
 import type { AppPlatform, RunnerId, TerminalLifecycle } from "@openducktor/contracts";
 import {
-  lazy,
   memo,
   type ReactElement,
   Suspense,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { createLazyView } from "@/lib/lazy-view";
 import { TerminalNoticeStrip, TerminalViewportNotices } from "./terminal-notice";
+import { terminalViewportLoader } from "./terminal-viewport-loader";
 import { tabLinkIds } from "@/components/ui/tab-link-ids";
 import { TabsContent } from "@/components/ui/tabs";
 import {
@@ -191,10 +193,7 @@ function TerminalDiscoveryRetryButton({
   );
 }
 
-const LazyTerminalViewport = lazy(async () => {
-  const module = await import("./terminal-viewport");
-  return { default: module.TerminalViewport };
-});
+const LazyTerminalViewport = createLazyView(terminalViewportLoader);
 
 const TerminalViewport = memo(function TerminalViewport({
   scopeKey,
@@ -225,6 +224,8 @@ const TerminalViewport = memo(function TerminalViewport({
   onForgotten: TerminalSessionsModel["onForgotten"];
   onTitleChange: TerminalSessionsModel["onTitleChange"];
 }): ReactElement {
+  // The code loads while the host starts the terminal.
+  useEffect(() => terminalViewportLoader.preload(), []);
   const [attention, setAttention] = useState<string | null>(null);
   const [exitText, setExitText] = useState<string | null>(null);
   const handleLifecycle = useCallback(

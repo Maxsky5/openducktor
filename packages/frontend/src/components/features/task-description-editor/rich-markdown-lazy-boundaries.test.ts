@@ -78,16 +78,11 @@ describe("rich Markdown lazy module boundaries", () => {
   });
 
   test("keeps TipTap out of the source-mode editor module graph", async () => {
-    const sourceShell = await readSource("./task-description-editor.tsx");
+    const { packages } = await readStaticModuleGraph("./task-description-editor.tsx");
     const compatibility = await readSource("./task-description-markdown-compatibility.ts");
 
-    expect(sourceShell).toContain(
-      'const loadTaskDescriptionVisualEditor = () => import("./task-description-visual-editor")',
-    );
-    expect(sourceShell).toContain("lazy(loadTaskDescriptionVisualEditor)");
-    expect(sourceShell).toContain('import("./task-description-markdown")');
-    expect(sourceShell).not.toContain('from "./task-description-markdown"');
-    expect(sourceShell).not.toContain("@tiptap/");
+    expect(packages.has("react")).toBe(true);
+    expect([...packages].filter((name) => name.startsWith("@tiptap/"))).toEqual([]);
     expect(compatibility).not.toContain("@tiptap/");
   });
 

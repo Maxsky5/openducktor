@@ -14,6 +14,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createTerminalSessionsFixture } from "@/test-utils/session-panel-fixtures";
 import { TerminalLayer, TerminalStatusMessages } from "./terminal-layer";
+import { terminalViewportLoader } from "./terminal-viewport-loader";
 
 // Load the lazy viewport before the test timeout starts.
 await import("./terminal-viewport");
@@ -36,25 +37,63 @@ test("offers Retry and Dismiss for a discovery failure and Dismiss for a transpo
   expect(markup).toContain('aria-label="Dismiss terminal transport error"');
 });
 
+const readyTab = (terminalId: string): TerminalTab => ({
+  tabId: terminalId,
+  terminalId,
+  awaitingLifecycleSync: false,
+  error: null,
+  requestState: "ready",
+  summary: {
+    terminalId,
+    label: "Shell",
+    context: { workspaceId: "workspace", taskId: "task" },
+    initialWorkingDir: "/repo",
+    createdAt: "2026-11-07T00:00:00.000Z",
+    lifecycle: "running",
+    exit: null,
+    startedBy: "user",
+  },
+});
+
+test("mounts a terminal without the loading surface when its code is ready", async () => {
+  await act(async () => terminalViewportLoader.preload());
+  const connection = createTestClientConnection({ scheduleTask: () => () => {} });
+  const controller = createTerminalTransportController(
+    { connect: () => new Promise<never>(() => {}) },
+    () => {},
+  );
+  const terminalId = "ready-terminal";
+  const tab = readyTab(terminalId);
+  const view = render(
+    <QueryProvider connection={connection}>
+      <Tabs value={tab.tabId}>
+        <TerminalLayer
+          terminals={createTerminalSessionsFixture({ scopeKey: "task", controller })}
+          mounts={[
+            { key: terminalId, scopeKey: "task", runnerId: TEST_RUNNER_ID, tab, value: terminalId },
+          ]}
+          activeKey={terminalId}
+          isVisible
+          isInteractive={false}
+          focusRequest={0}
+          tabIdBase="terminal-test"
+        />
+      </Tabs>
+    </QueryProvider>,
+  );
+  try {
+    expect(view.queryByTestId("terminal-loading-surface")).toBeNull();
+    expect(view.container.querySelectorAll(".xterm-screen")).toHaveLength(1);
+  } finally {
+    view.unmount();
+    await controller.dispose();
+    await connection.dispose();
+  }
+});
+
 test("detaches a hidden terminal and catches it up when it shows again", async () => {
   const terminalId = "read-only-terminal";
-  const tab: TerminalTab = {
-    tabId: terminalId,
-    terminalId,
-    awaitingLifecycleSync: false,
-    error: null,
-    requestState: "ready",
-    summary: {
-      terminalId,
-      label: "Shell",
-      context: { workspaceId: "workspace", taskId: "task" },
-      initialWorkingDir: "/repo",
-      createdAt: "2026-11-07T00:00:00.000Z",
-      lifecycle: "running",
-      exit: null,
-      startedBy: "user",
-    },
-  };
+  const tab = readyTab(terminalId);
   const sentTypes: string[] = [];
   let receive: (frame: Uint8Array) => void = () => {
     throw new Error("The terminal transport has not connected.");

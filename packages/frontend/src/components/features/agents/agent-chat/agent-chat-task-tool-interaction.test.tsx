@@ -126,9 +126,6 @@ function renderTaskCard() {
   );
 }
 
-// The file load reads the module of the lazy sheet, so the test does not pay for that read.
-await import("@/components/features/tasks/task-details-sheet-viewer");
-
 test("the task card opens and closes the real detail sheet without leaving chat", async () => {
   const url = window.location.href;
   const view = renderTaskCard();

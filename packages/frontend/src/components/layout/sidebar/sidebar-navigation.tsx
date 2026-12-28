@@ -6,7 +6,7 @@ import { useShortcutTitle } from "@/features/shortcuts/shortcut-controls";
 import { WORKFLOWS_ROUTE } from "@/features/workflows/workflow-routes";
 import { REMOTE_AGENT_ASSETS_CAPABILITY } from "@openducktor/contracts";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
-import { AGENT_ASSETS_PATH, USAGE_PATH } from "@/pages";
+import { AGENT_ASSETS_PATH, agentAssetsPageLoader, USAGE_PATH, usagePageLoader } from "@/pages";
 
 const KANBAN_ROUTE = "/kanban";
 
@@ -43,6 +43,8 @@ type SidebarPageLink = {
   label: string;
   title: string | undefined;
   icon: LucideIcon;
+  /** Loads the code of the page when the pointer or the focus reaches the link. */
+  preload?: () => void;
 };
 
 /**
@@ -100,12 +102,14 @@ function SidebarPageLinks({
 
   return (
     <nav aria-label={label} className={className}>
-      {links.map(({ route, label: linkLabel, title, icon: Icon }) => (
+      {links.map(({ route, label: linkLabel, title, icon: Icon, preload }) => (
         <NavLink
           key={route}
           to={route}
           title={title}
           aria-label={linkLabel}
+          onPointerEnter={preload}
+          onFocus={preload}
           onClick={(event) => activateRoute(route, event)}
           className={({ isActive }) =>
             cn(
@@ -155,7 +159,13 @@ export function SidebarFooterLinks({
     <SidebarPageLinks
       label="More pages"
       links={[
-        { route: USAGE_PATH, label: "Usage", title: usageTitle, icon: ChartSpline },
+        {
+          route: USAGE_PATH,
+          label: "Usage",
+          title: usageTitle,
+          icon: ChartSpline,
+          preload: usagePageLoader.preload,
+        },
         { route: WORKFLOWS_ROUTE, label: "Workflows", title: workflowsTitle, icon: Workflow },
         ...(agentAssets
           ? [
@@ -164,6 +174,7 @@ export function SidebarFooterLinks({
                 label: "Agent assets",
                 title: agentAssetsTitle,
                 icon: Blocks,
+                preload: agentAssetsPageLoader.preload,
               },
             ]
           : []),

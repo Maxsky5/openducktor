@@ -3,7 +3,7 @@ import { ShortcutScope, ShortcutButton } from "@/features/shortcuts/shortcut-con
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import type { TaskAssetRenderContext } from "@openducktor/contracts";
 import { Expand } from "lucide-react";
-import { lazy, memo, type ReactElement, Suspense, useCallback, useRef, useState } from "react";
+import { memo, type ReactElement, useCallback, useRef, useState } from "react";
 
 import { MarkdownPreviewModal } from "@/components/ui/markdown-preview-modal";
 import {
@@ -12,19 +12,7 @@ import {
 } from "@/components/features/issue-source/issue-markdown-renderer";
 
 import { CollapsibleCard, CollapsibleCardEmpty } from "@/components/ui/collapsible-card";
-
-const TaskDetailsMarkdownContent = lazy(async () => {
-  const module = await import("./task-details-markdown-content");
-  return { default: module.TaskDetailsMarkdownContent };
-});
-
-const MARKDOWN_SKELETON = (
-  <div className="space-y-2 rounded-lg border border-border bg-muted p-3">
-    <div className="h-3 w-4/5 animate-pulse rounded bg-card" />
-    <div className="h-3 w-full animate-pulse rounded bg-card" />
-    <div className="h-3 w-3/4 animate-pulse rounded bg-card" />
-  </div>
-);
+import { TaskDetailsMarkdownContent } from "./task-details-markdown-content";
 
 type TaskDetailsDocumentSectionProps = {
   title: string;
@@ -105,15 +93,13 @@ export const TaskDetailsDocumentSection = memo(
             }
           >
             {hasContent ? (
-              <Suspense fallback={MARKDOWN_SKELETON}>
-                <TaskDetailsMarkdownContent
-                  markdown={markdown}
-                  copyableMarkdown={markdown}
-                  stripTaskDescriptionFrontMatter={stripTaskDescriptionFrontMatter}
-                  {...(taskAssetContext ? { taskAssetContext } : {})}
-                  {...(issueImageContext ? { issueImageContext } : {})}
-                />
-              </Suspense>
+              <TaskDetailsMarkdownContent
+                markdown={markdown}
+                copyableMarkdown={markdown}
+                stripTaskDescriptionFrontMatter={stripTaskDescriptionFrontMatter}
+                {...(taskAssetContext ? { taskAssetContext } : {})}
+                {...(issueImageContext ? { issueImageContext } : {})}
+              />
             ) : (
               <CollapsibleCardEmpty>{empty}</CollapsibleCardEmpty>
             )}

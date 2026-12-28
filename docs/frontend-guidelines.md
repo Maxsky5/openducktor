@@ -16,6 +16,8 @@ Read [the TanStack Query cache strategy](tanstack-query-cache-strategy.md) befor
 - Put feature constants in `constants.ts`.
 - Use operation-specific flags such as `isLoadingTasks` and `isLoadingChecks`.
 - Do not use a generic busy flag or a magic string.
+- Give a large view its own chunk with `createCachedLoader` and `createLazyView` from `packages/frontend/src/lib/lazy-view.tsx`. Do not call `lazy` for it: a `lazy` component suspends on its first render even when its code is ready, and React then keeps the fallback for at least 300 ms. Call `preload` of the loader at a sign of intent, such as the pointer or the focus on the control that opens the view, or the open of its parent view. A dialog that opens in a transition can keep `lazy`, because it shows no fallback.
+- Import a view normally when its own code is only a few kilobytes.
 
 ## Host connection
 

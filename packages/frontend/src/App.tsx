@@ -1,5 +1,5 @@
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { lazy, type ReactElement, Suspense } from "react";
+import { type ReactElement, Suspense } from "react";
 import {
   createBrowserRouter,
   createHashRouter,
@@ -19,19 +19,19 @@ import {
 } from "@/components/layout/workspace-preview-transition-guard";
 import { AppToaster } from "@/components/layout/app-toaster";
 import { SessionChipCardHost } from "@/components/features/agents/agent-chat/session-chip-card-host";
+import { createLazyView } from "@/lib/lazy-view";
 import { EditorSkeleton } from "@/features/workflows/editor/editor-skeleton";
 import { WorkflowEditorLayout } from "@/features/workflows/editor/chat/workflow-editor-layout";
 import {
   AGENT_ASSETS_PATH,
-  loadedPage,
-  loadNotFoundPage,
-  loadAgentAssetsPage,
-  loadUsagePage,
-  loadWorkflowEditorPage,
+  agentAssetsPageLoader,
   USAGE_PATH,
+  usagePageLoader,
+  workflowEditorPageLoader,
 } from "@/pages";
 import { AgentAssetsPageSkeleton } from "@/pages/agent-assets/agent-assets-page-skeleton";
 import { KanbanPage } from "@/pages/kanban/kanban-page";
+import { NotFoundPage } from "@/pages/not-found-page";
 import { SessionsPage } from "@/pages/sessions/sessions-page";
 import { WorkflowsPage } from "@/pages/workflows/workflows-page";
 import { AppStateProvider } from "@/state";
@@ -39,31 +39,15 @@ import { KanbanBoardLoadingShell } from "./pages/kanban/kanban-board-loading-she
 import { UsagePageFrame } from "./pages/usage/usage-layout";
 import { UsageHeaderSkeleton, UsagePageSkeleton } from "./pages/usage/usage-page-skeleton";
 
-const NotFoundPage = lazy(loadNotFoundPage);
-const UsagePage = lazy(loadUsagePage);
-const AgentAssetsPage = lazy(loadAgentAssetsPage);
-
-const LazyWorkflowEditorPage = lazy(loadWorkflowEditorPage);
-
-/** The editor page. A preloaded editor renders at once, without the lazy fallback. */
-function WorkflowEditorPage(): ReactElement {
-  const Page = loadedPage(loadWorkflowEditorPage) ?? LazyWorkflowEditorPage;
-  return <Page />;
-}
+const UsagePage = createLazyView(usagePageLoader);
+const AgentAssetsPage = createLazyView(agentAssetsPageLoader);
+const WorkflowEditorPage = createLazyView(workflowEditorPageLoader);
 
 type AppRouterMode = "browser" | "hash";
 
 type AppProps = {
   routerMode?: AppRouterMode;
 };
-
-function RouteFallback(): ReactElement {
-  return (
-    <div className="flex min-h-[40vh] items-center justify-center text-sm text-muted-foreground">
-      Loading page…
-    </div>
-  );
-}
 
 function KanbanRouteFallback(): ReactElement {
   return (
@@ -90,8 +74,8 @@ function UsageRouteFallback(): ReactElement {
   );
 }
 
-function withRouteFallback(element: ReactElement, fallback?: ReactElement): ReactElement {
-  return <Suspense fallback={fallback ?? <RouteFallback />}>{element}</Suspense>;
+function withRouteFallback(element: ReactElement, fallback: ReactElement): ReactElement {
+  return <Suspense fallback={fallback}>{element}</Suspense>;
 }
 
 function AppProviders(): ReactElement {
@@ -143,7 +127,7 @@ const routes = createRoutesFromElements(
         element={<Navigate to="/sessions?kind=task&agent=planner" replace />}
       />
       <Route path="/builder" element={<Navigate to="/sessions?kind=task&agent=build" replace />} />
-      <Route path="*" element={withRouteFallback(<NotFoundPage />)} />
+      <Route path="*" element={<NotFoundPage />} />
     </Route>
   </Route>,
 );

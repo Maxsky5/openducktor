@@ -56,7 +56,9 @@ const isSelectedPrompt = (content: SettingsContent, label: string) =>
 
 // The tour host loads the dialog and its scenes lazily. Load both here, so no test pays for the
 // first load.
-await (await import("@/features/feature-tour/feature-tour-dialog-loader")).loadFeatureTourDialog();
+await (
+  await import("@/features/feature-tour/feature-tour-dialog-loader")
+).featureTourDialogLoader.load();
 
 test("cached shared Settings keeps navigation across triggers through Cancel and Save", async () => {
   const settings = renderSettings(true, undefined, {

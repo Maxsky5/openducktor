@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { preloadFeatureTourDialog } from "./feature-tour-dialog-loader";
+import { featureTourDialogLoader } from "./feature-tour-dialog-loader";
 
 type FeatureTourContextValue = {
   /**
@@ -29,7 +29,7 @@ export function FeatureTourProvider({ children }: PropsWithChildren): ReactEleme
   const [tour, setTour] = useState<FeatureTourState>({ open: false, returnFocus: null });
 
   const openFeatureTour = useCallback((returnFocus: HTMLElement | null): void => {
-    preloadFeatureTourDialog();
+    featureTourDialogLoader.preload();
     setTour({ open: true, returnFocus });
   }, []);
   const close = useCallback((): void => setTour((current) => ({ ...current, open: false })), []);

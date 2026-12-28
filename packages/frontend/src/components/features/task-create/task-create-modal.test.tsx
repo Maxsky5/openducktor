@@ -297,8 +297,7 @@ describe("TaskCreateModal", () => {
     );
 
     expect(await screen.findByText("Edit task")).toBeTruthy();
-    expect(screen.getByText("Markdown")).toBeTruthy();
-    expect(screen.getByText("Preview")).toBeTruthy();
+    expect(screen.getByText("Mock task document editor")).toBeTruthy();
     expect(screen.getByText("Save Spec")).toBeTruthy();
     const dialog = screen.getByRole("dialog", { name: "Edit task" });
     const sections = within(dialog);
