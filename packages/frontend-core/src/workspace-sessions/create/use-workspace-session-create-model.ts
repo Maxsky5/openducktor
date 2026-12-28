@@ -1,6 +1,10 @@
 import { checkoutRuntimeRef } from "../../sessions/agent-orchestrator/support/session-runtime-ref";
 import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
-import { resolveRuntimeProfileId, type RuntimeProfileId } from "@openducktor/contracts";
+import {
+  resolveRuntimeProfileId,
+  RUNTIME_DESCRIPTORS_BY_KIND,
+  type RuntimeProfileId,
+} from "@openducktor/contracts";
 import {
   type AgentModelSelection,
   coerceVisibleSelectionToCatalog,
@@ -10,6 +14,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRuntimeAvailabilityContext } from "../../app-state/app-state-contexts";
 import { useClientConnection } from "../../connection/client-connection-react";
+import { readRuntimeProfileReadiness } from "../../lib/runtime-readiness";
 import { useRefreshStaleRuntimeCatalog } from "../../queries/use-runtime-catalog-query";
 import {
   deriveActiveRuntimeProfileTargets,
@@ -29,7 +34,10 @@ import {
 import { resolveModelSelectionOptions } from "../../sessions/model-selection/model-selection-options";
 import { useModelSelectionActions } from "../../sessions/model-selection/use-model-selection-actions";
 import { useSpeedControl } from "../../sessions/model-selection/use-speed-control";
-import { useHostRuntimeProfiles } from "../../sessions/session-contexts";
+import {
+  useHostRuntimeProfiles,
+  useHostRuntimeStatusContext,
+} from "../../sessions/session-contexts";
 
 const rejectSessionUpdate = (): never => {
   throw new Error("The new session has not started yet.");
@@ -69,6 +77,18 @@ const isCatalogLoadingForCreate = (
     return requiredCatalog.isLoading;
   }
   return resources.length > 0 && resources.every((entry) => entry.isLoading);
+};
+
+/** Why the host cannot use the runtime profile of `model`, such as a disabled profile, or null. */
+const useRuntimeBlockedReason = (model: AgentModelSelection | null): string | null => {
+  const runtimeStatus = useHostRuntimeStatusContext();
+  if (!model?.runtimeKind) return null;
+  const readiness = readRuntimeProfileReadiness(
+    runtimeStatus,
+    RUNTIME_DESCRIPTORS_BY_KIND[model.runtimeKind],
+    model.runtimeProfileId,
+  );
+  return readiness.state === "blocked" ? readiness.message : null;
 };
 
 /**
@@ -153,6 +173,7 @@ export function useWorkspaceSessionCreateModel(
   const catalog = runtimeProfileId
     ? (resources.find((entry) => entry.runtimeProfileId === runtimeProfileId)?.catalog ?? null)
     : null;
+  const runtimeBlockedReason = useRuntimeBlockedReason(selection ?? defaultSelection);
   const runtimes = useMemo(
     () =>
       buildModelPickerRuntimesFromCatalogs({
@@ -220,6 +241,11 @@ export function useWorkspaceSessionCreateModel(
     catalog,
     runtimeKind,
     runtimeProfileId,
+    /**
+     * Why the host cannot use the runtime profile of the model, or of the Default Model before a
+     * model is ready. `resources` has no entry for a disabled profile.
+     */
+    runtimeBlockedReason,
     /** The runtimes that a new session can use. */
     runtimeKinds,
     /** The model catalog read of each runtime profile that a new session can use. */
