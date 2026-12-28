@@ -13,7 +13,7 @@ export const unexpectedRuntimeQueries = {
   loadSessionDiff: () => Effect.die(new Error("Unexpected query: loadSessionDiff")),
   loadFileStatus: () => Effect.die(new Error("Unexpected query: loadFileStatus")),
   loadSessionMcpServers: () => Effect.die(new Error("Unexpected query: loadSessionMcpServers")),
-  readLatestUsageLimitStop: () =>
+  createUsageLimitStopReader: () => () =>
     Effect.die(new Error("Unexpected query: readLatestUsageLimitStop")),
   readUsageLimitRecovery: () => Effect.die(new Error("Unexpected query: readUsageLimitRecovery")),
 } satisfies AgentRuntimeQueryAdapterPort;

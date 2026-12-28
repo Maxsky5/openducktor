@@ -38,17 +38,21 @@ type HostQueries = {
 /** Application reads. Catalog failures carry user-facing messages. */
 export type AgentRuntimeQueryPort = HostQueries;
 
+export type ReadLatestUsageLimitStop = (
+  input: AgentSessionLiveRef,
+) => Effect.Effect<UsageLimitStop | null, RuntimeQueryError>;
+
 export type AgentRuntimeQueryAdapterPort = NativeAgentRuntimeQueryPort & {
   readonly resolveSessionParent: (
     input: AgentSessionLiveRef,
   ) => Effect.Effect<string | null, RuntimeQueryError>;
   /**
-   * Reads the usage-limit stop of the latest turn of a root session from runtime history, or
-   * `null`. A runtime without `supportsUsageLimitAutoResume` fails with `unsupported_operation`.
+   * Creates the read of one rebuild. The read returns the usage-limit stop of the latest turn of a
+   * root session from runtime history, or `null`. The reads of one reader can share one listing of
+   * the saved sessions, so create a reader for each rebuild and do not keep it. A runtime without
+   * `supportsUsageLimitAutoResume` fails each read with `unsupported_operation`.
    */
-  readonly readLatestUsageLimitStop: (
-    input: AgentSessionLiveRef,
-  ) => Effect.Effect<UsageLimitStop | null, RuntimeQueryError>;
+  readonly createUsageLimitStopReader: () => ReadLatestUsageLimitStop;
   /**
    * Reads, just before an automatic resume, whether the account can work again. A runtime
    * without `supportsUsageLimitAutoResume` fails with `unsupported_operation`.

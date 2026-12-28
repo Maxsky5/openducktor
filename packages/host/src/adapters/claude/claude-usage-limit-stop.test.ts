@@ -1,6 +1,6 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentRuntimeQueryError } from "@openducktor/core";
@@ -13,7 +13,7 @@ import type { ClaudeTranscriptReader } from "./claude-transcript-reader";
 import { readClaudeUsageLimitResetEpochMs } from "./claude-agent-sdk-history-assistant";
 import {
   latestClaudeUsageLimitStop,
-  readClaudeLatestUsageLimitStop,
+  createClaudeUsageLimitStopReader,
   USAGE_LIMIT_SCAN_TAIL_BYTES,
 } from "./claude-usage-limit-stop";
 
@@ -137,54 +137,178 @@ describe("Claude usage-limit stops", () => {
   });
 });
 
-describe("Claude latest usage-limit stop read", () => {
-  test("reads only a transcript that ends near a usage-limit error", async () => {
-    const root = await mkdtemp(join(tmpdir(), "claude-usage-limit-"));
-    try {
-      const project = join(root, "projects", "project");
-      await mkdir(project, { recursive: true });
-      const write = (sessionId: string, lines: unknown[]) =>
-        writeFile(
-          join(project, `${sessionId}.jsonl`),
+const limitLine = { type: "assistant", error: "rate_limit" };
+
+const withClaudeFolder = async (
+  run: (fixture: {
+    projects: string;
+    /** The sessions whose full transcript the reader parsed. */
+    parsed: string[];
+    write: (folder: string, sessionId: string, lines: unknown[]) => Promise<void>;
+    createReader: () => (externalSessionId: string) => Promise<string | null>;
+  }) => Promise<void>,
+): Promise<void> => {
+  const root = await fs.mkdtemp(join(tmpdir(), "claude-usage-limit-"));
+  const projects = join(root, "projects");
+  const parsed: string[] = [];
+  const reader: ClaudeTranscriptReader = {
+    read: (input) => {
+      parsed.push(input.externalSessionId);
+      return Effect.fail(new AgentRuntimeQueryError("request_failed", "Read stopped by the test."));
+    },
+  };
+  try {
+    await run({
+      projects,
+      parsed,
+      write: async (folder, sessionId, lines) => {
+        await fs.mkdir(join(projects, folder), { recursive: true });
+        await fs.writeFile(
+          join(projects, folder, `${sessionId}.jsonl`),
           `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`,
         );
+      },
+      // A read gives its failure message, or null when the session has no stop.
+      createReader: () => {
+        const readStop = createClaudeUsageLimitStopReader(reader, { CLAUDE_CONFIG_DIR: root });
+        return (externalSessionId) =>
+          Effect.runPromise(
+            readStop({
+              runnerId: TEST_RUNNER_ID,
+              workspaceId: "repo",
+              runtimeKind: "claude",
+              workingDirectory: root,
+              externalSessionId,
+            }).pipe(
+              Effect.match({ onSuccess: () => null, onFailure: (failure) => failure.message }),
+            ),
+          );
+      },
+    });
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+};
+
+describe("Claude latest usage-limit stop read", () => {
+  test("reads only a transcript that ends near a usage-limit error", async () => {
+    await withClaudeFolder(async ({ parsed, write, createReader }) => {
       const longReply = {
         type: "assistant",
         message: { content: "x".repeat(USAGE_LIMIT_SCAN_TAIL_BYTES) },
       };
-      await write("old-limit", [{ type: "assistant", error: "rate_limit" }, longReply]);
-      await write("recent-limit", [longReply, { type: "assistant", error: "rate_limit" }]);
-      const reads: string[] = [];
-      const reader: ClaudeTranscriptReader = {
-        read: (input) => {
-          reads.push(input.externalSessionId);
-          return Effect.fail(
-            new AgentRuntimeQueryError("request_failed", "Read stopped by the test."),
-          );
-        },
-      };
-      const read = (externalSessionId: string) =>
-        Effect.runPromise(
-          Effect.result(
-            readClaudeLatestUsageLimitStop(
-              {
-                runnerId: TEST_RUNNER_ID,
-                workspaceId: "repo",
-                runtimeKind: "claude",
-                workingDirectory: root,
-                externalSessionId,
-              },
-              reader,
-              { CLAUDE_CONFIG_DIR: root },
-            ),
-          ),
-        );
+      await write("project", "old-limit", [limitLine, longReply]);
+      await write("project", "recent-limit", [longReply, limitLine]);
+      const read = createReader();
 
-      expect(await read("old-limit")).toMatchObject({ _tag: "Success", success: null });
-      expect((await read("recent-limit"))._tag).toBe("Failure");
-      expect(reads).toEqual(["recent-limit"]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
+      expect(await read("old-limit")).toBeNull();
+      expect(await read("recent-limit")).toContain("Read stopped by the test.");
+      expect(parsed).toEqual(["recent-limit"]);
+    });
+  });
+
+  test("the reads of one reader list each project folder once", async () => {
+    await withClaudeFolder(async ({ projects, parsed, write, createReader }) => {
+      const sessions = ["session-a", "session-b", "session-c", "session-d"];
+      for (const session of sessions) await write(`project-${session}`, session, [limitLine]);
+      const observe = spyOn(fs, "readdir");
+      let listed: string[];
+      try {
+        const read = createReader();
+        await Promise.all([...sessions, "missing"].map(read));
+        listed = observe.mock.calls.map(([path]) => String(path));
+      } finally {
+        observe.mockRestore();
+      }
+
+      expect(listed.sort()).toEqual([
+        projects,
+        ...sessions.map((session) => join(projects, `project-${session}`)),
+      ]);
+      expect(parsed.sort()).toEqual(sessions);
+    });
+  });
+
+  test("a new reader finds a transcript that Claude saved after the last listing", async () => {
+    await withClaudeFolder(async ({ parsed, write, createReader }) => {
+      await write("project", "session-a", [limitLine]);
+      const first = createReader();
+      await first("session-a");
+      await write("project", "session-b", [limitLine]);
+
+      expect(await first("session-b")).toBeNull();
+      await createReader()("session-b");
+      expect(parsed).toEqual(["session-a", "session-b"]);
+    });
+  });
+
+  test("a duplicate transcript fails only its own session", async () => {
+    await withClaudeFolder(async ({ parsed, write, createReader }) => {
+      for (const folder of ["first", "second"]) await write(folder, "duplicate", [limitLine]);
+      await write("second", "session-a", [limitLine]);
+      const read = createReader();
+
+      expect(await read("duplicate")).toContain(
+        "Multiple Claude transcripts have this session ID.",
+      );
+      await read("session-a");
+      expect(parsed).toEqual(["session-a"]);
+    });
+  });
+
+  test("a Claude folder without projects has no stop", async () => {
+    await withClaudeFolder(async ({ createReader }) => {
+      expect(await createReader()("session-a")).toBeNull();
+    });
+  });
+
+  test("does not follow a symbolic link in place of a project folder", async () => {
+    await withClaudeFolder(async ({ projects, parsed, write, createReader }) => {
+      await write("project", "session-a", [limitLine]);
+      const target = join(projects, "..", "linked");
+      await fs.mkdir(target);
+      await fs.writeFile(join(target, "session-b.jsonl"), `${JSON.stringify(limitLine)}\n`);
+      await fs.symlink(target, join(projects, "link"), "junction");
+      const read = createReader();
+
+      expect(await read("session-b")).toBeNull();
+      await read("session-a");
+      expect(parsed).toEqual(["session-a"]);
+    });
+  });
+
+  test("a project folder that Claude removes during the listing hides no other session", async () => {
+    await withClaudeFolder(async ({ parsed, write, createReader }) => {
+      const sessions = ["session-a", "session-b", "session-c"];
+      for (const session of sessions) await write(`project-${session}`, session, [limitLine]);
+      // The first folder that the listing opens is gone.
+      const observe = spyOn(fs, "lstat").mockRejectedValueOnce(
+        Object.assign(new Error("No such file or directory"), { code: "ENOENT" }),
+      );
+      try {
+        const read = createReader();
+        const outcomes = await Promise.all(sessions.map(read));
+        expect(outcomes.filter((outcome) => outcome === null)).toHaveLength(1);
+      } finally {
+        observe.mockRestore();
+      }
+      expect(parsed).toHaveLength(2);
+    });
+  });
+
+  test("a failed listing fails each read with its cause", async () => {
+    await withClaudeFolder(async ({ write, createReader }) => {
+      await write("project", "session-a", [limitLine]);
+      const observe = spyOn(fs, "readdir").mockRejectedValue(
+        Object.assign(new Error("Permission denied"), { code: "EACCES" }),
+      );
+      try {
+        const read = createReader();
+        const failures = await Promise.all(["session-a", "session-b"].map(read));
+        for (const failure of failures) expect(failure).toContain("Permission denied");
+      } finally {
+        observe.mockRestore();
+      }
+    });
   });
 });
