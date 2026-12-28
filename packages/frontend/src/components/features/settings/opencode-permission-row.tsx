@@ -103,6 +103,7 @@ export function PermissionRow({
             disabled={disabled}
             triggerAriaLabelledBy={`${id}-target-label`}
             onValueChange={(value) => {
+              if (value === targetMode) return;
               setTargetMode(value);
               onChange({ ...rule, permission: value === "custom" ? "*" : value, pattern: "*" });
             }}

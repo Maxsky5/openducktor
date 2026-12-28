@@ -146,6 +146,16 @@ describe("condition builder", () => {
     expect(onChange).toHaveBeenCalledWith({ stateIn: ["review"] });
   });
 
+  test("a pick of the current review keeps its verdict", () => {
+    const onChange = mock((_condition: WorkflowCondition) => {});
+    render(
+      <Harness condition={{ artifact: "qa_report", verdict: "rejected" }} onChange={onChange} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "QA report" }));
+    fireEvent.click(screen.getByRole("option", { name: "QA report" }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   test("shows a state that the document does not declare", () => {
     render(<Harness condition={{ stateIn: ["deleted"] }} onChange={() => {}} />);
     expect(screen.getByTitle("This workflow does not have it. Remove it.").textContent).toBe(

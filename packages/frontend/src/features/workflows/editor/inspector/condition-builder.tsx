@@ -151,6 +151,7 @@ export function ConditionEditor({
             condition.artifact,
             artifactOptions(true),
             (id) => {
+              if (id === condition.artifact) return;
               const next = definition.artifacts.find((artifact) => artifact.id === id);
               const verdict = next?.kind === "review" ? next.verdicts[0]!.id : condition.verdict;
               onChange({ artifact: id, verdict });

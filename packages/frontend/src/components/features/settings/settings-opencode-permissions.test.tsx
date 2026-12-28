@@ -138,6 +138,29 @@ test("offers whole web actions and free native MCP selectors with field validati
   expect(selector).toHaveProperty("value", " ");
 });
 
+test.each([
+  { permission: "bash", pattern: "git push *", action: "allow" as const, target: "Commands" },
+  {
+    permission: "myserver_*",
+    pattern: "*",
+    action: "allow" as const,
+    target: "Tools and MCP tools",
+  },
+])("a pick of the current target $target keeps the rule", ({ target, ...rule }) => {
+  render(
+    <Editor
+      initial={openCodeRuntimeConfigSchema.parse({
+        enabled: true,
+        executablePath: "",
+        defaults: { rules: [rule] },
+      })}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Target" }));
+  fireEvent.click(screen.getByRole("option", { name: new RegExp(`^${target}`) }));
+  expect(readConfig().defaults.rules).toEqual([rule]);
+});
+
 test("keeps custom selector mode and focus while typing read_* character by character", () => {
   const value = "read_*";
   render(<Editor initial={initialConfig()} />);
