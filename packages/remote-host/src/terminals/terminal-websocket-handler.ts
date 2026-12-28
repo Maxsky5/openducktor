@@ -197,43 +197,20 @@ const sendMessage = (
 };
 
 const waitForWritable = (socket: TerminalServerSocket): Effect.Effect<void> =>
-  Effect.callback<void>((resume, signal) => {
+  Effect.callback<void>((resume) => {
     const data = socket.data;
-    if (data.closed) {
-      resume(Effect.interrupt);
-      return;
-    }
-    if (!data.backpressured) {
-      resume(Effect.void);
-      return;
-    }
+    if (data.closed) return resume(Effect.interrupt);
+    if (!data.backpressured) return resume(Effect.void);
     const finish = (writable: boolean): void => {
       data.drainWaiters.delete(finish);
-      signal.removeEventListener("abort", canceled);
       resume(writable ? Effect.void : Effect.interrupt);
     };
-    const canceled = (): void => {
-      data.drainWaiters.delete(finish);
-      signal.removeEventListener("abort", canceled);
-    };
     data.drainWaiters.add(finish);
-    signal.addEventListener("abort", canceled, { once: true });
+    return Effect.sync(() => void data.drainWaiters.delete(finish));
   });
 
-const sendProtocolError = (
-  socket: TerminalServerSocket,
-  failure: TerminalFailure,
-  terminalId?: string,
-): void => {
-  const message: TerminalServerMessage = {
-    version: TERMINAL_PROTOCOL_VERSION,
-    type: "protocol_error",
-    failure,
-  };
-  if (terminalId) {
-    message.terminalId = terminalId;
-  }
-  sendMessage(socket, message);
+const sendProtocolError = (socket: TerminalServerSocket, failure: TerminalFailure): void => {
+  sendMessage(socket, { version: TERMINAL_PROTOCOL_VERSION, type: "protocol_error", failure });
 };
 
 const getClientSession = (socket: TerminalServerSocket): TerminalClientSession => {

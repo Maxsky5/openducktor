@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   DEFAULT_REMOTE_PORT,
+  formatHost,
   jsonValuesEqual,
   remoteAccessEnableInputSchema,
   type RemoteAccessBridge,
@@ -144,10 +145,7 @@ function draftFrom(
       listenPort: DEFAULT_REMOTE_PORT,
     };
   const url = new URL(configuration.publicEndpoint);
-  const host = configuration.listenHost;
-  const hostname = new URL(
-    `http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}`,
-  ).hostname;
+  const { hostname } = new URL(`http://${formatHost(configuration.listenHost)}`);
   const direct =
     url.protocol === "http:" &&
     url.pathname === "/" &&

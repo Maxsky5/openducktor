@@ -1,6 +1,7 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { Clock, Effect } from "effect";
+import { formatHost } from "@openducktor/contracts";
 // Use the package entry point so readiness requests do not use ambient proxy settings.
 import { Agent, fetch as directFetch } from "undici/index.js";
 import {
@@ -14,7 +15,6 @@ import {
 } from "@openducktor/remote-host/effect/web-errors";
 import { type WebLogger, writeWebLogEffect } from "./logger";
 import {
-  formatHost,
   isLoopbackHost,
   isRemoteExternalOrigin,
   LOCALHOST,

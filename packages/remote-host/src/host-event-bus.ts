@@ -4,7 +4,11 @@ import {
   type HostEventEnvelope,
   hostEventStreamEventName,
 } from "@openducktor/contracts";
-import type { HostEventBusPort, HostEventListener, HostEventUnsubscribe } from "@openducktor/host";
+import {
+  createHostEventBus,
+  type HostEventBusPort,
+  type HostEventUnsubscribe,
+} from "@openducktor/host";
 
 /** A host event, retained as the host channel frame that every channel sends. */
 export type BufferedHostEvent = {
@@ -32,35 +36,6 @@ const DEFAULT_REPLAY_LIMITS: ReplayLimits = {
   events: 4096,
   bytes: 2 * 1024 * 1024,
   totalBytes: 16 * 1024 * 1024,
-};
-
-const deliverToListeners = <T>(
-  listeners: ReadonlySet<(event: T) => void> | undefined,
-  event: T,
-  reportDeliveryFailure: (cause: unknown) => void,
-): void => {
-  if (!listeners || listeners.size === 0) {
-    return;
-  }
-  if (listeners.size === 1) {
-    const listener = listeners.values().next().value;
-    if (listener) {
-      try {
-        listener(event);
-      } catch (cause) {
-        reportDeliveryFailure(cause);
-      }
-    }
-    return;
-  }
-  // oxlint-disable-next-line unicorn/no-useless-spread -- listeners can unsubscribe during delivery
-  for (const listener of [...listeners]) {
-    try {
-      listener(event);
-    } catch (cause) {
-      reportDeliveryFailure(cause);
-    }
-  }
 };
 
 /**
@@ -94,7 +69,14 @@ export class BufferedHostEventStream {
       eventName,
     };
     this.retain(event);
-    deliverToListeners(this.listeners, event, reportDeliveryFailure);
+    // oxlint-disable-next-line unicorn/no-useless-spread -- listeners can unsubscribe during delivery
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(event);
+      } catch (cause) {
+        reportDeliveryFailure(cause);
+      }
+    }
   }
 
   /** Returns the retained events after `lastSeenId` in publication order. */
@@ -165,34 +147,22 @@ export class BufferedHostEventStream {
   }
 }
 
+/** The event bus of the host, which also retains its events for the reconnect of a channel. */
 export class BufferedHostEventBus implements HostEventBusPort {
+  readonly subscribe: HostEventBusPort["subscribe"];
   private readonly eventStream = new BufferedHostEventStream();
-  private readonly listenersByChannel = new Map<HostEventChannel, Set<HostEventListener>>();
+  private readonly bus: HostEventBusPort;
 
-  constructor(private readonly deliveryReporter: BufferedHostEventDeliveryReporter) {}
+  constructor(private readonly deliveryReporter: BufferedHostEventDeliveryReporter) {
+    this.bus = createHostEventBus(deliveryReporter);
+    this.subscribe = this.bus.subscribe;
+  }
 
   publish(envelope: HostEventEnvelope): void {
     this.eventStream.emit(envelope, (cause) =>
       this.deliveryReporter.report({ channel: envelope.channel, cause }),
     );
-    deliverToListeners(this.listenersByChannel.get(envelope.channel), envelope, (cause) =>
-      this.deliveryReporter.report({ channel: envelope.channel, cause }),
-    );
-  }
-
-  subscribe<Channel extends HostEventChannel>(
-    channel: Channel,
-    listener: HostEventListener<Channel>,
-  ): HostEventUnsubscribe;
-  // `publish` gives a listener only the envelopes of its channel, so the map needs no channel type.
-  subscribe(channel: HostEventChannel, listener: HostEventListener): HostEventUnsubscribe {
-    const listeners = this.listenersByChannel.get(channel) ?? new Set<HostEventListener>();
-    listeners.add(listener);
-    this.listenersByChannel.set(channel, listeners);
-
-    return () => {
-      listeners.delete(listener);
-    };
+    this.bus.publish(envelope);
   }
 
   stream(): BufferedHostEventStream {

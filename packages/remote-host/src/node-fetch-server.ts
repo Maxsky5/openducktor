@@ -283,7 +283,6 @@ const toRequest = (
     const value = incoming.rawHeaders[index + 1];
     if (name && value !== undefined) headers.append(name, value);
   }
-  if (!headers.has("host") && incoming.headers.host) headers.set("host", incoming.headers.host);
   const method = incoming.method ?? "GET";
   const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? hostname}`);
   const hasBody = method !== "GET" && method !== "HEAD";

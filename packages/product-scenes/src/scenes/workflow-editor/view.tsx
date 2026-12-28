@@ -30,13 +30,13 @@ import {
   NEW_STATE,
   OUTLINE_TRANSITIONS,
   READINESS,
-  REPOSITORY,
   STATE_LIST,
   STATE_PROBLEM,
   TOAST_ROOM,
   VERSION,
   WORKFLOW,
 } from "./sample";
+import { WORKSPACE } from "../../sample/workspace";
 import "./view.css";
 
 const NEXT = VERSION + 1;
@@ -113,7 +113,7 @@ export function WorkflowEditorView(props: SceneViewProps): ReactElement {
         overlay={
           <>
             <AddStateDialog />
-            <PublishDialog version={NEXT} repository={REPOSITORY} tasks={MOVABLE_TASKS} />
+            <PublishDialog version={NEXT} repository={WORKSPACE} tasks={MOVABLE_TASKS} />
             <ToastStack>
               <SuccessToast {...publishedToast(NEXT)} />
             </ToastStack>

@@ -88,13 +88,11 @@ export const build: SceneBuilder = (scene) => {
     ports.hidden = false;
     scene.run(fadeIn(ports, 0.2));
   });
-  scene.mark("found", found);
   rows.say(row("after"), found + 0.3);
 
   // 2. You open Processes. The list opens beside the rail with the worktree of the task first.
   const opened = cursor.click(() => view.button, found + 1, 0.9);
   view.open(opened + 0.05);
-  scene.mark("open", opened);
 
   // 3. You stop the watcher. Stop asks beside its button, and the second Stop sends the quit
   //    signal. The pointer leaves for Detach, so the line shows Stopping… in full. Then the next
@@ -103,7 +101,6 @@ export const build: SceneBuilder = (scene) => {
   view.ask(WATCHER.id, asked + 0.05);
   const confirmed = cursor.click(view.confirmButton, asked + READ_CONFIRM, 0.5);
   view.stop(WATCHER.id, confirmed + 0.05);
-  scene.mark("stop", confirmed);
   cursor.point(view.detachButton, confirmed + 0.15, 0.6);
   const stopped = confirmed + STOPPING;
   view.fold(REPOSITORY_CHECKOUT.id, processSummary(AFTER_STOP), stopped);
@@ -112,7 +109,6 @@ export const build: SceneBuilder = (scene) => {
   //    corner to its minimum size.
   const detached = cursor.click(view.detachButton, stopped + READ_STOPPED, 0.15);
   view.detach(detached + 0.05);
-  scene.mark("detach", detached);
   const gripped = cursor.point(view.grip, detached + 0.45, 0.5);
   const resized = view.resize(gripped + GRAB, 0.6) + LET_GO;
 
@@ -129,12 +125,10 @@ export const build: SceneBuilder = (scene) => {
     view.setFocused(false);
   });
   sessions.update(BUILDER_ENTRY.id, navigated + 0.05, { selected: false });
-  scene.mark("kanban", navigated);
 
   // 6. You move the window by its title bar to the empty lower right of the board.
   const held = cursor.point(view.titleBar, navigated + 0.5, 0.45);
   const moved = view.drag(held + GRAB, 0.9) + LET_GO;
-  scene.mark("floating", moved);
   cursor.hide(moved + 0.4);
   scene.endAt(moved + HOLD);
 };

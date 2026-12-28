@@ -51,35 +51,23 @@ function specRows(): readonly Row[] {
   return turn.rows;
 }
 
-type UserRow = Extract<Row, { kind: "user" }>;
-type QuestionRow = Extract<Row, { kind: "question" }>;
-
-function userRow(id: string): UserRow {
-  const row = specRows().find((item) => item.id === id);
-  if (row?.kind !== "user") throw new Error(`The Spec turn has no user message ${id}.`);
-  return row;
-}
-
-function callRow(id: string): CallData {
-  const row = specRows().find((item) => item.id === id);
-  if (row?.kind !== "call") throw new Error(`The Spec turn has no tool call ${id}.`);
-  return row;
-}
-
-function questionRow(id: string): QuestionRow {
-  const row = specRows().find((item) => item.id === id);
-  if (row?.kind !== "question") throw new Error(`The Spec turn has no question tool ${id}.`);
+/** The row `id` of the Spec turn, which is of the kind `kind`. */
+function specRow<Kind extends Row["kind"]>(kind: Kind, id: string): Extract<Row, { kind: Kind }> {
+  const isMatch = (row: Row): row is Extract<Row, { kind: Kind }> =>
+    row.kind === kind && row.id === id;
+  const row = specRows().find(isMatch);
+  if (!row) throw new Error(`The Spec turn has no ${kind} row ${id}.`);
   return row;
 }
 
 /** The kickoff message of the Spec session. */
-export const KICKOFF_ROW = userRow("kickoff");
+export const KICKOFF_ROW = specRow("user", "kickoff");
 
 /** The calls that the Spec agent runs before it asks. They show as one tool run. */
-export const READ_CALLS = ["read-task", "search", "read-dialog"].map(callRow);
+export const READ_CALLS = ["read-task", "search", "read-dialog"].map((id) => specRow("call", id));
 
 /** The request_user_input row. Its answers show under it when you confirm them. */
-export const QUESTION_ROW = questionRow("question");
+export const QUESTION_ROW = specRow("question", "question");
 
 /** The Builder of the offline sync task reads the client and runs the sync tests. */
 export const SYNC_CALLS: readonly CallData[] = [

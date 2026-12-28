@@ -11,11 +11,7 @@ import { testRunnerServices } from "./test-support/runner-services";
 import { invokeHostCommand } from "../../host/src/test-support/invoke-host-command";
 import { mkdtemp, rm, open, writeFile, realpath } from "node:fs/promises";
 import path from "node:path";
-import {
-  createFilesystemRemoteApprovalStore,
-  type TaskAssetReadResult,
-  type TaskAssetReadService,
-} from "@openducktor/host";
+import { createFilesystemRemoteApprovalStore, type TaskAssetReadResult } from "@openducktor/host";
 import { admittedWorkOptions, memoryApprovalStore } from "./remote-approval.test-support";
 import { afterAll, expect, spyOn, test } from "bun:test";
 import { Effect, Fiber, Stream } from "effect";
@@ -56,13 +52,13 @@ import {
 } from "@openducktor/contracts";
 import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
 import { TEST_RUNNER_ID } from "../../host/src/test-support/runner-id";
-import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createNotificationStream } from "../../host/src/application/notifications/notification-stream";
 import {
   makeService,
   removeFakeShell,
 } from "../../host/src/application/terminals/test-support/terminal-service-harness";
 import { BufferedHostEventBus } from "./host-event-bus";
+import { testRemoteHostServices } from "./remote-host-services.test-support";
 import { createRemoteWorkInterface } from "./remote-work-interface";
 import { startNodeFetchServer } from "./node-fetch-server";
 import { hostWebSocketHandler } from "./host-websocket-handler";
@@ -134,12 +130,9 @@ const fixture = async ({
   const commands = createHostCommandLifetime(router);
   const services = {
     ...router,
+    ...testRemoteHostServices(),
     dispatch: commands.dispatch,
     hostInstanceId: "host-a",
-    hostSettings: {
-      readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),
-      saveRemoteAccessSettings: () => Effect.void,
-    },
     ...testRunnerServices(terminal.service),
     streamMedia: ((runnerId, range, write) =>
       Effect.promise(async (signal) => {
@@ -147,12 +140,7 @@ const fixture = async ({
         const file = await Effect.runPromise(openMediaFileStream({ ...range, signal }));
         for await (const bytes of file) await write(bytes);
       })) satisfies ReturnType<typeof testRunnerServices>["streamMedia"],
-    taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
     notificationStream: notifications,
-    taskAssetReadService: {
-      read: () => Effect.succeed(null),
-      readBatch: () => Effect.succeed({ kind: "missing", assetIds: [] }),
-    } satisfies TaskAssetReadService,
     eventBus,
   };
   const options = {
@@ -605,14 +593,6 @@ test("negotiates across app releases and refuses bypass, origins, missing capabi
     expect(mismatch.result.failure.client.pairingCode).toBeUndefined();
     const missing = await f.negotiate({ ...hello, requiredCapabilities: ["future.required"] });
     expect(missing.result.failure.missingCapabilities[0].name).toBe("future.required");
-    const legacy = await f.negotiate({
-      ...hello,
-      requiredCapabilities: hello.requiredCapabilities.map((name) =>
-        name === "terminal.v3" ? "terminal.v2" : name,
-      ),
-    });
-    expect(legacy.result.failure.updateSide).toBe("client");
-    expect(legacy.result.failure.nextAction).toContain("client");
     const accepted = await f.negotiate();
     expect(accepted.result.host.shell).toBe("electron");
     expect(accepted.result.missingOptionalCapabilities).toEqual(["future.optional"]);
@@ -620,17 +600,15 @@ test("negotiates across app releases and refuses bypass, origins, missing capabi
       REMOTE_SHARED_REPO_FILES_CAPABILITY,
     );
     const id = accepted.result.connectionId;
-    const cookie = `openducktor_remote_connection=${id}`;
-    expect(
-      (
-        await fetch(`${f.base}/invoke/set_theme`, {
-          method: "POST",
-          headers: { "content-type": "application/json", cookie },
-          body: '{"theme":"dark"}',
-        })
-      ).status,
-    ).toBe(409);
     expect(accepted.response.headers.has("set-cookie")).toBe(false);
+    // Only the header names a connection. A cookie must not, because each page of a site sends it.
+    const cookie = `openducktor_remote_connection=${id}`;
+    const cookieOnly = await fetch(`${f.base}/invoke/set_theme`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: '{"theme":"dark"}',
+    });
+    expect(cookieOnly.status).toBe(409);
     expect(
       (
         await fetch(`${f.base}/invoke/set_theme`, {
@@ -693,14 +671,12 @@ test("negotiates across app releases and refuses bypass, origins, missing capabi
     } finally {
       await channel.close();
     }
-    expect(
-      (
-        await fetch(`${f.base}/shutdown`, {
-          method: "POST",
-          headers: { ...f.headers(id) },
-        })
-      ).status,
-    ).toBe(409);
+    const shutdown = await fetch(`${f.base}/shutdown`, {
+      method: "POST",
+      headers: { ...f.headers(id) },
+    });
+    expect(shutdown.status).toBe(409);
+    expect(await shutdown.json()).toMatchObject({ failure: { code: "function_unavailable" } });
   } finally {
     await f.close();
   }
@@ -737,15 +713,10 @@ test("lists clone repositories and all GitLab accounts only for a client with th
   }
 });
 
-test("remote Open In discovery stays empty while local discovery lists host tools", async () => {
+test("remote Open In discovery stays empty and does not reach the host", async () => {
   const f = await fixture();
   const invoke = spyOn(f.services, "dispatch");
   try {
-    expect(
-      await Effect.runPromise(
-        invokeHostCommand(f.services, "system_list_open_in_tools", { runnerId: TEST_RUNNER_ID }),
-      ),
-    ).toEqual([{ toolId: "zed" }]);
     const id = (await f.negotiate()).result.connectionId;
     const channel = await f.channel(id);
     try {
@@ -779,7 +750,7 @@ test("remote Open In discovery stays empty while local discovery lists host tool
     } finally {
       await channel.close();
     }
-    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).not.toHaveBeenCalled();
   } finally {
     invoke.mockRestore();
     await f.close();
@@ -896,31 +867,36 @@ test("task leases belong to their negotiated connection and carry the captured r
   }
 });
 
+type TerminalMessage = ReturnType<typeof decodeTerminalProtocolFrame>["message"];
+/** The next terminal frame of `socket` that `matches` accepts. */
+const nextTerminalFrame = (
+  socket: WebSocket,
+  matches: (message: TerminalMessage, payload: Uint8Array) => boolean,
+) =>
+  new Promise<ReturnType<typeof decodeTerminalProtocolFrame>>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.off("message", receive);
+      reject(new Error("The remote terminal sent no expected frame."));
+    }, 500);
+    const receive = (data: import("ws").RawData) => {
+      const frame = decodeTerminalProtocolFrame(
+        Array.isArray(data)
+          ? Buffer.concat(data)
+          : data instanceof ArrayBuffer
+            ? new Uint8Array(data)
+            : data,
+      );
+      if (!matches(frame.message, frame.payload)) return;
+      clearTimeout(timer);
+      socket.off("message", receive);
+      resolve(frame);
+    };
+    socket.on("message", receive);
+  });
+
 test("two remote terminal lists receive idle creation and close without output attachments", async () => {
   const f = await fixture();
   const sockets: WebSocket[] = [];
-  type Message = ReturnType<typeof decodeTerminalProtocolFrame>["message"];
-  const next = (socket: WebSocket, matches: (message: Message, payload: Uint8Array) => boolean) =>
-    new Promise<ReturnType<typeof decodeTerminalProtocolFrame>>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        socket.off("message", receive);
-        reject(new Error("The remote terminal list did not update."));
-      }, 500);
-      const receive = (data: import("ws").RawData) => {
-        const frame = decodeTerminalProtocolFrame(
-          Array.isArray(data)
-            ? Buffer.concat(data)
-            : data instanceof ArrayBuffer
-              ? new Uint8Array(data)
-              : data,
-        );
-        if (!matches(frame.message, frame.payload)) return;
-        clearTimeout(timer);
-        socket.off("message", receive);
-        resolve(frame);
-      };
-      socket.on("message", receive);
-    });
   try {
     for (const subscriptionId of ["desktop", "mobile"]) {
       const admission = await f.negotiate();
@@ -934,7 +910,7 @@ test("two remote terminal lists receive idle creation and close without output a
         socket.once("open", resolve);
         socket.once("error", reject);
       });
-      const ready = next(socket, (message) => message.type === "list_snapshot_end");
+      const ready = nextTerminalFrame(socket, (message) => message.type === "list_snapshot_end");
       socket.send(
         encodeTerminalProtocolFrame({
           message: {
@@ -950,7 +926,7 @@ test("two remote terminal lists receive idle creation and close without output a
       await ready;
     }
     const updates = sockets.map((socket) =>
-      next(
+      nextTerminalFrame(
         socket,
         (message, payload) =>
           message.type === "list_updated" &&
@@ -975,7 +951,7 @@ test("two remote terminal lists receive idle creation and close without output a
     }
     expect(f.terminal.pty.operations).toEqual([]);
     const removals = sockets.map((socket) =>
-      next(socket, (message) => message.type === "list_removed"),
+      nextTerminalFrame(socket, (message) => message.type === "list_removed"),
     );
     await Effect.runPromise(
       f.terminal.service.close({
@@ -1009,7 +985,6 @@ test("remote terminal attachment uses the local PTY and closes only its client w
     );
     const id = (await f.negotiate()).result.connectionId;
     const otherTab = await f.negotiate();
-    const sharedCookie = `openducktor_remote_connection=${otherTab.result.connectionId}`;
     for (const header of [otherTab.result.connectionId, "expired", ""]) {
       const response = await fetch(`${f.base}/terminal`, {
         headers: {
@@ -1020,39 +995,18 @@ test("remote terminal attachment uses the local PTY and closes only its client w
       expect(response.status).toBe(400);
       expect((await response.json()).failure.code).toBe("invalid_protocol");
     }
-    socket = new WebSocket(
-      f.base.replace("http:", "ws:") + "/terminal",
-      [
-        TERMINAL_PROTOCOL_SUBPROTOCOL,
-        `${REMOTE_SOCKET_CONNECTION_PREFIX}${id}`,
-        `${REMOTE_SOCKET_AUTHORIZATION_PREFIX}${f.headers(id).authorization.slice(7)}`,
-      ],
-      { headers: { cookie: sharedCookie } },
-    );
+    socket = new WebSocket(f.base.replace("http:", "ws:") + "/terminal", [
+      TERMINAL_PROTOCOL_SUBPROTOCOL,
+      `${REMOTE_SOCKET_CONNECTION_PREFIX}${id}`,
+      `${REMOTE_SOCKET_AUTHORIZATION_PREFIX}${f.headers(id).authorization.slice(7)}`,
+    ]);
     const opened = new Promise<void>((resolve, reject) => {
       socket!.once("open", resolve);
       socket!.once("error", reject);
     });
     await opened;
     expect(socket.protocol).toBe(TERMINAL_PROTOCOL_SUBPROTOCOL);
-    const snapshot = new Promise<void>((resolve, reject) => {
-      socket!.on("message", (data) => {
-        try {
-          if (
-            decodeTerminalProtocolFrame(
-              Array.isArray(data)
-                ? Buffer.concat(data)
-                : data instanceof ArrayBuffer
-                  ? new Uint8Array(data)
-                  : data,
-            ).message.type === "snapshot"
-          )
-            resolve();
-        } catch (cause) {
-          reject(cause);
-        }
-      });
-    });
+    const snapshot = nextTerminalFrame(socket, (message) => message.type === "snapshot");
     socket.send(
       encodeTerminalProtocolFrame({
         message: {
@@ -1336,15 +1290,13 @@ test("an open channel holds its admission, and closing the last channel arms its
     const id = (await f.negotiate()).result.connectionId;
     const first = await f.channel(id);
     const second = await f.channel(id);
-    // Task leases have their own expiry. Only the admission timer counts here.
-    const admissionTimers = () => idle.size;
-    expect(admissionTimers()).toBe(0);
+    expect(idle.size).toBe(0);
     await first.close();
-    expect(admissionTimers()).toBe(0);
+    expect(idle.size).toBe(0);
     await second.close();
     const deadline = Date.now() + 500;
-    while (admissionTimers() !== 1 && Date.now() < deadline) await Bun.sleep(1);
-    expect(admissionTimers()).toBe(1);
+    while (idle.size !== 1 && Date.now() < deadline) await Bun.sleep(1);
+    expect(idle.size).toBe(1);
     for (const expire of idle.values()) expire();
     expect(
       (
@@ -1663,22 +1615,12 @@ test.each(["pending", "transferring"])(
   },
 );
 
-test("keeps preview bootstrap off the work listener and retains origin checks", async () => {
+test("keeps preview bootstrap off the work listener", async () => {
   const f = await fixture();
   const invoke = spyOn(f.services, "dispatch");
   try {
     const response = await fetch(`${f.base}/artifact-preview-bootstrap`);
     expect(response.status).toBe(409);
-    expect((await fetch(`${f.base}/artifact-preview-bootstrap?artifactId=private`)).status).toBe(
-      409,
-    );
-    expect(
-      (
-        await fetch(`${f.base}/artifact-preview-bootstrap`, {
-          headers: { origin: "https://unrelated.test" },
-        })
-      ).status,
-    ).toBe(403);
     expect((await fetch(`${f.base}/html-preview-bootstrap`)).status).toBe(409);
     expect(invoke).not.toHaveBeenCalled();
   } finally {

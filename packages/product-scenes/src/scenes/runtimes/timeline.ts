@@ -37,7 +37,6 @@ export const build: SceneBuilder = (scene) => {
   // 1. You open the model picker of the Spec role. No model is a favorite, so it opens on the
   //    runtime of the selected model, OpenCode, with the effort and the agent profile of the model.
   const opened = cursor.click(() => triggerElement, 0.6, 0.9);
-  scene.mark("open", opened);
   picker.open(opened + 0.05);
 
   // 2. You point at each runtime of the rail. Its tooltip names it, and a click shows its models.
@@ -55,13 +54,11 @@ export const build: SceneBuilder = (scene) => {
 
   // 3. You select Gemini 4 Comet. The trigger shows Antigravity, and the model keeps the effort.
   const picked = cursor.click(() => picker.row(modelKey(SPEC_PICKED)), antigravity + 0.7, 0.7);
-  scene.mark("pick", picked);
   picker.select(modelKey(SPEC_PICKED), picked);
   scene.at(picked, () => trigger.set(SPEC_PICKED));
 
   // 4. You drag the thumb from medium to xhigh. The track highlights each level as you pass it.
   const pressed = cursor.point(effort.thumb, picked + 0.6, 0.6) + 0.1;
-  scene.mark("effort", pressed);
   const released = cursor.drag(pressed, DRAG, () => ({
     to: effort.tick(SPEC_AFTER.effort),
     ease: EASE.move,
@@ -71,7 +68,6 @@ export const build: SceneBuilder = (scene) => {
 
   // 5. A click outside closes the picker. The four roles now use the four runtimes.
   const closed = cursor.click(() => must(root, "[data-section-title]"), released + 0.6, 0.9);
-  scene.mark("close", closed);
   picker.close(closed);
   cursor.hide(closed + 0.4);
   scene.endAt(closed + 3.2);

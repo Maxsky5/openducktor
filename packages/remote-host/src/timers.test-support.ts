@@ -9,24 +9,24 @@ export type HeldTimers = {
   restore(): void;
 };
 
-/**
- * Lets a test run the timeouts of one delay early. Every timeout still runs natively, and a
- * cleared timeout leaves `held`.
- */
-export const holdTimeouts = (delay: number): HeldTimers => {
+const holdTimers = (
+  setName: "setTimeout" | "setInterval",
+  clearName: "clearTimeout" | "clearInterval",
+  delay: number,
+): HeldTimers => {
   const held = new Map<NativeTimer, () => void>();
-  const nativeSet = globalThis.setTimeout;
-  const nativeClear = globalThis.clearTimeout;
-  const sets = spyOn(globalThis, "setTimeout").mockImplementation(
-    // SAFETY: the replacement takes the arguments of the native setTimeout and returns its timer.
+  const nativeSet = globalThis[setName];
+  const nativeClear = globalThis[clearName];
+  const sets = spyOn(globalThis, setName).mockImplementation(
+    // SAFETY: the replacement takes the arguments of the native function and returns its timer.
     ((callback: (...args: unknown[]) => void, timerDelay?: number, ...args: unknown[]) => {
       const timer = nativeSet(callback, timerDelay, ...args);
       if (timerDelay === delay) held.set(timer, () => callback(...args));
       return timer;
     }) as typeof setTimeout,
   );
-  const clears = spyOn(globalThis, "clearTimeout").mockImplementation(
-    // SAFETY: the replacement takes the timer of the native clearTimeout.
+  const clears = spyOn(globalThis, clearName).mockImplementation(
+    // SAFETY: the replacement takes the timer of the native function.
     ((timer?: NativeTimer) => {
       if (timer !== undefined) held.delete(timer);
       nativeClear(timer);
@@ -42,33 +42,15 @@ export const holdTimeouts = (delay: number): HeldTimers => {
 };
 
 /**
+ * Lets a test run the timeouts of one delay early. Every timeout still runs natively, and a
+ * cleared timeout leaves `held`.
+ */
+export const holdTimeouts = (delay: number): HeldTimers =>
+  holdTimers("setTimeout", "clearTimeout", delay);
+
+/**
  * Lets a test run the intervals of one delay early. Every interval still runs natively, and a
  * cleared interval leaves `held`.
  */
-export const holdIntervals = (delay: number): HeldTimers => {
-  const held = new Map<NativeTimer, () => void>();
-  const nativeSet = globalThis.setInterval;
-  const nativeClear = globalThis.clearInterval;
-  const sets = spyOn(globalThis, "setInterval").mockImplementation(
-    // SAFETY: the replacement takes the arguments of the native setInterval and returns its timer.
-    ((callback: (...args: unknown[]) => void, timerDelay?: number, ...args: unknown[]) => {
-      const timer = nativeSet(callback, timerDelay, ...args);
-      if (timerDelay === delay) held.set(timer, () => callback(...args));
-      return timer;
-    }) as typeof setInterval,
-  );
-  const clears = spyOn(globalThis, "clearInterval").mockImplementation(
-    // SAFETY: the replacement takes the timer of the native clearInterval.
-    ((timer?: NativeTimer) => {
-      if (timer !== undefined) held.delete(timer);
-      nativeClear(timer);
-    }) as typeof clearInterval,
-  );
-  return {
-    held,
-    restore: () => {
-      sets.mockRestore();
-      clears.mockRestore();
-    },
-  };
-};
+export const holdIntervals = (delay: number): HeldTimers =>
+  holdTimers("setInterval", "clearInterval", delay);

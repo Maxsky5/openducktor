@@ -21,10 +21,8 @@ import {
 } from "@openducktor/contracts";
 import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
 import { TEST_RUNNER_ID } from "../../host/src/test-support/runner-id";
-import type { TaskAssetReadService } from "../../host/src/application/task-assets/task-asset-read-service";
-import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createNotificationStream } from "../../host/src/application/notifications/notification-stream";
-import { BufferedHostEventBus } from "./host-event-bus";
+import { testRemoteHostServices } from "./remote-host-services.test-support";
 import { createRemoteWorkInterface } from "./remote-work-interface";
 import { startNodeFetchServer } from "./node-fetch-server";
 import { hostWebSocketHandler } from "./host-websocket-handler";
@@ -88,50 +86,42 @@ const openChannel = async (base: string, connectionId: string, connectionToken: 
 
 test("Node listener setup sees its assigned port and closes the socket when setup fails", async () => {
   let port = 0;
-  let listener: Awaited<ReturnType<typeof startNodeFetchServer>> | undefined;
-  try {
-    let failure: unknown;
-    try {
-      listener = await startNodeFetchServer({
-        hostname: "127.0.0.1",
-        port: 0,
-        fetch: () => new Response("unexpected"),
-        onError: (cause) => {
-          throw cause;
-        },
-        onListening: (server) => {
-          port = server.port;
-          throw new Error("Work setup failed.");
-        },
-      });
-    } catch (cause) {
-      failure = cause;
-    }
-    assert.match(String(failure), /Work setup failed/);
-    assert.ok(port > 0);
-    let ready = false;
-    const replacement = await startNodeFetchServer({
+  await assert.rejects(
+    startNodeFetchServer({
       hostname: "127.0.0.1",
-      port,
-      onListening: (server) => {
-        assert.equal(server.port, port);
-        ready = true;
-      },
-      fetch: () => {
-        assert.equal(ready, true);
-        return new Response("ready");
-      },
+      port: 0,
+      fetch: () => new Response("unexpected"),
       onError: (cause) => {
         throw cause;
       },
-    });
-    try {
-      assert.equal(await (await fetch(`http://127.0.0.1:${port}`)).text(), "ready");
-    } finally {
-      await replacement.stop(true);
-    }
+      onListening: (server) => {
+        port = server.port;
+        throw new Error("Work setup failed.");
+      },
+    }),
+    /Work setup failed/,
+  );
+  assert.ok(port > 0);
+  let ready = false;
+  const replacement = await startNodeFetchServer({
+    hostname: "127.0.0.1",
+    port,
+    onListening: (server) => {
+      assert.equal(server.port, port);
+      ready = true;
+    },
+    fetch: () => {
+      assert.equal(ready, true);
+      return new Response("ready");
+    },
+    onError: (cause) => {
+      throw cause;
+    },
+  });
+  try {
+    assert.equal(await (await fetch(`http://127.0.0.1:${port}`)).text(), "ready");
   } finally {
-    await listener?.stop(true);
+    await replacement.stop(true);
   }
 });
 
@@ -151,18 +141,9 @@ for (const shell of ["electron", "web"] as const) {
     const work = createRemoteWorkInterface(
       {
         ...router,
+        ...testRemoteHostServices(),
         hostInstanceId: "host-body-test",
-        hostSettings: {
-          readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),
-          saveRemoteAccessSettings: () => Effect.void,
-        },
-        taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
         notificationStream: notifications,
-        taskAssetReadService: {
-          read: () => Effect.succeed(null),
-          readBatch: () => Effect.succeed({ kind: "missing", assetIds: [] }),
-        } satisfies TaskAssetReadService,
-        eventBus: new BufferedHostEventBus({ report: () => {} }),
         ...testRunnerServices(),
       },
       {
@@ -312,18 +293,9 @@ test("closing a channel or a terminal on Node clears the client presence", async
   const work = createRemoteWorkInterface(
     {
       ...createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, handlers: {} }),
+      ...testRemoteHostServices(),
       hostInstanceId: "host-presence-test",
-      hostSettings: {
-        readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),
-        saveRemoteAccessSettings: () => Effect.void,
-      },
-      taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
       notificationStream: notifications,
-      taskAssetReadService: {
-        read: () => Effect.succeed(null),
-        readBatch: () => Effect.succeed({ kind: "missing", assetIds: [] }),
-      } satisfies TaskAssetReadService,
-      eventBus: new BufferedHostEventBus({ report: () => {} }),
       ...testRunnerServices(),
     },
     {

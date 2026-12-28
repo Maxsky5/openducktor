@@ -10,10 +10,6 @@
       overflow: hidden;
       padding: calc(16 * var(--u));
     }
-    .po[hidden],
-    .po [hidden] {
-      display: none;
-    }
     /* The header: space-y-2, with the title or the row of the back link. */
     .po-head {
       display: grid;

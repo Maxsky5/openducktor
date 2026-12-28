@@ -20,7 +20,7 @@ import type {
 import type { OutlineTransition } from "../../replicas/workflows/OutlinePanel";
 import type { CanvasSize, RevealTarget } from "../../replicas/workflows/viewport";
 import { TASKS } from "../../sample/tasks";
-import { taskId, WORKSPACE } from "../../sample/workspace";
+import { taskId } from "../../sample/workspace";
 
 /** The readiness line after each step, as readiness.ts writes it. */
 export const READINESS = {
@@ -240,6 +240,3 @@ export const NEW_EVENT: InspectedEvent = {
 export const MOVABLE_TASKS: readonly MovableTask[] = [
   { title: TASKS.h4t8.title, id: taskId("h4t8"), state: STATES.fixing.label, version: VERSION },
 ];
-
-/** The repository of the movable task. */
-export const REPOSITORY = WORKSPACE;

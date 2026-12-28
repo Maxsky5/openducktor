@@ -27,20 +27,17 @@ export const SPEC_AFTER: ModelChoice = { ...SPEC_PICKED, effort: "xhigh" };
  * default runs GPT-6-Astra at the Fast speed.
  */
 export const ROLE_DEFAULTS: readonly RoleDefaultData[] = [
-  { role: "spec", label: "Spec", value: SPEC_AFTER },
+  { role: "spec", value: SPEC_AFTER },
   {
     role: "planner",
-    label: "Planner",
     value: { runtime: "codex", model: "gpt-6-astra", effort: "high", speed: "fast" },
   },
   {
     role: "build",
-    label: "Builder",
     value: { runtime: "claude", model: "claude-lyra-3", effort: "high" },
   },
   {
     role: "qa",
-    label: "QA",
     value: { runtime: "opencode", model: "vega-2-pro", profile: "build", effort: "medium" },
   },
 ];

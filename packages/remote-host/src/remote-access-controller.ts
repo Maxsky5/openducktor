@@ -1,4 +1,5 @@
 import {
+  formatHost,
   REMOTE_CONNECTION_HEADER,
   REMOTE_SOCKET_CONNECTION_PREFIX,
   REMOTE_SOCKET_AUTHORIZATION_PREFIX,
@@ -52,17 +53,11 @@ export type RemoteAccessController = {
 export const remoteAccessConfiguration = (
   input: RemoteAccessEnableInput,
   port: number,
-): RemoteAccessConfiguration => {
-  const host =
-    input.listenHost.includes(":") && !input.listenHost.startsWith("[")
-      ? `[${input.listenHost}]`
-      : input.listenHost;
-  return {
-    ...input,
-    listenPort: port,
-    publicEndpoint: input.publicEndpoint ?? `http://${host}:${port}`,
-  };
-};
+): RemoteAccessConfiguration => ({
+  ...input,
+  listenPort: port,
+  publicEndpoint: input.publicEndpoint ?? `http://${formatHost(input.listenHost)}:${port}`,
+});
 
 /** Shared listener routes that only remote clients use. */
 const REMOTE_ROUTES = new Set(["/", "/connections", "/runner/register", "/runner/link"]);
@@ -293,8 +288,8 @@ export const createRemoteAccessController = (
                     }),
                 });
                 const { hostId } = yield* admission.load;
-                publish({
-                  ...snapshot({
+                publish(
+                  snapshot({
                     ...state,
                     status: "starting",
                     configuration:
@@ -302,8 +297,7 @@ export const createRemoteAccessController = (
                         ? null
                         : { ...parsed, publicEndpoint: parsed.publicEndpoint },
                   }),
-                  connectedClients: 0,
-                });
+                );
                 const configure = (port: number) => remoteAccessConfiguration(parsed, port);
                 const openWork = (configuration: RemoteAccessConfiguration) => {
                   const current = createRemoteWorkInterface(services, {
@@ -361,19 +355,16 @@ export const createRemoteAccessController = (
                         options.reportFailure(cause);
                         if (work !== current) return;
                         current.close();
-                        publish({
-                          ...snapshot({
+                        publish(
+                          snapshot({
                             ...state,
                             status: "failed",
                             failure: toFailure(cause).failure,
                           }),
-                          connectedClients: 0,
-                        });
+                        );
                         void Effect.runPromise(lane.run(stop())).catch(options.reportFailure);
                       },
-                      onError: (cause) => {
-                        options.reportFailure(cause);
-                      },
+                      onError: options.reportFailure,
                     }),
                   catch: (cause) => listenerFailure(cause, parsed.listenHost, parsed.listenPort),
                 });
@@ -433,8 +424,5 @@ export const enableRemoteAccessFromEnvironment = (
       listenPort: port === undefined ? Number.NaN : Number(port),
       publicEndpoint: endpoint ?? "",
     })
-    .pipe(
-      Effect.asVoid,
-      Effect.catch(() => Effect.void),
-    );
+    .pipe(Effect.ignore);
 };

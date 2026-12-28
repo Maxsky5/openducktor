@@ -5,10 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { htmlPreviewBootstrapResponse } from "./html-preview-bootstrap";
 import {
-  type Evaluation,
   type FrameTree,
   type Target,
   connectChromeDevTools as connect,
+  evaluateInChrome,
+  launchChrome,
   waitForCondition,
 } from "./test-support/chrome-cdp";
 
@@ -171,92 +172,11 @@ test.skipIf(executable === undefined)(
       </script></body></html>`;
     redirectPublished = `<!doctype html><html><head><meta http-equiv="refresh" content="0;url=${server.url}redirected"></head><body><p>Redirecting</p></body></html>`;
     slowRedirectPublished = `<!doctype html><html><head><meta http-equiv="refresh" content="1;url=${server.url}slow-redirected"></head><body><p>Redirecting</p></body></html>`;
-    let chrome: ReturnType<typeof spawn> | undefined;
-    let exited = Promise.resolve();
+    let browser: ReturnType<typeof launchChrome> | undefined;
     let cdp: Awaited<ReturnType<typeof connect>> | undefined;
     try {
-      chrome = spawn(
-        executable ?? "",
-        [
-          "--headless=new",
-          "--remote-debugging-port=0",
-          "--remote-debugging-address=127.0.0.1",
-          `--user-data-dir=${profile}`,
-          "--no-first-run",
-          "--no-default-browser-check",
-          "--disable-background-networking",
-          "--disable-extensions",
-          "--ignore-certificate-errors",
-          "--window-size=1000,800",
-          "about:blank",
-        ],
-        { stdio: ["ignore", "ignore", "pipe"] },
-      );
-      const browserProcess = chrome;
-      exited = new Promise<void>((resolve) => {
-        browserProcess.once("exit", () => resolve());
-        browserProcess.once("error", () => resolve());
-      });
-      const endpoint = await new Promise<string>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("Test Chrome did not start CDP.")), 10_000);
-        browserProcess.once("error", (error) => {
-          clearTimeout(timer);
-          reject(error);
-        });
-        browserProcess.once("exit", () => {
-          clearTimeout(timer);
-          reject(new Error("Test Chrome exited before CDP started."));
-        });
-        browserProcess.stderr?.on("data", (chunk) => {
-          const endpoint = /DevTools listening on (ws:\/\/[^\s]+)/.exec(String(chunk))?.[1];
-          if (endpoint) {
-            clearTimeout(timer);
-            resolve(endpoint);
-          }
-        });
-      });
-      cdp = await connect(endpoint);
-      const { targetId } = await cdp.send<{ targetId: string }>("Target.createTarget", {
-        url: "about:blank",
-      });
-      let { sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", {
-        targetId,
-        flatten: true,
-      });
-      const parentSessionId = sessionId;
-      await cdp.send("Page.enable", {}, sessionId);
-      await cdp.send("Runtime.enable", {}, sessionId);
-      const loaded = cdp.next("Page.loadEventFired");
-      await cdp.send("Page.navigate", { url: String(server.url) }, sessionId);
-      await loaded;
-      const evaluate = async <T = unknown>(
-        expression: string,
-        contextId?: number,
-        requestSessionId = sessionId,
-      ): Promise<T> => {
-        const response = await cdp!.send<Evaluation>(
-          "Runtime.evaluate",
-          {
-            expression,
-            contextId,
-            awaitPromise: true,
-            returnByValue: true,
-          },
-          requestSessionId,
-        );
-        if (response.exceptionDetails)
-          throw new Error(
-            response.exceptionDetails.exception?.description ?? response.exceptionDetails.text,
-          );
-        // SAFETY: This test owns each expression and its expected result type.
-        return response.result.value as T;
-      };
-      const targetIds = async (): Promise<Set<string>> =>
-        new Set(
-          (await cdp!.send<{ targetInfos: Target[] }>("Target.getTargets")).targetInfos.map(
-            (target) => target.targetId,
-          ),
-        );
+      browser = launchChrome(executable ?? "", profile, ["--ignore-certificate-errors"]);
+      cdp = await connect(await browser.endpoint);
       const openPreviewPage = async (path: string): Promise<string> => {
         const targetId = (
           await cdp!.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" })
@@ -274,18 +194,25 @@ test.skipIf(executable === undefined)(
         await pageLoaded;
         return targetSessionId;
       };
-      const waitForPreviewFailure = async (
-        targetSessionId: string,
-        timeoutMs: number,
-      ): Promise<boolean> => {
-        const deadline = Date.now() + timeoutMs;
-        while (Date.now() < deadline) {
-          if (await evaluate<boolean>("window.failed === true", undefined, targetSessionId))
-            return true;
-          await new Promise((resolve) => setTimeout(resolve, 100));
-        }
-        return false;
-      };
+      const parentSessionId = await openPreviewPage("");
+      let sessionId = parentSessionId;
+      const evaluate = <T = unknown>(
+        expression: string,
+        contextId?: number,
+        requestSessionId = sessionId,
+      ): Promise<T> => evaluateInChrome<T>(cdp!, requestSessionId, expression, contextId);
+      const targetIds = async (): Promise<Set<string>> =>
+        new Set(
+          (await cdp!.send<{ targetInfos: Target[] }>("Target.getTargets")).targetInfos.map(
+            (target) => target.targetId,
+          ),
+        );
+      const waitForPreviewFailure = (targetSessionId: string, timeoutMs: number): Promise<void> =>
+        waitForCondition(
+          () => evaluate<boolean>("window.failed === true", undefined, targetSessionId),
+          "the preview failure",
+          timeoutMs,
+        );
       const previewBootstrapSession = async (knownTargets: Set<string>): Promise<string> => {
         const target = (
           await cdp!.send<{ targetInfos: Target[] }>("Target.getTargets")
@@ -320,21 +247,8 @@ test.skipIf(executable === undefined)(
         "the page height messages",
       );
       expect(await evaluate("window.resizes")).toEqual([321, 20_000]);
-      const { targetInfos } = await cdp.send<{ targetInfos: Target[] }>("Target.getTargets");
-      const bootstrapTarget = targetInfos.find(
-        (target) =>
-          target.type === "iframe" && new URL(target.url).pathname === "/html-preview-bootstrap",
-      );
-      if (!bootstrapTarget) throw new Error("Chrome did not create the isolated bootstrap target.");
-      const bootstrapSessionId = (
-        await cdp.send<{ sessionId: string }>("Target.attachToTarget", {
-          targetId: bootstrapTarget.targetId,
-          flatten: true,
-        })
-      ).sessionId;
-      sessionId = bootstrapSessionId;
+      sessionId = await previewBootstrapSession(new Set());
       await cdp.send("Page.enable", {}, sessionId);
-      await cdp.send("Runtime.enable", {}, sessionId);
       const childContext = async (): Promise<number> => {
         let contextId: number | undefined;
         await waitForCondition(async () => {
@@ -374,7 +288,6 @@ test.skipIf(executable === undefined)(
         "the published page checks",
       );
       await waitForCondition(() => slowRequests.includes("/slow-image"), "the slow image request");
-      expect(slowRequests).toContain("/slow-image");
       expect(await evaluate("window.headState", page)).toEqual({
         headId: "report-head",
         mode: "print",
@@ -528,12 +441,6 @@ test.skipIf(executable === undefined)(
         "the restored published page",
       );
       expect(
-        await evaluate<boolean>(
-          "Boolean(document.getElementById('increment'))",
-          afterBlockedNavigationPage,
-        ),
-      ).toBe(true);
-      expect(
         await evaluate(
           `(() => {
           document.getElementById('increment').click();
@@ -545,7 +452,7 @@ test.skipIf(executable === undefined)(
       // A page that navigates away on every load must reach a stable error state, not a loop.
       const immediateTargets = await targetIds();
       const immediateSessionId = await openPreviewPage("redirect");
-      expect(await waitForPreviewFailure(immediateSessionId, 5_000)).toBe(true);
+      await waitForPreviewFailure(immediateSessionId, 5_000);
       await new Promise((resolve) => setTimeout(resolve, 1_000));
       expect(await evaluate<boolean>("window.failed === true", undefined, immediateSessionId)).toBe(
         true,
@@ -563,7 +470,7 @@ test.skipIf(executable === undefined)(
       // A one-second refresh waits out each window, so the per-generation limit must stop it too.
       const slowTargets = await targetIds();
       const slowSessionId = await openPreviewPage("slow-redirect");
-      expect(await waitForPreviewFailure(slowSessionId, 12_000)).toBe(true);
+      await waitForPreviewFailure(slowSessionId, 12_000);
       expect(await evaluate("1 + 1", undefined, slowSessionId)).toBe(2);
       expect(requests.filter((pathname) => pathname === "/slow-redirected")).toEqual([]);
       const slowBootstrapSessionId = await previewBootstrapSession(slowTargets);
@@ -576,8 +483,8 @@ test.skipIf(executable === undefined)(
       ).toBe(true);
     } finally {
       cdp?.close();
-      chrome?.kill("SIGKILL");
-      await exited;
+      browser?.chrome.kill("SIGKILL");
+      await browser?.exited;
       await server.stop(true);
       await slowServer.stop(true);
       await rm(profile, { recursive: true, force: true });

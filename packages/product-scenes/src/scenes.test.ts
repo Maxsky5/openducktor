@@ -2,7 +2,13 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ViewPropsOf } from "./frame/SceneFrame";
 import type { SceneBuilder } from "./motion/scene";
-import { SCENE_NAMES, type SceneName, type SceneOptions, SCENES } from "./registry";
+import {
+  SCENE_NAMES,
+  type SceneName,
+  type SceneOptions,
+  SCENES,
+  type SceneWithOptions,
+} from "./registry";
 import { MAC_KEYS } from "./replicas/keys";
 import type { SceneViewLoaders } from "./views";
 
@@ -24,11 +30,6 @@ const NEEDS_BROWSER: ReadonlySet<SceneName> = new Set([
   "agent-browser",
   "approve-merged",
 ]);
-
-/** The scenes that take options from their host. */
-type SceneWithOptions = {
-  [Name in SceneName]: Record<never, never> extends SceneOptions<Name> ? never : Name;
-}[SceneName];
 
 /** The options of the scenes that take options, as the website gives them. */
 const OPTIONS = {

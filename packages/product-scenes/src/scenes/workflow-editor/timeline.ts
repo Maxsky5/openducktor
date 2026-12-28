@@ -101,11 +101,9 @@ export const build: SceneBuilder = (scene: Scene) => {
   typed.textContent = "";
   nameInput.removeAttribute("data-filled");
   create.toggleAttribute("data-disabled", true);
-  scene.mark("published", 0.2);
 
   // 1. Add a state opens its dialog. The visitor types the name and clicks Create.
   const added = cursor.click(() => must(root, "[data-add-state]"), 0.5, 0.8);
-  scene.mark("add-state", added);
   addDialog.open(added + 0.05);
   scene.at(added + 0.05, () => typed.toggleAttribute("data-typing", true));
   const typedEnd = typeText(scene, typed, NEW_STATE.label, added + 0.45, {
@@ -116,7 +114,6 @@ export const build: SceneBuilder = (scene: Scene) => {
     },
   });
   const created = cursor.click(() => create, typedEnd + 0.15, 0.5);
-  scene.mark("create", created);
 
   // 2. The dialog closes, and the editor adds the state. Done moves one row down and Mark fixed
   //    goes around the new place, then the box of the new state shows there. The editor selects
@@ -160,7 +157,6 @@ export const build: SceneBuilder = (scene: Scene) => {
     fixingDot().toggleAttribute("data-active", true);
     cursor.crosshair(true);
   });
-  scene.mark("connect", reached);
   const dropped = flow.drag(
     FRAMES.connected.positions.fixing,
     { id: NEW_STATE.id, at: FRAMES.connected.positions.rejected },
@@ -210,7 +206,6 @@ export const build: SceneBuilder = (scene: Scene) => {
   const addButton = (): HTMLElement => must(root, "[data-add-button]");
   details.reveal(addButton, dropped + READ - 0.2);
   const triggered = cursor.click(addButton, dropped + 0.3 + READ, 0.75);
-  scene.mark("trigger", triggered);
   // The click ring ends on the button before the details render again.
   const buttonAdded = triggered + 0.3;
   scene.at(buttonAdded, () => {
@@ -237,7 +232,6 @@ export const build: SceneBuilder = (scene: Scene) => {
     saved + 0.65,
     0.75,
   );
-  scene.mark("publish", publishing);
   publishDialog.open(publishing + 0.05);
   const confirmed = cursor.click(() => confirm, publishing + 0.3 + 1.0, 0.6);
   scene.at(confirmed + 0.05, () => confirm.toggleAttribute("data-busy", true));
@@ -246,7 +240,6 @@ export const build: SceneBuilder = (scene: Scene) => {
   //    version 2: no selection, the boxes in auto layout, and a canvas fit in its full width, clear
   //    of the toast that confirms the publication.
   const done = confirmed + PUBLISHING;
-  scene.mark("published-again", done);
   publishDialog.close(done);
   const reloaded = done + RELOAD;
   const closed = details.close(reloaded);

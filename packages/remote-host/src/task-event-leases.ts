@@ -46,7 +46,6 @@ export type TaskEventLeaseManager = {
 
 export type CreateTaskEventLeaseManagerOptions = {
   clearExpiryTimer?(timer: ReturnType<typeof setTimeout>): void;
-  leaseExpiryMs?: number;
   reportDeliveryFailure(failure: { cause: unknown; subscriptionId: string }): void;
   scheduleExpiry?(callback: () => void, delayMs: number): ReturnType<typeof setTimeout>;
   taskEventStream: TaskEventStreamPort;
@@ -54,7 +53,6 @@ export type CreateTaskEventLeaseManagerOptions = {
 
 export const createTaskEventLeaseManager = ({
   clearExpiryTimer = clearTimeout,
-  leaseExpiryMs = LEASE_EXPIRY_MS,
   reportDeliveryFailure,
   scheduleExpiry = setTimeout,
   taskEventStream,
@@ -82,13 +80,7 @@ export const createTaskEventLeaseManager = ({
     leases.delete(lease.subscriptionId);
     const connection = lease.connection;
     lease.connection = null;
-    if (connection) {
-      try {
-        connection.sink.close();
-      } catch (cause) {
-        report(lease, cause);
-      }
-    }
+    connection?.sink.close();
     lease.hostSubscription.unsubscribe();
   };
 
@@ -97,7 +89,7 @@ export const createTaskEventLeaseManager = ({
     lease.expiryTimer = scheduleExpiry(() => {
       lease.expiryTimer = null;
       deleteLease(lease);
-    }, leaseExpiryMs);
+    }, LEASE_EXPIRY_MS);
   };
 
   const detach = (lease: TaskEventLease, generation: number): void => {
@@ -152,13 +144,7 @@ export const createTaskEventLeaseManager = ({
       const previous = lease.connection;
       const generation = ++lease.nextGeneration;
       lease.connection = { sink, generation };
-      if (previous) {
-        try {
-          previous.sink.close();
-        } catch (cause) {
-          report(lease, cause);
-        }
-      }
+      previous?.sink.close();
       if (generation === 1) lease.hostSubscription.resume();
       else lease.hostSubscription.replay();
       return generation;

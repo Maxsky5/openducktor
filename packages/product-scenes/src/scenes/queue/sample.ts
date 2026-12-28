@@ -1,10 +1,6 @@
 // The sample data of the queue scene: the Builder of the search shortcut task runs the search
 // tests, and the developer queues two messages. The messages and the times are fictional.
 import { bash } from "../../sample/calls";
-import { BUILDER_SESSION } from "../../sample/studio";
-
-/** The Builder session of the build turn. */
-export const QUEUE_SESSION = BUILDER_SESSION;
 
 /** The queued messages in delivery order. The developer steers the second one. */
 export const QUEUED = {

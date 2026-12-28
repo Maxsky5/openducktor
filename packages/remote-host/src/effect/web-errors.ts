@@ -4,12 +4,10 @@ export type WebValidationErrorDetails =
   | { readonly basePath: string }
   | { readonly browserOrigin: string }
   | { readonly host: string }
-  | { readonly mcpEntrypoint: string; readonly packageRoot: string }
   | { readonly option: string | undefined }
   | { readonly path: string }
   | { readonly raw: string }
-  | { readonly rawUrl: string }
-  | { readonly workspaceRoot: string };
+  | { readonly rawUrl: string };
 
 export type WebDependencyErrorDetails =
   | { readonly args: readonly string[] }
@@ -18,7 +16,6 @@ export type WebDependencyErrorDetails =
   | { readonly frontendPort: number }
   | { readonly path: string }
   | { readonly path: string; readonly status: number }
-  | { readonly path: string; readonly timeoutMs: number }
   | { readonly signal: number }
   | { readonly signal: number; readonly timeoutMs: number }
   | { readonly signal: string }

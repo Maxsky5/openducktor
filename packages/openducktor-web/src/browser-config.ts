@@ -1,7 +1,7 @@
+import { formatHost } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { runWebSyncBoundary, WebValidationError } from "@openducktor/remote-host/effect/web-errors";
 import {
-  formatHost,
   isLoopbackHost,
   LOOPBACK_HOSTS,
   parseHttpOriginEffect,
