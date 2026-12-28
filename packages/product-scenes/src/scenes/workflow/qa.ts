@@ -102,9 +102,11 @@ export function qa(scene: Scene<QaTemplate>): void {
   studio.rows.show(fix("hook"), hookAt);
   studio.panels.fileLines(HOOK_PATH, fileOf(FIXED_FILES, HOOK_PATH).add, hookAt + 0.2);
   studio.panels.totals(hookFixed, hookAt + 0.2);
+  studio.panels.uncommitted(1, hookAt + 0.2);
   studio.rows.show(fix("test"), testAt);
   studio.panels.fileLines(TEST_PATH, fileOf(FIXED_FILES, TEST_PATH).add, testAt + 0.2);
   studio.panels.totals(FIXED_FILES, testAt + 0.2);
+  studio.panels.uncommitted(2, testAt + 0.2);
   showPanel(studio, hookAt + 0.1, testAt + 1.1 - hookAt);
 
   const ran = studio.rows.tool(fix("run"), testAt + 1.3, 1);

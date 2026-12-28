@@ -1,0 +1,16 @@
+@layer replica {
+  :where(.stage) {
+    /* min-w-56. The scene places the menu at the right of the snooze button. */
+    .nsm {
+      width: calc(224 * var(--u));
+    }
+    /* The wake time: ml-auto whitespace-nowrap pl-4 text-xs tabular-nums text-muted-foreground. */
+    .nsm-wake {
+      margin-left: auto;
+      padding-left: calc(16 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}

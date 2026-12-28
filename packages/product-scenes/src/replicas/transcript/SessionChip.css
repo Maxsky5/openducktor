@@ -1,0 +1,40 @@
+@layer replica {
+  :where(.stage) {
+    /* inline-flex h-6 max-w-72 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium
+       border-indigo-200 bg-indigo-100 text-indigo-800, and in the draft mx-0.5 mr-2 align-middle. */
+    .session-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(6 * var(--u));
+      max-width: calc(288 * var(--u));
+      height: calc(24 * var(--u));
+      margin: 0 calc(8 * var(--u)) 0 calc(2 * var(--u));
+      padding: 0 calc(10 * var(--u));
+      border: calc(1 * var(--u)) solid var(--indigo-200);
+      border-radius: 999px;
+      background: var(--indigo-100);
+      color: var(--indigo-800);
+      font-size: calc(12 * var(--u));
+      font-weight: 500;
+      line-height: calc(16 * var(--u));
+      white-space: nowrap;
+      vertical-align: middle;
+    }
+    /* dark:border-indigo-800/(--chip-edge) dark:bg-indigo-500/(--chip-fill) dark:text-indigo-200. */
+    :where([data-theme="dark"]) & .session-chip {
+      border-color: color-mix(in oklab, var(--indigo-800) var(--chip-edge), transparent);
+      background: color-mix(in oklab, var(--indigo-500) var(--chip-fill), transparent);
+      color: var(--indigo-200);
+    }
+    .replica .session-chip > .runtime-logo {
+      flex: 0 0 auto;
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    .session-chip > span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+}

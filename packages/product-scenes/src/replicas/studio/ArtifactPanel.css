@@ -36,12 +36,12 @@
       height: calc(28 * var(--u));
       color: var(--foreground);
     }
-    /* The preview: overflow-auto p-4. */
+    /* The preview: overflow-auto p-4, with ml-5 before a text that the user can comment on. */
     .st-artifact-content {
       flex: 1;
       min-height: 0;
       overflow: hidden;
-      padding: calc(16 * var(--u));
+      padding: calc(16 * var(--u)) calc(16 * var(--u)) calc(16 * var(--u)) calc(36 * var(--u));
     }
     /* The absent artifact: a p-3 body with a py-3 status line. */
     .st-artifact-empty {

@@ -2,7 +2,7 @@
 // motion setting, and the pause control of the page. The loop, chapter, and single-play players
 // build on it.
 import { gsap } from "./gsap";
-import { createLoop } from "./loop";
+import { createLoop, type Loop } from "./loop";
 import { isPausedByVisitor, MOTION_QUERY, onPauseChange } from "./preference";
 import type { SceneBuilder } from "./scene";
 import { motionState } from "./state";
@@ -84,19 +84,23 @@ export function watchPlayback(
 
 /**
  * Plays the view in `frame` in a loop while it is in its part of the screen and the visitor allows
- * motion. A page that needs no handle uses it. A host that controls the scene uses `mountScene`.
- * Returns the function that stops the loop and puts back the static markup.
+ * motion. While the visitor pauses motion, a view that did not play yet keeps its static frame. A
+ * page that needs no handle uses it. A host that controls the scene uses `mountScene`. Returns the
+ * function that stops the loop and puts back the static markup.
  */
 export function mountLoop<Template extends string>(
   frame: HTMLElement,
   build: SceneBuilder<Template>,
 ): () => void {
   return whileMotionAllowed(() => {
-    const loop = createLoop(frame, build);
-    const stopWatch = watchPlayback(frame, loop.sync);
+    let loop: Loop | undefined;
+    const stopWatch = watchPlayback(frame, (running) => {
+      if (!isPausedByVisitor()) loop ??= createLoop(frame, build);
+      loop?.sync(running);
+    });
     return () => {
       stopWatch();
-      loop.stop();
+      loop?.stop();
     };
   });
 }

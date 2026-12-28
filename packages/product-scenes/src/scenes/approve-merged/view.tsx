@@ -13,14 +13,16 @@ import { BoardHead } from "../../replicas/board/BoardHead";
 import { TaskCard } from "../../replicas/board/TaskCard";
 import { Replica } from "../../replicas/Replica";
 import { Pointer } from "../../replicas/shell/Pointer";
-import { SuccessToast, Toast } from "../../replicas/shell/Toast";
+import { Toast } from "../../replicas/shell/Toast";
 import { ToastStack } from "../../replicas/shell/ToastStack";
 import { CloseTaskDialog } from "../../replicas/tasks/CloseTaskDialog";
+import { CLOSE_TASK_TITLES, OperationToast } from "../../replicas/tasks/OperationToast";
 import { Tooltip } from "../../replicas/ui/Tooltip";
 import {
   type ApproveMergedTemplate,
   BOARD,
-  CLOSED_FEEDBACK,
+  CLOSE_ORIGIN,
+  CLOSE_STEPS,
   CLOSED_NOTIFICATION,
   DONE_CARD,
   MERGED_TIP,
@@ -35,8 +37,8 @@ function ApproveMergedStock(): ReactElement {
       <Stock name={"done-card" satisfies ApproveMergedTemplate}>
         <TaskCard {...DONE_CARD} />
       </Stock>
-      <Stock name={"toast-feedback" satisfies ApproveMergedTemplate}>
-        <SuccessToast {...CLOSED_FEEDBACK} />
+      <Stock name={"toast-operation" satisfies ApproveMergedTemplate}>
+        <OperationToast titles={CLOSE_TASK_TITLES} origin={CLOSE_ORIGIN} steps={CLOSE_STEPS} />
       </Stock>
       <Stock name={"toast-closed" satisfies ApproveMergedTemplate}>
         <Toast {...CLOSED_NOTIFICATION} />
@@ -50,7 +52,7 @@ export function ApproveMergedView(props: SceneViewProps): ReactElement {
     <SceneFrame
       {...props}
       name="approve-merged"
-      alt={`The Kanban board. The task ${TASK_IDENTITY.title} waits in Human Review. Its branch is already merged into ${TARGET}, and the merge detection of OpenDucktor found it, so the card shows a Merged badge and the Close Task button. The pointer rests on the badge, and the tooltip shows ${MERGED_TIP}. The visitor selects Close Task. The Close task dialog loads, then shows Branch merged into ${TARGET}, Remove worktree and branch on, and what a close keeps. The visitor selects Close task. The task moves to Done, a toast says Task closed, the dialog closes, and a notification says that the task is closed.`}
+      alt={`The Kanban board. The task ${TASK_IDENTITY.title} waits in Human Review. Its branch is already merged into ${TARGET}, and the merge detection of OpenDucktor found it, so the card shows a Merged badge and the Close Task button. The pointer rests on the badge, and the tooltip shows ${MERGED_TIP}. The visitor selects Close Task. The Close task dialog loads, then shows Branch merged into ${TARGET}, Remove worktree and branch on, and what a close keeps. The visitor selects Close task, and the dialog closes at once. A notification shows the steps of the close: Remove worktrees, Delete local branches, and Close task. Then the task moves to Done, the notification says Task closed, and a second notification says that the task is closed.`}
       stock={<ApproveMergedStock />}
     >
       <Replica className="am-stage">

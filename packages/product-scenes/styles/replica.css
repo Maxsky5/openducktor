@@ -16,8 +16,8 @@
       -webkit-font-smoothing: antialiased;
       --mono: "IBM Plex Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
       --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-      --shadow-sm: 0 1px 3px 0 rgb(15 23 42 / 0.1), 0 1px 2px -1px rgb(15 23 42 / 0.1);
-      --shadow-md: 0 4px 6px -1px rgb(15 23 42 / 0.1), 0 2px 4px -2px rgb(15 23 42 / 0.1);
+      --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+      --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
       --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
       /* shadow-xl of a dialog or a sheet, in design pixels. */
       --shadow-xl:
@@ -45,6 +45,12 @@
         0 0 0 calc(1 * var(--u)) rgb(255 255 255 / 0.04);
     }
     /* The accent of the runtime of the sessions in a window, as agent-chat-message-card.tsx uses it. */
+    [data-runtime="opencode"] {
+      --runtime-accent: var(--odt-runtime-accent-opencode);
+    }
+    [data-runtime="antigravity"] {
+      --runtime-accent: var(--odt-runtime-accent-antigravity);
+    }
     [data-runtime="codex"] {
       --runtime-accent: var(--odt-runtime-accent-codex);
     }

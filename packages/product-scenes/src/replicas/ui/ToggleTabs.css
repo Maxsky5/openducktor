@@ -1,6 +1,7 @@
 @layer product {
   :where(.stage) {
-    /* ToggleTabs: inline-flex h-9 w-fit items-center rounded-lg bg-muted p-1 text-muted-foreground. */
+    /* ToggleTabs: inline-flex h-9 w-fit items-center rounded-lg bg-segmented-track p-1
+       text-muted-foreground. */
     .ui-toggle-tabs {
       display: inline-flex;
       align-items: center;
@@ -8,13 +9,14 @@
       height: calc(36 * var(--u));
       padding: calc(4 * var(--u));
       border-radius: calc(12 * var(--u));
-      background: var(--muted);
+      background: var(--segmented-track);
       color: var(--muted-foreground);
     }
     /*
      * ToggleTabsItem: inline-flex h-full items-center justify-center whitespace-nowrap rounded-md
      * border border-transparent px-3 text-[13px] font-medium. The checked item takes
-     * border-border bg-card text-foreground shadow-sm.
+     * border-segmented-selected-border bg-segmented-selected text-segmented-selected-foreground
+     * shadow-sm.
      */
     .ui-toggle-tabs-item {
       display: inline-flex;
@@ -30,9 +32,9 @@
       white-space: nowrap;
     }
     .ui-toggle-tabs-item[data-checked] {
-      border-color: var(--border);
-      background: var(--card);
-      color: var(--foreground);
+      border-color: var(--segmented-selected-border);
+      background: var(--segmented-selected);
+      color: var(--segmented-selected-foreground);
       box-shadow: var(--shadow-sm);
     }
   }

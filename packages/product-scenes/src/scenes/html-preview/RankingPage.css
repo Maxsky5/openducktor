@@ -1,0 +1,363 @@
+@layer views {
+  :where(.stage) {
+    /* The published page. It takes its colors from the theme that the app gives to every page: the
+       primary color for the title, the information accent for the last edit, and a neutral for the
+       body. The two colors get lighter in the dark theme, so the bars stay clear on black. */
+    .rk {
+      --rk-title: var(--primary);
+      --rk-recent: var(--info-accent);
+      --rk-body: color-mix(in oklab, var(--muted-foreground) 52%, var(--chat-background));
+      --rk-row: calc(37 * var(--u));
+      display: grid;
+      gap: calc(16 * var(--u));
+      /* The top row is in line with the full-screen button of the app. */
+      padding-top: calc(6 * var(--u));
+      color: var(--foreground);
+      font-size: calc(14 * var(--u));
+      line-height: 1.43;
+    }
+    :where([data-theme="dark"]) & .rk {
+      --rk-title: color-mix(in oklab, var(--primary) 80%, white);
+      --rk-recent: color-mix(in oklab, var(--info-accent) 82%, white);
+    }
+    .rk-top {
+      display: flex;
+      align-items: center;
+      gap: calc(12 * var(--u));
+      /* The app puts its full-screen button in this corner. */
+      padding-right: calc(44 * var(--u));
+    }
+    .rk-query {
+      display: flex;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      width: calc(168 * var(--u));
+      height: calc(32 * var(--u));
+      padding: 0 calc(10 * var(--u));
+      border-radius: calc(10 * var(--u));
+      background: var(--chat-surface);
+      box-shadow: inset 0 0 0 calc(1 * var(--u)) var(--border);
+      font-size: calc(13 * var(--u));
+    }
+    .rk-query .lucide {
+      color: var(--muted-foreground);
+    }
+    .rk-presets {
+      display: flex;
+      padding: calc(2 * var(--u));
+      border-radius: calc(10 * var(--u));
+      background: color-mix(in oklab, var(--foreground) 7%, transparent);
+    }
+    .rk-presets span {
+      display: flex;
+      align-items: center;
+      height: calc(28 * var(--u));
+      padding: 0 calc(12 * var(--u));
+      border-radius: calc(8 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      font-weight: 500;
+      white-space: nowrap;
+      transition:
+        color 160ms,
+        background 160ms;
+    }
+    .rk-presets span:is([data-pressed], [data-hover]) {
+      color: var(--foreground);
+    }
+    .rk-presets span[data-pressed] {
+      background: var(--chat-surface);
+      box-shadow: 0 calc(1 * var(--u)) calc(2 * var(--u)) rgb(0 0 0 / 0.12);
+    }
+    :where([data-theme="dark"]) & .rk-presets span[data-pressed] {
+      background: var(--accent);
+    }
+    /* The formula: score = title + body + recent. Each term holds its weight and its slider. */
+    .rk-formula {
+      display: grid;
+      grid-template-columns: auto repeat(3, minmax(0, 1fr));
+      align-items: center;
+      column-gap: calc(38 * var(--u));
+    }
+    .rk-sign {
+      color: var(--muted-foreground);
+      font-family: var(--mono);
+      font-size: calc(14 * var(--u));
+      white-space: nowrap;
+    }
+    .rk-sign:first-child:not(.rk-plus) {
+      margin-right: calc(-22 * var(--u));
+    }
+    .rk-term {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      row-gap: calc(8 * var(--u));
+      --rk-ink: var(--rk-title);
+      --weight: var(--weight-title);
+    }
+    .rk-term[data-weight="body"] {
+      --rk-ink: var(--rk-body);
+      --weight: var(--weight-body);
+    }
+    .rk-term[data-weight="recent"] {
+      --rk-ink: var(--rk-recent);
+      --weight: var(--weight-recent);
+    }
+    .rk-plus {
+      position: absolute;
+      top: 50%;
+      left: calc(-19 * var(--u));
+      transform: translate(-50%, -50%);
+    }
+    .rk-term-name {
+      display: flex;
+      align-items: center;
+      gap: calc(7 * var(--u));
+      font-size: calc(13 * var(--u));
+      font-weight: 500;
+      line-height: calc(16 * var(--u));
+      white-space: nowrap;
+    }
+    .rk-term-name i {
+      width: calc(8 * var(--u));
+      height: calc(8 * var(--u));
+      border-radius: calc(3 * var(--u));
+      background: var(--rk-ink);
+    }
+    .rk-term output {
+      font-family: var(--mono);
+      font-size: calc(13 * var(--u));
+      font-weight: 500;
+      line-height: calc(16 * var(--u));
+    }
+    /* The slider: a range field whose thumb stays inside its ends. */
+    .rk-slider {
+      --at: calc(8 * var(--u) + (100% - 16 * var(--u)) * var(--weight) / var(--max-weight));
+      position: relative;
+      grid-column: 1 / -1;
+      height: calc(16 * var(--u));
+    }
+    .rk-slider::before,
+    .rk-slider-fill {
+      content: "";
+      position: absolute;
+      top: calc(6 * var(--u));
+      left: 0;
+      width: 100%;
+      height: calc(4 * var(--u));
+      border-radius: 999px;
+      background: color-mix(in oklab, var(--foreground) 13%, transparent);
+    }
+    .rk-slider-fill {
+      width: var(--at);
+      background: var(--rk-ink);
+    }
+    .rk-thumb {
+      position: absolute;
+      top: 0;
+      left: calc(var(--at) - 8 * var(--u));
+      width: calc(16 * var(--u));
+      height: calc(16 * var(--u));
+      border-radius: 50%;
+      background: #fff;
+      box-shadow:
+        0 0 0 calc(1 * var(--u)) rgb(0 0 0 / 0.12),
+        0 calc(1 * var(--u)) calc(4 * var(--u)) rgb(0 0 0 / 0.28),
+        0 0 0 0 color-mix(in oklab, var(--rk-ink) 22%, transparent);
+      transition: box-shadow 160ms;
+    }
+    .rk-thumb[data-grabbed] {
+      box-shadow:
+        0 0 0 calc(1 * var(--u)) rgb(0 0 0 / 0.12),
+        0 calc(1 * var(--u)) calc(4 * var(--u)) rgb(0 0 0 / 0.28),
+        0 0 0 calc(7 * var(--u)) color-mix(in oklab, var(--rk-ink) 22%, transparent);
+    }
+    /* The ranked notes. Each row has its place from its rank, and the first place keeps its card, so
+       a note that wins moves into it. */
+    .rk-list {
+      position: relative;
+      height: calc(6 * var(--rk-row));
+    }
+    .rk-list::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto;
+      height: var(--rk-row);
+      border-radius: calc(12 * var(--u));
+      background: var(--chat-surface);
+      box-shadow:
+        0 calc(1 * var(--u)) calc(2 * var(--u)) rgb(15 23 42 / 0.05),
+        0 calc(4 * var(--u)) calc(14 * var(--u)) calc(-4 * var(--u)) rgb(15 23 42 / 0.12);
+    }
+    .rk-note {
+      position: absolute;
+      inset: 0 0 auto;
+      display: grid;
+      /* The name column always holds the longest name with its time. */
+      grid-template-columns: calc(18 * var(--u)) minmax(calc(218 * var(--u)), 36fr) minmax(0, 64fr);
+      align-items: center;
+      column-gap: calc(12 * var(--u));
+      height: var(--rk-row);
+      padding: 0 calc(14 * var(--u));
+      transform: translateY(calc(var(--rank) * var(--rk-row)));
+    }
+    .rk-place {
+      color: var(--muted-foreground);
+      font-family: var(--mono);
+      font-size: calc(12 * var(--u));
+    }
+    .rk-name {
+      display: grid;
+      gap: calc(1 * var(--u));
+      min-width: 0;
+      white-space: nowrap;
+    }
+    .rk-name b {
+      display: flex;
+      align-items: baseline;
+      gap: calc(8 * var(--u));
+      font-weight: 500;
+    }
+    .rk-name small,
+    .rk-excerpt {
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      font-weight: 400;
+    }
+    .rk-excerpt {
+      display: none;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rk mark {
+      padding: 0 calc(1 * var(--u));
+      margin: 0 calc(-1 * var(--u));
+      border-radius: calc(4 * var(--u));
+      background: color-mix(in oklab, var(--rk-title) 18%, transparent);
+      color: inherit;
+    }
+    :where([data-theme="dark"]) & .rk mark {
+      background: color-mix(in oklab, var(--rk-title) 38%, transparent);
+    }
+    .rk-excerpt mark {
+      background: none;
+      color: var(--foreground);
+    }
+    :where([data-theme="dark"]) & .rk .rk-excerpt mark {
+      background: none;
+    }
+    /* A bar: the parts of the score with a gap of two pixels, then the score at its end. */
+    .rk-bar {
+      display: flex;
+      align-items: center;
+      gap: calc(2 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    .rk-bar i {
+      --share: calc(var(--title) * var(--weight-title));
+      flex: none;
+      width: calc(var(--share) / var(--max-score) * (100% - 48 * var(--u)));
+      height: 100%;
+      background: var(--rk-title);
+    }
+    .rk-bar i[data-weight="body"] {
+      --share: calc(var(--body) * var(--weight-body));
+      background: var(--rk-body);
+    }
+    .rk-bar i[data-weight="recent"] {
+      --share: calc(var(--recent) * var(--weight-recent));
+      background: var(--rk-recent);
+      border-radius: 0 calc(4 * var(--u)) calc(4 * var(--u)) 0;
+    }
+    .rk-bar em {
+      margin-left: calc(6 * var(--u));
+      font-family: var(--mono);
+      font-size: calc(12 * var(--u));
+      font-style: normal;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+    /* A tall view, such as the full-screen view, has room for the excerpt of each note. */
+    .rk[data-tall] {
+      --rk-row: calc(62 * var(--u));
+      align-content: start;
+      gap: calc(28 * var(--u));
+      height: 100%;
+      padding: calc(24 * var(--u)) calc(28 * var(--u));
+      background: var(--chat-background);
+    }
+    .rk[data-tall] .rk-note {
+      grid-template-columns: calc(18 * var(--u)) minmax(calc(266 * var(--u)), 36fr) minmax(0, 64fr);
+    }
+    .rk[data-tall] .rk-excerpt {
+      display: block;
+    }
+    .rk[data-tall] .rk-bar {
+      height: calc(18 * var(--u));
+    }
+    /* A phone stage gives each slider its own line. The page keeps every control and every note, and
+       the bars take the width that the time of the last edit leaves. */
+    @container stage (width <= 500px) {
+      .rk {
+        --rk-row: calc(38 * var(--u));
+        gap: calc(16 * var(--u));
+      }
+      .rk-top {
+        gap: calc(8 * var(--u));
+        padding-right: calc(40 * var(--u));
+      }
+      .rk-query {
+        flex: 1;
+        width: auto;
+        min-width: 0;
+      }
+      .rk-presets span {
+        padding: 0 calc(8 * var(--u));
+      }
+      .rk-formula {
+        grid-template-columns: minmax(0, 1fr);
+        row-gap: calc(12 * var(--u));
+      }
+      .rk-sign {
+        display: none;
+      }
+      .rk-note {
+        grid-template-columns: calc(14 * var(--u)) minmax(calc(134 * var(--u)), 40fr) minmax(
+            0,
+            60fr
+          );
+        column-gap: calc(10 * var(--u));
+        padding: 0 calc(12 * var(--u));
+      }
+      .rk-name small {
+        display: none;
+      }
+      .rk[data-tall] {
+        --rk-row: calc(76 * var(--u));
+        gap: calc(22 * var(--u));
+        padding: calc(18 * var(--u)) calc(16 * var(--u));
+      }
+      /* The bar goes under the name and the excerpt, so each part gets the whole width. */
+      .rk[data-tall] .rk-note {
+        grid-template-columns: calc(14 * var(--u)) minmax(0, 1fr);
+        align-content: center;
+        row-gap: calc(6 * var(--u));
+      }
+      .rk[data-tall] .rk-place {
+        align-self: start;
+        line-height: calc(20 * var(--u));
+      }
+      .rk[data-tall] .rk-name small {
+        display: inline;
+      }
+      .rk[data-tall] .rk-bar {
+        grid-column: 2;
+        height: calc(12 * var(--u));
+      }
+      .rk[data-tall] .rk-top {
+        padding-right: 0;
+      }
+    }
+  }
+}

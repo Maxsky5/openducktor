@@ -1,58 +1,85 @@
 @layer replica {
   :where(.stage) {
-    /* The toast starts 70 points under the top safe area, so it never covers a header control. */
+    /* The toast starts 70 points under the top safe area, so it never covers a header control. A
+       dark card takes the stronger input border, because a dark theme shows no shadow. The lines
+       are 8 points apart. */
     .mob-toast {
-      --accent: var(--success-accent);
+      --accent: var(--success-icon);
       position: absolute;
       top: calc((var(--m-status) + 70) * var(--u));
       left: calc(12 * var(--u));
       right: calc(12 * var(--u));
       z-index: 30;
-      display: flex;
-      align-items: center;
-      gap: calc(12 * var(--u));
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: calc(8 * var(--u));
       padding: calc(12 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(16 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       box-shadow: var(--m-shadow-overlay);
+    }
+    :where([data-theme="dark"]) & .mob-toast {
+      border-color: var(--input);
     }
     .mob-toast[data-kind="info"] {
       --accent: var(--info-accent);
+    }
+    :where([data-theme="dark"]) & .mob-toast[data-kind="info"] {
+      --accent: var(--info-muted);
     }
     .mob-toast[data-kind="warning"] {
       --accent: var(--warning-accent);
     }
     .mob-toast[data-kind="error"] {
-      --accent: var(--destructive-accent);
+      --accent: var(--destructive);
+    }
+    /* The first line: the 16 point icon in the 20 point status column, the title in headline text,
+       and the control. */
+    .mob-toast-head {
+      display: flex;
+      align-items: flex-start;
+      gap: calc(8 * var(--u));
     }
     .mob-toast-icon {
       display: flex;
       flex: 0 0 auto;
       align-items: center;
       justify-content: center;
-      width: calc(32 * var(--u));
-      height: calc(32 * var(--u));
-      border-radius: 50%;
-      background: color-mix(in oklab, var(--accent) 12%, transparent);
+      width: calc(20 * var(--u));
+      height: calc(20 * var(--u));
       color: var(--accent);
     }
-    .mob-toast-body {
-      display: grid;
+    .mob-toast-title {
       flex: 1;
-      gap: calc(2 * var(--u));
       min-width: 0;
-    }
-    .mob-toast-body strong {
       color: var(--foreground);
       font-size: calc(15 * var(--u));
       font-weight: 600;
       line-height: calc(20 * var(--u));
+      letter-spacing: calc(-0.1 * var(--u));
     }
-    .mob-toast-body span {
+    /* ToastControls: a plain 44 point IconButton with a 16 point icon. Its touch area reaches 12
+       points into the padding of the card, so the icon centers as far from the edge as the status
+       icon. */
+    .mob-toast-close {
+      display: flex;
+      flex: 0 0 auto;
+      align-items: center;
+      justify-content: center;
+      width: calc(44 * var(--u));
+      height: calc(44 * var(--u));
+      margin: calc(-12 * var(--u)) calc(-12 * var(--u)) calc(-12 * var(--u)) 0;
       color: var(--muted-foreground);
-      font-size: calc(13 * var(--u));
-      line-height: calc(18 * var(--u));
+    }
+    /* The details: footnote text in the tertiary color under the title, 4 points under its line. */
+    .mob-toast-details {
+      margin-top: calc(-4 * var(--u));
+      padding-left: calc(28 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      line-height: calc(16 * var(--u));
+      letter-spacing: calc(0.1 * var(--u));
     }
   }
 }

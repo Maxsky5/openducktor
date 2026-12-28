@@ -68,7 +68,7 @@ export function ImportSessionView(props: SceneViewProps): ReactElement {
               <UserMessage time={TURN.time} row="message">
                 {TURN.message}
               </UserMessage>
-              <AgentText signature={signature(SESSION)} worked={TURN.worked} row="reply" actions>
+              <AgentText signature={signature(SESSION)} worked={TURN.worked} row="reply">
                 <p>{TURN.reply}</p>
               </AgentText>
               <UserMessage time="10:42:15 AM" row="follow-up">

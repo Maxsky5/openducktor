@@ -12,7 +12,9 @@
       --cx: calc(14 * var(--u) + var(--at) * (100% - 28 * var(--u)));
       --thumb: calc((24 + 6 * var(--stretch)) * var(--u));
       position: relative;
-      width: 100%;
+      flex: 1;
+      min-width: 0;
+      margin-right: calc(var(--end) * var(--u));
       height: calc(48 * var(--u));
     }
     :where([data-theme="dark"]) & .et {

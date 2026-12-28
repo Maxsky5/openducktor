@@ -4,9 +4,11 @@
 // show as one tool run, which folds when another row of the session follows it, as the
 // transcript of the app groups and folds them with its default chat settings.
 import type { ReactElement } from "react";
+import { FeedbackChip, FeedbackMessage } from "../feedback/FeedbackChip";
 import { AgentText } from "./AgentText";
 import { Answers } from "./Answers";
 import type { CallData, Row, SessionData } from "./model";
+import { GOAL_CHIP_LABEL, ReferenceChip } from "./ReferenceChip";
 import { QUESTION_TOOL_NAME } from "./tool-runs";
 import { ToolRow } from "./ToolRow";
 import { ToolRun } from "./ToolRun";
@@ -42,8 +44,17 @@ function TranscriptRow({ row }: { row: Exclude<Row, { kind: "call" }> }): ReactE
     case "user":
       return (
         <UserMessage time={row.time} row={row.id}>
+          {row.goal && <ReferenceChip kind="goal" label={GOAL_CHIP_LABEL} />}
           {row.text}
         </UserMessage>
+      );
+    case "diff_comment":
+      return (
+        <FeedbackMessage
+          time={row.time}
+          row={row.id}
+          feedback={<FeedbackChip kind="diff" target={row.target} text={row.text} />}
+        />
       );
     case "question":
       return (

@@ -1,0 +1,106 @@
+@layer replica {
+  :where(.stage) {
+    /* AgentChatHtmlPreview: my-1 min-w-0. The rows of the transcript keep px-1. */
+    .hp {
+      padding: calc(4 * var(--u));
+    }
+    /* The tool line of the call, as RegularToolSummary draws it: flex min-h-6 min-w-0 items-center
+       gap-2 text-xs. A call that the agent still writes has opacity-50. */
+    .hp-call {
+      display: flex;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      min-height: calc(24 * var(--u));
+      font-size: calc(12 * var(--u));
+      line-height: calc(16 / 12);
+      transition: opacity 180ms;
+    }
+    .hp[data-state="preparing"] .hp-call {
+      color: var(--muted-foreground);
+      opacity: 0.5;
+    }
+    .hp-call-icon {
+      display: inline-flex;
+      flex-shrink: 0;
+      align-items: center;
+      justify-content: center;
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+      color: var(--status-running-foreground);
+    }
+    .hp[data-state="preparing"] .hp-call-icon {
+      color: var(--muted-foreground);
+    }
+    .hp-call-icon > .hp-call-bars,
+    .hp[data-state="running"] .hp-call-icon > .lucide {
+      display: none;
+    }
+    .hp[data-state="running"] .hp-call-icon > .hp-call-bars {
+      display: inline-flex;
+    }
+    .hp-call-name {
+      font-weight: 500;
+    }
+    .hp-call-time {
+      margin-left: auto;
+      color: var(--muted-foreground);
+      font-size: calc(11 * var(--u));
+    }
+    /* The page takes the place of the line when the call completes. */
+    .hp:is([data-state="loading"], [data-state="ready"]) > .hp-call,
+    .hp:is([data-state="preparing"], [data-state="running"]) > .hp-page {
+      display: none;
+    }
+    .hp-page {
+      position: relative;
+    }
+    /* A page that loads keeps INITIAL_FIT_CONTENT_HEIGHT of html-preview-cache.ts, with the status
+       in its first 96 pixels: absolute inset-x-0 top-0 h-24 text-sm text-muted-foreground. */
+    .hp-loading {
+      position: absolute;
+      inset: 0 0 auto;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      height: calc(96 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(14 * var(--u));
+    }
+    .hp[data-state="loading"] .hp-page {
+      height: calc(320 * var(--u));
+      overflow: hidden;
+    }
+    .hp[data-state="loading"] .hp-loading {
+      display: flex;
+    }
+    .hp[data-state="loading"] .hp-frame {
+      visibility: hidden;
+    }
+    /* Open full screen: absolute right-2 top-2 opacity-60 hover:opacity-100, with an outline button
+       size-7 border-border/60 bg-background/80 shadow-sm backdrop-blur-sm. */
+    .hp-full {
+      position: absolute;
+      top: calc(8 * var(--u));
+      right: calc(8 * var(--u));
+      z-index: 10;
+      display: grid;
+      place-items: center;
+      width: calc(28 * var(--u));
+      height: calc(28 * var(--u));
+      border: calc(1 * var(--u)) solid color-mix(in oklab, var(--border) 60%, transparent);
+      border-radius: calc(10 * var(--u));
+      background: color-mix(in oklab, var(--background) 80%, transparent);
+      box-shadow: var(--shadow-sm);
+      color: var(--foreground);
+      opacity: 0.6;
+      transition: opacity 150ms;
+    }
+    .hp-full[data-hover] {
+      background: var(--background);
+      opacity: 1;
+    }
+    .hp[data-state="loading"] .hp-full {
+      visibility: hidden;
+    }
+  }
+}

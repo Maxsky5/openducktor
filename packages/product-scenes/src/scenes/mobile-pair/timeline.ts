@@ -71,7 +71,7 @@ export const build: SceneBuilder = (scene) => {
   // stage shows no computer, so the phone starts at once.
   const tapped = tap(() => must(setup, "[data-scan]"), narrow ? 1 : qr + 0.9);
   phone.bar("light", tapped);
-  const camera = phone.push("setup", "scan", tapped);
+  const camera = phone.push("setup", "scan", tapped, "aside");
   scene.mark("scan", tapped);
   // The camera shows the computer off center while its screen slides in, and the visitor then
   // centers the code in the viewfinder. The QR code is an SVG element in the center of the screen
@@ -102,7 +102,7 @@ export const build: SceneBuilder = (scene) => {
   const read = camera + CAMERA + 0.3;
   scene.mark("read", read);
   phone.bar("dark", read);
-  const closed = phone.pop("scan", "setup", read);
+  const closed = phone.pop("scan", "setup", read, "aside");
   scene.at(read + 0.1, () => {
     form.dataset.hostStep = "pairing";
   });

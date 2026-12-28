@@ -74,9 +74,9 @@
       background: var(--muted);
       color: var(--muted-foreground);
     }
-    /* As agent-studio-header-workflow-rail.tsx: only the viewed step has a solid fill, the color of its
-       tone, and its text and icons take the foreground of that fill. A step without a tone takes the
-       foreground fill. */
+    /* As agent-studio-header-workflow-rail.tsx: only the viewed step has a solid fill, the color of
+       its tone, and its text and icons take the foreground of that fill. A step without a tone
+       takes the foreground fill. */
     .st-step[aria-pressed="true"] {
       border-color: transparent;
       background: var(--fill);
@@ -93,7 +93,7 @@
     .st-step[data-tone="done"] .st-step-state .done,
     .st-step[data-tone="in_progress"] .st-step-state .working,
     .st-step[data-tone="waiting_input"] .st-step-state .waiting,
-    .st-step[data-tone="optional"] .st-step-state .waiting,
+    .st-step[data-tone="optional"] .st-step-state .optional,
     .st-step[data-tone="rejected"] .st-step-state .alert,
     .st-step[data-tone="available"] .st-step-state .available {
       display: block;
@@ -111,6 +111,12 @@
     .st-step-icon {
       width: calc(16 * var(--u));
       height: calc(16 * var(--u));
+    }
+    /* The rail of the Workflow card: px-3 pb-3 of the card, then px-1 pb-1 and py-0.5. */
+    .wr[data-size="card"] {
+      padding: calc(2 * var(--u)) calc(12 * var(--u)) calc(18 * var(--u));
+      border: 0;
+      background: none;
     }
     /*
      * The compact rail of the session preview: py-1 gap-1, and each step h-7 px-1.5 text-[11px]

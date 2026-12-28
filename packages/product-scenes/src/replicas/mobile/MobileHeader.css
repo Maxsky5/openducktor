@@ -125,7 +125,7 @@
       height: calc(36 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(10 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       box-shadow: var(--m-shadow-card);
     }
     .mob-outline-icon .lucide {

@@ -40,8 +40,11 @@ function splitWords(root: HTMLElement): HTMLElement[] {
   return words;
 }
 
-/** The blocks of a streamed message: its paragraphs and its list items. */
-const BLOCKS = "p, li";
+/**
+ * The parts of a streamed message that show with their first word: its paragraphs, its list items,
+ * and its inline code and file links, whose fill or icon would show before their text.
+ */
+const BLOCKS = "p, li, code, [data-file-link]";
 
 /** A streamed message: its words, and the step that shows a group of them. */
 type Stream = { words: HTMLElement[]; show: (group: HTMLElement[], time: number) => void };
@@ -113,12 +116,15 @@ export function streamUpdates(
 /** How a text shows while it is typed. */
 export type Typing = {
   charsPerSecond?: number;
+  /** The text that the element shows before the typed text, from an earlier step. */
+  prefix?: string;
   /** Gets each new text, for a view that shows more than the typed text. */
   onText?: (text: string) => void;
 };
 
 /**
- * Types `text` into `element` at a human pace. The element is empty at build time. While keys
+ * Types `text` into `element` at a human pace, after `prefix`. Without a prefix, the element is empty
+ * at build time. While keys
  * arrive, the element has `data-keying`, so its caret does not blink. The blink then starts again
  * from its visible half, so the caret stays solid a little after the last key, as in a real
  * field. Returns the end time.
@@ -128,12 +134,14 @@ export function typeText(
   element: HTMLElement,
   text: string,
   at: number,
-  { charsPerSecond = 24, onText }: Typing = {},
+  { charsPerSecond = 24, prefix = "", onText }: Typing = {},
 ): number {
   const progress = { chars: 0 };
   const duration = text.length / charsPerSecond;
-  element.textContent = "";
-  onText?.("");
+  if (prefix === "") {
+    element.textContent = "";
+    onText?.("");
+  }
   if (text.length > 0) {
     scene.at(at, () => element.toggleAttribute("data-keying", true));
     scene.at(at + duration, () => element.removeAttribute("data-keying"));
@@ -145,7 +153,7 @@ export function typeText(
       duration,
       ease: EASE.steady,
       onUpdate: () => {
-        const shown = text.slice(0, Math.round(progress.chars));
+        const shown = prefix + text.slice(0, Math.round(progress.chars));
         if (element.textContent === shown) return;
         element.textContent = shown;
         onText?.(shown);
@@ -160,28 +168,38 @@ export function typeText(
 export type Counting = { duration?: number; prefix?: string };
 
 /**
- * Counts a number from its text to `to`. The text starts with `prefix`, such as "+". The count
- * reads its start value when it starts, so several counts can follow on one element.
+ * A tween that counts the number of `element` from its text to `to`. The text starts with `prefix`,
+ * such as "+".
+ */
+export function countUp(
+  element: HTMLElement,
+  to: number,
+  { duration = 0.5, prefix = "" }: Counting = {},
+): gsap.core.Tween {
+  const value = { n: Number(element.textContent.slice(prefix.length)) };
+  return gsap.to(value, {
+    n: to,
+    duration,
+    ease: EASE.gentle,
+    onUpdate: () => {
+      element.textContent = `${prefix}${Math.round(value.n)}`;
+    },
+  });
+}
+
+/**
+ * Counts the number of `element` to `to` from `at`, with a short pop. The count reads its start value
+ * when it starts, so several counts can follow on one element.
  */
 export function countTo(
   scene: Scene,
   element: HTMLElement,
   to: number,
   at: number,
-  { duration = 0.5, prefix = "" }: Counting = {},
+  counting: Counting = {},
 ): void {
   scene.at(at, () => {
-    const value = { n: Number(element.textContent.slice(prefix.length)) };
-    scene.run(
-      gsap.to(value, {
-        n: to,
-        duration,
-        ease: EASE.gentle,
-        onUpdate: () => {
-          element.textContent = `${prefix}${Math.round(value.n)}`;
-        },
-      }),
-    );
+    scene.run(countUp(element, to, counting));
     scene.run(pop(element, 1.25).duration(0.16));
   });
 }

@@ -31,7 +31,7 @@
     .mob-setup-card {
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(16 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       box-shadow: var(--m-shadow-card);
     }
     .mob-setup-head {

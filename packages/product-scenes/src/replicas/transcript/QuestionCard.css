@@ -4,6 +4,8 @@
       display: flex;
       gap: calc(4 * var(--u));
     }
+    /* QuestionTabs: a TabsTrigger of the segmented look, h-7 gap-1 border-input bg-card px-2
+       text-[11px] in text-muted-foreground. The shown question takes the segmented selection. */
     .st-q-tab {
       display: inline-flex;
       align-items: center;
@@ -13,16 +15,19 @@
       border: calc(1 * var(--u)) solid var(--input);
       border-radius: calc(10 * var(--u));
       background: var(--card);
+      color: var(--muted-foreground);
       font-size: calc(11 * var(--u));
       font-weight: 500;
     }
     .st-q-tab[data-active] {
-      border-color: var(--selected-control);
-      background: var(--selected-control);
-      color: var(--selected-control-foreground);
+      border-color: var(--segmented-selected-border);
+      background: var(--segmented-selected);
+      box-shadow: var(--shadow-sm);
+      color: var(--segmented-selected-foreground);
     }
     .st-q-tab .check {
       display: none;
+      color: var(--success-accent);
     }
     .st-q-tab[data-answered] .check {
       display: block;
@@ -50,6 +55,7 @@
       justify-self: start;
       height: calc(24 * var(--u));
       border-color: var(--input);
+      color: var(--foreground);
       font-size: calc(11 * var(--u));
     }
     .st-q-tab[data-answered] .open {
@@ -143,7 +149,7 @@
     }
     .st-q-foot > span {
       display: flex;
-      gap: calc(8 * var(--u));
+      gap: calc(6 * var(--u));
     }
     /* The buttons of the footer are lower. */
     .st-q-foot .ui-button {

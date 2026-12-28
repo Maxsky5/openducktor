@@ -1,5 +1,6 @@
 import { must } from "../../motion/dom";
 import type { SceneBuilder } from "../../motion/scene";
+import { arrivals } from "../../replicas/mobile/arrivals";
 import { diffComments } from "../../replicas/mobile/diff-comments";
 import { composerDraft } from "../../replicas/mobile/draft";
 import { finger } from "../../replicas/mobile/finger";
@@ -8,9 +9,7 @@ import { rail } from "../../replicas/mobile/rail";
 import { screens } from "../../replicas/mobile/screens";
 import { stepList } from "../../replicas/mobile/steps";
 import { toolRuns } from "../../replicas/mobile/tool-runs";
-import { topButton } from "../../replicas/mobile/top-button";
 import { composerActivity } from "../../replicas/shell/composer";
-import { transcript } from "../../replicas/transcript/rows";
 import { COMMENT_TEXT, HOOK, RAIL, RANGE, TYPED } from "./sample";
 
 /** The messages that come after the sent message. The tool run shows its call as it comes. */
@@ -21,9 +20,9 @@ const LATER_ROWS = ["sent", "answer"];
  * shows Branch changes, and a tap shows the diff of the hook under its row. Its menu opens the
  * full diff. A tap selects the first line, a tap on the next line extends the range, and Comment
  * opens the field. The saved comment shows Pending under the range. Back in Changes, the pending
- * card offers Send, which opens the session: the composer counts the comment. The visitor sends a
- * message, the comment goes with it, and the Builder works again. The markup holds the frame where
- * the composer counts the pending comment.
+ * card offers Send, which opens the session: the composer shows the comment as a chip. The visitor
+ * sends a message, the comment goes with it, and the Builder works again. The markup holds the
+ * frame where the composer shows the pending comment.
  */
 export const build: SceneBuilder = (scene) => {
   const root = must(scene.stage, "[data-root]");
@@ -42,7 +41,7 @@ export const build: SceneBuilder = (scene) => {
   const inlineComment = must(inline, "[data-diff-comment]");
   const pending = must(changes, "[data-pending-comments]");
   const count = must(hook, "[data-comment-count]");
-  const rows = transcript(scene, reply);
+  const rows = arrivals(scene, reply);
   const runs = toolRuns(scene, reply);
   const row = (id: string): HTMLElement => must(reply, `[data-row="${id}"]`);
   const draft = composerDraft(scene, reply);
@@ -51,8 +50,6 @@ export const build: SceneBuilder = (scene) => {
   const setRail = rail(reply);
   const menuButton = (): HTMLElement => must(session, "[data-session-menu]");
   const fileMenu = (): HTMLElement => must(hook, "[data-file-menu]");
-  topButton(scene, session);
-  topButton(scene, reply);
 
   // Start: the Builder ended its turn, and Changes shows Uncommitted changes with no diff open.
   phone.only("session");
@@ -126,7 +123,8 @@ export const build: SceneBuilder = (scene) => {
   const session2 = phone.push("changes", "reply", sent);
   scene.mark("send", sent);
 
-  // The composer counts the comment. The visitor sends a message, and the comment goes with it.
+  // The composer shows the chip of the comment. The visitor sends a message, and the comment goes
+  // with it.
   steps.show(5, sent);
   const focused = tap(() => composer, session2 + 0.9);
   const written = draft.type(TYPED, focused + 0.2);
@@ -138,11 +136,9 @@ export const build: SceneBuilder = (scene) => {
     setActivity("working");
     setRail("build", RAIL.working.build);
   });
-  // The sent message shows at once, as a new row of the app. The Builder reads the keymap, and the
-  // run of the read folds when the answer comes after it.
-  scene.at(delivered + 0.1, () => {
-    row("sent").hidden = false;
-  });
+  // The sent message comes in as a new row. The Builder reads the keymap, and the run of the read
+  // folds when the answer comes after it.
+  rows.show(row("sent"), delivered + 0.1);
   const read = runs.call("keymap", delivered + 0.6, 0.3);
   const said = rows.say(row("answer"), read + 0.3);
   runs.fold("reply", read + 0.3);

@@ -9,6 +9,7 @@ import {
 } from "../../motion/effects";
 import type { Scene } from "../../motion/scene";
 import { typeText } from "../../motion/text";
+import { EASE } from "../../motion/tokens";
 import { studioWindow } from "../../replicas/studio/studio";
 import {
   BUILDER_FIX_SESSION,
@@ -47,7 +48,7 @@ export function review(scene: Scene<ReviewTemplate>): void {
   const detect = must(git, "[data-detect]");
   const pr = must(studio.root, "[data-pr]");
   const send = must(studio.root, "[data-send]");
-  const badge = must(studio.root, "[data-send-badge]");
+  const pending = must(studio.root, "[data-pending-feedback]");
   const pill = must(studio.panels.fileItem(HOOK_PATH), "[data-note-pill]");
   const reviewed = must(git, '[data-line="10"]');
   const before = must(scene.template("old-diff"), '[data-line="10"]');
@@ -70,13 +71,15 @@ export function review(scene: Scene<ReviewTemplate>): void {
   studio.panels.setTotals(FIXED_FILES);
   studio.panels.setAhead(2);
   reviewed.replaceWith(before);
+  pending.hidden = true;
 
   // You comment on line 10 of the hook.
   const hovered = studio.cursor.point(() => before, 0.6, 1);
   scene.at(hovered - 0.2, () => before.toggleAttribute("data-hover", true));
   const plus = studio.cursor.click(() => must(before, "[data-comment-add]"), hovered + 0.3, 0.35);
   const form = scene.template("comment-form");
-  const text = must(form, "[data-comment-text]");
+  const field = must(form, "[data-comment-field]");
+  const text = must(field, "[data-comment-text]");
   const save = must(form, "[data-comment-save]");
   scene.at(plus + 0.15, () => {
     before.removeAttribute("data-hover");
@@ -90,7 +93,10 @@ export function review(scene: Scene<ReviewTemplate>): void {
   const typing = studio.cursor.point(() => text, plus + 0.65, 0.35) + 0.05;
   scene.at(typing, () => text.toggleAttribute("data-typing", true));
   scene.at(typing + 0.15, () => save.removeAttribute("data-disabled"));
-  const typed = typeText(scene, text, REVIEW_COMMENT, typing + 0.1, { charsPerSecond: 40 });
+  const typed = typeText(scene, text, REVIEW_COMMENT, typing + 0.1, {
+    charsPerSecond: 40,
+    onText: (shown) => field.toggleAttribute("data-filled", shown !== ""),
+  });
   scene.at(typed + 0.2, () => text.removeAttribute("data-typing"));
 
   const saved = studio.cursor.click(() => save, typed + 0.3, 0.8);
@@ -100,18 +106,19 @@ export function review(scene: Scene<ReviewTemplate>): void {
     must(pill, "[data-note-count]").textContent = "1";
     pill.hidden = false;
     scene.run(pop(pill));
-    badge.textContent = "1";
+    pending.hidden = false;
+    scene.run(growIn(pending, 0.2, EASE.chat));
     send.toggleAttribute("data-ready", true);
-    scene.run(pop(badge, 1.3));
   });
 
-  // Send builds one message from the pending comment. The Builder fixes line 10.
+  // The pending comment waits as a chip in the composer, and Send builds one message from it. The
+  // Builder fixes line 10.
   studio.patch(saved + 0.9, { focus: "chat" });
   const sent = studio.cursor.click(() => send, saved + 1.1, 1);
   scene.at(sent + 0.1, () => {
     scene.run(shrinkOut(note));
     pill.hidden = true;
-    badge.textContent = "";
+    pending.hidden = true;
     send.removeAttribute("data-ready");
   });
   studio.rows.show(row("comment"), sent + 0.2);
@@ -122,6 +129,7 @@ export function review(scene: Scene<ReviewTemplate>): void {
   const fixing = sent + 0.9;
   studio.rows.show(row("hook"), fixing);
   showPanel(studio, fixing + 0.2, 1.7);
+  studio.panels.uncommitted(1, fixing + 0.35);
   scene.at(fixing + 0.35, () => {
     before.replaceWith(reviewed);
     reviewed.toggleAttribute("data-flash", true);
@@ -129,6 +137,7 @@ export function review(scene: Scene<ReviewTemplate>): void {
   studio.rows.show(row("test"), fixing + 0.8);
   studio.panels.fileLines(TEST_PATH, fileOf(REVIEWED_FILES, TEST_PATH).add, fixing + 1);
   studio.panels.totals(REVIEWED_FILES, fixing + 1);
+  studio.panels.uncommitted(2, fixing + 1);
   const ran = studio.rows.tool(row("run"), fixing + 2, 1);
   const committed = studio.rows.tool(row("commit"), ran + 0.3, 0.3);
   studio.panels.ahead(3, committed);

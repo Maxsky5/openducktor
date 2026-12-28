@@ -18,7 +18,7 @@
       flex: 1;
       flex-direction: column;
       min-height: 0;
-      background: var(--card);
+      background: var(--sidebar);
     }
     /*
      * A phone stage shows one pane under the title bar: the sidebar, then the page. The page area

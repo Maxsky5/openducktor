@@ -16,10 +16,10 @@ import { Touch } from "../../replicas/mobile/Touch";
 import { ToolRun } from "../../replicas/mobile/ToolRun";
 import { AgentMessage } from "../../replicas/mobile/TranscriptRows";
 import { UserMessageRow } from "../../replicas/mobile/UserMessageRow";
-import { BUILD_KICKOFF_TIME, BUILDER_PLAN } from "../../sample/mobile";
+import { BUILD_KICKOFF_TIME, BUILDER_PLAN, BUILDER_REQUEST } from "../../sample/mobile";
 import { BUILDER_SESSION, KICKOFF } from "../../sample/studio";
 import { TASKS } from "../../sample/tasks";
-import { LAST_SESSIONS, PASSED, RAIL, READY, REQUEST, RUNS, STEPS, TOOLS } from "./sample";
+import { LAST_SESSIONS, PASSED, RAIL, READY, RUNS, STEPS, TOOLS } from "./sample";
 import "./view.css";
 
 export function MobileNeedsYouView(props: SceneViewProps): ReactElement {
@@ -27,7 +27,7 @@ export function MobileNeedsYouView(props: SceneViewProps): ReactElement {
     <SceneFrame
       {...props}
       name="mobile-needs-you"
-      alt={`The OpenDucktor mobile app on a phone. The Sessions tab lists the sessions of every open workspace in the groups Needs you, Running, and Recent. The Sessions tab icon shows a red badge with 1. In Needs you, the Builder session of the task "${TASKS.k3x9.title}" shows the badge In progress and the chip Permission. The user taps the session. The session opens with the workflow rail, where the Builder step waits for input. Its finished tool runs are folded to one line each, such as Shell, 8 commands. Under the transcript is an amber card: Approval required, Bash approval requested, Effect unknown, Codex wants to run a shell command, Command: ${REQUEST.command}, Action: Bash, and the buttons Approve once, Approve for session, and Reject. The composer shows Waiting and a Stop button. The user taps Approve once. The card goes, and the Builder runs ${REQUEST.command} in a new tool run, with moving bars in place of the icon of the command. It reports that 5 tests pass, the tool run folds, and the Builder starts the type check. The user goes back. The session is now in Running, Needs you shows 0, and the badge is gone. Next to the phone, a list of five steps highlights the current step.`}
+      alt={`The OpenDucktor mobile app on a phone. The Sessions tab lists the sessions of every open workspace in the groups Needs you, Running, and Recent. The Sessions tab icon shows a red badge with 1. In Needs you, the Builder session of the task "${TASKS.k3x9.title}" shows the badge In progress and the chip Permission. The user taps the session. The session opens with the workflow rail, where the Builder step waits for input. Its finished tool runs are folded to one line each, such as Shell, 8 commands. Under the transcript is an amber card: Approval required, Bash approval requested, Effect unknown, Codex wants to run a shell command, Command: ${BUILDER_REQUEST.command}, Action: Bash, and the buttons Approve once, Approve for session, and Reject. The composer shows Waiting and a Stop button. The user taps Approve once. The card goes, and the Builder runs ${BUILDER_REQUEST.command} in a new tool run, with moving bars in place of the icon of the command. It reports that 5 tests pass, the tool run folds, and the Builder starts the type check. The user goes back. The session is now in Running, Needs you shows 0, and the badge is gone. Next to the phone, a list of five steps highlights the current step.`}
     >
       <MobileStage
         steps={STEPS}
@@ -54,7 +54,7 @@ export function MobileNeedsYouView(props: SceneViewProps): ReactElement {
                   <ToolRun tools={TOOLS} calls={RUNS.types} row="types" running="typecheck" />
                 </>
               }
-              pending={<PermissionCard request={REQUEST} hidden />}
+              pending={<PermissionCard request={BUILDER_REQUEST} hidden />}
             />
           </PhoneFrame>
         }

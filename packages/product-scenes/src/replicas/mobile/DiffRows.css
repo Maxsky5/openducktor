@@ -112,7 +112,7 @@
       padding: calc(12 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(12 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       color: var(--foreground);
     }
     /* The Pending badge and the line range in caption1 type. */
@@ -145,7 +145,7 @@
     }
     .mob-diff-comment-actions > [data-variant="outline"] {
       border: calc(1 * var(--u)) solid var(--border);
-      background: var(--card);
+      background: var(--raised);
       color: var(--foreground);
     }
     .mob-diff-comment-actions > [data-variant="destructive"] {
@@ -156,26 +156,21 @@
       width: calc(16 * var(--u));
       height: calc(16 * var(--u));
     }
-    /* The warning Badge of ui/badge.tsx: amber in both themes. */
+    /* The warning Badge of ui/badge.tsx, in the badge colors of the desktop. */
     .mob-pending-badge {
       display: inline-flex;
       flex: 0 0 auto;
       align-items: center;
       min-height: calc(22 * var(--u));
       padding: 0 calc(8 * var(--u));
-      border: calc(1 * var(--u)) solid var(--amber-200);
+      border: calc(1 * var(--u)) solid var(--warning-badge-border);
       border-radius: 999px;
-      background: var(--amber-50);
-      color: var(--amber-700);
+      background: var(--warning-badge);
+      color: var(--warning-badge-foreground);
       font-size: calc(11 * var(--u));
       font-weight: 600;
       line-height: calc(14 * var(--u));
       letter-spacing: calc(0.2 * var(--u));
-    }
-    :where([data-theme="dark"]) & .mob-pending-badge {
-      border-color: var(--amber-800);
-      background: color-mix(in oklab, var(--amber-950) 50%, transparent);
-      color: var(--amber-300);
     }
     /* The colors of review-colors.ts: Tailwind green, blue, and red shades. The ahead count takes
        `success-muted`. */

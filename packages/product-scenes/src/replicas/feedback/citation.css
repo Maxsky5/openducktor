@@ -1,0 +1,11 @@
+@layer replica {
+  :where(.stage) {
+    /* The accent of quotes, from chat-citations.css: the primary color, lighter on dark surfaces. */
+    .replica {
+      --citation-accent: var(--primary);
+    }
+    :where([data-theme="dark"]) & .replica {
+      --citation-accent: color-mix(in oklab, var(--primary) 55%, white);
+    }
+  }
+}

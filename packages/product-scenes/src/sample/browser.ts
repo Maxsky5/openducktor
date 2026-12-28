@@ -2,9 +2,24 @@
 // Fieldnotes app, and the last answer of the Builder before the scenes start. The task asks for a
 // better empty notebook, so the Builder serves the app, and the Builder and the developer check it
 // in a browser tab.
+import type { GitFile } from "../replicas/studio/model";
+import { TARGET_BRANCH } from "../replicas/studio/GitHeader";
 import type { TaskKey } from "./tasks";
 
 export const BROWSER_TASK: TaskKey = "p6d4";
+
+/** The branch of the task, and the files of its last commit. */
+export const BROWSER_BRANCHES = {
+  current: "odt/fieldnotes-p6d4-explain-empty-notebook",
+  target: TARGET_BRANCH,
+} as const;
+/** The component of the empty notebook, which the Builder edits. */
+export const EMPTY_STATE_FILE = "src/notebooks/EmptyNotebook.tsx";
+export const BROWSER_FILES = [
+  { path: "src/notebooks/EmptyNotebook.test.tsx", type: "added", add: 27, del: 0 },
+  { path: EMPTY_STATE_FILE, type: "added", add: 34, del: 0 },
+  { path: "src/notebooks/NotebookPage.tsx", type: "modified", add: 5, del: 1 },
+] as const satisfies readonly GitFile[];
 
 /** The address that the developer types, and the address bar after the page loads. */
 export const DEV_SERVER = "http://localhost:5173";

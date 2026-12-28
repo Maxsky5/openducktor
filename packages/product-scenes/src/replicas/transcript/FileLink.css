@@ -1,0 +1,39 @@
+@layer replica {
+  :where(.stage) {
+    /* a[data-file-link-chip]: inline-flex items-baseline gap-1 with 1 by 5 pixels of padding. The
+       light theme uses larger and bolder text: 0.9375em at 600, and the dark theme 0.875em at 500. */
+    .file-link {
+      display: inline-flex;
+      align-items: baseline;
+      gap: calc(4 * var(--u));
+      max-width: 100%;
+      padding: calc(1 * var(--u)) calc(5 * var(--u));
+      border-radius: calc(5 * var(--u));
+      color: var(--transcript-file-link-foreground);
+      font-size: 0.9375em;
+      font-weight: 600;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+    :where([data-theme="dark"]) & .file-link {
+      font-size: 0.875em;
+      font-weight: 500;
+    }
+    /* A path in backticks: the font of code at the size of the link, without the fill. */
+    .file-link > code:not(pre code, a code) {
+      min-width: 0;
+      padding: 0;
+      background: none;
+      color: inherit;
+      font-size: 1em;
+      font-weight: 500;
+      letter-spacing: 0;
+      white-space: normal;
+    }
+    .file-link > .ft-icon {
+      align-self: center;
+      width: 1em;
+      height: 1em;
+    }
+  }
+}

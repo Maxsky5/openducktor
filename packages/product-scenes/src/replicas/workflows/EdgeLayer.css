@@ -101,6 +101,13 @@
     :where([data-theme="dark"]) & .wfe-label-button.lucide {
       color: var(--amber-400);
     }
+    /* A line that a role sends shows the icon of the role in the emerald of KIND_ICON_CLASSES. */
+    .wfe-label-agent.lucide {
+      color: var(--emerald-500);
+    }
+    :where([data-theme="dark"]) & .wfe-label-agent.lucide {
+      color: var(--emerald-400);
+    }
     /* A line without a trigger: border-dashed font-normal text-muted-foreground, a dashed circle,
        and the warning marker. */
     .wfe-label[data-untriggered] {
@@ -112,7 +119,7 @@
       color: var(--warning-muted);
     }
     .wfe-label:not([data-untriggered]) :is(.wfe-label-dashed, .wfe-label-marker),
-    .wfe-label[data-untriggered] .wfe-label-button {
+    .wfe-label[data-untriggered] :is(.wfe-label-button, .wfe-label-agent) {
       display: none;
     }
     /* LABEL_CLASSES: the selected label takes the selection border and ring-2, a related label the

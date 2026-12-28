@@ -6,7 +6,7 @@ import { START_SHEET_TEXT } from "./replicas/mobile/StartSessionSheet";
 import { SQUASH_HINT } from "./sample/mobile-review";
 import { BRANCH, DONE, REMOTE_BRANCH } from "./scenes/mobile-approve/sample";
 import { CARDS } from "./scenes/mobile-start-builder/sample";
-import { importProduct } from "./test-support/product-source";
+import { importProduct, readProduct } from "./test-support/product-source";
 
 type TaskCard = {
   id: string;
@@ -119,6 +119,15 @@ describe("the task screens of the mobile app copied in the replicas", () => {
     ).toBe(START_SHEET_TEXT.freshLead);
   });
 
+  test("the start sheet names the MCP servers field as the app does", async () => {
+    const field = await readProduct(
+      "apps/mobile/src/features/session-mcp/session-mcp-editable-sheet.tsx",
+    );
+    expect(field).toContain(`<FormField label="${START_SHEET_TEXT.mcpServers}"`);
+    expect(field).toContain(`changed\` : "${START_SHEET_TEXT.mcpDefaults}"`);
+    expect(field).toContain('icon="cable"');
+  });
+
   test("the approval sheet shows the choices and the text of the app", () => {
     expect(approval.TASK_APPROVAL_MODE_OPTIONS).toEqual(APPROVAL_MODES);
     expect(approval.TASK_APPROVAL_MERGE_METHOD_OPTIONS).toEqual(MERGE_METHODS);
@@ -135,7 +144,7 @@ describe("the task screens of the mobile app copied in the replicas", () => {
     expect(SQUASH_HINT).toEqual(approval.taskApprovalSquashCommitHint({ branch: BRANCH }));
   });
 
-  test("the publish step pushes the target branch and names it in the toast", () => {
+  test("the publish step pushes the target branch and names it in the toast", async () => {
     const publishTarget = { branch: BRANCH, remote: "origin" };
     for (const isSubmitting of [false, true]) {
       expect(approval.directMergeCompletionButtonLabel({ isSubmitting, publishTarget })).toBe(
@@ -143,6 +152,14 @@ describe("the task screens of the mobile app copied in the replicas", () => {
       );
     }
     expect(canonicalTargetBranch(publishTarget)).toBe(REMOTE_BRANCH);
-    expect(DONE.description).toBe(REMOTE_BRANCH);
+    // The toast has its words in the approval flow, so the test reads the product source as text.
+    const flow = "packages/frontend-core/src/tasks/approval";
+    expect(await readProduct(`${flow}/use-task-approval-flow.ts`)).toContain(
+      `feedback.show("success", "${DONE.message}", {`,
+    );
+    expect(await readProduct(`${flow}/task-approval-flow-direct-merge.ts`)).toContain(
+      "`Merged into ${canonicalTargetBranch(publishTarget ?? approvalContext.targetBranch)}.`",
+    );
+    expect(DONE.description).toBe(`Merged into ${REMOTE_BRANCH}.`);
   });
 });

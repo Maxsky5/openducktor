@@ -7,12 +7,14 @@ import "./Toast.css";
 
 export function Toast({ title, body }: Notification): ReactElement {
   return (
-    <div className="toast">
+    <div className="toast" data-toast="">
       <span className="toast-close">
         <X />
       </span>
-      <strong>{title}</strong>
-      <p>{body}</p>
+      <div className="toast-content">
+        <p className="toast-title">{title}</p>
+        <p className="toast-text">{body}</p>
+      </div>
       <span className="toast-open">
         Open
         <ArrowUpRight className="i14" />
@@ -48,16 +50,16 @@ export function SuccessToast({
   action?: string;
 }): ReactElement {
   return (
-    <div className="toast" data-kind="success">
+    <div className="toast" data-kind="success" data-toast="">
       <span className="toast-close">
         <X />
       </span>
       <span className="toast-icon">
         <SuccessIcon />
       </span>
-      <div className="toast-text">
-        <strong>{title}</strong>
-        <p>{description}</p>
+      <div className="toast-content">
+        <p className="toast-title">{title}</p>
+        <p className="toast-text">{description}</p>
       </div>
       {action === undefined ? null : <span className="toast-action">{action}</span>}
     </div>

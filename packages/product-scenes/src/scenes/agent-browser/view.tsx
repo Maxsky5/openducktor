@@ -10,6 +10,7 @@
 import type { ReactElement } from "react";
 import { SceneFrame, type SceneViewProps } from "../../frame/SceneFrame";
 import { BrowserSession } from "../../replicas/browser/BrowserSession";
+import { FieldnotesPage } from "../../replicas/browser/FieldnotesPage";
 import { Composer } from "../../replicas/studio/Composer";
 import { AgentText } from "../../replicas/transcript/AgentText";
 import { BrowserToolCard } from "../../replicas/transcript/BrowserToolCard";
@@ -30,13 +31,14 @@ import {
   PLAN_TEXT,
   SEARCH_QUERY,
 } from "./sample";
+import "./view.css";
 
 export function AgentBrowserView(props: SceneViewProps): ReactElement {
   return (
     <SceneFrame
       {...props}
       name="agent-browser"
-      alt={`The session page of a task with its Builder session. The developer asks: "${CHECK_MESSAGE}" The Builder calls the browser tools of OpenDucktor, and each call shows as a Browser card in the chat. The first card, "${CALLS.open.title}", opens a new tab at the end of the right panel. The tab shows the ${AGENT_BADGE} badge, and it loads the ${PAGE_TITLE} app of the dev server at ${DEV_SERVER}. A dot pulses on the tab icon while the agent acts on the page. The Builder reads the page with "${CALLS.snapshot.title}". With "${CALLS.type.title}", a ring pulses on the search field, the field shows "${SEARCH_QUERY}", and the list keeps one note. With "${CALLS.click.title}", a ring pulses on the Travel notebook, and the empty notebook shows. "${CALLS.screenshot.title}" adds a Screenshot button to its card. The Builder answers: "${CHECK_REPLY}" The ${AGENT_BADGE} badge in the toolbar tells: "${AGENT_BADGE_TIP}"`}
+      alt={`The session page of a task with its Builder session. The developer asks: "${CHECK_MESSAGE}" The Builder calls the browser tools of OpenDucktor, and each call shows as a Browser card in the chat. The first card, "${CALLS.open.title}", opens a new tab at the end of the right panel. The tab shows the ${AGENT_BADGE} badge, and it loads the ${PAGE_TITLE} app of the dev server at ${DEV_SERVER}. A dot pulses on the tab icon while the agent acts on the page. The Builder reads the page with "${CALLS.snapshot.title}". With "${CALLS.type.title}", a ring pulses on the search field, the field shows "${SEARCH_QUERY}", and the list keeps one note. With "${CALLS.click.title}", a ring pulses on the Travel notebook, and the empty notebook shows. "${CALLS.screenshot.title}" adds a Screenshot button and the picture of the page to its card. The Builder answers: "${CHECK_REPLY}" The ${AGENT_BADGE} badge in the toolbar tells: "${AGENT_BADGE_TIP}"`}
     >
       <BrowserSession tabLabel={PAGE_TITLE} notebook="travel" owner="agent">
         <Thread>
@@ -54,7 +56,13 @@ export function AgentBrowserView(props: SceneViewProps): ReactElement {
                 title={call.title}
                 duration={call.duration}
                 time={call.time}
-                screenshot={call.screenshot}
+                screenshot={
+                  call.screenshot && (
+                    <div className="abr-shot">
+                      <FieldnotesPage notebook="travel" version="before" />
+                    </div>
+                  )
+                }
                 row={name}
               />
             );

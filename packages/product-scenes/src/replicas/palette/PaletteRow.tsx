@@ -1,6 +1,7 @@
 // A row of the command palette in command-palette-rows.tsx: a task, a chat, or an action. A task
 // row shows its status dot, its kind, the title with the marks of the query, the attention, the
-// workspace, the task ID, and the status. The data attributes give the footer hints of the row.
+// workspace, the task ID, and the status. An action row shows its shortcut at its end. The data
+// attributes give the footer hints of the row.
 import {
   Archive,
   Bug,
@@ -29,8 +30,9 @@ import {
 } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import type { PaletteIcon, PaletteRow as PaletteRowData } from "../../sample/palette";
-import { WORKSPACES } from "../../sample/workspace";
+import { workspaceTile } from "../../sample/workspace";
 import { flag } from "../flag";
+import { controlKey, type KeyLabels } from "../keys";
 import { RoleIcon } from "../ui/RoleIcon";
 import { StatusDot } from "../ui/StatusDot";
 import { StatusPill } from "../ui/StatusPill";
@@ -40,6 +42,8 @@ import "./PaletteRow.css";
 
 type PaletteRowProps = {
   row: PaletteRowData;
+  /** The keys of the shortcut of an action. */
+  keys: KeyLabels;
   selected?: boolean;
   /** The query whose marks the title and the task ID show. */
   query?: string;
@@ -67,15 +71,18 @@ const LUCIDE = {
 } satisfies Record<PaletteIcon, LucideIcon>;
 const ISSUES = { task: SquareCheckBig, bug: Bug, feature: Sparkles };
 
-const tile = (name: string): string => WORKSPACES.find((item) => item.name === name)?.tile ?? "";
-
 /** The text with a mark on each part that the query finds. */
 const marked = (text: string, query: string): ReactNode[] =>
   segments(text, query).map((part, index) =>
     part.marked ? <mark key={`${index}-${part.text}`}>{part.text}</mark> : part.text,
   );
 
-export function PaletteRow({ row, selected = false, query = "" }: PaletteRowProps): ReactElement {
+export function PaletteRow({
+  row,
+  keys,
+  selected = false,
+  query = "",
+}: PaletteRowProps): ReactElement {
   const Lucide = row.kind === "action" && row.icon ? LUCIDE[row.icon] : undefined;
   const role = row.kind === "action" ? row.role : undefined;
   const Issue = row.kind === "task" ? ISSUES[row.issue] : null;
@@ -88,9 +95,7 @@ export function PaletteRow({ row, selected = false, query = "" }: PaletteRowProp
       data-destructive={flag(row.kind === "action" && row.destructive)}
       data-pal-row={row.id}
       data-enter={hints.enter}
-      data-next={"next" in hints ? hints.next : undefined}
-      data-edit={"edit" in hints ? hints.edit : undefined}
-      data-tab={flag("tab" in hints && hints.tab)}
+      data-tab={flag("tab" in hints)}
     >
       {row.kind === "action" ? (
         <span className="pal-icon">{role ? <RoleIcon role={role} /> : Lucide && <Lucide />}</span>
@@ -110,10 +115,13 @@ export function PaletteRow({ row, selected = false, query = "" }: PaletteRowProp
       </span>
       {row.kind === "action" && row.scope && <span className="pal-muted">{`in ${row.scope}`}</span>}
       {row.kind === "action" && row.detail && <span className="pal-muted">{row.detail}</span>}
+      {row.kind === "action" && row.shortcut && (
+        <span className="pal-key">{controlKey(keys, row.shortcut)}</span>
+      )}
       {row.kind === "task" && row.attention && (
         <span className="attention-pill">{row.attention}</span>
       )}
-      {row.kind !== "action" && <span className="pal-tile">{tile(row.workspace)}</span>}
+      {row.kind !== "action" && <span className="pal-tile">{workspaceTile(row.workspace)}</span>}
       {row.kind === "task" && (
         <span className="pal-id" data-pal-id="">
           {marked(row.taskId, query)}

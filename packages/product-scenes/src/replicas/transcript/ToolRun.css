@@ -188,14 +188,14 @@
     .st-call-del {
       color: var(--destructive-muted);
     }
-    /* ToolMessageTiming with ml-0 text-foreground/75: inline-flex shrink-0 items-center gap-2
+    /* ToolMessageTiming with ml-0 text-muted-foreground: inline-flex shrink-0 items-center gap-2
        text-[11px]. */
     .st-call-time {
       display: inline-flex;
       flex-shrink: 0;
       align-items: center;
       gap: calc(8 * var(--u));
-      color: color-mix(in oklab, var(--foreground) 75%, transparent);
+      color: var(--muted-foreground);
       font-size: calc(11 * var(--u));
     }
   }

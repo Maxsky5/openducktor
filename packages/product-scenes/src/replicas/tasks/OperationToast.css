@@ -1,0 +1,54 @@
+@layer replica {
+  :where(.stage) {
+    /* OperationSteps: space-y-2, and each row is items-start gap-2. */
+    .opt-steps {
+      display: flex;
+      flex-direction: column;
+      gap: calc(8 * var(--u));
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .opt-steps > li {
+      display: flex;
+      align-items: flex-start;
+      gap: calc(8 * var(--u));
+      min-width: 0;
+    }
+    /* The step icon: size-5 rounded-full with a size-3.5 icon, in the surface of its state. */
+    .opt-mark {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: calc(20 * var(--u));
+      height: calc(20 * var(--u));
+      border-radius: 50%;
+    }
+    .opt-mark > svg {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    .opt-steps > [data-state="running"] > .opt-mark {
+      background: var(--info-surface);
+      color: var(--info-surface-foreground);
+    }
+    .opt-steps > [data-state="completed"] > .opt-mark {
+      background: var(--success-surface);
+      color: var(--success-icon);
+    }
+    .opt-label {
+      flex: 1;
+      min-width: 0;
+      color: var(--foreground);
+      font-weight: 500;
+    }
+    .opt-steps > [data-state="pending"] > .opt-label {
+      color: inherit;
+    }
+    .opt-steps > li:not([data-state="pending"]) .opt-pending,
+    .opt-steps > li:not([data-state="running"]) .opt-working,
+    .opt-steps > li:not([data-state="completed"]) .opt-completed {
+      display: none;
+    }
+  }
+}

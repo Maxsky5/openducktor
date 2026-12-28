@@ -16,13 +16,14 @@
       overflow: hidden;
       border: calc(1 * var(--u)) solid var(--input);
       border-radius: calc(14 * var(--u));
-      background: var(--card);
+      background: var(--sidebar);
       box-shadow: var(--shadow-window);
     }
     /* The static frame shows Human Review, the last camera position, when the lanes do not fit.
-       The track is 1324 design pixels wide, and Human Review ends 28 pixels before its end. */
+       Human Review ends 1240 design pixels after the start of the track, the track leaves 16 pixels
+       after it, and the window has a border of 1 pixel on each side. */
     .auto-board .board-track {
-      transform: translateX(min(0px, calc(100cqw - 1298 * var(--u))));
+      transform: translateX(min(0px, calc(100cqw - 1258 * var(--u))));
     }
     /* Tablet stages: the product scale, and the board scrolls with the task. The notifications can
        show over the lane of the task, so the board has space for two cards above a notification. */

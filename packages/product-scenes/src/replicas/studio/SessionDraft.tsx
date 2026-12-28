@@ -16,6 +16,7 @@ import {
   GitBranch,
   type LucideIcon,
   MessageCirclePlus,
+  Plug,
   Sparkles,
   Trash2,
 } from "lucide-react";
@@ -65,6 +66,7 @@ export const DRAFT_TEXT = {
   sending: "Sending…",
   autoBranch: "Auto branch",
   noRole: "No role",
+  mcp: "MCP",
 } as const;
 
 /** The WorkspaceTile of a workspace: its initials on the color of the workspace rail. */
@@ -187,6 +189,10 @@ function DraftOptions({ location, target }: DraftOptionsProps): ReactElement {
       <div className="sd-right">
         <InsetTrigger Icon={GitBranch} label={target} />
         <InsetTrigger Icon={Bot} label={DRAFT_TEXT.noRole} />
+        <span className="sd-trigger sd-mcp">
+          <Plug />
+          <span>{DRAFT_TEXT.mcp}</span>
+        </span>
       </div>
     </section>
   );

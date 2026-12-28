@@ -1,5 +1,4 @@
-// The workflow rail of MobileRail.tsx in a session screen. A scene sets the state of a step, and
-// the connector before the step takes its tone.
+// The workflow rail of MobileRail.tsx in a session screen. A scene sets the state of a step.
 import { must } from "../../motion/dom";
 import type { RoleId } from "../vocabulary";
 import type { RailStep } from "./MobileRail";
@@ -10,7 +9,5 @@ export function rail(screen: HTMLElement): (role: RoleId, step: RailStep) => voi
     const element = must(screen, `[data-step="${role}"]`);
     element.dataset.tone = step.tone;
     element.dataset.mark = step.mark;
-    const link = screen.querySelector<HTMLElement>(`[data-link="${role}"]`);
-    if (link) link.dataset.tone = step.tone;
   };
 }

@@ -1,0 +1,51 @@
+@layer replica {
+  :where(.stage) {
+    /* The bars sit before the capabilities of the row, and they show only while the pointer is on
+       the row: sr-only, then group-hover/model:not-sr-only. They keep their place, so the pointer of
+       a scene finds a bar before it is on the row. */
+    .qe {
+      display: flex;
+      visibility: hidden;
+      flex: none;
+      align-items: center;
+      margin-right: calc(-2 * var(--u));
+    }
+    .mp-row[data-hover] .qe {
+      visibility: inherit;
+    }
+    .mp-row[data-hover]:not([data-selected]) {
+      background: color-mix(in oklab, var(--muted) 70%, transparent);
+    }
+    /* mr-2 text-xs text-muted-foreground. */
+    .qe-label {
+      margin-right: calc(8 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+    }
+    /* A bar: a button of h-8 w-3 items-end py-2.5 with a w-1 rounded-full bar in it. */
+    .qe-bar {
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      width: calc(12 * var(--u));
+      height: calc(32 * var(--u));
+      padding: calc(10 * var(--u)) 0;
+    }
+    .qe-bar > i {
+      width: calc(4 * var(--u));
+      height: var(--height);
+      border-radius: 999px;
+      background: color-mix(in oklab, var(--muted-foreground) 30%, transparent);
+      transform: translateY(calc(-1 * var(--u)));
+    }
+    .qe-bar[data-on] > i {
+      background: var(--foreground);
+    }
+    /* A narrow picker has no name of the effort: @[30rem]:inline. */
+    @container stage (width <= 500px) {
+      .qe-label {
+        display: none;
+      }
+    }
+  }
+}

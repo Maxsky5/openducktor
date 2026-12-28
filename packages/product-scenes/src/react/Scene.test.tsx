@@ -242,8 +242,11 @@ describe("PageScene", () => {
       expect(root.querySelector('[role="tablist"]')?.hasAttribute("hidden")).toBe(false);
       expect(root.hasAttribute("data-tabs")).toBe(true);
       expect(shownPanels(root).map((panel) => panel.dataset.chapterPanel)).toEqual(["spec"]);
-      // The browser reports no play zone yet, so the player waits.
+      // The browser reports no zone yet, so the player waits and builds no chapter.
       expect(root.dataset.motion).toBe("paused");
+      expect(gsap.globalTimeline.getChildren().length).toBe(tweensBefore);
+      Observer.report(root, true);
+      expect(root.dataset.motion).toBe("running");
       expect(gsap.globalTimeline.getChildren().length).toBeGreaterThan(tweensBefore);
 
       const [spec, plan] = tabs(root);

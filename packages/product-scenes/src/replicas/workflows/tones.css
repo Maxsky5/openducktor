@@ -15,9 +15,9 @@
       border-radius: 50%;
     }
     /* The accent of a state tone: toneAccentClass of state-tone.ts, the headerAccentClass of each
-       lane theme, and bg-muted-foreground/35 for a neutral state. */
+       lane theme, and bg-muted-foreground for a neutral state. */
     .wfe-accent {
-      background: color-mix(in oklab, var(--muted-foreground) 35%, transparent);
+      background: var(--muted-foreground);
     }
     .wfe-accent[data-tone="pending"] {
       background: var(--violet-500);

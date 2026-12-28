@@ -160,7 +160,7 @@
     }
     .mp-check {
       margin-left: calc(2 * var(--u));
-      color: var(--primary);
+      color: var(--primary-emphasis);
     }
     .mp-row:not([data-selected]) .mp-check {
       display: none;

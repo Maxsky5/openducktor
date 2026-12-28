@@ -1,10 +1,10 @@
 // The menus of ActionMenu.tsx and QuickActionsMenu.tsx in the display of a phone. A menu opens
 // next to its trigger, as placePopover of popover-placement.ts places it: below the trigger, or
 // above it when it fits only there, aligned with the trigger edge nearer to the screen edge. As
-// useAnchoredPopover of anchored-popover.tsx, one progress moves the card and the scrim on
-// `motion.easeOutCurve`: the card grows from 94 % at the corner next to the trigger and fades in,
-// and it shrinks and fades out when it closes. The progress is `--menu-progress` of the layer, and
-// the stylesheets of the menus take the opacity and the scale of the card and the scrim from it.
+// PopoverCard of anchored-popover.tsx on Android, the card and the scrim show at once, and one
+// progress fades both out on `motion.easeOutCurve` when the menu closes. A chosen action runs while
+// the card fades. The progress is `--menu-progress` of the layer, and the stylesheets of the menus
+// take the opacity of the card and the scrim from it.
 import { must } from "../../motion/dom";
 import { designPixel } from "../../motion/effects";
 import { gsap } from "../../motion/gsap";
@@ -16,9 +16,8 @@ import { APP_EASE_OUT } from "./app-motion";
 const EDGE = 12;
 const GAP = 6;
 
-/** Seconds that the progress takes to open and to close the menu. */
-const OPEN = 0.16;
-const CLOSE = 0.11;
+/** Seconds that the menu takes to fade out. */
+export const MENU_CLOSE = 0.065;
 
 /** The menus of the phone in `root`. */
 export function menus(scene: Scene, root: HTMLElement) {
@@ -47,20 +46,12 @@ export function menus(scene: Scene, root: HTMLElement) {
       const below = point.y + trigger.offsetHeight + GAP * unit;
       const fits = below + card.offsetHeight <= display.offsetHeight - EDGE * unit;
       const top = fits ? below : point.y - GAP * unit - card.offsetHeight;
-      // The stylesheet moves the card to `--menu-x` and `--menu-y`, then scales it from its corner
-      // next to the trigger.
+      // The stylesheet moves the card to `--menu-x` and `--menu-y`.
+      layer.style.setProperty("--menu-progress", "1");
       card.style.setProperty("--menu-x", `${left}px`);
       card.style.setProperty("--menu-y", `${top}px`);
-      card.style.transformOrigin = `${fits ? "top" : "bottom"} ${right ? "right" : "left"}`;
-      scene.run(
-        gsap.fromTo(
-          layer,
-          { "--menu-progress": 0 },
-          { "--menu-progress": 1, duration: OPEN, ease: APP_EASE_OUT },
-        ),
-      );
     });
-    return at + OPEN;
+    return at;
   };
 
   /** Closes the menu `name` at `at`, as a chosen action closes it. */
@@ -70,7 +61,7 @@ export function menus(scene: Scene, root: HTMLElement) {
       scene.run(
         gsap.to(layer, {
           "--menu-progress": 0,
-          duration: CLOSE,
+          duration: MENU_CLOSE,
           ease: APP_EASE_OUT,
           onComplete: () => {
             layer.hidden = true;
@@ -78,7 +69,7 @@ export function menus(scene: Scene, root: HTMLElement) {
         }),
       );
     });
-    return at + CLOSE;
+    return at + MENU_CLOSE;
   };
 
   return { item, open, close };

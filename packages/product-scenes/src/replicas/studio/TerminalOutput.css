@@ -1,0 +1,79 @@
+@layer replica {
+  :where(.stage) {
+    /* The terminal wraps a long line at the last cell of the screen, as xterm does. */
+    .to-term {
+      /* The xterm palette of the colors that BottomPanel.css does not define. */
+      --ansi-red: #cc0000;
+      --ansi-red-bright: #ef2929;
+      --ansi-yellow: #c4a000;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      /* The top padding is a border, so a row above the screen does not show in it. */
+      border-top: calc(4 * var(--u)) solid var(--terminal-panel);
+      padding-top: 0;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    /* A short output starts at the top. A long output keeps its newest line at the bottom. */
+    .to-rows {
+      position: relative;
+      z-index: 0;
+      margin-bottom: auto;
+    }
+    .to-term .red {
+      color: var(--ansi-red);
+    }
+    .to-term .red.bold {
+      color: var(--ansi-red-bright);
+    }
+    .to-term .yellow {
+      color: var(--ansi-yellow);
+    }
+    /* The selection of xterm under the text: whole rows, and the last row up to the pointer. It is
+       one shape, so no line shows between two rows. A scene gives its place, the height of a row,
+       and the end of the last row. */
+    .to-selection {
+      position: absolute;
+      left: 0;
+      z-index: -1;
+      width: 100%;
+      background: var(--terminal-selection);
+      clip-path: polygon(
+        0 0,
+        100% 0,
+        100% calc(100% - var(--row)),
+        var(--to) calc(100% - var(--row)),
+        var(--to) 100%,
+        0 100%
+      );
+    }
+    /* The block cursor of xterm: one cell in the foreground color, and its outline when another part
+       of the page has the focus. */
+    .to-caret {
+      display: inline-block;
+      width: 0.6em;
+      height: 1.35em;
+      background: var(--terminal-foreground);
+      vertical-align: top;
+    }
+    .to-caret[data-blurred] {
+      background: none;
+      box-shadow: inset 0 0 0 calc(1 * var(--u)) var(--terminal-foreground);
+    }
+    /* Add to chat: absolute top-2 right-3, an xs outline button with border-border bg-card/95
+       text-foreground shadow-sm. */
+    .to-term > .to-add {
+      position: absolute;
+      top: calc(8 * var(--u));
+      right: calc(12 * var(--u));
+      gap: calc(6 * var(--u));
+      border-color: var(--border);
+      background: color-mix(in oklab, var(--card) 95%, transparent);
+      box-shadow: var(--shadow-sm);
+      font-family: "Space Grotesk Variable", "Space Grotesk", sans-serif;
+      line-height: calc(16 * var(--u));
+    }
+  }
+}

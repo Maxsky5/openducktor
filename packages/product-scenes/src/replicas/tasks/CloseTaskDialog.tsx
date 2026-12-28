@@ -4,7 +4,8 @@
 // without a merge check, and the footer, with the text of task-close-copy.ts in
 // packages/frontend-core. The dialog shows the loader of its reads, then the merge status of a
 // merged task branch, the cleanup switch, and what a close keeps. A scene sets `data-loading`
-// while the dialog reads, and `data-closing` while the close runs.
+// while the dialog reads. The confirm button closes the dialog at once, and the notification of
+// OperationToast.tsx shows the close.
 import {
   Check,
   ChevronDown,
@@ -36,7 +37,6 @@ export const CLOSE_TASK_DIALOG_TEXT = {
   ],
   cancel: "Cancel",
   confirm: "Close task",
-  closing: "Closing…",
 } as const;
 
 /** The merge status of describeTaskMergeStatus for a merged task branch. */
@@ -139,10 +139,8 @@ export function CloseTaskDialog({ task, target }: CloseTaskDialogProps): ReactEl
         <div className="ctd-foot">
           <Button variant="outline">{text.cancel}</Button>
           <Button variant="warning" data-confirm>
-            <CircleCheckBig className="ctd-idle" />
-            <LoaderCircle className="spin ctd-busy" />
-            <span className="ctd-idle">{text.confirm}</span>
-            <span className="ctd-busy">{text.closing}</span>
+            <CircleCheckBig />
+            {text.confirm}
           </Button>
         </div>
         <span className="st-dialog-close">

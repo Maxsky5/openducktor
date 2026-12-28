@@ -4,14 +4,14 @@
      * The lane colors of buildLanes in apps/mobile/src/theme/tokens.ts. A light lane has the 50
      * wash of its family, the 200 outline, the 500 accent, and the 700 text. A dark lane has the
      * 950 wash at half strength, the 800 outline, the 400 accent, and the 300 text. The neutral
-     * lane takes the muted wash, the border, the slate accent, or the zinc accent in the dark
-     * theme, and the secondary text. The board
-     * wash mixes the light wash 70 % into the canvas, or the dark accent 7 %.
+     * lane takes the muted wash, the border, the slate accent, or the neutral accent in the dark
+     * theme, and the secondary text. The board wash mixes the light wash 70 % into the canvas, or
+     * the dark accent 7 %.
      */
     .mob-phone {
       --slate-400: oklch(70.4% 0.04 256.788);
       --slate-500: oklch(55.4% 0.046 257.417);
-      --zinc-500: oklch(55.2% 0.016 285.938);
+      --neutral-500: oklch(55.6% 0 0);
     }
     .mob-phone [data-tone] {
       --lane-soft: var(--muted);
@@ -66,7 +66,7 @@
       --lane-wash: color-mix(in srgb, var(--lane-soft) 70%, var(--chat-background));
     }
     :where([data-theme="dark"]) & .mob-phone [data-tone] {
-      --lane-accent: var(--zinc-500);
+      --lane-accent: var(--neutral-500);
     }
     :where([data-theme="dark"]) & .mob-phone [data-tone="pending"] {
       --lane-border: var(--violet-800);
@@ -139,7 +139,7 @@
           var(--lane-border)
         );
       border-radius: calc(10 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       box-shadow: var(--m-shadow-raised);
       transform: translateX(calc(var(--lane-progress) * 96 * var(--u)));
     }
@@ -239,7 +239,7 @@
       padding: 0 calc(8 * var(--u));
       border: calc(1 * var(--u)) solid var(--lane-border);
       border-radius: 999px;
-      background: var(--card);
+      background: var(--raised);
       color: var(--lane-text);
       font-size: calc(11 * var(--u));
       font-weight: 600;
@@ -258,7 +258,7 @@
       padding: 0 calc(10 * var(--u));
       border: calc(1 * var(--u)) dashed var(--input);
       border-radius: calc(8 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       color: var(--foreground);
       font-size: calc(12 * var(--u));
       font-weight: 500;

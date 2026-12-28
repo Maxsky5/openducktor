@@ -30,7 +30,11 @@
     .usage-title-separator {
       font-size: calc(16 * var(--u));
       line-height: calc(24 * var(--u));
-      color: color-mix(in oklab, var(--muted-foreground) 60%, transparent);
+      color: color-mix(
+        in oklab,
+        var(--muted-foreground) min(100%, calc(60% + var(--faint-lift) * 100%)),
+        transparent
+      );
     }
     /* The runtime menu: a ghost sm button with -ml-2 gap-1.5 px-2 text-base font-semibold. */
     .usage-runtime-filter.ui-button {
@@ -62,10 +66,10 @@
       gap: calc(8 * var(--u));
       max-width: 100%;
     }
-    /* RefreshButton: size-9 rounded-lg bg-muted text-muted-foreground. */
+    /* RefreshButton: size-9 rounded-lg bg-segmented-track text-muted-foreground. */
     .usage-refresh.ui-button {
       border-radius: calc(12 * var(--u));
-      background: var(--muted);
+      background: var(--segmented-track);
       color: var(--muted-foreground);
     }
     /* While a read runs, the button is disabled, and its icon spins. The page has no result. */

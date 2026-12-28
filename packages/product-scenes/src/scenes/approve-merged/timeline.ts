@@ -5,8 +5,9 @@ import { boardOf, laneCount, setLaneCount } from "../../replicas/board/cards";
 import { pointer } from "../../replicas/shell/cursor";
 import { notify } from "../../replicas/shell/notify";
 import { closeTaskDialog } from "../../replicas/tasks/close-task-dialog";
+import { operationProgress } from "../../replicas/tasks/operation-progress";
 import { tooltip } from "../../replicas/ui/tip";
-import { type ApproveMergedTemplate, MERGED_TIP } from "./sample";
+import { type ApproveMergedTemplate, CLOSE_STEPS, MERGED_TIP } from "./sample";
 
 /**
  * Seconds before a tooltip of the board shows while the pointer rests on its trigger: the
@@ -26,15 +27,17 @@ const LOAD = 0.5;
 /** Seconds that the visitor reads the dialog before the pointer goes to Close task. */
 const REVIEW = 1.9;
 
-/** Seconds that the close runs. */
-const CLOSE = 0.8;
+/** Seconds from the confirm to the notification of the close, and to its first step. */
+const TRACKED = { shown: 0.05, started: 0.5 } as const;
+
+/** Seconds of each step of the close, by its ID in the sample data. */
+const STEP_SECONDS = { worktrees: 0.6, branches: 0.35, "task-close": 0.3 } as const;
 
 /**
- * Seconds from the board update to the success toast. closeTask of use-task-mutation-commands.ts
- * reads the stop impact and the worktree again after the host closes the task, and the board
- * takes the closed task from the task events of the host in that time.
+ * Seconds from the last step to the closed card and the title Task closed. The host replies after
+ * it published the closed task, so the notification of the Done state shows before them.
  */
-const SETTLE = 0.1;
+const SETTLE = 0.15;
 
 /** Seconds that each toast stays. */
 const HOLD = 3;
@@ -43,16 +46,17 @@ const HOLD = 3;
  * A merge detection pass of the host found that the branch of a task in Human Review is merged:
  * the card shows Merged and leads with Close Task. The pointer rests on the badge, and its tooltip
  * shows the target branch. The visitor selects Close Task, and the Close task dialog reads the
- * task, then shows the merge status and the cleanup choice. The visitor closes the task: the card
- * shows in Done at once, as the app moves a card with no motion, the toast says that the task is
- * closed, and the dialog closes. The notification of the Done state follows. The markup holds the
- * first frame.
+ * task, then shows the merge status and the cleanup choice. The visitor closes the task: the dialog
+ * closes at once, and a notification shows the steps of the close. Then the notification of the
+ * Done state shows, the card shows in Done with no motion, as the app moves a card, and the first
+ * notification says that the task is closed. The markup holds the first frame.
  */
 export const build: SceneBuilder<ApproveMergedTemplate> = (scene) => {
   const root = must(scene.stage, "[data-root]");
   const toasts = must(root, "[data-toasts]");
   const { track, lane, body, card: cardOf } = boardOf(scene);
   const dialog = closeTaskDialog(scene, root);
+  const close = operationProgress(scene, toasts);
   const cursor = pointer(scene, root);
   const tip = tooltip(scene, root);
   const card = cardOf("import");
@@ -82,25 +86,34 @@ export const build: SceneBuilder<ApproveMergedTemplate> = (scene) => {
   scene.at(opened, () => card.removeAttribute("data-hover"));
   const read = dialog.open(opened, LOAD);
 
-  // The visitor closes the task, in the order of the close confirmation of the app. The host
-  // closes the task, and the board shows the card in Done at once, without its badge and its
-  // actions. On a phone stage, the board shows Done behind the dialog. Then closeTask shows the
-  // success toast, and the dialog closes. The notification of the Done state follows.
+  // The visitor closes the task. The dialog closes at once, and the close runs in the background:
+  // its notification counts the steps. The board then shows the card in Done, without its badge and
+  // its actions. A phone stage scrolls to Done.
   const confirmed = cursor.click(dialog.confirm, read + REVIEW, 0.9);
-  dialog.submit(confirmed);
+  dialog.close(confirmed);
+  cursor.hide(confirmed + 0.2);
   scene.mark("confirm", confirmed);
-  const closed = confirmed + CLOSE;
-  scene.at(closed - SETTLE, () => {
+  const ended = CLOSE_STEPS.reduce(
+    (at, { id }) => close.step(id, at, STEP_SECONDS[id]),
+    confirmed + TRACKED.started,
+  );
+  const closed = ended + SETTLE;
+  notify(
+    scene,
+    toasts,
+    "toast-operation",
+    confirmed + TRACKED.shown,
+    closed + HOLD - confirmed - TRACKED.shown,
+  );
+  notify(scene, toasts, "toast-closed", ended, HOLD + SETTLE + 0.4);
+  close.succeed(closed);
+  scene.at(closed, () => {
     card.remove();
     body("closed").append(done);
     for (const status of ["human_review", "closed"] as const)
       setLaneCount(lane(status), laneCount(lane(status)));
     showOnBoard(track, done);
   });
-  notify(scene, toasts, "toast-feedback", closed, HOLD);
-  dialog.close(closed);
-  cursor.hide(closed);
-  notify(scene, toasts, "toast-closed", closed + 0.4, HOLD);
   scene.mark("closed", closed);
   scene.endAt(closed + 0.4 + HOLD + 1);
 };

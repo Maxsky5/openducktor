@@ -121,10 +121,7 @@ export const REPORT = [
   "`bun test` passes, and `main` requires no pull request check.",
 ] as const;
 
-/**
- * The workflow rail while the Builder works on the pull request: the Builder step shows its
- * working session, and the connector before it takes its tone.
- */
+/** The workflow rail while the Builder works on the pull request. */
 export const WORKING_RAIL = {
   spec: { tone: "done", mark: "done" },
   planner: { tone: "done", mark: "done" },

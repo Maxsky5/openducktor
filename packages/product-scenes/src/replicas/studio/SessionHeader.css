@@ -70,6 +70,10 @@
       border-radius: calc(10 * var(--u));
       color: var(--muted-foreground);
     }
+    /* Session details: text-foreground. */
+    .sh-details {
+      color: var(--foreground);
+    }
     .sh-icon[aria-pressed="true"] {
       color: var(--foreground);
     }

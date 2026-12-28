@@ -1,12 +1,7 @@
 // The sample data of the Needs you scene of the mobile app. The Builder of the search shortcut task
-// runs on Codex and asks to run the search tests. Codex asks with a command approval: its title,
-// its default summary, the command and its folder, and the action come from
-// codex-app-server-requests.ts in packages/adapters-codex-app-server. Codex classes `bun test` as
-// an unknown command, so the card says "Effect unknown". The reply labels come from
-// APPROVAL_OUTCOME_LABELS of agent-session-approval-card-model.ts in packages/frontend-core. The
-// times are fictional.
+// runs on Codex and asks to run the search tests. The request is in sample/mobile.ts. The times are
+// fictional.
 import type { RailStep } from "../../replicas/mobile/MobileRail";
-import type { PermissionRequest } from "../../replicas/mobile/PermissionCard";
 import type { MobileCall } from "../../replicas/mobile/ToolRun";
 import type { NavEntry } from "../../replicas/shell/nav";
 import type { RoleId } from "../../replicas/vocabulary";
@@ -17,7 +12,6 @@ import {
   PHONE_SESSIONS,
   WAITING_BUILD,
 } from "../../sample/mobile";
-import { WORKTREE_PATH } from "../../sample/worktree";
 
 /** The steps of the step list, one for each part of the scene. */
 export const STEPS = [
@@ -32,21 +26,6 @@ export const STEPS = [
 export const LAST_SESSIONS: readonly NavEntry[] = PHONE_SESSIONS.map((entry) =>
   entry.id === WAITING_BUILD ? { ...entry, attention: undefined, unread: false } : entry,
 );
-
-/** The request of the Builder. */
-export const REQUEST: PermissionRequest = {
-  title: "Bash approval requested",
-  mutation: "Effect unknown",
-  summary: "Codex wants to run a shell command.",
-  command: "bun test src/search",
-  workingDirectory: WORKTREE_PATH,
-  action: "Bash",
-  replies: [
-    { outcome: "approve_once", label: "Approve once", variant: "default" },
-    { outcome: "approve_session", label: "Approve for session", variant: "outline" },
-    { outcome: "reject", label: "Reject", variant: "destructive" },
-  ],
-};
 
 /** The tool calls of the turn, in order. */
 export const TOOLS = {

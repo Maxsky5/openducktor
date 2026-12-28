@@ -19,7 +19,7 @@
       .palette-window .pal-overlay {
         padding-top: calc(48 * var(--u));
       }
-      .palette-window :is(.pal-id, .pal-status, .pal-scope, .pal-hints.end, [data-hint="edit"]) {
+      .palette-window :is(.pal-id, .pal-status, .pal-scope, .pal-hints.end) {
         display: none;
       }
     }

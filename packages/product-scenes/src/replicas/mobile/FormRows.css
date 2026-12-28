@@ -1,11 +1,5 @@
 @layer replica {
   :where(.stage) {
-    .mob-phone {
-      --m-border-strong: var(--input);
-    }
-    :where([data-theme="dark"]) & .mob-phone {
-      --m-border-strong: oklch(44.2% 0.017 285.786);
-    }
     .mob-field {
       display: grid;
       gap: calc(8 * var(--u));
@@ -52,7 +46,7 @@
       padding: calc(8 * var(--u)) calc(14 * var(--u));
       border: calc(1 * var(--u)) solid var(--m-border-strong);
       border-radius: calc(12 * var(--u));
-      background: var(--card);
+      background: var(--raised);
     }
     .mob-select > .lucide:first-child {
       flex: 0 0 auto;
@@ -161,7 +155,7 @@
       padding: calc(16 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(16 * var(--u));
-      background: var(--card);
+      background: var(--raised);
     }
     [data-busy] .mob-option {
       opacity: 0.5;
@@ -196,7 +190,7 @@
       height: calc(24 * var(--u));
       border: calc(1 * var(--u)) solid var(--input);
       border-radius: 50%;
-      background: var(--card);
+      background: var(--raised);
       color: var(--info-muted);
     }
     .mob-option[data-selected] .mob-option-check {
@@ -219,7 +213,7 @@
       padding: calc(16 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(16 * var(--u));
-      background: var(--card);
+      background: var(--raised);
     }
     .mob-panel[data-muted] {
       background: color-mix(in oklab, var(--muted) 30%, transparent);
@@ -238,7 +232,7 @@
       padding: calc(12 * var(--u)) calc(14 * var(--u));
       border: calc(1 * var(--u)) solid var(--input);
       border-radius: calc(12 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       color: var(--foreground);
       font-size: calc(16 * var(--u));
       line-height: calc(22 * var(--u));
@@ -290,7 +284,7 @@
       gap: calc(12 * var(--u));
       min-height: calc(52 * var(--u));
       padding: calc(8 * var(--u)) calc(16 * var(--u));
-      background: var(--card);
+      background: var(--raised);
     }
     .mob-switch-text {
       display: grid;

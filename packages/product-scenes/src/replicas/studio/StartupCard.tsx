@@ -3,9 +3,11 @@
 // toggle, then the startup steps of session-startup-trace.tsx under a border. A ready session shows
 // the close button. A clean start folds the card to its title row when the session is ready. A
 // scene moves `data-phase`, `data-open`, and the state of each step with startup-card.ts. The
-// markup shows the first step of the start: the card is open, and each step is pending.
+// markup shows the first step of the start: the card is open, and each step is pending. With
+// `ready`, it shows the end of a clean start: the card is folded, and each step is completed.
 import { Check, ChevronDown, LoaderCircle, X } from "lucide-react";
 import type { ReactElement } from "react";
+import { flag } from "../flag";
 import { type StartupStep, StartupSteps } from "./StartupProgress";
 import "./StartupCard.css";
 
@@ -19,12 +21,19 @@ type StartupCardProps = {
   steps: readonly StartupStep[];
   /** The card is in the markup but shows only later. */
   hidden?: boolean;
+  /** The session is ready in the static frame. */
+  ready?: boolean;
 };
 
-export function StartupCard({ steps, hidden }: StartupCardProps): ReactElement {
+export function StartupCard({ steps, hidden, ready = false }: StartupCardProps): ReactElement {
   return (
     <div className="isu-owner" hidden={hidden} data-startup-card="">
-      <div className="isu" data-phase="running" data-open="" data-startup-box="">
+      <div
+        className="isu"
+        data-phase={ready ? "ready" : "running"}
+        data-open={flag(!ready)}
+        data-startup-box=""
+      >
         <div className="isu-head">
           <span className="isu-toggle" data-startup-toggle="">
             <span className="isu-icon">
@@ -36,7 +45,7 @@ export function StartupCard({ steps, hidden }: StartupCardProps): ReactElement {
               <span className="isu-ready">{STARTUP_CARD_TITLES.ready}</span>
             </span>
             <span className="isu-count">
-              <span data-step-count="">0</span>
+              <span data-step-count="">{ready ? steps.length : 0}</span>
               {`/${steps.length}`}
             </span>
             <span className="isu-chevron">
@@ -48,7 +57,7 @@ export function StartupCard({ steps, hidden }: StartupCardProps): ReactElement {
           </span>
         </div>
         <div className="isu-body">
-          <StartupSteps steps={steps} />
+          <StartupSteps steps={steps} state={ready ? "completed" : "pending"} />
         </div>
       </div>
     </div>

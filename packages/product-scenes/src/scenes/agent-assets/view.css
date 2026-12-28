@@ -1,0 +1,43 @@
+@layer views {
+  :where(.stage) {
+    /*
+     * Agent assets: the app window with the rail and the open sidebar. The page of 1064 gives each
+     * of the four runtime columns the 8.5rem that a cell needs to name its connection.
+     */
+    .aa-window {
+      --design-width: 1440;
+      --window-height: 780;
+      height: calc(var(--window-height) * var(--u));
+    }
+    .aa-board {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
+    }
+    /*
+     * A tablet stage, such as an article of the documentation, shows a window of 1224, so its text
+     * stays readable. Its page of 848 has the narrow runtime columns of the app.
+     */
+    @container stage (width <= 959px) {
+      .aa-window {
+        --design-width: 1224;
+      }
+    }
+    /*
+     * A phone stage shows one pane under the title bar: the sidebar, then the page. The page of 490
+     * is the narrowest that shows the four columns of the app without a scroll.
+     */
+    @container stage (width <= 500px) {
+      .aa-window {
+        --design-width: 490;
+        --window-height: 880;
+      }
+      /* The app changes the route at once, so the sidebar and the page do not cross fade. */
+      .aa-window .sidebar,
+      .aa-window .app-main {
+        transition: none;
+      }
+    }
+  }
+}

@@ -36,9 +36,13 @@ type RoutedLink = Record<"id" | "kind" | "source" | "target" | "text", string> &
   labelled: boolean;
   marked: boolean;
 };
+/** A role of the host catalog, which the check and the labels of the canvas read. */
+export type ProductRole = Record<"id" | "label", string> & { tools: readonly string[] };
+
 /** The check context of a workflow on a host without roles and without other workflows. */
 const CONTEXT = {
-  roles: [],
+  // SAFETY: the empty list has no role to check, and its type lets `canvasOf` take roles.
+  roles: [] as readonly ProductRole[],
   otherWorkflows: [],
   takenWorkflowIds: new Set<string>(),
   sharedStateIds: new Set<string>(),
@@ -165,9 +169,21 @@ export const triggered = elements.addBoardButton(
 export const opening = layout.autoLayout(published.definition);
 export const session = { ...opening, ...layout.placeNewState(opening, idOf(addedState.key)) };
 
-/** The canvas of `document` at `positions`: the routes by transition, and the content box. */
-export function canvasOf(document: WorkflowDocument, positions: Positions) {
-  const view = deriveEditorView(document, CONTEXT, { check: true, hostProblems: null });
+/**
+ * The canvas of `document` at `positions` on a host with `roles`: the routes by transition, and the
+ * content box.
+ */
+export function canvasOf(
+  document: WorkflowDocument,
+  positions: Positions,
+  roles: readonly ProductRole[] = [],
+) {
+  const view = deriveEditorView(
+    document,
+    { ...CONTEXT, roles },
+    { check: true, hostProblems: null },
+  );
+  const roleLabels = new Map(roles.map(({ id, label }) => [id, label]));
   const boxes = new Map(
     Object.entries(positions).map(([id, at]): [string, Box] => [id, { ...at, ...STATE_BOX }]),
   );
@@ -176,7 +192,7 @@ export function canvasOf(document: WorkflowDocument, positions: Positions) {
     kind: data.kind,
     source,
     target,
-    text: edgeLabelText(data, new Map()),
+    text: edgeLabelText(data, roleLabels),
     labelled: data.labelled,
     marked: data.problem !== null,
   }));

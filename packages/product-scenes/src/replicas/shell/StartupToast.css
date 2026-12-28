@@ -1,19 +1,11 @@
 @layer replica {
   :where(.stage) {
-    /* The toast with notificationClassNames: flex-col items-stretch, with the content and Open in
-       one column. The title has pr-7 for the close button, so the toast has p-4 on each side. */
-    .sut {
-      padding: calc(16 * var(--u));
-    }
+    /* The title row: gap-2, inside the title of the toast with its pr-7. */
     .sut-title {
       display: flex;
       align-items: center;
       gap: calc(8 * var(--u));
       min-width: 0;
-      padding-right: calc(28 * var(--u));
-      font-size: calc(14 * var(--u));
-      font-weight: 600;
-      line-height: calc(20 * var(--u));
     }
     /* TraceIcon size-5 with a size-4 icon: a spinner in text-info-surface-foreground, or a check in
        text-success-icon. */
@@ -52,18 +44,13 @@
       font-weight: 400;
       font-variant-numeric: tabular-nums;
     }
-    /* The chevron: a ghost icon button with size-6 and a size-4 icon. */
+    /* StartupExpandChevron: a size-3.5 chevron in a size-5 slot, in text-muted-foreground. */
     .sut-toggle {
       display: grid;
       place-items: center;
-      width: calc(24 * var(--u));
-      height: calc(24 * var(--u));
-      border-radius: calc(6 * var(--u));
-      color: var(--foreground);
-    }
-    .sut-toggle > svg {
-      width: calc(16 * var(--u));
-      height: calc(16 * var(--u));
+      width: calc(20 * var(--u));
+      height: calc(20 * var(--u));
+      color: var(--muted-foreground);
     }
     /* The description: text-xs text-muted-foreground in flex-col gap-2. The text lines start under
        the title with pl-7, and the step rows keep their icons under the status icon. */
@@ -74,18 +61,13 @@
       min-width: 0;
       color: var(--muted-foreground);
       font-size: calc(12 * var(--u));
-      line-height: calc(16 * var(--u));
+      line-height: 1.4;
     }
     .sut-text {
       display: flex;
       flex-direction: column;
       gap: calc(4 * var(--u));
       padding-left: calc(28 * var(--u));
-    }
-    /* Open: !m-0 !h-9 !w-full !rounded-md. */
-    .sut .toast-open {
-      width: 100%;
-      margin-top: 0;
     }
     /* The pending start shows its progress. The ready session shows the check, the close button,
        and Open, and the count leaves. A start without steps shows its chevron only when ready. */

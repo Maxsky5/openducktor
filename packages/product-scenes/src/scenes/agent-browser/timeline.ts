@@ -175,7 +175,7 @@ function showBadgeTip(
   at: number,
 ): void {
   const onBadge = cursor.point(() => badge, at);
-  scene.at(onBadge + 0.1, () => tip.show(badge, AGENT_BADGE_TIP));
+  scene.at(onBadge + 0.1, () => tip.show(badge, AGENT_BADGE_TIP, "top"));
   scene.at(onBadge + 2.2, () => tip.hide());
   cursor.hide(onBadge + 2.3);
   scene.endAt(onBadge + 3.3);

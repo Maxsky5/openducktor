@@ -1,26 +1,30 @@
 @layer views {
   :where(.stage) {
     /* PromptPageHeader of settings-prompt-rows.tsx: the back link, a chevron, the title, and its
-       marks in one row. */
+       marks in one row, flex-wrap gap-1. */
     .pc-crumbs {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: calc(6 * var(--u));
+      gap: calc(4 * var(--u));
       color: var(--muted-foreground);
       font-size: calc(12 * var(--u));
       line-height: calc(16 * var(--u));
     }
     .pc-crumbs > strong {
+      margin-right: calc(4 * var(--u));
       color: var(--foreground);
       font-size: calc(14 * var(--u));
       font-weight: 600;
       line-height: calc(20 * var(--u));
     }
+    /* A ghost xs button with -ml-2 px-2 gap-2 and a size-4 arrow. */
     .pc-back {
       display: inline-flex;
       align-items: center;
-      gap: calc(6 * var(--u));
+      gap: calc(8 * var(--u));
+      height: calc(24 * var(--u));
+      padding-right: calc(8 * var(--u));
       font-weight: 500;
     }
   }

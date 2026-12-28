@@ -45,6 +45,15 @@
       min-width: 0;
       background: var(--sidebar);
     }
+    /* The right panel of workflow-editor-layout.tsx: RIGHT_PANEL_SIZES gives it 30 percent of the
+       editor, which is 395px in a window of 1440 with the collapsed sidebar. */
+    .wfe-side {
+      display: flex;
+      flex: 0 0 calc(395 * var(--u));
+      flex-direction: column;
+      min-width: 0;
+      background: var(--sidebar);
+    }
     /* A phone stage shows the narrow editor of workflow-editor.tsx: no element list, and the
        details of the selection under the canvas. details.ts reads the column direction. */
     @container stage (width <= 500px) {
@@ -62,6 +71,10 @@
         flex: 0 0 calc(280 * var(--u));
         min-height: 0;
         overflow: hidden;
+        border-top: calc(1 * var(--u)) solid var(--border);
+      }
+      .wfe-side {
+        min-height: 0;
         border-top: calc(1 * var(--u)) solid var(--border);
       }
     }

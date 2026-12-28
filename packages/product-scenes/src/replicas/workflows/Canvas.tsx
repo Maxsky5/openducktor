@@ -38,8 +38,8 @@ type CanvasProps = {
   states: readonly CanvasState[];
   lines: readonly CanvasLine[];
   frame: CanvasFrame;
-  /** The ends of the selected line, where its grips show. */
-  grips: readonly [Point, Point];
+  /** The ends of the selected line, where its grips show. A scene without a selection has none. */
+  grips?: readonly [Point, Point];
 };
 
 export function Canvas({ states, lines, frame, grips }: CanvasProps): ReactElement {
@@ -57,7 +57,7 @@ export function Canvas({ states, lines, frame, grips }: CanvasProps): ReactEleme
             key={state.id}
           />
         ))}
-        <EdgeGrips ends={grips} />
+        {grips && <EdgeGrips ends={grips} />}
       </div>
       <div className="wfe-toolbar">
         <Button variant="outline" size="sm" className="wfe-tool wfe-elements">

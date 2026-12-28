@@ -1,0 +1,45 @@
+@layer views {
+  :where(.stage) {
+    /*
+     * Handoff: the session page beside the open sidebar, wide enough for the model picker over the
+     * composer. The window is tall enough for both turns and the marker between them.
+     */
+    .ho-window {
+      --design-width: 1100;
+      --window-height: 720;
+    }
+    /* The wrapper of the earlier turn takes no box, as a turn of Transcript.tsx. */
+    .ho-turn {
+      display: contents;
+    }
+    /* A turn of an earlier harness has no fork point: use-runtime-handoff-transcript.ts. */
+    .ho-turn[data-earlier] [data-fork] {
+      display: none;
+    }
+    /*
+     * The picker opens over the trigger, from its left edge, with sideOffset 6 and without a
+     * collision change: popoverSide="top" and popoverAvoidCollisions={false}. It ends 8 pixels from
+     * the window edge at the latest, which is 8 pixels after the composer box.
+     */
+    .ho-window .mp {
+      top: auto;
+      right: calc(-8 * var(--u));
+      bottom: calc(2 * var(--u));
+      left: calc(40 * var(--u));
+      width: auto;
+      max-width: calc(672 * var(--u));
+      transform-origin: bottom left;
+    }
+    /* A phone stage shows the page. The composer has no attach button, so the trigger is first. */
+    @container stage (width <= 500px) {
+      .ho-window {
+        --design-width: 440;
+        --window-height: 700;
+      }
+      .ho-window .mp {
+        right: calc(-4 * var(--u));
+        left: calc(-4 * var(--u));
+      }
+    }
+  }
+}

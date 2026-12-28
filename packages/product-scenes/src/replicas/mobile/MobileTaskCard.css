@@ -1,15 +1,15 @@
 @layer replica {
   :where(.stage) {
-    /* The card: the desktop rounded-xl outline on the card color, with the card shadow. */
+    /* The card: the desktop rounded-xl outline in the edge color of a board card. On Android, the
+       press layer fills the card with the card color, and the card has no shadow. */
     .mob-tcard {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       gap: calc(8 * var(--u));
       padding: calc(10 * var(--u)) calc(12 * var(--u)) calc(8 * var(--u));
-      border: calc(1 * var(--u)) solid var(--border);
+      border: calc(1 * var(--u)) solid var(--board-card-border);
       border-radius: calc(12 * var(--u));
       background: var(--card);
-      box-shadow: var(--m-shadow-card);
     }
     .mob-tcard-title {
       display: -webkit-box;
@@ -35,7 +35,8 @@
       gap: calc(6 * var(--u));
       min-width: 0;
     }
-    /* IssueTypeMark: the icon color of the type badge. Feature is sky, Bug rose, Task neutral. */
+    /* IssueTypeMark: the icon color of the type badge. Feature is sky, Bug rose, and Task neutral,
+       or emerald in the dark theme. */
     .mob-tcard-kind {
       flex: 0 0 auto;
       width: calc(15 * var(--u));
@@ -48,13 +49,18 @@
     .mob-tcard-kind[data-kind="bug"] {
       color: var(--rose-600);
     }
+    :where([data-theme="dark"]) & .mob-tcard-kind {
+      color: var(--emerald-400);
+    }
     :where([data-theme="dark"]) & .mob-tcard-kind[data-kind="feature"] {
       color: var(--sky-400);
     }
     :where([data-theme="dark"]) & .mob-tcard-kind[data-kind="bug"] {
       color: var(--rose-400);
     }
-    /* PriorityBadge, small: P1 orange, P2 amber, P3 sky, with a dot of the 500 shade. */
+    /* PriorityBadge, small: P1 orange, P2 amber, P3 sky, with a dot of the 500 shade. A light badge
+       has the 50 wash, the 200 outline, and the 700 text of its family. A dark badge has its 500
+       shade at the strength of `--chip-fill`, its 800 outline at `--chip-edge`, and the 300 text. */
     .mob-tcard-priority {
       --chip: var(--amber-50);
       --chip-border: var(--amber-200);
@@ -94,18 +100,18 @@
       --chip-dot: var(--sky-500);
     }
     :where([data-theme="dark"]) & .mob-tcard-priority {
-      --chip: color-mix(in oklab, var(--amber-950) 50%, transparent);
-      --chip-border: var(--amber-800);
+      --chip: color-mix(in oklab, var(--amber-500) var(--chip-fill), transparent);
+      --chip-border: color-mix(in oklab, var(--amber-800) var(--chip-edge), transparent);
       --chip-text: var(--amber-300);
     }
     :where([data-theme="dark"]) & .mob-tcard-priority[data-priority="1"] {
-      --chip: color-mix(in oklab, var(--orange-950) 50%, transparent);
-      --chip-border: var(--orange-800);
+      --chip: color-mix(in oklab, var(--orange-500) var(--chip-fill), transparent);
+      --chip-border: color-mix(in oklab, var(--orange-800) var(--chip-edge), transparent);
       --chip-text: var(--orange-300);
     }
     :where([data-theme="dark"]) & .mob-tcard-priority[data-priority="3"] {
-      --chip: color-mix(in oklab, var(--sky-950) 50%, transparent);
-      --chip-border: var(--sky-800);
+      --chip: color-mix(in oklab, var(--sky-500) var(--chip-fill), transparent);
+      --chip-border: color-mix(in oklab, var(--sky-800) var(--chip-edge), transparent);
       --chip-text: var(--sky-300);
     }
     /* The ID gives way first, so the priority always reads. */
@@ -120,7 +126,7 @@
       white-space: nowrap;
       text-overflow: ellipsis;
     }
-    /* The compact action: 32 points high, the outline or the violet look of the desktop. */
+    /* The compact action: 32 points high, in the primary or the secondary colors of a board action. */
     .mob-tcard-start {
       display: flex;
       flex: 0 1 auto;
@@ -130,10 +136,10 @@
       max-width: calc(210 * var(--u));
       min-height: calc(32 * var(--u));
       padding: 0 calc(10 * var(--u));
-      border: calc(1 * var(--u)) solid var(--input);
+      border: calc(1 * var(--u)) solid var(--board-action-secondary-border);
       border-radius: calc(8 * var(--u));
-      background: var(--card);
-      color: var(--foreground);
+      background: var(--board-action-secondary);
+      color: var(--board-action-secondary-foreground);
       box-shadow: var(--m-shadow-card);
       font-size: calc(13 * var(--u));
       font-weight: 600;
@@ -141,9 +147,9 @@
       white-space: nowrap;
     }
     .mob-tcard-start[data-appearance="filled"] {
-      border-color: var(--primary);
-      background: var(--primary);
-      color: var(--primary-foreground);
+      border-color: var(--board-action);
+      background: var(--board-action);
+      color: var(--board-action-foreground);
     }
     .mob-tcard-start .lucide {
       flex: 0 0 auto;
@@ -161,10 +167,10 @@
       justify-content: center;
       width: calc(32 * var(--u));
       height: calc(32 * var(--u));
-      border: calc(1 * var(--u)) solid var(--input);
+      border: calc(1 * var(--u)) solid var(--board-action-secondary-border);
       border-radius: calc(8 * var(--u));
-      background: var(--card);
-      color: var(--foreground);
+      background: var(--board-action-secondary);
+      color: var(--board-action-secondary-foreground);
       box-shadow: var(--m-shadow-card);
     }
     .mob-tcard-menu .lucide {

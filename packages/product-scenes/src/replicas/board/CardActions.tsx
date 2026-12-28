@@ -1,7 +1,7 @@
 // The workflow action group of a task card in kanban-task-card.tsx: the button of the next step of
-// the task, or its running session, and the menu of the other actions. The icons come from
-// TASK_ACTION_ICON in task-action-ui.tsx. Close Task is the core action that leads on a merged task
-// branch, with the warning look of coreTaskActionPrimaryVariant.
+// the task, or its running session, and the menu of the other actions when the task has some. The
+// icons come from TASK_ACTION_ICON in task-action-ui.tsx. Close Task is the core action that leads
+// on a merged task branch, with the warning look of coreTaskActionPrimaryVariant.
 import {
   ChevronDown,
   CircleCheckBig,
@@ -14,7 +14,7 @@ import type { ReactElement, ReactNode } from "react";
 import { flag } from "../flag";
 import { Button } from "../ui/Button";
 import { RoleIcon } from "../ui/RoleIcon";
-import { type CardAction, PRIMARY_ACTIONS, type RoleId } from "../vocabulary";
+import { type CardAction, PRIMARY_ACTIONS, type Role, type RoleId } from "../vocabulary";
 import type { CardActionsData } from "./model";
 import "./CardActions.css";
 
@@ -45,10 +45,28 @@ function ActionIcon({ action }: { action: CardAction }): ReactElement {
   return "role" in icon ? <RoleIcon role={icon.role} /> : <icon.Icon />;
 }
 
+/** The actions of a planned feature that have no other action next to them. */
+const LONE_ACTIONS: ReadonlySet<CardAction> = new Set(["Start Spec", "Start Planner"]);
+/** The roles whose running session leaves a planned feature no other action. */
+const LONE_ROLES: ReadonlySet<Role> = new Set(["Spec", "Planner"]);
+
+/** The menu shows when the task has another action, as task-workflow-action-group.tsx does. */
+function showsMenu({ action, session, menu }: CardActionsData): boolean {
+  if (menu !== undefined) return menu;
+  if (session) return !LONE_ROLES.has(session.role);
+  return action !== undefined && !LONE_ACTIONS.has(action);
+}
+
 function MainAction({ action, session }: CardActionsData): ReactNode {
   if (session) {
     return (
-      <Button variant="outline" size="sm" className="card-action card-session" data-card-action>
+      <Button
+        variant="outline"
+        size="sm"
+        className="card-action card-session"
+        data-card-action
+        data-card-session={session.role}
+      >
         <CirclePlay />
         {session.role}
         <em>{session.status}</em>
@@ -64,26 +82,34 @@ function MainAction({ action, session }: CardActionsData): ReactNode {
   );
 }
 
+/**
+ * What the menu joins: a board action, a secondary action, or a session chip reads with its menu as
+ * one split button. A warning action keeps its menu apart.
+ */
+function joinOf({
+  action,
+  session,
+}: CardActionsData): "session" | "default" | "outline" | undefined {
+  if (session) return "session";
+  const variant = action && variantOf(action);
+  return variant === "warning" ? undefined : variant;
+}
+
 export function CardActions(data: CardActionsData): ReactElement {
-  // A board action, a secondary action, or a session chip and its menu read as one split button,
-  // as task-workflow-action-group.tsx. A warning action keeps its menu apart.
-  const variant = !data.session && data.action !== undefined ? variantOf(data.action) : undefined;
-  const joined = data.session
-    ? "session"
-    : variant === "default" || variant === "outline"
-      ? variant
-      : undefined;
+  const menu = showsMenu(data);
   return (
     <div
       className="card-actions"
       data-card-actions=""
-      data-joined={joined}
+      data-joined={menu ? joinOf(data) : undefined}
       data-waiting={flag(data.session?.status === "Waiting input")}
     >
       <MainAction {...data} />
-      <Button variant="outline" size="sm" className="card-menu" data-card-menu>
-        <ChevronDown />
-      </Button>
+      {menu && (
+        <Button variant="outline" size="sm" className="card-menu" data-card-menu>
+          <ChevronDown />
+        </Button>
+      )}
     </div>
   );
 }

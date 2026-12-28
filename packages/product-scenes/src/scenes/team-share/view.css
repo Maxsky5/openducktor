@@ -1,0 +1,129 @@
+@layer views {
+  :where(.stage) {
+    /*
+     * Team share: the line of Git over two windows of 640, the width where the app shows its
+     * settings in one column. A wide stage shows the two windows side by side.
+     */
+    .tsh-scene {
+      --design-width: 1400;
+      --window-width: 640;
+      --window-gap: 120;
+      --window-height: 604;
+      /* The width of the pill of the file, which the names of the Git commands stay clear of. */
+      --pill-width: 178;
+      /* The way of the view from the window of Sam to the window of Maya, in design pixels. */
+      --pan: 0;
+      /* The line of Git, the space under it, and the window. A tile of the website sizes it so. */
+      min-height: calc((78 + var(--window-height)) * var(--u));
+    }
+    .tsh-world {
+      display: flex;
+      gap: calc(var(--window-gap) * var(--u));
+      padding-top: calc(14 * var(--u));
+    }
+    .tsh-scene[data-side="maya"] .tsh-world {
+      transform: translateX(calc(-1 * var(--pan) * var(--u)));
+    }
+    .tsh-checkout {
+      position: relative;
+      flex: none;
+      width: calc(var(--window-width) * var(--u));
+      height: calc(var(--window-height) * var(--u));
+    }
+    .tsh-checkout[data-away] {
+      opacity: 0.5;
+    }
+    .tsh-window {
+      position: relative;
+      height: 100%;
+    }
+    /* The filters of the board wrap in the narrow page, and the search field keeps its width. */
+    .tsh-window .board-filters {
+      flex-wrap: wrap;
+    }
+    .tsh-window .board-search {
+      flex: 0 0 calc(168 * var(--u));
+    }
+    /* The edge that glows when the file lands. */
+    .tsh-glow {
+      position: absolute;
+      inset: 0;
+      z-index: 24;
+      border-radius: calc(14 * var(--u));
+      box-shadow:
+        0 0 0 calc(3 * var(--u)) color-mix(in oklab, var(--primary-emphasis) 60%, transparent),
+        0 0 calc(44 * var(--u)) calc(6 * var(--u))
+          color-mix(in oklab, var(--primary-emphasis) 32%, transparent);
+      opacity: 0;
+      pointer-events: none;
+    }
+    /*
+     * A tablet stage, such as an article of the documentation, shows one window in full and the
+     * edge of the other one, so the text keeps its size. The view pans with the file.
+     */
+    @container stage (width <= 959px) {
+      .tsh-scene {
+        --design-width: 800;
+        --window-gap: 28;
+        --pan: 508;
+      }
+      /* The view cuts the other window at its sides, and it keeps the shadow under a window. That
+         shadow stays inside the width of its window, so the cut does not show in it. */
+      .tsh-view {
+        overflow-x: clip;
+      }
+      .tsh-window {
+        --shadow-window: 0 calc(24 * var(--u)) calc(28 * var(--u)) calc(-26 * var(--u))
+          rgb(24 33 58 / 0.4);
+      }
+      :where([data-theme="dark"]) & .tsh-window {
+        --shadow-window: 0 0 transparent;
+      }
+    }
+    /* The edge of the other window fades out, on the right for Sam and on the left for Maya. The
+       padding is the room of the shadow, which the mask would cut. */
+    @container stage (500px < width <= 959px) {
+      .tsh-scene {
+        --fade-left: 0;
+        --fade-right: 1;
+      }
+      .tsh-scene[data-side="maya"] {
+        --fade-left: 1;
+        --fade-right: 0;
+      }
+      .tsh-view {
+        --fade: calc(110 * var(--u));
+        margin-bottom: calc(-40 * var(--u));
+        padding-bottom: calc(40 * var(--u));
+        mask-image: linear-gradient(
+          to right,
+          transparent,
+          #000 calc(var(--fade-left) * var(--fade)),
+          #000 calc(100% - var(--fade-right) * var(--fade)),
+          transparent
+        );
+      }
+    }
+    /* A phone stage shows one window at a time, at the width of a phone. */
+    @container stage (width <= 500px) {
+      .tsh-scene {
+        --design-width: 400;
+        --window-width: 400;
+        --window-gap: 24;
+        --window-height: 680;
+        --pan: 424;
+        --pill-width: 158;
+      }
+      /* The app gives the names of the review up to 13rem, which leaves no room for the values. */
+      .tsh-window .trust-row {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+      }
+      .tsh-window .rail {
+        display: flex;
+      }
+      .tsh-window[data-sidebar="full"] > .app-body {
+        padding-top: 0;
+      }
+    }
+  }
+}

@@ -208,6 +208,14 @@
         background-color 150ms,
         color 150ms;
     }
+    /* The MCP button of session-mcp-control.tsx: gap-1.5 with a size-3.5 Plug. */
+    .sd-mcp {
+      gap: calc(6 * var(--u));
+    }
+    .sd-mcp > .lucide {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
     .sd-trigger:is([data-hover], [data-open]) {
       background: color-mix(in oklab, var(--muted) 70%, transparent);
       color: var(--foreground);

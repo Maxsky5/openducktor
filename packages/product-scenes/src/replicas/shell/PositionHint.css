@@ -16,7 +16,7 @@
       white-space: nowrap;
     }
     [data-hints] .position-hint {
-      visibility: visible;
+      visibility: inherit;
     }
   }
 }

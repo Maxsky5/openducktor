@@ -10,9 +10,16 @@
 // `data-shows` on the window tells if the phone stage shows the panel or the chat.
 import { LayoutGrid, SquareTerminal } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import { BROWSER_TASK, DEV_SERVER_SHORT, NEW_TAB_LABEL } from "../../sample/browser";
-import { BUILD_FILES, BUILDER_SESSION } from "../../sample/studio";
-import { PROMPT, SHELL_LABEL, TERMINAL_ACTIONS } from "../../sample/terminal";
+import {
+  BROWSER_BRANCHES,
+  BROWSER_FILES,
+  BROWSER_TASK,
+  DEV_SERVER_SHORT,
+  NEW_TAB_LABEL,
+} from "../../sample/browser";
+import { BUILDER_SESSION } from "../../sample/studio";
+import { promptOf, TERMINAL_ACTIONS } from "../../sample/terminal";
+import { worktreePath } from "../../sample/worktree";
 import { Replica } from "../Replica";
 import { Pointer } from "../shell/Pointer";
 import { ChatColumn } from "../studio/ChatColumn";
@@ -22,7 +29,7 @@ import { PanelTab } from "../studio/PanelTab";
 import { PanelTabs } from "../studio/PanelTabs";
 import { PanelToggles } from "../studio/PanelToggles";
 import { RepoActions } from "../studio/RepoActions";
-import { SessionHeader, TaskTitle } from "../studio/SessionHeader";
+import { SessionDetails, SessionHeader, TaskTitle } from "../studio/SessionHeader";
 import { Button } from "../ui/Button";
 import { ResizeHandle } from "../ui/ResizeHandle";
 import { Tooltip } from "../ui/Tooltip";
@@ -62,6 +69,7 @@ export function BrowserSession({
       data-shows="panel"
     >
       <SessionHeader title={<TaskTitle task={BROWSER_TASK} />}>
+        <SessionDetails />
         <RepoActions actions={TERMINAL_ACTIONS} />
         <PanelToggles />
       </SessionHeader>
@@ -80,7 +88,7 @@ export function BrowserSession({
               </Button>
             }
           >
-            <PanelTab id="shell" label={SHELL_LABEL}>
+            <PanelTab id="shell" label={worktreePath(BROWSER_TASK)}>
               <SquareTerminal />
             </PanelTab>
             <PanelTab id="new" label={NEW_TAB_LABEL} hidden>
@@ -90,10 +98,10 @@ export function BrowserSession({
           </PanelTabs>
           <div className="bs-body" data-panel-body="">
             <div className="bs-view" hidden data-tab-view="diffs">
-              <GitPanel files={BUILD_FILES} ahead={1} />
+              <GitPanel files={BROWSER_FILES} branches={BROWSER_BRANCHES} ahead={1} />
             </div>
             <div className="bs-view bp-term" hidden data-tab-view="shell">
-              <p className="bp-line">{PROMPT}</p>
+              <p className="bp-line">{promptOf(BROWSER_TASK)}</p>
             </div>
             <div className="bs-view" hidden data-tab-view="new">
               <PanelLauncher />

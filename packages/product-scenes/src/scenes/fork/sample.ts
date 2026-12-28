@@ -77,12 +77,6 @@ export const TURNS = {
   },
 } as const;
 
-/**
- * The separator where the turns of the fork start: the title of codexForkBoundaryHistoryMessage.
- * The history of a Codex fork shows it after the turns that the fork keeps.
- */
-export const FORK_BOUNDARY = "Session forked here";
-
 /** The other follow-up that the visitor sends in the fork. */
 export const FOLLOW_UP = "Cache the results of recent queries instead of an index.";
 

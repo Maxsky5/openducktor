@@ -1,0 +1,172 @@
+@layer replica {
+  :where(.stage) {
+    /* Notice: px-4 pt-4 around the Alert, and the pane has space-y-4. */
+    .trust-notice {
+      padding: calc(16 * var(--u)) calc(16 * var(--u)) calc(16 * var(--u));
+    }
+    /* Alert: flex items-start gap-3 rounded-lg border p-3 text-sm, with a size-4 icon at mt-0.5. */
+    .trust-alert {
+      display: flex;
+      align-items: flex-start;
+      gap: calc(12 * var(--u));
+      padding: calc(12 * var(--u));
+      border: calc(1 * var(--u)) solid var(--success-border);
+      border-radius: calc(12 * var(--u));
+      background: var(--success-surface);
+      color: var(--success-surface-foreground);
+      font-size: calc(14 * var(--u));
+      line-height: calc(20 * var(--u));
+    }
+    .trust-alert[data-trust-notice="review"] {
+      border-color: var(--warning-border);
+      background: var(--warning-surface);
+      color: var(--warning-surface-foreground);
+    }
+    .trust-alert > .lucide {
+      flex: none;
+      margin-top: calc(2 * var(--u));
+    }
+    .trust-alert > div {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      gap: calc(2 * var(--u));
+      min-width: 0;
+    }
+    .trust-alert b {
+      font-weight: 500;
+    }
+    .trust-alert > .ui-button {
+      flex: none;
+      align-self: center;
+    }
+    /* TrustReviewDialog: DialogContent with max-w-xl overflow-hidden p-0. */
+    .trust-overlay {
+      padding: calc(16 * var(--u));
+    }
+    .trust-box {
+      --card: var(--dialog);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      max-width: calc(576 * var(--u));
+      overflow: hidden;
+      border: calc(1 * var(--u)) solid var(--overlay-border);
+      border-radius: calc(16 * var(--u));
+      background: var(--dialog);
+      box-shadow: var(--shadow-xl);
+      color: var(--popover-foreground);
+    }
+    /* ConfirmHeader: gap-4 px-6 pb-5 pt-6 pr-14, with the size-9 icon tile. */
+    .trust-head {
+      display: flex;
+      flex-direction: column;
+      gap: calc(16 * var(--u));
+      padding: calc(24 * var(--u)) calc(56 * var(--u)) calc(20 * var(--u)) calc(24 * var(--u));
+    }
+    .trust-heading {
+      display: flex;
+      align-items: flex-start;
+      gap: calc(12 * var(--u));
+    }
+    .trust-heading > div {
+      display: flex;
+      flex-direction: column;
+      gap: calc(4 * var(--u));
+      min-width: 0;
+    }
+    .trust-icon {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: calc(36 * var(--u));
+      height: calc(36 * var(--u));
+      border-radius: calc(12 * var(--u));
+      background: var(--muted);
+      color: var(--muted-foreground);
+    }
+    .trust-heading b {
+      font-size: calc(18 * var(--u));
+      font-weight: 600;
+      line-height: calc(24 * var(--u));
+    }
+    .trust-heading p {
+      color: var(--muted-foreground);
+      font-size: calc(14 * var(--u));
+      line-height: calc(20 * var(--u));
+    }
+    .trust-path {
+      display: flex;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      line-height: calc(16 * var(--u));
+    }
+    .trust-path > .lucide {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    .trust-path > code {
+      font-family: var(--mono);
+    }
+    .trust-close {
+      position: absolute;
+      top: calc(24 * var(--u));
+      right: calc(16 * var(--u));
+      display: grid;
+      place-items: center;
+      width: calc(36 * var(--u));
+      height: calc(36 * var(--u));
+      color: var(--muted-foreground);
+    }
+    /* DialogBody: flex-col gap-3 px-6 pb-6. */
+    .trust-body {
+      display: flex;
+      flex-direction: column;
+      gap: calc(12 * var(--u));
+      padding: 0 calc(24 * var(--u)) calc(24 * var(--u));
+    }
+    /* ReviewCard: rounded-lg border, its title in px-3 py-2 text-xs font-medium, and its rows. */
+    .trust-card {
+      overflow: hidden;
+      border: calc(1 * var(--u)) solid var(--border);
+      border-radius: calc(12 * var(--u));
+      background: var(--card);
+      font-size: calc(12 * var(--u));
+      line-height: calc(16 * var(--u));
+    }
+    .trust-card > strong {
+      display: block;
+      padding: calc(8 * var(--u)) calc(12 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      font-weight: 500;
+    }
+    .trust-row {
+      display: grid;
+      grid-template-columns: minmax(0, calc(208 * var(--u))) minmax(0, 1fr);
+      gap: calc(12 * var(--u));
+      padding: calc(8 * var(--u)) calc(12 * var(--u));
+      border-top: calc(1 * var(--u)) solid var(--border);
+    }
+    .trust-row > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .trust-row > span:first-child {
+      color: var(--muted-foreground);
+    }
+    /* DialogFooter: border-t px-6 py-4. */
+    .trust-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: calc(8 * var(--u));
+      padding: calc(16 * var(--u)) calc(24 * var(--u));
+      border-top: calc(1 * var(--u)) solid var(--border);
+    }
+  }
+}

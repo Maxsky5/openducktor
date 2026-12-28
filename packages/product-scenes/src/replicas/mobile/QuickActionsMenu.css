@@ -18,20 +18,19 @@
       background: #00000040;
     }
     /* The card: 248 points wide. menus.ts places it 6 points under the zap button, aligned to
-       its right edge. It fades in and grows from 94 %. */
+       its right edge. */
     .mob-qmenu {
       position: absolute;
       top: 0;
       left: 0;
       opacity: var(--menu-progress, 1);
-      transform: translate(var(--menu-x), var(--menu-y))
-        scale(calc(0.94 + 0.06 * var(--menu-progress, 1)));
+      transform: translate(var(--menu-x), var(--menu-y));
       display: grid;
       width: calc(248 * var(--u));
       padding: calc(6 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(12 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       box-shadow: var(--m-shadow-overlay);
     }
     .mob-qmenu-title {

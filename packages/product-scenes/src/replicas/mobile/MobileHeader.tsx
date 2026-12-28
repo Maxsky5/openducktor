@@ -22,7 +22,7 @@ import "./MobileHeader.css";
  */
 export function SessionsHeader(): ReactElement {
   return (
-    <header className="mob-header" data-kind="tab">
+    <div className="mob-header" data-kind="tab">
       <span className="mob-header-title">Sessions</span>
       <span className="mob-header-icon">
         <ListTree />
@@ -33,14 +33,14 @@ export function SessionsHeader(): ReactElement {
       <span className="mob-header-icon" data-search="">
         <Search />
       </span>
-    </header>
+    </div>
   );
 }
 
 /** The header of a task session. The title opens the task details, so it shows the open icon. */
 export function SessionHeader({ title }: { title: string }): ReactElement {
   return (
-    <header className="mob-header" data-kind="session">
+    <div className="mob-header" data-kind="session">
       <span className="mob-header-nav">
         <span className="mob-header-back" data-back="" data-feedback="opacity">
           <ArrowLeft />
@@ -63,6 +63,6 @@ export function SessionHeader({ title }: { title: string }): ReactElement {
           <Ellipsis />
         </span>
       </span>
-    </header>
+    </div>
   );
 }

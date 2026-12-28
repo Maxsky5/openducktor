@@ -60,7 +60,7 @@ function PaletteStock(): ReactElement {
         </Stock>
       ))}
       <Stock name={"planner-dialog" satisfies PaletteTemplate}>
-        <StartDialog role="Planner" session={PLANNER_SESSION} background />
+        <StartDialog role="Planner" session={PLANNER_SESSION} />
       </Stock>
       <Stock name={"toast-startup" satisfies PaletteTemplate}>
         <StartupToast role="Planner" origin={PLANNER_ORIGIN} />

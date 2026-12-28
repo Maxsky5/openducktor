@@ -15,6 +15,7 @@ import { ComposerMenu } from "../../replicas/studio/ComposerMenu";
 import { ComposerMenuRow } from "../../replicas/studio/ComposerMenuRow";
 import { GoalRow } from "../../replicas/studio/GoalRow";
 import { AgentText } from "../../replicas/transcript/AgentText";
+import { FileLink } from "../../replicas/transcript/FileLink";
 import { GOAL_CHIP_LABEL, ReferenceChip } from "../../replicas/transcript/ReferenceChip";
 import { Thread } from "../../replicas/transcript/Thread";
 import { ToolRun } from "../../replicas/transcript/ToolRun";
@@ -38,7 +39,7 @@ function GoalThread(): ReactElement {
       <AgentText signature={signature(COMMAND_SESSION)} worked="38s" row="earlier">
         <p>
           I found the cause: <code>moveNote</code> copies the body of a note, but not its tags. The
-          fix changes <code>{FIX_PATH}</code> and its test.
+          fix changes <FileLink path={FIX_PATH} code /> and its test.
         </p>
       </AgentText>
       <UserMessage time={GOAL_TIME} row="goal">

@@ -1,9 +1,10 @@
 import { all, must } from "../../motion/dom";
-import { designPixel, fadeIn, growIn, pop, riseIn } from "../../motion/effects";
+import { fadeIn, growIn, pop } from "../../motion/effects";
 import { gsap } from "../../motion/gsap";
 import { typeText } from "../../motion/text";
 import { EASE } from "../../motion/tokens";
 import type { SceneBuilder } from "../../motion/scene";
+import { composerMenu } from "../../replicas/studio/composer-menu";
 import { composerActivity, composerDraft, contextMeter } from "../../replicas/shell/composer";
 import { pointer } from "../../replicas/shell/cursor";
 import { sessionList } from "../../replicas/shell/nav-list";
@@ -18,12 +19,22 @@ import {
   CHAT_SESSION,
   type ChatTemplate,
   CREATED_TASKS,
+  FIRST_USED,
   MENU_TASK,
   QUERY,
   REQUEST,
   SEARCH,
   SEARCH_USED,
 } from "./sample";
+
+/** The rows of the turn that the scene plays. */
+const LATER_ROWS = [
+  "message",
+  "search",
+  "plan",
+  ...CREATED_TASKS.map(({ id }) => `create-${id}`),
+  "final",
+];
 
 /**
  * A workspace chat turns one request into Backlog tasks. The visitor picks a reusable prompt
@@ -38,7 +49,7 @@ export const build: SceneBuilder<ChatTemplate> = (scene) => {
   const composer = composerDraft(scene, root);
   const { editor, typed, button: send } = composer;
   const chip = must(editor, "[data-chip]");
-  const menu = must(root, "[data-slash]");
+  const menu = composerMenu(root, "slash");
   const meter = must(root, "[data-meter]");
   const row = (name: string): HTMLElement => must(track, `[data-row="${name}"]`);
   const searchSummary = must(row("search"), "[data-call-summary]");
@@ -51,12 +62,14 @@ export const build: SceneBuilder<ChatTemplate> = (scene) => {
   const toast = startupToast(scene, toasts, must(toasts, "[data-startup-toast]"));
   follow(scene, track);
 
-  // Start: a new chat. The transcript is empty and the runtime has reported no context use. The
-  // sidebar lists the chat when it runs, and the Builder when it starts.
-  sessions.place([{ ...BUILDER, later: true }, ...studioNav({ ...CHAT_ENTRY, later: true })]);
-  for (const child of all(track, ":scope > *")) child.hidden = true;
+  // Start: the first turn of the chat ended. The sidebar lists the Builder when it starts.
+  sessions.place([
+    { ...BUILDER, later: true },
+    ...studioNav({ ...CHAT_ENTRY, time: "2m", selected: true }),
+  ]);
+  for (const id of LATER_ROWS) row(id).hidden = true;
   for (const card of all(track, "[data-task]")) card.hidden = true;
-  meter.hidden = true;
+  setContext(contextUse(CHAT_SESSION, FIRST_USED));
   toast.hide();
   searchSummary.textContent = SEARCH.running;
   setActivity("idle");
@@ -67,15 +80,12 @@ export const build: SceneBuilder<ChatTemplate> = (scene) => {
   const queryAt = focused + 0.4;
   composer.draft(queryAt);
   const queried = typeText(scene, typed, QUERY, queryAt, { charsPerSecond: 12 });
-  scene.at(queried, () => {
-    menu.toggleAttribute("data-open", true);
-    scene.run(riseIn(menu, 6 * designPixel(root), 0.25));
-  });
+  scene.at(queried, menu.open);
 
   // Enter picks the active prompt. The prompt becomes a chip, and the request follows it.
   const picked = queried + 1.3;
   scene.at(picked, () => {
-    menu.removeAttribute("data-open");
+    menu.close();
     typed.textContent = "";
     chip.hidden = false;
     scene.run(pop(chip, 1.08));
@@ -90,7 +100,7 @@ export const build: SceneBuilder<ChatTemplate> = (scene) => {
     chip.hidden = true;
     setActivity("working");
   });
-  sessions.update(CHAT_ENTRY.id, sent, { running: true, selected: true });
+  sessions.update(CHAT_ENTRY.id, sent, { running: true });
   cursor.hide(sent + 0.35);
   rows.show(row("message"), sent + 0.1);
 
@@ -99,8 +109,6 @@ export const build: SceneBuilder<ChatTemplate> = (scene) => {
   scene.at(searched, () => {
     searchSummary.textContent = SEARCH.done;
     setContext(contextUse(CHAT_SESSION, SEARCH_USED));
-    meter.hidden = false;
-    scene.run(fadeIn(meter));
   });
   let at = rows.say(row("plan"), searched + 0.3) + 0.35;
 

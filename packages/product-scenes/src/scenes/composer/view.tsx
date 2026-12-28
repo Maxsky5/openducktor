@@ -11,12 +11,12 @@ import { ChatColumn } from "../../replicas/studio/ChatColumn";
 import { Composer, ComposerDraft } from "../../replicas/studio/Composer";
 import { ComposerMenu } from "../../replicas/studio/ComposerMenu";
 import { ComposerMenuRow } from "../../replicas/studio/ComposerMenuRow";
+import { FileMenuRow } from "../../replicas/studio/ReferenceMenuRow";
 import { AgentText } from "../../replicas/transcript/AgentText";
 import { ReferenceChip } from "../../replicas/transcript/ReferenceChip";
 import { Thread } from "../../replicas/transcript/Thread";
 import { ToolRun } from "../../replicas/transcript/ToolRun";
 import { UserMessage } from "../../replicas/transcript/UserMessage";
-import { FileTypeIcon } from "../../replicas/ui/FileTypeIcon";
 import { call } from "../../sample/calls";
 import { signature } from "../../sample/sessions";
 import {
@@ -52,14 +52,7 @@ function Menus(): ReactElement {
       </ComposerMenu>
       <ComposerMenu label="References" name="file" count={FILES.length}>
         {FILES.map((result, index) => (
-          <ComposerMenuRow
-            key={result.path}
-            name={result.name}
-            icon={<FileTypeIcon path={result.path} />}
-            detail={result.path}
-            tone="file"
-            active={index === 0}
-          />
+          <FileMenuRow key={result.path} path={result.path} active={index === 0} />
         ))}
       </ComposerMenu>
       <ComposerMenu label="Skills" name="skill" count={SKILLS.length}>

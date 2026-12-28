@@ -6,7 +6,7 @@
 // request that it saved, as pull-request-link-button.tsx in
 // apps/mobile/src/features/workflow/pull-requests: an outlined capsule with the state icon in its
 // color, the pull request name, and an external link mark. workflow-card.ts changes `data-phase`.
-import { ExternalLink, GitPullRequest } from "lucide-react";
+import { ExternalLink, GitPullRequest, Workflow } from "lucide-react";
 import type { ReactElement } from "react";
 import { RunningBars } from "./ToolRun";
 import "./WorkflowToolCard.css";
@@ -25,8 +25,8 @@ export function pullRequestName(number: number): string {
 type WorkflowToolCardProps = {
   /** The name of the tool, such as Set Pull Request. */
   title: string;
-  /** The number of the pull request that the call saved. */
-  pullRequest: number;
+  /** The number of the pull request that the call saved. A workflow event saves none. */
+  pullRequest?: number;
   /** The run time of the call, such as 640ms. */
   duration: string;
   /** The clock time of the call, such as 10:14:44 AM. */
@@ -43,19 +43,22 @@ export function WorkflowToolCard({
   phase,
   row,
 }: WorkflowToolCardProps): ReactElement {
+  const Icon = pullRequest === undefined ? Workflow : GitPullRequest;
   // The row holds the vertical margins of the card, as the cell of the list holds them, so a row
   // that covers a folding run keeps the colors of the card.
   return (
     <div className="mob-wf-row" data-row={row} data-workflow-tool="" data-phase={phase}>
       <div className="mob-wf">
         <div className="mob-wf-header">
-          <GitPullRequest className="mob-wf-icon" />
+          <Icon className="mob-wf-icon" />
           <span className="mob-wf-title">{title}</span>
-          <span className="mob-wf-link">
-            <GitPullRequest className="mob-wf-link-state" />
-            <span>{pullRequestName(pullRequest)}</span>
-            <ExternalLink className="mob-wf-link-out" />
-          </span>
+          {pullRequest !== undefined && (
+            <span className="mob-wf-link">
+              <GitPullRequest className="mob-wf-link-state" />
+              <span>{pullRequestName(pullRequest)}</span>
+              <ExternalLink className="mob-wf-link-out" />
+            </span>
+          )}
           <span className="mob-wf-pill">{WORKFLOW_RUNNING_LABEL}</span>
         </div>
         <span className="mob-wf-timing">

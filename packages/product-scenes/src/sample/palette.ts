@@ -7,8 +7,8 @@ import type { DotState, LaneId, RoleId, TaskKind } from "../replicas/vocabulary"
 import { TASKS } from "./tasks";
 import { taskId, type WorkspaceName } from "./workspace";
 
-/** The footer hints of a highlighted row: Enter, then Mod+Enter, Mod+E, and Tab. */
-type RowHints = { enter: string; next?: string; edit?: "Edit" | "Rename"; tab?: boolean };
+/** The footer hints of a highlighted row: what Enter does, and Tab for its actions. */
+type RowHints = { enter: string; tab: true };
 
 export type PaletteTask = {
   kind: "task";
@@ -53,6 +53,9 @@ export type PaletteIcon =
   | "trash-2"
   | "reply";
 
+/** A shortcut with Control, such as Control Shift O. */
+type ActionShortcut = { key: string; shift?: true };
+
 /**
  * An action row. It shows a lucide icon, or the icon of its role when it starts or opens a
  * session.
@@ -63,6 +66,8 @@ export type PaletteAction = {
   label: string;
   /** The workspace of a workspace action, as "in fieldnotes". */
   scope?: string;
+  /** The default shortcut of the action, which the row shows at its end. */
+  shortcut?: ActionShortcut;
   /** A muted detail after the label, such as the role of the latest session. */
   detail?: string;
   destructive?: boolean;
@@ -72,7 +77,6 @@ export type PaletteRow = PaletteTask | PaletteChat | PaletteAction;
 
 const fieldnotes = "fieldnotes";
 const inFieldnotes = { scope: fieldnotes };
-const open = { enter: "Open details", edit: "Edit", tab: true } as const;
 
 /** The task that waits for your answer: its Builder asks a question. */
 export const WAITING_TASK: PaletteTask = {
@@ -85,17 +89,25 @@ export const WAITING_TASK: PaletteTask = {
   status: "in_progress",
   dot: "input",
   attention: "Question",
-  hints: { enter: "Open Builder session", next: "Open Builder", edit: "Edit", tab: true },
+  hints: { enter: "Open Builder session", tab: true },
 };
 
 /** The actions that the palette suggests before you type. */
 export const SUGGESTED: readonly PaletteAction[] = [
-  { kind: "action", id: "new-task", label: "New task", icon: "plus", ...inFieldnotes },
+  {
+    kind: "action",
+    id: "new-task",
+    label: "New task",
+    icon: "plus",
+    shortcut: { key: "O" },
+    ...inFieldnotes,
+  },
   {
     kind: "action",
     id: "new-chat",
     label: "New session",
     icon: "message-circle-plus",
+    shortcut: { key: "O", shift: true },
     ...inFieldnotes,
   },
   {
@@ -112,8 +124,21 @@ export const SUGGESTED: readonly PaletteAction[] = [
     icon: "import",
     ...inFieldnotes,
   },
-  { kind: "action", id: "kanban", label: "Go to Kanban", icon: "columns-3", ...inFieldnotes },
-  { kind: "action", id: "settings", label: "Open settings", icon: "settings" },
+  {
+    kind: "action",
+    id: "kanban",
+    label: "Go to Kanban",
+    icon: "columns-3",
+    shortcut: { key: "G" },
+    ...inFieldnotes,
+  },
+  {
+    kind: "action",
+    id: "settings",
+    label: "Open Settings",
+    icon: "settings",
+    shortcut: { key: "," },
+  },
 ];
 
 /** The query that the visitor types: the letters of "search", with a gap. */
@@ -131,7 +156,7 @@ export const SEARCH_ROWS: readonly PaletteRow[] = [
     issue: TASKS.k3x9.kind,
     status: "in_progress",
     dot: "running",
-    hints: { enter: "Open Builder session", next: "Open Builder", edit: "Edit", tab: true },
+    hints: { enter: "Open Builder session", tab: true },
   },
   {
     kind: "task",
@@ -142,7 +167,7 @@ export const SEARCH_ROWS: readonly PaletteRow[] = [
     issue: TASKS.h5w3.kind,
     status: "spec_ready",
     dot: "read",
-    hints: { enter: "Open Spec session", next: "Start Planner", edit: "Edit", tab: true },
+    hints: { enter: "Open Spec session", tab: true },
   },
   {
     kind: "task",
@@ -153,7 +178,7 @@ export const SEARCH_ROWS: readonly PaletteRow[] = [
     issue: TASKS.r9c2.kind,
     status: "ai_review",
     dot: "running",
-    hints: { enter: "Open QA session", edit: "Edit", tab: true },
+    hints: { enter: "Open QA session", tab: true },
   },
   {
     kind: "task",
@@ -163,7 +188,7 @@ export const SEARCH_ROWS: readonly PaletteRow[] = [
     workspace: "fable-api",
     issue: "feature",
     status: "open",
-    hints: { ...open, next: "Start Spec" },
+    hints: { enter: "Open details", tab: true },
   },
   {
     kind: "task",
@@ -174,7 +199,7 @@ export const SEARCH_ROWS: readonly PaletteRow[] = [
     issue: "task",
     status: "in_progress",
     dot: "read",
-    hints: { enter: "Open Builder session", next: "Open Builder", edit: "Edit", tab: true },
+    hints: { enter: "Open Builder session", tab: true },
   },
   {
     kind: "task",
@@ -185,7 +210,7 @@ export const SEARCH_ROWS: readonly PaletteRow[] = [
     issue: TASKS.b8t1.kind,
     status: "in_progress",
     dot: "running",
-    hints: { enter: "Open Builder session", next: "Open Builder", edit: "Edit", tab: true },
+    hints: { enter: "Open Builder session", tab: true },
   },
   {
     kind: "chat",
@@ -193,7 +218,7 @@ export const SEARCH_ROWS: readonly PaletteRow[] = [
     title: "Why does search miss accented words?",
     workspace: fieldnotes,
     dot: "read",
-    hints: { enter: "Open session", edit: "Rename", tab: true },
+    hints: { enter: "Open session", tab: true },
   },
   {
     kind: "chat",
@@ -201,7 +226,7 @@ export const SEARCH_ROWS: readonly PaletteRow[] = [
     title: "Plan the export feature",
     workspace: fieldnotes,
     dot: "read",
-    hints: { enter: "Open session", edit: "Rename", tab: true },
+    hints: { enter: "Open session", tab: true },
   },
   { kind: "action", id: "settings-repos", label: "Settings: Repositories", icon: "folder-git-2" },
   {

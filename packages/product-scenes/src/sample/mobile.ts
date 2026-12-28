@@ -4,10 +4,12 @@
 // Builder session of the task shows the same tool calls and plan in each scene. The commands and
 // the times are fictional.
 import type { RailStep } from "../replicas/mobile/MobileRail";
+import type { PermissionRequest } from "../replicas/mobile/PermissionCard";
 import type { MobileCall, MobileToolType } from "../replicas/mobile/ToolRun";
 import type { NavEntry } from "../replicas/shell/nav";
 import type { RoleId } from "../replicas/vocabulary";
 import { NAV_SESSIONS } from "./nav";
+import { WORKTREE_PATH } from "./worktree";
 
 /** The address of the host on the local network, as the Network section of Remote control shows it. */
 export const HOST_ENDPOINT = "http://192.168.1.24:14328";
@@ -133,3 +135,24 @@ export const BUILDER_RAIL = {
   build: { tone: "in_progress", mark: "working" },
   qa: { tone: "blocked", mark: "none" },
 } as const satisfies Record<RoleId, RailStep>;
+
+/**
+ * The permission request of the Builder of the search shortcut task: it asks to run the search
+ * tests. Codex asks with a command approval, and it classes `bun test` as an unknown command, so
+ * the card says "Effect unknown". The words come from codex-app-server-requests.ts in
+ * packages/adapters-codex-app-server, and the reply labels from APPROVAL_OUTCOME_LABELS of
+ * agent-session-approval-card-model.ts in packages/frontend-core.
+ */
+export const BUILDER_REQUEST: PermissionRequest = {
+  title: "Bash approval requested",
+  mutation: "Effect unknown",
+  summary: "Codex wants to run a shell command.",
+  command: "bun test src/search",
+  workingDirectory: WORKTREE_PATH,
+  action: "Bash",
+  replies: [
+    { outcome: "approve_once", label: "Approve once", variant: "default" },
+    { outcome: "approve_session", label: "Approve for session", variant: "outline" },
+    { outcome: "reject", label: "Reject", variant: "destructive" },
+  ],
+};

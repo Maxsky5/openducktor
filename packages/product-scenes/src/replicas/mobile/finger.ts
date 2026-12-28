@@ -1,8 +1,9 @@
 // The touch of Touch.tsx in the display of a phone. A tap shows the touch over the target, then
 // presses the target with the press feedback of Touchable in apps/mobile/src/ui/touchable.tsx:
 // buttons and cards scale to 97 percent, rows show the strong fill under their content, and plain
-// text and icon controls dim to 40 percent. The feedback comes in 110 ms when the finger presses,
-// and goes in 240 ms when it lifts. A control names its feedback in `data-feedback`, on the target
+// text and icon controls dim to 40 percent. The feedback shows at once when the finger presses. On
+// Android, it goes in 80 ms for a control that scales, and in 240 ms for the others, when the finger
+// lifts. A control names its feedback in `data-feedback`, on the target
 // or on a parent of it: `none` for a control without feedback, such as a text field or a segment.
 // A control inside such a parent names its own feedback. A control without the hook on it or on a
 // parent scales.
@@ -15,8 +16,8 @@ import { EASE } from "../../motion/tokens";
 /** Seconds from the press of a tap to the release of the finger, when the app acts. */
 const TAP = 0.3;
 
-/** Seconds from the press of a long press to the hold action, as `LONG_PRESS` of touchable.tsx. */
-const HOLD = 0.45;
+/** Seconds from the press to the action of a long press: LONG_PRESS_MS of android-tap-button.tsx. */
+export const HOLD = 0.42;
 
 /** Seconds that the touch shows over the target before the press. */
 const LEAD = 0.25;
@@ -24,21 +25,20 @@ const LEAD = 0.25;
 /** Seconds that the touch takes to fade out. It is gone at the release. */
 const LIFT = 0.15;
 
-/** PRESS_DURATION of touchable.tsx: the feedback comes in `motion.press` and goes in 240 ms. */
-const PRESS = { in: 0.11, out: 0.24 };
-
 /**
- * The pressed and the resting look of each feedback of touchable.tsx. A row shows the strong fill
- * through the `--press` property of Touch.css.
+ * The pressed and the resting look of each feedback of touchable.tsx, and the seconds that the
+ * feedback takes to go after the release: `releaseDuration` of android-tap-button.tsx, and
+ * PRESS_RELEASE_MS for a row. A row shows the strong fill through the `--press` property of
+ * Touch.css.
  */
-const FEEDBACK = {
-  scale: { pressed: { scale: 0.97 }, rest: { scale: 1 }, props: "scale" },
-  opacity: { pressed: { opacity: 0.4 }, rest: { opacity: 1 }, props: "opacity" },
-  highlight: { pressed: { "--press": 1 }, rest: { "--press": 0 }, props: "--press" },
+export const FEEDBACK = {
+  scale: { pressed: { scale: 0.97 }, rest: { scale: 1 }, out: 0.08, props: "scale" },
+  opacity: { pressed: { opacity: 0.4 }, rest: { opacity: 1 }, out: 0.24, props: "opacity" },
+  highlight: { pressed: { "--press": 1 }, rest: { "--press": 0 }, out: 0.24, props: "--press" },
   none: null,
 } as const satisfies Record<
   string,
-  { pressed: gsap.TweenVars; rest: gsap.TweenVars; props: string } | null
+  { pressed: gsap.TweenVars; rest: gsap.TweenVars; out: number; props: string } | null
 >;
 
 type Feedback = keyof typeof FEEDBACK;
@@ -82,10 +82,10 @@ export function finger(scene: Scene, root: HTMLElement) {
       const look = FEEDBACK[feedback];
       if (look) {
         touch
-          .to(control, { ...look.pressed, duration: PRESS.in, ease: EASE.gentle }, press)
+          .set(control, look.pressed, press)
           .to(
             control,
-            { ...look.rest, duration: PRESS.out, ease: EASE.gentle, clearProps: look.props },
+            { ...look.rest, duration: look.out, ease: EASE.fade, clearProps: look.props },
             press + duration,
           );
       }

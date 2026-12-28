@@ -45,7 +45,7 @@ export const build: SceneBuilder = (scene) => {
 
   // New tab adds a tab at the end of the strip, and its launcher lists the tabs that can open.
   const onAdd = cursor.point(() => add, 0.3);
-  scene.at(onAdd + 0.1, () => tip.show(add, NEW_TAB_TIP));
+  scene.at(onAdd + 0.1, () => tip.show(add, NEW_TAB_TIP, "top"));
   const added = cursor.click(() => add, onAdd + 0.6, 0.05);
   scene.at(added, () => {
     tip.hide();
@@ -92,14 +92,14 @@ export const build: SceneBuilder = (scene) => {
 
   // Share with agents lets the agents of the task use the tab. The tab shows the Shared badge.
   const onShare = cursor.point(() => share, loaded + 0.8);
-  scene.at(onShare + 0.1, () => tip.show(share, SHARE_TIPS.off));
+  scene.at(onShare + 0.1, () => tip.show(share, SHARE_TIPS.off, "top"));
   const shared = cursor.click(() => share, onShare + 0.8, 0.05);
   scene.at(shared, () => {
     share.setAttribute("aria-pressed", "true");
     browserItem.toggleAttribute("data-shared", true);
     panel.fit();
     scene.run(pop(must(browserItem, "[data-bw-badge]"), 1.15));
-    tip.show(share, SHARE_TIPS.on);
+    tip.show(share, SHARE_TIPS.on, "top");
   });
   scene.at(shared + 1.4, () => tip.hide());
   cursor.hide(shared + 1.5);

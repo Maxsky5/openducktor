@@ -8,27 +8,17 @@ import "./PaletteFooter.css";
 
 type PaletteFooterProps = {
   enter: string;
-  next?: string | undefined;
-  edit?: string | undefined;
   /** The keys of the hints. */
   keys: KeyLabels;
 };
 
-export function PaletteFooter({ enter, next, edit, keys }: PaletteFooterProps): ReactElement {
+export function PaletteFooter({ enter, keys }: PaletteFooterProps): ReactElement {
   return (
     <div className="pal-foot">
       <span className="pal-hints">
         <span className="pal-hint primary" data-hint="enter">
           <Kbd keys={["↵"]} />
           <span data-hint-label="">{enter}</span>
-        </span>
-        <span className="pal-hint" hidden={!next} data-hint="next">
-          <Kbd keys={[keys.modifier, "↵"]} />
-          <span data-hint-label="">{next}</span>
-        </span>
-        <span className="pal-hint" hidden={!edit} data-hint="edit">
-          <Kbd keys={[keys.modifier, "E"]} />
-          <span data-hint-label="">{edit}</span>
         </span>
         <span className="pal-hint" data-hint="tab">
           <Kbd keys={["Tab"]} />

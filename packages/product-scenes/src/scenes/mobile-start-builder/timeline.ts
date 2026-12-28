@@ -1,13 +1,12 @@
 import { must } from "../../motion/dom";
 import type { SceneBuilder } from "../../motion/scene";
+import { arrivals } from "../../replicas/mobile/arrivals";
 import { boardPager } from "../../replicas/mobile/board-pager";
 import { finger } from "../../replicas/mobile/finger";
 import { screens } from "../../replicas/mobile/screens";
 import { startProgress } from "../../replicas/mobile/start-progress";
 import { stepList } from "../../replicas/mobile/steps";
 import { toolRuns } from "../../replicas/mobile/tool-runs";
-import { topButton } from "../../replicas/mobile/top-button";
-import { transcript } from "../../replicas/transcript/rows";
 import { FIRST_LANE, READY_LANE } from "./sample";
 
 /** The reply that the Builder adds after the start. The tool runs show their calls as they come. */
@@ -37,10 +36,9 @@ export const build: SceneBuilder = (scene) => {
   const session = phone.screen("session");
   const sheet = phone.screen("start");
   const progress = startProgress(scene, sheet);
-  const rows = transcript(scene, session);
+  const rows = arrivals(scene, session);
   const runs = toolRuns(scene, session);
   const row = (id: string): HTMLElement => must(session, `[data-row="${id}"]`);
-  topButton(scene, session);
 
   // Start: the board shows Backlog, and the session does not exist yet.
   phone.only("tasks");

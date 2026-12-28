@@ -1,5 +1,5 @@
 // The session list of the sidebar: session-navigation-list.tsx and session-navigation-rail.tsx
-// show the same entries in three groups. Sources: session-navigation-read-model.ts for the groups,
+// show the same entries in four groups. Sources: session-navigation-read-model.ts for the groups,
 // session-navigation-parts.tsx for the dot and the attention pills, and
 // workspace-rail-activity-badges-model.ts for the badges of the workspace rail.
 import type { RuntimeKind } from "../../sample/models";
@@ -8,13 +8,14 @@ import { type KeyLabels, type KeyPlatform, keyPlatform } from "../keys";
 import type { DotState, LaneId, RoleId } from "../vocabulary";
 
 /** The groups in the order of the list. */
-const NAV_GROUPS = ["needs_you", "running", "recent"] as const;
+const NAV_GROUPS = ["needs_you", "running", "recent", "snoozed"] as const;
 export type NavGroupId = (typeof NAV_GROUPS)[number];
 
 const NAV_GROUP_LABELS = {
   needs_you: "Needs you",
   running: "Running",
   recent: "Recent",
+  snoozed: "Snoozed",
 } satisfies Record<NavGroupId, string>;
 
 /** The workflow tone of a task session, which colors its role icon as the workflow rail does. */
@@ -22,6 +23,15 @@ export type NavTone = "in_progress" | "done" | "available" | "rejected" | "waiti
 
 /** Why a session needs you. */
 export type Attention = "Question" | "Permission" | "Blocked";
+
+/**
+ * The snooze of a session. `left` is the time until it wakes, as sessionSnoozeTimeLeft writes it,
+ * such as 45m, 3h, or 2d. An indefinite snooze has no time.
+ */
+type NavSnooze = { left: string | null };
+
+/** The groups that start folded: SESSION_NAVIGATION_GROUPS_FOLDED_AT_START of the read model. */
+const FOLDED_AT_START: readonly NavGroupId[] = ["snoozed"];
 
 /** A session in the list: a task session with its role, or a chat. */
 export type NavEntry = {
@@ -34,7 +44,10 @@ export type NavEntry = {
    * repository has none, as session-navigation-read-model.ts gives it no runtime.
    */
   runtime?: RuntimeKind | undefined;
-  /** The runtime that a later step gives the session. The markup holds its icon hidden. */
+  /**
+   * The runtime that a later step gives the session: the runtime of a new session, or the runtime
+   * that a handoff moves the session to. The markup holds its icon hidden.
+   */
   laterRuntime?: RuntimeKind;
   /** A task session. A chat has no role, no task status, and no tone. */
   role?: RoleId;
@@ -47,6 +60,13 @@ export type NavEntry = {
   /** The short time of a settled session, such as 6m. */
   time?: string;
   selected?: boolean;
+  /** You snoozed the session, so it shows in Snoozed until it wakes or needs you. */
+  snooze?: NavSnooze | undefined;
+  /**
+   * The row has the snooze button of session-row-snooze-button.tsx, which takes the place of the
+   * time while the row has `data-hover` or the button has `data-open`.
+   */
+  snoozable?: boolean;
   /** The session runs a repository action or another command in a terminal. */
   commands?: boolean;
   /**
@@ -73,9 +93,10 @@ export const DRAFT_LABELS = {
  */
 export type NavPatch = Partial<Omit<NavEntry, "id" | "workspace" | "laterRuntime" | "role">>;
 
-/** A session that needs you goes first, then a running session. The others are recent. */
+/** A session that needs you goes first, also when you snoozed it. A snoozed one can still run. */
 export function navGroup(entry: NavEntry): NavGroupId {
   if (entry.attention) return "needs_you";
+  if (entry.snooze) return "snoozed";
   return entry.running ? "running" : "recent";
 }
 
@@ -94,7 +115,7 @@ export function navGroupViews(entries: readonly NavEntry[]): NavGroupView[] {
   return NAV_GROUPS.map((group) => {
     const members = entries.filter((entry) => navGroup(entry) === group);
     const count = members.filter((entry) => !entry.later).length;
-    const hidden = group === "recent" && count === 0;
+    const hidden = (group === "recent" || group === "snoozed") && count === 0;
     return { group, label: NAV_GROUP_LABELS[group], entries: members, count, hidden };
   });
 }
@@ -113,15 +134,18 @@ export function navTone(entry: NavEntry): NavTone | undefined {
   return entry.running ? "in_progress" : undefined;
 }
 
-/** The time of a row. A session that needs you or runs shows no time. */
+/** The time of a row: the time until a snoozed session wakes. One that needs you or runs has none. */
 export function navTime(entry: NavEntry): string | undefined {
-  return entry.attention || entry.running ? undefined : entry.time;
+  if (entry.attention) return undefined;
+  if (entry.snooze) return entry.snooze.left ?? undefined;
+  return entry.running ? undefined : entry.time;
 }
 
 /** The sessions of the sidebar, the scope of the list, and the groups that show collapsed. */
 export type NavData = {
   scope: "current" | "all";
   entries: readonly NavEntry[];
+  /** The folded groups. The default folds Snoozed, as the app does at its start. */
   collapsed?: readonly NavGroupId[];
   /**
    * The groups that the full sidebar leaves out, such as Recent in a short window. The scene still
@@ -135,12 +159,16 @@ export type NavData = {
   hints?: boolean;
 };
 
+/** The groups of the list that show folded. */
+export const foldedGroups = (nav: NavData): readonly NavGroupId[] =>
+  nav.collapsed ?? FOLDED_AT_START;
+
 /**
  * The position of each session that shows, in the order of the sidebar and without the collapsed
  * groups, as numberedEntries of workspace-sidebar.tsx counts them. The first session is 1.
  */
 export function navPositions(nav: NavData): ReadonlyMap<string, number> {
-  const collapsed = nav.collapsed ?? [];
+  const collapsed = foldedGroups(nav);
   const shown = navGroupViews(nav.entries)
     .filter((view) => !collapsed.includes(view.group))
     .flatMap((view) => view.entries.filter((entry) => !entry.later));

@@ -3,7 +3,7 @@
 import type { ComponentProps, ReactElement } from "react";
 import "./Badge.css";
 
-type BadgeTone = "bug" | "feature" | "p1" | "p2" | "p3" | "rejected" | "pr" | "merged";
+type BadgeTone = "bug" | "feature" | "p1" | "p2" | "p3" | "rejected" | "merged";
 
 type BadgeProps = ComponentProps<"span"> & {
   /** A badge without a tone has the muted colors, as the Task kind has. */

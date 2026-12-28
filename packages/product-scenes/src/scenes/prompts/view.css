@@ -13,7 +13,7 @@
       display: flex;
       flex-direction: column;
       height: auto;
-      min-height: calc(680 * var(--u));
+      min-height: calc(736 * var(--u));
     }
     .pd-section-picker {
       width: min(60%, calc(256 * var(--u)));
@@ -37,8 +37,13 @@
     .pd-editor[hidden] {
       display: none;
     }
-    .pd-title,
-    .pd-card-head > div {
+    .pd-title {
+      display: grid;
+      gap: calc(8 * var(--u));
+      min-width: 0;
+    }
+    .pd-card-head > div,
+    .pd-replace > div {
       display: grid;
       gap: calc(4 * var(--u));
       min-width: 0;
@@ -58,17 +63,18 @@
     .pd-editor-inner {
       flex: 0 0 auto;
     }
-    .pd-editor-inner > * + *,
-    .pd-final > * + * {
-      margin-top: calc(12 * var(--u));
+    .pd-editor-inner > * + * {
+      margin-top: calc(16 * var(--u));
     }
-    .pd-card > * + * {
+    .pd-card > * + *,
+    .pd-final > .pd-parts {
       margin-top: calc(8 * var(--u));
     }
-    .pd-title strong {
-      font-size: calc(14 * var(--u));
-      font-weight: 600;
-      line-height: calc(20 * var(--u));
+    .pd-card > .pd-textarea {
+      margin-top: calc(12 * var(--u));
+    }
+    .pd-final > p {
+      margin-top: calc(4 * var(--u));
     }
     .pd-title p,
     .pd-card p,
@@ -95,7 +101,7 @@
     .pd-final strong {
       display: block;
       font-size: calc(14 * var(--u));
-      font-weight: 600;
+      font-weight: 500;
       line-height: calc(20 * var(--u));
     }
     /* The controls go below the text when the card is too narrow for both. */
@@ -128,6 +134,9 @@
       gap: calc(6 * var(--u));
       margin-left: calc(8 * var(--u));
       color: var(--muted-foreground);
+    }
+    .pd-part pre {
+      line-height: calc(19.5 * var(--u));
     }
     /* The placeholder buttons of settings-prompt-text-field.tsx. */
     .pd-chips {
@@ -186,10 +195,10 @@
       color: var(--foreground);
       font-weight: 500;
     }
-    /* Textarea with four rows of font-mono text-xs. */
+    /* Textarea: min-h-24 px-3 py-2 font-mono text-xs. */
     .pd-textarea {
       position: relative;
-      height: calc(80 * var(--u));
+      height: calc(96 * var(--u));
       overflow: hidden;
       padding: calc(8 * var(--u)) calc(12 * var(--u));
       border: calc(1 * var(--u)) solid var(--input);
@@ -211,7 +220,11 @@
       white-space: pre-wrap;
       overflow-wrap: break-word;
     }
+    /* The placeholder has the font of the text. */
     .pd-placeholder {
+      font-family:
+        ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+        monospace;
       position: absolute;
       top: calc(8 * var(--u));
       left: calc(12 * var(--u));
@@ -229,7 +242,7 @@
       visibility: hidden;
     }
     .pd-textarea[data-focus] .pd-caret {
-      visibility: visible;
+      visibility: inherit;
       animation: caret 1.06s steps(1) infinite;
     }
     .pd-textarea[data-typing] .pd-caret {
@@ -277,14 +290,14 @@
     @container stage (width <= 439px) {
       .prompts-dialog {
         --design-width: 400;
-        min-height: calc(820 * var(--u));
+        min-height: calc(872 * var(--u));
       }
     }
     /* A wide stage shows the sections of the dialog at the size of the app. */
     @container stage (width >= 620px) {
       .prompts-dialog {
         --design-width: 820;
-        min-height: calc(704 * var(--u));
+        min-height: calc(748 * var(--u));
       }
       /* md:grid-cols-[minmax(13.75rem,max-content)_minmax(0,1fr)]: the sidebar is as wide as its
          widest section label, and 220 pixels at least. */

@@ -35,7 +35,8 @@
       --row-ring: var(--warning-border);
       --row-fill: var(--warning-surface);
     }
-    [data-nav-list="running"] .nav-row {
+    [data-nav-list="running"] .nav-row,
+    [data-nav-list="snoozed"] .nav-row:has([data-dot="running"]) {
       --row-ring: var(--info-border);
       --row-fill: var(--info-surface);
     }
@@ -50,7 +51,8 @@
       --row-ring: var(--warning-accent);
       --row-fill: var(--warning-surface-selected);
     }
-    [data-nav-list="running"] .nav-row[data-selected] {
+    [data-nav-list="running"] .nav-row[data-selected],
+    [data-nav-list="snoozed"] .nav-row[data-selected]:has([data-dot="running"]) {
       --row-ring: var(--info-accent);
       --row-fill: var(--info-surface-selected);
     }
@@ -86,6 +88,60 @@
       border-color: var(--info-border);
       background: var(--info-surface);
       color: var(--info-muted);
+    }
+    /* The slot of the attention pill or the time: flex min-w-5 shrink-0 justify-end. It fits the
+       snooze button, so a row without a time keeps its space. */
+    .nav-meta {
+      display: flex;
+      flex: 0 0 auto;
+      align-items: center;
+      justify-content: flex-end;
+      gap: calc(4 * var(--u));
+      min-width: calc(20 * var(--u));
+    }
+    /* The alarm clock of a snoozed row that does not need you: size-3. */
+    .nav-snoozed.lucide {
+      width: calc(12 * var(--u));
+      height: calc(12 * var(--u));
+      color: var(--sidebar-muted-foreground);
+    }
+    .nav-row:not([data-snoozed]) .nav-snoozed,
+    [data-nav-list="needs_you"] .nav-snoozed {
+      display: none;
+    }
+    /* The snooze button of session-row-snooze-button.tsx: absolute top-1 right-2 size-5. It takes
+       the place of the slot while the row is hovered or the menu of the button is open. */
+    .nav-snooze-button {
+      position: absolute;
+      top: calc(4 * var(--u));
+      right: calc(8 * var(--u));
+      display: grid;
+      place-items: center;
+      width: calc(20 * var(--u));
+      height: calc(20 * var(--u));
+      color: var(--sidebar-muted-foreground);
+      opacity: 0;
+    }
+    .nav-snooze-button:is([data-hover], [data-open]) {
+      color: var(--sidebar-foreground);
+    }
+    .nav-row[data-hover] .nav-snooze-button,
+    .nav-snooze-button[data-open] {
+      opacity: 1;
+    }
+    .nav-row[data-hover]:has(.nav-snooze-button) .nav-meta,
+    .nav-row:has(.nav-snooze-button[data-open]) .nav-meta {
+      visibility: hidden;
+    }
+    /* A row at rest that the pointer is over takes the hover fill of its state. */
+    .nav-row[data-hover]:not([data-selected]) {
+      --row-fill: var(--session-row-hover);
+    }
+    [data-nav-list="needs_you"] .nav-row[data-hover]:not([data-selected]) {
+      --row-fill: var(--warning-surface-hover);
+    }
+    [data-nav-list="running"] .nav-row[data-hover]:not([data-selected]) {
+      --row-fill: var(--session-row-info-hover);
     }
     .nav-time {
       flex: 0 0 auto;

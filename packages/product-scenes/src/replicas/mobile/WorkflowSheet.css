@@ -206,7 +206,7 @@
     }
     .mob-fbutton[data-variant="outline"] {
       border-color: var(--input);
-      background: var(--card);
+      background: var(--raised);
       color: var(--foreground);
     }
     .mob-fbutton[data-variant="warning"] {

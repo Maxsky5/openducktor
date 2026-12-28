@@ -17,7 +17,7 @@ export function PromptCrumbs({
   return (
     <div className="pc-crumbs">
       <span className="pc-back">
-        <ArrowLeft className="i14" />
+        <ArrowLeft className="i16" />
         {backTitle}
       </span>
       <ChevronRight className="i14" />

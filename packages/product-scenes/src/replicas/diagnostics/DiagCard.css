@@ -1,6 +1,6 @@
 @layer replica {
   :where(.stage) {
-    /* A card: rounded-xl border bg-card shadow-xs, with a bg-muted/40 title row. */
+    /* A card: rounded-xl border bg-card shadow-xs, with a bg-well-40 title row. */
     .diag-card {
       overflow: hidden;
       border: calc(1 * var(--u)) solid var(--border);
@@ -14,7 +14,11 @@
       gap: calc(10 * var(--u));
       padding: calc(10 * var(--u)) calc(16 * var(--u));
       border-bottom: calc(1 * var(--u)) solid var(--border);
-      background: color-mix(in oklab, var(--muted) 40%, transparent);
+      background: color-mix(
+        in oklab,
+        var(--well) min(100%, calc(40% + var(--faint-lift) * 100%)),
+        transparent
+      );
       color: var(--foreground);
       font-size: calc(14 * var(--u));
       font-weight: 500;

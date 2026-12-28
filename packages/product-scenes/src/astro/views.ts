@@ -5,6 +5,16 @@
 // this module.
 import type { SceneViews } from "../frame/SceneFrame";
 import { ActionsView } from "../scenes/actions/view";
+import { AgentAssetsView } from "../scenes/agent-assets/view";
+import { AgentBrowserView } from "../scenes/agent-browser/view";
+import { AnnotateView } from "../scenes/annotate/view";
+import { AnywhereView } from "../scenes/anywhere/view";
+import { DelegateView } from "../scenes/delegate/view";
+import { HandoffView } from "../scenes/handoff/view";
+import { HtmlPreviewView } from "../scenes/html-preview/view";
+import { SideChatView } from "../scenes/side-chat/view";
+import { TeamShareView } from "../scenes/team-share/view";
+import { WorkflowDesignerView } from "../scenes/workflow-designer/view";
 import { AutopilotView } from "../scenes/autopilot/view";
 import { ChatView } from "../scenes/chat/view";
 import { GoalModeView } from "../scenes/goal-mode/view";
@@ -17,7 +27,6 @@ import { PromptsView } from "../scenes/prompts/view";
 import { RuntimesView } from "../scenes/runtimes/view";
 import { UsageView } from "../scenes/usage/view";
 import { WorkflowView } from "../scenes/workflow/view";
-import { WorkflowEditorView } from "../scenes/workflow-editor/view";
 
 export const ASTRO_VIEWS = {
   hero: HeroView,
@@ -33,7 +42,16 @@ export const ASTRO_VIEWS = {
   local: LocalView,
   usage: UsageView,
   processes: ProcessesView,
-  "workflow-editor": WorkflowEditorView,
+  "agent-assets": AgentAssetsView,
+  "agent-browser": AgentBrowserView,
+  annotate: AnnotateView,
+  anywhere: AnywhereView,
+  delegate: DelegateView,
+  handoff: HandoffView,
+  "html-preview": HtmlPreviewView,
+  "side-chat": SideChatView,
+  "team-share": TeamShareView,
+  "workflow-designer": WorkflowDesignerView,
 } as const satisfies Partial<SceneViews>;
 
 export type SiteSceneName = keyof typeof ASTRO_VIEWS;

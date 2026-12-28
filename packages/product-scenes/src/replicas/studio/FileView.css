@@ -1,0 +1,187 @@
+@layer replica {
+  :where(.stage) {
+    /* The view of a file tab: flex h-full flex-col bg-panel. */
+    .fv {
+      /* The colors of the pierre-light theme, and of the editor of @pierre/diffs. */
+      --code-background: #fff;
+      --code-foreground: #0a0a0a;
+      --code-keyword: #d32a61;
+      --code-storage: #a631be;
+      --code-function: #693acf;
+      --code-variable: #d47628;
+      --code-declaration: #d5901c;
+      --code-parameter: #636363;
+      --code-string: #199f43;
+      --code-operator: #08c0ef;
+      --code-tag: #d5512f;
+      --code-attribute: #18a46c;
+      --code-punctuation: #636363;
+      --code-number: lab(36.78 0 0);
+      --code-active-number: lab(40.58 -5.41 -37.9);
+      --code-active-line: lab(94.36 -1.23 -8.75);
+      --code-caret: #009fff;
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--panel);
+    }
+    :where([data-theme="dark"]) & .fv {
+      --code-background: #0a0a0a;
+      --code-foreground: #fafafa;
+      --code-keyword: #ff678d;
+      --code-storage: #d568ea;
+      --code-function: #9d6afb;
+      --code-variable: #ffa359;
+      --code-declaration: #ffab16;
+      --code-parameter: #a3a3a3;
+      --code-string: #5ecc71;
+      --code-tag: #ff855e;
+      --code-attribute: #60d199;
+      --code-number: lab(64.84 0 0);
+      --code-active-number: lab(71.83 -6.24 -43.73);
+      --code-active-line: lab(11.7 -1.25 -8.75);
+    }
+    /* The header: flex h-10 items-center gap-2 border-b border-border px-2.5. */
+    .fv-head {
+      display: flex;
+      flex: 0 0 auto;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      height: calc(40 * var(--u));
+      padding: 0 calc(10 * var(--u));
+      border-bottom: calc(1 * var(--u)) solid var(--border);
+    }
+    .fv-icon {
+      width: calc(16 * var(--u));
+      height: calc(16 * var(--u));
+    }
+    .fv-path {
+      display: flex;
+      align-items: baseline;
+      min-width: 0;
+      font-size: calc(12 * var(--u));
+      line-height: calc(16 * var(--u));
+      white-space: nowrap;
+    }
+    .fv-folder {
+      min-width: 0;
+      overflow: hidden;
+      color: var(--muted-foreground);
+      text-overflow: ellipsis;
+    }
+    .fv-name {
+      flex: none;
+      font-weight: 500;
+    }
+    /* Unsaved changes: size-2 rounded-full bg-foreground. */
+    .fv-unsaved {
+      flex: none;
+      width: calc(8 * var(--u));
+      height: calc(8 * var(--u));
+      border-radius: 50%;
+      background: var(--foreground);
+    }
+    /* The actions: ghost icon buttons of size-7 with the gap of the header. */
+    .fv-actions {
+      display: flex;
+      flex: none;
+      gap: calc(8 * var(--u));
+      margin-left: auto;
+    }
+    .fv-action {
+      display: grid;
+      place-items: center;
+      width: calc(28 * var(--u));
+      height: calc(28 * var(--u));
+      color: var(--foreground);
+    }
+    /* The fallback icon of an app: text-muted-foreground. */
+    .fv-action > .i14 {
+      color: var(--muted-foreground);
+    }
+    /* The editor: 12 pixel code on lines of 18 pixels, 8 pixels at the top and at the end, and a
+       number column of 2 digits. A long line wraps. */
+    .fv-code {
+      flex: 1;
+      min-height: 0;
+      padding: calc(8 * var(--u)) 0;
+      overflow: hidden;
+      background: var(--code-background);
+      color: var(--code-foreground);
+      font-family: var(--mono);
+      font-size: calc(12 * var(--u));
+      line-height: calc(18 * var(--u));
+    }
+    .fv-line {
+      display: grid;
+      grid-template-columns: calc(3.25ch) minmax(0, 1fr);
+    }
+    .fv-number {
+      padding: 0 0.75ch 0 0.5ch;
+      color: var(--code-number);
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .fv-line > code {
+      min-height: calc(18 * var(--u));
+      padding: 0 1ch;
+      font: inherit;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .fv-line[data-active] {
+      background: var(--code-active-line);
+    }
+    .fv-line[data-active] > .fv-number {
+      color: var(--code-active-number);
+    }
+    .fv-code [data-tone="keyword"] {
+      color: var(--code-keyword);
+    }
+    .fv-code [data-tone="storage"] {
+      color: var(--code-storage);
+    }
+    .fv-code [data-tone="function"] {
+      color: var(--code-function);
+    }
+    .fv-code [data-tone="variable"] {
+      color: var(--code-variable);
+    }
+    .fv-code [data-tone="declaration"] {
+      color: var(--code-declaration);
+    }
+    .fv-code [data-tone="parameter"] {
+      color: var(--code-parameter);
+    }
+    .fv-code [data-tone="string"] {
+      color: var(--code-string);
+    }
+    .fv-code [data-tone="operator"] {
+      color: var(--code-operator);
+    }
+    .fv-code [data-tone="tag"] {
+      color: var(--code-tag);
+    }
+    .fv-code [data-tone="attribute"] {
+      color: var(--code-attribute);
+    }
+    .fv-code [data-tone="punctuation"] {
+      color: var(--code-punctuation);
+    }
+    /* The caret of the editor: 2 pixels wide, over the text, so it moves no letter. */
+    .fv-typed[data-caret]::after {
+      content: "";
+      display: inline-block;
+      width: calc(2 * var(--u));
+      height: calc(18 * var(--u));
+      margin: 0 calc(-1 * var(--u));
+      background: var(--code-caret);
+      vertical-align: top;
+      animation: caret 1.2s 0.8s steps(1) infinite;
+    }
+    .fv-typed[data-keying]::after {
+      animation: none;
+    }
+  }
+}

@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { FORK_TEXT } from "./replicas/studio/ForkDialog";
+import { MCP_FIELD_LABEL } from "./replicas/studio/McpServersField";
+import { FORK_BOUNDARY } from "./replicas/transcript/TranscriptSeparator";
 import { WORKSPACE } from "./sample/workspace";
 import {
   BRANCH_PREFIX,
-  FORK_BOUNDARY,
   FORK_TIP,
   FORK_TITLE,
   ORIGIN,
@@ -73,6 +74,14 @@ describe("the fork copied from the app", () => {
   test("the dialog uses the words of the fork form", () => {
     for (const [key, text] of Object.entries(FORK_TEXT))
       expect(form.FORK_CHAT_TEXT[key]).toBe(text);
+  });
+
+  test("the MCP servers field has the label and the count of the app", async () => {
+    const field = await readProduct(
+      "packages/frontend/src/components/features/agents/session-mcp/session-mcp-accordion-field.tsx",
+    );
+    expect(field.split("\n").map((line) => line.trim())).toContain(MCP_FIELD_LABEL);
+    expect(field).toContain("{enabledNames.length} of {servers.length} enabled");
   });
 
   test("the source folder shows the folder and the branch of the session", () => {

@@ -101,7 +101,7 @@
       padding: 0 calc(14 * var(--u));
       border: calc(1 * var(--u)) solid var(--input);
       border-radius: calc(12 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       color: var(--m-quaternary);
       font-family: var(--mono);
       font-size: calc(15 * var(--u));
@@ -160,7 +160,7 @@
       min-height: calc(56 * var(--u));
       border: calc(1 * var(--u)) solid var(--input);
       border-radius: calc(12 * var(--u));
-      background: var(--card);
+      background: var(--raised);
       font-family: var(--mono);
       font-size: calc(26 * var(--u));
       line-height: calc(34 * var(--u));
@@ -203,7 +203,7 @@
     }
     .mob-button[data-variant="outline"] {
       border-color: var(--input);
-      background: var(--card);
+      background: var(--raised);
       color: var(--foreground);
     }
     /* A disabled button at half opacity. Android draws each part of the button at that opacity,

@@ -1,0 +1,56 @@
+@layer views {
+  :where(.stage) {
+    /*
+     * Anywhere: the desktop window at the left and the phone at the right show one session. The
+     * phone has its own design pixel, so it is as high as the window and a little more.
+     */
+    .any-stage {
+      --design-width: 1440;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: calc(36 * var(--u));
+      padding-bottom: calc(24 * var(--u));
+    }
+    .any-stage .any-window {
+      position: relative;
+      flex: 0 0 auto;
+      width: calc(1052 * var(--u));
+      height: calc(700 * var(--u));
+    }
+    .any-phone {
+      --u: min(0.861px, calc(100cqw / 1756));
+      flex: 0 0 auto;
+    }
+    /* A tablet stage drops the sidebar of the window, so the page keeps its width. */
+    @container stage (width <= 959px) {
+      .any-stage {
+        --design-width: 1080;
+        gap: calc(28 * var(--u));
+      }
+      .any-stage .any-window {
+        width: calc(690 * var(--u));
+      }
+      .any-phone {
+        --u: min(0.861px, calc(100cqw / 1318));
+      }
+    }
+    /* A phone stage shows only the phone. */
+    @container stage (width <= 500px) {
+      .any-stage {
+        --design-width: 470;
+        padding: calc(12 * var(--u)) calc(18 * var(--u));
+      }
+      .any-stage .any-window {
+        display: none;
+      }
+      .any-phone {
+        --u: inherit;
+      }
+    }
+    /* The card of the request keeps its corners while it closes. */
+    .any-phone .mob-pending > .mob-request[data-resizing] {
+      overflow: hidden;
+    }
+  }
+}

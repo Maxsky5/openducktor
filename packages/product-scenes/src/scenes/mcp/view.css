@@ -145,9 +145,6 @@
     .mcp-board .traffic {
       top: calc(18 * var(--u));
     }
-    .mcp-board .board-track {
-      padding: 0 calc(16 * var(--u)) calc(16 * var(--u));
-    }
     /* Narrow stages keep the same layout with a smaller design width. */
     @container stage (width <= 440px) {
       .mcp-scene {

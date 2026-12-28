@@ -25,7 +25,7 @@ export function build(scene: Scene<BuildTemplate>): void {
   const row = (id: RowId<"build">): HTMLElement => studio.row("build", id);
   studio.setSessionShown("planner");
   studio.apply(FRAMES.plan);
-  studio.panels.clearFiles();
+  studio.panels.showFiles([]);
   studio.panels.setAhead(0);
 
   // The right panel remembers one tab for each role. The Builder opens on the Diffs tab.
@@ -53,7 +53,6 @@ export function build(scene: Scene<BuildTemplate>): void {
     const at = writing + index * 0.7;
     studio.rows.show(row(`patch-${index}`), at);
     studio.panels.landFile(file.path, at + 0.2);
-    studio.panels.totals(BUILD_FILES.slice(0, index + 1), at + 0.2);
   });
   const written = writing + BUILD_FILES.length * 0.7;
   showPanel(studio, writing + 0.9, written - writing - 0.6);

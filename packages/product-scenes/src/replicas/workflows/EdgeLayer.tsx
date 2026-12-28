@@ -6,11 +6,12 @@
 // while the user drags it. A scene sets `d`, `data-emphasis`, and `data-untriggered` on a line,
 // the label box in `--lx`, `--ly`, and `--lw`, `hidden` on the grips, and `data-dragging` on the
 // line of a new transition while it follows the pointer.
-import { AlertTriangle, CircleDashed, MousePointerClick } from "lucide-react";
+import { AlertTriangle, Bot, CircleDashed, MousePointerClick } from "lucide-react";
 import type { CSSProperties, ReactElement } from "react";
 import { flag } from "../flag";
 import type { Point } from "../../motion/offset";
-import { ARROW, type Box, type CanvasLine, type LineRoute } from "./model";
+import { RoleIcon } from "../ui/RoleIcon";
+import { ARROW, type Box, type CanvasLine, type LineRoute, type LineSender } from "./model";
 import "./EdgeLayer.css";
 
 /**
@@ -68,6 +69,16 @@ function labelPlace(box: Box): CSSProperties & Record<"--lx" | "--ly" | "--lw", 
   return { "--lx": box.x, "--ly": box.y, "--lw": box.width };
 }
 
+/**
+ * The icon of the trigger of a line, in the colour of its kind: amber for a button, emerald for a
+ * role.
+ */
+function SenderIcon({ sender }: { sender: LineSender }): ReactElement {
+  if (sender === "builder") return <RoleIcon role="build" className="wfe-label-agent" />;
+  if (sender === "agent") return <Bot className="wfe-label-agent" />;
+  return <MousePointerClick className="wfe-label-button" />;
+}
+
 type EdgeLabelProps = { line: CanvasLine; box: Box | undefined };
 
 /** EdgeLabel: the one-line label of a line, with the icon of its trigger or a dashed circle. */
@@ -80,7 +91,7 @@ export function EdgeLabel({ line, box }: EdgeLabelProps): ReactElement {
       style={box ? labelPlace(box) : undefined}
     >
       <CircleDashed className="wfe-label-dashed" />
-      <MousePointerClick className="wfe-label-button" />
+      <SenderIcon sender={line.sender ?? "button"} />
       <span className="wfe-label-text">{line.text}</span>
       <AlertTriangle className="wfe-label-marker" />
     </span>

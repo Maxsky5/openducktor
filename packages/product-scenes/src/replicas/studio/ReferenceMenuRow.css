@@ -1,0 +1,59 @@
+@layer replica {
+  :where(.stage) {
+    /* block truncate text-sm font-medium. */
+    .rm-name {
+      overflow: hidden;
+      color: var(--foreground);
+      font-size: calc(14 * var(--u));
+      font-weight: 500;
+      line-height: calc(20 * var(--u));
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    /* flex flex-wrap items-center justify-between gap-x-2 text-xs text-muted-foreground. */
+    .rm-line {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      column-gap: calc(8 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      line-height: calc(16 * var(--u));
+    }
+    .rm-line > code {
+      font-family: var(--mono);
+      font-size: calc(11 * var(--u));
+    }
+    /* A session without a status takes one line: items-center. Its icon has bg-indigo-100
+       text-indigo-700, or dark:bg-indigo-500/(--chip-fill) dark:text-indigo-300. */
+    .rm-session {
+      align-items: center;
+    }
+    .cm-row-icon.rm-role {
+      margin-top: 0;
+      background: var(--indigo-100);
+      color: var(--indigo-700);
+    }
+    :where([data-theme="dark"]) & .cm-row-icon.rm-role {
+      background: color-mix(in oklab, var(--indigo-500) var(--chip-fill), transparent);
+      color: var(--indigo-300);
+    }
+    /* px-3 pt-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground, and
+       mt-1 border-t border-border/70 on a section after the first. */
+    .rm-section {
+      flex-shrink: 0;
+      padding: calc(8 * var(--u)) calc(12 * var(--u)) calc(4 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(11 * var(--u));
+      font-weight: 500;
+      letter-spacing: 0.025em;
+      line-height: 1.5;
+      text-transform: uppercase;
+    }
+    .rm-section-next {
+      margin-top: calc(4 * var(--u));
+      border-top: calc(1 * var(--u)) solid color-mix(in oklab, var(--border) 70%, transparent);
+    }
+  }
+}

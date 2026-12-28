@@ -19,7 +19,7 @@ import { PanelTab } from "../../replicas/studio/PanelTab";
 import { PanelTabs } from "../../replicas/studio/PanelTabs";
 import { PanelToggles } from "../../replicas/studio/PanelToggles";
 import { RepoActions } from "../../replicas/studio/RepoActions";
-import { SessionHeader, TaskTitle } from "../../replicas/studio/SessionHeader";
+import { SessionDetails, SessionHeader, TaskTitle } from "../../replicas/studio/SessionHeader";
 import { SessionPane } from "../../replicas/studio/SessionPage";
 import { Transcript } from "../../replicas/transcript/Transcript";
 import { Tooltip } from "../../replicas/ui/Tooltip";
@@ -86,6 +86,7 @@ export function TerminalView(props: SceneViewProps): ReactElement {
         <SessionPane
           header={
             <SessionHeader title={<TaskTitle task="k3x9" />}>
+              <SessionDetails />
               <RepoActions actions={TERMINAL_ACTIONS} />
               <PanelToggles bottom />
             </SessionHeader>

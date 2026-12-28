@@ -22,7 +22,11 @@
     }
     .pp-toolbar .pp-search {
       flex: 0 0 auto;
-      color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+      color: color-mix(
+        in oklab,
+        var(--muted-foreground) min(100%, calc(70% + var(--faint-lift) * 100%)),
+        transparent
+      );
       stroke-width: 1.75;
     }
     /* The empty filter: text-sm with the placeholder in text-muted-foreground/70. */
@@ -83,7 +87,11 @@
     /* An open checkout or command turns its chevron to point down. */
     .pp .pp-chevron {
       rotate: 90deg;
-      color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+      color: color-mix(
+        in oklab,
+        var(--muted-foreground) min(100%, calc(70% + var(--faint-lift) * 100%)),
+        transparent
+      );
     }
     .pp-group-icon {
       color: var(--muted-foreground);
@@ -155,7 +163,11 @@
     }
     .pp-label .pp-chevron {
       rotate: none;
-      color: color-mix(in oklab, var(--muted-foreground) 60%, transparent);
+      color: color-mix(
+        in oklab,
+        var(--muted-foreground) min(100%, calc(60% + var(--faint-lift) * 100%)),
+        transparent
+      );
     }
     /* The folder, the prompt, and the command: flex min-w-0 items-baseline gap-1.5 font-mono
        text-xs. */
@@ -178,7 +190,11 @@
     }
     .pp-prompt {
       flex: 0 0 auto;
-      color: color-mix(in oklab, var(--muted-foreground) 60%, transparent);
+      color: color-mix(
+        in oklab,
+        var(--muted-foreground) min(100%, calc(60% + var(--faint-lift) * 100%)),
+        transparent
+      );
     }
     .pp-cmd {
       min-width: 0;

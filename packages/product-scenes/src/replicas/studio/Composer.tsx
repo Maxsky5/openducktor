@@ -4,11 +4,10 @@
 // `when-starting` child takes the place of the hints. The trigger sums up the runtime, the agent
 // profile of OpenCode, the model, the effort, and a speed above Standard. The running ray circles
 // the box while an agent works. The children hold more draft content, the menu opens above the
-// draft, the queue holds the queued messages above the box, and the goal row sits on the top edge
-// of the box.
+// draft, the queue holds the queued messages above the box, the goal row sits on the top edge of the
+// box, and the feedback of the next message sits as chips at the top of the box.
 import { LoaderCircle, Paperclip, SendHorizontal, Square } from "lucide-react";
 import type { CSSProperties, ReactElement, ReactNode } from "react";
-import type { RuntimeKind } from "../../sample/models";
 import { contextUse, type Session } from "../../sample/sessions";
 import { flag } from "../flag";
 import { compactTokens } from "../format";
@@ -16,47 +15,24 @@ import { type KeyLabels, steerKey } from "../keys";
 import type { Activity } from "../vocabulary";
 import { ModelTrigger } from "../models/ModelTrigger";
 import { Ray } from "../ui/Ray";
+import { composerHints } from "./composer-hints";
 import "./Composer.css";
-
-/**
- * The runtimes whose composer references subagents with @: supportsSubagentReferences of the
- * prompt input capabilities in runtime-descriptors.ts. Each runtime also searches files and offers
- * commands and skills.
- */
-const SUBAGENT_REFERENCES = {
-  opencode: true,
-  codex: false,
-  claude: false,
-  antigravity: false,
-} as const satisfies Record<RuntimeKind, boolean>;
-
-/** The trigger hints of the placeholder on `runtime`, as agent-chat-composer-policy.ts writes them. */
-export function composerHints(runtime: RuntimeKind): string {
-  const reference = SUBAGENT_REFERENCES[runtime]
-    ? "@ for files, subagents and sessions"
-    : "@ for files and sessions";
-  return `${reference}; / for commands; $ for skills; # for PRs`;
-}
 
 /** The keys that queue and steer, which the placeholder adds while the agent works. */
 export function queueHints(keys: KeyLabels): string {
   return `Enter to queue; ${steerKey(keys)} to steer`;
 }
 
-/** The pending items that the send button counts, as agent-chat-composer-pending-items.tsx does. */
-type SendBadge = { kind: "comments" | "annotations"; count: number };
-
 type ComposerProps = {
   session: Session;
   /** The keys of the platform. The placeholder names the steer shortcut while the agent works. */
   keys: KeyLabels;
-  /**
-   * The send button counts the review comments or the browser annotations that the next message
-   * sends. A scene changes the count. The badge hides at 0.
-   */
-  sendBadge?: SendBadge;
   /** The activity of the static frame. A scene changes `data-activity` of the box. */
   activity?: Activity;
+  /** The trigger hints of the placeholder. The default is every hint of the runtime. */
+  hints?: string | undefined;
+  /** The chips of the feedback that the next message carries, in PendingFeedback. */
+  feedback?: ReactNode;
   /** The menu above the draft, such as the slash commands. */
   menu?: ReactNode;
   /** The queued messages above the box. */
@@ -91,7 +67,7 @@ function ModelControls({
       <span className="st-attach">
         <Paperclip className="i14" />
       </span>
-      <ModelTrigger variant="composer" value={{ ...session, profile: agent }} />
+      <ModelTrigger variant="composer" value={{ ...session, profile: agent ?? session.profile }} />
     </span>
   );
 }
@@ -99,8 +75,9 @@ function ModelControls({
 export function Composer({
   session,
   keys,
-  sendBadge,
   activity = "idle",
+  hints = composerHints(session.runtime),
+  feedback,
   menu,
   queue,
   goal,
@@ -117,11 +94,12 @@ export function Composer({
       {goal}
       <div className="st-box" data-activity={activity} data-composer="">
         <Ray className="st-ray" />
+        {feedback}
         <div className="st-draft">
           {menu}
           <div className="st-editor" data-editor="" data-draft={flag(filled)}>
             <span className="when-ready">
-              {composerHints(session.runtime)}
+              <span data-hints="">{hints}</span>
               <span className="when-working">{`; ${queueHints(keys)}`}</span>
             </span>
             {children}
@@ -144,11 +122,6 @@ export function Composer({
               <span className="st-send" data-send="" data-ready={flag(filled)}>
                 <SendHorizontal className="i14 st-send-icon" />
                 <LoaderCircle className="i14 st-send-busy spin" />
-                {sendBadge && (
-                  <b className="st-send-badge" data-tone={sendBadge.kind} data-send-badge="">
-                    {sendBadge.count > 0 ? sendBadge.count : null}
-                  </b>
-                )}
               </span>
             </span>
           </span>

@@ -11,16 +11,52 @@
       border-right: calc(1 * var(--u)) solid var(--border);
       background: var(--pane);
     }
-    /* The selector under its label: space-y-2, with the label in text-xs text-muted-foreground. */
+    /* The label is inline text-xs font-medium text-muted-foreground, in a line of 24 pixels. */
     .repo-pick {
-      display: grid;
-      gap: calc(8 * var(--u));
+      min-width: 0;
     }
     .repo-pick > span:first-child {
+      display: block;
       color: var(--muted-foreground);
       font-size: calc(12 * var(--u));
       font-weight: 500;
-      line-height: calc(16 * var(--u));
+      line-height: calc(24 * var(--u));
+    }
+    /* The trigger: h-9 w-full gap-2 rounded-md border border-input bg-card px-3 text-sm, with the
+       tile in its xs size and a size-3.5 chevron. */
+    .repo-picker {
+      display: flex;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      height: calc(36 * var(--u));
+      padding: 0 calc(12 * var(--u));
+      border: calc(1 * var(--u)) solid var(--input);
+      border-radius: calc(10 * var(--u));
+      background: var(--card);
+      font-size: calc(14 * var(--u));
+    }
+    .repo-picker > svg {
+      flex: none;
+      color: var(--muted-foreground);
+    }
+    .repo-tile {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: calc(20 * var(--u));
+      height: calc(20 * var(--u));
+      border-radius: calc(10 * var(--u));
+      background: var(--workspace-rail-tile);
+      font-size: calc(9 * var(--u));
+      font-weight: 600;
+      line-height: 1;
+    }
+    .repo-name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     /* The sections: flex-col gap-1 of full-width buttons, justify-between. */
     .repo-sections {

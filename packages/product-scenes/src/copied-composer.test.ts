@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type KeyLabels, MAC_KEYS, PC_KEYS, steerKey } from "./replicas/keys";
-import { composerHints, queueHints } from "./replicas/studio/Composer";
+import { queueHints } from "./replicas/studio/Composer";
+import { composerHints } from "./replicas/studio/composer-hints";
 import { RUNTIMES, type RuntimeKind } from "./sample/models";
 import {
   COMMAND,
@@ -39,6 +40,7 @@ type PolicyModel = PromptInput & {
   messageQueue: null;
   sessionMentionScope: {
     directory: { workspaceId: string; currentSessionId: null; context: null };
+    modelCheckout: { runnerId: string; workspaceId: string; workingDirectory: string };
   };
 };
 /** The draft of the composer: its segments, such as text. */
@@ -113,6 +115,7 @@ function appPlaceholder(runtime: RuntimeKind, working: boolean, applePlatform: b
         messageQueue: null,
         sessionMentionScope: {
           directory: { workspaceId: "workspace", currentSessionId: null, context: null },
+          modelCheckout: { runnerId: "local", workspaceId: "workspace", workingDirectory: "/repo" },
         },
       },
       draft: createEmptyComposerDraft(),

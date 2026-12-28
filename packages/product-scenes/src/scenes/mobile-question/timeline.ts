@@ -1,5 +1,6 @@
 import { must } from "../../motion/dom";
 import type { SceneBuilder } from "../../motion/scene";
+import { arrivals } from "../../replicas/mobile/arrivals";
 import { finger } from "../../replicas/mobile/finger";
 import { pendingQuestion } from "../../replicas/mobile/pending-question";
 import { rail } from "../../replicas/mobile/rail";
@@ -7,9 +8,7 @@ import { sessionGroups } from "../../replicas/mobile/session-groups";
 import { screens } from "../../replicas/mobile/screens";
 import { stepList } from "../../replicas/mobile/steps";
 import { toolRuns } from "../../replicas/mobile/tool-runs";
-import { topButton } from "../../replicas/mobile/top-button";
 import { composerActivity } from "../../replicas/shell/composer";
-import { transcript } from "../../replicas/transcript/rows";
 import { PIN_SPEC, QUESTION, RAIL, START_SESSIONS } from "./sample";
 
 /** Seconds that the visitor reads the question before the tap on an answer. */
@@ -39,13 +38,12 @@ export const build: SceneBuilder = (scene) => {
   const tap = finger(scene, root).tap;
   const list = sessionGroups(scene, root);
   const session = phone.screen("session");
-  const rows = transcript(scene, session);
+  const rows = arrivals(scene, session);
   const runs = toolRuns(scene, session);
   const question = pendingQuestion(scene, session, tap);
   const reply = must(session, '[data-row="reply"]');
   const setActivity = composerActivity(session);
   const setRail = rail(session);
-  topButton(scene, session);
 
   // Start: the Spec agent waits for its answer, and the Sessions tab shows it in Needs you.
   phone.only("sessions");

@@ -6,6 +6,7 @@ import type { NavData, NavEntry } from "../../replicas/shell/nav";
 import type { ExternalSession, ImportRuntime } from "../../replicas/studio/import-session-text";
 import { CARDS } from "../../sample/board";
 import { NAV_SESSIONS } from "../../sample/nav";
+import { RUNTIME_LABELS, RUNTIMES as RUNTIME_KINDS } from "../../sample/models";
 import type { Session } from "../../sample/sessions";
 import { REPOSITORY_PATH, WORKSPACE } from "../../sample/workspace";
 
@@ -13,14 +14,13 @@ import { REPOSITORY_PATH, WORKSPACE } from "../../sample/workspace";
 export const ISSUE_IMPORT = "Import tasks from GitHub Issues";
 
 /** The runtimes of the option list, with the labels of their definitions. */
-export const RUNTIMES: readonly ImportRuntime[] = [
-  { kind: "opencode", label: "OpenCode" },
-  { kind: "codex", label: "Codex" },
-  { kind: "claude", label: "Claude" },
-];
+export const RUNTIMES: readonly ImportRuntime[] = RUNTIME_KINDS.map((kind) => ({
+  kind,
+  label: RUNTIME_LABELS[kind],
+}));
 
 /** The runtime that the visitor chooses. */
-export const RUNTIME: ImportRuntime = { kind: "claude", label: "Claude" };
+export const RUNTIME: ImportRuntime = { kind: "claude", label: RUNTIME_LABELS.claude };
 
 /** A Git worktree of the repository that the user added outside OpenDucktor. */
 const TAGS_WORKTREE = `${REPOSITORY_PATH}-tags`;
@@ -78,7 +78,7 @@ export const SESSION = {
 /** The turn of the conversation in Claude Code, which the session page shows after the import. */
 export const TURN = {
   message: "Find why search is slow in large notebooks.",
-  time: "8:12:40 AM",
+  time: "08:12:40 AM",
   worked: "1m6s",
   reply:
     "Search reads every note from disk for each query. An index of the words in each note lets a query read only the notes that match.",

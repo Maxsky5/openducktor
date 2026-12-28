@@ -1,0 +1,77 @@
+@layer replica {
+  :where(.stage) {
+    /*
+     * The session window with a child session. On a tablet stage, the panel takes a little more room
+     * than its first width, as after a resize, so the controls of its composer stay on one line and
+     * the subagent card keeps the layout of a wide card.
+     */
+    @container stage (700px <= width <= 1100px) {
+      .child-studio .st-main {
+        flex-basis: 58%;
+      }
+    }
+    /* flex h-full min-h-0 flex-col. */
+    .cs,
+    .cs-session {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
+    }
+    /* flex flex-wrap items-center justify-end gap-1 border-b border-border px-2 py-1. */
+    .cs-bar {
+      display: flex;
+      flex: 0 0 auto;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: calc(4 * var(--u));
+      padding: calc(4 * var(--u)) calc(8 * var(--u));
+      border-bottom: calc(1 * var(--u)) solid var(--border);
+    }
+    .cs-mention {
+      transition: background-color 150ms;
+    }
+    .cs-mention[data-hover] {
+      background: var(--muted);
+    }
+    /* size-7 rounded-md with a size-4 icon. */
+    .cs-tool {
+      display: grid;
+      place-items: center;
+      width: calc(28 * var(--u));
+      height: calc(28 * var(--u));
+      color: var(--foreground);
+    }
+    .cs-chat {
+      flex: 1;
+      min-height: 0;
+    }
+    /* flex h-full flex-col items-center justify-center gap-2 p-6 text-center. */
+    .cs-starting {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: calc(8 * var(--u));
+      padding: calc(24 * var(--u));
+      text-align: center;
+    }
+    .cs-starting > .lucide {
+      color: var(--muted-foreground);
+    }
+    .cs-starting > b {
+      color: var(--foreground);
+      font-size: calc(14 * var(--u));
+      font-weight: 500;
+      line-height: calc(20 * var(--u));
+    }
+    .cs-starting > span {
+      max-width: calc(256 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      line-height: calc(16 * var(--u));
+    }
+  }
+}

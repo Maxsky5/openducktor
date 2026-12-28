@@ -63,7 +63,7 @@ function ChatPage({
       chat={
         <>
           <UserMessage time={chat.time}>{chat.message}</UserMessage>
-          <AgentText signature={signature(chat.session)} worked={chat.worked} actions>
+          <AgentText signature={signature(chat.session)} worked={chat.worked}>
             <p>{chat.reply}</p>
           </AgentText>
         </>

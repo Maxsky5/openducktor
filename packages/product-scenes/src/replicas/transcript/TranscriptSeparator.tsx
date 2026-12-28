@@ -5,6 +5,12 @@
 import type { ReactElement } from "react";
 import "./TranscriptSeparator.css";
 
+/**
+ * The separator where the turns of a Codex fork start, such as a side chat: the title of
+ * codexForkBoundaryHistoryMessage. It shows after the turns that the fork keeps.
+ */
+export const FORK_BOUNDARY = "Session forked here";
+
 export function TranscriptSeparator({ label, row }: { label: string; row?: string }): ReactElement {
   return (
     <p className="st-separator" data-row={row}>

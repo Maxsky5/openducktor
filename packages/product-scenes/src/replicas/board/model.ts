@@ -10,6 +10,11 @@ type CardSession = { role: Role; status: SessionStatus };
 export type CardActionsData = {
   action?: CardAction | undefined;
   session?: CardSession | undefined;
+  /**
+   * The menu of the other actions of the task. Without a value, the card shows it as a planned
+   * feature does: a Spec or a Planner step has no other action, and each later step has one.
+   */
+  menu?: boolean | undefined;
 };
 
 export type CardData = {
@@ -18,6 +23,7 @@ export type CardData = {
   name?: string;
   action?: CardAction;
   session?: CardSession;
+  menu?: boolean;
   /** The number of the pull request of the task. */
   pr?: number;
   /** The last QA review rejected the build. */
@@ -27,7 +33,10 @@ export type CardData = {
    * proposes Close Task.
    */
   merged?: boolean;
-  /** The roles of the saved sessions that the card links to, other than its main action. */
+  /**
+   * The roles of the saved sessions that the card links to, in the order of the workflow, without
+   * the role of its running session.
+   */
   links?: readonly Role[];
 };
 

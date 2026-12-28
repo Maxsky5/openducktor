@@ -1,7 +1,8 @@
 // The collapsed sidebar of workspace-sidebar.tsx: the show button in the title bar, the command
 // palette, the Kanban link, the New task button, the scope toggle, one icon for each session in
 // session-navigation-rail.tsx, and Diagnostics and Settings. The icons sit under the label and
-// the count of their group.
+// the count of their group. As in the app, this sidebar has no Snoozed group and no page links in
+// its footer.
 import {
   Columns3,
   LayoutGrid,
@@ -21,7 +22,7 @@ import "./SidebarCollapsed.css";
 type SidebarCollapsedProps = { nav: NavData; page?: SidebarPage | undefined };
 
 export function SidebarCollapsed({ nav, page }: SidebarCollapsedProps): ReactElement {
-  const groups = navGroupViews(nav.entries);
+  const groups = navGroupViews(nav.entries).filter(({ group }) => group !== "snoozed");
   return (
     <div className="sb-collapsed">
       <div className="sbc-title">

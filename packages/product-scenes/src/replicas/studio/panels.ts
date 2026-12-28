@@ -1,22 +1,16 @@
 // The right panel of a task session: the Artifacts, Diffs, and CI Checks tabs of panel-tab-kinds.ts,
 // with ArtifactPanel.tsx, GitPanel.tsx, and ChecksPanel.tsx.
 import { all, must } from "../../motion/dom";
-import { designPixel, growIn, pop, riseIn } from "../../motion/effects";
+import { designPixel, pop, riseIn } from "../../motion/effects";
 import type { Scene } from "../../motion/scene";
 import { countTo } from "../../motion/text";
 import type { ArtifactLabels, GitFile, PanelId } from "./model";
-import { filesLabel } from "../format";
+import { fileList } from "./file-list";
+import { type Lines, lineTotals } from "./file-tree";
+import type { FileTab } from "./GitHeader";
 import { selectTab } from "./side-panels";
 
 export type Checks = "passing" | "pending";
-
-/** The sum of the added and the removed lines of `files`. */
-function lineTotals(files: readonly GitFile[]): { add: number; del: number } {
-  return files.reduce((total, file) => ({ add: total.add + file.add, del: total.del + file.del }), {
-    add: 0,
-    del: 0,
-  });
-}
 
 /** The controller of the right panel of the window `root`. */
 export function studioPanels(scene: Scene, root: HTMLElement) {
@@ -74,7 +68,7 @@ export function studioPanels(scene: Scene, root: HTMLElement) {
 
   // Diffs tab.
   const git = (): HTMLElement => panel("diffs");
-  const fileItem = (path: string): HTMLElement => must(git(), `[data-file="${path}"]`);
+  const list = fileList(scene, git);
   /** Removed lines and commit counts hide at zero, as the product hides them. */
   const setCount = (element: HTMLElement, prefix: string, value: number): void => {
     element.textContent = `${prefix}${value}`;
@@ -92,21 +86,15 @@ export function studioPanels(scene: Scene, root: HTMLElement) {
   const ahead = (commits: number, at: number): void =>
     scene.at(at, () => {
       setAhead(commits);
+      setUncommitted(0);
       for (const element of [must(git(), "[data-counts]"), pushBadge()])
         scene.run(pop(element, 1.35));
     });
-  const setFile = (file: GitFile): void => {
-    must(fileItem(file.path), "[data-add]").textContent = `+${file.add}`;
-    setCount(must(fileItem(file.path), "[data-del]"), "-", file.del);
-  };
-  const setTotals = (files: readonly GitFile[]): void => {
+  const setTotals = (files: readonly Lines[]): void => {
     const { add, del } = lineTotals(files);
     must(git(), "[data-total-add]").textContent = `+${add}`;
     setCount(must(git(), "[data-total-del]"), "-", del);
   };
-  /** Counts the added lines of a file from its current value. */
-  const fileLines = (path: string, to: number, at: number): void =>
-    countTo(scene, must(fileItem(path), "[data-add]"), to, at, { prefix: "+" });
   /** Counts the totals of the Diffs tab from their current values. */
   const totals = (files: readonly GitFile[], at: number): void => {
     const { add, del } = lineTotals(files);
@@ -118,28 +106,28 @@ export function studioPanels(scene: Scene, root: HTMLElement) {
       scene.run(pop(removed));
     });
   };
-  /** Build time: the Diffs tab shows the empty state until the first file lands. */
-  const clearFiles = (): void => {
-    const element = git();
-    element.dataset.git = "empty";
-    for (const item of all(element, "[data-file]")) item.hidden = true;
-    must(element, "[data-file-count]").textContent = filesLabel(0);
-    must(element, "[data-branch-count]").hidden = true;
-    setTotals([]);
+  const fileCount = (tab: FileTab): HTMLElement => must(git(), `[data-file-count="${tab}"]`);
+  const setFileCount = (tab: FileTab, count: number): void => setCount(fileCount(tab), "", count);
+  /** The files of the Uncommitted changes tab. The next commit, which `ahead` shows, takes them. */
+  const setUncommitted = (files: number): void => setFileCount("uncommitted", files);
+  const uncommitted = (files: number, at: number): void =>
+    scene.at(at, () => setUncommitted(files));
+  /** Build time: the Diffs tab shows only `files`, or its empty state without files. */
+  const showFiles = (files: readonly GitFile[]): void => {
+    git().dataset.git = files.length > 0 ? "filled" : "empty";
+    list.show(files.map((file) => file.path));
+    setFileCount("branch", files.length);
+    setTotals(files);
   };
-  /** A file appears in the Diffs tab in path order. */
+  /** A new file appears in its place in the tree of the Diffs tab. The counts and totals add it. */
   const landFile = (path: string, at: number): void =>
     scene.at(at, () => {
-      const element = git();
-      const item = fileItem(path);
-      element.dataset.git = "filled";
-      item.hidden = false;
-      scene.run(growIn(item, 0.35));
-      const shown = all(element, "[data-file]:not([hidden])").length;
-      must(element, "[data-file-count]").textContent = filesLabel(shown);
-      const count = must(element, "[data-branch-count]");
-      count.textContent = `${shown}`;
-      count.hidden = false;
+      git().dataset.git = "filled";
+      list.land(path);
+      setFileCount("branch", list.shownPaths().length);
+      setUncommitted(Number(fileCount("uncommitted").textContent) + 1);
+      setTotals(list.shownLines());
+      scene.run(pop(must(git(), "[data-total-add]")));
     });
 
   // CI Checks tab.
@@ -166,14 +154,16 @@ export function studioPanels(scene: Scene, root: HTMLElement) {
     putArtifact,
     fill,
     git,
-    fileItem,
+    fileItem: list.item,
     setAhead,
     ahead,
-    setFile,
+    setFile: list.setFile,
     setTotals,
-    fileLines,
+    fileLines: list.fileLines,
     totals,
-    clearFiles,
+    showFiles,
+    setUncommitted,
+    uncommitted,
     landFile,
     setChecks,
     checks,

@@ -190,8 +190,9 @@
       font-weight: 500;
       font-variant-numeric: tabular-nums;
     }
-    /* Send is disabled until the draft has text or pending items, as in
-       agent-chat-composer-policy.ts. A running agent does not change it. */
+    /* Send is disabled until the draft has text or pending feedback, as in
+       agent-chat-composer-policy.ts. A running agent does not change it. A disabled button has
+       bg-primary-disabled opacity-50, which is gray in the dark theme. */
     .st-send {
       position: relative;
       display: grid;
@@ -199,11 +200,10 @@
       width: calc(32 * var(--u));
       height: calc(32 * var(--u));
       border-radius: calc(12 * var(--u));
-      background: var(--primary);
+      background: var(--primary-disabled);
       box-shadow: var(--shadow-sm);
       color: var(--primary-foreground);
       opacity: 0.5;
-      transition: opacity 200ms;
     }
     /* AgentChatComposerSendControl shows LoaderCircle while it prepares the first message of a
        new session. */
@@ -214,34 +214,9 @@
     .st-box[data-starting] .st-send-busy {
       display: block;
     }
-    .st-send[data-ready],
-    .st-send:has(.st-send-badge:not(:empty)) {
+    .st-send[data-ready] {
+      background: var(--primary);
       opacity: 1;
-    }
-    .st-send-badge {
-      position: absolute;
-      top: calc(-8 * var(--u));
-      right: calc(-8 * var(--u));
-      display: grid;
-      place-items: center;
-      min-width: calc(20 * var(--u));
-      min-height: calc(20 * var(--u));
-      padding: 0 calc(4 * var(--u));
-      border-radius: 999px;
-      background: var(--amber-300);
-      box-shadow: 0 0 0 calc(2 * var(--u)) var(--card);
-      color: #0a0a0a;
-      font-size: calc(10 * var(--u));
-      font-weight: 600;
-      line-height: 1;
-    }
-    /* Each group of pending items keeps its color: amber for review comments, sky for browser
-       annotations, as agent-chat-composer-pending-items.tsx colors them. */
-    .st-send-badge[data-tone="annotations"] {
-      background: var(--sky-300);
-    }
-    .st-send-badge:empty {
-      display: none;
     }
     .st-stop {
       display: none;

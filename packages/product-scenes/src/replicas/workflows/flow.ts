@@ -109,8 +109,11 @@ export function workflowFlow(root: HTMLElement, cursor: Pointer) {
    */
   const morph = (id: string, next: LineRoute, duration = 0.3): gsap.core.Timeline => {
     const path = line(id);
-    const target = polylineOf(next.path);
-    const from = alignTo(polylineOf(path.getAttribute("d") ?? next.path), target);
+    const shown = polylineOf(path.getAttribute("d") ?? next.path);
+    const end = polylineOf(next.path);
+    // A line that loses corners keeps them while it moves, so its detour folds into the new line.
+    const target = shown.length > end.length ? alignTo(end, shown) : end;
+    const from = alignTo(shown, target);
     const progress = { value: 0 };
     return gsap
       .timeline()
@@ -141,6 +144,49 @@ export function workflowFlow(root: HTMLElement, cursor: Pointer) {
         },
         0,
       );
+  };
+
+  /**
+   * A new box or label comes in from `scale` of its size. The CSS transition of its opacity stops
+   * for that time, so it does not lag behind the tween.
+   */
+  const appear = (
+    element: HTMLElement,
+    { scale: from, duration, ease }: { scale: number; duration: number; ease: string },
+  ): gsap.core.Tween => {
+    gsap.set(element, { transition: "none" });
+    return gsap.fromTo(
+      element,
+      { autoAlpha: 0, scale: from },
+      {
+        autoAlpha: 1,
+        scale: 1,
+        duration,
+        ease,
+        clearProps: "opacity,visibility,transform,transition",
+      },
+    );
+  };
+
+  /**
+   * A new line at the place of `next`: it grows from its start, with the arrowhead at its end, and
+   * its label comes in at the end of the move.
+   */
+  const grow = (id: string, next: LineRoute, duration = 0.35): gsap.core.Timeline => {
+    const [start, second] = polylineOf(next.path);
+    if (!start || !second) throw new Error(`The line ${id} has no path.`);
+    // The arrowhead needs a direction, so the first frame has one unit of the line.
+    const length = Math.hypot(second.x - start.x, second.y - start.y) || 1;
+    const tip = {
+      x: start.x + (second.x - start.x) / length,
+      y: start.y + (second.y - start.y) / length,
+    };
+    route(id, { ...next, path: `M ${start.x} ${start.y} L ${tip.x} ${tip.y}` });
+    showLine(id, true);
+    return gsap
+      .timeline()
+      .add(morph(id, next, duration), 0)
+      .add(appear(label(id), { scale: 0.9, duration: 0.2, ease: EASE.enter }), duration * 0.6);
   };
 
   /** Shows or hides a line and its label. */
@@ -255,6 +301,8 @@ export function workflowFlow(root: HTMLElement, cursor: Pointer) {
     glide,
     route,
     morph,
+    appear,
+    grow,
     showLine,
     setTriggered,
     emphasize,

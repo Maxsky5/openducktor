@@ -52,6 +52,16 @@ Build these parts from their replicas. Do not copy their markup, their styles, o
 | The position hints of the session rows and the workspace tiles | `hints` of `NavData`, and `positionHints` of `replicas/shell/position-hints.ts` in the timeline |
 | The Settings dialog over a window | `SettingsDialog` in `replicas/settings` with one pane for each section in `panes`, `RepositoriesPane` for the Repositories section, and `settingsDialog` of `replicas/settings/settings-dialog.ts` in the timeline |
 | The model picker of a composer, a start dialog, or the settings | `ModelTrigger`, `ModelPicker`, and `EffortTrack` in `replicas/models`, with the sample catalogs of `sample/models.ts`, and `modelPicker` of `replicas/models/model-picker.ts` in the timeline. The composer, `ModelFields`, and `RoleDefault` show the trigger |
+| A subagent or a side chat in a panel tab | `ChildSession` and `ChildTab` in `replicas/studio`, with `child-session.ts` in the timeline, and `SubagentCard`, `ModelMention`, and `SessionChip` in `replicas/transcript` |
+| A comment on a passage and the feedback chips | `replicas/feedback` |
+| An HTML preview in a transcript and in full screen | `HtmlPreviewRow` in `replicas/transcript` and `HtmlPreviewDialog` in `replicas/studio` |
+| A file in a panel tab, its menu, and a terminal excerpt | `FileView`, `FileTab`, `FileMenu`, and `TerminalOutput` in `replicas/studio`, and `FileLink` and `ExcerptChip` in `replicas/transcript` |
+| A runtime handoff | `RuntimeHandoff` in `replicas/transcript` with `handoff.ts` in the timeline |
+| The Agent assets page | `replicas/agent-assets` |
+| The control that shares a setting, and the trust review | `SharedModels` and `RepositoryTrust` in `replicas/settings`, with `sharing.ts` in the timeline |
+| The chat of the Workflow designer | `DesignerPanel` in `replicas/workflows` |
+| The snooze menu | `SnoozeMenu` in `replicas/shell` with `snooze-menu.ts` in the timeline |
+| The requests that dock above a composer | `requestStack` of `replicas/studio/requests.ts` in the timeline. `studioRequests` adds the start dialog |
 
 ## Add a scene
 
@@ -67,6 +77,7 @@ Build these parts from their replicas. Do not copy their markup, their styles, o
 
 - A scene that takes data or settings from its host, such as the release version or the size of the tour frame, exports its options type from `view.tsx` and adds it to `OptionsOf` in `src/registry.ts`. Its view reads the `options` prop. Each host passes `options`, and the type requires them when the scene has options.
 - A chapter player, such as `workflow`, exports an object of chapter builders as `build` from `timeline.ts`. Its view renders the `data-chapters` root, and the page styles the tabs. The Astro page script and the React `PageScene` mount it with `mountChapters`. The React `Scene` takes only loop scenes (`LoopSceneName`).
+- An Astro page can show loop scenes in a tab list: a `data-scene-tabs` root with the hooks of `motion/chapters.ts`, where `data-chapter` of each tab and `data-chapter-panel` of each panel hold the name of the scene. The page script of `Scene.astro` then plays the scenes one after the other, and it does not loop them. `apps/marketing-website/src/ui/SceneTabs.astro` is this tab list.
 
 ## Host contract
 
@@ -112,7 +123,7 @@ A film puts scenes of the package together in one long video, for social media a
 | `./styles.css` | The base styles of every scene |
 | `./page-styles` | `pageStyles()`, a build-time function that runs in Bun: the stylesheet files of `PageScene`, for the base styles and for each scene. A host bundles them |
 | `./keys` | The key labels of macOS (`MAC_KEYS`) and of Windows and Linux (`PC_KEYS`) |
-| `./motion/preference` | The reduced motion query and the pause control of the page |
+| `./motion/preference` | The reduced motion query, the pause control of the page, and the check that a view is near the screen |
 | `./motion/state` | `PLAYER_ROOT`, the root of a view that a page player plays, and `MOTION_STATE`, the values of its `data-motion`: `running` while the view plays, and `paused` out of its play zone or while the visitor pauses motion. A root without `data-motion` has no player that plays it |
 | `./motion/gsap`, `./motion/player`, `./motion/once`, `./motion/text`, `./motion/tokens` | GSAP, the page players with their play zones, and the motion helpers that site animations share with the scenes |
 | `./sample/tasks`, `./sample/workspace`, `./sample/chats` | The data of the sample story: the tasks, the workspaces, the task ids, and the session titles. The app tour builds its pictures from them. These modules hold data only and load no React |

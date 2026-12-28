@@ -67,7 +67,7 @@
     .mt-logos[data-runtime="claude"] > .claude-logo,
     .mt-logos[data-runtime="antigravity"] > .antigravity-logo {
       position: static;
-      visibility: visible;
+      visibility: inherit;
     }
     /* The profile: min-w-0 shrink truncate text-foreground/75, then a muted slash. */
     .mt-profile {
@@ -79,7 +79,11 @@
     }
     .mt-slash {
       flex: none;
-      color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+      color: color-mix(
+        in oklab,
+        var(--muted-foreground) min(100%, calc(70% + var(--faint-lift) * 100%)),
+        transparent
+      );
     }
     /* The model gives up its width first: min-w-0 shrink-[1000] truncate. */
     .mt-model {

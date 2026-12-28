@@ -6,6 +6,16 @@ import type { SceneBuilder } from "../motion/scene";
 import type { ChapterBuilders, ChapterSceneName, LoopSceneName } from "../registry";
 import type { SiteSceneName } from "./views";
 import { build as actions } from "../scenes/actions/timeline";
+import { build as agentAssets } from "../scenes/agent-assets/timeline";
+import { build as agentBrowser } from "../scenes/agent-browser/timeline";
+import { build as annotate } from "../scenes/annotate/timeline";
+import { build as anywhere } from "../scenes/anywhere/timeline";
+import { build as delegate } from "../scenes/delegate/timeline";
+import { build as handoff } from "../scenes/handoff/timeline";
+import { build as htmlPreview } from "../scenes/html-preview/timeline";
+import { build as sideChat } from "../scenes/side-chat/timeline";
+import { build as teamShare } from "../scenes/team-share/timeline";
+import { build as workflowDesigner } from "../scenes/workflow-designer/timeline";
 import { build as autopilot } from "../scenes/autopilot/timeline";
 import { build as chat } from "../scenes/chat/timeline";
 import { build as goalMode } from "../scenes/goal-mode/timeline";
@@ -18,7 +28,6 @@ import { build as prompts } from "../scenes/prompts/timeline";
 import { build as runtimes } from "../scenes/runtimes/timeline";
 import { build as usage } from "../scenes/usage/timeline";
 import { build as workflow } from "../scenes/workflow/timeline";
-import { build as workflowEditor } from "../scenes/workflow-editor/timeline";
 
 export const ASTRO_TIMELINES = {
   hero,
@@ -33,7 +42,16 @@ export const ASTRO_TIMELINES = {
   local,
   usage,
   processes,
-  "workflow-editor": workflowEditor,
+  "agent-assets": agentAssets,
+  "agent-browser": agentBrowser,
+  annotate,
+  anywhere,
+  delegate,
+  handoff,
+  "html-preview": htmlPreview,
+  "side-chat": sideChat,
+  "team-share": teamShare,
+  "workflow-designer": workflowDesigner,
 } as const satisfies Record<Extract<LoopSceneName, SiteSceneName>, SceneBuilder<string>>;
 
 /** The chapter builders of each chapter player. */

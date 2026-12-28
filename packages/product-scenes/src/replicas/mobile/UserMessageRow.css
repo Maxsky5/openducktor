@@ -20,6 +20,10 @@
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
+    /* The chips have 4 points over them, past the padding of the bubble, and 8 points under them. */
+    .mob-message-bubble > .mob-feedback {
+      margin: calc(4 * var(--u)) 0 calc(8 * var(--u));
+    }
     .mob-message[data-unread] .mob-message-bubble {
       outline: calc(1 * var(--u)) dashed var(--pending-border);
       outline-offset: calc(-1 * var(--u));

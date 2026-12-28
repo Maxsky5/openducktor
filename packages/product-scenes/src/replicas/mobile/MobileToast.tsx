@@ -1,13 +1,20 @@
-// A toast of the mobile app, as feedback-host.tsx in apps/mobile/src/feedback: a card near the top
-// of the screen, under the tallest top bar, with the icon of its kind on a tinted circle, the
-// message, and the details. A scene finds it by `data-toast` and shows or hides it.
-import { Check, Info, TriangleAlert, X } from "lucide-react";
+// A toast of the mobile app, as feedback-host.tsx and toast-parts.tsx in apps/mobile/src/feedback:
+// a card near the top of the screen, under the tallest top bar. The first line holds the icon of
+// its kind, the title, and Dismiss. The details start under the title. A scene finds the toast by
+// `data-toast` and shows or hides it.
+import { Check, CircleAlert, Info, TriangleAlert, X } from "lucide-react";
 import type { ReactElement } from "react";
 import "./MobileToast.css";
 
 type ToastKind = "success" | "info" | "warning" | "error";
 
-const ICONS = { success: Check, info: Info, warning: TriangleAlert, error: X } as const;
+/** The icon of each kind, as KIND_ICONS of feedback-host.tsx names it. */
+export const TOAST_ICONS = {
+  success: Check,
+  info: Info,
+  warning: TriangleAlert,
+  error: CircleAlert,
+} as const;
 
 type MobileToastProps = {
   kind: ToastKind;
@@ -25,16 +32,19 @@ export function MobileToast({
   toast,
   hidden,
 }: MobileToastProps): ReactElement {
-  const Icon = ICONS[kind];
+  const Icon = TOAST_ICONS[kind];
   return (
     <div className="mob-toast" data-kind={kind} hidden={hidden} data-toast={toast}>
-      <span className="mob-toast-icon">
-        <Icon />
-      </span>
-      <span className="mob-toast-body">
-        <strong>{message}</strong>
-        {description && <span>{description}</span>}
-      </span>
+      <div className="mob-toast-head">
+        <span className="mob-toast-icon">
+          <Icon />
+        </span>
+        <strong className="mob-toast-title">{message}</strong>
+        <span className="mob-toast-close">
+          <X />
+        </span>
+      </div>
+      {description && <p className="mob-toast-details">{description}</p>}
     </div>
   );
 }

@@ -1,0 +1,145 @@
+@layer views {
+  :where(.stage) {
+    .gt-track {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: calc(24 * var(--u));
+      align-items: center;
+      height: calc(64 * var(--u));
+      padding: 0 calc(4 * var(--u));
+    }
+    /* The person who works now has the brand avatar. */
+    .gt-person {
+      display: flex;
+      align-items: center;
+      gap: calc(10 * var(--u));
+      width: calc(176 * var(--u));
+      transition: opacity 300ms ease;
+    }
+    .gt-person:last-child {
+      flex-direction: row-reverse;
+      text-align: right;
+    }
+    .gt-person[data-away] {
+      opacity: 0.55;
+    }
+    .gt-avatar {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: calc(34 * var(--u));
+      height: calc(34 * var(--u));
+      border: calc(1 * var(--u)) solid transparent;
+      border-radius: 50%;
+      background: var(--primary);
+      color: var(--primary-foreground);
+      font-size: calc(14 * var(--u));
+      font-weight: 600;
+      transition:
+        background-color 300ms ease,
+        color 300ms ease;
+    }
+    .gt-person[data-away] > .gt-avatar {
+      border-color: var(--input);
+      background: var(--card);
+      color: var(--foreground);
+    }
+    .gt-who {
+      display: grid;
+      min-width: 0;
+    }
+    .gt-who > b {
+      font-size: calc(14 * var(--u));
+      font-weight: 600;
+      line-height: calc(18 * var(--u));
+    }
+    .gt-track small {
+      color: var(--muted-foreground);
+      font-size: calc(11.5 * var(--u));
+      line-height: calc(16 * var(--u));
+      white-space: nowrap;
+    }
+    /* The line runs through the middle of the track, and the words sit under it. */
+    .gt-line {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: center;
+      height: calc(34 * var(--u));
+    }
+    .gt-segment {
+      position: relative;
+      display: block;
+      height: calc(2 * var(--u));
+      border-radius: 999px;
+      background: var(--input);
+    }
+    .gt-segment > i {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: var(--primary-emphasis);
+      transform-origin: 0 50%;
+    }
+    .gt-segment > small,
+    .gt-remote > small {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+    /* The name of a command sits in the middle of the part that the file on the remote does not
+       cover: half of the pill less half of the node. */
+    .gt-segment > small {
+      --covered: calc((var(--pill-width) - 30) * 0.5 * var(--u));
+      top: calc(6 * var(--u));
+      left: calc((100% - var(--covered)) * 0.5);
+      color: var(--foreground);
+    }
+    .gt-segment[data-git-step="pull"] > small {
+      left: calc((100% + var(--covered)) * 0.5);
+    }
+    /* The remote branch: a node on the line, which the file covers when it is there. */
+    .gt-remote {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: calc(30 * var(--u));
+      height: calc(30 * var(--u));
+      border: calc(2 * var(--u)) solid var(--input);
+      border-radius: 50%;
+      background: var(--card);
+      color: var(--muted-foreground);
+    }
+    .gt-remote > .lucide {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    .gt-remote > small {
+      top: calc(32 * var(--u));
+    }
+    /* A narrow stage has room for the names only. */
+    @container stage (width <= 500px) {
+      .gt-track {
+        gap: calc(10 * var(--u));
+      }
+      .gt-person {
+        flex-direction: column;
+        gap: calc(2 * var(--u));
+        width: calc(44 * var(--u));
+      }
+      .gt-person:last-child {
+        flex-direction: column;
+      }
+      .gt-avatar {
+        width: calc(28 * var(--u));
+        height: calc(28 * var(--u));
+      }
+      .gt-who > small {
+        display: none;
+      }
+      .gt-track small {
+        font-size: calc(10.5 * var(--u));
+      }
+    }
+  }
+}

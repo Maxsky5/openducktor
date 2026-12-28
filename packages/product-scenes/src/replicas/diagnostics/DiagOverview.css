@@ -8,7 +8,11 @@
       padding: calc(16 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(16 * var(--u));
-      background: color-mix(in oklab, var(--muted) 40%, transparent);
+      background: color-mix(
+        in oklab,
+        var(--well) min(100%, calc(40% + var(--faint-lift) * 100%)),
+        transparent
+      );
       color: var(--foreground);
     }
     .diag-overview[data-tone="healthy"] {
@@ -41,10 +45,13 @@
     .diag-overview p {
       font-size: calc(14 * var(--u));
       font-weight: 600;
+      line-height: calc(20 * var(--u));
     }
     .diag-overview small {
       display: block;
+      margin-top: calc(4 * var(--u));
       font-size: calc(12 * var(--u));
+      line-height: calc(16 * var(--u));
       opacity: 0.8;
     }
   }

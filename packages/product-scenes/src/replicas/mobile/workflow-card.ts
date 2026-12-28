@@ -1,10 +1,11 @@
-// The steps of the workflow tool cards of WorkflowToolCard.tsx in a mobile session. As the
-// transcript of the app adds a row, a card shows at once when its call starts, in the colors of a
-// running call. When the call ends, the card takes the colors of a call that ended, and the pull
-// request that the call saved shows at once: WorkflowToolRow of workflow-tool-row.tsx renders each
-// phase without a transition.
+// The steps of the workflow tool cards of WorkflowToolCard.tsx in a mobile session. A card fades
+// and rises in when its call starts, as each row that comes live, in the colors of a running call.
+// When the call ends, the card takes the colors of a call that ended, and the pull request that the
+// call saved shows at once: WorkflowToolRow of workflow-tool-row.tsx renders each phase without a
+// transition.
 import { must } from "../../motion/dom";
 import type { Scene } from "../../motion/scene";
+import { riseRow } from "./arrivals";
 import type { WorkflowPhase } from "./WorkflowToolCard";
 
 /** The steps that change the workflow cards. */
@@ -29,6 +30,7 @@ export function workflowCards(scene: Scene, screen: HTMLElement): WorkflowCardSt
     scene.at(at, () => {
       card.dataset.phase = "executing" satisfies WorkflowPhase;
       card.hidden = false;
+      scene.run(riseRow(card));
     });
     scene.at(at + runs, () => {
       card.dataset.phase = "completed" satisfies WorkflowPhase;

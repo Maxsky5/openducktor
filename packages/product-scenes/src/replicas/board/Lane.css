@@ -164,10 +164,6 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    /* A dark count has no fill: its edge and text take the lane hue, as task-status-presentation.ts. */
-    :where([data-theme="dark"]) & .lane-count {
-      background: transparent;
-    }
     .lane-count {
       display: inline-flex;
       align-items: center;
@@ -181,13 +177,18 @@
       font-weight: 600;
       white-space: nowrap;
     }
+    /* A dark count has no fill: its edge and text take the lane hue, as
+       task-status-presentation.ts. */
+    :where([data-theme="dark"]) & .lane-count {
+      background: transparent;
+    }
     .lane-body {
       display: flex;
       flex-direction: column;
       gap: calc(12 * var(--u));
       padding: calc(12 * var(--u));
     }
-    .lane-rail {
+    .lane-side {
       display: none;
     }
     /* LaneEmptyState: min-h-28 rounded-xl border-dashed px-4, bg-card/80, and a 16px Inbox icon. */
@@ -245,7 +246,9 @@
       margin-bottom: calc(2 * var(--u));
       border-radius: 50%;
       background: var(--lane-500);
-      box-shadow: 0 0 0 calc(2 * var(--u)) var(--background);
+      box-shadow:
+        0 0 0 calc(2 * var(--u)) var(--background),
+        var(--shadow-sm);
       color: var(--background);
       font-size: calc(10 * var(--u));
       font-weight: 600;
@@ -253,17 +256,42 @@
     .lane[data-collapsed] .lane-dot {
       display: grid;
     }
-    .lane[data-collapsed] .lane-rail {
-      display: block;
+    /* The body of a collapsed lane: flex-1 gap-3 px-1.5 py-4, with the vertical lane title,
+       max-h-64 text-xs text-foreground/75, and the faint line in the lane hue below it. */
+    .lane[data-collapsed] .lane-side {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      align-items: center;
+      gap: calc(12 * var(--u));
+      padding: calc(16 * var(--u)) calc(6 * var(--u));
+    }
+    .lane-side-name {
+      max-height: calc(256 * var(--u));
+      overflow: hidden;
+      color: color-mix(in oklab, var(--foreground) 75%, transparent);
+      font-size: calc(12 * var(--u));
+      font-weight: 600;
+      line-height: calc(16 * var(--u));
+      letter-spacing: calc(0.3 * var(--u));
+      text-overflow: ellipsis;
+      text-transform: uppercase;
+      white-space: nowrap;
+      writing-mode: vertical-rl;
+    }
+    :where([data-theme="dark"]) & .lane-side-name {
+      color: var(--foreground);
+    }
+    .lane-rail {
+      flex: 1;
       width: calc(4 * var(--u));
-      height: calc(276 * var(--u));
-      margin: calc(20 * var(--u)) auto 0;
       border-radius: 999px;
       background: var(--lane-500);
       opacity: 0.25;
     }
-    /* A faint hue line looks dark and dull on black, so a dark collapsed lane keeps only its bar and disc. */
-    :where([data-theme="dark"]) & .lane[data-collapsed] .lane-rail {
+    /* A faint hue line looks dark and dull on black, so a dark collapsed lane keeps only its bar
+       and disc. */
+    :where([data-theme="dark"]) & .lane-rail {
       display: var(--rail-display);
     }
   }

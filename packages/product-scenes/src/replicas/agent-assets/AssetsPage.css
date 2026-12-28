@@ -1,0 +1,111 @@
+@layer replica {
+  :where(.stage) {
+    /* The page: flex flex-col gap-4 p-4. The header and its rows also have gap-4. */
+    .aa-page {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      gap: calc(16 * var(--u));
+      min-width: 0;
+      min-height: 0;
+      padding: calc(16 * var(--u));
+      background: var(--sidebar);
+      color: var(--foreground);
+    }
+    .aa-title {
+      display: flex;
+      flex: none;
+      flex-direction: column;
+      gap: calc(2 * var(--u));
+      min-width: 0;
+    }
+    .aa-title strong {
+      display: block;
+      font-size: calc(18 * var(--u));
+      font-weight: 600;
+      line-height: calc(28 * var(--u));
+    }
+    .aa-title p {
+      color: var(--muted-foreground);
+      font-size: calc(14 * var(--u));
+      line-height: calc(20 * var(--u));
+    }
+    /* flex flex-wrap items-center justify-between gap-3. */
+    .aa-bar {
+      display: flex;
+      flex: none;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: calc(12 * var(--u));
+    }
+    /* TabsList, variant segmented: h-9 gap-1 p-1 rounded-lg bg-segmented-track. */
+    .aa-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(4 * var(--u));
+      height: calc(36 * var(--u));
+      padding: calc(4 * var(--u));
+      border-radius: calc(12 * var(--u));
+      background: var(--segmented-track);
+    }
+    /* TabsTrigger: h-7 gap-2 rounded-md border border-transparent px-3 text-xs font-medium. */
+    .aa-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      height: calc(28 * var(--u));
+      padding: 0 calc(12 * var(--u));
+      border: calc(1 * var(--u)) solid transparent;
+      border-radius: calc(10 * var(--u));
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      font-weight: 500;
+      line-height: calc(16 * var(--u));
+      white-space: nowrap;
+    }
+    .aa-tab[data-hover] {
+      color: var(--foreground);
+    }
+    .aa-tab[data-checked] {
+      border-color: var(--segmented-selected-border);
+      background: var(--segmented-selected);
+      box-shadow: var(--shadow-sm);
+      color: var(--segmented-selected-foreground);
+    }
+    .aa-tab > span {
+      color: var(--muted-foreground);
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
+    }
+    /* flex-[1_1_22rem] items-center justify-end gap-2. */
+    .aa-tools {
+      display: flex;
+      flex: 1 1 calc(352 * var(--u));
+      align-items: center;
+      gap: calc(8 * var(--u));
+      min-width: 0;
+    }
+    /* ToolbarSearchField, size lg: pl-9 pr-10, with a size-4 icon at left-3. */
+    .aa-search {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+    }
+    .aa-search > .lucide {
+      position: absolute;
+      top: calc(10 * var(--u));
+      left: calc(12 * var(--u));
+      color: var(--muted-foreground);
+    }
+    .aa-search > .ui-input {
+      padding-left: calc(36 * var(--u));
+    }
+    .aa-new.ui-button {
+      gap: calc(6 * var(--u));
+    }
+    .aa-pane {
+      flex: 1;
+      min-height: 0;
+    }
+  }
+}

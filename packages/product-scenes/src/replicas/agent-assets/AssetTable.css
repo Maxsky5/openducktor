@@ -1,0 +1,251 @@
+@layer replica {
+  :where(.stage) {
+    /* TableFrame: max-h-full overflow-auto rounded-lg border border-border bg-card, with the color of
+       the header behind its corners. */
+    .aa-table {
+      max-height: 100%;
+      overflow: hidden;
+      border: calc(1 * var(--u)) solid var(--border);
+      border-radius: calc(12 * var(--u));
+      background: linear-gradient(var(--muted), var(--muted)) no-repeat 0 0 / 100%
+        calc(40 * var(--u)) var(--card);
+    }
+    .aa-table ul {
+      list-style: none;
+    }
+    /* GRID: gap-x-3 with one wide column for the name and one column for each runtime. */
+    .aa-head,
+    .aa-row {
+      display: grid;
+      grid-template-columns: minmax(calc(160 * var(--u)), 3fr) repeat(
+          4,
+          minmax(calc(56 * var(--u)), 1fr)
+        );
+      column-gap: calc(12 * var(--u));
+      align-items: center;
+      border-bottom: calc(1 * var(--u)) solid var(--border);
+    }
+    /* TableHeader: h-10 px-3 text-xs font-medium text-muted-foreground bg-table-header. */
+    .aa-head {
+      height: calc(40 * var(--u));
+      padding: 0 calc(12 * var(--u));
+      background: var(--table-header);
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      font-weight: 500;
+      line-height: calc(16 * var(--u));
+    }
+    .aa-head-name {
+      padding-left: calc(24 * var(--u));
+    }
+    .aa-head-runtime {
+      display: flex;
+      align-items: center;
+      gap: calc(6 * var(--u));
+      min-width: 0;
+    }
+    .aa-head-runtime > .runtime-logo {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    .aa-head-runtime > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    /* AgentAssetTableRow: px-3 py-2, with hover:bg-muted/30 on the row under the pointer. */
+    .aa-row {
+      padding: calc(8 * var(--u)) calc(12 * var(--u));
+      transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .aa-row:last-child {
+      border-bottom: 0;
+    }
+    .aa-row[data-hover] {
+      background: color-mix(in oklab, var(--muted) 30%, transparent);
+    }
+    .aa-name {
+      display: flex;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      min-width: 0;
+      min-height: calc(32 * var(--u));
+    }
+    .aa-name > .lucide {
+      flex: none;
+      color: var(--muted-foreground);
+    }
+    .aa-name > b {
+      overflow: hidden;
+      font-size: calc(14 * var(--u));
+      font-weight: 500;
+      line-height: calc(20 * var(--u));
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .aa-chips {
+      display: flex;
+      flex: none;
+      gap: calc(4 * var(--u));
+    }
+    /* Chip: h-5 gap-1 rounded-md border bg-muted/40 px-1.5 text-[11px] font-medium leading-none. */
+    .aa-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(4 * var(--u));
+      height: calc(20 * var(--u));
+      padding: 0 calc(6 * var(--u));
+      border: calc(1 * var(--u)) solid var(--border);
+      border-radius: calc(10 * var(--u));
+      background: color-mix(in oklab, var(--muted) 40%, transparent);
+      color: var(--muted-foreground);
+      font-size: calc(11 * var(--u));
+      font-weight: 500;
+      line-height: 1;
+    }
+    .aa-chip > .lucide {
+      width: calc(12 * var(--u));
+      height: calc(12 * var(--u));
+    }
+    /* The description: col-[1/-2] -mt-1 max-w-[90ch] pl-6 text-xs leading-5 truncate. */
+    .aa-row > p {
+      grid-column: 1 / -2;
+      max-width: 90ch;
+      margin-top: calc(-4 * var(--u));
+      padding-left: calc(24 * var(--u));
+      overflow: hidden;
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      line-height: calc(20 * var(--u));
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .aa-cell {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+      min-height: calc(32 * var(--u));
+    }
+    /* PresentCell: gap-2 with the switch in a w-12 slot, in a cell of 8.5rem or more. */
+    .aa-present {
+      display: flex;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      min-width: 0;
+    }
+    .aa-switch {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      width: calc(48 * var(--u));
+    }
+    /* StatusLabel: gap-1.5 text-xs text-muted-foreground, with a size-1.5 dot. */
+    .aa-connection {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(6 * var(--u));
+      min-width: 0;
+      color: var(--muted-foreground);
+      font-size: calc(12 * var(--u));
+      line-height: calc(16 * var(--u));
+      white-space: nowrap;
+    }
+    .aa-connection > i {
+      flex: none;
+      width: calc(6 * var(--u));
+      height: calc(6 * var(--u));
+      border-radius: 50%;
+      background: var(--success-accent);
+    }
+    .aa-connection > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    /* SignInButton: h-6 gap-1 px-2 text-xs, with a size-3 icon. */
+    .aa-sign-in {
+      gap: calc(4 * var(--u));
+    }
+    .aa-sign-in > .lucide {
+      width: calc(12 * var(--u));
+      height: calc(12 * var(--u));
+    }
+    /* The add button: -ml-[7px] size-7 border border-dashed border-transparent, and the row under
+       the pointer shows its border. */
+    .aa-add {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: calc(28 * var(--u));
+      height: calc(28 * var(--u));
+      margin-left: calc(-7 * var(--u));
+      border: calc(1 * var(--u)) dashed transparent;
+      border-radius: calc(10 * var(--u));
+      color: var(--muted-foreground);
+    }
+    .aa-row[data-hover] .aa-add {
+      border-color: var(--border);
+    }
+    .aa-add > .lucide {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    .aa-none {
+      color: color-mix(in oklab, var(--muted-foreground) 35%, transparent);
+      font-size: calc(14 * var(--u));
+      line-height: calc(20 * var(--u));
+    }
+    /* LockedSwitch: the track at bg-switch-checked/60, and a lock in the thumb. */
+    .aa-locked {
+      display: inline-flex;
+      align-items: center;
+      width: calc(36 * var(--u));
+      height: calc(20 * var(--u));
+      border: calc(2 * var(--u)) solid transparent;
+      border-radius: 999px;
+      background: color-mix(in oklab, var(--switch-checked) 60%, transparent);
+      box-shadow: var(--shadow-xs);
+    }
+    .aa-locked > span {
+      display: grid;
+      place-items: center;
+      width: calc(16 * var(--u));
+      height: calc(16 * var(--u));
+      border-radius: 50%;
+      background: var(--switch-thumb);
+      box-shadow: var(--shadow-lg);
+      color: var(--muted-foreground);
+      transform: translateX(calc(16 * var(--u)));
+    }
+    .aa-locked .lucide {
+      width: calc(10 * var(--u));
+      height: calc(10 * var(--u));
+      stroke-width: 2.5;
+    }
+    /*
+     * A tablet stage has columns of less than 8.5rem, so a cell shows only the dot of its
+     * connection, as in the app. The cell has no room for Sign in, so the copy leaves it out.
+     */
+    @container stage (width <= 959px) {
+      .aa-connection > span,
+      .aa-sign-in.ui-button {
+        display: none;
+      }
+      .aa-present {
+        gap: calc(6 * var(--u));
+      }
+      .aa-switch {
+        width: auto;
+      }
+    }
+    /*
+     * A phone stage has columns of less than 5rem, so the header shows only the icons of the
+     * runtimes. A name of less than 12rem shows no chip.
+     */
+    @container stage (width <= 500px) {
+      .aa-head-runtime > span,
+      .aa-chips {
+        display: none;
+      }
+    }
+  }
+}

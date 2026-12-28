@@ -3,6 +3,7 @@
 // action, as the Add repository actions section of the docs adds it. Sources:
 // docs/interactive-terminal-architecture.md and terminal-session-producer.ts.
 import type { RepoAction } from "./actions";
+import { taskId } from "./workspace";
 import { WORKTREE_PATH } from "./worktree";
 
 /** The repository actions of the scenes. Test is the default action, so the top bar runs it. */
@@ -20,5 +21,6 @@ export const TERMINAL_ACTIONS = {
 /** The first title of a terminal is its start directory: the worktree of the task. */
 export const SHELL_LABEL = WORKTREE_PATH;
 
-/** The default zsh prompt of macOS: the user, the host, and the current folder. */
-export const PROMPT = "sam@mac fieldnotes-k3x9 % ";
+/** The default zsh prompt of macOS in the worktree of a task: the user, the host, and the folder. */
+export const promptOf = (task: string): string => `sam@mac ${taskId(task)} % `;
+export const PROMPT = promptOf("k3x9");

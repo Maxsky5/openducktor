@@ -1,7 +1,7 @@
 @layer replica {
   :where(.stage) {
     /* A badge of a task card. The tone gives the colors of a task kind, a priority, a QA verdict, or
-       a pull request. */
+       the merge of the task branch. */
     .badge {
       display: inline-flex;
       align-items: center;
@@ -18,7 +18,7 @@
     }
     /* A dark chip is a 500 shade at 25% with light text and no gray fill, as in
        kanban-task-badge-model.ts. A Task badge is emerald. */
-    :where([data-theme="dark"]) & .badge {
+    :where([data-theme="dark"]) & .badge:not([data-tone]) {
       border-color: color-mix(in oklab, var(--emerald-800) var(--chip-edge), transparent);
       background: color-mix(in oklab, var(--emerald-500) var(--chip-fill), transparent);
       color: var(--emerald-300);
@@ -26,16 +26,6 @@
     .badge .lucide {
       width: calc(12 * var(--u));
       height: calc(12 * var(--u));
-    }
-    /* A dark issue type icon is the 400 shade, a step brighter than its text. */
-    :where([data-theme="dark"]) & .badge .lucide {
-      color: var(--emerald-400);
-    }
-    :where([data-theme="dark"]) & .badge[data-tone="bug"] .lucide {
-      color: var(--rose-400);
-    }
-    :where([data-theme="dark"]) & .badge[data-tone="feature"] .lucide {
-      color: var(--sky-400);
     }
     .badge i {
       width: calc(6 * var(--u));
@@ -115,18 +105,10 @@
       color: var(--success-surface-foreground);
       font-weight: 500;
     }
-    .badge[data-tone="pr"] {
-      border-color: var(--border);
-      background: var(--card);
-      color: var(--muted-foreground);
-    }
-    .badge[data-tone="pr"] .lucide:first-child {
-      width: calc(14 * var(--u));
-      height: calc(14 * var(--u));
-      color: var(--green-700);
-    }
-    .badge[data-tone="pr"][data-merged] .lucide:first-child {
-      color: var(--violet-600);
+    /* The pull request link of a card is a badge of its own, with the 1.5 line height of the page. */
+    .pr-badge {
+      display: inline-flex;
+      line-height: 1.5;
     }
   }
 }

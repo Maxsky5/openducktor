@@ -4,6 +4,7 @@
 import type { NavEntry } from "../../replicas/shell/nav";
 import type { StartupStep } from "../../replicas/studio/StartupProgress";
 import { NAV_SESSIONS } from "../../sample/nav";
+import { catFile } from "../../sample/calls";
 import type { Session } from "../../sample/sessions";
 import type { ChatTask } from "../../replicas/tasks/model";
 import { TASKS } from "../../sample/tasks";
@@ -26,6 +27,21 @@ export const CHAT_SESSION = {
   speed: "fast",
 } satisfies Session;
 
+/** The turn before the scene: the visitor asks what the export needs. Backticks mark inline code. */
+export const FIRST_TURN = {
+  time: "10:22:36 AM",
+  message: "What do we need to export a notebook?",
+  calls: [
+    catFile("first-store", "src/notes/store.ts", "8ms", "10:22:41 AM"),
+    catFile("first-menu", "src/ui/notebook-menu.tsx", "7ms", "10:22:43 AM"),
+  ],
+  worked: "12s",
+  reply:
+    "Three parts: a Markdown file with the notes, a PDF file, and an Export item in the notebook menu. The notes are already Markdown in `src/notes/store.ts`, so the first part is small.",
+} as const;
+
+/** The context use after the first turn, in percent of the window. */
+export const FIRST_USED = 3.6;
 /** The context use after the task search, in percent of the window. */
 export const SEARCH_USED = 4.8;
 

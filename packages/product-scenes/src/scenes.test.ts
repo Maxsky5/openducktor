@@ -33,7 +33,6 @@ type SceneWithOptions = {
 const OPTIONS = {
   hero: { version: "1.0.0" },
   palette: { version: "1.0.0" },
-  chat: { compact: false },
 } satisfies { [Name in SceneWithOptions]: SceneOptions<Name> };
 
 /** The options of the scene `name`. A scene without an entry in OPTIONS takes no options. */

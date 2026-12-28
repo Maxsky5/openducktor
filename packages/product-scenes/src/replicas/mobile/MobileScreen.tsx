@@ -24,7 +24,7 @@ export function MobileScreen({
   children,
 }: MobileScreenProps): ReactElement {
   return (
-    <section
+    <div
       className={classes("mob-screen", className)}
       data-screen={id}
       data-background={background}
@@ -32,6 +32,6 @@ export function MobileScreen({
       hidden={hidden}
     >
       {children}
-    </section>
+    </div>
   );
 }

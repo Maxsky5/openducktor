@@ -1,12 +1,40 @@
 @layer replica {
   :where(.stage) {
-    /* The launcher: h-full overflow-y-auto bg-card p-4, and a grid of
+    /* The launcher: h-full bg-panel with p-4 around the search and around the cards, and a grid of
        repeat(auto-fill, minmax(15rem, 1fr)) with gap-3. */
     .pl {
+      display: flex;
+      flex-direction: column;
+      gap: calc(16 * var(--u));
       height: 100%;
       padding: calc(16 * var(--u));
       overflow: hidden;
       background: var(--panel);
+    }
+    /* The search field: h-8 w-full pl-8 text-sm, with the icon at left-2.5. It has the focus, so its
+       border is the ring color. */
+    .pl-search {
+      display: flex;
+      flex: none;
+      align-items: center;
+      height: calc(32 * var(--u));
+      padding: 0 calc(9 * var(--u));
+      border: calc(1 * var(--u)) solid var(--ring);
+      border-radius: calc(10 * var(--u));
+      background: var(--card);
+      box-shadow: var(--shadow-sm);
+      color: var(--muted-foreground);
+      font-size: calc(14 * var(--u));
+    }
+    .pl-search > .lucide {
+      flex: none;
+      margin-right: calc(6 * var(--u));
+    }
+    .pl-search .typed::after {
+      width: calc(1 * var(--u));
+      height: calc(18 * var(--u));
+      margin: 0;
+      vertical-align: middle;
     }
     .pl-grid {
       display: grid;
@@ -23,7 +51,7 @@
       gap: calc(14 * var(--u));
       padding: calc(14 * var(--u)) calc(40 * var(--u)) calc(14 * var(--u)) calc(14 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
-      border-radius: calc(14 * var(--u));
+      border-radius: calc(16 * var(--u));
       background: color-mix(in oklab, var(--muted) 20%, transparent);
       transition:
         background-color 150ms ease-out,
@@ -41,7 +69,7 @@
       place-items: center;
       width: calc(40 * var(--u));
       height: calc(40 * var(--u));
-      border-radius: calc(10 * var(--u));
+      border-radius: calc(12 * var(--u));
       background: var(--muted);
       box-shadow: inset 0 0 0 calc(1 * var(--u)) var(--border);
       color: var(--muted-foreground);

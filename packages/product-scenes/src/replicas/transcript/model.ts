@@ -41,10 +41,20 @@ export type CallData = Call & { id: string };
 
 /**
  * The icon of an ODT tool card: a saved document, a saved free artifact, a review verdict, a
- * workflow event, or a pull request. Sources: agent-chat-artifact-tool-message.tsx and
+ * workflow event, or a pull request. A Workflow designer card takes the icon of the part of the
+ * editor that it changes. Sources: agent-chat-artifact-tool-message.tsx and
  * agent-chat-tool-icon.tsx.
  */
-export type WorkflowIcon = "document" | "free" | "review_failed" | "workflow" | "pull_request";
+export type WorkflowIcon =
+  | "document"
+  | "free"
+  | "review_failed"
+  | "workflow"
+  | "pull_request"
+  | "states"
+  | "transitions"
+  | "steps"
+  | "roles";
 
 /**
  * The answer of one question of a question tool. A tool with several questions shows the label of
@@ -57,7 +67,10 @@ export type Answer = { label: string; answer: string };
  * as one tool run.
  */
 export type Row =
-  | { kind: "user"; id: string; time: string; text: string }
+  /** A user message. With `goal`, it is a /goal message, which starts with the goal chip. */
+  | { kind: "user"; id: string; time: string; text: string; goal?: true }
+  /** A user message that carries only a comment on diff lines, which shows as its chip. */
+  | { kind: "diff_comment"; id: string; time: string; target: string; text: string }
   | ({ kind: "call" } & CallData)
   | {
       kind: "question";

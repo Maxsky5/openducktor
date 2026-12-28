@@ -29,6 +29,20 @@ export const OUTLINE_TEXT = {
   noTrigger: "No trigger yet",
 } as const;
 
+/**
+ * A route under a transition, as keepNames of outline-panel.tsx writes it: a line breaks only
+ * between state names, and the arrow stays with its target.
+ */
+export function routeText(route: string): string {
+  return route
+    .split(/( → |, )/)
+    .map((part) => {
+      if (part === " → ") return " →\u00a0";
+      return part === ", " ? part : part.replaceAll(" ", "\u00a0");
+    })
+    .join("");
+}
+
 /** The sections of the element list, in their order. */
 export const OUTLINE_SECTIONS = {
   states: "States",

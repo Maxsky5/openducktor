@@ -2,9 +2,9 @@
 // packages/frontend/src/features/workflows/editor. The tone tile with the icon of the state, the
 // label, and the four connection dots of React Flow handles. The box sits at
 // its flow position in `--x` and `--y`. A scene sets `data-emphasis`, `data-hover` while the
-// pointer rests on the box, `data-drop` while a new transition can end on it, and `data-active` on
-// the dot under the pointer.
-import { CircleCheckBig, Columns3, Inbox } from "lucide-react";
+// pointer rests on the box, `data-drop` while a new transition can end on it, `data-active` on
+// the dot under the pointer, and shows the marker of a warning with `hidden`.
+import { AlertTriangle, CircleCheckBig, Columns3, Inbox } from "lucide-react";
 import type { CSSProperties, ReactElement } from "react";
 import type { Point } from "../../motion/offset";
 import { type CanvasState, type StateIcon, stateIcon } from "./model";
@@ -29,6 +29,9 @@ export function StateNode({ state, at }: StateNodeProps): ReactElement {
         <Icon />
       </span>
       <span className="wfe-node-label">{state.label}</span>
+      <span className="wfe-node-problem" data-node-problem="" hidden>
+        <AlertTriangle />
+      </span>
       {SIDES.map((side) => (
         <i className="wfe-node-dot" data-side={side} key={side} />
       ))}

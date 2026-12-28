@@ -92,6 +92,7 @@
       font-weight: 500;
       line-height: 1.25;
       text-align: center;
+      white-space: nowrap;
     }
     .sbc-label b {
       padding: 0 calc(6 * var(--u));

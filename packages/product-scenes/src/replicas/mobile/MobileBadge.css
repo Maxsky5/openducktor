@@ -1,13 +1,12 @@
 @layer replica {
   :where(.stage) {
-    /* The badge of apps/mobile/src/ui/badge.tsx in the tones of theme/tokens.ts: a light theme
-       badge has the 50 wash, the 200 outline, and the 700 text of its family. A dark theme badge
-       has an opaque fill of its 500 color at 30% on the page color, an edge in the fill, and the
-       300 text, as the desktop task status badge. */
+    /* The badge of apps/mobile/src/ui/badge.tsx in the badge colors of theme/tokens.ts: each tone
+       takes the `*-badge`, `*-badge-border`, and `*-badge-foreground` tokens of its status family,
+       as the desktop task status badge. */
     .mob-badge {
-      --tone: var(--muted);
-      --tone-border: var(--border);
-      --tone-text: var(--m-secondary);
+      --tone: var(--neutral-badge);
+      --tone-border: var(--neutral-badge-border);
+      --tone-text: var(--neutral-badge-foreground);
       display: inline-flex;
       flex: 0 0 auto;
       align-items: center;
@@ -24,74 +23,36 @@
       white-space: nowrap;
     }
     .mob-badge[data-status="spec_ready"] {
-      --tone: var(--violet-50);
-      --tone-border: var(--violet-200);
-      --tone-text: var(--violet-700);
-    }
-    .mob-badge[data-status="ready_for_dev"] {
-      --tone: var(--sky-50);
-      --tone-border: var(--sky-200);
-      --tone-text: var(--sky-700);
-    }
-    .mob-badge[data-status="in_progress"] {
-      --tone: var(--amber-50);
-      --tone-border: var(--amber-200);
-      --tone-text: var(--amber-700);
-    }
-    .mob-badge[data-status="blocked"] {
-      --tone: var(--rose-50);
-      --tone-border: var(--rose-200);
-      --tone-text: var(--rose-700);
-    }
-    .mob-badge[data-status="ai_review"] {
-      --tone: var(--indigo-50);
-      --tone-border: var(--indigo-200);
-      --tone-text: var(--indigo-700);
-    }
-    .mob-badge[data-status="human_review"] {
-      --tone: var(--cyan-50);
-      --tone-border: var(--cyan-200);
-      --tone-text: var(--cyan-700);
-    }
-    .mob-badge[data-status="closed"] {
-      --tone: var(--green-50);
-      --tone-border: var(--green-200);
-      --tone-text: var(--green-700);
-    }
-    :where([data-theme="dark"]) & .mob-badge {
-      --tone-border: var(--tone);
-    }
-    :where([data-theme="dark"]) & .mob-badge[data-status="spec_ready"] {
       --tone: var(--pending-badge);
       --tone-border: var(--pending-badge-border);
       --tone-text: var(--pending-badge-foreground);
     }
-    :where([data-theme="dark"]) & .mob-badge[data-status="ready_for_dev"] {
+    .mob-badge[data-status="ready_for_dev"] {
       --tone: var(--info-badge);
       --tone-border: var(--info-badge-border);
       --tone-text: var(--info-badge-foreground);
     }
-    :where([data-theme="dark"]) & .mob-badge[data-status="in_progress"] {
+    .mob-badge[data-status="in_progress"] {
       --tone: var(--warning-badge);
       --tone-border: var(--warning-badge-border);
       --tone-text: var(--warning-badge-foreground);
     }
-    :where([data-theme="dark"]) & .mob-badge[data-status="blocked"] {
+    .mob-badge[data-status="blocked"] {
       --tone: var(--destructive-badge);
       --tone-border: var(--destructive-badge-border);
       --tone-text: var(--destructive-badge-foreground);
     }
-    :where([data-theme="dark"]) & .mob-badge[data-status="ai_review"] {
+    .mob-badge[data-status="ai_review"] {
       --tone: var(--review-badge);
       --tone-border: var(--review-badge-border);
       --tone-text: var(--review-badge-foreground);
     }
-    :where([data-theme="dark"]) & .mob-badge[data-status="human_review"] {
+    .mob-badge[data-status="human_review"] {
       --tone: var(--approval-badge);
       --tone-border: var(--approval-badge-border);
       --tone-text: var(--approval-badge-foreground);
     }
-    :where([data-theme="dark"]) & .mob-badge[data-status="closed"] {
+    .mob-badge[data-status="closed"] {
       --tone: var(--success-badge);
       --tone-border: var(--success-badge-border);
       --tone-text: var(--success-badge-foreground);

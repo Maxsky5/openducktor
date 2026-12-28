@@ -1,0 +1,27 @@
+@layer replica {
+  :where(.stage) {
+    /* inline-flex w-max items-baseline gap-1 text-sm font-bold text-transcript-file-link-foreground,
+       with the icon in the middle of the line at 1em wide. */
+    .model-mention {
+      display: inline-flex;
+      align-items: baseline;
+      gap: calc(4 * var(--u));
+      color: var(--transcript-file-link-foreground);
+      font-size: calc(14 * var(--u));
+      font-weight: 700;
+      line-height: inherit;
+      white-space: nowrap;
+    }
+    .replica .model-mention > .runtime-logo {
+      align-self: center;
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    /* The draft aligns the mention on the middle of its line, with one pixel for the caret on each
+       side. */
+    .st-editor .model-mention {
+      margin: 0 calc(1 * var(--u));
+      vertical-align: middle;
+    }
+  }
+}

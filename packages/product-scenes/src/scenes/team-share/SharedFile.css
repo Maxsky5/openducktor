@@ -1,0 +1,77 @@
+@layer views {
+  :where(.stage) {
+    /*
+     * The box of the file has no size. Its place is the middle of the pill, on the remote branch
+     * of the line, so a scene moves the file from there. The head of the card and the pill have the
+     * icon and the name at the same place, so the card folds into the pill with no jump.
+     */
+    .sf-file {
+      position: absolute;
+      top: calc(32 * var(--u));
+      left: 50%;
+      z-index: 22;
+      width: 0;
+      height: 0;
+      font-family: var(--mono);
+      font-size: calc(12.5 * var(--u));
+    }
+    .sf-card,
+    .sf-pill {
+      position: absolute;
+      left: calc(var(--pill-width) * -0.5 * var(--u));
+      background: var(--card);
+      color: var(--foreground);
+    }
+    .sf-pill {
+      top: calc(-17 * var(--u));
+      display: flex;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      width: calc(var(--pill-width) * var(--u));
+      height: calc(34 * var(--u));
+      padding: 0 calc(12 * var(--u));
+      border: calc(1 * var(--u)) solid var(--primary-emphasis);
+      border-radius: 999px;
+      box-shadow: var(--shadow-md);
+      white-space: nowrap;
+    }
+    .sf-card {
+      top: calc(-20 * var(--u));
+      width: calc(336 * var(--u));
+      margin: 0;
+      border-radius: calc(14 * var(--u));
+      box-shadow: var(--shadow-window);
+    }
+    .sf-head {
+      display: flex;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      height: calc(39 * var(--u));
+      padding: 0 calc(12 * var(--u));
+      border-bottom: calc(1 * var(--u)) solid var(--border);
+      white-space: nowrap;
+    }
+    .sf-head > b {
+      margin-left: auto;
+      color: var(--diff-add);
+      font-size: calc(12 * var(--u));
+      font-weight: 500;
+    }
+    .sf-file :is(.sf-head, .sf-pill) > svg {
+      flex: none;
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+    @container stage (width <= 500px) {
+      .sf-file {
+        font-size: calc(11 * var(--u));
+      }
+    }
+    .sf-lines {
+      display: grid;
+      padding: calc(6 * var(--u)) 0;
+      font-size: calc(12 * var(--u));
+      line-height: calc(19 * var(--u));
+    }
+  }
+}

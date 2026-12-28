@@ -58,8 +58,8 @@
       background: var(--selected-surface);
       font-weight: 500;
     }
-    /* The mark of the selected row: a 3px bar in bg-primary, 10px to the left of the row, on the
-       tree line. */
+    /* The mark of the selected row: a 3px bar in bg-primary-emphasis, 10px to the left of the row,
+       on the tree line. */
     [data-current] > .wfe-row::before {
       content: "";
       position: absolute;
@@ -68,7 +68,7 @@
       left: calc(-10 * var(--u));
       width: calc(3 * var(--u));
       border-radius: 999px;
-      background: var(--primary);
+      background: var(--primary-emphasis);
     }
     /* The cards of Workflow settings and Advanced: border bg-card px-2.5 py-2 shadow-xs, a
        font-semibold title, and a size-4 chevron. */
@@ -172,6 +172,18 @@
     }
     :where([data-theme="dark"]) & .wfe-row-icon.lucide {
       color: var(--sky-400);
+    }
+    .wfe-row-icon.lucide[data-kind="roles"] {
+      color: var(--emerald-500);
+    }
+    .wfe-row-icon.lucide[data-kind="steps"] {
+      color: var(--indigo-500);
+    }
+    :where([data-theme="dark"]) & .wfe-row-icon.lucide[data-kind="roles"] {
+      color: var(--emerald-400);
+    }
+    :where([data-theme="dark"]) & .wfe-row-icon.lucide[data-kind="steps"] {
+      color: var(--indigo-400);
     }
     .wfe-row-text {
       display: flex;

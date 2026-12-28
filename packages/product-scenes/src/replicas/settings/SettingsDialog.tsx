@@ -59,6 +59,23 @@ export function SettingsMenu({ section }: { section: SettingsSection }): ReactEl
   );
 }
 
+/** The footer of settings-modal-footer.tsx: Cancel at the start, and Save settings at the end. */
+export function SettingsFooter(): ReactElement {
+  return (
+    <div className="set-dialog-foot">
+      <Button variant="outline" data-settings-cancel="">
+        {SETTINGS_TEXT.cancel}
+      </Button>
+      <Button className="set-save" data-settings-save="">
+        <Save className="ui-idle-icon" />
+        <LoaderCircle className="ui-busy-icon spin" />
+        <span className="set-save-label">{SETTINGS_TEXT.save}</span>
+        <span className="set-saving-label">{SETTINGS_TEXT.saving}</span>
+      </Button>
+    </div>
+  );
+}
+
 export function SettingsDialog({ section, panes }: SettingsDialogProps): ReactElement {
   return (
     <div className="set-dialog" data-settings-dialog="">
@@ -78,17 +95,7 @@ export function SettingsDialog({ section, panes }: SettingsDialogProps): ReactEl
           ))}
         </div>
       </div>
-      <div className="set-dialog-foot">
-        <Button variant="outline" data-settings-cancel="">
-          {SETTINGS_TEXT.cancel}
-        </Button>
-        <Button className="set-save" data-settings-save="">
-          <Save className="ui-idle-icon" />
-          <LoaderCircle className="ui-busy-icon spin" />
-          <span className="set-save-label">{SETTINGS_TEXT.save}</span>
-          <span className="set-saving-label">{SETTINGS_TEXT.saving}</span>
-        </Button>
-      </div>
+      <SettingsFooter />
     </div>
   );
 }

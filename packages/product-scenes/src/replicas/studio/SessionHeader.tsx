@@ -44,6 +44,36 @@ export function TaskTitle({ task }: { task: TaskKey }): ReactElement {
   );
 }
 
+/** The icon of Session details: SessionDetailsInspectorIcon of session-details-overlay.tsx. */
+export function SessionDetailsIcon(): ReactElement {
+  return (
+    <svg
+      className="lucide"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="3" width="18" height="18" rx="3" />
+      <circle cx="8" cy="9.5" r="1.15" fill="currentColor" stroke="none" />
+      <line x1="11.5" y1="9.5" x2="16.5" y2="9.5" />
+      <circle cx="8" cy="14.5" r="1.15" fill="currentColor" stroke="none" />
+      <line x1="11.5" y1="14.5" x2="15" y2="14.5" />
+    </svg>
+  );
+}
+
+/** The Session details button of session-details-overlay.tsx, before the repository actions. */
+export function SessionDetails(): ReactElement {
+  return (
+    <span className="sh-icon sh-details sh-hide-narrow">
+      <SessionDetailsIcon />
+    </span>
+  );
+}
+
 type SplitActionProps = {
   icon: LucideIcon;
   label: string;

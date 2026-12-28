@@ -34,14 +34,14 @@
       white-space: nowrap;
     }
     /* ToolMessageTiming: ml-auto inline-flex shrink-0 items-center gap-2 text-[11px]
-       text-foreground/75. */
+       text-muted-foreground. */
     .st-tool-time {
       display: inline-flex;
       flex-shrink: 0;
       align-items: center;
       gap: calc(8 * var(--u));
       margin-left: auto;
-      color: color-mix(in oklab, var(--foreground) 75%, transparent);
+      color: var(--muted-foreground);
       font-size: calc(11 * var(--u));
     }
   }

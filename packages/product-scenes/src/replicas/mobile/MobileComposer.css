@@ -38,14 +38,14 @@
     .mob-composer-card:not([data-activity="working"]) > .mob-composer-ray {
       display: none;
     }
-    /* The field of composer-text-field.tsx: 16 dp text, 12 and 10 dp of padding, and 44 dp high
-       at least. */
+    /* The field of composer-text-field.tsx: 16 dp text on the natural lines of the font, 12 and 10
+       dp of padding, and 44 dp high at least. A placeholder that does not fit wraps. */
     .mob-composer-field {
       min-height: calc(44 * var(--u));
       padding: calc(10 * var(--u)) calc(12 * var(--u));
       color: var(--muted-foreground);
       font-size: calc(16 * var(--u));
-      line-height: calc(22 * var(--u));
+      line-height: calc(20.4 * var(--u));
     }
     .mob-composer-hint[data-for="waiting"],
     .mob-composer-card[data-activity="waiting"] .mob-composer-hint[data-for="ready"] {
@@ -195,40 +195,15 @@
     /* The caret of PhoneFrame.css shows after the draft. */
     .mob-composer-card[data-draft] .mob-caret {
       display: inline-block;
+      height: calc(20 * var(--u));
     }
     .mob-composer-card[data-draft] .mob-composer-send,
     .mob-composer-card[data-comments] .mob-composer-send {
       opacity: 1;
     }
-    /* The count of the pending review comments on the corner of Send: amber-300 with a card ring,
-       8 dp past the top and the end of Send. */
-    .mob-composer-send-holder {
-      position: relative;
-      display: flex;
-      flex: 0 0 auto;
-    }
-    .mob-composer-card:not([data-comments]) .mob-composer-count {
+    /* The chips of the diff comments go with the message. */
+    .mob-composer-card:not([data-comments]) .mob-feedback {
       display: none;
-    }
-    .mob-composer-count {
-      position: absolute;
-      top: calc(-8 * var(--u));
-      right: calc(-8 * var(--u));
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      min-width: calc(20 * var(--u));
-      min-height: calc(20 * var(--u));
-      padding: 0 calc(4 * var(--u));
-      border: calc(2 * var(--u)) solid var(--card);
-      border-radius: 999px;
-      background: var(--amber-300);
-      color: oklch(12.9% 0.042 264.695);
-      font-size: calc(10 * var(--u));
-      font-weight: 600;
-      line-height: calc(12 * var(--u));
-      letter-spacing: calc(0.2 * var(--u));
-      font-variant-numeric: tabular-nums;
     }
   }
 }

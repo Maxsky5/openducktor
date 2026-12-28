@@ -6,12 +6,14 @@
      */
     /* The content pane of a settings section, cropped from the Settings dialog. */
     .set-pane {
+      /* A card in the dialog keeps its edge and takes the dialog color, as styles.css. */
+      --card: var(--dialog);
       --design-width: 760;
       height: calc(620 * var(--u));
       overflow: hidden;
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(16 * var(--u));
-      background: var(--card);
+      background: var(--dialog);
       color: var(--popover-foreground);
       box-shadow: var(--shadow-sheet);
     }
