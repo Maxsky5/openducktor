@@ -10,7 +10,10 @@ const findTask = (data: RepoTaskData, taskId: string) =>
 const taskUnavailable = (workspaceId: string, taskId: string): Error =>
   new Error(`Task "${taskId}" is unavailable in workspace "${workspaceId}". Reload its task list.`);
 
-/** Session and artifact views reuse the task cache beyond board retention. */
+/**
+ * Session and artifact views reuse the task cache beyond board retention. A view that does not need
+ * the task gets no error, because the shared list keeps the failure of another view.
+ */
 export const useTaskWorkflowContextQuery = (
   scope: WorkspaceRef | null,
   taskId: string,
@@ -36,7 +39,7 @@ export const useTaskWorkflowContextQuery = (
   );
   return {
     data: query.data ?? undefined,
-    error: query.error ?? unavailable,
+    error: enabled ? (query.error ?? unavailable) : null,
     isPending: query.isPending,
     refetch: query.refetch,
   };

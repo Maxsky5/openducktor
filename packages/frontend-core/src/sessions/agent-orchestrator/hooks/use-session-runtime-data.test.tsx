@@ -17,7 +17,9 @@ import { ClientConnectionProvider } from "../../../connection/client-connection-
 import { HostRuntimeStatusContext } from "../../session-contexts";
 import { createTestClientConnection } from "../../../test-support/test-client-connection";
 import { runtimeCatalogQueryKeys } from "../../../queries/runtime-catalog";
+import { unfilteredRepoTaskDataQueryOptions } from "../../../queries/tasks";
 import { useRuntimeModelCatalogs } from "../../../queries/use-runtime-model-catalogs";
+import { settingsSnapshotQueryOptions } from "../../../queries/workspace";
 import { createHookHarness } from "../../../test-support/react-hook-harness";
 import {
   createHostRuntimeStatusContextValue,
@@ -721,6 +723,69 @@ describe("useSessionRuntimeData", () => {
       await harness.unmount();
     }
   });
+
+  test.each([
+    { runtime: OPENCODE_RUNTIME_DESCRIPTOR, settingsError: null, taskError: null },
+    {
+      runtime: CODEX_RUNTIME_DESCRIPTOR,
+      settingsError: "Settings unavailable",
+      taskError: 'Task "task-2" is unavailable in workspace "workspace-1". Reload its task list.',
+    },
+  ])(
+    "reports cached settings and task failures only to a runtime that needs them: $runtime.kind",
+    async ({ runtime, settingsError, taskError }) => {
+      const connection = createTestClientConnection({
+        client: {
+          tasksListAll: async () => [createWireTaskCardFixture({ id: "task-1" })],
+          workspaceGetSettingsSnapshot: async () => {
+            throw new Error("Settings unavailable");
+          },
+        },
+      });
+      const { queryClient } = connection;
+      await queryClient.prefetchQuery(settingsSnapshotQueryOptions());
+      await queryClient.prefetchQuery(
+        unfilteredRepoTaskDataQueryOptions({ workspaceId: "workspace-1" }),
+      );
+      const props = (taskId: string): Parameters<typeof useSessionRuntimeData>[0] => ({
+        workspaceId: "workspace-1",
+        selectedSession: sessionTarget(
+          sessionState({
+            runtimeKind: runtime.kind,
+            sessionAssociation: {
+              kind: "workflow",
+              workspaceId: "workspace-1",
+              taskId,
+              role: "build",
+            },
+          }),
+        ),
+        runtimeDefinitions: [runtime],
+        runtimeReadinessState: "checking",
+        loadRuntimeCatalog: async () => availableRuntimeCatalog(emptyCatalog),
+        readSessionTodos: async () => [],
+      });
+      const harness = createHookHarness(useSessionRuntimeData, props("task-1"), {
+        wrapper: ({ children }: PropsWithChildren) => (
+          <ClientConnectionProvider connection={connection}>
+            <HostRuntimeStatusContext value={readyRuntimeStatus}>
+              {children}
+            </HostRuntimeStatusContext>
+          </ClientConnectionProvider>
+        ),
+      });
+
+      try {
+        await harness.mount();
+        await harness.waitFor((latest) => latest.runtimePolicyError === settingsError, 400);
+
+        await harness.update(props("task-2"));
+        await harness.waitFor((latest) => latest.runtimePolicyError === taskError, 400);
+      } finally {
+        await harness.unmount();
+      }
+    },
+  );
 
   test.each(["accepted", "failed"] as const)(
     "waits for a fresh Codex send and reads todos after it is %s",

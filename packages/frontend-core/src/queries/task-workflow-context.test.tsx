@@ -40,3 +40,20 @@ test("keeps the same task unavailable error across renders after deletion", asyn
     queryClient.clear();
   }
 });
+
+test("reports no error of the cached list to a view that does not need the task", () => {
+  const scope = { workspaceId: "workspace-1" };
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(taskQueryKeys.unfilteredRepoData(scope), { tasks: [] });
+  const context = renderHook(() => useTaskWorkflowContextQuery(scope, "task-1", false), {
+    wrapper: ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    ),
+  });
+  try {
+    expect(context.result.current.error).toBeNull();
+  } finally {
+    context.unmount();
+    queryClient.clear();
+  }
+});
