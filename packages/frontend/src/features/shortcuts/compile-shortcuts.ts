@@ -22,7 +22,13 @@ import {
  * Device compilation: which assignments run on one platform and shell, and why the others do not.
  */
 
+/** The keys of an assignment on one platform. A number-row key has an empty `key`. */
 type DeviceKeys = { key: string; ctrl: boolean; meta: boolean; alt: boolean; shift: boolean };
+
+const deviceKeysOf = (combination: ShortcutCombination, platform: AppPlatform): DeviceKeys => ({
+  key: combination.key.kind === "logical" ? combination.key.key.toLowerCase() : "",
+  ...resolveShortcutModifiers(combination, platform),
+});
 
 const EDITING_KEYS = ["arrowleft", "arrowright", "arrowup", "arrowdown", "backspace", "delete"];
 const CONTROL_EDITING_LETTERS = "abdefghijklmnoptuvwy";
@@ -45,22 +51,7 @@ const protectedInputReason = (keys: DeviceKeys, platform: AppPlatform): Protecte
   if (mod && ["a", "c", "x", "v", "z", "y", ...EDITING_KEYS, "home", "end"].includes(key))
     return { kind: "editing", text: "native editing and selection" };
   if (key === "enter" && !alt && !shift) return { kind: "submit", text: "message submission" };
-  const terminalEvent = {
-    key,
-    type: "keydown",
-    ctrlKey: ctrl,
-    metaKey: meta,
-    altKey: alt,
-    shiftKey: shift,
-  };
-  if (
-    (["darwin", "linux", "win32"] as const).some((hostPlatform) =>
-      [false, true].some(
-        (selection) =>
-          resolveTerminalKeyAction(terminalEvent, hostPlatform, selection).type !== "passthrough",
-      ),
-    )
-  )
+  if ((["darwin", "linux", "win32"] as const).some((host) => terminalUses(keys, host)))
     return { kind: "terminal", text: "terminal copy, paste or line editing" };
   if (ctrl && !meta && !alt && key.length === 1 && CONTROL_EDITING_LETTERS.includes(key))
     return { kind: "control-letter", text: "Control-key editing" };
@@ -68,11 +59,9 @@ const protectedInputReason = (keys: DeviceKeys, platform: AppPlatform): Protecte
 };
 
 /** True when a focused terminal of `platform` handles the keys, with or without a selection. */
-const terminalUses = (combination: ShortcutCombination, platform: AppPlatform): boolean => {
-  if (combination.key.kind !== "logical") return false;
-  const { ctrl, meta, alt, shift } = resolveShortcutModifiers(combination, platform);
+const terminalUses = ({ key, ctrl, meta, alt, shift }: DeviceKeys, platform: AppPlatform) => {
   const event = {
-    key: combination.key.key.toLowerCase(),
+    key,
     type: "keydown",
     ctrlKey: ctrl,
     metaKey: meta,
@@ -103,7 +92,6 @@ const shellReserved = (keys: DeviceKeys, platform: AppPlatform, shell: ShortcutS
  * `problemOfCommand`.
  */
 export type ShortcutProblem = {
-  commandId: ShortcutActionId;
   message: string;
   conflict?: ShortcutCommandDefinition;
 };
@@ -131,12 +119,10 @@ const problemOf = (
   const label = shortcutLabel(combination, platform);
   if (combination.key.kind === "logical" && !isShortcutKey(combination.key.key))
     return `${combination.key.key} is not a supported key.`;
-  const resolved = resolveShortcutModifiers(combination, platform);
-  const key = combination.key.kind === "logical" ? combination.key.key.toLowerCase() : "";
-  const printable = combination.key.kind === "number-row" || Array.from(key).length === 1;
-  if (platform !== "darwin" && resolved.ctrl && resolved.alt && printable)
+  const keys = deviceKeysOf(combination, platform);
+  const printable = combination.key.kind === "number-row" || Array.from(keys.key).length === 1;
+  if (platform !== "darwin" && keys.ctrl && keys.alt && printable)
     return `${label} types characters with AltGr on this keyboard.`;
-  const keys = { key, ...resolved };
   if (shellReserved(keys, platform, shell))
     return `${label} is reserved by the ${shell === "browser" ? "browser" : "system"}.`;
   // The specification approves only the default keys of a command that runs while typing by default.
@@ -172,7 +158,7 @@ export const compileShortcuts = (
     if (!combination) continue;
     const message = problemOf(command, combination, platform, shell);
     if (message) {
-      problems.set(command.id, { commandId: command.id, message });
+      problems.set(command.id, { message });
       continue;
     }
     const signature = shortcutSignature(combination, platform);
@@ -180,7 +166,6 @@ export const compileShortcuts = (
     const conflict = shared.find((other) => scopesCanCoexist(other.command.scope, command.scope));
     if (conflict) {
       problems.set(command.id, {
-        commandId: command.id,
         message: `${shortcutLabel(combination, platform)} is used by ${conflict.command.label}.`,
         conflict: conflict.command,
       });
@@ -190,7 +175,7 @@ export const compileShortcuts = (
       command,
       combination,
       signature,
-      terminalKeys: terminalUses(combination, platform),
+      terminalKeys: terminalUses(deviceKeysOf(combination, platform), platform),
     };
     shared.push(binding);
     bySignature.set(signature, shared);
@@ -210,12 +195,9 @@ export const problemOfCommand = (
 ): ShortcutProblem | null => {
   const own = compiled.problems.get(id);
   if (own) return own;
-  const lost = Array.from(compiled.problems.values()).find(
-    (problem) => problem.conflict?.id === id,
-  );
-  if (!lost) return null;
-  const loser = catalogue.find((command) => command.id === lost.commandId);
-  return loser ? { commandId: id, message: lost.message, conflict: loser } : lost;
+  const loser = catalogue.find((command) => compiled.problems.get(command.id)?.conflict?.id === id);
+  const lost = loser && compiled.problems.get(loser.id);
+  return lost ? { message: lost.message, conflict: loser } : null;
 };
 
 const DEVICES = [

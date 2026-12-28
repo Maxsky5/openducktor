@@ -8,10 +8,10 @@ import { act, renderHook } from "@testing-library/react";
 import { browserAnnotationStoreOf } from "@/features/browser-annotations/browser-annotation-store";
 import { buildCapture } from "@/features/browser-annotations/browser-annotation-test-support";
 import { sessionPanelOwnerKey } from "@/features/session-panels";
-import { terminalTab } from "@/features/session-panels/session-panels-test-harness";
 import {
   createSessionPanelBrowserFixture,
   createTerminalSessionsFixture,
+  terminalTab,
 } from "@/test-utils/session-panel-fixtures";
 import { sessionDraftPanelOwner } from "./end-session-draft";
 import { useSessionDraftToolItems } from "./use-session-draft-tool-items";

@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useVisibleSessionControls } from "@openducktor/frontend-core/sessions/navigation/visible-session-target";
 import { useWorkspacePreviewTransitionGuard } from "@/components/layout/workspace-preview-transition-guard";
-import { buildWorkspaceSessionDraftHref } from "./sessions-route";
+import { buildSessionNavigationHref } from "./sessions-route";
 
 type OpenNewWorkspaceSessionOptions = {
   /** Set false when the caller already ran the workspace transition guard. */
@@ -39,7 +39,11 @@ export function useOpenNewWorkspaceSession(): (
         document.querySelector<HTMLElement>("[data-composer-editor]")?.focus();
         return;
       }
-      const href = buildWorkspaceSessionDraftHref(workspaceId, draft.id);
+      const href = buildSessionNavigationHref({
+        kind: "workspace_session_draft",
+        workspaceId,
+        draftId: draft.id,
+      });
       if (options?.guard === false) {
         void navigate(href);
         return;

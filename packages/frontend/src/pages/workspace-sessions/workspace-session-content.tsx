@@ -364,7 +364,6 @@ export function WorkspaceSessionContent({
                     separatorLabel={isNarrow ? "Resize bottom panel" : "Resize right panel"}
                     className="h-full min-h-0 overflow-hidden"
                     mainClassName="h-full min-h-0"
-                    panelClassName="bg-panel"
                     main={mainContent}
                     panel={rightPanelElement}
                   />

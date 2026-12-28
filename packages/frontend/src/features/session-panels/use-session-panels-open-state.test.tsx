@@ -4,8 +4,12 @@ import { useEffect } from "react";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { SessionViewContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
-import { createTerminalSessionsFixture } from "@/test-utils/session-panel-fixtures";
-import { type SessionPanelOwner, sessionPanelOwnerKey } from "./session-panel-layout";
+import { createTerminalSessionsFixture, terminalTab } from "@/test-utils/session-panel-fixtures";
+import {
+  type SessionPanelOwner,
+  sessionPanelOwnerKey,
+  browserTabEntry,
+} from "./session-panel-layout";
 import { type SessionPanelsModel, useSessionPanels } from "./use-session-panels";
 import type { TerminalSessionsModel } from "@openducktor/frontend-core/terminals/use-terminals";
 import { withMockedToast } from "@/test-utils/mock-toast";
@@ -20,13 +24,11 @@ import {
   renderBrowserPanels,
   renderPanels,
   savedBottom,
-  savedBrowserEntry,
   saveLayout,
   saveOpen,
   startTestConnection,
   TAB_1,
   TAB_2,
-  terminalTab,
   testConnection,
   WITHOUT_CI_CHECKS,
 } from "./session-panels-test-harness";
@@ -372,7 +374,7 @@ describe("useSessionPanels open state", () => {
 describe("useSessionPanels open state with browser tabs", () => {
   test("keeps a saved closed right panel when the first list finds or the panels start an agent tab", () => {
     const owner = newTaskOwner();
-    saveLayout(owner, [savedBrowserEntry(TAB_1), savedBrowserEntry(TAB_2)]);
+    saveLayout(owner, [browserTabEntry(TAB_1), browserTabEntry(TAB_2)]);
     saveOpen(owner, "right", false);
     const agentTab = (tabId: string, started: boolean) =>
       hostTab(tabId, {
@@ -392,7 +394,7 @@ describe("useSessionPanels open state with browser tabs", () => {
 
   test("keeps the saved open bottom panel through a failed close of its last tab", () => {
     const owner = newTaskOwner();
-    saveLayout(owner, [], [savedBrowserEntry(TAB_1)]);
+    saveLayout(owner, [], [browserTabEntry(TAB_1)]);
     saveOpen(owner, "bottom", true);
     const tabs = [hostTab(TAB_1)];
     const view = renderBrowserPanels(owner, { tabs });
@@ -414,7 +416,7 @@ describe("useSessionPanels open state with browser tabs", () => {
 
   test("keeps a restore pending when the browser list drops a saved tab before terminals load", () => {
     const owner = newTaskOwner();
-    saveLayout(owner, [], [savedBrowserEntry(TAB_1)]);
+    saveLayout(owner, [], [browserTabEntry(TAB_1)]);
     saveOpen(owner, "bottom", true);
     reload();
     const view = renderBrowserPanels(

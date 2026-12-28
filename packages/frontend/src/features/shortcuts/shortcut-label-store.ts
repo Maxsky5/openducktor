@@ -16,12 +16,10 @@ export type ShortcutControlLabel = {
 export const shortcutControlLabel = (
   combination: ShortcutCombination,
   platform: AppPlatform,
-  owner: string | null | undefined,
-): ShortcutControlLabel => ({
+): Omit<ShortcutControlLabel, "owner"> => ({
   label: shortcutLabel(combination, platform),
   keys: shortcutKeyParts(combination, platform),
   aria: ariaKeyShortcut(combination, platform),
-  owner,
 });
 
 /** An undefined owner is inactive; null is app-wide; a key identifies the local owner. */

@@ -2,9 +2,9 @@ import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
 import { createHookHarness as createSharedHookHarness } from "../../test-support/react-hook-harness";
 import { TEST_EXTERNAL_SESSION_IDS } from "../../test-support/shared-test-fixtures";
-import type { AgentApprovalRequest, AgentSessionIdentity } from "../../types/agent-orchestrator";
+import type { AgentApprovalRequest } from "../../types/agent-orchestrator";
 import { useAgentSessionApprovalActions } from "./use-agent-session-approval-actions";
-import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
+import { sessionIdentityFixture } from "../../test-support/runner-fixture";
 
 type HookArgs = Parameters<typeof useAgentSessionApprovalActions>[0];
 
@@ -22,17 +22,8 @@ const createApprovalRequest = (requestId: string): AgentApprovalRequest => ({
   supportedReplyOutcomes: ["approve_once", "approve_session", "reject"],
 });
 
-const sessionIdentity = (
-  externalSessionId: string = TEST_EXTERNAL_SESSION_IDS.default,
-): AgentSessionIdentity => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  runtimeKind: "opencode",
-  workingDirectory: `/repo/worktrees/${externalSessionId}`,
-});
-
 const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
-  sessionIdentity: sessionIdentity(),
+  sessionIdentity: sessionIdentityFixture(TEST_EXTERNAL_SESSION_IDS.default),
   pendingApprovals: [createApprovalRequest("req-1")],
   canReplyToApprovals: true,
   replyAgentApproval: async () => {},
@@ -78,7 +69,7 @@ describe("useAgentSessionApprovalActions", () => {
 
       await harness.waitFor((state) => state.isSubmittingApprovalByRequestId["req-1"] === true);
       expect(replyAgentApproval).toHaveBeenCalledWith(
-        sessionIdentity(),
+        sessionIdentityFixture(TEST_EXTERNAL_SESSION_IDS.default),
         expect.objectContaining({ requestId: "req-1" }),
         "approve_once",
       );
@@ -105,7 +96,10 @@ describe("useAgentSessionApprovalActions", () => {
       const replyApproval = harness.getLatest().onReplyApproval;
 
       await harness.update(
-        createBaseArgs({ sessionIdentity: sessionIdentity(), replyAgentApproval }),
+        createBaseArgs({
+          sessionIdentity: sessionIdentityFixture(TEST_EXTERNAL_SESSION_IDS.default),
+          replyAgentApproval,
+        }),
       );
 
       expect(harness.getLatest().onReplyApproval).toBe(replyApproval);
@@ -127,7 +121,7 @@ describe("useAgentSessionApprovalActions", () => {
       });
 
       expect(replyAgentApproval).toHaveBeenCalledWith(
-        sessionIdentity(),
+        sessionIdentityFixture(TEST_EXTERNAL_SESSION_IDS.default),
         expect.objectContaining({ requestId: "req-1" }),
         "reject",
       );
@@ -201,7 +195,7 @@ describe("useAgentSessionApprovalActions", () => {
 
       await harness.update({
         ...baseArgs,
-        sessionIdentity: sessionIdentity(TEST_EXTERNAL_SESSION_IDS.secondary),
+        sessionIdentity: sessionIdentityFixture(TEST_EXTERNAL_SESSION_IDS.secondary),
       });
 
       await harness.waitFor(

@@ -5,9 +5,12 @@ import {
   createMemoryClientStorage,
 } from "@openducktor/frontend-core/platform/client-storage";
 import { withMockedToast } from "@/test-utils/mock-toast";
-import { terminalTab } from "./session-panels-test-harness";
 import { nativeRow } from "./session-child-rows";
-import { sessionPanelContext, browserTabIdFixture } from "@/test-utils/session-panel-fixtures";
+import {
+  sessionPanelContext,
+  browserTabIdFixture,
+  terminalTab,
+} from "@/test-utils/session-panel-fixtures";
 import {
   canMovePanelTab,
   fileEntryId,
@@ -85,7 +88,7 @@ const BROWSER_TABS_RECORD = {
 };
 
 describe("session panel layout store", () => {
-  test("does not save the tool call tab, and saves its selection as none", () => {
+  test("does not save the tool call tab and the New tab, and saves their selections as none", () => {
     const owner = taskOwner();
 
     store.update(owner, (layout) => ({
@@ -95,14 +98,16 @@ describe("session panel layout store", () => {
           { id: "diffs", kind: "diffs" },
           { id: "tool_call", kind: "tool_call" },
         ],
-        bottom: [],
+        bottom: [{ id: "new_tab:bottom", kind: "new_tab" }],
       },
       selectedRight: { build: "tool_call" },
+      selectedBottom: "new_tab:bottom",
     }));
 
     expect(savedRecord(owner)).toMatchObject({
       panels: { right: [{ kind: "diffs" }], bottom: [] },
       selectedRight: { build: null },
+      selectedBottom: null,
     });
   });
 
@@ -585,33 +590,6 @@ describe("session panel layout store", () => {
       storage.getItem(sessionPanelLayoutStorageKey(owner)) !== null;
     expect([task, chat, otherTask].map(stored)).toEqual([false, true, true]);
   });
-
-  test("saves tool tabs only, and a selected terminal as a selection whose tab is gone", () => {
-    const owner = taskOwner();
-
-    store.update(owner, (layout) => ({
-      ...layout,
-      panels: {
-        right: [
-          { id: "terminal:tab:1", kind: "terminal", tabId: "tab:1", terminalId: "1" },
-          { id: "diffs", kind: "diffs" },
-          { id: "files", kind: "files" },
-        ],
-        bottom: [{ id: "new_tab:bottom", kind: "new_tab" }],
-      },
-      closedKinds: ["document"],
-      selectedRight: { build: "terminal:tab:1", spec: "files" },
-      selectedBottom: "new_tab:bottom",
-    }));
-
-    expect(savedRecord(owner)).toEqual({
-      version: 2,
-      panels: { right: [{ kind: "diffs" }, { kind: "files" }], bottom: [] },
-      closedKinds: ["document"],
-      selectedRight: { spec: "files", build: null },
-      selectedBottom: null,
-    });
-  });
 });
 
 describe("file tabs", () => {
@@ -711,20 +689,4 @@ test("keeps a side chat ID, scopes native tabs to a parent, and reuses an open t
   expect(reconcileSessionPanelLayout(restored, context).panels.right).toContainEqual(side);
   const removed = sessionPanelContext({ children: { ...children, inventory: new Set() } });
   expect(reconcileSessionPanelLayout(restored, removed).panels.right).not.toContainEqual(side);
-});
-
-test("saves the Subagents tab in its panel and restores it there", () => {
-  const owner = taskOwner();
-  store.update(owner, (current) => ({
-    ...current,
-    panels: {
-      right: [{ id: "diffs", kind: "diffs" }],
-      bottom: [{ id: "subagents", kind: "subagents" }],
-    },
-    selectedBottom: "subagents",
-  }));
-  expect(savedRecord(owner).panels.bottom).toEqual([{ kind: "subagents" }]);
-  const restored = createSessionPanelLayoutStore(storage).read(owner);
-  expect(restored.panels.bottom).toEqual([{ id: "subagents", kind: "subagents" }]);
-  expect(restored.selectedBottom).toBe("subagents");
 });

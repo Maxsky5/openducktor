@@ -37,6 +37,13 @@ export const testWorkspaceRecordCheckout = (repoPath = "/repo") => ({
   effectiveWorktreeBasePath: null,
 });
 
+/** The identity of an OpenCode session in its own worktree on the test runner. */
+export const sessionIdentityFixture = (externalSessionId: string) => ({
+  runnerId: TEST_RUNNER_ID,
+  externalSessionId,
+  runtimeKind: "opencode" as const,
+  workingDirectory: `/repo/worktrees/${externalSessionId}`,
+});
 export const testRunnersList = (): RunnersListResult => ({
   serverId: "00000000-0000-4000-8000-000000000003",
   hostInstanceId: "host",

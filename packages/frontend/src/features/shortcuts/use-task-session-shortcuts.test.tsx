@@ -4,14 +4,13 @@ import { buildWorkflowModelContext } from "@/pages/agents/use-agent-studio-page-
 import { SessionViewContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { afterEach, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { ShortcutTestProviders } from "@/test-utils/shortcut-providers";
+import { ShortcutTestProviders, useTestShortcutDispatch } from "@/test-utils/shortcut-providers";
 import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import {
   createTaskCardFixture,
   createTaskWorkflowActionsFixture,
 } from "@/test-utils/shared-test-fixtures";
-import { useShortcutDispatch } from "./use-shortcut-dispatch";
 import { TaskSessionShortcuts } from "./task-session-shortcuts";
 
 const header: Parameters<typeof TaskSessionShortcuts>[0]["header"] = {
@@ -27,13 +26,7 @@ const header: Parameters<typeof TaskSessionShortcuts>[0]["header"] = {
 afterEach(cleanup);
 
 function Input() {
-  useShortcutDispatch({
-    platform: "darwin",
-    isOpen: false,
-    open: () => {},
-    close: () => {},
-    runAfterClose: (run) => run(),
-  });
+  useTestShortcutDispatch("darwin");
   return null;
 }
 

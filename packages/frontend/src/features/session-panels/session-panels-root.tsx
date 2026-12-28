@@ -13,7 +13,6 @@ import {
   type ReactElement,
   type ReactNode,
   use,
-  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -110,40 +109,22 @@ function SessionPanelsRootEffects({
   const { candidate, onCancel } = panels.terminalClose;
   useCommandPalettePageCommands(
     isViewActive && isActive
-      ? [
-          {
-            id: "new-bottom-tab" as const,
-            icon: Plus,
-            keywords: ["new tab", "bottom"],
-            target: { kind: "session", key: bottom.tabIdBase },
-            run: () => {
-              bottom.onAddTab();
-              requestAnimationFrame(() =>
-                document
-                  .querySelector<HTMLElement>(
-                    `[data-panel-owner="${CSS.escape(bottom.tabIdBase)}"] :is([aria-label="Open a tab"] input, [aria-label="Open a tab"] button:not([disabled]))`,
-                  )
-                  ?.focus(),
-              );
-            },
+      ? [bottom, right].map((panel) => ({
+          id: panel === bottom ? ("new-bottom-tab" as const) : ("new-right-tab" as const),
+          icon: Plus,
+          keywords: ["new tab", panel.panel],
+          target: { kind: "session" as const, key: panel.tabIdBase },
+          run: () => {
+            panel.onAddTab();
+            requestAnimationFrame(() =>
+              document
+                .querySelector<HTMLElement>(
+                  `[data-panel-owner="${CSS.escape(panel.tabIdBase)}"] :is([aria-label="Open a tab"] input, [aria-label="Open a tab"] button:not([disabled]))`,
+                )
+                ?.focus(),
+            );
           },
-          {
-            id: "new-right-tab" as const,
-            icon: Plus,
-            keywords: ["new tab", "right"],
-            target: { kind: "session", key: right.tabIdBase },
-            run: () => {
-              right.onAddTab();
-              requestAnimationFrame(() =>
-                document
-                  .querySelector<HTMLElement>(
-                    `[data-panel-owner="${CSS.escape(right.tabIdBase)}"] :is([aria-label="Open a tab"] input, [aria-label="Open a tab"] button:not([disabled]))`,
-                  )
-                  ?.focus(),
-              );
-            },
-          },
-        ]
+        }))
       : [],
   );
   useEffect(() => {
@@ -199,35 +180,26 @@ export const SessionPanelsRoot = memo(function SessionPanelsRoot({
     };
   }, [platformError]);
 
-  const tabIds = useMemo<PanelTabIds>(
-    () => ({
-      right: right.tabs.map((tab) => tab.id),
-      bottom: bottom.tabs.map((tab) => tab.id),
-    }),
-    [bottom.tabs, right.tabs],
-  );
-  const endDrag = useCallback((): void => setActiveDrag(null), []);
-  const handleDragStart = useCallback((event: DragStartEvent): void => {
+  const tabIds: PanelTabIds = {
+    right: right.tabs.map((tab) => tab.id),
+    bottom: bottom.tabs.map((tab) => tab.id),
+  };
+  const endDrag = (): void => setActiveDrag(null);
+  const handleDragStart = (event: DragStartEvent): void => {
     const from = dragData(event.active.data)?.panel;
     if (from) setActiveDrag({ entryId: String(event.active.id), from, drop: null });
-  }, []);
-  const handleDragMove = useCallback(
-    (event: DragMoveEvent): void => {
-      const drop = resolvePanelDrop(event, tabIds);
-      setActiveDrag((current) =>
-        current && !sameDrop(current.drop, drop) ? { ...current, drop } : current,
-      );
-    },
-    [tabIds],
-  );
-  const handleDragEnd = useCallback(
-    (event: DragEndEvent): void => {
-      endDrag();
-      const drop = resolvePanelDrop(event, tabIds);
-      if (drop) onDrop(drop.entryId, drop.to, drop.target);
-    },
-    [endDrag, onDrop, tabIds],
-  );
+  };
+  const handleDragMove = (event: DragMoveEvent): void => {
+    const drop = resolvePanelDrop(event, tabIds);
+    setActiveDrag((current) =>
+      current && !sameDrop(current.drop, drop) ? { ...current, drop } : current,
+    );
+  };
+  const handleDragEnd = (event: DragEndEvent): void => {
+    endDrag();
+    const drop = resolvePanelDrop(event, tabIds);
+    if (drop) onDrop(drop.entryId, drop.to, drop.target);
+  };
 
   const {
     panel: dropTargetPanel,

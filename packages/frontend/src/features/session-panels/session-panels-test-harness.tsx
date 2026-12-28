@@ -3,11 +3,7 @@
  * state helpers. The test files of `useSessionPanels` share it.
  */
 import { expect } from "bun:test";
-import {
-  type BrowserTabSummary,
-  type RepoAction,
-  type TerminalSummary,
-} from "@openducktor/contracts";
+import { type BrowserTabSummary, type RepoAction } from "@openducktor/contracts";
 import { act, renderHook } from "@testing-library/react";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -23,7 +19,6 @@ import {
 } from "@/test-utils/session-panel-fixtures";
 import type { PanelId, ToolTabKind } from "./panel-tab-kinds";
 import {
-  type BrowserTabEntry,
   type PanelTabEntry,
   type SessionPanelOwner,
   type SessionPanelSelectionKey,
@@ -36,7 +31,6 @@ import {
 import { savedBottomOpen } from "./session-panel-bottom-rules";
 import { type SessionPanelBrowserModel, useSessionPanels } from "./use-session-panels";
 import { SessionViewContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
-import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
 export const WITHOUT_CI_CHECKS: ReadonlySet<ToolTabKind> = new Set(["ci_checks"]);
 export const NO_TERMINAL_TABS: TerminalTab[] = [];
@@ -100,22 +94,6 @@ export const savedBottom = (owner: SessionPanelOwner): boolean | null =>
 /** Starts a new connection on the same device storage, as after a reload or a restart. */
 export const reload = (): void => {
   connection = createTestClientConnection({ storage: connection.storage });
-};
-
-export const terminalTab = (
-  terminalId: string,
-  startedBy: TerminalSummary["startedBy"] = "user",
-) => {
-  const summary = terminalSummaryFixture(terminalId, { label: `Shell ${terminalId}`, startedBy });
-  const tab: TerminalTab = {
-    tabId: `tab:${terminalId}`,
-    terminalId,
-    summary,
-    awaitingLifecycleSync: false,
-    error: null,
-    requestState: "ready",
-  };
-  return tab;
 };
 
 /** The values of one rendered controller that stay the same for its whole test. */
@@ -227,12 +205,6 @@ export const entryIdOf = (tabs: { id: string; kind: string }[], kind: string): s
 export const TAB_1 = browserTabIdFixture(1);
 export const TAB_2 = browserTabIdFixture(2);
 export const DEFAULT_RIGHT_IDS = ["document", "diffs", "files"];
-
-export const savedBrowserEntry = (tabId: string): BrowserTabEntry => ({
-  id: `browser:${tabId}`,
-  kind: "browser",
-  tabId,
-});
 
 /** Saves the default tool tabs of a task and the given browser entries before the page shows. */
 export const saveLayout = (

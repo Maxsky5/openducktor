@@ -1,17 +1,16 @@
 import { workspaceRefFixture } from "@openducktor/frontend-core/test-support/workspace-ref-fixture";
 import { describe, expect, test } from "bun:test";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { waitFor } from "@testing-library/react";
 import { createElement, type PropsWithChildren } from "react";
-import {
-  type AgentSessionReadPort,
-  agentSessionQueryKeys,
-} from "@openducktor/frontend-core/queries/agent-sessions";
+import { agentSessionQueryKeys } from "@openducktor/frontend-core/queries/agent-sessions";
 import { createHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { withMockedToast } from "@/test-utils/mock-toast";
 import { useTaskDetailsHistoricalSessions } from "./use-task-details-historical-sessions";
 import { agentSessionRecordFixture } from "@openducktor/frontend-core/test-support/agent-session-record-fixture";
+import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
+import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 
 setupTestingLibraryFakeTimers();
 
@@ -19,27 +18,22 @@ const sessionFixture = agentSessionRecordFixture("external-1");
 
 type HarnessProps = Parameters<typeof useTaskDetailsHistoricalSessions>[0];
 
-const createFailingReadPort = (): AgentSessionReadPort => ({
-  agentSessionsListForTasks: async () => {
-    throw new Error("agent session list unavailable");
-  },
-});
-
-const createHarness = (initialProps: HarnessProps, queryClient: QueryClient) =>
+const createHarness = (initialProps: HarnessProps, connection: ClientConnection) =>
   createHookHarness(useTaskDetailsHistoricalSessions, initialProps, {
     wrapper: ({ children }: PropsWithChildren) =>
-      createElement(QueryClientProvider, { client: queryClient }, children),
+      createElement(ClientConnectionProvider, { connection }, children),
   });
 
 describe("useTaskDetailsHistoricalSessions", () => {
   test("returns the scoped session list for the task", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture(), "task-1"), [
-      sessionFixture,
-    ]);
+    const connection = createTestClientConnection();
+    connection.queryClient.setQueryData(
+      agentSessionQueryKeys.list(workspaceRefFixture(), "task-1"),
+      [sessionFixture],
+    );
     const harness = createHarness(
       { workspaceId: "workspace-1", taskId: "task-1", enabled: true },
-      queryClient,
+      connection,
     );
 
     try {
@@ -47,29 +41,23 @@ describe("useTaskDetailsHistoricalSessions", () => {
       expect(harness.getLatest()).toEqual([sessionFixture]);
     } finally {
       await harness.unmount();
-      queryClient.clear();
+      connection.queryClient.clear();
     }
   });
 
-  test("returns no records when disabled or without a task", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture(), "task-1"), [
-      sessionFixture,
-    ]);
+  test("returns no records while disabled", async () => {
+    const connection = createTestClientConnection();
+    connection.queryClient.setQueryData(
+      agentSessionQueryKeys.list(workspaceRefFixture(), "task-1"),
+      [sessionFixture],
+    );
     const harness = createHarness(
       { workspaceId: "workspace-1", taskId: "task-1", enabled: false },
-      queryClient,
+      connection,
     );
 
     try {
       await harness.mount();
-      expect(harness.getLatest()).toEqual([]);
-
-      await harness.update({
-        workspaceId: "workspace-1",
-        taskId: null,
-        enabled: true,
-      });
       expect(harness.getLatest()).toEqual([]);
 
       await harness.update({
@@ -80,51 +68,25 @@ describe("useTaskDetailsHistoricalSessions", () => {
       expect(harness.getLatest()).toEqual([sessionFixture]);
     } finally {
       await harness.unmount();
-      queryClient.clear();
-    }
-  });
-
-  test("reports a session list read failure", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const harness = createHarness(
-      {
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        enabled: true,
-        readPort: createFailingReadPort(),
-      },
-      queryClient,
-    );
-
-    try {
-      await withMockedToast(async ({ toastErrorMock }) => {
-        await harness.mount();
-        await harness.run(() => {});
-        await waitFor(() => {
-          expect(toastErrorMock).toHaveBeenCalled();
-        });
-        expect(toastErrorMock).toHaveBeenCalledWith("Failed to load task session history", {
-          id: "task-session-history-error:workspace-1:task-1",
-          description: "agent session list unavailable",
-        });
-      });
-    } finally {
-      await harness.unmount();
-      queryClient.clear();
+      connection.queryClient.clear();
     }
   });
 
   test("reports failures for different tasks separately", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const readPort = createFailingReadPort();
+    const connection = createTestClientConnection({
+      client: {
+        agentSessionsListForTasks: async () => {
+          throw new Error("agent session list unavailable");
+        },
+      },
+    });
     const harness = createHarness(
       {
         workspaceId: "workspace-1",
         taskId: "task-1",
         enabled: true,
-        readPort,
       },
-      queryClient,
+      connection,
     );
 
     try {
@@ -134,12 +96,15 @@ describe("useTaskDetailsHistoricalSessions", () => {
         await waitFor(() => {
           expect(toastErrorMock).toHaveBeenCalledTimes(1);
         });
+        expect(toastErrorMock).toHaveBeenNthCalledWith(1, "Failed to load task session history", {
+          id: "task-session-history-error:workspace-1:task-1",
+          description: "agent session list unavailable",
+        });
 
         await harness.update({
           workspaceId: "workspace-1",
           taskId: "task-2",
           enabled: true,
-          readPort,
         });
         await waitFor(() => {
           expect(toastErrorMock).toHaveBeenCalledTimes(2);
@@ -151,7 +116,7 @@ describe("useTaskDetailsHistoricalSessions", () => {
       });
     } finally {
       await harness.unmount();
-      queryClient.clear();
+      connection.queryClient.clear();
     }
   });
 });

@@ -40,9 +40,11 @@ const tab: TerminalTab = {
   summary: terminalSummaryFixture("shell", { context: { workspaceId: "repo", taskId: "task" } }),
 };
 
-test("task views share one viewport from the first shown frame through eviction and panel closure", () => {
-  const model = createSessionPanelFixture({
+/** A bottom panel whose one tab is the terminal. */
+const terminalPanel = (tabIdBase = "bottom-panel") =>
+  createSessionPanelFixture({
     panel: "bottom",
+    tabIdBase,
     tabs: [{ id: tab.tabId, kind: "terminal", terminal: tab }],
     selectedTabId: tab.tabId,
     terminals: createTerminalSessionsFixture({ scopeKey }),
@@ -51,6 +53,9 @@ test("task views share one viewport from the first shown frame through eviction 
     ],
     activeTerminalKey: "terminal",
   });
+
+test("task views share one viewport from the first shown frame through eviction and panel closure", () => {
+  const model = terminalPanel();
   const content = (
     ids: string[],
     active: string,
@@ -99,14 +104,7 @@ test("task views share one viewport from the first shown frame through eviction 
 });
 
 test("a surface update that keeps its terminals does not render the host again", () => {
-  const model = createSessionPanelFixture({
-    selectedTabId: tab.tabId,
-    terminals: createTerminalSessionsFixture({ scopeKey }),
-    terminalMounts: [
-      { key: "terminal", scopeKey, runnerId: TEST_RUNNER_ID, tab, value: tab.tabId },
-    ],
-    activeTerminalKey: "terminal",
-  });
+  const model = terminalPanel();
   let renderAgain = () => {};
   function View() {
     const [, setRenders] = useState(0);
@@ -136,16 +134,7 @@ test("a surface update that keeps its terminals does not render the host again",
 });
 
 test("a panel render with the same terminals does not render its terminals again", () => {
-  const model = createSessionPanelFixture({
-    panel: "bottom",
-    tabs: [{ id: tab.tabId, kind: "terminal", terminal: tab }],
-    selectedTabId: tab.tabId,
-    terminals: createTerminalSessionsFixture({ scopeKey }),
-    terminalMounts: [
-      { key: "terminal", scopeKey, runnerId: TEST_RUNNER_ID, tab, value: tab.tabId },
-    ],
-    activeTerminalKey: "terminal",
-  });
+  const model = terminalPanel();
   let renderAgain = () => {};
   function View() {
     const [renders, setRenders] = useState(0);
@@ -176,19 +165,7 @@ test("a panel render with the same terminals does not render its terminals again
 });
 
 test("a terminal tab and its moved content link to each other in each kept view", () => {
-  const panelOf = (tabIdBase: string) =>
-    createSessionPanelFixture({
-      panel: "bottom",
-      tabIdBase,
-      tabs: [{ id: tab.tabId, kind: "terminal", terminal: tab }],
-      selectedTabId: tab.tabId,
-      terminals: createTerminalSessionsFixture({ scopeKey }),
-      terminalMounts: [
-        { key: "terminal", scopeKey, runnerId: TEST_RUNNER_ID, tab, value: tab.tabId },
-      ],
-      activeTerminalKey: "terminal",
-    });
-  const panels = { planner: panelOf("planner-panel"), build: panelOf("build-panel") };
+  const panels = { planner: terminalPanel("planner-panel"), build: terminalPanel("build-panel") };
   const content = (active: keyof typeof panels) => (
     <QueryProvider>
       <SessionTerminalHost viewIds={["planner", "build"]}>

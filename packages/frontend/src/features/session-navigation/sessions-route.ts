@@ -36,13 +36,6 @@ const pageSearchParams = (workspaceId: string, kind: SessionsPageKind | null): U
 export const buildSessionsPageHref = (workspaceId: string, kind: SessionsPageKind | null): string =>
   `${SESSIONS_PATH}?${pageSearchParams(workspaceId, kind).toString()}`;
 
-/** Opens a new workspace session draft page in the workspace. */
-export const buildWorkspaceSessionDraftHref = (workspaceId: string, draftId: string): string => {
-  const params = pageSearchParams(workspaceId, "workspace");
-  params.set(WORKSPACE_SESSION_QUERY_KEYS.draft, draftId);
-  return `${SESSIONS_PATH}?${params.toString()}`;
-};
-
 /** The search part of the Sessions address that opens the target. */
 export const buildSessionNavigationSearch = (target: SessionNavigationTarget): string => {
   if (target.kind === "workspace_session") {
@@ -59,10 +52,8 @@ export const buildSessionNavigationSearch = (target: SessionNavigationTarget): s
   params.set(TASK_SESSION_QUERY_KEYS.task, target.taskId);
   if (target.kind === "task_session") {
     params.set(TASK_SESSION_QUERY_KEYS.session, target.identity.externalSessionId);
-    params.set(TASK_SESSION_QUERY_KEYS.agent, target.role);
-  } else if (target.role) {
-    params.set(TASK_SESSION_QUERY_KEYS.agent, target.role);
   }
+  if (target.role) params.set(TASK_SESSION_QUERY_KEYS.agent, target.role);
   return `?${params.toString()}`;
 };
 

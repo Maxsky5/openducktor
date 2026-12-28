@@ -124,34 +124,27 @@ export const createTerminalBinding = (
     if (!disposed) resources.terminal.options.theme = createTerminalTheme(container);
   });
   try {
-    try {
-      disposeRenderer = createTerminalRenderer(resources.terminal, (cause) => {
-        webglActive = false;
-        reportRendererFailure(cause);
-      });
-      webglActive = true;
-    } catch (cause) {
-      // Failed GPU initialization can leave listeners in this emulator's services.
-      // No output has entered the binding yet, so replace it with a clean standard terminal.
-      resources.terminal.dispose();
-      resources = createTerminalResources(container, options, openExternalUrl);
-      reportRendererFailure(
-        new Error(
-          `Terminal graphics acceleration is unavailable: ${errorMessage(cause)} Output remains available with the standard renderer. Check graphics acceleration in your browser or restart OpenDucktor.`,
-          { cause },
-        ),
-      );
-    }
-    themeObserver.observe(container.ownerDocument.documentElement, {
-      attributes: true,
-      attributeFilter: ["class", "style"],
+    disposeRenderer = createTerminalRenderer(resources.terminal, (cause) => {
+      webglActive = false;
+      reportRendererFailure(cause);
     });
+    webglActive = true;
   } catch (cause) {
-    themeObserver.disconnect();
-    disposeRenderer?.();
+    // Failed GPU initialization can leave listeners in this emulator's services.
+    // No output has entered the binding yet, so replace it with a clean standard terminal.
     resources.terminal.dispose();
-    throw cause;
+    resources = createTerminalResources(container, options, openExternalUrl);
+    reportRendererFailure(
+      new Error(
+        `Terminal graphics acceleration is unavailable: ${errorMessage(cause)} Output remains available with the standard renderer. Check graphics acceleration in your browser or restart OpenDucktor.`,
+        { cause },
+      ),
+    );
   }
+  themeObserver.observe(container.ownerDocument.documentElement, {
+    attributes: true,
+    attributeFilter: ["class", "style"],
+  });
   const { terminal, fitAddon, links } = resources;
 
   return {

@@ -4,6 +4,7 @@ import {
   addNotificationAttention,
   findNotificationAttentionTarget,
   navigateToNotificationTarget,
+  type NotificationNavigationDependencies,
   notificationTargetReplacesContent,
   openNotificationTarget,
 } from "./notification-navigation-logic";
@@ -12,6 +13,24 @@ import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-f
 import { agentSessionRecordFixture } from "@openducktor/frontend-core/test-support/agent-session-record-fixture";
 
 const session = agentSessionRecordFixture("session-1", { runtimeKind: "codex" });
+
+const createDependencies = (
+  overrides: Partial<NotificationNavigationDependencies<{ workspaceId: string }>>,
+): NotificationNavigationDependencies<{ workspaceId: string }> => ({
+  activeWorkspaceId: null,
+  workspaces: [],
+  selectWorkspace: async () => {},
+  loadTasks: async () => [],
+  loadTaskSessions: async () => [],
+  loadWorkspaceSessions: async () => [],
+  navigate: () => {},
+  openArchivedSession: () => {},
+  openSettings: () => {},
+  reportStale: (message) => {
+    throw new Error(`Unexpected stale target: ${message}`);
+  },
+  ...overrides,
+});
 
 const target: Extract<NotificationNavigationTarget, { type: "pending_input" }> = {
   type: "pending_input",
@@ -33,20 +52,12 @@ test("opens test notification settings without workspace or task reads", async (
   const selectWorkspace = mock(async () => {});
   await navigateToNotificationTarget(
     { type: "notification_settings" },
-    {
-      activeWorkspaceId: null,
+    createDependencies({
       workspaces: [],
       openSettings,
-      openArchivedSession: () => {},
       loadTasks,
       selectWorkspace,
-      loadWorkspaceSessions: async () => [],
-      loadTaskSessions: async () => [],
-      navigate: () => {},
-      reportStale: () => {
-        throw new Error("Unexpected stale target");
-      },
-    },
+    }),
   );
   expect(openSettings).toHaveBeenCalledTimes(1);
   expect(loadTasks).not.toHaveBeenCalled();
@@ -61,8 +72,7 @@ describe("notification navigation", () => {
     const navigated: string[] = [];
     await navigateToNotificationTarget(
       { type: "kanban_task", workspaceId: "two", taskId: "same-task" },
-      {
-        activeWorkspaceId: null,
+      createDependencies({
         workspaces: [{ workspaceId: "one" }, { workspaceId: "two" }],
         selectWorkspace: async (id) => {
           selected.push(id);
@@ -71,17 +81,13 @@ describe("notification navigation", () => {
           reads.push(scope);
           return [createTaskCardFixture({ id: "same-task" })];
         },
-        loadTaskSessions: async () => [],
-        loadWorkspaceSessions: async () => [],
         navigate: (href) => {
           navigated.push(href);
         },
         reportStale: (message) => {
           stale.push(message);
         },
-        openSettings: () => {},
-        openArchivedSession: () => {},
-      },
+      }),
     );
     expect(stale).toEqual([]);
     expect(selected).toEqual(["two"]);
@@ -118,18 +124,14 @@ describe("notification navigation", () => {
         workspaceId: "workspace-repo",
         session: target.session,
       },
-      {
+      createDependencies({
         activeWorkspaceId: "workspace-other",
         workspaces: [{ workspaceId: "workspace-repo" }],
         selectWorkspace,
         loadTasks,
-        loadWorkspaceSessions: async () => [],
-        loadTaskSessions: mock(async () => []),
         navigate,
         reportStale,
-        openSettings: () => {},
-        openArchivedSession: () => {},
-      },
+      }),
     );
 
     expect(calls).toEqual(["select-workspace", "report-stale"]);
@@ -157,18 +159,14 @@ describe("notification navigation", () => {
         taskId: "task-1",
         preferredRole: "build",
       },
-      {
+      createDependencies({
         activeWorkspaceId: "workspace-other",
         workspaces: [{ workspaceId: "workspace-repo" }],
         selectWorkspace,
         loadTasks,
-        loadWorkspaceSessions: async () => [],
-        loadTaskSessions: mock(async () => []),
         navigate,
         reportStale: mock(() => {}),
-        openSettings: () => {},
-        openArchivedSession: () => {},
-      },
+      }),
     );
 
     await Promise.resolve();
@@ -244,20 +242,13 @@ test("opens Archived sessions of the target workspace on the archived session", 
   const openArchivedSession = mock(() => {});
   await navigateToNotificationTarget(
     { type: "archived_workspace_session", workspaceId: "beta", sessionId: "session-1" },
-    {
+    createDependencies({
       activeWorkspaceId: "alpha",
       workspaces: [{ workspaceId: "alpha" }, { workspaceId: "beta" }],
       selectWorkspace,
-      loadTasks: async () => [],
-      loadWorkspaceSessions: async () => [],
-      loadTaskSessions: async () => [],
       navigate,
-      openSettings: () => {},
       openArchivedSession,
-      reportStale: () => {
-        throw new Error("unexpected stale target");
-      },
-    },
+    }),
   );
   expect(selectWorkspace).toHaveBeenCalledWith("beta");
   expect(openArchivedSession).toHaveBeenCalledWith(
@@ -276,20 +267,16 @@ test("opens Archived sessions of the target workspace on the archived session", 
 
 test("passes the exact session identity through transient navigation state", async () => {
   const navigate = mock(() => {});
-  await navigateToNotificationTarget(target, {
-    activeWorkspaceId: "workspace",
-    workspaces: [{ workspaceId: "workspace" }],
-    selectWorkspace: async () => {},
-    loadTasks: async () => [createTaskCardFixture({ id: "task-1" })],
-    loadWorkspaceSessions: async () => [],
-    loadTaskSessions: async () => [{ ...session, runtimeKind: "opencode" }, session],
-    navigate,
-    openSettings: () => {},
-    openArchivedSession: () => {},
-    reportStale: () => {
-      throw new Error("unexpected stale target");
-    },
-  });
+  await navigateToNotificationTarget(
+    target,
+    createDependencies({
+      activeWorkspaceId: "workspace",
+      workspaces: [{ workspaceId: "workspace" }],
+      loadTasks: async () => [createTaskCardFixture({ id: "task-1" })],
+      loadTaskSessions: async () => [{ ...session, runtimeKind: "opencode" }, session],
+      navigate,
+    }),
+  );
   expect(navigate).toHaveBeenCalledWith(
     "/sessions?workspace=workspace&kind=task&task=task-1&session=session-1&agent=build&attention=permission&attentionId=request-1",
     { state: { notificationTarget: target } },
@@ -311,19 +298,15 @@ test.each(["missing", "failed"])(
 
     await openNotificationTarget(
       { type: "kanban_task", workspaceId: "new", taskId: "missing" },
-      {
+      createDependencies({
         activeWorkspaceId: "old",
         workspaces: [{ workspaceId: "new" }],
         beforeNavigate,
         selectWorkspace,
         loadTasks,
-        loadWorkspaceSessions: async () => [],
-        loadTaskSessions: async () => [],
         navigate,
         reportStale,
-        openSettings: () => {},
-        openArchivedSession: () => {},
-      },
+      }),
       reportFailure,
     );
 
@@ -341,19 +324,13 @@ test("a deleted chat notification cannot clear a dirty preview", async () => {
   const reportStale = mock(() => {});
   await navigateToNotificationTarget(
     { type: "agent_session", workspaceId: "new", session: target.session },
-    {
+    createDependencies({
       activeWorkspaceId: "old",
       workspaces: [{ workspaceId: "new" }],
       beforeNavigate,
       selectWorkspace,
-      loadTasks: async () => [],
-      loadWorkspaceSessions: async () => [],
-      loadTaskSessions: async () => [],
-      navigate: () => {},
       reportStale,
-      openSettings: () => {},
-      openArchivedSession: () => {},
-    },
+    }),
   );
   expect(reportStale).toHaveBeenCalledWith("The exact Workspace Session is no longer available.");
   expect(beforeNavigate).not.toHaveBeenCalled();
@@ -371,19 +348,15 @@ test.each(["workspace", "tasks", "sessions"])(
     await expect(
       openNotificationTarget(
         target,
-        {
-          activeWorkspaceId: null,
+        createDependencies({
           workspaces: [{ workspaceId: "workspace" }],
           selectWorkspace: stage === "workspace" ? fail : async () => {},
           loadTasks:
             stage === "tasks" ? fail : async () => [createTaskCardFixture({ id: "task-1" })],
-          loadWorkspaceSessions: async () => [],
           loadTaskSessions: stage === "sessions" ? fail : async () => [session],
           navigate,
           reportStale: () => {},
-          openSettings: () => {},
-          openArchivedSession: () => {},
-        },
+        }),
         reportFailure,
       ),
     ).resolves.toBeUndefined();

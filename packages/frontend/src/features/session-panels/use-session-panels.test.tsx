@@ -19,6 +19,7 @@ import { useFileTabRegistry } from "@/features/file-tabs/file-tab-registry";
 import {
   createElectronBrowserBridgeFixture,
   createTerminalSessionsFixture,
+  terminalTab,
 } from "@/test-utils/session-panel-fixtures";
 import {
   appendRightPanelEntry,
@@ -40,14 +41,12 @@ import {
   NO_TERMINAL_TABS,
   renderBrowserPanels,
   renderPanels,
-  savedBrowserEntry,
   saveLayout,
   saveOpen,
   type SelectionProps,
   startTestConnection,
   TAB_1,
   TAB_2,
-  terminalTab,
   testConnection,
   WITHOUT_CI_CHECKS,
   wrapper,
@@ -699,7 +698,7 @@ describe("useSessionPanels browser tabs", () => {
 
   test("asks once to start each saved tab, and drops saved tabs that the host does not have", () => {
     const owner = newTaskOwner();
-    saveLayout(owner, [savedBrowserEntry(TAB_1), savedBrowserEntry(TAB_2)]);
+    saveLayout(owner, [browserTabEntry(TAB_1), browserTabEntry(TAB_2)]);
     const view = renderBrowserPanels(owner, { isSynced: false });
     const saved = hostTab(TAB_1, { started: false, live: false });
 
@@ -719,7 +718,7 @@ describe("useSessionPanels browser tabs", () => {
 
   test("hides a closing browser tab, and removes it once the host list no longer has it", async () => {
     const owner = newTaskOwner();
-    saveLayout(owner, [savedBrowserEntry(TAB_1), savedBrowserEntry(TAB_2)]);
+    saveLayout(owner, [browserTabEntry(TAB_1), browserTabEntry(TAB_2)]);
     const view = renderBrowserPanels(owner, { tabs: [hostTab(TAB_1), hostTab(TAB_2)] });
     act(() => view.result.current.right.onSelect(`browser:${TAB_1}`));
 
@@ -741,7 +740,7 @@ describe("useSessionPanels browser tabs", () => {
   test("shows a browser tab again and reports the error when its close fails", async () => {
     await withMockedToast(async ({ toastErrorMock }) => {
       const owner = newTaskOwner();
-      saveLayout(owner, [savedBrowserEntry(TAB_1)]);
+      saveLayout(owner, [browserTabEntry(TAB_1)]);
       const view = renderBrowserPanels(owner, {
         tabs: [hostTab(TAB_1, { title: "Dashboard" })],
         closeTab: async () => {
@@ -851,7 +850,7 @@ describe("useSessionPanels browser tabs", () => {
 
   test("shows the bottom panel on load when it holds a saved browser tab", () => {
     const owner = newTaskOwner();
-    saveLayout(owner, [], [savedBrowserEntry(TAB_1)]);
+    saveLayout(owner, [], [browserTabEntry(TAB_1)]);
 
     const view = renderBrowserPanels(owner, { isSynced: false });
 
@@ -861,7 +860,7 @@ describe("useSessionPanels browser tabs", () => {
 
   test("hides saved browser tabs and offers no Browser card on a page without browser tabs", () => {
     const owner = newTaskOwner();
-    saveLayout(owner, [savedBrowserEntry(TAB_1)]);
+    saveLayout(owner, [browserTabEntry(TAB_1)]);
 
     const view = renderPanels(owner, {});
 

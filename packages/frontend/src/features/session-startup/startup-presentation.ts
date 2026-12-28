@@ -6,7 +6,8 @@ export type StartupPresentation = {
   hasEnteredInline: boolean;
   expandedSteps: Set<string>;
   scrollTop: number;
-  inspection: ReturnType<typeof createStartupInspection>;
+  /** The saved session details are open. */
+  savedSessionOpen: boolean;
   terminalScroll: Map<string, number>;
   terminalFollowBottom: Map<string, boolean>;
   terminalText: Map<string, string>;
@@ -32,7 +33,7 @@ export const startupPresentation = (
       hasEnteredInline: false,
       expandedSteps: new Set(),
       scrollTop: 0,
-      inspection: createStartupInspection(),
+      savedSessionOpen: false,
       terminalScroll: new Map(),
       terminalFollowBottom: new Map(),
       terminalText: new Map(),
@@ -51,21 +52,3 @@ export const retainStartupPresentations = (
   if (!attempts) return;
   for (const id of attempts.keys()) if (!attemptIds.has(id)) attempts.delete(id);
 };
-
-function createStartupInspection() {
-  let expanded = false;
-  const listeners = new Set<() => void>();
-  return {
-    getSnapshot: () => expanded,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    toggle: () => {
-      expanded = !expanded;
-      for (const listener of listeners) listener();
-    },
-  };
-}

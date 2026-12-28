@@ -21,7 +21,10 @@ import {
   createWorkflowAssociationFixture,
 } from "./agent-studio-test-utils";
 import { useAgentStudioRebaseConflictResolution } from "./use-agent-studio-rebase-conflict-resolution";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  sessionIdentityFixture,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createGitConflictFixture } from "@openducktor/frontend-core/test-support/local-changes-fixture";
 import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 import { createSettingsSnapshotFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
@@ -40,17 +43,9 @@ const createHookHarness = (initialProps: HookArgs) =>
   });
 
 const sessionWorkflowResult = (externalSessionId: string) => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  runtimeKind: "opencode" as const,
-  workingDirectory: `/repo/worktrees/${externalSessionId}`,
+  ...sessionIdentityFixture(externalSessionId),
   postStartActionError: null,
-  postStartMessageReceipt: createAgentMessageSendReceipt({
-    runnerId: TEST_RUNNER_ID,
-    externalSessionId,
-    runtimeKind: "opencode",
-    workingDirectory: `/repo/worktrees/${externalSessionId}`,
-  }),
+  postStartMessageReceipt: createAgentMessageSendReceipt(sessionIdentityFixture(externalSessionId)),
 });
 
 const buildSession = (overrides: Parameters<typeof createAgentSessionSummaryFixture>[0] = {}) =>

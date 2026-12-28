@@ -155,7 +155,6 @@ function CommandPaletteView({
       : null,
     highlight.taskView,
     runners,
-    true,
   );
 
   const bindings = paletteKeyBindings({

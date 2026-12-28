@@ -38,7 +38,7 @@ import {
   useWorkspaceSessionStartupPending,
   useWorkspaceSessionStartupTitle,
 } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
-import { buildWorkspaceSessionDraftHref } from "@/features/session-navigation/sessions-route";
+import { buildSessionNavigationHref } from "@/features/session-navigation/sessions-route";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import { useWorkspaceSessionNavigation } from "./use-workspace-session-navigation";
 import type { HeaderChromeReveal } from "./workspace-session-header";
@@ -213,9 +213,16 @@ export function useWorkspaceSessionDraftLifecycle({
             ...counted(removedCommentCount, "1 diff comment", "diff comments"),
             ...counted(removedAnnotationCount, "1 page annotation", "page annotations"),
           ]);
-          void navigate(buildWorkspaceSessionDraftHref(nextWorkspaceId, matchingDraftId), {
-            replace: true,
-          });
+          void navigate(
+            buildSessionNavigationHref({
+              kind: "workspace_session_draft",
+              workspaceId: nextWorkspaceId,
+              draftId: matchingDraftId,
+            }),
+            {
+              replace: true,
+            },
+          );
         },
         { immediate: true },
       ).catch(() => {});

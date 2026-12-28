@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { PANEL_TAB_KIND_RULES, type PanelTabKind } from "./panel-tab-kinds";
 import type { PanelLauncherEntry } from "./use-session-panels";
 
-/** The file search of a launcher. A page without file tabs gives none. */
 export type LauncherFileSearch = {
   isActive: boolean;
   focusRequest: number;

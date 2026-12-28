@@ -9,7 +9,10 @@ import {
 import type { HumanReviewFeedbackStartRequest } from "@openducktor/frontend-core/tasks/workflow/human-review-feedback-flow";
 import { useAgentStudioHumanReviewFeedbackFlow } from "./use-agent-studio-human-review-feedback-flow";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  sessionIdentityFixture,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HookArgs = Parameters<typeof useAgentStudioHumanReviewFeedbackFlow>[0];
 
@@ -40,10 +43,7 @@ const createHookHarness = (initialProps: HookArgs) =>
   createSharedHookHarness(useAgentStudioHumanReviewFeedbackFlow, initialProps);
 
 const sessionWorkflowResult = (externalSessionId: string) => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  runtimeKind: "opencode" as const,
-  workingDirectory: `/repo/worktrees/${externalSessionId}`,
+  ...sessionIdentityFixture(externalSessionId),
   postStartActionError: null,
 });
 

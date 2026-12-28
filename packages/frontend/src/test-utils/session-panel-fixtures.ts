@@ -5,7 +5,8 @@ import type {
   SessionPanelsModel,
 } from "@/features/session-panels";
 import type { TerminalSessionsModel } from "@openducktor/frontend-core/terminals/use-terminals";
-import type { BrowserTabSummary } from "@openducktor/contracts";
+import type { BrowserTabSummary, TerminalSummary } from "@openducktor/contracts";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
 import {
   type FileTabEntry,
@@ -49,6 +50,19 @@ export const createTerminalSessionsFixture = (
   onLifecycle: () => {},
   onForgotten: () => {},
   ...overrides,
+});
+
+/** A ready terminal tab with a running shell. */
+export const terminalTab = (
+  terminalId: string,
+  startedBy: TerminalSummary["startedBy"] = "user",
+): TerminalTab => ({
+  tabId: `tab:${terminalId}`,
+  terminalId,
+  summary: terminalSummaryFixture(terminalId, { label: `Shell ${terminalId}`, startedBy }),
+  awaitingLifecycleSync: false,
+  error: null,
+  requestState: "ready",
 });
 
 export {

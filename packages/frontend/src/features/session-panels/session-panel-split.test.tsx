@@ -10,7 +10,7 @@ import {
   SessionPanelSplit,
   type SessionPanelSplitIds,
 } from "./session-panel-split";
-import type { PanelPresence } from "./use-session-panels";
+import type { PanelPresence } from "./panel-presence";
 
 const ids: SessionPanelSplitIds = { group: "test-split", main: "test-main", panel: "test-panel" };
 const sizes = { main: 63, mainMin: "35%", panel: 37, panelMin: "30%" };

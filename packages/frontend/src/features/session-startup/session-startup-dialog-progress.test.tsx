@@ -226,7 +226,7 @@ test.each([
         const notifications = within(view.getByRole("region", { name: /^Notifications/ }));
         expect(
           notifications.queryByText(
-            kind === "workspace" ? "origin · Workspace chat" : "origin · saved-task",
+            kind === "workspace" ? "origin · Workspace session" : "origin · saved-task",
           ),
         ).toBeNull();
       } else {

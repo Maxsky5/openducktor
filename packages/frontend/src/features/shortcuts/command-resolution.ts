@@ -138,8 +138,7 @@ export const runRegisteredCommand = (
         typing: isTyping(focus, false, false),
       })
     : null;
-  const run = command?.resolveRun ? command.resolveRun() : command?.run;
-  run?.();
+  command?.run();
 };
 
 /** The page commands that the open palette lists: one resolved owner for each command. */

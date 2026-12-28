@@ -1,17 +1,12 @@
 import { createWireTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import {
-  noTaskWorktreeOwners,
-  worktreeOwnersRead,
-} from "@openducktor/frontend-core/test-support/worktree-owners-read";
-import * as worktreeOwnersModule from "@openducktor/frontend-core/queries/use-task-worktree-owners";
-import { afterEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
+import { noTaskWorktreeOwners } from "@openducktor/frontend-core/test-support/worktree-owners-read";
+import { afterEach, describe, expect, jest, mock, test } from "bun:test";
 import type { TaskMergeStatus } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { WorkspaceStateContext } from "@/state/app-state-contexts";
-import * as taskStopImpactModule from "@openducktor/frontend-core/queries/use-task-stop-impact";
 import { withMockedToast } from "@/test-utils/mock-toast";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
@@ -48,8 +43,8 @@ const activeWorkspaceValue = {
   activeWorkspace: workspaceState.activeWorkspace,
   setActiveWorkspace: () => {},
 };
-/** The host reads of the shared close confirmation. */
-const closeConfirmationHost = ({
+/** The host reads of the confirmations. */
+const confirmationHost = ({
   branchOid = "branch-tip",
   failure,
   readStopImpact = async () => ({ stoppableSessionCount: 0 }),
@@ -149,38 +144,23 @@ describe("TaskConfirmDialogHost", () => {
   ] as const)(
     "runs the confirmed %s through %s, then reports the success",
     async (action, handlerName, expectedArgs) => {
-      // The test has no host bridge, so the stop impact comes from a local fake.
-      const stopImpactSpy = spyOn(taskStopImpactModule, "useTaskStopImpact").mockReturnValue({
-        stoppableSessionCount: 0,
-        removedWorktreeCount: null,
-        leftoverFileCount: 0,
-        isLoading: false,
-        error: null,
-        retry: () => {},
-      });
-      const ownersSpy = spyOn(worktreeOwnersModule, "useTaskWorktreeOwners").mockReturnValue(
-        worktreeOwnersRead(),
+      const handlers = createHandlers();
+      view = render(
+        <Host workspaceIdentity={workspaceA} connection={confirmationHost()} {...handlers} />,
       );
-      try {
-        const handlers = createHandlers();
-        view = render(<Host workspaceIdentity={workspaceA} {...handlers} />);
-        await request(action);
+      await request(action);
 
-        const dialog = screen.getByRole("dialog", { name: TITLES[action] });
-        expect(screen.getAllByRole("dialog")).toHaveLength(1);
-        const confirm = await within(dialog).findByRole("button", { name: CONFIRM_LABELS[action] });
-        await act(async () => {
-          fireEvent.click(confirm);
-        });
-        await settle();
+      const dialog = screen.getByRole("dialog", { name: TITLES[action] });
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      const confirm = await within(dialog).findByRole("button", { name: CONFIRM_LABELS[action] });
+      await act(async () => {
+        fireEvent.click(confirm);
+      });
+      await settle();
 
-        expect(handlers[handlerName]).toHaveBeenCalledWith(...expectedArgs);
-        expect(handlers.onSucceeded).toHaveBeenCalledWith(task.id);
-        expect(screen.queryByRole("dialog")).toBeNull();
-      } finally {
-        ownersSpy.mockRestore();
-        stopImpactSpy.mockRestore();
-      }
+      expect(handlers[handlerName]).toHaveBeenCalledWith(...expectedArgs);
+      expect(handlers.onSucceeded).toHaveBeenCalledWith(task.id);
+      expect(screen.queryByRole("dialog")).toBeNull();
     },
   );
 
@@ -209,110 +189,72 @@ describe("TaskConfirmDialogHost", () => {
   );
 
   test("opens the shared close confirmation and closes with the chosen cleanup", async () => {
-    const stopImpactSpy = spyOn(taskStopImpactModule, "useTaskStopImpact").mockReturnValue({
-      stoppableSessionCount: 0,
-      removedWorktreeCount: null,
-      leftoverFileCount: 0,
-      isLoading: false,
-      error: null,
-      retry: () => {},
+    const handlers = createHandlers();
+    view = render(
+      <Host workspaceIdentity={workspaceA} connection={confirmationHost()} {...handlers} />,
+    );
+    await request("close");
+
+    expect(screen.getByRole("dialog", { name: "Close task" })).toBeTruthy();
+    expect(await screen.findByText("Branch merged into origin/main.")).toBeTruthy();
+    const checkbox = await screen.findByRole("switch", {
+      name: "Remove worktree and branch",
     });
-    try {
-      const handlers = createHandlers();
-      view = render(
-        <Host workspaceIdentity={workspaceA} connection={closeConfirmationHost()} {...handlers} />,
-      );
-      await request("close");
+    await waitFor(() => expect(checkbox.getAttribute("data-state")).toBe("checked"));
+    expect(screen.getByText(/^2 uncommitted files will be/)).toBeTruthy();
 
-      expect(screen.getByRole("dialog", { name: "Close task" })).toBeTruthy();
-      expect(await screen.findByText("Branch merged into origin/main.")).toBeTruthy();
-      const checkbox = await screen.findByRole("switch", {
-        name: "Remove worktree and branch",
-      });
-      await waitFor(() => expect(checkbox.getAttribute("data-state")).toBe("checked"));
-      expect(screen.getByText(/^2 uncommitted files will be/)).toBeTruthy();
+    fireEvent.click(checkbox);
+    expect(checkbox.getAttribute("data-state")).toBe("unchecked");
+    fireEvent.click(screen.getByRole("button", { name: "Worktree details" }));
+    expect(screen.getByText("/worktrees/odt-1")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Close task" }));
+    });
+    await settle();
 
-      fireEvent.click(checkbox);
-      expect(checkbox.getAttribute("data-state")).toBe("unchecked");
-      fireEvent.click(screen.getByRole("button", { name: "Worktree details" }));
-      expect(screen.getByText("/worktrees/odt-1")).toBeTruthy();
-      await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Close task" }));
-      });
-      await settle();
-
-      expect(handlers.onCloseTask).toHaveBeenCalledWith(task.id, { removeWorktree: false });
-      expect(handlers.onSucceeded).toHaveBeenCalledWith(task.id);
-    } finally {
-      stopImpactSpy.mockRestore();
-    }
+    expect(handlers.onCloseTask).toHaveBeenCalledWith(task.id, { removeWorktree: false });
+    expect(handlers.onSucceeded).toHaveBeenCalledWith(task.id);
   });
 
   test("warns when the task branch moved after the merged result", async () => {
-    const stopImpactSpy = spyOn(taskStopImpactModule, "useTaskStopImpact").mockReturnValue({
-      stoppableSessionCount: 0,
-      removedWorktreeCount: null,
-      leftoverFileCount: 0,
-      isLoading: false,
-      error: null,
-      retry: () => {},
-    });
-    try {
-      view = render(
-        <Host
-          workspaceIdentity={workspaceA}
-          connection={closeConfirmationHost({ branchOid: "new-commit" })}
-          {...createHandlers()}
-        />,
-      );
-      await request("close");
+    view = render(
+      <Host
+        workspaceIdentity={workspaceA}
+        connection={confirmationHost({ branchOid: "new-commit" })}
+        {...createHandlers()}
+      />,
+    );
+    await request("close");
 
-      expect(
-        await screen.findByText(
-          "The task branch changed after the last check. Merge status not checked yet.",
-        ),
-      ).toBeTruthy();
-      expect(screen.queryByText("Branch merged into origin/main.")).toBeNull();
-    } finally {
-      stopImpactSpy.mockRestore();
-    }
+    expect(
+      await screen.findByText(
+        "The task branch changed after the last check. Merge status not checked yet.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Branch merged into origin/main.")).toBeNull();
   });
 
   test("keeps a failed check visible when the task branch moved after the last result", async () => {
-    const stopImpactSpy = spyOn(taskStopImpactModule, "useTaskStopImpact").mockReturnValue({
-      stoppableSessionCount: 0,
-      removedWorktreeCount: null,
-      leftoverFileCount: 0,
-      isLoading: false,
-      error: null,
-      retry: () => {},
-    });
-    try {
-      view = render(
-        <Host
-          workspaceIdentity={workspaceA}
-          connection={closeConfirmationHost({
-            branchOid: "new-commit",
-            failure: {
-              message: "Fetch origin failed: authentication required.",
-              failedAt: "2026-10-02T00:00:00.000Z",
-            },
-          })}
-          {...createHandlers()}
-        />,
-      );
-      await request("close");
+    view = render(
+      <Host
+        workspaceIdentity={workspaceA}
+        connection={confirmationHost({
+          branchOid: "new-commit",
+          failure: {
+            message: "Fetch origin failed: authentication required.",
+            failedAt: "2026-10-02T00:00:00.000Z",
+          },
+        })}
+        {...createHandlers()}
+      />,
+    );
+    await request("close");
 
-      expect(await screen.findByText("Fetch origin failed: authentication required.")).toBeTruthy();
-      expect(
-        screen.getByText(
-          /^Last successful check: .+\. The task branch changed after that check\.$/,
-        ),
-      ).toBeTruthy();
-      expect(screen.queryByText("Branch merged into origin/main.")).toBeNull();
-    } finally {
-      stopImpactSpy.mockRestore();
-    }
+    expect(await screen.findByText("Fetch origin failed: authentication required.")).toBeTruthy();
+    expect(
+      screen.getByText(/^Last successful check: .+\. The task branch changed after that check\.$/),
+    ).toBeTruthy();
+    expect(screen.queryByText("Branch merged into origin/main.")).toBeNull();
   });
 
   test("shows a failed session read in the read error row and retries it", async () => {
@@ -324,7 +266,7 @@ describe("TaskConfirmDialogHost", () => {
     view = render(
       <Host
         workspaceIdentity={workspaceA}
-        connection={closeConfirmationHost({ readStopImpact })}
+        connection={confirmationHost({ readStopImpact })}
         {...createHandlers()}
       />,
     );

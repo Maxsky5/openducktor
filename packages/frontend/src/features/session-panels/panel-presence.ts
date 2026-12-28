@@ -32,10 +32,7 @@ export const settledPresence = (presence: PanelPresence): PanelPresence => {
  * The presence of one panel that follows `isOpen`. It shows at once on the first render and slides
  * on each later change, until the page settles the slide.
  */
-/** The presence of one panel, and the callback that ends its slide. */
-export type PanelPresenceState = { presence: PanelPresence; settle: () => void };
-
-export const usePanelPresence = (isOpen: boolean): PanelPresenceState => {
+export const usePanelPresence = (isOpen: boolean) => {
   const [presence, setPresence] = useState<PanelPresence>(isOpen ? "open" : "closed");
   const next = nextPresence(presence, isOpen, "slide");
   if (next !== presence) setPresence(next);

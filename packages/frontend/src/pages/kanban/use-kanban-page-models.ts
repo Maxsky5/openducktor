@@ -2,7 +2,7 @@ import { DEFAULT_KANBAN_SETTINGS } from "@openducktor/contracts";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import type { TaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
-import { TASK_SESSION_HISTORY_ERROR_TOAST_ID } from "@/features/task-workflow/use-task-details-historical-sessions";
+import { useTaskSessionHistoryErrorToast } from "@/features/task-workflow/use-task-details-historical-sessions";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useTasksState, useWorkspaceState } from "@/state";
 import { useKanbanTaskCardView } from "@/state/mutations/use-kanban-task-card-view";
@@ -43,17 +43,9 @@ export function useKanbanPageModels(actions: TaskWorkflowActions): KanbanPageMod
       ? showsHorizontalScrollbars(horizontalScrollbarVisibility)
       : null;
 
-  const historyErrorText = board.historicalSessionsError
-    ? errorMessage(board.historicalSessionsError)
-    : null;
-  useEffect(() => {
-    if (historyErrorText !== null) {
-      toast.error("Failed to load task session history", {
-        id: TASK_SESSION_HISTORY_ERROR_TOAST_ID,
-        description: historyErrorText,
-      });
-    }
-  }, [historyErrorText]);
+  useTaskSessionHistoryErrorToast(
+    board.historicalSessionsError ? errorMessage(board.historicalSessionsError) : null,
+  );
 
   const mergedTargetByTaskId = useMergedTaskTargets(activeWorkspace, board.kanbanTasks);
   const autoCloseFailureByTaskId = useAutoCloseFailures(activeWorkspace, board.kanbanTasks);

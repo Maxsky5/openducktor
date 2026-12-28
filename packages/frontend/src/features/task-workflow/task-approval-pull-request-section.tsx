@@ -1,10 +1,8 @@
-import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { MouseEvent, ReactElement } from "react";
-import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useOpenExternalUrl } from "@/lib/open-external-url";
+import { useOpenPullRequest } from "@/components/features/use-open-pull-request";
 import {
   TASK_APPROVAL_COPY as COPY,
   taskApprovalGeneratePullRequestNotice,
@@ -18,25 +16,12 @@ export function TaskApprovalPullRequestSection({
 }: {
   model: TaskApprovalApprovalModalModel;
 }): ReactElement {
-  const openExternalUrl = useOpenExternalUrl();
-  const openExistingPullRequestUrl = (url: string): void => {
-    void openExternalUrl(url).catch((error) => {
-      toast.error("Could not open pull request", { description: errorMessage(error) });
-    });
-  };
+  const openPullRequest = useOpenPullRequest();
+  const { pullRequestUrl } = model;
+  // An auxiliary click opens the link only with the middle button.
   const openExistingPullRequest = (event: MouseEvent<HTMLAnchorElement>): void => {
     event.preventDefault();
-    if (model.pullRequestUrl) {
-      openExistingPullRequestUrl(model.pullRequestUrl);
-    }
-  };
-  const openExistingPullRequestFromAuxiliaryClick = (
-    event: MouseEvent<HTMLAnchorElement>,
-  ): void => {
-    event.preventDefault();
-    if (event.button === 1 && model.pullRequestUrl) {
-      openExistingPullRequestUrl(model.pullRequestUrl);
-    }
+    if (pullRequestUrl && event.button <= 1) openPullRequest({ url: pullRequestUrl });
   };
 
   return (
@@ -87,11 +72,11 @@ export function TaskApprovalPullRequestSection({
         </div>
       )}
 
-      {model.pullRequestUrl ? (
+      {pullRequestUrl ? (
         <a
-          href={model.pullRequestUrl}
+          href={pullRequestUrl}
           onClick={openExistingPullRequest}
-          onAuxClick={openExistingPullRequestFromAuxiliaryClick}
+          onAuxClick={openExistingPullRequest}
           onContextMenu={(event) => event.preventDefault()}
           className="text-sm text-primary-emphasis underline underline-offset-4"
         >

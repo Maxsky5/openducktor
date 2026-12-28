@@ -24,11 +24,9 @@ import {
 export function ChildRuntimeIcon({
   runtime,
   showProfile = false,
-  iconClassName = "size-3.5",
 }: {
   runtime: ChildRuntime;
   showProfile?: boolean;
-  iconClassName?: string;
 }): ReactElement {
   const profiles = useHostRuntimeProfiles(runtime.runnerId);
   const badge = resolveSessionProfileBadge({
@@ -43,7 +41,7 @@ export function ChildRuntimeIcon({
       role="img"
       aria-label={badge.ariaLabel}
     >
-      <AgentRuntimeIcon runtimeKind={runtime.runtimeKind} className={iconClassName} />
+      <AgentRuntimeIcon runtimeKind={runtime.runtimeKind} className="size-3.5" />
       {showProfile && badge.kind !== "none" && (
         <span className="max-w-20 truncate text-[11px] text-muted-foreground">{badge.text}</span>
       )}

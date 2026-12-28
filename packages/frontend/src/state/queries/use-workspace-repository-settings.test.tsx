@@ -11,27 +11,17 @@ import {
 } from "@/features/git-notices/read-failure-dismissals";
 import { useWorkspaceRepositorySettings } from "./use-workspace-repository-settings";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
 type HookArgs = Parameters<typeof useWorkspaceRepositorySettings>[0];
 
 const createRepoConfig = (overrides: Partial<EffectiveRepoConfig> = {}): EffectiveRepoConfig => ({
-  workspaceId: "repo",
-  blockedSharedSettings: null,
-  workspaceName: "Repo",
-  environment: {},
-  checkouts: [
-    { runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo", worktreeBasePath: "/worktrees" } },
-  ],
-  branchPrefix: "codex/",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentStudioState: { openTaskIds: [] },
-  agentDefaults: {},
+  ...effectiveRepoConfigFixture({
+    checkouts: [
+      { runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo", worktreeBasePath: "/worktrees" } },
+    ],
+    branchPrefix: "codex/",
+  }),
   ...overrides,
 });
 

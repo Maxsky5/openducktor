@@ -1,6 +1,5 @@
-import { ShortcutTestProviders } from "@/test-utils/shortcut-providers";
+import { ShortcutTestProviders, useTestShortcutDispatch } from "@/test-utils/shortcut-providers";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { useShortcutDispatch } from "@/features/shortcuts/use-shortcut-dispatch";
 import { type PropsWithChildren } from "react";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 
@@ -40,13 +39,7 @@ const renderBar = ({
   const connection = createTestClientConnection();
   connection.queryClient.setQueryData(["keyboard-shortcuts"], { version: 1, overrides: {} });
   function ShortcutOwner({ children }: PropsWithChildren) {
-    useShortcutDispatch({
-      platform,
-      isOpen: false,
-      open: () => {},
-      close: () => {},
-      runAfterClose: (run) => run(),
-    });
+    useTestShortcutDispatch(platform);
     return children;
   }
   const latest = { filter: EMPTY_KANBAN_BOARD_FILTER };

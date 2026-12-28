@@ -9,6 +9,10 @@ import { createAgentOperationsFixture } from "../../test-support/agent-operation
 import { buildMessage } from "../../test-support/agent-chat-transcript-fixtures";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import {
+  subagentHistoryOf as historyOf,
+  subagentParent as parent,
+} from "../../test-support/subagent-tree-fixture";
+import {
   createAgentSessionFixture,
   createSettingsSnapshotFixture,
 } from "../../test-support/shared-test-fixtures";
@@ -20,39 +24,12 @@ import { createAgentSessionsStore } from "../agent-sessions-store";
 import { AgentOperationsContext, AgentSessionsContext } from "../session-contexts";
 import { type SubagentTreeRoot, useSubagentTree } from "./use-subagent-tree";
 
-const parent = {
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex" as const,
-  workingDirectory: "/repo",
-  externalSessionId: "root",
-  sessionScope: { kind: "repository" as const, workspaceId: "workspace" },
-};
-
 const root: SubagentTreeRoot = {
   workspaceId: "workspace",
   parent,
   chat: null,
   links: undefined,
 };
-
-const historyOf = (...ids: string[]): AgentSessionHistoryMessage[] =>
-  ids.map((id) => ({
-    messageId: `message:${id}`,
-    role: "assistant",
-    timestamp: "2026-12-21T08:00:00.000Z",
-    text: "",
-    parts: [
-      {
-        kind: "subagent",
-        messageId: `message:${id}`,
-        partId: id,
-        correlationKey: id,
-        status: "completed",
-        description: `Task ${id}`,
-        externalSessionId: id,
-      },
-    ],
-  }));
 
 const subagentMessage = (id: string) =>
   buildMessage("system", "", {

@@ -262,12 +262,6 @@ const canHoldEntry = (
   return kind === null || canHoldKind(kind, panel, context.ownerKind);
 };
 
-const isEntryOfTab = (
-  entry: TerminalTabEntry,
-  tab: Pick<TerminalTab, "tabId" | "terminalId">,
-): boolean =>
-  entry.tabId === tab.tabId || (entry.terminalId !== null && entry.terminalId === tab.terminalId);
-
 /** The entry of a new browser tab. */
 export const browserTabEntry = (tabId: string): BrowserTabEntry => ({
   id: browserEntryId(tabId),
@@ -364,12 +358,6 @@ const sameSelection = (
 ): boolean =>
   Object.keys(left).length === Object.keys(right).length &&
   Object.keys(left).every((key) => left[key] === right[key]);
-
-const insertAt = <Value>(items: readonly Value[], index: number, item: Value): Value[] => [
-  ...items.slice(0, index),
-  item,
-  ...items.slice(index),
-];
 
 /** Adds the default-open tool tabs that the layout does not have and that the user did not close. */
 const withDefaultToolTabs = (
@@ -555,11 +543,12 @@ export const selectedPanelTabId = (
 /** The entry and panel of a terminal tab, or null when the layout has no position for it. */
 export const findTerminalEntry = (
   layout: SessionPanelLayout,
-  tab: Pick<TerminalTab, "tabId" | "terminalId">,
+  tab: TerminalTab,
 ): { panel: PanelId; entry: TerminalTabEntry } | null => {
   for (const panel of PANEL_IDS) {
     for (const entry of layout.panels[panel]) {
-      if (entry.kind === "terminal" && isEntryOfTab(entry, tab)) return { panel, entry };
+      if (entry.kind === "terminal" && HOST_TAB_RULES.terminal.findTab(entry, [tab]))
+        return { panel, entry };
     }
   }
   return null;
@@ -787,7 +776,7 @@ export const insertPanelEntryAfter = (
 ): SessionPanelLayout => {
   const anchor = findPanelTab(layout, anchorId);
   if (!anchor) return layout;
-  const entries = insertAt(layout.panels[anchor.panel], anchor.index + 1, entry);
+  const entries = layout.panels[anchor.panel].toSpliced(anchor.index + 1, 0, entry);
   const placed = withPanelEntries(layout, anchor.panel, entries);
   if (!takeSelection) return placed;
   return { ...placed, ...moveSelections(layout, anchorId, entry.id) };
@@ -822,9 +811,7 @@ export const replacePanelEntry = (
   at: { panel: PanelId; index: number; entry: PanelTabEntry },
   entry: PanelTabEntry,
 ): SessionPanelLayout => {
-  const entries = [...layout.panels[at.panel]];
-  entries[at.index] = entry;
-  const placed = withPanelEntries(layout, at.panel, entries);
+  const placed = withPanelEntries(layout, at.panel, layout.panels[at.panel].with(at.index, entry));
   if (entry.id === at.entry.id) return placed;
   return { ...placed, ...moveSelections(placed, at.entry.id, entry.id) };
 };
@@ -973,7 +960,7 @@ export const movePanelTab = (
     : -1;
   let index = targetEntries.length;
   if (targetIndex >= 0) index = target?.position === "after" ? targetIndex + 1 : targetIndex;
-  const next = withPanelEntries(remaining, to, insertAt(targetEntries, index, entry));
+  const next = withPanelEntries(remaining, to, targetEntries.toSpliced(index, 0, entry));
   return from === to ? next : withSelection(next, to, context.selectionKey, entryId);
 };
 

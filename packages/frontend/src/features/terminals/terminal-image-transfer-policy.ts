@@ -49,7 +49,6 @@ export const pasteDroppedTerminalImages = async ({
   prepareInput,
   paste,
 }: PasteDroppedTerminalImagesInput): Promise<void> => {
-  if (files.length === 0) return;
   if (files.length > MAX_DROPPED_IMAGE_COUNT) {
     throw new Error(`You can drop at most ${MAX_DROPPED_IMAGE_COUNT} images at once.`);
   }

@@ -1,10 +1,8 @@
 import type { PullRequestReviewContext } from "@openducktor/contracts";
 import { RefreshCw } from "lucide-react";
 import type { MouseEvent, ReactElement } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useOpenExternalUrl } from "@/lib/open-external-url";
+import { useOpenPullRequest } from "@/components/features/use-open-pull-request";
 import { TaskExecutionCiChecksList } from "./task-execution-ci-checks-list";
 import { TaskExecutionCiCommentsList } from "./task-execution-ci-comments-list";
 import { checksSummaryLabel } from "@openducktor/frontend-core/review/task-execution-ci-presentation";
@@ -20,24 +18,12 @@ export function TaskExecutionCiLoaded({
   onRefresh: () => void;
   isRefreshing: boolean;
 }): ReactElement {
-  const openExternalUrl = useOpenExternalUrl();
-  const openPullRequestUrl = (url: string): void => {
-    void openExternalUrl(url).catch((error) => {
-      toast.error("Could not open pull request", {
-        description: errorMessage(error),
-      });
-    });
-  };
+  const openPullRequest = useOpenPullRequest();
   const checkSummary = checksSummaryLabel(context.checks);
+  // An auxiliary click opens the link only with the middle button.
   const openPullRequestLink = (event: MouseEvent<HTMLAnchorElement>): void => {
     event.preventDefault();
-    openPullRequestUrl(context.pullRequest.url);
-  };
-  const openPullRequestLinkFromAuxiliaryClick = (event: MouseEvent<HTMLAnchorElement>): void => {
-    event.preventDefault();
-    if (event.button === 1) {
-      openPullRequestUrl(context.pullRequest.url);
-    }
+    if (event.button <= 1) openPullRequest(context.pullRequest);
   };
 
   return (
@@ -46,7 +32,7 @@ export function TaskExecutionCiLoaded({
         <a
           href={context.pullRequest.url}
           onClick={openPullRequestLink}
-          onAuxClick={openPullRequestLinkFromAuxiliaryClick}
+          onAuxClick={openPullRequestLink}
           onContextMenu={(event) => event.preventDefault()}
           className="block truncate text-sm font-medium leading-5 text-foreground underline-offset-2 hover:underline"
         >

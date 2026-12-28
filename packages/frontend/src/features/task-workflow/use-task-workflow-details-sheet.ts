@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
 import { useLocation } from "react-router";
 import type { TaskDetailsSheetControllerHandle } from "@/components/features/task-details/task-details-sheet-controller";
 import { SESSIONS_PATH, SESSIONS_QUERY_KEYS } from "@/features/session-navigation/sessions-route";
@@ -39,11 +39,7 @@ export function useTaskWorkflowDetailsSheet({
     pageRef.current = page;
     ref.current?.close();
   }, [page]);
-  const taskDetailsSheet = useMemo(
-    () => ({ ref, activeWorkspace, allTasks: tasks }),
-    [activeWorkspace, tasks],
-  );
-  return { onOpenTaskDetails, taskDetailsSheet };
+  return { onOpenTaskDetails, taskDetailsSheet: { ref, activeWorkspace, allTasks: tasks } };
 }
 
 /**
