@@ -4,26 +4,19 @@ import type {
   WorkflowActionSurface,
   TaskRecordData,
 } from "@openducktor/contracts";
-import {
-  TASK_BLOCKED_STATE,
-  TASK_CLOSED_STATE,
-  workflowActionSurfaceSchema,
-} from "@openducktor/contracts";
+import { TASK_BLOCKED_STATE, TASK_CLOSED_STATE } from "@openducktor/contracts";
 import type { ResolvedTaskCard } from "./task-workflow-view";
 import type { TaskWorkflow, TaskWorkflowHostEffect } from "./task-workflow/task-workflow";
 
 export type TaskWorkflowAction = string;
 
-const ALL_SURFACES = workflowActionSurfaceSchema.options;
 type WorkflowActionDefinition = TaskWorkflow["definition"]["actions"][number];
 
-const actionSurfaces = (action: WorkflowActionDefinition): readonly WorkflowActionSurface[] =>
-  action.surfaces ?? ALL_SURFACES;
 /** Whether a surface shows the action. */
 export const actionShowsOn = (
   action: WorkflowActionDefinition,
   surface: WorkflowActionSurface,
-): boolean => actionSurfaces(action).includes(surface);
+): boolean => action.surfaces?.includes(surface) ?? true;
 export const actionEmphasis = (action: WorkflowActionDefinition): WorkflowActionEmphasis =>
   action.emphasis ?? "neutral";
 
@@ -113,19 +106,18 @@ type ResolveTaskCardActionsOptions = {
   hasActiveSession?: boolean | undefined;
   activeSessionRole?: string | undefined;
   historicalSessionRoles?: readonly string[] | undefined;
-  surface?: WorkflowActionSurface | undefined;
+  surface: WorkflowActionSurface;
 };
 export const resolveTaskCardActions = (
   task: ResolvedTaskCard,
-  options: ResolveTaskCardActionsOptions = {},
+  options: ResolveTaskCardActionsOptions,
 ) => {
-  const surface = options.surface ?? "kanban";
   const declared = task.taskWorkflow;
   // A task without a session page has no session to open, so it shows no session view action.
   const sessionPage = taskHasSessionPage(task);
   const allowed = (id: string) =>
     (!options.include || options.include.includes(id)) &&
-    actionShowsOn(declared.action(id), surface) &&
+    actionShowsOn(declared.action(id), options.surface) &&
     (sessionPage || declared.viewActionRole(id) === undefined);
   const views = task.taskWorkflow.sessionViews;
   let enabled = task.availableActions.filter(allowed);

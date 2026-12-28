@@ -1,6 +1,9 @@
 import { defineRule } from "@oxlint/plugins";
 import type { ESTree, Reference } from "@oxlint/plugins";
 
+import { descendants } from "../../shared/ast.ts";
+import { isStyleSheetCreate } from "../style-sheet-create.ts";
+
 type Options = { boundModules: string[]; appPrefixes: string[] };
 
 /** One `const name = StyleSheet.create(fn)` of the file. */
@@ -20,21 +23,6 @@ const isOptions = (option: unknown): option is Options =>
   "appPrefixes" in option &&
   isStringArray(option.appPrefixes);
 
-const isNode = (value: unknown): value is ESTree.Node =>
-  value !== null && typeof value === "object" && "type" in value && typeof value.type === "string";
-
-const childNodes = (node: ESTree.Node): ESTree.Node[] =>
-  Object.entries(node).flatMap(([key, value]) => {
-    if (key === "parent") return [];
-    if (Array.isArray(value)) return value.filter(isNode);
-    return isNode(value) ? [value] : [];
-  });
-
-const descendants = (node: ESTree.Node): ESTree.Node[] => [
-  node,
-  ...childNodes(node).flatMap(descendants),
-];
-
 const contains = (outer: ESTree.Node, inner: ESTree.Node): boolean =>
   outer.range[0] <= inner.range[0] && inner.range[1] <= outer.range[1];
 
@@ -46,15 +34,6 @@ const keyName = (property: ESTree.Node): string | null => {
   }
   return null;
 };
-
-const isStyleSheetCreate = (node: ESTree.Node): node is ESTree.CallExpression =>
-  node.type === "CallExpression" &&
-  node.callee.type === "MemberExpression" &&
-  !node.callee.computed &&
-  node.callee.object.type === "Identifier" &&
-  node.callee.object.name === "StyleSheet" &&
-  node.callee.property.type === "Identifier" &&
-  node.callee.property.name === "create";
 
 /**
  * Unistyles updates a style on its own only on the views that its Babel plugin binds: the React

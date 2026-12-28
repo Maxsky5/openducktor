@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkflowDocument } from "@openducktor/contracts";
+import { expectRejectedEdit } from "../../test-support/draft-edits";
 import { BUILTIN_ROLES } from "../builtin";
 import { newWorkflowDocument } from "../library/documents";
 import { addArtifact, addAutomation, addSignal, addStep } from "./document-edits";
@@ -14,25 +15,6 @@ const [SPEC, PLANNER, BUILD] = [BUILTIN_ROLES[0]!.id, BUILTIN_ROLES[1]!.id, BUIL
 const flow = (): WorkflowDocument => {
   const document = addArtifact(newWorkflowDocument("flow", "Flow"), "Spec", "document").document;
   return addStep(document, "Fix", { kind: "agent", roleId: BUILD }).document;
-};
-
-const rejectsWithoutChange = <Batch>(
-  edit: (
-    document: WorkflowDocument,
-    batch: Batch,
-    context: WorkflowDraftEditContext,
-  ) => {
-    ok: boolean;
-  } & ({ ok: true } | { ok: false; field: string }),
-  batch: Batch,
-  field: string,
-) => {
-  const document = flow();
-  const before = structuredClone(document);
-  const outcome = edit(document, batch, CONTEXT);
-  expect(outcome.ok).toBe(false);
-  if (!outcome.ok) expect(outcome.field).toBe(field);
-  expect(document).toEqual(before);
 };
 
 describe("editWorkflowRoles", () => {
@@ -74,7 +56,7 @@ describe("editWorkflowRoles", () => {
   ];
 
   test.each(rejections)("%s changes nothing and names the field", (_name, batch, field) =>
-    rejectsWithoutChange(editWorkflowRoles, batch, field),
+    expectRejectedEdit(flow(), (document) => editWorkflowRoles(document, batch, CONTEXT), field),
   );
 });
 
@@ -138,6 +120,10 @@ describe("editWorkflowAutopilot", () => {
   ];
 
   test.each(rejections)("%s changes nothing and names the field", (_name, batch, field) =>
-    rejectsWithoutChange(editWorkflowAutopilot, batch, field),
+    expectRejectedEdit(
+      flow(),
+      (document) => editWorkflowAutopilot(document, batch, CONTEXT),
+      field,
+    ),
   );
 });

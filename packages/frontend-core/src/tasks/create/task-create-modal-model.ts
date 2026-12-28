@@ -1,9 +1,5 @@
-import type { TaskCreateInput, TaskUpdatePatch } from "@openducktor/contracts";
-import type {
-  WorkflowIssueTypeId as IssueType,
-  ResolvedTaskCard as TaskCard,
-  TaskWorkflow,
-} from "@openducktor/workflows";
+import type { TaskCreateInput, TaskUpdatePatch, IssueType } from "@openducktor/contracts";
+import type { ResolvedTaskCard as TaskCard, TaskWorkflow } from "@openducktor/workflows";
 import type { Dispatch } from "react";
 import { isOutcomeUnknown } from "../../lib/command-outcome";
 import { errorMessage } from "../../lib/errors";

@@ -1,39 +1,16 @@
 import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 
+import { isConstAssertion } from "../shared/type-references.ts";
+
 type TypeAssertionExpression = ESTree.TSAsExpression | ESTree.TSTypeAssertion;
 
 function isTypeAssertionExpression(node: ESTree.Node): node is TypeAssertionExpression {
   return node.type === "TSAsExpression" || node.type === "TSTypeAssertion";
 }
 
-function unwrapParenthesizedExpression(expression: ESTree.Expression): ESTree.Expression {
-  let current = expression;
-  while (current.type === "ParenthesizedExpression") {
-    current = current.expression;
-  }
-  return current;
-}
-
-function isConstAssertion(node: TypeAssertionExpression): boolean {
-  const { typeAnnotation } = node;
-  return (
-    typeAnnotation.type === "TSTypeReference" &&
-    typeAnnotation.typeName.type === "Identifier" &&
-    typeAnnotation.typeName.name === "const"
-  );
-}
-
 function isOutermostAssertionInChain(node: TypeAssertionExpression): boolean {
-  let current: ESTree.Expression = node;
-  let parent = node.parent;
-
-  while (parent.type === "ParenthesizedExpression" && parent.expression === current) {
-    current = parent;
-    parent = parent.parent;
-  }
-
-  return !isTypeAssertionExpression(parent) || parent.expression !== current;
+  return !isTypeAssertionExpression(node.parent) || node.parent.expression !== node;
 }
 
 function isForbiddenAssertionChain(node: TypeAssertionExpression): boolean {
@@ -44,7 +21,7 @@ function isForbiddenAssertionChain(node: TypeAssertionExpression): boolean {
   while (isTypeAssertionExpression(current)) {
     assertionCount += 1;
     hasNonConstAssertion ||= !isConstAssertion(current);
-    current = unwrapParenthesizedExpression(current.expression);
+    current = current.expression;
   }
 
   return assertionCount > 1 && hasNonConstAssertion;

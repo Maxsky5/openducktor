@@ -11,8 +11,6 @@ import type { Effect } from "effect";
 export type RuntimeStartContext = {
   /** The runtime profile that this start applies. */
   profile: RuntimeProfileSettings;
-  /** The saved executable path that this start applies (mirrors `profile.executablePath`). */
-  configuredExecutablePath: string;
   /**
    * Hands the orchestrator the cleanup of resources acquired so far. The orchestrator owns it
    * until the start returns a handle, runs it when the start fails or is interrupted, and retries
@@ -30,7 +28,6 @@ export type RuntimeStartContext = {
 export type RuntimeHandle = {
   antigravitySessionFork?: boolean;
   runtime: RuntimeInstanceSummary;
-  configuredExecutablePath: string;
   effectiveExecutablePath: string;
   /** Stops the resource and releases its live sessions. */
   stop(): Effect.Effect<void, unknown>;

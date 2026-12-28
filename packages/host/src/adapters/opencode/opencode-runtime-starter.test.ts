@@ -54,7 +54,7 @@ type OpenCodeRuntimeStarterTestInput = Omit<
   };
 type OwnedCleanup = Parameters<RuntimeStartInput["ownCleanup"]>[0];
 const startInput = (
-  configuredExecutablePath: string,
+  executablePath: string,
   onRuntimeExit: (message: string) => void = () => undefined,
   onRuntimeCleanupFailed: (cause: string) => void = () => undefined,
   ownedCleanups: OwnedCleanup[] = [],
@@ -65,13 +65,12 @@ const startInput = (
     runtimeKind: "opencode",
     name: "OpenCode",
     enabled: true,
-    executablePath: configuredExecutablePath,
+    executablePath,
     loginFolder: null,
     arguments: [],
     environment: [],
   },
   descriptor: RUNTIME_DESCRIPTORS_BY_KIND.opencode,
-  configuredExecutablePath,
   ownCleanup: (cleanup: OwnedCleanup) => {
     ownedCleanups.push(cleanup);
   },
@@ -331,7 +330,6 @@ describe("createOpenCodeRuntimeStarter", () => {
         startedAt: "2026-05-10T10:00:00.000Z",
         descriptor: RUNTIME_DESCRIPTORS_BY_KIND.opencode,
       });
-      expect(handle.configuredExecutablePath).toBe(opencodeBinary);
       expect(handle.effectiveExecutablePath).toBe(opencodeBinary);
       const { cwd, ...environment } = JSON.parse(await readFile(environmentCapturePath, "utf8"));
       await Effect.runPromise(handle.stop());

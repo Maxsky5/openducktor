@@ -2,18 +2,10 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 
-type PackageManifest = {
-  name: string;
-  version: string;
-};
-
-const packageManifestSchema: z.ZodType<PackageManifest> = z.object({
+const packageManifestSchema = z.object({
   name: z.string(),
   version: z.string(),
 });
-
-const readPackageManifest = (manifestPath: string): PackageManifest =>
-  packageManifestSchema.parse(JSON.parse(readFileSync(manifestPath, "utf8")));
 
 // The native process modules of `.github/workflows/build-process-native.yml`.
 const expectedPackageFiles = [
@@ -29,17 +21,14 @@ const expectedPackageFiles = [
 
 const version = process.argv[2]?.trim();
 
-if (
-  !version ||
-  !/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$/.test(version)
-) {
+if (!version) {
   throw new Error("Usage: bun run scripts/prepare-web-publish-packages.ts <semver-version>");
 }
 
 const repoRoot = path.resolve(import.meta.dir, "..");
 const packageRoot = path.join(repoRoot, "packages/openducktor-web");
 const manifestPath = path.join(packageRoot, "package.json");
-const manifest = readPackageManifest(manifestPath);
+const manifest = packageManifestSchema.parse(JSON.parse(readFileSync(manifestPath, "utf8")));
 
 if (manifest.name !== "@openducktor/web") {
   throw new Error(`Expected ${manifestPath} to describe @openducktor/web.`);

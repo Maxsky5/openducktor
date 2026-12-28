@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkflowDocument } from "@openducktor/contracts";
+import { expectRejectedEdit, requireEdit } from "../../test-support/draft-edits";
 import { newWorkflowDocument } from "../library/documents";
 import {
   addArtifact,
@@ -30,11 +31,8 @@ const flow = (): WorkflowDocument => {
   }));
 };
 
-const edited = (document: WorkflowDocument, batch: WorkflowArtifactsEdit) => {
-  const outcome = editWorkflowArtifacts(document, batch);
-  if (!outcome.ok) throw new Error(`${outcome.field}: ${outcome.message}`);
-  return outcome;
-};
+const edited = (document: WorkflowDocument, batch: WorkflowArtifactsEdit) =>
+  requireEdit(editWorkflowArtifacts(document, batch));
 
 const review = (document: WorkflowDocument, id: string) => {
   const artifact = document.definition.artifacts.find((item) => item.id === id);
@@ -150,11 +148,6 @@ describe("editWorkflowArtifacts", () => {
   ];
 
   test.each(rejections)("%s changes nothing and names the field", (_name, batch, field) => {
-    const document = flow();
-    const before = structuredClone(document);
-    const outcome = editWorkflowArtifacts(document, batch);
-    expect(outcome.ok).toBe(false);
-    if (!outcome.ok) expect(outcome.field).toBe(field);
-    expect(document).toEqual(before);
+    expectRejectedEdit(flow(), (document) => editWorkflowArtifacts(document, batch), field);
   });
 });

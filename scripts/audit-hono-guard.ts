@@ -1,9 +1,4 @@
-import {
-  runBunAuditCli,
-  runBunAuditJson,
-  type AuditReporter,
-  type AuditResult,
-} from "./audit-utils";
+import type { AuditReporter, AuditResult } from "./audit-utils";
 
 const HONO_ADVISORY_IDS = ["GHSA-xh87-mx6m-69f3", "GHSA-v8w9-8mx6-g223"] as const;
 const HONO_MIN_SAFE_VERSION = "4.12.7";
@@ -11,7 +6,7 @@ const HONO_MIN_SAFE_VERSION = "4.12.7";
 export const checkHonoAdvisories = (
   parsed: AuditResult,
   exitCode: number,
-  reporter: AuditReporter = console,
+  reporter: AuditReporter,
 ): number => {
   const honoAdvisories = parsed.hono ?? [];
   const detectedAdvisoryIds = HONO_ADVISORY_IDS.filter((advisoryId) => {
@@ -39,10 +34,3 @@ export const checkHonoAdvisories = (
 
   return 0;
 };
-
-if (import.meta.main) {
-  runBunAuditCli(() => {
-    const { parsed, exitCode } = runBunAuditJson("[deps:audit:hono]");
-    return checkHonoAdvisories(parsed, exitCode);
-  });
-}

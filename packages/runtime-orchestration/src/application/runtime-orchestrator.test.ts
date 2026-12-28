@@ -9,7 +9,7 @@ import {
 } from "@openducktor/contracts";
 import { Data, Deferred, Effect, Fiber } from "effect";
 import { RuntimeSettingsError, RuntimeUnavailableError } from "../errors";
-import { planSettingsChange } from "../domain/runtime-lifecycle-plan";
+import { planSettingsChange, type RuntimeSettingsChange } from "../domain/runtime-lifecycle-plan";
 import type { RuntimeDriver, RuntimeDrivers, RuntimeHandle } from "../ports/runtime-driver";
 import type { RuntimeStatusChange } from "../ports/runtime-orchestration-ports";
 import { createRuntimeAdmissionGate, type RuntimeAdmissionGate } from "./runtime-admission-gate";
@@ -34,6 +34,17 @@ const profilesWith = (
   ...extra,
 ];
 
+const workProfile: RuntimeProfileSettings = {
+  id: "codex-work",
+  runtimeKind: "codex",
+  name: "Work",
+  enabled: true,
+  executablePath: "/bin/codex",
+  loginFolder: "/Users/me/.codex-work",
+  arguments: [],
+  environment: [],
+};
+
 const session = (
   externalSessionId: string,
   overrides: Partial<AgentSessionLiveSnapshot> = {},
@@ -56,7 +67,7 @@ const session = (
 
 const createHarness = (
   saved: RuntimeProfileSettings[],
-  options?: { admission?: RuntimeAdmissionGate },
+  admission: RuntimeAdmissionGate = createRuntimeAdmissionGate(),
 ) => {
   let profiles: RuntimeProfileSettings[] | TestError = saved;
   const events: string[] = [];
@@ -90,7 +101,6 @@ const createHarness = (
             startedAt: "2026-10-03T10:00:00.000Z",
             descriptor: RUNTIME_DESCRIPTORS_BY_KIND[kind],
           },
-          configuredExecutablePath: context.configuredExecutablePath,
           effectiveExecutablePath: `/bin/${kind}`,
           stop: () =>
             Effect.suspend(() => {
@@ -117,7 +127,8 @@ const createHarness = (
     claude: driverFor("claude"),
     antigravity: driverFor("antigravity"),
   };
-  const orchestratorInput: Parameters<typeof createRuntimeOrchestrator<TestError>>[0] = {
+  const orchestrator = createRuntimeOrchestrator({
+    admission,
     drivers,
     settings: {
       readRuntimeProfiles: () =>
@@ -134,10 +145,9 @@ const createHarness = (
       },
       backgroundFailure: (message) => failures.push(message),
     },
-  };
-  if (options?.admission) orchestratorInput.admission = options.admission;
-  const orchestrator = createRuntimeOrchestrator(orchestratorInput);
+  });
   return {
+    admission,
     orchestrator,
     events,
     failures,
@@ -154,6 +164,23 @@ const createHarness = (
     },
   };
 };
+
+/** Applies a settings change and saves `next` between the check and the lifecycle actions. */
+const applyChange = (
+  harness: ReturnType<typeof createHarness>,
+  change: RuntimeSettingsChange,
+  next: RuntimeProfileSettings[],
+) =>
+  Effect.runPromise(
+    harness.orchestrator.withSettingsChange(change.lifecycleProfileIds, (session) =>
+      Effect.gen(function* () {
+        const checked = yield* session.check(change, undefined);
+        if (checked.type !== "accepted") throw new Error("Expected an accepted settings change.");
+        harness.setProfiles(next);
+        return yield* checked.apply;
+      }),
+    ),
+  );
 
 describe("runtime orchestrator", () => {
   test("starts enabled profiles at startup and reports each status change with its previous state", async () => {
@@ -358,29 +385,10 @@ describe("runtime orchestrator", () => {
     await Effect.runPromise(harness.orchestrator.initialize());
     await harness.waitForReady("codex");
 
-    const workProfile: RuntimeProfileSettings = {
-      id: "codex-work",
-      runtimeKind: "codex",
-      name: "Work",
-      enabled: true,
-      executablePath: "/bin/codex",
-      loginFolder: "/Users/me/.codex-work",
-      arguments: [],
-      environment: [],
-    };
     const withWork = [...initial, workProfile];
     const addWork = planSettingsChange(initial, withWork);
 
-    const added = await Effect.runPromise(
-      harness.orchestrator.withSettingsChange(addWork.lifecycleProfileIds, (session) =>
-        Effect.gen(function* () {
-          const checked = yield* session.check(addWork, undefined);
-          if (checked.type !== "accepted") throw new Error("Expected accepted add change.");
-          harness.setProfiles(withWork);
-          return yield* checked.apply;
-        }),
-      ),
-    );
+    const added = await applyChange(harness, addWork, withWork);
     expect(added).toEqual([
       {
         kind: "codex",
@@ -406,10 +414,10 @@ describe("runtime orchestrator", () => {
     ]);
 
     await expect(
-      Effect.runPromise(harness.orchestrator.admit("codex", Effect.succeed("default-ok"))),
+      Effect.runPromise(harness.admission.admit("codex", Effect.succeed("default-ok"))),
     ).resolves.toBe("default-ok");
     await expect(
-      Effect.runPromise(harness.orchestrator.admit("codex-work", Effect.succeed("work-ok"))),
+      Effect.runPromise(harness.admission.admit("codex-work", Effect.succeed("work-ok"))),
     ).resolves.toBe("work-ok");
 
     // Updating codex-work replaces only codex-work and leaves default codex running.
@@ -419,16 +427,7 @@ describe("runtime orchestrator", () => {
     };
     const withUpdatedWork = [...initial, updatedWork];
     const updateWork = planSettingsChange(withWork, withUpdatedWork);
-    const updated = await Effect.runPromise(
-      harness.orchestrator.withSettingsChange(updateWork.lifecycleProfileIds, (session) =>
-        Effect.gen(function* () {
-          const checked = yield* session.check(updateWork, undefined);
-          if (checked.type !== "accepted") throw new Error("Expected accepted update change.");
-          harness.setProfiles(withUpdatedWork);
-          return yield* checked.apply;
-        }),
-      ),
-    );
+    const updated = await applyChange(harness, updateWork, withUpdatedWork);
     expect(updated).toEqual([
       {
         kind: "codex",
@@ -470,24 +469,14 @@ describe("runtime orchestrator", () => {
     expect(preInitUnknown).toBeInstanceOf(RuntimeUnavailableError);
     expect(preInitUnknown.state).toBe("starting");
 
-    const workProfile: RuntimeProfileSettings = {
-      id: "codex-work",
-      runtimeKind: "codex",
-      name: "Work",
-      enabled: true,
-      executablePath: "/bin/codex",
-      loginFolder: "/Users/me/.codex-work",
-      arguments: [],
-      environment: [],
-    };
     const initial = profilesWith({ codex: "/bin/codex" }, [workProfile]);
-    const harness = createHarness(initial, { admission });
+    const harness = createHarness(initial, admission);
     await Effect.runPromise(harness.orchestrator.initialize());
     await Promise.all([harness.waitForReady("codex"), harness.waitForReady("codex-work")]);
 
     const expectedNextAction = "Select another runtime profile in Settings > Agent runtimes.";
     const unknownAfterInit = await Effect.runPromise(
-      Effect.flip(harness.orchestrator.admit("codex-never-existed", Effect.succeed("nope"))),
+      Effect.flip(harness.admission.admit("codex-never-existed", Effect.succeed("nope"))),
     );
     expect(unknownAfterInit).toMatchObject({
       _tag: "RuntimeUnavailableError",
@@ -500,16 +489,7 @@ describe("runtime orchestrator", () => {
 
     const withoutWork = profilesWith({ codex: "/bin/codex" });
     const removeWork = planSettingsChange(initial, withoutWork);
-    const removed = await Effect.runPromise(
-      harness.orchestrator.withSettingsChange(removeWork.lifecycleProfileIds, (session) =>
-        Effect.gen(function* () {
-          const checked = yield* session.check(removeWork, undefined);
-          if (checked.type !== "accepted") throw new Error("Expected accepted remove change.");
-          harness.setProfiles(withoutWork);
-          return yield* checked.apply;
-        }),
-      ),
-    );
+    const removed = await applyChange(harness, removeWork, withoutWork);
     expect(removed).toEqual([
       {
         kind: "codex",
@@ -531,7 +511,7 @@ describe("runtime orchestrator", () => {
     });
     expect(removedEntry?.revision).toBeGreaterThan(0);
     await expect(
-      Effect.runPromise(harness.orchestrator.admit("codex", Effect.succeed("still-ready"))),
+      Effect.runPromise(harness.admission.admit("codex", Effect.succeed("still-ready"))),
     ).resolves.toBe("still-ready");
 
     const expectedRemovedMessage = `Runtime profile "Work" (Codex) was removed. ${expectedNextAction}`;
@@ -550,7 +530,7 @@ describe("runtime orchestrator", () => {
     });
 
     const admitFailure = await Effect.runPromise(
-      Effect.flip(harness.orchestrator.admit("codex-work", Effect.succeed("nope"))),
+      Effect.flip(harness.admission.admit("codex-work", Effect.succeed("nope"))),
     );
     expect(admitFailure).toMatchObject({
       _tag: "RuntimeUnavailableError",
@@ -565,16 +545,6 @@ describe("runtime orchestrator", () => {
   });
 
   test("allows retrying stop cleanup via restartImpact and restart after a removed profile fails to stop", async () => {
-    const workProfile: RuntimeProfileSettings = {
-      id: "codex-work",
-      runtimeKind: "codex",
-      name: "Work",
-      enabled: true,
-      executablePath: "/bin/codex",
-      loginFolder: "/Users/me/.codex-work",
-      arguments: [],
-      environment: [],
-    };
     const initial = profilesWith({ codex: "/bin/codex" }, [workProfile]);
     const harness = createHarness(initial);
     await Effect.runPromise(harness.orchestrator.initialize());
@@ -584,16 +554,7 @@ describe("runtime orchestrator", () => {
 
     const withoutWork = profilesWith({ codex: "/bin/codex" });
     const removeWork = planSettingsChange(initial, withoutWork);
-    const failedRemove = await Effect.runPromise(
-      harness.orchestrator.withSettingsChange(removeWork.lifecycleProfileIds, (session) =>
-        Effect.gen(function* () {
-          const checked = yield* session.check(removeWork, undefined);
-          if (checked.type !== "accepted") throw new Error("Expected accepted remove change.");
-          harness.setProfiles(withoutWork);
-          return yield* checked.apply;
-        }),
-      ),
-    );
+    const failedRemove = await applyChange(harness, removeWork, withoutWork);
     expect(failedRemove).toEqual([
       {
         kind: "codex",
@@ -653,16 +614,6 @@ describe("runtime orchestrator", () => {
   });
 
   test("retains cleanup ownership for retry and stopAll when removing a disabled profile whose stop failed", async () => {
-    const workProfile: RuntimeProfileSettings = {
-      id: "codex-work",
-      runtimeKind: "codex",
-      name: "Work",
-      enabled: true,
-      executablePath: "/bin/codex",
-      loginFolder: "/Users/me/.codex-work",
-      arguments: [],
-      environment: [],
-    };
     const disabledWork: RuntimeProfileSettings = { ...workProfile, enabled: false };
     const initial = profilesWith({ codex: "/bin/codex" }, [workProfile]);
     const withDisabled = profilesWith({ codex: "/bin/codex" }, [disabledWork]);
@@ -678,32 +629,12 @@ describe("runtime orchestrator", () => {
 
     retryHarness.stopFailures.set("codex-work", "permission denied");
     const disablePlan = planSettingsChange(initial, withDisabled);
-    const failedDisable = await Effect.runPromise(
-      retryHarness.orchestrator.withSettingsChange(disablePlan.lifecycleProfileIds, (session) =>
-        Effect.gen(function* () {
-          const checked = yield* session.check(disablePlan, undefined);
-          if (checked.type !== "accepted") throw new Error("Expected accepted disable change.");
-          retryHarness.setProfiles(withDisabled);
-          return yield* checked.apply;
-        }),
-      ),
-    );
+    const failedDisable = await applyChange(retryHarness, disablePlan, withDisabled);
     expect(failedDisable[0]?.outcome).toBe("failed");
 
     const removeDisabledPlan = planSettingsChange(withDisabled, withoutWork);
     expect(removeDisabledPlan.lifecycleProfileIds).toEqual([]);
-    await Effect.runPromise(
-      retryHarness.orchestrator.withSettingsChange(
-        removeDisabledPlan.lifecycleProfileIds,
-        (session) =>
-          Effect.gen(function* () {
-            const checked = yield* session.check(removeDisabledPlan, undefined);
-            if (checked.type !== "accepted") throw new Error("Expected accepted remove change.");
-            retryHarness.setProfiles(withoutWork);
-            return yield* checked.apply;
-          }),
-      ),
-    );
+    await applyChange(retryHarness, removeDisabledPlan, withoutWork);
 
     expect(await Effect.runPromise(retryHarness.orchestrator.status("codex-work"))).toMatchObject({
       enabled: false,
@@ -735,28 +666,8 @@ describe("runtime orchestrator", () => {
     ]);
 
     shutdownHarness.stopFailures.set("codex-work", "permission denied");
-    await Effect.runPromise(
-      shutdownHarness.orchestrator.withSettingsChange(disablePlan.lifecycleProfileIds, (session) =>
-        Effect.gen(function* () {
-          const checked = yield* session.check(disablePlan, undefined);
-          if (checked.type !== "accepted") throw new Error("Expected accepted disable change.");
-          shutdownHarness.setProfiles(withDisabled);
-          return yield* checked.apply;
-        }),
-      ),
-    );
-    await Effect.runPromise(
-      shutdownHarness.orchestrator.withSettingsChange(
-        removeDisabledPlan.lifecycleProfileIds,
-        (session) =>
-          Effect.gen(function* () {
-            const checked = yield* session.check(removeDisabledPlan, undefined);
-            if (checked.type !== "accepted") throw new Error("Expected accepted remove change.");
-            shutdownHarness.setProfiles(withoutWork);
-            return yield* checked.apply;
-          }),
-      ),
-    );
+    await applyChange(shutdownHarness, disablePlan, withDisabled);
+    await applyChange(shutdownHarness, removeDisabledPlan, withoutWork);
 
     shutdownHarness.stopFailures.delete("codex-work");
     const stopped = await Effect.runPromise(shutdownHarness.orchestrator.stopAll());

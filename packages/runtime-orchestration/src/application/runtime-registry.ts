@@ -13,7 +13,7 @@ import { Deferred, Effect, Fiber, Option } from "effect";
 import {
   RuntimeLifecycleBusyError,
   RuntimeShutdownError,
-  RuntimeUnavailableError,
+  type RuntimeUnavailableError,
 } from "../errors";
 import { formatRuntimeProfileLabel } from "../domain/runtime-profile-label";
 import {
@@ -25,7 +25,7 @@ import {
 } from "../domain/runtime-slot";
 import { describeUnavailableRuntime } from "../domain/runtime-unavailable-reason";
 import type { RuntimeSessionProbe } from "../ports/runtime-driver";
-import type { RuntimeUnavailability } from "./runtime-admission-gate";
+import { buildUnavailableError, type RuntimeUnavailability } from "./runtime-admission-gate";
 import type {
   CreateRuntimeRegistryInput,
   RuntimeLifecycleReservation,
@@ -40,10 +40,9 @@ export const createRuntimeRegistry = <E>({
   admission,
   drivers,
   onStatusChanged,
-  now,
   controlGrace,
 }: CreateRuntimeRegistryInput<E>): RuntimeRegistry<E> => {
-  const timestamp = () => now().toISOString();
+  const timestamp = () => new Date().toISOString();
   const slots = new Map<RuntimeProfileId, Slot>(
     knownRuntimeKindValues.map((kind) => [
       defaultRuntimeProfileId(kind),
@@ -58,10 +57,14 @@ export const createRuntimeRegistry = <E>({
   let shuttingDown = false;
 
   const harnessLabel = (kind: RuntimeKind) => drivers[kind].descriptor.label;
-  const profileLabel = (slot: Pick<Slot, "kind" | "name">) =>
-    formatRuntimeProfileLabel(harnessLabel(slot.kind), slot.name);
-  const unavailable = (slot: Slot) =>
-    describeUnavailableRuntime(profileLabel(slot), slot.state, slot.failure, shuttingDown);
+  const profileLabel = (slot: Slot) =>
+    formatRuntimeProfileLabel(harnessLabel(slot.kind), slot.profile.name);
+  const describeSlot = (slot: Slot): RuntimeUnavailability => ({
+    runtimeKind: slot.kind,
+    profileName: slot.profile.name,
+    state: slot.state,
+    ...describeUnavailableRuntime(profileLabel(slot), slot.state, slot.failure, shuttingDown),
+  });
   /** A ready runtime accepts work unless a lifecycle action or shutdown owns it. */
   const accepting = (slot: Slot) =>
     slot.state === "ready" && !reservedProfileIds.has(slot.profileId) && !shuttingDown;
@@ -70,12 +73,7 @@ export const createRuntimeRegistry = <E>({
       admission.open(slot.profileId, slot.kind);
       return;
     }
-    admission.close(slot.profileId, {
-      runtimeKind: slot.kind,
-      profileName: slot.profile.name,
-      state: slot.state,
-      ...unavailable(slot),
-    });
+    admission.close(slot.profileId, describeSlot(slot));
   };
   const ensureSlot = (profile: RuntimeProfileSettings): Slot => {
     const existing = slots.get(profile.id);
@@ -93,7 +91,7 @@ export const createRuntimeRegistry = <E>({
     onStatusChanged({
       runtimeProfileId: slot.profileId,
       runtimeKind: slot.kind,
-      profileName: slot.name,
+      profileName: slot.profile.name,
       removed: false,
       revision: slot.revision,
       status: toStatus(slot),
@@ -104,7 +102,7 @@ export const createRuntimeRegistry = <E>({
     const previousState = slot.revision === 0 ? undefined : slot.state;
     const nextRevision = slot.revision + 1;
     removedProfiles.set(slot.profileId, {
-      name: slot.name,
+      name: slot.profile.name,
       runtimeKind: slot.kind,
       revision: nextRevision,
     });
@@ -113,7 +111,7 @@ export const createRuntimeRegistry = <E>({
     onStatusChanged({
       runtimeProfileId: slot.profileId,
       runtimeKind: slot.kind,
-      profileName: slot.name,
+      profileName: slot.profile.name,
       removed: true,
       revision: nextRevision,
       status: null,
@@ -162,40 +160,19 @@ export const createRuntimeRegistry = <E>({
   const readyRuntime = (slot: Slot): RuntimeInstanceSummary | null =>
     accepting(slot) && slot.handle ? slot.handle.runtime : null;
 
-  const describeMissingProfile = (
-    profileId: RuntimeProfileId,
-    fallbackKind?: RuntimeKind,
-  ): RuntimeUnavailability => {
+  const describeMissingProfile = (profileId: RuntimeProfileId): RuntimeUnavailability => {
     const removed = removedProfiles.get(profileId);
-    const runtimeKind =
-      removed?.runtimeKind ??
-      fallbackKind ??
-      knownRuntimeKindValues.find((candidate) => candidate === profileId) ??
-      null;
     const nextAction = "Select another runtime profile in Settings > Agent runtimes.";
     const message = removed
       ? `Runtime profile "${removed.name}" (${harnessLabel(removed.runtimeKind)}) was removed.`
       : `Runtime profile "${profileId}" is unavailable or has been removed.`;
     return {
-      runtimeKind,
+      runtimeKind: removed?.runtimeKind ?? null,
       profileName: removed?.name,
       state: "removed",
       message,
       nextAction,
     };
-  };
-
-  const missingProfileError = (profileId: RuntimeProfileId) => {
-    const missing = describeMissingProfile(profileId);
-    return new RuntimeUnavailableError({
-      operation: "require_ready",
-      runtimeKind: missing.runtimeKind ?? null,
-      runtimeProfileId: profileId,
-      profileName: missing.profileName,
-      state: missing.state,
-      message: `${missing.message} ${missing.nextAction}`,
-      nextAction: missing.nextAction,
-    });
   };
 
   const registry: RuntimeRegistry<E> = {
@@ -255,10 +232,8 @@ export const createRuntimeRegistry = <E>({
         removedProfiles.delete(profile.id);
         const slot = ensureSlot(profile);
         update(slot, {
-          name: profile.name,
           profile,
           enabled: profile.enabled,
-          configuredExecutablePath: profile.executablePath,
         });
       }),
     recordConfigurationFailure: (kind, message) =>
@@ -367,22 +342,15 @@ export const createRuntimeRegistry = <E>({
       Effect.suspend(() => {
         const slot = slots.get(profileId);
         if (!slot) {
-          return Effect.fail(missingProfileError(profileId));
+          return buildUnavailableError(
+            "require_ready",
+            profileId,
+            describeMissingProfile(profileId),
+          );
         }
         const runtime = readyRuntime(slot);
         if (runtime) return Effect.succeed(runtime);
-        const { message, nextAction } = unavailable(slot);
-        return Effect.fail(
-          new RuntimeUnavailableError({
-            operation: "require_ready",
-            runtimeKind: slot.kind,
-            runtimeProfileId: slot.profileId,
-            profileName: slot.profile.name,
-            state: slot.state,
-            message: `${message} ${nextAction}`,
-            nextAction,
-          }),
-        );
+        return buildUnavailableError("require_ready", profileId, describeSlot(slot));
       }),
     stopAll: Effect.fn("runtime.shutdown")(function* () {
       shuttingDown = true;
@@ -445,7 +413,6 @@ export const createRuntimeRegistry = <E>({
             .pipe(
               Effect.flatMap((runtime) => drivers[target.runtimeKind].stopSession(target, runtime)),
             ),
-          target.runtimeKind,
         );
       }),
     probeSession: (target) =>
@@ -459,18 +426,7 @@ export const createRuntimeRegistry = <E>({
         }
         // Without a process, no session of this profile can run.
         if (slot.handle === null) return Effect.succeed({ supported: true, hasLiveSession: false });
-        const { message, nextAction } = unavailable(slot);
-        return Effect.fail(
-          new RuntimeUnavailableError({
-            operation: "probe_session",
-            runtimeKind: target.runtimeKind,
-            runtimeProfileId: target.runtimeProfileId,
-            profileName: slot.profile.name,
-            state: slot.state,
-            message: `${message} ${nextAction}`,
-            nextAction,
-          }),
-        );
+        return buildUnavailableError("probe_session", slot.profileId, describeSlot(slot));
       }),
   };
   admission.setUnknownDescriber(describeMissingProfile);

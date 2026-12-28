@@ -20,7 +20,7 @@ import {
   updateElement,
   withOptional,
 } from "./document-edits";
-import { eventSenders } from "./event-senders";
+import { eventSenders } from "../library/event-senders";
 
 /** The tones that new states take in turn, so board columns are easy to tell apart. */
 const NEW_STATE_TONES = [

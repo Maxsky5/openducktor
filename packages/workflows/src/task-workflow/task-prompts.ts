@@ -12,13 +12,13 @@ import {
   type CompiledAgentRoleDefinition,
   type CompiledWorkflowDefinition,
   extractPromptTemplatePlaceholders,
+  PLACEHOLDER_PATTERN,
   type WorkflowLaunchActionDefinition,
   type GitTargetBranch,
 } from "@openducktor/contracts";
 import {
   composePromptLayers,
   fillablePlaceholdersHint,
-  isPromptOverrideOutdated,
   joinPromptLayers,
   promptBase,
   promptScopeLayerProblems,
@@ -82,28 +82,7 @@ export type AgentPromptGitContext = {
   conflictOutput?: string;
 };
 
-type ResolvedAgentPromptTemplate = {
-  key: string;
-  purpose: PromptPurpose;
-  source: "builtin" | "override";
-  builtinVersion: number;
-  overrideBaseVersion?: number;
-  hasStaleOverride: boolean;
-  content: string;
-};
-
-type AgentPromptWarning = {
-  type: "override_base_version_mismatch";
-  key: string;
-  builtinVersion: number;
-  overrideBaseVersion: number;
-};
-
-type BuiltAgentPrompt = {
-  prompt: string;
-  templates: ResolvedAgentPromptTemplate[];
-  warnings: AgentPromptWarning[];
-};
+type BuiltAgentPrompt = { prompt: string };
 
 type SystemPromptInput = {
   supportsSubagents?: boolean | undefined;
@@ -187,8 +166,6 @@ const promptName = (template: OwnedPromptTemplate, roleIds: readonly string[]): 
     ? `prompt "${roleIds[0]}.${template.id}"`
     : `prompt "${template.id}"`;
 
-const PLACEHOLDER_PATTERN = /{{\s*([a-zA-Z0-9_.-]+)\s*}}/g;
-
 /** Fills each `{{placeholder}}` of a template. A placeholder without a value becomes empty. */
 export const fillPromptPlaceholders = (
   template: string,
@@ -219,10 +196,7 @@ export const GIT_PLACEHOLDERS: readonly AgentPromptPlaceholder[] = [
   "git.conflictOutput",
 ];
 
-const compact = (value: string | undefined): string => {
-  const trimmed = value?.trim();
-  return trimmed && trimmed.length > 0 ? trimmed : "(none)";
-};
+const compact = (value: string | undefined): string => value?.trim() || "(none)";
 
 const compactList = (values: string[] | undefined): string => {
   const normalized = (values ?? [])
@@ -495,57 +469,31 @@ export const createTaskPrompts = (
     key: string,
     values: ReadonlyMap<string, string>,
     settings: PromptSettings,
-  ): ResolvedAgentPromptTemplate => {
+  ): string => {
     const definitionTemplate = template(key);
     const name = nameOf(definitionTemplate);
     const problem = savedLayerProblem(definitionTemplate, settings);
     if (problem !== undefined) throw new Error(problem);
-    const { parts, override } = composePromptLayers(definitionTemplate.template, settings, key);
-    const text = joinPromptLayers(parts);
+    const text = joinPromptLayers(composePromptLayers(definitionTemplate.template, settings, key));
     const missingValue = extractPromptTemplatePlaceholders(text).find(
       (token) => !values.has(token),
     );
     if (missingValue !== undefined) {
       throw new Error(`The ${name} is missing placeholder value "${missingValue}".`);
     }
-    const resolved: ResolvedAgentPromptTemplate = {
-      key,
-      purpose: definitionTemplate.purpose,
-      source: override ? "override" : "builtin",
-      builtinVersion: definitionTemplate.builtinVersion,
-      hasStaleOverride: isPromptOverrideOutdated(override, definitionTemplate.builtinVersion),
-      content: fillPromptPlaceholders(text, values),
-    };
-    if (override) resolved.overrideBaseVersion = override.baseVersion;
-    return resolved;
+    return fillPromptPlaceholders(text, values);
   };
 
   const buildPrompt = (
     keys: readonly string[],
     values: ReadonlyMap<string, string>,
     settings: PromptSettings,
-  ): BuiltAgentPrompt => {
-    const resolved = keys.map((key) => resolveTemplate(key, values, settings));
-    return {
-      prompt: resolved
-        .map((entry) => entry.content.trim())
-        .join("\n\n")
-        .trim(),
-      templates: resolved,
-      warnings: resolved.flatMap((entry): AgentPromptWarning[] =>
-        entry.hasStaleOverride && entry.overrideBaseVersion !== undefined
-          ? [
-              {
-                type: "override_base_version_mismatch",
-                key: entry.key,
-                builtinVersion: entry.builtinVersion,
-                overrideBaseVersion: entry.overrideBaseVersion,
-              },
-            ]
-          : [],
-      ),
-    };
-  };
+  ): BuiltAgentPrompt => ({
+    prompt: keys
+      .map((key) => resolveTemplate(key, values, settings).trim())
+      .join("\n\n")
+      .trim(),
+  });
 
   const launchRole = new Map(
     definition.steps.flatMap((step) =>
@@ -581,11 +529,7 @@ export const createTaskPrompts = (
     templates,
     templateRoles: (id) => templateRolesByKey.get(template(workflowKey(id)).key)!,
     systemPrompt: ({ settings, ...input }) =>
-      buildPrompt(
-        [systemTemplateOf(input.role), ...SYSTEM_PROMPT_IDS.map(workflowKey)],
-        placeholderValues(input),
-        settings,
-      ),
+      buildPrompt(sessionPromptKeys({ role: input.role }), placeholderValues(input), settings),
     kickoffPrompt: ({ launchActionId, role, targetBranch, settings, ...input }) => {
       const launch = launchTemplate(launchActionId, "kickoff");
       const pullRequestTarget = isPullRequestLaunch(launchActionId)

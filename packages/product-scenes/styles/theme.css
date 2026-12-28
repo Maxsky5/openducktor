@@ -77,7 +77,6 @@
   --destructive-muted: oklch(0.56 0.22 16);
   --destructive-accent: oklch(0.586 0.237 15.439);
   --rejected-surface: oklch(0.969 0.015 12.422);
-  --rejected-surface-foreground: oklch(0.258 0.092 16.935);
   --rejected-border: oklch(0.747 0.146 18.625);
   --rejected-muted: var(--destructive-muted);
   --rejected-ring: oklch(0.712 0.169 22.216);
@@ -159,12 +158,10 @@
   --pending-accent: oklch(0.606 0.25 292.717);
   --pending-ring: oklch(0.655 0.2 293.541);
   --review-surface: oklch(0.962 0.018 272.314);
-  --review-surface-foreground: oklch(0.359 0.144 278.697);
   --review-border: oklch(0.87 0.065 274.039);
   --review-muted: oklch(0.457 0.24 277.023);
   --review-accent: oklch(0.585 0.233 277.117);
   --approval-surface: oklch(0.984 0.019 200.873);
-  --approval-surface-foreground: oklch(0.398 0.07 227.392);
   --approval-border: oklch(0.917 0.08 205.041);
   --approval-muted: oklch(0.52 0.105 223.128);
   --approval-accent: oklch(0.715 0.143 215.221);
@@ -173,7 +170,6 @@
   --cancelled-border: oklch(0.762 0.163 59.571);
   --cancelled-muted: oklch(0.535 0.157 37.304);
   --cancelled-accent: oklch(0.646 0.222 41.116);
-  --cancelled-ring: oklch(0.638 0.186 39.201);
   --border: oklch(0.929 0.013 255.508);
   --input: oklch(0.869 0.022 252.894);
   --button-border: var(--input);
@@ -214,8 +210,6 @@
     var(--sidebar-muted-foreground) 85%,
     var(--foreground)
   );
-  --sidebar-primary: oklch(0.5 0.31 277.49);
-  --sidebar-primary-foreground: oklch(1 0 0);
   --sidebar-ring: var(--ring);
   --sidebar-active: var(--accent);
   --sidebar-active-foreground: var(--accent-foreground);
@@ -224,8 +218,6 @@
   --status-unread: var(--foreground);
   --status-input-read: color-mix(in oklch, var(--warning-accent) 30%, var(--warning-surface));
   --status-input-unread: var(--warning-accent);
-  --studio-chrome: oklch(0.446 0.043 257.281);
-  --studio-chrome-foreground: oklch(0.968 0.007 247.896);
   --odt-runtime-accent-opencode: #000;
   --odt-runtime-accent-codex: oklch(0.596 0.145 163.225);
   --odt-runtime-accent-claude: #d97757;
@@ -241,9 +233,6 @@
   --chart-input: #1d4ed8;
   --chart-output: #172554;
   --chart-area-fill: 26%;
-  --chart-grid: oklch(0.929 0.013 255.508);
-  --icon-agent-plan-base: #f5a742;
-  --icon-agent-build-base: #5c9cf5;
   --terminal-surface: oklch(0.2 0.02 260);
   --terminal-tab-active: oklch(0.11 0.012 260);
   --terminal-tab-inactive: oklch(0.24 0.022 260);

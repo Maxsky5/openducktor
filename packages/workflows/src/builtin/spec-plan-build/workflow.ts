@@ -1,7 +1,3 @@
-import {
-  SPEC_PLAN_BUILD_PROMPT_LABELS,
-  SPEC_PLAN_BUILD_PROMPT_DESCRIPTIONS,
-} from "./prompt-metadata";
 import { createTaskWorkflow } from "../../task-workflow/task-workflow";
 import { resolveWorkspaceBoard } from "../../workflow-catalog";
 import { SPEC_PLAN_BUILD_DEFINITION } from "./definition";
@@ -11,11 +7,7 @@ import { BUILTIN_ROLES } from "../roles/roles";
 /** The task workflow of the Spec, Plan, Build definition and its prompt templates. */
 export const specPlanBuildWorkflow = createTaskWorkflow(
   SPEC_PLAN_BUILD_DEFINITION,
-  Object.values(SPEC_PLAN_BUILD_PROMPT_TEMPLATES).map((template) => ({
-    ...template,
-    label: SPEC_PLAN_BUILD_PROMPT_LABELS[template.id],
-    description: SPEC_PLAN_BUILD_PROMPT_DESCRIPTIONS[template.id],
-  })),
+  Object.entries(SPEC_PLAN_BUILD_PROMPT_TEMPLATES).map(([id, template]) => ({ id, ...template })),
   BUILTIN_ROLES,
 );
 

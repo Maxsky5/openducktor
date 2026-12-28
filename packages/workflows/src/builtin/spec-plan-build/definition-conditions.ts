@@ -44,18 +44,15 @@ export const qaRejected = {
   all: [{ stateIn: ["in_progress", "blocked"] }, { artifact: "qaReport", verdict: "rejected" }],
 } satisfies WorkflowCondition;
 
-const PLANNING_COMPLETE_GUARD = "planning-complete";
-const SPEC_COMPLETE_GUARD = "spec-complete";
-
 /** Feature work enters in_progress only after planning. */
 export const planningComplete = {
-  id: PLANNING_COMPLETE_GUARD,
+  id: "planning-complete",
   when: { any: [optionalPlanning, readyForDevOrLater] },
   message: "Complete required planning first",
 } satisfies WorkflowEventGuard;
 /** Feature work leaves open only through a spec. */
 export const specComplete = {
-  id: SPEC_COMPLETE_GUARD,
+  id: "spec-complete",
   when: { any: [{ not: { stateIn: ["open"] } }, optionalPlanning] },
   message: "Complete required planning first",
 } satisfies WorkflowEventGuard;

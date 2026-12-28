@@ -1,5 +1,6 @@
 import {
   agentRoleDefinitionSchema,
+  jsonValuesEqual,
   TASK_CLOSED_STATE,
   TASK_OPEN_STATE,
   type AgentRoleDefinition,
@@ -29,6 +30,7 @@ import {
   withBuiltinSharedFields,
 } from "./builtin-shared-fields";
 import { definitionOfDocument } from "./documents";
+import { eventSenders } from "./event-senders";
 
 export type WorkflowCheckContext = {
   /** The host role catalog: built-in and custom roles. */
@@ -66,37 +68,6 @@ const sharedDifference = (
   ].filter((word) => word !== false);
   if (words.length > 1) return `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
   return words[0] ?? "look";
-};
-
-type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly JsonValue[]
-  | { readonly [key: string]: JsonValue | undefined };
-const sameJson = (left: JsonValue, right: JsonValue) =>
-  JSON.stringify(left) === JSON.stringify(right);
-
-/**
- * The events that something sends: an event or session action, an artifact save or verdict, a
- * step start, or agents.
- */
-export const eventsWithSenders = (
-  definition: Pick<CompiledWorkflowDefinition, "actions" | "artifacts" | "steps" | "events">,
-): ReadonlySet<string> => {
-  const sent = new Set<string>();
-  // A session button only checks its event. The start event of its step moves the task.
-  for (const action of definition.actions) if (action.kind === "event") sent.add(action.eventId);
-  for (const artifact of definition.artifacts) {
-    if (artifact.kind === "document") {
-      if (artifact.saveEventId !== undefined) sent.add(artifact.saveEventId);
-    } else for (const verdict of artifact.verdicts) sent.add(verdict.eventId);
-  }
-  for (const step of definition.steps)
-    if (step.kind === "agent" && step.startEventId !== undefined) sent.add(step.startEventId);
-  for (const event of definition.events) if (event.agent) sent.add(event.id);
-  return sent;
 };
 
 /** The states that no event outcome can reach from `open`. `closed` is always reachable. */
@@ -154,7 +125,7 @@ export const checkWorkflowDocument = (
     if (!builtinSharedState(state.id))
       for (const other of others) {
         const shared = other.states.find(({ id }) => id === state.id);
-        if (shared && !sameJson(sharedDisplay(shared), sharedDisplay(state))) {
+        if (shared && !jsonValuesEqual(sharedDisplay(shared), sharedDisplay(state))) {
           // Both workflows show the state in one board column, so it must look the same.
           const difference = sharedDifference(state, shared);
           sink.error(
@@ -169,7 +140,7 @@ export const checkWorkflowDocument = (
         const shared = other.states.find(
           (candidate) => candidate.notification?.kind === notification.kind,
         )?.notification;
-        if (shared && !sameJson(shared.defaultSetting, notification.defaultSetting))
+        if (shared && !jsonValuesEqual(shared.defaultSetting, notification.defaultSetting))
           sink.error(
             [...path, "notification", "defaultSetting"],
             `Notification "${notification.kind}" of state "${state.id}" is shared with workflow "${other.label}", which has another default setting. Use the same default setting, or another notification kind.`,
@@ -198,7 +169,7 @@ export const checkWorkflowDocument = (
       ["definition", "states", openIndex],
       `No transition leaves "${openLabel}", so its tasks move only when someone closes them. Draw a transition from "${openLabel}" to the next state.`,
     );
-  const sent = eventsWithSenders(definition);
+  const senders = eventSenders(definition);
   const routeOf = (event: (typeof definition.events)[number]) => {
     const sources =
       event.from.length > 2
@@ -212,7 +183,7 @@ export const checkWorkflowDocument = (
     return targets ? `from ${sources} to ${targets}` : `in ${sources}`;
   };
   definition.events.forEach((event, index) => {
-    if (sent.has(event.id)) return;
+    if (senders.has(event.id)) return;
     sink.warning(
       ["definition", "events", index],
       `Nothing triggers the transition ${routeOf(event)}, so it never moves a task. Add a board button for it, or let agents send it.`,
@@ -254,22 +225,13 @@ export const roleFromInput = (
 
 /** The role form and file shape of a catalog role. */
 export const roleInputOf = (role: CompiledAgentRoleDefinition): WorkflowRoleInput => {
-  const { systemPrompt, ...fields }: AgentRoleDefinition = structuredClone(
-    agentRoleDefinitionSchema.parse(role),
-  );
+  const { systemPrompt, ...fields } = agentRoleDefinitionSchema.parse(role);
   return { ...fields, instructions: systemPrompt.template };
 };
 
 /** Whether two role inputs have the same content. Tool and scope order count. */
-export const sameRoleInput = (left: WorkflowRoleInput, right: WorkflowRoleInput): boolean => {
-  const canonical = (role: WorkflowRoleInput) =>
-    Object.fromEntries(
-      Object.entries(role)
-        .filter(([, value]) => value !== undefined)
-        .sort(([a], [b]) => a.localeCompare(b)),
-    );
-  return sameJson(canonical(left), canonical(right));
-};
+export const sameRoleInput = (left: WorkflowRoleInput, right: WorkflowRoleInput): boolean =>
+  jsonValuesEqual(left, right);
 
 /**
  * Lists the problems of a role input. A role with a problem cannot save. On update, each

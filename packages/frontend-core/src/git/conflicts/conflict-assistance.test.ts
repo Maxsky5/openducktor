@@ -83,14 +83,15 @@ describe("conflict assistance", () => {
     });
     expect(prompt).toContain("src/conflict.ts");
     expect(prompt).toContain("Use taskId task-1");
-    expect(() =>
-      buildTaskConflictPrompt({
-        conflict: { ...conflict, operation: null },
-        taskId: "task-1",
-        task: createTaskCardFixture({ id: "task-1" }),
-        settings: EMPTY_PROMPT_SETTINGS,
-      }),
-    ).toThrow("Restore the Git conflict operation and working directory");
+    for (const missing of [{ operation: null }, { workingDir: null }])
+      expect(() =>
+        buildTaskConflictPrompt({
+          conflict: { ...conflict, ...missing },
+          taskId: "task-1",
+          task: createTaskCardFixture({ id: "task-1" }),
+          settings: EMPTY_PROMPT_SETTINGS,
+        }),
+      ).toThrow("Restore the Git conflict operation and working directory");
   });
 
   test("describes the receipt of a conflict request", () => {

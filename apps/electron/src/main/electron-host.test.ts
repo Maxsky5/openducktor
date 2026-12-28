@@ -361,7 +361,6 @@ const createRuntimeStarter = (
             startedAt: "2026-05-10T10:00:00.000Z",
             descriptor: input.descriptor,
           },
-          configuredExecutablePath: input.runtimeKind,
           effectiveExecutablePath: `/bin/${input.runtimeKind}`,
           stop: () => Effect.sync(() => void stops.push(runtimeId)),
         };

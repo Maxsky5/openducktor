@@ -60,6 +60,9 @@ const commandLauncher = join(
 );
 await writeCheckedExecutable(commandLauncher, '#!/bin/sh\n. "$0.fixture"\n');
 
+const PREVIOUS_LAUNCHER = "previous launcher\n";
+const PREVIOUS_ICON = "previous icon\n";
+
 // Each case runs the installer as a child process. On a busy machine one run can take over five
 // seconds, which is the default test timeout.
 setDefaultTimeout(PROCESS_TIMEOUT_MS);
@@ -74,9 +77,7 @@ macTest.each(["arm64", "x86_64"])("macOS %s installs the matching ZIP", (arch) =
   expect(readFileSync(setup.installed, "utf8")).toBe("verified ZIP fixture\n");
   if (arch === "arm64") {
     const update = "updated ZIP fixture\n";
-    writeFileSync(setup.assetPath, update);
-    setup.asset.digest = `sha256:${createHash("sha256").update(update).digest("hex")}`;
-    setup.saveRelease();
+    setup.publish(update);
     expect(setup.run().status).toBe(0);
     expect(readFileSync(setup.installed, "utf8")).toBe(update);
   }
@@ -114,9 +115,7 @@ unixTest("Linux installs and updates staged files with a special-character launc
   expect(desktop).toContain(`Icon=${icon.replaceAll("\\", "\\\\")}`);
   expect(readFileSync(icon, "utf8")).toBe("icon for verified AppImage fixture\n");
   const update = linuxPayload("updated AppImage fixture");
-  writeFileSync(setup.assetPath, update);
-  setup.asset.digest = `sha256:${createHash("sha256").update(update).digest("hex")}`;
-  setup.saveRelease();
+  setup.publish(update);
   expect(setup.run().status).toBe(0);
   expect(readFileSync(setup.installed)).toEqual(update);
   expect(readFileSync(icon, "utf8")).toBe("icon for updated AppImage fixture\n");
@@ -124,18 +123,13 @@ unixTest("Linux installs and updates staged files with a special-character launc
 
 unixTest("a changed download leaves the previous Linux install and launcher intact", () => {
   const setup = installedLinuxFixture();
-  const desktopPath = join(setup.home, ".local/share/applications/openducktor.desktop");
   const previous = readFileSync(setup.installed);
-  const previousDesktop = readFileSync(desktopPath);
-  const iconPath = join(setup.home, ".local/share/icons/openducktor.png");
-  const previousIcon = readFileSync(iconPath);
   writeFileSync(setup.assetPath, "wrong download");
   const result = setup.run();
   expect(result.status).not.toBe(0);
   expect(result.stderr).toContain("SHA-256 differs");
   expect(readFileSync(setup.installed)).toEqual(previous);
-  expect(readFileSync(desktopPath)).toEqual(previousDesktop);
-  expect(readFileSync(iconPath)).toEqual(previousIcon);
+  setup.expectPreviousLauncher();
 });
 
 unixTest("a failed hash leaves the previous Linux install intact", () => {
@@ -152,14 +146,8 @@ unixTest("a failed hash leaves the previous Linux install intact", () => {
 unixTest("a failed rollback removal keeps the old app and restores the launcher", () => {
   const setup = installedLinuxFixture();
   const previous = readFileSync(setup.installed);
-  const desktopPath = join(setup.home, ".local/share/applications/openducktor.desktop");
-  const iconPath = join(setup.home, ".local/share/icons/openducktor.png");
-  const previousDesktop = readFileSync(desktopPath);
-  const previousIcon = readFileSync(iconPath);
   const next = linuxPayload("updated AppImage fixture");
-  writeFileSync(setup.assetPath, next);
-  setup.asset.digest = `sha256:${createHash("sha256").update(next).digest("hex")}`;
-  setup.saveRelease();
+  setup.publish(next);
   setup.stub(
     "mv",
     'case "$1" in */.openducktor.desktop.stage.*) exit 7 ;; esac\nexec /bin/mv "$@"',
@@ -177,17 +165,12 @@ unixTest("a failed rollback removal keeps the old app and restores the launcher"
   expect(backup).toBeDefined();
   expect(readFileSync(join(setup.home, ".local/bin", backup!))).toEqual(previous);
   expect(readFileSync(setup.installed)).toEqual(next);
-  expect(readFileSync(desktopPath)).toEqual(previousDesktop);
-  expect(readFileSync(iconPath)).toEqual(previousIcon);
+  setup.expectPreviousLauncher();
 });
 
 unixTest("a failed launcher install restores the previous Linux app and launcher", () => {
   const setup = installedLinuxFixture();
-  const desktopPath = join(setup.home, ".local/share/applications/openducktor.desktop");
   const previous = readFileSync(setup.installed);
-  const previousDesktop = readFileSync(desktopPath);
-  const iconPath = join(setup.home, ".local/share/icons/openducktor.png");
-  const previousIcon = readFileSync(iconPath);
   setup.stub(
     "mv",
     'case "$1" in */.openducktor.desktop.stage.*) exit 7 ;; esac\nexec /bin/mv "$@"',
@@ -196,16 +179,13 @@ unixTest("a failed launcher install restores the previous Linux app and launcher
   expect(result.status).not.toBe(0);
   expect(result.stderr).toContain("Could not install the desktop launcher");
   expect(readFileSync(setup.installed)).toEqual(previous);
-  expect(readFileSync(desktopPath)).toEqual(previousDesktop);
-  expect(readFileSync(iconPath)).toEqual(previousIcon);
+  setup.expectPreviousLauncher();
 });
 
 unixTest("a failed backup cleanup keeps the new Linux app and launcher", () => {
   const setup = installedLinuxFixture();
   const next = linuxPayload("new AppImage fixture");
-  writeFileSync(setup.assetPath, next);
-  setup.asset.digest = `sha256:${createHash("sha256").update(next).digest("hex")}`;
-  setup.saveRelease();
+  setup.publish(next);
   setup.stub(
     "rm",
     'case "$1:$2" in -f:*/.openducktor.desktop.backup.*) exit 7 ;; esac\nexec /bin/rm "$@"',
@@ -214,10 +194,8 @@ unixTest("a failed backup cleanup keeps the new Linux app and launcher", () => {
   expect(result.status).not.toBe(0);
   expect(result.stderr).toContain("old launcher backup");
   expect(readFileSync(setup.installed)).toEqual(next);
-  expect(readFileSync(join(setup.home, ".local/share/icons/openducktor.png"), "utf8")).toBe(
-    "icon for new AppImage fixture\n",
-  );
-  expect(existsSync(join(setup.home, ".local/share/applications/openducktor.desktop"))).toBe(true);
+  expect(readFileSync(setup.iconPath, "utf8")).toBe("icon for new AppImage fixture\n");
+  expect(existsSync(setup.desktopPath)).toBe(true);
   expect(
     existsSync(join(setup.home, ".local/share/applications/.openducktor-script-install")),
   ).toBe(true);
@@ -226,10 +204,6 @@ unixTest("a failed backup cleanup keeps the new Linux app and launcher", () => {
 unixTest("a terminal hangup restores the previous Linux app", () => {
   const setup = installedLinuxFixture();
   const previous = readFileSync(setup.installed);
-  const desktopPath = join(setup.home, ".local/share/applications/openducktor.desktop");
-  const previousDesktop = readFileSync(desktopPath);
-  const iconPath = join(setup.home, ".local/share/icons/openducktor.png");
-  const previousIcon = readFileSync(iconPath);
   setup.stub(
     "mv",
     'case "$2" in */.OpenDucktor.AppImage.backup.*) /bin/mv "$@" || exit; kill -HUP "$(ps -o ppid= -p "$$" | tr -d "[:space:]")"; exit 0 ;; esac\nexec /bin/mv "$@"',
@@ -237,24 +211,19 @@ unixTest("a terminal hangup restores the previous Linux app", () => {
   const result = setup.run();
   expect(result.status).toBe(129);
   expect(readFileSync(setup.installed)).toEqual(previous);
-  expect(readFileSync(desktopPath)).toEqual(previousDesktop);
-  expect(readFileSync(iconPath)).toEqual(previousIcon);
+  setup.expectPreviousLauncher();
 });
 
 unixTest("Linux rejects an AppImage without an icon before changing the installed app", () => {
   const setup = installedLinuxFixture();
   const previous = readFileSync(setup.installed);
-  const iconPath = join(setup.home, ".local/share/icons/openducktor.png");
-  const previousIcon = readFileSync(iconPath);
   const noIcon = Buffer.from("#!/bin/sh\nexit 0\n");
-  writeFileSync(setup.assetPath, noIcon);
-  setup.asset.digest = `sha256:${createHash("sha256").update(noIcon).digest("hex")}`;
-  setup.saveRelease();
+  setup.publish(noIcon);
   const result = setup.run();
   expect(result.status).not.toBe(0);
   expect(result.stderr).toContain("AppImage has no icon");
   expect(readFileSync(setup.installed)).toEqual(previous);
-  expect(readFileSync(iconPath)).toEqual(previousIcon);
+  expect(readFileSync(setup.iconPath, "utf8")).toBe(PREVIOUS_ICON);
 });
 
 unixTest("missing or ambiguous assets and missing digests fail before installation", () => {
@@ -409,7 +378,13 @@ function fixture(os: "Darwin" | "Linux", arch: string, homeName = "home") {
     os === "Linux"
       ? join(home, ".local/bin/OpenDucktor.AppImage")
       : join(home, "Applications/OpenDucktor.app/contents");
-  return { asset, assetPath, bin, home, installed, release, run, saveRelease, stub };
+  /** Replaces the asset of the release and its digest. */
+  const publish = (payload: string | Buffer) => {
+    writeFileSync(assetPath, payload);
+    asset.digest = `sha256:${createHash("sha256").update(payload).digest("hex")}`;
+    saveRelease();
+  };
+  return { asset, assetPath, bin, home, installed, publish, release, run, saveRelease, stub };
 }
 
 function linuxPayload(name: string) {
@@ -426,8 +401,14 @@ function installedLinuxFixture(homeName?: string) {
   mkdirSync(applications, { recursive: true });
   mkdirSync(icons, { recursive: true });
   writeFileSync(setup.installed, linuxPayload("previous AppImage"), { mode: 0o755 });
-  writeFileSync(join(applications, "openducktor.desktop"), "previous launcher\n");
+  const desktopPath = join(applications, "openducktor.desktop");
+  const iconPath = join(icons, "openducktor.png");
+  writeFileSync(desktopPath, PREVIOUS_LAUNCHER);
   writeFileSync(join(applications, ".openducktor-script-install"), "Installed by install.sh\n");
-  writeFileSync(join(icons, "openducktor.png"), "previous icon\n");
-  return setup;
+  writeFileSync(iconPath, PREVIOUS_ICON);
+  const expectPreviousLauncher = () => {
+    expect(readFileSync(desktopPath, "utf8")).toBe(PREVIOUS_LAUNCHER);
+    expect(readFileSync(iconPath, "utf8")).toBe(PREVIOUS_ICON);
+  };
+  return { ...setup, desktopPath, iconPath, expectPreviousLauncher };
 }

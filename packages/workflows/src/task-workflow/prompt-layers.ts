@@ -86,12 +86,6 @@ export const isPromptOverrideOn = (
   override: AgentPromptOverride | undefined,
 ): override is AgentPromptOverride => override !== undefined && override.enabled !== false;
 
-/** The final text of one prompt, in layer parts, with the override that gives its base. */
-type ComposedPrompt = {
-  parts: PromptLayerPart[];
-  override: AgentPromptOverride | undefined;
-};
-
 /** The layer that gives the base text of a prompt: the override that wins, or the built-in text. */
 type PromptBase = { source: PromptLayerSource; override: AgentPromptOverride | undefined };
 
@@ -115,7 +109,7 @@ export const composePromptLayers = (
   builtin: string,
   settings: PromptSettings,
   key: string,
-): ComposedPrompt => {
+): PromptLayerPart[] => {
   const { source, override } = promptBase(settings, key);
   const parts: PromptLayerPart[] = [{ source, text: (override?.template ?? builtin).trim() }];
   const appends = [
@@ -125,7 +119,7 @@ export const composePromptLayers = (
   for (const [appendSource, append] of appends)
     if (append && appendAddsText(append))
       parts.push({ source: appendSource, text: append.text.trim() });
-  return { parts, override };
+  return parts;
 };
 
 /** The final text of one prompt from its parts. An empty override adds no blank lines. */

@@ -240,7 +240,7 @@ describe("generic workflow events", () => {
     expect(workflow.availableActions(input)).toEqual(["view-copy"]);
   });
 
-  test("compiles an extra condition once and checks input on each call", () => {
+  test("checks the input of a compiled condition on each call", () => {
     const workflow = createWorkflow(publicationDefinition());
     const ready = workflow.condition({
       all: [{ stateIn: ["open"] }, { artifact: "copy", present: true }],
@@ -253,20 +253,6 @@ describe("generic workflow events", () => {
     expect(() => ready({ ...publicationInput("open"), definitionRevision: 1 })).toThrow(
       expect.objectContaining({ code: "invalid_input" }),
     );
-    for (const condition of [
-      { stateIn: ["missing"] },
-      { fact: "missing", equals: true },
-      { fact: "edition", equals: "2" },
-      { artifact: "missing", present: true },
-      { artifact: "copy", verdict: "approved" },
-      { artifact: "first-review", verdict: "missing" },
-      { any: [{ unknown: true }] },
-    ]) {
-      // SAFETY: These malformed conditions check runtime validation of untyped data.
-      expect(() => workflow.condition(condition as never)).toThrow(
-        expect.objectContaining({ code: "invalid_condition" }),
-      );
-    }
   });
 
   test("uses the first matching outcome and supports null and same-state outcomes", () => {

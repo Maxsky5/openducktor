@@ -177,7 +177,6 @@ describe("createCodexRuntimeStarter", () => {
           startedAt: "2026-05-10T10:00:00.000Z",
           descriptor: RUNTIME_DESCRIPTORS_BY_KIND.codex,
         });
-        expect(handle.configuredExecutablePath).toBe(codexBinary);
         expect(handle.effectiveExecutablePath).toBe(codexBinary);
         const threads = await Effect.runPromise(
           codexAppServer.request({

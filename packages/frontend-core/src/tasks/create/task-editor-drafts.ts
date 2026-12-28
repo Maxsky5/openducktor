@@ -1,5 +1,4 @@
-import type { TaskAssetFailure } from "@openducktor/contracts";
-import type { WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
+import type { TaskAssetFailure, IssueType } from "@openducktor/contracts";
 import type { ComposerState, ComposerStep } from "./task-composer-types";
 import {
   type DraftDescriptionAssets,

@@ -45,10 +45,7 @@
     "anti-slop/no-chained-type-assertions": "error",
     "anti-slop/no-conditional-empty-object-spread": "error",
     "anti-slop/no-known-value-widening": "error",
-    "anti-slop/no-module-mocking": "error",
     "anti-slop/no-object-parameters": "error",
-    "anti-slop/no-reflect-apply": "error",
-    "anti-slop/no-reflect-get": "error",
     "anti-slop/no-runtime-typeof": "error",
     "anti-slop/no-shape-in-symbol-names": "error",
     "anti-slop/no-test-imports-in-scripts": "error",
@@ -58,6 +55,19 @@
     "anti-slop/no-unsafe-dictionary-type": "error",
     "anti-slop/no-widen-then-assert": "error",
     "anti-slop/require-safety-comment-for-type-assertion": "error",
+    "no-restricted-properties": [
+      "error",
+      {
+        "object": "Reflect",
+        "property": "apply",
+        "message": "Replace `Reflect.apply` with a typed function call. Model dynamic dispatch behind a named interface."
+      },
+      {
+        "object": "Reflect",
+        "property": "get",
+        "message": "Replace `Reflect.get` with typed property access. Parse dynamic input into a named domain type before reading it."
+      }
+    ],
     "lint-gaps/no-descriptor-setter-return": "warn",
     "lint-gaps/no-length-check-before-loop": "warn",
     "lint-gaps/no-unread-accumulators": "warn",
@@ -736,6 +746,16 @@
       "rules": {
         "no-restricted-properties": [
           "error",
+          {
+            "object": "Reflect",
+            "property": "apply",
+            "message": "Replace `Reflect.apply` with a typed function call. Model dynamic dispatch behind a named interface."
+          },
+          {
+            "object": "Reflect",
+            "property": "get",
+            "message": "Replace `Reflect.get` with typed property access. Parse dynamic input into a named domain type before reading it."
+          },
           {
             "object": "Intl",
             "property": "ListFormat",

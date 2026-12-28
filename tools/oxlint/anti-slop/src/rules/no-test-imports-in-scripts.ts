@@ -1,6 +1,8 @@
 import { defineRule } from "@oxlint/plugins";
 
-import type { ESTree, Scope, SourceCode } from "@oxlint/plugins";
+import type { ESTree } from "@oxlint/plugins";
+
+import { isImplicitGlobal } from "../shared/scope.ts";
 
 const testModules = new Set([
   "assert",
@@ -14,20 +16,6 @@ const testFilePattern = /\.test\.ts$/u;
 
 const isTestModule = (source: ESTree.Node): boolean =>
   source.type === "Literal" && typeof source.value === "string" && testModules.has(source.value);
-
-/** Reports whether a name has no declaration, so it resolves to the runtime environment. */
-const isImplicitGlobal = (
-  sourceCode: SourceCode,
-  identifier: ESTree.IdentifierReference,
-): boolean => {
-  let scope: Scope | null = sourceCode.getScope(identifier);
-  while (scope !== null) {
-    const variable = scope.set.get(identifier.name);
-    if (variable !== undefined) return variable.defs.length === 0;
-    scope = scope.upper;
-  }
-  return true;
-};
 
 /** Ban test modules in scripts so checks of production behavior live in the test suite. */
 export const noTestImportsInScriptsRule = defineRule({

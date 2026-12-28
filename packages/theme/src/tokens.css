@@ -111,7 +111,6 @@
   --destructive-muted: oklch(0.56 0.22 16); /* ~rose-600 */
   --destructive-accent: oklch(0.586 0.237 15.439); /* ~rose-500 */
   --rejected-surface: oklch(0.969 0.015 12.422); /* ~rose-50 */
-  --rejected-surface-foreground: oklch(0.258 0.092 16.935); /* ~rose-900 */
   --rejected-border: oklch(0.747 0.146 18.625); /* ~rose-300 */
   --rejected-muted: var(--destructive-muted);
   --rejected-ring: oklch(0.712 0.169 22.216); /* ~rose-400 */
@@ -205,13 +204,11 @@
   --pending-ring: oklch(0.655 0.2 293.541); /* ~violet-400 */
   /* review = indigo, the AI review of a task */
   --review-surface: oklch(0.962 0.018 272.314); /* ~indigo-50 */
-  --review-surface-foreground: oklch(0.359 0.144 278.697); /* ~indigo-900 */
   --review-border: oklch(0.87 0.065 274.039); /* ~indigo-200 */
   --review-muted: oklch(0.457 0.24 277.023); /* ~indigo-700 */
   --review-accent: oklch(0.585 0.233 277.117); /* ~indigo-500 */
   /* approval = cyan, the human review of a task */
   --approval-surface: oklch(0.984 0.019 200.873); /* ~cyan-50 */
-  --approval-surface-foreground: oklch(0.398 0.07 227.392); /* ~cyan-900 */
   --approval-border: oklch(0.917 0.08 205.041); /* ~cyan-200 */
   --approval-muted: oklch(0.52 0.105 223.128); /* ~cyan-700 */
   --approval-accent: oklch(0.715 0.143 215.221); /* ~cyan-500 */
@@ -222,7 +219,6 @@
   --cancelled-border: oklch(0.762 0.163 59.571); /* ~orange-300 */
   --cancelled-muted: oklch(0.535 0.157 37.304); /* ~orange-700 */
   --cancelled-accent: oklch(0.646 0.222 41.116); /* ~orange-500 */
-  --cancelled-ring: oklch(0.638 0.186 39.201); /* ~orange-400 */
 
   /* chrome */
   --border: oklch(0.929 0.013 255.508); /* ~slate-200 */
@@ -275,8 +271,6 @@
     var(--sidebar-muted-foreground) 85%,
     var(--foreground)
   );
-  --sidebar-primary: oklch(0.5 0.31 277.49);
-  --sidebar-primary-foreground: oklch(1 0 0);
   --sidebar-ring: var(--ring);
   /* The active item of the sidebar navigation: the accent fill inside a thin edge. */
   --sidebar-active: var(--accent);
@@ -289,9 +283,7 @@
   --status-input-read: color-mix(in oklch, var(--warning-accent) 30%, var(--warning-surface));
   --status-input-unread: var(--warning-accent);
 
-  /* agent studio chrome */
-  --studio-chrome: oklch(0.446 0.043 257.281); /* ~slate-600 */
-  --studio-chrome-foreground: oklch(0.968 0.007 247.896); /* ~slate-50 */
+  /* runtime accents and model speeds */
   --odt-runtime-accent-opencode: #000;
   --odt-runtime-accent-codex: oklch(0.596 0.145 163.225); /* OpenAI green */
   --odt-runtime-accent-claude: #d97757; /* Claude Code orange */
@@ -316,10 +308,6 @@
   /* The fill of a chart area under its line. A dark page needs more of the hue, or the fill turns
      brown. */
   --chart-area-fill: 26%;
-  --chart-grid: oklch(0.929 0.013 255.508); /* ~slate-200 */
-
-  --icon-agent-plan-base: #f5a742;
-  --icon-agent-build-base: #5c9cf5;
 
   /* terminal */
   --terminal-surface: oklch(0.2 0.02 260);
@@ -458,7 +446,6 @@
   --destructive-muted: oklch(0.712 0.194 13.428); /* ~rose-400 */
   --destructive-accent: oklch(0.586 0.237 15.439); /* ~rose-500 */
   --rejected-surface: transparent;
-  --rejected-surface-foreground: oklch(0.835 0.065 13.793); /* ~rose-200 */
   --rejected-border: oklch(0.645 0.246 16.439 / 0.45); /* ~rose-500 */
   --rejected-ring: oklch(0.586 0.237 15.439); /* ~rose-500 */
 
@@ -500,12 +487,10 @@
   --pending-accent: oklch(0.606 0.25 292.717); /* ~violet-500 */
   --pending-ring: oklch(0.606 0.25 292.717); /* same as accent in dark */
   --review-surface: transparent;
-  --review-surface-foreground: oklch(0.87 0.065 274.039); /* ~indigo-200 */
   --review-border: oklch(0.585 0.233 277.117 / 0.45); /* ~indigo-500 */
   --review-muted: oklch(0.785 0.115 274.713); /* ~indigo-300 */
   --review-accent: oklch(0.585 0.233 277.117); /* ~indigo-500 */
   --approval-surface: transparent;
-  --approval-surface-foreground: oklch(0.917 0.08 205.041); /* ~cyan-200 */
   --approval-border: oklch(0.715 0.143 215.221 / 0.45); /* ~cyan-500 */
   --approval-muted: oklch(0.865 0.127 207.078); /* ~cyan-300 */
   --approval-accent: oklch(0.715 0.143 215.221); /* ~cyan-500 */
@@ -515,7 +500,6 @@
   --cancelled-border: oklch(0.705 0.213 47.604 / 0.45); /* ~orange-500 */
   --cancelled-muted: oklch(0.72 0.17 42); /* a redder orange than the amber warning */
   --cancelled-accent: oklch(0.646 0.222 41.116); /* ~orange-500 */
-  --cancelled-ring: oklch(0.646 0.222 41.116); /* same as accent in dark */
 
   /* A thin light film, so an edge is as faint on the page as on a card or a dialog. */
   --border: #ffffff17;
@@ -531,10 +515,7 @@
   /* The current page and settings section take the neutral fill of a selection. */
   --sidebar-accent: var(--selected-surface);
   --sidebar-accent-foreground: #f7f8f8;
-  --sidebar-primary: oklch(0.5 0.31 277.49);
-  --sidebar-primary-foreground: oklch(1 0 0);
 
-  --studio-chrome: #25272c;
   --odt-runtime-accent-opencode: #fff;
   --odt-runtime-accent-codex: oklch(0.723 0.219 149.579); /* ~green-500 */
   --odt-runtime-accent-claude: #c86649; /* Claude Code orange, dark-theme adjusted */
@@ -551,10 +532,6 @@
   --chart-input: #60a5fa;
   --chart-output: #2563eb;
   --chart-area-fill: 40%;
-  --chart-grid: #24262b;
-
-  --icon-agent-plan-base: #f5a742;
-  --icon-agent-build-base: #5c9cf5;
 
   --terminal-selection: rgba(96, 165, 250, 0.34);
 
@@ -737,8 +714,6 @@
   --scrim: rgb(0 0 0 / 0.7);
   --overlay-border: #ffffff1f;
 
-  --studio-chrome-foreground: #f5f5f5;
-
   --terminal-surface: oklch(0.2 0 0);
   --terminal-tab-active: oklch(0.11 0 0);
   --terminal-tab-inactive: oklch(0.24 0 0);
@@ -849,9 +824,7 @@
   --sidebar-border: oklch(0.279 0.041 260.031);
   --sidebar-accent: oklch(0.968 0.007 247.896);
   --sidebar-accent-foreground: oklch(0.145 0.017 265.755);
-  --studio-chrome: oklch(0.332 0.038 260.912);
   --chart-cache-read: oklch(0.704 0.04 256.788); /* ~slate-400 */
-  --chart-grid: oklch(0.279 0.041 260.031);
 
   /* Theme recipes: icon tiles keep a tint with no edge, and a colored chip is a deep fill of its hue
      with an edge. Faint text, inset boxes, and panes keep the recipes of the light theme. */

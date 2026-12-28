@@ -1,7 +1,10 @@
 import { describe, expect, mock, test } from "bun:test";
-import { codexAppServerRequestParamsSchemas } from "@openducktor/contracts";
+import {
+  codexAppServerRequestParamsSchemas,
+  resolveCodexEffectivePolicy,
+} from "@openducktor/contracts";
 import { AgentRuntimeQueryError, type AgentRole } from "@openducktor/core";
-import { specPlanBuildWorkflow, resolveCodexRolePolicy } from "@openducktor/workflows";
+import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import {
   codexSessionRef,
   codexSessionRuntimeRef,
@@ -39,7 +42,8 @@ const codexPolicy = (
   config: ReturnType<typeof defaultCodexRuntimeConfig>,
   role: "build" | "spec",
 ) => {
-  const resolution = resolveCodexRolePolicy(config, role);
+  const canWrite = specPlanBuildWorkflow.role(role).workspaceAccess === "write";
+  const resolution = resolveCodexEffectivePolicy(config, role, canWrite);
   if (!resolution.ok) throw new Error(resolution.problem);
   return { kind: "codex" as const, policy: resolution.policy };
 };

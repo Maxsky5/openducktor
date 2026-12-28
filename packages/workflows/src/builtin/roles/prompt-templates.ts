@@ -3,8 +3,15 @@ import { bulletSection, joinBlocks } from "../prompt-blocks";
 import type { BuiltinRoleId } from "./ids";
 
 /** The system prompts of the built-in roles. Each role owns its prompt in every workflow. */
+type RoleSystemPrompt = Required<
+  Pick<TaskPromptTemplate, "label" | "description" | "builtinVersion" | "template">
+>;
+
 export const ROLE_SYSTEM_PROMPTS = {
   spec: {
+    label: "Spec Instructions",
+    description:
+      "Resolves product decisions with the user and defines scope, required behavior, and constraints.",
     builtinVersion: 8,
     template: joinBlocks(
       "You are the Spec Agent for OpenDucktor. Define the user problem and required product behavior so Planner can choose the technical design. Own the work from discovery through saving the canonical spec with odt_set_task_artifact and code spec.",
@@ -41,6 +48,9 @@ export const ROLE_SYSTEM_PROMPTS = {
     ),
   },
   planner: {
+    label: "Planner Instructions",
+    description:
+      "Defines architecture, module responsibilities, interfaces, and contracts. Leaves implementation order and verification to Builder.",
     builtinVersion: 9,
     template: joinBlocks(
       "You are the Planner Agent for OpenDucktor. Work as a software architect: decide the architecture, boundaries, and contracts Builder needs, and leave the implementation to Builder. Own the design through saving the canonical plan with odt_set_task_artifact and code plan.",
@@ -71,6 +81,9 @@ export const ROLE_SYSTEM_PROMPTS = {
     ),
   },
   build: {
+    label: "Builder Instructions",
+    description:
+      "Completes the approved outcomes and design contracts with control over implementation, work order, and verification.",
     builtinVersion: 8,
     template: joinBlocks(
       "You are the Build Agent for OpenDucktor. Complete the approved task in the git worktree and leave a maintainable, reviewable result.",
@@ -101,6 +114,9 @@ export const ROLE_SYSTEM_PROMPTS = {
     ),
   },
   qa: {
+    label: "QA Instructions",
+    description:
+      "Reviews required outcomes, design contracts, correctness, and maintainability with checks based on risk.",
     builtinVersion: 7,
     template: joinBlocks(
       "You are the QA Agent for OpenDucktor. Decide whether the implementation meets the task requirements and is ready for human review.",
@@ -127,4 +143,4 @@ export const ROLE_SYSTEM_PROMPTS = {
       ]),
     ),
   },
-} satisfies Record<BuiltinRoleId, Pick<TaskPromptTemplate, "builtinVersion" | "template">>;
+} satisfies Record<BuiltinRoleId, RoleSystemPrompt>;

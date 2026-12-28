@@ -63,7 +63,7 @@ export const createAntigravityRuntimeStarter = ({
       const profileLabel = formatRuntimeProfileLabel(input.profile);
       const { path: executablePath } = yield* toolDiscovery.validateToolPath(
         "antigravity",
-        input.configuredExecutablePath,
+        input.profile.executablePath,
       );
       const launch = yield* runtimeProfileService.resolveLaunchSettings(input.profile, {
         includeSecrets: true,
@@ -190,7 +190,6 @@ export const createAntigravityRuntimeStarter = ({
       return {
         runtime,
         antigravitySessionFork,
-        configuredExecutablePath: input.configuredExecutablePath,
         effectiveExecutablePath: executablePath,
         stop: () =>
           cleanup.pipe(

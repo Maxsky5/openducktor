@@ -153,7 +153,6 @@ const createStarter = (
       environment: [],
     },
     descriptor: structuredClone(RUNTIME_DESCRIPTORS_BY_KIND.antigravity),
-    configuredExecutablePath: fakeAgyPath,
     // The host owns the cleanup of a start, also when the start fails.
     ownCleanup: (cleanup) => void cleanups.push(cleanup),
     onRuntimeExit: (message) => {

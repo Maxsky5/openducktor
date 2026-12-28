@@ -59,7 +59,6 @@
   --destructive-muted: oklch(0.712 0.194 13.428);
   --destructive-accent: oklch(0.586 0.237 15.439);
   --rejected-surface: transparent;
-  --rejected-surface-foreground: oklch(0.835 0.065 13.793);
   --rejected-border: oklch(0.645 0.246 16.439 / 0.45);
   --rejected-ring: oklch(0.586 0.237 15.439);
   --success-surface: transparent;
@@ -93,12 +92,10 @@
   --pending-accent: oklch(0.606 0.25 292.717);
   --pending-ring: oklch(0.606 0.25 292.717);
   --review-surface: transparent;
-  --review-surface-foreground: oklch(0.87 0.065 274.039);
   --review-border: oklch(0.585 0.233 277.117 / 0.45);
   --review-muted: oklch(0.785 0.115 274.713);
   --review-accent: oklch(0.585 0.233 277.117);
   --approval-surface: transparent;
-  --approval-surface-foreground: oklch(0.917 0.08 205.041);
   --approval-border: oklch(0.715 0.143 215.221 / 0.45);
   --approval-muted: oklch(0.865 0.127 207.078);
   --approval-accent: oklch(0.715 0.143 215.221);
@@ -107,7 +104,6 @@
   --cancelled-border: oklch(0.705 0.213 47.604 / 0.45);
   --cancelled-muted: oklch(0.72 0.17 42);
   --cancelled-accent: oklch(0.646 0.222 41.116);
-  --cancelled-ring: oklch(0.646 0.222 41.116);
   --border: #ffffff17;
   --input: #3b3e46;
   --ring: oklch(0.716 0 0);
@@ -116,9 +112,6 @@
   --sidebar-border: #24262b;
   --sidebar-accent: var(--selected-surface);
   --sidebar-accent-foreground: #f7f8f8;
-  --sidebar-primary: oklch(0.5 0.31 277.49);
-  --sidebar-primary-foreground: oklch(1 0 0);
-  --studio-chrome: #25272c;
   --odt-runtime-accent-opencode: #fff;
   --odt-runtime-accent-codex: oklch(0.723 0.219 149.579);
   --odt-runtime-accent-claude: #c86649;
@@ -134,9 +127,6 @@
   --chart-input: #60a5fa;
   --chart-output: #2563eb;
   --chart-area-fill: 40%;
-  --chart-grid: #24262b;
-  --icon-agent-plan-base: #f5a742;
-  --icon-agent-build-base: #5c9cf5;
   --terminal-selection: rgba(96, 165, 250, 0.34);
   --tile-tint: 0%;
   --tile-edge: 100%;
@@ -269,7 +259,6 @@
   --panel: var(--background);
   --scrim: rgb(0 0 0 / 0.7);
   --overlay-border: #ffffff1f;
-  --studio-chrome-foreground: #f5f5f5;
   --terminal-surface: oklch(0.2 0 0);
   --terminal-tab-active: oklch(0.11 0 0);
   --terminal-tab-inactive: oklch(0.24 0 0);

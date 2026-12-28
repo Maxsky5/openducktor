@@ -43,7 +43,7 @@ export const createClaudeRuntimeStarter = ({
       const profileLabel = formatRuntimeProfileLabel(input.profile);
       const { path: executablePath } = yield* toolDiscovery.validateToolPath(
         "claude",
-        input.configuredExecutablePath,
+        input.profile.executablePath,
       );
       const launch = yield* runtimeProfileService.resolveLaunchSettings(input.profile, {
         includeSecrets: true,
@@ -112,7 +112,6 @@ export const createClaudeRuntimeStarter = ({
 
       return {
         runtime,
-        configuredExecutablePath: input.configuredExecutablePath,
         effectiveExecutablePath: executablePath,
         stop: () => liveSession.release,
       };

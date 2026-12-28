@@ -1,7 +1,5 @@
-import type {
-  WorkflowIssueTypeId as IssueType,
-  ResolvedTaskCard as TaskCard,
-} from "@openducktor/workflows";
+import type { IssueType } from "@openducktor/contracts";
+import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { toComposerState } from "./task-composer-options";
 import type { ComposerState, ComposerStep, EditTaskSection } from "./task-composer-types";
 import {

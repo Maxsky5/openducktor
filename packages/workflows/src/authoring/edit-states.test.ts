@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { CompiledWorkflowDefinition, WorkflowDocument } from "@openducktor/contracts";
+import { expectRejectedEdit, requireEdit } from "../../test-support/draft-edits";
 import { BUILTIN_ROLES } from "../builtin";
 import { newWorkflowDocument } from "../library/documents";
 import { addBoardButton, addEvent, addState, newStateNotification } from "./create-elements";
@@ -22,11 +23,8 @@ const flow = (): WorkflowDocument => {
   }));
 };
 
-const edited = (document: WorkflowDocument, batch: WorkflowStatesEdit) => {
-  const outcome = editWorkflowStates(document, batch, CONTEXT);
-  if (!outcome.ok) throw new Error(`${outcome.field}: ${outcome.message}`);
-  return outcome;
-};
+const edited = (document: WorkflowDocument, batch: WorkflowStatesEdit) =>
+  requireEdit(editWorkflowStates(document, batch, CONTEXT));
 
 const stateIds = (document: WorkflowDocument) => document.definition.states.map(({ id }) => id);
 
@@ -198,13 +196,6 @@ describe("editWorkflowStates", () => {
   ];
 
   test.each(rejections)("%s changes nothing and names the field", (_name, batch, field) => {
-    const document = flow();
-    const before = structuredClone(document);
-    const outcome = editWorkflowStates(document, batch, CONTEXT);
-    expect(outcome.ok).toBe(false);
-    if (outcome.ok) return;
-    expect(outcome.field).toBe(field);
-    expect(outcome.message.length).toBeGreaterThan(20);
-    expect(document).toEqual(before);
+    expectRejectedEdit(flow(), (document) => editWorkflowStates(document, batch, CONTEXT), field);
   });
 });

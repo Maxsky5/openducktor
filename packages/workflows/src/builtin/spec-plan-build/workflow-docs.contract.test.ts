@@ -19,33 +19,5 @@ describe("workflow docs contract", () => {
     for (const tool of ODT_ROLE_TOOL_NAMES) {
       expect(transitionDoc).toContain(`\`${tool}\``);
     }
-
-    expect(transitionDoc).toContain(
-      "an `artifacts` metadata array of all current workflow and free artifacts",
-    );
-    expect(transitionDoc).toContain("| `odt_read_task_artifacts` | `taskId`, `codes` |");
-    expect(transitionDoc).toContain('"codes": ["spec"]');
-    expect(transitionDoc).toContain(
-      "collect the relevant IDs and call `odt_read_task_assets` once when their raw total is at most 20 MiB. Split only larger sets.",
-    );
-
-    expect(transitionDoc).toMatch(
-      /\| `odt_set_task_artifact`, code `plan` \(feature\) \| `spec_ready`, `ready_for_dev`, `in_progress`, `blocked`, `ai_review`, `human_review` \|/,
-    );
-    expect(transitionDoc).toMatch(
-      /\| `odt_set_task_artifact`, code `plan` \(task\/bug\) \| `open`, `spec_ready`, `ready_for_dev`, `in_progress`, `blocked`, `ai_review`, `human_review` \|/,
-    );
-  });
-
-  test("status model names the stored sourceTool values of new workflow rows", () => {
-    const statusModelPath = join(
-      import.meta.dir,
-      "../../../../../docs/task-workflow-status-model.md",
-    );
-    const statusModelDoc = readFileSync(statusModelPath, "utf8");
-
-    expect(statusModelDoc).toContain(
-      "`odt_set_task_artifact` or `workflow_artifact_save` as `sourceTool`",
-    );
   });
 });

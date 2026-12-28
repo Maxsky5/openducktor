@@ -7,7 +7,7 @@ import {
   addBoardButton,
   elementKindLabel,
   elementName,
-  eventsWithSenders,
+  eventSenders,
   findElement,
   parseElementKey,
 } from "@openducktor/workflows";
@@ -31,7 +31,7 @@ const untriggeredEvent = (
 ): WorkflowEventDefinition | null => {
   const { kind, id } = parseElementKey(problem.target.key);
   if (kind !== "event" || problem.target.fieldPath.length > 0) return null;
-  if (eventsWithSenders(document.definition).has(id)) return null;
+  if (eventSenders(document.definition).has(id)) return null;
   return findElement(document.definition, "event", id) ?? null;
 };
 

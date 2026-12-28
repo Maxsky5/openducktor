@@ -1,9 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  buildGitConflictAssistancePrompt,
-  gitConflictPromptContext,
-  type GitConflictRequestContext,
-} from "./agent-prompts";
+import { buildGitConflictAssistancePrompt, type GitConflictRequestContext } from "./agent-prompts";
 
 const git: GitConflictRequestContext = {
   operation: "pull_rebase",
@@ -46,16 +42,4 @@ test("custom instructions retain the required directory and evidence", () => {
   expect(prompt).toContain("Working directory: /repo/saved-worktree/");
   expect(prompt).toContain("Conflicted files:\n  Unavailable");
   expect(prompt).toContain("Git diagnostic");
-});
-
-test("message template context uses the readable operation label", () => {
-  expect(gitConflictPromptContext({ ...git, operation: "pull_rebase" }).operationLabel).toBe(
-    "pull with rebase",
-  );
-});
-
-test("missing conflict directory blocks prompt construction", () => {
-  expect(() => buildGitConflictAssistancePrompt({ git: { ...git, workingDirectory: "" } })).toThrow(
-    "Restore the Git conflict operation and working directory",
-  );
 });

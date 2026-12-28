@@ -15,20 +15,19 @@ import { createTestRuntimeProfileService } from "../../test-support/runtime-prof
 import type { ClaudeLiveSessionAdapterPreparer } from "../agent-sessions/claude-live-session-adapter-contract";
 import { createClaudeRuntimeStarter } from "./claude-runtime-starter";
 
-const createStartInput = (configuredExecutablePath = process.execPath): RuntimeStartInput => ({
+const createStartInput = (executablePath = process.execPath): RuntimeStartInput => ({
   runtimeKind: "claude",
   profile: {
     id: "claude",
     runtimeKind: "claude",
     name: "Claude",
     enabled: true,
-    executablePath: configuredExecutablePath,
+    executablePath,
     loginFolder: null,
     arguments: [],
     environment: [],
   },
   descriptor: structuredClone(RUNTIME_DESCRIPTORS_BY_KIND.claude),
-  configuredExecutablePath,
   ownCleanup: () => undefined,
   onRuntimeExit: () => {
     throw new Error("Claude has no managed process exit.");
@@ -196,7 +195,6 @@ describe("createClaudeRuntimeStarter", () => {
       startedAt: "2026-01-02T03:04:05.000Z",
       descriptor: RUNTIME_DESCRIPTORS_BY_KIND.claude,
     });
-    expect(handle.configuredExecutablePath).toBe(process.execPath);
     expect(handle.effectiveExecutablePath).toBe(process.execPath);
     await Effect.runPromise(handle.stop());
   });
@@ -237,7 +235,6 @@ describe("createClaudeRuntimeStarter", () => {
     expect(probeCalls).toEqual([process.execPath, replacementPath]);
     expect(liveSession.executablePaths).toEqual([process.execPath, replacementPath]);
     expect(replacement.runtime.runtimeId).toBe("runtime-claude-2");
-    expect(replacement.configuredExecutablePath).toBe(replacementPath);
     expect(replacement.effectiveExecutablePath).toBe(replacementPath);
     await Effect.runPromise(replacement.stop());
   });

@@ -1,4 +1,7 @@
-import { agentSessionTranscriptEventSchema } from "@openducktor/contracts";
+import {
+  agentSessionTranscriptEventSchema,
+  resolveCodexEffectivePolicy,
+} from "@openducktor/contracts";
 import {
   type AgentEvent,
   type AgentSessionTodoItem,
@@ -6,7 +9,7 @@ import {
   type PolicyBoundSessionRef,
   workflowAgentSessionScope,
 } from "@openducktor/core";
-import { resolveCodexRolePolicy } from "@openducktor/workflows";
+import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { BUILTIN_ROLE_IDS } from "@openducktor/workflows/test-support";
 import {
   agentSessionIdentityKey,
@@ -182,9 +185,11 @@ const runtimeRefForSession = (session: AgentSessionState): PolicyBoundSessionRef
   }
 
   if (session.runtimeKind === "codex") {
-    const resolution = resolveCodexRolePolicy(
+    const role = builtinRoleId(session.sessionAssociation.role);
+    const resolution = resolveCodexEffectivePolicy(
       createSettingsSnapshotFixture().agentRuntimes.codex,
-      builtinRoleId(session.sessionAssociation.role),
+      role,
+      specPlanBuildWorkflow.role(role).workspaceAccess === "write",
     );
     if (!resolution.ok) throw new Error(resolution.problem);
     return {

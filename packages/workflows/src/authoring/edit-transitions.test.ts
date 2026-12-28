@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkflowDocument } from "@openducktor/contracts";
+import { expectRejectedEdit, requireEdit } from "../../test-support/draft-edits";
 import { newWorkflowDocument } from "../library/documents";
 import { addBoardButton, addEvent, addState } from "./create-elements";
 import { updateDefinition, withBuiltinStateFields } from "./document-edits";
@@ -16,11 +17,8 @@ const flow = (): WorkflowDocument => {
   }));
 };
 
-const edited = (document: WorkflowDocument, batch: WorkflowTransitionsEdit) => {
-  const outcome = editWorkflowTransitions(document, batch);
-  if (!outcome.ok) throw new Error(`${outcome.field}: ${outcome.message}`);
-  return outcome;
-};
+const edited = (document: WorkflowDocument, batch: WorkflowTransitionsEdit) =>
+  requireEdit(editWorkflowTransitions(document, batch));
 
 describe("editWorkflowTransitions", () => {
   test("a new transition gets the ID and name that the editor gives it", () => {
@@ -120,11 +118,6 @@ describe("editWorkflowTransitions", () => {
   ];
 
   test.each(rejections)("%s changes nothing and names the field", (_name, batch, field) => {
-    const document = flow();
-    const before = structuredClone(document);
-    const outcome = editWorkflowTransitions(document, batch);
-    expect(outcome.ok).toBe(false);
-    if (!outcome.ok) expect(outcome.field).toBe(field);
-    expect(document).toEqual(before);
+    expectRejectedEdit(flow(), (document) => editWorkflowTransitions(document, batch), field);
   });
 });

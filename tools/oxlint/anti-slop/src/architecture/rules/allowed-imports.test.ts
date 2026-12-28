@@ -32,6 +32,12 @@ testRule("architecture/allowed-imports", allowedImportsRule, {
 	],
 	invalid: [
 		{
+			name: "a rule entry without its options",
+			filename,
+			code: "export const value = 1;",
+			errors: [{ thrown: "architecture/allowed-imports needs the root, packages, and message options." }],
+		},
+		{
 			filename,
 			code: 'import type { Root } from "react-dom/client";',
 			options,

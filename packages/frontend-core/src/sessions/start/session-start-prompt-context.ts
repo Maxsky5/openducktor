@@ -1,5 +1,5 @@
-import type { GitTargetBranch } from "@openducktor/contracts";
-import { type KickoffPromptContextKind, resolvePullRequestTarget } from "@openducktor/workflows";
+import { type GitTargetBranch, WORKFLOW_PROMPT_IDS } from "@openducktor/contracts";
+import { type KickoffPromptContextKind, requirePullRequestTarget } from "@openducktor/workflows";
 import { effectiveTaskTargetBranch } from "../../lib/target-branch";
 
 export const FEEDBACK_MESSAGE_REQUIRED_ERROR = "Feedback message is required before sending.";
@@ -38,7 +38,7 @@ export const resolveSessionStartKickoffPromptContext = ({
         throw new Error(
           "The workspace default target branch is not loaded. Open the workspace, then retry.",
         );
-      resolvePullRequestTarget(targetBranch);
+      requirePullRequestTarget(WORKFLOW_PROMPT_IDS.pullRequest, targetBranch);
       return { targetBranch };
     }
   }

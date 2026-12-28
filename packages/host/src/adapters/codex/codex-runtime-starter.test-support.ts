@@ -91,7 +91,7 @@ export const createStarter = (input: StarterInput): RuntimeStarterPort => {
 
 /** Start input that records each reported runtime exit and the cleanup that the host owns. */
 export const codexStartInput = (
-  configuredExecutablePath: string,
+  executablePath: string,
   exits: string[] = [],
   cleanupFailures: string[] = [],
   ownedCleanups: Parameters<RuntimeStartInput["ownCleanup"]>[0][] = [],
@@ -102,13 +102,12 @@ export const codexStartInput = (
     runtimeKind: "codex",
     name: "Codex",
     enabled: true,
-    executablePath: configuredExecutablePath,
+    executablePath,
     loginFolder: null,
     arguments: [],
     environment: [],
   },
   descriptor: RUNTIME_DESCRIPTORS_BY_KIND.codex,
-  configuredExecutablePath,
   ownCleanup: (cleanup) => {
     ownedCleanups.push(cleanup);
   },

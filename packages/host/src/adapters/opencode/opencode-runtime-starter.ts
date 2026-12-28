@@ -47,7 +47,7 @@ export const createOpenCodeRuntimeStarter = (
         const profileLabel = formatRuntimeProfileLabel(input.profile);
         const { path: binary } = yield* options.toolDiscovery.validateToolPath(
           "opencode",
-          input.configuredExecutablePath,
+          input.profile.executablePath,
         );
         const launch = yield* options.runtimeProfileService.resolveLaunchSettings(input.profile, {
           includeSecrets: true,
@@ -184,7 +184,6 @@ export const createOpenCodeRuntimeStarter = (
             startupCompleted = true;
             return {
               runtime,
-              configuredExecutablePath: input.configuredExecutablePath,
               effectiveExecutablePath: binary,
               stop: () =>
                 stop.pipe(

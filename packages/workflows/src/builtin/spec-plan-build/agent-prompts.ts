@@ -1,17 +1,6 @@
-import {
-  WORKFLOW_PROMPT_IDS,
-  type IssueType,
-  type GitConflictOperation,
-  type GitTargetBranch,
-} from "@openducktor/contracts";
-import {
-  requirePullRequestTarget,
-  type AgentPromptGitContext,
-} from "../../task-workflow/task-prompts";
-import type { PromptSettings } from "../../task-workflow/prompt-layers";
+import { type GitConflictOperation } from "@openducktor/contracts";
+import { type AgentPromptGitContext } from "../../task-workflow/task-prompts";
 import { GIT_CONFLICT_INSTRUCTIONS } from "./prompt-templates";
-import { specPlanBuildWorkflow } from "./workflow";
-import type { BuiltinRoleId } from "../roles/ids";
 import type { SpecPlanBuildPromptId } from "./ids";
 
 /** The prompt of the Spec, Plan, Build workflow that a launch sends into a running session. */
@@ -22,25 +11,6 @@ export type AgentKickoffTemplateId = Exclude<
   AgentMessageTemplateId
 >;
 
-export type BuildAgentKickoffPromptInput = {
-  role: BuiltinRoleId;
-  templateId: AgentKickoffTemplateId;
-  task: {
-    taskId: string;
-    title?: string;
-    issueType?: IssueType;
-    status?: string;
-    description?: string;
-  };
-  extraPlaceholders?: Partial<Record<"humanFeedback", string>>;
-  git?: AgentKickoffPromptGitContext;
-  settings: PromptSettings;
-};
-
-type AgentKickoffPromptGitContext = {
-  targetBranch?: GitTargetBranch;
-};
-
 export type GitConflictRequestContext = {
   operation: GitConflictOperation;
   workingDirectory: string;
@@ -50,20 +20,10 @@ export type GitConflictRequestContext = {
   conflictOutput: string | null;
 };
 
-export type BuildReadOnlyPermissionRejectionMessageInput = {
-  role: BuiltinRoleId;
-  settings: PromptSettings;
-};
-
 const unavailable = (value: string | null) => value?.trim() || "Unavailable";
 
 /** The labelled conflict facts that a Git conflict message template renders. */
 export const gitConflictPromptContext = (git: GitConflictRequestContext): AgentPromptGitContext => {
-  if (!git.operation || !git.workingDirectory.trim()) {
-    throw new Error(
-      "Restore the Git conflict operation and working directory before asking for assistance.",
-    );
-  }
   return {
     operationLabel: GIT_CONFLICT_OPERATION_LABELS[git.operation],
     currentBranch: unavailable(git.currentBranch),
@@ -80,7 +40,6 @@ export const buildGitConflictAssistancePrompt = (input: {
 }): string => {
   const { git } = input;
   const { operationLabel } = gitConflictPromptContext(git);
-  const available = unavailable;
   const instructions = input.instructions ?? GIT_CONFLICT_INSTRUCTIONS;
   return [
     instructions,
@@ -88,24 +47,17 @@ export const buildGitConflictAssistancePrompt = (input: {
       "Git conflict context",
       `- Operation: ${operationLabel}`,
       `- Working directory: ${git.workingDirectory}`,
-      `- Current branch: ${available(git.currentBranch)}`,
-      `- Target branch: ${available(git.targetBranch)}`,
+      `- Current branch: ${unavailable(git.currentBranch)}`,
+      `- Target branch: ${unavailable(git.targetBranch)}`,
       "- Conflicted files:",
       git.conflictedFiles.length
         ? git.conflictedFiles.map((path) => `  - ${path}`).join("\n")
         : "  Unavailable",
       "Git output:",
-      available(git.conflictOutput),
+      unavailable(git.conflictOutput),
     ].join("\n"),
   ].join("\n\n");
 };
-
-export const resolvePullRequestTarget = (targetBranch: GitTargetBranch | undefined): string =>
-  requirePullRequestTarget(WORKFLOW_PROMPT_IDS.pullRequest, targetBranch);
-
-export const buildReadOnlyPermissionRejectionMessage = (
-  input: BuildReadOnlyPermissionRejectionMessageInput,
-): string => specPlanBuildWorkflow.prompts.readOnlyRejection(input);
 
 const GIT_CONFLICT_OPERATION_LABELS = {
   rebase: "rebase",

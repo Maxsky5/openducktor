@@ -194,9 +194,7 @@ export const buildNamingPrompt = <K extends NamingKind>({
           base === "repository_override",
         ));
     if (problem !== undefined) throw new Error(problem);
-    const text = joinPromptLayers(
-      composePromptLayers(template.template, settings, template.key).parts,
-    );
+    const text = joinPromptLayers(composePromptLayers(template.template, settings, template.key));
     return `# ${template.label}\n\n${fillPromptPlaceholders(text, values)}`;
   });
   const instructions = [

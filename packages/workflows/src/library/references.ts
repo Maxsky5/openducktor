@@ -27,6 +27,19 @@ export const WORKFLOW_ELEMENT_KINDS = [
 ] as const;
 export type WorkflowElementKind = (typeof WORKFLOW_ELEMENT_KINDS)[number];
 
+/** The element kinds that a definition keeps as a list of items with IDs. */
+export const DEFINITION_LISTS = {
+  issueType: "issueTypes",
+  role: "roles",
+  artifact: "artifacts",
+  state: "states",
+  step: "steps",
+  action: "actions",
+  event: "events",
+  signal: "signals",
+  automation: "automations",
+} as const;
+
 /**
  * A stable key of an element: `state:open`, `event:submit`. A verdict key names its review:
  * `verdict:qa_report/approved`. The rule lists have one key each, such as `actionOrder`.
@@ -292,12 +305,6 @@ export const workflowReferenceIndex = (
     if (target === owner) return;
     addTo(names, owner, target);
     addTo(namedBy, target, owner);
-    // A verdict comparison names its review too.
-    if (kind === "verdict") {
-      const review = elementKey("artifact", id.slice(0, id.indexOf("/")));
-      addTo(names, owner, review);
-      addTo(namedBy, review, owner);
-    }
   });
   return { names, namedBy };
 };
@@ -323,62 +330,29 @@ export const renameWorkflowElement = (
   const definition = next.definition;
   visitWorkflowReferences(definition, (reference) => {
     if (reference.kind === kind && reference.id === from) reference.replace(to);
-    // A review rename moves its verdict references too.
-    if (kind === "artifact" && reference.kind === "verdict" && reference.id.startsWith(`${from}/`))
-      reference.replace(`${to}/${reference.id.slice(from.length + 1)}`);
   });
   const renameIn = (items: { id: string }[]) => {
     for (const item of items) if (item.id === from) item.id = to;
   };
-  switch (kind) {
-    case "role":
-      renameIn(definition.roles);
-      break;
-    case "artifact":
-      renameIn(definition.artifacts);
-      break;
-    case "verdict": {
-      const [artifactId, verdictId] = [
-        from.slice(0, from.indexOf("/")),
-        from.slice(from.indexOf("/") + 1),
-      ];
-      const newVerdictId = to.slice(to.indexOf("/") + 1);
-      const artifact = definition.artifacts.find(({ id }) => id === artifactId);
-      if (artifact?.kind === "review")
-        for (const verdict of artifact.verdicts)
-          if (verdict.id === verdictId) verdict.id = newVerdictId;
-      break;
-    }
-    case "state":
-      renameIn(definition.states);
-      if (Object.hasOwn(next.layout.states, from)) {
-        const states: typeof next.layout.states = {};
-        for (const [id, position] of Object.entries(next.layout.states))
-          states[id === from ? to : id] = position;
-        next.layout.states = states;
-      }
-      break;
-    case "step":
-      renameIn(definition.steps);
-      break;
-    case "launchAction":
-      // The visit renames launch actions through their step.
-      break;
-    case "action":
-      renameIn(definition.actions);
-      break;
-    case "event":
-      renameIn(definition.events);
-      break;
-    case "signal":
-      renameIn(definition.signals);
-      break;
-    case "automation":
-      renameIn(definition.automations);
-      break;
-    case "prompt":
-      renameIn(next.prompts);
-      break;
+  if (kind === "verdict") {
+    const [artifactId, verdictId] = [
+      from.slice(0, from.indexOf("/")),
+      from.slice(from.indexOf("/") + 1),
+    ];
+    const newVerdictId = to.slice(to.indexOf("/") + 1);
+    const artifact = definition.artifacts.find(({ id }) => id === artifactId);
+    if (artifact?.kind === "review")
+      for (const verdict of artifact.verdicts)
+        if (verdict.id === verdictId) verdict.id = newVerdictId;
+  } else if (kind === "prompt") {
+    renameIn(next.prompts);
+  } else if (kind !== "launchAction") {
+    // The visit renames launch actions through their step.
+    renameIn(definition[DEFINITION_LISTS[kind]]);
   }
+  if (kind === "state")
+    next.layout.states = Object.fromEntries(
+      Object.entries(next.layout.states).map(([id, position]) => [id === from ? to : id, position]),
+    );
   return next;
 };

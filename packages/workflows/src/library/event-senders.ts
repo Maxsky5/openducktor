@@ -1,5 +1,5 @@
 import type { WorkflowDocumentDefinition, WorkflowIcon } from "@openducktor/contracts";
-import { elementKey, type WorkflowElementKey } from "../library/references";
+import { elementKey, type WorkflowElementKey } from "./references";
 
 /** What sends an event: an action, an agent role, an artifact save or verdict, or a step start. */
 export type EventSender = {

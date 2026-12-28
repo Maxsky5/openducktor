@@ -364,7 +364,7 @@ export function PromptLayerEditor({
   const isOutdated = isPromptOverrideOutdated(override, template.builtinVersion);
   // A replacement that the user asks for gets the focus, so the user can type at once.
   const [hasReplaced, setHasReplaced] = useState(false);
-  const { parts } = composePromptLayers(template.template, promptSettingsOfScope(scope), key);
+  const parts = composePromptLayers(template.template, promptSettingsOfScope(scope), key);
   const sectionProps = { template, disabled, onUpdateLayers };
   const replace = (): void => {
     setHasReplaced(true);

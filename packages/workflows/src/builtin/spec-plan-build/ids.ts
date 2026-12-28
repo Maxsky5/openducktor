@@ -1,7 +1,4 @@
-/**
- * The IDs of the Spec, Plan, Build workflow. The definition uses these types, and a test checks that each
- * list holds the IDs of the definition in definition order.
- */
+/** The IDs of the Spec, Plan, Build workflow. The definition uses these types. */
 export const SPEC_PLAN_BUILD_STATE_IDS = [
   "open",
   "spec_ready",

@@ -9,7 +9,6 @@ import {
   elementKey,
   type EventSender,
   eventSenders,
-  eventsWithSenders,
   fromAnyState,
   isCoreState,
   parseElementKey,
@@ -283,7 +282,6 @@ export const deriveCanvasGraph = (
   const labels = new Map(nodes.map(({ id, data }) => [id, data.label]));
   const events = new Map(definition.events.map((event) => [event.id, event]));
   const senders = eventSenders(definition);
-  const triggered = eventsWithSenders(definition);
   const labelledEvents = new Set<string>();
   const actions = new Map(definition.actions.map((action) => [action.id, action]));
   /** The board columns that a list of sources names, and whether they are all a task leaves. */
@@ -308,7 +306,7 @@ export const deriveCanvasGraph = (
         eventId: event.id,
         senders: senders.get(event.id) ?? [],
         labelled,
-        triggered: triggered.has(event.id),
+        triggered: senders.has(event.id),
         label: event.label?.trim() || null,
         resets: event.effects?.some(({ id }) => id === "worktree.reset") ?? false,
         problem: problemLevels.get(elementKey("event", event.id)) ?? null,

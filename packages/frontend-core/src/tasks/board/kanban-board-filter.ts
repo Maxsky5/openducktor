@@ -1,8 +1,5 @@
-import type { TaskPriority } from "@openducktor/contracts";
-import type {
-  WorkflowIssueTypeId as IssueType,
-  ResolvedTaskCard as TaskCard,
-} from "@openducktor/workflows";
+import type { TaskPriority, IssueType } from "@openducktor/contracts";
+import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
 /** The search text and the filter selections of one workspace board. */
 export type KanbanBoardFilter = {

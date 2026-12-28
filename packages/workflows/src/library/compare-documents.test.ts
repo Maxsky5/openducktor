@@ -3,22 +3,15 @@ import {
   workflowDraftComparisonSchema,
   type WorkflowDocument,
   type WorkflowPartChanges,
-  type WorkflowVersionDocument,
 } from "@openducktor/contracts";
 import { reviewTaskDocument } from "../../test-support/review-task-workflow";
 import { compareWorkflowDocuments } from "./compare-documents";
-import { definitionOfDocument, nextVersionPrompts } from "./documents";
-
-const publishedVersion = (document: WorkflowDocument): WorkflowVersionDocument => ({
-  definition: definitionOfDocument(document, 3),
-  prompts: nextVersionPrompts(document.prompts, []),
-  layout: structuredClone(document.layout),
-});
+import { nextVersionDocument } from "./documents";
 
 /** The changes of a draft that differs from version 3 by the edit. */
 const changesAfter = (edit: (draft: WorkflowDocument) => void): WorkflowPartChanges[] => {
   const draft = reviewTaskDocument();
-  const version = publishedVersion(draft);
+  const version = nextVersionDocument(draft, [], 3);
   edit(draft);
   const comparison = compareWorkflowDocuments(draft, version);
   // The host sends the comparison through the strict tool result schema.

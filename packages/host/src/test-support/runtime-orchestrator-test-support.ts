@@ -32,7 +32,6 @@ export const testRuntimeHandle = (
     startedAt: "2026-10-03T10:00:00.000Z",
     descriptor: RUNTIME_DESCRIPTORS_BY_KIND[kind],
   },
-  configuredExecutablePath: kind,
   effectiveExecutablePath: `/bin/${kind}`,
   stop: () => Effect.sync(() => void events.push(`stop:${runtimeId}`)),
 });

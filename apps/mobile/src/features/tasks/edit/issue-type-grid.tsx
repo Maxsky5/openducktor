@@ -1,4 +1,4 @@
-import { type WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
+import type { IssueType } from "@openducktor/contracts";
 import type {
   IssueTypeChoice,
   TaskIssueTypeAction,

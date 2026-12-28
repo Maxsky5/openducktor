@@ -1,8 +1,5 @@
-import type {
-  TaskWorkflow,
-  WorkflowIssueTypeId as IssueType,
-  ResolvedTaskCard as TaskCard,
-} from "@openducktor/workflows";
+import type { IssueType } from "@openducktor/contracts";
+import type { TaskWorkflow, ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type { SelectOption } from "../../lib/select-option";
 import { PRIORITY_LABELS, PRIORITY_LEVELS } from "../board/kanban-task-badge-model";
 import type {

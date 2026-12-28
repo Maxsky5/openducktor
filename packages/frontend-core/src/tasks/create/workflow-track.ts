@@ -1,10 +1,5 @@
-import type { WorkflowIcon } from "@openducktor/contracts";
-import {
-  columnOrder,
-  type TaskWorkflow,
-  type WorkflowIssueTypeId as IssueType,
-  workflowRoleIcon,
-} from "@openducktor/workflows";
+import type { WorkflowIcon, IssueType } from "@openducktor/contracts";
+import { columnOrder, type TaskWorkflow, workflowRoleIcon } from "@openducktor/workflows";
 import { newTaskSteps } from "./new-task-steps";
 
 /** One station of the track of a new task. */

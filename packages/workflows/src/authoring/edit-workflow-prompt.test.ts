@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkflowDocument } from "@openducktor/contracts";
+import { expectRejectedEdit, requireEdit } from "../../test-support/draft-edits";
 import { BUILTIN_ROLES } from "../builtin";
 import { builtinWorkflowDocument, newWorkflowDocument } from "../library/documents";
 import { addMessagePrompt, addStep, deleteElement, withBuiltinStateFields } from "./document-edits";
@@ -12,11 +13,8 @@ const flow = (): WorkflowDocument =>
     roleId: BUILTIN_ROLES[2]!.id,
   }).document;
 
-const edited = (document: WorkflowDocument, edit: WorkflowPromptEdit) => {
-  const outcome = editWorkflowPrompt(document, edit);
-  if (!outcome.ok) throw new Error(`${outcome.field}: ${outcome.message}`);
-  return outcome;
-};
+const edited = (document: WorkflowDocument, edit: WorkflowPromptEdit) =>
+  requireEdit(editWorkflowPrompt(document, edit));
 
 const promptOf = (document: WorkflowDocument, id: string) =>
   document.prompts.find((prompt) => prompt.id === id);
@@ -160,11 +158,6 @@ describe("editWorkflowPrompt", () => {
   ];
 
   test.each(rejections)("%s changes nothing and names the field", (_name, edit, field) => {
-    const document = flow();
-    const before = structuredClone(document);
-    const outcome = editWorkflowPrompt(document, edit);
-    expect(outcome.ok).toBe(false);
-    if (!outcome.ok) expect(outcome.field).toBe(field);
-    expect(document).toEqual(before);
+    expectRejectedEdit(flow(), (document) => editWorkflowPrompt(document, edit), field);
   });
 });

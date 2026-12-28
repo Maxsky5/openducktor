@@ -50,7 +50,6 @@ const createHarness = (
           startedAt: "2026-10-03T10:00:00.000Z",
           descriptor: input.descriptor,
         },
-        configuredExecutablePath: input.runtimeKind,
         effectiveExecutablePath: `/bin/${input.runtimeKind}`,
         stop: () => Effect.sync(() => void events.push(`stop:${runtimeId}`)),
       };
@@ -84,7 +83,6 @@ const createHarness = (
     onStatusChanged: (change) => {
       if (change.status) statuses.push(change.status);
     },
-    now: () => new Date(),
     controlGrace,
   });
   return { registry, admission, statuses, events, calls, defaultStart };

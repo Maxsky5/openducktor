@@ -1,5 +1,4 @@
-import type { WorkflowIcon } from "@openducktor/contracts";
-import type { WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
+import type { WorkflowIcon, IssueType } from "@openducktor/contracts";
 
 export type ComposerMode = "create" | "edit";
 

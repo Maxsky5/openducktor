@@ -16,9 +16,13 @@ import {
 } from "@openducktor/contracts";
 import { withBuiltinSharedFields } from "../library/builtin-shared-fields";
 import { builtinWorkflowDocument, idFromLabel } from "../library/documents";
-import { elementKey, parseElementKey, type WorkflowElementKey } from "../library/references";
 import {
   DEFINITION_LISTS,
+  elementKey,
+  parseElementKey,
+  type WorkflowElementKey,
+} from "../library/references";
+import {
   type ElementOf,
   elementIds,
   findElement,
@@ -239,19 +243,10 @@ export const renameLaunchAction = (
   const shared = allLaunchActions(document).some(
     (other) => other.id !== launchId && other.template.id === promptId,
   );
-  const renamed = updateDefinition(document, (definition) => ({
-    ...definition,
-    steps: definition.steps.map((step) =>
-      step.kind === "agent"
-        ? {
-            ...step,
-            launchActions: step.launchActions.map((current) =>
-              current.id === launchId ? { ...current, label } : current,
-            ),
-          }
-        : step,
-    ),
-  }));
+  const stepId = stepOfLaunch(document, launchId)!;
+  const renamed = withChildList(document, LAUNCH_ACTIONS, stepId, (launches) =>
+    launches.map((current) => (current.id === launchId ? { ...current, label } : current)),
+  );
   if (shared) return renamed;
   return updatePrompt(renamed, promptId, (prompt) =>
     prompt.label === launch.label ? { ...prompt, label } : prompt,

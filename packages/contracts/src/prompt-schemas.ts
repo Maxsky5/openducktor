@@ -26,7 +26,7 @@ export const agentPromptPlaceholderSchema = z.enum(agentPromptPlaceholderValues)
 export type AgentPromptPlaceholder = z.infer<typeof agentPromptPlaceholderSchema>;
 const AGENT_PROMPT_PLACEHOLDER_SET = new Set<string>(agentPromptPlaceholderValues);
 
-const PLACEHOLDER_PATTERN = /{{\s*([a-zA-Z0-9_.-]+)\s*}}/g;
+export const PLACEHOLDER_PATTERN = /{{\s*([a-zA-Z0-9_.-]+)\s*}}/g;
 
 /** A piece of a template: plain text, or a `{{placeholder}}` with its name. */
 export type PromptTemplatePiece = { text: string; placeholder?: string };

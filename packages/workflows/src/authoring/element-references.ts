@@ -11,6 +11,7 @@ import {
   type WorkflowElementKey,
   type WorkflowElementKind,
 } from "../library/references";
+import { stepOfLaunch } from "./document-edits";
 import { RULE_LISTS } from "./document-elements";
 
 /** The part of each element kind in the edit and comparison results. */
@@ -33,15 +34,6 @@ const PART_OF_KIND = {
   launchOrder: "launch_order",
 } as const satisfies Record<WorkflowElementKind, WorkflowComparisonPart>;
 
-/** The ID of a launch action in its part: `step/launch`. */
-const launchId = (definition: WorkflowDocumentDefinition, id: string): string => {
-  const step = definition.steps.find(
-    (candidate) =>
-      candidate.kind === "agent" && candidate.launchActions.some((launch) => launch.id === id),
-  )!;
-  return `${step.id}/${id}`;
-};
-
 /**
  * The reference of the element that an editor key names in a document. A verdict key already has
  * the ID `artifact/verdict`. A rule list key names a whole list, so `ruleChanges` gives its rules.
@@ -53,7 +45,8 @@ export const elementReference = (
   const { kind, id } = parseElementKey(key);
   return {
     part: PART_OF_KIND[kind],
-    id: kind === "launchAction" ? launchId(document.definition, id) : id,
+    // A launch action has the ID `step/launch` in its part.
+    id: kind === "launchAction" ? `${stepOfLaunch(document, id)}/${id}` : id,
   };
 };
 

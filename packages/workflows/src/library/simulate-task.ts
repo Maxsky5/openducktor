@@ -308,18 +308,8 @@ const snapshotOf = (
     hasPullRequest: simulated.hasPullRequest,
     buttons: workflow.orderActions(task, projection.availableActions),
     launches: availableLaunches(workflow, simulated, projection.workflowSteps),
-    artifacts: Object.fromEntries(
-      Object.entries(task.artifactSummary).map(([id, { present, verdict }]) => [
-        id,
-        verdict === undefined ? { present } : { present, verdict },
-      ]),
-    ),
-    workflowSteps: projection.workflowSteps.map(({ id, required, available, completed }) => ({
-      id,
-      required,
-      available,
-      completed,
-    })),
+    artifacts: task.artifactSummary,
+    workflowSteps: projection.workflowSteps,
   };
 };
 

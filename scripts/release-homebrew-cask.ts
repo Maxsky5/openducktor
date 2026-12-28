@@ -1,12 +1,12 @@
 /// <reference types="node" />
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import { validateVersion } from "./release-version";
 
 const electronBuilderConfigPath = "apps/electron/electron-builder.yml";
-const semverPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/;
 const desktopDescription = "Task-first agentic development environment";
 const armArchCandidates = ["aarch64", "arm64"] as const;
 const intelArchCandidates = ["x86_64", "x64", "amd64", "intel"] as const;
@@ -18,14 +18,6 @@ const macosVersionSymbols = {
   "14": "sonoma",
   "15": "sequoia",
 } satisfies Record<string, string>;
-
-type ElectronBuilderConfig = {
-  productName?: string;
-  appId?: string;
-  mac?: {
-    minimumSystemVersion?: string;
-  };
-};
 
 const electronBuilderConfigSchema = z.object({
   productName: z.string().optional(),
@@ -57,14 +49,7 @@ type CliOptions = {
   intelAssetName: string;
   intelSha256: string;
   output: string;
-  workspaceRoot: string;
 };
-
-export function validateVersion(version: string): void {
-  if (!semverPattern.test(version)) {
-    throw new Error(`Invalid version \`${version}\`. Expected semver like 0.1.0 or 0.1.0-rc.1.`);
-  }
-}
 
 function validateRepository(repository: string): void {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) {
@@ -138,7 +123,7 @@ export function resolveAssetPattern(version: string, armAssetName: string, intel
     armArchToken,
     intelArchToken,
     assetPattern: armPattern,
-  } satisfies { armArchToken: string; intelArchToken: string; assetPattern: string };
+  };
 }
 
 export function resolveHomebrewMacosRequirement(minimumSystemVersion: string): string {
@@ -154,10 +139,9 @@ export function resolveHomebrewMacosRequirement(minimumSystemVersion: string): s
   return `:${symbol}`;
 }
 
-export function readDesktopReleaseMetadata(workspaceRoot = process.cwd()) {
-  const absolutePath = resolve(workspaceRoot, electronBuilderConfigPath);
-  const parsed: ElectronBuilderConfig = electronBuilderConfigSchema.parse(
-    parseYaml(readFileSync(absolutePath, "utf8")),
+export function readDesktopReleaseMetadata() {
+  const parsed = electronBuilderConfigSchema.parse(
+    parseYaml(readFileSync(electronBuilderConfigPath, "utf8")),
   );
   const productName = parsed.productName?.trim();
   const bundleIdentifier = parsed.appId?.trim();
@@ -179,10 +163,6 @@ export function readDesktopReleaseMetadata(workspaceRoot = process.cwd()) {
     productName,
     bundleIdentifier,
     minimumSystemVersion,
-  } satisfies {
-    productName: string;
-    bundleIdentifier: string;
-    minimumSystemVersion: string;
   };
 }
 
@@ -191,7 +171,6 @@ function rubyStringLiteral(value: string): string {
 }
 
 export function renderHomebrewCask(input: HomebrewCaskRenderInput): string {
-  validateVersion(input.version);
   validateRepository(input.repository);
   validateSha256(input.armSha256, "arm");
   validateSha256(input.intelSha256, "intel");
@@ -239,7 +218,7 @@ export function renderHomebrewCask(input: HomebrewCaskRenderInput): string {
 
 function usage(): never {
   console.error(
-    "Usage: bun run scripts/release-homebrew-cask.ts --version <version> --repository <owner/repo> --arm-asset-name <name> --arm-sha256 <sha256> --intel-asset-name <name> --intel-sha256 <sha256> --output <path> [--workspace-root <path>]",
+    "Usage: bun run scripts/release-homebrew-cask.ts --version <version> --repository <owner/repo> --arm-asset-name <name> --arm-sha256 <sha256> --intel-asset-name <name> --intel-sha256 <sha256> --output <path>",
   );
   process.exit(1);
 }
@@ -286,14 +265,12 @@ function parseCliOptions(argv: string[]): CliOptions {
     intelAssetName,
     intelSha256,
     output,
-    workspaceRoot: options.get("--workspace-root") ?? process.cwd(),
   };
 }
 
-export function runCli(argv = process.argv.slice(2)): void {
-  const options = parseCliOptions(argv);
-  const desktopMetadata = readDesktopReleaseMetadata(options.workspaceRoot);
-  const outputPath = resolve(options.workspaceRoot, options.output);
+export function runCli(): void {
+  const options = parseCliOptions(process.argv.slice(2));
+  const desktopMetadata = readDesktopReleaseMetadata();
   const caskContents = renderHomebrewCask({
     version: options.version,
     repository: options.repository,
@@ -306,8 +283,8 @@ export function runCli(argv = process.argv.slice(2)): void {
     intelSha256: options.intelSha256,
   });
 
-  mkdirSync(dirname(outputPath), { recursive: true });
-  writeFileSync(outputPath, caskContents);
+  mkdirSync(dirname(options.output), { recursive: true });
+  writeFileSync(options.output, caskContents);
 }
 
 if (import.meta.main) {
