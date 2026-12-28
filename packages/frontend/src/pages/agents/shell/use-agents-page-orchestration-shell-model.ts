@@ -1,5 +1,6 @@
 import { createElement, type ReactElement } from "react";
 import { TaskSideChat } from "./task-side-chat";
+import type { TaskSideChatController } from "./task-side-chat-controller-context";
 import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
 import type { ChatFileLinkOwner } from "@/components/features/agents/agent-chat/agent-chat-file-link-context";
 import { useAgentMessageSendPolicy } from "@openducktor/frontend-core/sessions/send/use-agent-message-send-policy";
@@ -49,6 +50,7 @@ type UseAgentsPageOrchestrationShellModelArgs = {
 
 export type AgentsPageOrchestrationShellModel = {
   renderSideChat: (row: SideChatRow, fileOwner: ChatFileLinkOwner) => ReactElement | null;
+  sideChatController: TaskSideChatController;
   orchestration: ReturnType<typeof useAgentStudioOrchestrationController>;
   orchestrationSelection: Parameters<typeof useAgentStudioOrchestrationController>[0]["selection"];
   handleResolveRebaseConflict: ReturnType<
@@ -113,19 +115,8 @@ export function useAgentsPageOrchestrationShellModel({
     }),
     [isForegroundLoadingTasks, selection],
   );
-  const controllerInput = {
-    sideChats,
-    activeWorkspaceId,
-    branches,
-    runtimeDefinitions,
-    repoSettings,
-    gitProviderContext,
-    gitProviderReadError,
-    workspaceName,
-    workspaceCheckout,
-    selection: orchestrationSelection,
-    composer,
-    actions: {
+  const actions = useMemo<TaskSideChatController["actions"]>(
+    () => ({
       scheduleQueryUpdate,
       openTaskDetails,
       runTaskQuickAction,
@@ -140,9 +131,53 @@ export function useAgentsPageOrchestrationShellModel({
       replyAgentApproval: agentOperations.replyAgentApproval,
       answerAgentQuestion: agentOperations.answerAgentQuestion,
       selectAgentStudioSelection,
-    },
-  };
+    }),
+    [
+      agentOperations,
+      assertCanPrepareSession,
+      openTaskDetails,
+      runSessionStartWorkflow,
+      runTaskQuickAction,
+      scheduleQueryUpdate,
+      selectAgentStudioSelection,
+    ],
+  );
+  const controllerInput = useMemo<TaskSideChatController>(
+    () => ({
+      sideChats,
+      activeWorkspaceId,
+      branches,
+      runtimeDefinitions,
+      repoSettings,
+      gitProviderContext,
+      gitProviderReadError,
+      workspaceName,
+      workspaceCheckout,
+      selection: orchestrationSelection,
+      composer,
+      actions,
+    }),
+    [
+      actions,
+      activeWorkspaceId,
+      branches,
+      composer,
+      gitProviderContext,
+      gitProviderReadError,
+      orchestrationSelection,
+      repoSettings,
+      runtimeDefinitions,
+      sideChats,
+      workspaceCheckout,
+      workspaceName,
+    ],
+  );
   const orchestration = useAgentStudioOrchestrationController(controllerInput);
+  const renderSideChat = useCallback(
+    (row: SideChatRow, fileOwner: ChatFileLinkOwner) =>
+      createElement(TaskSideChat, { row, fileOwner }),
+    [],
+  );
 
   const { handleResolveRebaseConflict } = useAgentStudioRebaseConflictResolution({
     workspaceId: activeWorkspaceId,
@@ -153,8 +188,8 @@ export function useAgentsPageOrchestrationShellModel({
   });
 
   return {
-    renderSideChat: (row, fileOwner) =>
-      createElement(TaskSideChat, { row, fileOwner, controller: controllerInput }),
+    renderSideChat,
+    sideChatController: controllerInput,
     orchestration,
     orchestrationSelection,
     handleResolveRebaseConflict,

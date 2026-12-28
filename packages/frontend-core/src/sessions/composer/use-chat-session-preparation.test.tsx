@@ -436,3 +436,70 @@ test.each([true, false])(
     }
   },
 );
+
+test("retries preparation after returning to a session that closed during preparation", async () => {
+  const h = setup("unobserved");
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  let call = 0;
+  const prepare = mock(() => {
+    call += 1;
+    return call === 1 ? first.promise : second.promise;
+  });
+  const view = renderHook<ReturnType<typeof useChatSessionPreparation>, { isActive: boolean }>(
+    ({ isActive }) =>
+      useChatSessionPreparation({ identity, targetKey: "A", enabled: true, isActive, prepare }),
+    { initialProps: { isActive: true }, wrapper: h.wrapper },
+  );
+  try {
+    act(() => {
+      h.attach();
+      h.remove();
+    });
+    await act(async () => first.resolve());
+    expect(view.result.current.ready).toBe(false);
+    expect(view.result.current.error).toContain("closed during preparation");
+    expect(prepare).toHaveBeenCalledTimes(1);
+
+    // Leaving and returning to the session retries preparation instead of staying wedged.
+    view.rerender({ isActive: false });
+    act(h.attach);
+    view.rerender({ isActive: true });
+    expect(prepare).toHaveBeenCalledTimes(2);
+    await act(async () => second.resolve());
+    expect(view.result.current).toEqual({ ready: true, error: null });
+  } finally {
+    view.unmount();
+  }
+});
+
+test("retries preparation on return when an in-flight attempt rejected while inactive", async () => {
+  const h = setup();
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  let call = 0;
+  const prepare = mock(() => {
+    call += 1;
+    return call === 1 ? first.promise : second.promise;
+  });
+  const view = renderHook<ReturnType<typeof useChatSessionPreparation>, { isActive: boolean }>(
+    ({ isActive }) =>
+      useChatSessionPreparation({ identity, targetKey: "A", enabled: true, isActive, prepare }),
+    { initialProps: { isActive: true }, wrapper: h.wrapper },
+  );
+  try {
+    expect(prepare).toHaveBeenCalledTimes(1);
+    view.rerender({ isActive: false });
+    await act(async () => {
+      first.reject(new Error("transient failure"));
+      await Promise.resolve();
+    });
+
+    view.rerender({ isActive: true });
+    expect(prepare).toHaveBeenCalledTimes(2);
+    await act(async () => second.resolve());
+    expect(view.result.current).toEqual({ ready: true, error: null });
+  } finally {
+    view.unmount();
+  }
+});

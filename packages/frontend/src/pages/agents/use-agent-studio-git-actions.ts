@@ -91,6 +91,8 @@ type UseAgentStudioGitActionsInput = {
   conflictAssistanceIsStarting?: boolean | undefined;
 };
 
+const EMPTY_CONFLICTED_FILES: string[] = [];
+
 export function useAgentStudioGitActions({
   contextKey,
   checkout,
@@ -101,7 +103,7 @@ export function useAgentStudioGitActions({
   localChanges,
   upstreamAheadBehind = null,
   detectedConflict = null,
-  detectedConflictedFiles = [],
+  detectedConflictedFiles = EMPTY_CONFLICTED_FILES,
   worktreeStatusSnapshotKey = null,
   refreshDiffData: refreshInput,
   applyLocalChanges,

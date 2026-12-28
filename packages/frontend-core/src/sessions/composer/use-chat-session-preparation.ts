@@ -66,17 +66,20 @@ export function useChatSessionPreparation({
   workspaceId,
   targetKey,
   enabled,
+  isActive: isActiveOverride,
   prepare,
 }: {
   identity: AgentSessionIdentity | null;
   workspaceId?: string | null;
   targetKey: string;
   enabled: boolean;
+  isActive?: boolean;
   prepare: () => Promise<void>;
 }): { ready: boolean; error: string | null } {
   const store = useAgentSessionsContext();
   const queryClient = useQueryClient();
-  const isActive = useSessionViewActive();
+  const viewActive = useSessionViewActive();
+  const isActive = isActiveOverride === undefined ? viewActive : viewActive && isActiveOverride;
   const identity = useStableAgentSessionIdentity(targetIdentity);
   // Read only the presence, so streamed text does not render the caller again.
   const readPresence = () => store.getSessionSnapshot(identity)?.livePresence ?? "unobserved";
@@ -94,21 +97,19 @@ export function useChatSessionPreparation({
   const [storedAttempt, setAttempt] = useState(() =>
     createAttempt({ key: targetKey, enabled, prepare, identity, retriedError: null }),
   );
+  const [wasActive, setWasActive] = useState(isActive);
   const pendingPreparation = useRef<{ token: object; promise: Promise<void> } | null>(null);
-  const changed =
-    storedAttempt.key !== targetKey ||
-    storedAttempt.enabled !== enabled ||
-    storedAttempt.prepare !== prepare;
-  let attempt = storedAttempt;
+  if (wasActive !== isActive) setWasActive(isActive);
+  const { attempt, changed } = reconcileAttempt(storedAttempt, {
+    targetKey,
+    enabled,
+    prepare,
+    identity,
+    presence,
+    returnedActive: !wasActive && isActive,
+  });
   // Reset during render so a new target cannot use the previous target's ready state.
-  if (changed) {
-    const retriedError =
-      storedAttempt.enabled && enabled && storedAttempt.identity === identity
-        ? readLastError(storedAttempt)
-        : null;
-    attempt = createAttempt({ key: targetKey, enabled, prepare, identity, retriedError });
-    setAttempt(attempt);
-  }
+  if (changed) setAttempt(attempt);
   const { token } = attempt;
   useEffect(() => {
     if (!enabled || !identity) return;
@@ -131,7 +132,12 @@ export function useChatSessionPreparation({
     if (!needsPreparation) return;
     let active = true;
     const settle = (error: string | null) => {
-      if (!active) return;
+      if (!active) {
+        if (error !== null && pendingPreparation.current?.token === token) {
+          pendingPreparation.current = null;
+        }
+        return;
+      }
       setAttempt((current) => {
         if (current.token !== token) return current;
         return { ...current, result: { error } };
@@ -156,13 +162,50 @@ export function useChatSessionPreparation({
   );
 }
 
-/** The failure of an attempt that settled, or else the failure that it retries. */
-const readLastError = (attempt: Attempt): string | null =>
-  attempt.result ? attempt.result.error : attempt.retriedError;
-
 const createAttempt = (
   fields: Pick<Attempt, "key" | "enabled" | "prepare" | "identity" | "retriedError">,
 ): Attempt => ({ ...fields, token: {}, closed: false, result: null });
+
+function reconcileAttempt(
+  storedAttempt: Attempt,
+  input: {
+    targetKey: string;
+    enabled: boolean;
+    prepare: () => Promise<void>;
+    identity: AgentSessionIdentity | null;
+    presence: string;
+    returnedActive: boolean;
+  },
+) {
+  const storedResult = preparationResult(storedAttempt, input.presence);
+  const returnedToFailedAttempt =
+    input.returnedActive &&
+    input.enabled &&
+    storedAttempt.result !== null &&
+    storedResult.error !== null;
+  const changed =
+    storedAttempt.key !== input.targetKey ||
+    storedAttempt.enabled !== input.enabled ||
+    storedAttempt.prepare !== input.prepare ||
+    returnedToFailedAttempt;
+  if (!changed) return { attempt: storedAttempt, changed: false };
+  const retriedError =
+    storedAttempt.enabled && input.enabled && storedAttempt.identity === input.identity
+      ? storedAttempt.result
+        ? storedResult.error
+        : storedAttempt.retriedError
+      : null;
+  return {
+    attempt: createAttempt({
+      key: input.targetKey,
+      enabled: input.enabled,
+      prepare: input.prepare,
+      identity: input.identity,
+      retriedError,
+    }),
+    changed: true,
+  };
+}
 
 function closeAttempt(
   current: Attempt,

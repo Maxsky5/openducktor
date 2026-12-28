@@ -169,7 +169,8 @@ export function useAgentsPageRightPanelModel({
   const hostClient = useHostClient();
   // A tool view is active while its tab is selected in the shown right panel.
   const isActive = useSessionViewActive();
-  const activeKind = isActive ? panel.activeKind : null;
+  const isFilesActive = isActive && panel.activeKind === "files";
+  const isCiChecksActive = isActive && panel.activeKind === "ci_checks";
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const selectedTaskId = selectedView.selectedTask?.id ?? null;
   const applyTaskTarget = useCallback(
@@ -193,8 +194,14 @@ export function useAgentsPageRightPanelModel({
     applyTarget: applyTaskTarget,
   });
   const { buildToolsSnapshot, gitActions } = buildTools;
-  const { diffData } = buildToolsSnapshot;
-  const { refreshWorktree: refreshBuildToolsWorktree } = buildToolsSnapshot;
+  const {
+    diffData,
+    gitPanelContextMode,
+    openInTarget,
+    resolvedGitPanelBranch,
+    refreshWorktree: refreshBuildToolsWorktree,
+    manualRefresh,
+  } = buildToolsSnapshot;
   const commentOwner = useMemo(
     () =>
       activeWorkspace
@@ -215,11 +222,11 @@ export function useAgentsPageRightPanelModel({
   const fileExplorerModel = useMemo(
     () => ({
       ...fileContext,
-      isActive: activeKind === "files",
+      isActive: isFilesActive,
       onOpenFile: (file: { rootPath: string; relativePath: string }) =>
         openFile(file, { focus: true }),
     }),
-    [activeKind, fileContext, openFile],
+    [fileContext, isFilesActive, openFile],
   );
   // The Git panel opens files from the root of the Files tab.
   const fileRootPath = fileContext.rootPath;
@@ -272,12 +279,12 @@ export function useAgentsPageRightPanelModel({
     () =>
       hasCiChecksTab
         ? {
-            isActive: activeKind === "ci_checks",
+            isActive: isCiChecksActive,
             queryInput: ciReviewQueryInput,
             unavailableReason: pullRequestReviewUnavailableReason,
           }
         : null,
-    [activeKind, ciReviewQueryInput, hasCiChecksTab, pullRequestReviewUnavailableReason],
+    [ciReviewQueryInput, hasCiChecksTab, isCiChecksActive, pullRequestReviewUnavailableReason],
   );
   const { openRootPaths } = files;
   // The Git job runs in the first folder, so the Files folder comes first.
@@ -315,13 +322,16 @@ export function useAgentsPageRightPanelModel({
     void refetchUnavailableGitProviders(queryClient);
     return refreshBuildToolsWorktree("hard", withFiles);
   }, [queryClient, refreshBuildToolsWorktree, withFiles]);
-  const { manualRefresh } = buildToolsSnapshot;
-
   const diffModel = useMemo(() => {
     const input: BuildAgentsPageDiffModelArgs<typeof gitActions> = {
       workspaceId: activeWorkspaceId,
       subjectKey: gitPanelSubjectKey,
-      buildToolsSnapshot,
+      buildToolsSnapshot: {
+        diffData,
+        gitPanelContextMode,
+        openInTarget,
+        resolvedGitPanelBranch,
+      },
       gitActions,
       selectedTask: selectedView.selectedTask,
       commentOwner,
@@ -347,8 +357,10 @@ export function useAgentsPageRightPanelModel({
   }, [
     activeWorkspaceId,
     viewFile,
-    buildToolsSnapshot,
-    diffData.comparisonReference,
+    diffData,
+    gitPanelContextMode,
+    openInTarget,
+    resolvedGitPanelBranch,
     taskTargetControl,
     manualRefresh.isRefreshing,
     manualRefresh.refreshError,

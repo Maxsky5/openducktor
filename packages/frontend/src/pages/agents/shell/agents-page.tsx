@@ -3,6 +3,7 @@ import { ChildSurfaceContext } from "@/features/session-panels/session-child-tab
 
 import { memo, type ReactElement, useMemo } from "react";
 import { AgentsPageLayout } from "./agents-page-layout";
+import { TaskSideChatControllerContext } from "./task-side-chat-controller-context";
 import { useAgentsPageShellModel } from "./use-agents-page-shell-model";
 
 export const AgentsPage = memo(function AgentsPage(): ReactElement {
@@ -20,10 +21,12 @@ export const AgentsPage = memo(function AgentsPage(): ReactElement {
   );
 
   return (
-    <SessionChildTabsProvider tabs={shell.childTabs}>
-      <ChildSurfaceContext value={childSurfaceValue}>
-        <AgentsPageLayout model={shell} />
-      </ChildSurfaceContext>
-    </SessionChildTabsProvider>
+    <TaskSideChatControllerContext value={shell.sideChatController}>
+      <SessionChildTabsProvider tabs={shell.childTabs}>
+        <ChildSurfaceContext value={childSurfaceValue}>
+          <AgentsPageLayout model={shell} />
+        </ChildSurfaceContext>
+      </SessionChildTabsProvider>
+    </TaskSideChatControllerContext>
   );
 });

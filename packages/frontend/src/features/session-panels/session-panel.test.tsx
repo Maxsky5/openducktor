@@ -323,7 +323,7 @@ describe("SessionPanel", () => {
     const panel = (isShown: boolean, isActive: boolean) => (
       <SessionViewContext value={{ id: "view", isActive }}>
         <SessionViewShownContext value={isShown}>
-          <SessionPanel model={model} />
+          <SessionPanel model={model} isShown={isShown} />
         </SessionViewShownContext>
       </SessionViewContext>
     );
@@ -352,7 +352,9 @@ describe("SessionPanel", () => {
     const panel = (isShown: boolean) => (
       <SessionViewContext value={{ id: "view", isActive: isShown }}>
         <SessionViewShownContext value={isShown}>
-          <SessionPanel model={model} toolTabs={{ diffs: { content: <Content /> } }} />
+          <div style={{ display: isShown ? undefined : "none" }}>
+            <SessionPanel model={model} toolTabs={{ diffs: { content: <Content /> } }} />
+          </div>
         </SessionViewShownContext>
       </SessionViewContext>
     );

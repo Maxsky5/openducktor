@@ -85,7 +85,11 @@ function WorkflowRepositoriesReader({
   const [imported, setImported] = useState<RepositoryImport | null>(null);
   const [importing, setImporting] = useState(false);
   const importMounted = useDialogPresence(importing);
-  const reviews = useSharedRepoSettingsReviews(workspaces.map((workspace) => scopeOf(workspace)));
+  const workspaceScopes = useMemo(
+    () => workspaces.map((workspace) => scopeOf(workspace)),
+    [workspaces],
+  );
+  const reviews = useSharedRepoSettingsReviews(workspaceScopes);
   const repositories = useMemo(
     () => workspaces.map((workspace, index) => ({ workspace, read: readOf(reviews[index]!) })),
     [workspaces, reviews],
@@ -94,8 +98,12 @@ function WorkflowRepositoriesReader({
     () => workflowsToCompare(entries, repositories),
     [entries, repositories],
   );
+  const compareQueries = useMemo(
+    () => compared.map((workflowId) => workflowRepositoryVersionsQueryOptions(workflowId)),
+    [compared],
+  );
   const published = useQueries({
-    queries: compared.map((workflowId) => workflowRepositoryVersionsQueryOptions(workflowId)),
+    queries: compareQueries,
     combine: combineVersions,
   });
   const value = useMemo((): WorkflowRepositories => {
@@ -112,11 +120,11 @@ function WorkflowRepositoriesReader({
       retryFailed: () => {
         for (const review of reviews) if (review.error) void review.refetch();
       },
-      confirmRemoval: (request) => {
+      confirmRemoval: (request: RepositoryWorkflowRemoval) => {
         setRemoval(request);
         setRemoving(true);
       },
-      importFile: (request) => {
+      importFile: (request: RepositoryImport) => {
         setImported(request);
         setImporting(true);
       },

@@ -4,6 +4,7 @@ import {
   createContext,
   createElement,
   Fragment,
+  memo,
   type PropsWithChildren,
   type ReactElement,
   useLayoutEffect,
@@ -229,7 +230,7 @@ type WorkspaceControllerProps = {
   historyPaging?: SessionHistoryPagingOptions | undefined;
 };
 
-function WorkspaceSessionController({
+const WorkspaceSessionController = memo(function WorkspaceSessionController({
   workspace,
   agentEngine,
   registry,
@@ -293,10 +294,10 @@ function WorkspaceSessionController({
     [messageQueues, registry, runnerId, workspace.workspaceId],
   );
   return null;
-}
+});
 
 /** Keeps the active transcripts of one workspace current once its controller is ready. */
-function WorkspaceHistoryKeeper({
+const WorkspaceHistoryKeeper = memo(function WorkspaceHistoryKeeper({
   workspaceId,
   registry,
 }: {
@@ -314,4 +315,4 @@ function WorkspaceHistoryKeeper({
     enabled: controller?.readModelState.sessionReadModelLoadState.kind === "ready",
   });
   return null;
-}
+});

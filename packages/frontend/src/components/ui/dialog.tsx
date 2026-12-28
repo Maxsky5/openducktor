@@ -6,7 +6,7 @@ import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loa
 import { cn } from "@/lib/utils";
 import type { DialogMotion } from "./dialog-presence";
 import { observeDialogResize } from "./dialog-resize";
-import { DialogRoot, useDialogOpen } from "./dialog-root";
+import { DialogRoot, useDialogMounted, useDialogOpen } from "./dialog-root";
 import { DialogLoadingContent } from "./dialog-loading";
 import { DialogLoadingContext } from "./dialog-loading-context";
 import { afterDialogCloseAutoFocus } from "./open-dialogs";
@@ -41,22 +41,7 @@ function DialogOverlay({
   );
 }
 
-function DialogContent({
-  className,
-  overlayClassName,
-  positionerClassName,
-  motion = "animated",
-  resize,
-  visualOverlay = false,
-  children,
-  closeButton,
-  closeDisabled = false,
-  loading,
-  loadingLabel = "Loading…",
-  onCloseAutoFocus,
-  ref,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content> & {
+type DialogContentProps = React.ComponentProps<typeof DialogPrimitive.Content> & {
   overlayClassName?: string;
   /** Classes of the full-screen grid that places the dialog. */
   positionerClassName?: string;
@@ -72,7 +57,29 @@ function DialogContent({
   /** Loads the body and its actions for at least 500 ms while the header stays visible. */
   loading?: boolean | undefined;
   loadingLabel?: string | undefined;
-}) {
+};
+
+function DialogContent(props: DialogContentProps) {
+  if (!useDialogMounted() && !props.forceMount) return null;
+  return <DialogContentInner {...props} />;
+}
+
+function DialogContentInner({
+  className,
+  overlayClassName,
+  positionerClassName,
+  motion = "animated",
+  resize,
+  visualOverlay = false,
+  children,
+  closeButton,
+  closeDisabled = false,
+  loading,
+  loadingLabel = "Loading…",
+  onCloseAutoFocus,
+  ref,
+  ...props
+}: DialogContentProps) {
   const isOpen = useDialogOpen("DialogContent", "Dialog");
   const isLoading = useMinimumLoader(loading === true, isOpen);
   const shouldResize = resize ?? motion === "animated";

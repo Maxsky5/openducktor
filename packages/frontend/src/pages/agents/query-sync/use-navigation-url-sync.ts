@@ -31,6 +31,8 @@ type UseNavigationUrlSyncResult = {
     update: (current: AgentStudioNavigationState) => AgentStudioNavigationState,
   ) => void;
   updateQuery: (updates: AgentStudioQueryUpdate) => void;
+  /** Writes a user-initiated selection change directly to the router URL without re-rendering this view first. */
+  writeQueryNow: (updates: AgentStudioQueryUpdate) => void;
 };
 
 export function useNavigationUrlSync({
@@ -69,10 +71,12 @@ export function useNavigationUrlSync({
     routeState,
   );
   const workspaceChanged = scope.workspaceId !== workspaceId;
+  const enabledResyncNeeded =
+    snapshot.enabled !== enabled && !isSameNavigationState(snapshot.navigation, ownedNavigation);
   let currentSnapshot = snapshot;
   if (
     workspaceChanged ||
-    snapshot.enabled !== enabled ||
+    enabledResyncNeeded ||
     snapshot.address.locationState !== routeState ||
     snapshot.address.locationKey !== locationKey ||
     snapshot.address.navigationType !== navigationType ||
@@ -91,27 +95,13 @@ export function useNavigationUrlSync({
     currentSnapshot = {
       enabled,
       address: { locationKey, locationState: routeState, navigationType, searchKey, searchParams },
-      navigation:
-        snapshot.enabled !== enabled
-          ? readTaskRouteIntent(
-              parseNavigationStateFromSearchParams(searchParams),
-              workspaceId,
-              routeState,
-            )
-          : workspaceChanged
-            ? (initialNavigation ??
-              readTaskRouteIntent(
-                parseNavigationStateFromSearchParams(searchParams),
-                workspaceId,
-                routeState,
-              ))
-            : isOwnWrite
-              ? snapshot.navigation
-              : readTaskRouteIntent(
-                  parseNavigationStateFromSearchParams(searchParams),
-                  workspaceId,
-                  routeState,
-                ),
+      navigation: enabledResyncNeeded
+        ? ownedNavigation
+        : workspaceChanged
+          ? (initialNavigation ?? ownedNavigation)
+          : isOwnWrite
+            ? snapshot.navigation
+            : ownedNavigation,
     };
     setSnapshot(currentSnapshot);
   }
@@ -131,13 +121,39 @@ export function useNavigationUrlSync({
       );
   }, [scope]);
 
+  const latestWriteContextRef = useRef({
+    enabled,
+    navigation,
+    workspaceId,
+    locationState: address.locationState,
+    searchParams: address.searchParams,
+    setSearchParams,
+  });
+  useLayoutEffect(() => {
+    latestWriteContextRef.current = {
+      enabled,
+      navigation,
+      workspaceId,
+      locationState: address.locationState,
+      searchParams: address.searchParams,
+      setSearchParams,
+    };
+  }, [
+    address.locationState,
+    address.searchParams,
+    enabled,
+    navigation,
+    setSearchParams,
+    workspaceId,
+  ]);
+
   const setNavigation = useCallback<UseNavigationUrlSyncResult["setNavigation"]>((update) => {
     setSnapshot((current) => {
-      if (!current.enabled) return current;
+      if (!latestWriteContextRef.current.enabled) return current;
       const next = update(current.navigation);
       return isSameNavigationState(current.navigation, next)
         ? current
-        : { ...current, navigation: next };
+        : { ...current, enabled: true, navigation: next };
     });
   }, []);
 
@@ -188,38 +204,28 @@ export function useNavigationUrlSync({
 
   useEffect(() => {
     if (!enabled) return;
-    const latestSearchParams = latestSearchParamsRef.current;
-    const currentSearchParams = toCanonicalSearchParamsKey(latestSearchParams);
-    const next = buildSearchParamsFromNavigationState(latestSearchParams, navigation);
-    const nextSearchParams = toCanonicalSearchParamsKey(next);
-    const owned = readTaskRouteIntent(
-      parseNavigationStateFromSearchParams(address.searchParams),
+    const write = resolveNavigationUrlWrite({
+      baseParams: latestSearchParamsRef.current,
+      committedSearchParams: address.searchParams,
+      locationState: address.locationState,
       workspaceId,
-      address.locationState,
-    );
-    if (
-      nextSearchParams === currentSearchParams &&
-      Boolean(navigation.keepSessionless) === Boolean(owned.keepSessionless)
-    ) {
-      return;
-    }
+      nextNavigation: navigation,
+    });
+    if (!write) return;
 
     const pending = pendingSearchParamWritesRef.current.at(-1);
-    if (
-      pending?.key === nextSearchParams &&
-      pending.keepSessionless === Boolean(navigation.keepSessionless)
-    ) {
+    if (pending?.key === write.nextKey && pending.keepSessionless === write.keepSessionless) {
       return;
     }
 
-    latestSearchParamsRef.current = new URLSearchParams(next);
+    latestSearchParamsRef.current = new URLSearchParams(write.nextParams);
     pendingSearchParamWritesRef.current.push({
-      key: nextSearchParams,
-      keepSessionless: Boolean(navigation.keepSessionless),
+      key: write.nextKey,
+      keepSessionless: write.keepSessionless,
     });
-    setSearchParams(next, {
+    setSearchParams(write.nextParams, {
       replace: true,
-      state: writeTaskRouteIntent(navigation, workspaceId, address.locationState),
+      state: write.nextState,
     });
   }, [
     address.locationState,
@@ -231,10 +237,61 @@ export function useNavigationUrlSync({
     workspaceId,
   ]);
 
+  const writeQueryNow = useCallback((updates: AgentStudioQueryUpdate): void => {
+    const ctx = latestWriteContextRef.current;
+    if (!ctx.enabled) return;
+    const write = resolveNavigationUrlWrite({
+      baseParams: latestSearchParamsRef.current,
+      committedSearchParams: ctx.searchParams,
+      locationState: ctx.locationState,
+      workspaceId: ctx.workspaceId,
+      nextNavigation: applyQueryUpdateToNavigationState(ctx.navigation, updates),
+    });
+    if (!write) return;
+    ctx.setSearchParams(write.nextParams, {
+      replace: true,
+      state: write.nextState,
+    });
+  }, []);
+
   return {
     navigation,
     setNavigation,
     updateQuery,
+    writeQueryNow,
+  };
+}
+
+function resolveNavigationUrlWrite({
+  baseParams,
+  committedSearchParams,
+  locationState,
+  workspaceId,
+  nextNavigation,
+}: {
+  baseParams: URLSearchParams;
+  committedSearchParams: URLSearchParams;
+  locationState: ReturnType<typeof taskRouteStateSchema.parse>;
+  workspaceId: string | null;
+  nextNavigation: AgentStudioNavigationState;
+}) {
+  const nextParams = buildSearchParamsFromNavigationState(baseParams, nextNavigation);
+  const currentKey = toCanonicalSearchParamsKey(baseParams);
+  const nextKey = toCanonicalSearchParamsKey(nextParams);
+  const owned = readTaskRouteIntent(
+    parseNavigationStateFromSearchParams(committedSearchParams),
+    workspaceId,
+    locationState,
+  );
+  const keepSessionless = Boolean(nextNavigation.keepSessionless);
+  if (nextKey === currentKey && keepSessionless === Boolean(owned.keepSessionless)) {
+    return null;
+  }
+  return {
+    nextParams,
+    nextKey,
+    keepSessionless,
+    nextState: writeTaskRouteIntent(nextNavigation, workspaceId, locationState),
   };
 }
 

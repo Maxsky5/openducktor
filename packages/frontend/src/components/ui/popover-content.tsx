@@ -1,7 +1,8 @@
 import * as PopoverPrimitive from "@radix-ui/react-popover";
-import type { ComponentProps, ReactElement } from "react";
+import { type ComponentProps, type ReactElement, use } from "react";
 import { cn } from "@/lib/utils";
 import { FLOATING_COLLISION_PADDING } from "./floating-collision-padding";
+import { PopoverMountedContext } from "./popover-mounted-context";
 
 export function PopoverContent({
   className,
@@ -12,7 +13,8 @@ export function PopoverContent({
   ...props
 }: ComponentProps<typeof PopoverPrimitive.Content> & {
   portalContainer?: HTMLElement | null;
-}): ReactElement {
+}): ReactElement | null {
+  if (!use(PopoverMountedContext) && !props.forceMount) return null;
   return (
     <PopoverPrimitive.Portal container={portalContainer ?? undefined}>
       <PopoverPrimitive.Content

@@ -1,6 +1,8 @@
+import { SessionViewShownContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { Dialog, DialogContent, DialogTitle } from "./dialog";
+import { DialogEnabledContext } from "./dialog-enabled-context";
 import { hasOpenDialog } from "./open-dialogs";
 import { Sheet, SheetContent, SheetTitle } from "./sheet";
 
@@ -37,5 +39,30 @@ describe("hasOpenDialog", () => {
     view.rerender(renderRoots(true, false));
     view.unmount();
     expect(hasOpenDialog()).toBe(false);
+  });
+
+  test("stays closed when either DialogEnabledContext or SessionViewShownContext is false", () => {
+    const tree = (enabled: boolean, shown: boolean) => (
+      <DialogEnabledContext.Provider value={enabled}>
+        <SessionViewShownContext value={shown}>
+          <Dialog open>
+            <DialogContent>
+              <DialogTitle>Session modal</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </SessionViewShownContext>
+      </DialogEnabledContext.Provider>
+    );
+
+    const view = render(tree(true, true));
+    expect(screen.getByText("Session modal")).toBeTruthy();
+
+    // Remote disconnect closes session dialogs even while the session view is shown.
+    view.rerender(tree(false, true));
+    expect(screen.queryByText("Session modal")).toBeNull();
+
+    // Hiding the session view closes session dialogs even while connected.
+    view.rerender(tree(true, false));
+    expect(screen.queryByText("Session modal")).toBeNull();
   });
 });

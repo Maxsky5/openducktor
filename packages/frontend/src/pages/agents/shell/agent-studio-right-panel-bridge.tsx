@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { memo, type ReactElement } from "react";
 import {
   AgentsPageBuildWorktreeRefreshRuntime,
   AgentsPageRightPanelRuntime,
@@ -11,7 +11,7 @@ type AgentStudioRightPanelBridgeProps = {
   refreshWorktreeRef: WorktreeRefreshRef;
 };
 
-export function AgentStudioRightPanelBridge({
+export const AgentStudioRightPanelBridge = memo(function AgentStudioRightPanelBridge({
   model,
   refreshWorktreeRef,
 }: AgentStudioRightPanelBridgeProps): ReactElement | null {
@@ -28,4 +28,4 @@ export function AgentStudioRightPanelBridge({
       <AgentsPageRightPanelRuntime {...model.rightPanel} refreshWorktreeRef={refreshWorktreeRef} />
     </>
   );
-}
+});

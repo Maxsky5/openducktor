@@ -1,4 +1,5 @@
 import {
+  memo,
   type CSSProperties,
   type ReactElement,
   type ReactNode,
@@ -6,7 +7,9 @@ import {
   useCallback,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
+  useState,
 } from "react";
 import type { GroupImperativeHandle, LayoutChangedMeta } from "react-resizable-panels";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -110,6 +113,7 @@ function usePanelMotion({
   move,
   direction,
   openSize,
+  appliedSizeRef,
   groupRef,
   mainRef,
   panelRef,
@@ -120,6 +124,7 @@ function usePanelMotion({
   move: PanelMove;
   direction: SplitDirection;
   openSize: () => number;
+  appliedSizeRef: RefObject<number>;
   groupRef: RefObject<GroupImperativeHandle | null>;
   mainRef: RefObject<HTMLDivElement | null>;
   panelRef: RefObject<HTMLDivElement | null>;
@@ -146,7 +151,10 @@ function usePanelMotion({
         panel.style.setProperty("--session-panel-size", `${(panelSpace * openSize()) / 100}px`);
       }
     }
-    groupRef.current?.setLayout({ [mainId]: 100 - size, [panelId]: size });
+    if (move || appliedSizeRef.current !== size) {
+      appliedSizeRef.current = size;
+      groupRef.current?.setLayout({ [mainId]: 100 - size, [panelId]: size });
+    }
     if (!move) return;
     if (!hasMove) {
       onSettled();
@@ -164,14 +172,26 @@ function usePanelMotion({
       panel.removeEventListener("transitionend", onMoveEnd);
       panel.removeEventListener("transitioncancel", onMoveEnd);
     };
-  }, [direction, groupRef, isOpen, mainRef, mainId, onSettled, openSize, move, panelRef, panelId]);
+  }, [
+    appliedSizeRef,
+    direction,
+    groupRef,
+    isOpen,
+    mainRef,
+    mainId,
+    onSettled,
+    openSize,
+    move,
+    panelRef,
+    panelId,
+  ]);
 }
 
 /**
  * Splits the main area of a session page and one session panel. When the panel opens or closes,
  * the main area and the panel change size together.
  */
-export function SessionPanelSplit({
+export const SessionPanelSplit = memo(function SessionPanelSplit({
   ids,
   model,
   direction,
@@ -201,6 +221,11 @@ export function SessionPanelSplit({
     [fillsGroup],
   );
   const { presence } = model;
+  const isPresent = presence !== "closed";
+  const initialPanelSize =
+    presence === "opening" || presence === "open" ? (fillsGroup ? 100 : sizes.panel) : 0;
+  // Seeded with defaultLayout so initial mount does not call setLayout redundantly and force layout.
+  const appliedSizeRef = useRef(initialPanelSize);
   const move: PanelMove = presence === "opening" || presence === "closing" ? presence : undefined;
   usePanelMotion({
     mainId,
@@ -209,6 +234,7 @@ export function SessionPanelSplit({
     move,
     direction,
     openSize,
+    appliedSizeRef,
     groupRef,
     mainRef,
     panelRef,
@@ -218,6 +244,7 @@ export function SessionPanelSplit({
     (layout: Record<string, number>, meta: LayoutChangedMeta): void => {
       const size = layout[panelId];
       if (size === undefined) return;
+      appliedSizeRef.current = size;
       if (size > 0) {
         if (!fillsGroup && meta.isUserInteraction) panelSizeRef.current = size;
         return;
@@ -228,7 +255,10 @@ export function SessionPanelSplit({
     },
     [fillsGroup, panelId, onCollapsed],
   );
-  const isPresent = presence !== "closed";
+  const [defaultLayout] = useState(() => ({
+    [mainId]: 100 - initialPanelSize,
+    [panelId]: initialPanelSize,
+  }));
   // The user can resize only an open panel. During a move, the separator moves with the panel edge.
   const canResize = presence === "open" && !fillsGroup;
   const mainPanel = (
@@ -281,10 +311,7 @@ export function SessionPanelSplit({
       groupRef={groupRef}
       disabled={fillsGroup}
       direction={direction}
-      defaultLayout={{
-        [mainId]: isPresent ? sizes.main : 100,
-        [panelId]: isPresent ? sizes.panel : 0,
-      }}
+      defaultLayout={defaultLayout}
       onLayoutChanged={onLayoutChanged}
       data-panel-motion={move}
       className={className}
@@ -305,7 +332,7 @@ export function SessionPanelSplit({
       )}
     </ResizablePanelGroup>
   );
-}
+});
 
 type ContentSide = "left" | "right" | "bottom";
 
@@ -370,7 +397,7 @@ const BOTTOM_PANEL_SIZES: SessionPanelSplitSizes = {
  * Splits the session content and the bottom panel. On a narrow window the bottom panel fills the
  * page. The bottom panel stays mounted while hidden, so its terminals keep their screens.
  */
-export function BottomPanelSplit({
+export const BottomPanelSplit = memo(function BottomPanelSplit({
   ids,
   model,
   className,
@@ -384,6 +411,7 @@ export function BottomPanelSplit({
   children: ReactNode;
 }): ReactElement {
   const isNarrow = useNarrowWindow();
+  const panel = useMemo(() => <SessionPanel model={model} />, [model]);
   return (
     <SessionPanelSplit
       ids={ids}
@@ -398,7 +426,7 @@ export function BottomPanelSplit({
       className={className}
       mainClassName={mainClassName}
       main={children}
-      panel={<SessionPanel model={model} />}
+      panel={panel}
     />
   );
-}
+});

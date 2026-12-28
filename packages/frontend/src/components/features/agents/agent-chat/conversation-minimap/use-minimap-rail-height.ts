@@ -33,6 +33,9 @@ export function useMinimapRailHeight(
 
     const readRailHeight = () => {
       const { width, height } = frame.getBoundingClientRect();
+      // A hidden kept SessionView (`display: none`) reports a zero rect; keep the last height so
+      // hiding and returning does not unmount the minimap or re-measure every viewport row.
+      if (width === 0 && height === 0) return;
       const next =
         width < MINIMAP_MIN_FRAME_WIDTH_PX ? null : Math.max(0, height - MINIMAP_RAIL_INSET_PX * 2);
       if (railHeightRef.current === next) return;

@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useLocation } from "react-router";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
@@ -20,7 +21,6 @@ import type { WorkspaceSession } from "@openducktor/contracts";
 import { SessionTerminalHost } from "@/features/session-panels/session-terminal-host";
 import {
   useVisibleSessionControls,
-  useVisibleSessionView,
   type VisibleSession,
 } from "@openducktor/frontend-core/sessions/navigation/visible-session-target";
 import {
@@ -32,6 +32,8 @@ import {
 import {
   SessionViewContext,
   SessionViewShownContext,
+  SessionViewVisibilityBusContext,
+  type SessionViewVisibilityBus,
 } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { AgentsPage } from "@/pages/agents/shell/agents-page";
 import WorkspaceSessionsPage from "@/pages/workspace-sessions/workspace-sessions-page";
@@ -55,37 +57,42 @@ export function useSessionViews({
   isReady: boolean;
 }): SessionViewsState {
   const location = useLocation();
-  const published = useVisibleSessionView();
+  const visibleControls = useVisibleSessionControls();
   const client = useQueryClient();
   const draftStore = useClientConnection().drafts.newWorkspaceSessions;
   const scope = useSessionViewScope();
   const { workspaces } = useWorkspaceState();
   const [state, setState] = useState<SessionViewsState>({ views: [], activeId: null });
+  // Only re-render SessionsPage for a published target when `followPublished` could still change
+  // a view's selection (e.g. a partial URL resolving to a concrete session). Warm switches and
+  // read-key updates already match the URL and kept view, so they skip re-rendering SessionsPage.
+  const readRelevantPublishedKey = (): string | null => {
+    const visible = visibleControls.readVisible();
+    if (!visible?.viewId) return null;
+    const search = buildSessionNavigationSearch(visible.target);
+    const view = state.views.find((entry) => entry.id === visible.viewId);
+    if (
+      view &&
+      sameSessionSelection(view.search, search) &&
+      (visible.viewId !== state.activeId || sameSessionSelection(location.search, search))
+    ) {
+      return null;
+    }
+    return `${visible.viewId}\0${search}`;
+  };
+  const relevantPublishedKey = useSyncExternalStore(
+    visibleControls.subscribe,
+    readRelevantPublishedKey,
+    readRelevantPublishedKey,
+  );
+  const published = relevantPublishedKey === null ? null : visibleControls.readVisible();
   // Keep one pending view ID across StrictMode render replays so a new view never commits under two keys.
   const [pendingId, setPendingId] = useState<string>(() => crypto.randomUUID());
-  useLayoutEffect(() => {
-    const prune = () =>
-      setState((current) => {
-        const views = current.views.filter(
-          (view) => view.id === current.activeId || hasOwner(client, draftStore, view),
-        );
-        return views.length === current.views.length ? current : { ...current, views };
-      });
-    const unsubscribeQuery = client.getQueryCache().subscribe((event) => {
-      if (event.type === "updated" && event.action.type === "success") prune();
-    });
-    const unsubscribeDrafts = draftStore.subscribe(prune);
-    prune();
-    return () => {
-      unsubscribeQuery();
-      unsubscribeDrafts();
-    };
-  }, [client, draftStore]);
   const next = resolveSessionViews(state, {
     workspace,
     kind,
     isReady,
-    location: { search: location.search, state: location.state },
+    location: { search: location.search, state: location.state, hash: location.hash },
     published,
     scope,
     isOpen: (candidate) => workspaces.some((open) => open.workspaceId === candidate.workspaceId),
@@ -98,6 +105,40 @@ export function useSessionViews({
       setPendingId(crypto.randomUUID());
     }
   }
+  // Track committed views in a ref so query-cache updates skip calling `setState` when nothing
+  // needs pruning. Calling `setState` eagerly on unrelated query successes during a render-phase
+  // update races with the newly added view and remounts it under the next pending ID.
+  const committedStateRef = useRef(next);
+  useLayoutEffect(() => {
+    committedStateRef.current = next;
+  });
+  useLayoutEffect(() => {
+    const prune = () => {
+      const latest = committedStateRef.current;
+      const needsPrune = latest.views.some(
+        (view) => view.id !== latest.activeId && !hasOwner(client, draftStore, view),
+      );
+      if (!needsPrune) return;
+      setState((current) => {
+        const views = current.views.filter(
+          (view) => view.id === current.activeId || hasOwner(client, draftStore, view),
+        );
+        return views.length === current.views.length ? current : { ...current, views };
+      });
+    };
+    const unsubscribeQuery = client.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" || event.action.type !== "success") return;
+      const rootKey = event.query.queryKey[0];
+      if (rootKey !== taskQueryKeys.all[0] && rootKey !== workspaceSessionQueryKeys.all[0]) return;
+      prune();
+    });
+    const unsubscribeDrafts = draftStore.subscribe(prune);
+    prune();
+    return () => {
+      unsubscribeQuery();
+      unsubscribeDrafts();
+    };
+  }, [client, draftStore]);
   return next;
 }
 
@@ -107,16 +148,21 @@ export function SessionViews({
   activeId,
   previewId = null,
 }: SessionViewsState & { previewId?: string | null }): ReactElement {
-  const { publish, hideView } = useVisibleSessionControls();
-  const visible = useVisibleSessionView();
+  const { publish, hideView, readVisible, subscribe } = useVisibleSessionControls();
   const shown = views.find((view) => view.id === (activeId ?? previewId));
   const shownId = shown?.id ?? null;
   const readShownView = useEffectEvent(() => shown ?? null);
-  // The target that each kept view last published.
+  // The target that each kept view last published. Track via subscription so publishing does not
+  // re-render SessionViews on every session switch.
   const lastPublished = useRef(new Map<string, VisibleSession>());
   useLayoutEffect(() => {
-    if (visible?.viewId) lastPublished.current.set(visible.viewId, visible);
-  }, [visible]);
+    const sync = () => {
+      const visible = readVisible();
+      if (visible?.viewId) lastPublished.current.set(visible.viewId, visible);
+    };
+    sync();
+    return subscribe(sync);
+  }, [readVisible, subscribe]);
   useEffect(() => {
     const ids = new Set(views.map((view) => view.id));
     for (const id of lastPublished.current.keys()) {
@@ -150,18 +196,21 @@ export function SessionViews({
     }
     return () => hideView(shownId);
   }, [hideView, publish, shownId]);
+  const viewIds = useMemo(() => views.map((view) => view.id), [views]);
+  const sortedViews = useMemo(
+    () => views.toSorted((left, right) => left.id.localeCompare(right.id)),
+    [views],
+  );
   return (
-    <SessionTerminalHost viewIds={views.map((view) => view.id)}>
-      {views
-        .toSorted((left, right) => left.id.localeCompare(right.id))
-        .map((view) => (
-          <SessionView
-            key={view.id}
-            view={view}
-            isActive={view.id === activeId}
-            isShown={view.id === activeId || view.id === previewId}
-          />
-        ))}
+    <SessionTerminalHost viewIds={viewIds}>
+      {sortedViews.map((view) => (
+        <SessionView
+          key={view.id}
+          view={view}
+          isActive={view.id === activeId}
+          isShown={view.id === activeId || view.id === previewId}
+        />
+      ))}
     </SessionTerminalHost>
   );
 }
@@ -194,30 +243,70 @@ const SessionView = memo(function SessionView({
     const frame = requestAnimationFrame(() => setIsContentActive(isActive));
     return () => cancelAnimationFrame(frame);
   }, [isActive, isContentActive]);
+  // Stable event bus for hide/show listeners so popovers, menus, and scroll restoration react
+  // synchronously before paint without subscribing dozens of components to SessionViewShownContext.
+  const isShownRef = useRef(isShown);
+  const hideVersionRef = useRef(0);
+  const hideListenersRef = useRef(new Set<() => void>());
+  const showListenersRef = useRef(new Set<() => void>());
+  const visibilityBus = useMemo<SessionViewVisibilityBus>(
+    () => ({
+      isShown: () => isShownRef.current,
+      hideVersion: () => hideVersionRef.current,
+      subscribeHide: (listener) => {
+        hideListenersRef.current.add(listener);
+        return () => {
+          hideListenersRef.current.delete(listener);
+        };
+      },
+      subscribeShow: (listener) => {
+        showListenersRef.current.add(listener);
+        return () => {
+          showListenersRef.current.delete(listener);
+        };
+      },
+    }),
+    [],
+  );
+  useLayoutEffect(() => {
+    const wasShown = isShownRef.current;
+    isShownRef.current = isShown;
+    if (wasShown && !isShown) {
+      hideVersionRef.current += 1;
+      for (const listener of hideListenersRef.current) listener();
+    } else if (!wasShown && isShown) {
+      for (const listener of showListenersRef.current) listener();
+    }
+  }, [isShown]);
   // Each consumer in the view renders again when this value changes, so keep it stable.
   const context = useMemo(
     () => ({ id: view.id, isActive: isContentActive }),
     [view.id, isContentActive],
   );
-  const page =
-    contentView.kind === "task" ? (
-      <AgentsPage />
-    ) : (
-      <WorkspaceSessionsPage workspace={contentView.workspace} isWorkspaceReady />
-    );
+  const page = useMemo(
+    () =>
+      contentView.kind === "task" ? (
+        <AgentsPage />
+      ) : (
+        <WorkspaceSessionsPage workspace={contentView.workspace} isWorkspaceReady />
+      ),
+    [contentView.kind, contentView.workspace],
+  );
   return contentView.scope.reduceRight<ReactNode>(
     (children, bind) => bind(children),
     <SessionViewContext value={context}>
-      <SessionViewShownContext value={isShown}>
-        <div
-          className="h-full min-h-0"
-          style={{ display: isShown ? undefined : "none" }}
-          // Content that is not active yet takes no input.
-          inert={!isActive || !isContentActive}
-        >
-          {page}
-        </div>
-      </SessionViewShownContext>
+      <SessionViewVisibilityBusContext value={visibilityBus}>
+        <SessionViewShownContext value={isShown}>
+          <div
+            className="h-full min-h-0"
+            style={{ display: isShown ? undefined : "none" }}
+            // Content that is not active yet takes no input.
+            inert={!isActive || !isContentActive}
+          >
+            {page}
+          </div>
+        </SessionViewShownContext>
+      </SessionViewVisibilityBusContext>
     </SessionViewContext>,
   );
 });

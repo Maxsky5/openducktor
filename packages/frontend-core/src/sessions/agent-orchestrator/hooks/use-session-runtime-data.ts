@@ -32,6 +32,7 @@ import {
 import { resolveSessionRuntimeScope } from "../support/session-runtime-scope";
 
 const UNBOUND_ASSOCIATION: AgentSessionAssociation = { kind: "unbound" };
+const EMPTY_TODOS: AgentSessionTodoItem[] = [];
 
 type UseSessionRuntimeDataArgs = {
   workspaceId: string | null;
@@ -41,6 +42,7 @@ type UseSessionRuntimeDataArgs = {
   runtimeReadinessState: RuntimeReadinessState;
   loadRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
   readSessionTodos: (session: PolicyBoundSessionRef) => Promise<AgentSessionTodoItem[]>;
+  enabled?: boolean;
 };
 
 export const useSessionRuntimeData = ({
@@ -51,6 +53,7 @@ export const useSessionRuntimeData = ({
   runtimeReadinessState,
   loadRuntimeCatalog,
   readSessionTodos,
+  enabled = true,
 }: UseSessionRuntimeDataArgs): SelectedSessionRuntimeData => {
   const stableSelectedSessionIdentity = useStableAgentSessionIdentity(selectedSession?.identity);
   const stableSelectedScope = useStableAgentSessionScope(
@@ -107,14 +110,14 @@ export const useSessionRuntimeData = ({
   const modelCatalog = useRuntimeModelCatalogQuery({
     runtimeRef: catalogRef,
     loadRuntimeCatalog,
-    enabled: isRuntimeReady,
+    enabled: enabled && isRuntimeReady,
   });
 
   const todosQuery = useQuery({
     ...(todosRef
       ? sessionTodosQueryOptions(todosRef, readSessionTodos)
       : skippedSessionTodosQueryOptions()),
-    enabled: todosRef !== null && isRuntimeReady && !ownsFreshCodexEmptyState,
+    enabled: enabled && todosRef !== null && isRuntimeReady && !ownsFreshCodexEmptyState,
   });
 
   return useMemo(() => {
@@ -127,7 +130,7 @@ export const useSessionRuntimeData = ({
 
     return {
       modelCatalog: modelCatalog.catalog,
-      todos: todosQuery.data ?? [],
+      todos: todosQuery.data ?? EMPTY_TODOS,
       isLoadingModelCatalog: modelCatalog.isLoading,
       catalogError: modelCatalog.error,
       todosError: todosQueryError,

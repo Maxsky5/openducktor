@@ -11,7 +11,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router";
+import { Link, Navigate, useLocation, useNavigate } from "react-router";
+import { KeptPageOutlet } from "@/components/layout/kept-page-outlet";
 import {
   OpenRepositoryModal,
   type OpenRepositoryModalView,
@@ -129,6 +130,7 @@ function OpenRepositoryModalWhenEmpty({ onEmpty }: { onEmpty: () => void }): nul
 }
 
 const WorkspaceAppShell = memo(function WorkspaceAppShell(): ReactElement {
+  const mainScrollRef = useRef<HTMLElement>(null);
   const { run: guardWorkspaceChange } = useWorkspacePreviewTransitionGuard();
   const { systemWake } = useShellPlatform();
   useRefetchFailedQueries(windowReturnVisibility, systemWake);
@@ -196,12 +198,13 @@ const WorkspaceAppShell = memo(function WorkspaceAppShell(): ReactElement {
 
                   <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar">
                     <main
+                      ref={mainScrollRef}
                       data-main-scroll-container="true"
                       className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
                     >
                       <AgentChatTranscriptCacheProvider>
                         <NotificationAttentionProvider>
-                          <Outlet />
+                          <KeptPageOutlet scrollContainerRef={mainScrollRef} />
                         </NotificationAttentionProvider>
                       </AgentChatTranscriptCacheProvider>
                     </main>

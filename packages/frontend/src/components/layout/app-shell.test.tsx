@@ -1334,8 +1334,9 @@ describe("AppShell session navigation", () => {
     await act(async () => fireEvent.click(screen.getByRole("link", { name: "Return to Kanban" })));
     const beforePageReturn = renders.length;
     fireEvent.click(await screen.findByRole("button", { name: /Chat mine/ }));
-    await screen.findByText("OpenDucktor message 0");
-    expect(renders[beforePageReturn]?.missing).toBe(false);
+    const restoredMessage = await screen.findByText("OpenDucktor message 0");
+    expect(restoredMessage.closest('[style*="display: none"]')).toBeNull();
+    expect(renders.slice(beforePageReturn).every((entry) => !entry.missing)).toBe(true);
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Fairnest" })));
     await screen.findByText("Fairnest message 0");

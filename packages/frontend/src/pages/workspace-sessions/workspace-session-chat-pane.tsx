@@ -1,15 +1,7 @@
-import type { WorkspaceSession } from "@openducktor/contracts";
+import type { ReusablePrompt, WorkspaceSession } from "@openducktor/contracts";
 import type { AgentUserMessagePart } from "@openducktor/core";
 import { useQuery } from "@tanstack/react-query";
-import {
-  memo,
-  type ReactElement,
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { memo, type ReactElement, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { ChatFileLinkOwner } from "@/components/features/agents/agent-chat/agent-chat-file-link-context";
 import { ChatFileLinkProvider } from "@/components/features/agents/agent-chat/agent-chat-file-link-provider";
 import { ChatWorkspaceSessionContext } from "@/components/features/agents/agent-chat/agent-chat-workspace-session-context";
@@ -41,10 +33,6 @@ export const WorkspaceSessionChatPane = memo(function WorkspaceSessionChatPane({
   isActive,
   ...pane
 }: ChatPane & { isActive: boolean }): ReactElement {
-  const [visit, setVisit] = useState({ isActive, key: 0 });
-  if (visit.isActive !== isActive) {
-    setVisit({ isActive, key: visit.key + (isActive ? 1 : 0) });
-  }
   const mounted = useRef(false);
   // Admitted sends can finish while the chat surface stops its effects.
   useLayoutEffect(() => {
@@ -56,12 +44,7 @@ export const WorkspaceSessionChatPane = memo(function WorkspaceSessionChatPane({
   const isMounted = useCallback(() => mounted.current, []);
   return (
     <div className="h-full min-h-0 overflow-hidden">
-      <WorkspaceSessionChatPaneContent
-        {...pane}
-        isMounted={isMounted}
-        visitKey={visit.key}
-        isActive={isActive}
-      />
+      <WorkspaceSessionChatPaneContent {...pane} isMounted={isMounted} isActive={isActive} />
     </div>
   );
 });
@@ -74,11 +57,10 @@ const WorkspaceSessionChatPaneContent = memo(function WorkspaceSessionChatPaneCo
   workingDirectory,
   branchKey,
   isMounted,
-  visitKey,
   onActionsReady,
   isActive,
   decorateOutgoingParts,
-}: ChatPane & { isMounted: () => boolean; visitKey: number; isActive: boolean }): ReactElement {
+}: ChatPane & { isMounted: () => boolean; isActive: boolean }): ReactElement {
   const owner = useMemo<ChatFileLinkOwner>(
     () => ({
       kind: "workspace",
@@ -129,10 +111,9 @@ const WorkspaceSessionChatPaneContent = memo(function WorkspaceSessionChatPaneCo
             workspace={workspace}
             record={record}
             chatSettings={chatSettings}
-            reusablePrompts={settings.data?.reusablePrompts ?? []}
+            reusablePrompts={settings.data?.reusablePrompts ?? EMPTY_REUSABLE_PROMPTS}
             onToolRefresh={onToolRefresh}
             isMounted={isMounted}
-            visitKey={visitKey}
             isActive={isActive}
             onActionsReady={onActionsReady}
             decorateOutgoingParts={decorateOutgoingParts}
@@ -142,3 +123,5 @@ const WorkspaceSessionChatPaneContent = memo(function WorkspaceSessionChatPaneCo
     </ChatWorkspaceSessionContext>
   );
 });
+
+const EMPTY_REUSABLE_PROMPTS: ReusablePrompt[] = [];

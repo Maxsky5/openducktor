@@ -75,27 +75,54 @@ export const FileDiffList = memo(function FileDiffList({
     // A new search, and a cleared search, start at the top.
     scrollResetKey: query,
   });
-  const rowProps: FileListRowProps = {
-    rows,
-    viewMode,
-    diffScope,
-    ownerKey,
-    commentPlaceholder,
-    conflictedFiles,
-    diffStyle,
-    expandedFiles,
-    onToggleFile,
-    onViewFile,
-    onToggleDirectory: listState.toggleDirectory,
-    rowActions,
-    changingKey,
-    inlineCommentsByFile,
-    reserveConflictSlot,
-    editorStateByFile,
-    onAnnotationAction,
-    onMeasureRow,
-    measurementKey: scopeKey,
-  };
+  const [listContainer, setListContainer] = useState<HTMLDivElement | null>(null);
+  const listHeight = useRetainedListHeight(listContainer, DEFAULT_LIST_HEIGHT);
+  const listStyle = useMemo(() => ({ height: listHeight }), [listHeight]);
+  const toggleDirectory = listState.toggleDirectory;
+  const rowProps = useMemo<FileListRowProps>(
+    () => ({
+      rows,
+      viewMode,
+      diffScope,
+      ownerKey,
+      commentPlaceholder,
+      conflictedFiles,
+      diffStyle,
+      expandedFiles,
+      onToggleFile,
+      onViewFile,
+      onToggleDirectory: toggleDirectory,
+      rowActions,
+      changingKey,
+      inlineCommentsByFile,
+      reserveConflictSlot,
+      editorStateByFile,
+      onAnnotationAction,
+      onMeasureRow,
+      measurementKey: scopeKey,
+    }),
+    [
+      changingKey,
+      commentPlaceholder,
+      conflictedFiles,
+      diffScope,
+      diffStyle,
+      editorStateByFile,
+      expandedFiles,
+      inlineCommentsByFile,
+      onAnnotationAction,
+      onMeasureRow,
+      onToggleFile,
+      onViewFile,
+      ownerKey,
+      reserveConflictSlot,
+      rowActions,
+      rows,
+      scopeKey,
+      toggleDirectory,
+      viewMode,
+    ],
+  );
 
   return (
     <div className="flex h-full min-h-0 w-0 min-w-full max-w-full flex-1 flex-col overflow-hidden">
@@ -113,25 +140,57 @@ export const FileDiffList = memo(function FileDiffList({
           No files match "{listState.appliedSearchText.trim()}"
         </p>
       ) : (
-        <List
-          aria-label={listLabel}
-          tabIndex={0}
-          className="h-0 min-h-0 flex-1 overflow-x-hidden"
-          defaultHeight={400}
-          listRef={listRef}
-          rowComponent={FileListRowView}
-          rowCount={rows.length}
-          rowHeight={rowHeight}
-          rowKey={listRowKey}
-          rowProps={rowProps}
-          overscanCount={3}
-          onRowsRendered={onRowsRendered}
-          onScroll={onScroll}
-        />
+        <div
+          ref={setListContainer}
+          data-file-diff-list-viewport
+          className="h-0 min-h-0 flex-1 overflow-hidden"
+        >
+          <List
+            aria-label={listLabel}
+            tabIndex={0}
+            className="overflow-x-hidden"
+            style={listStyle}
+            defaultHeight={DEFAULT_LIST_HEIGHT}
+            listRef={listRef}
+            rowComponent={FileListRowView}
+            rowCount={rows.length}
+            rowHeight={rowHeight}
+            rowKey={listRowKey}
+            rowProps={rowProps}
+            overscanCount={3}
+            onRowsRendered={onRowsRendered}
+            onScroll={onScroll}
+          />
+        </div>
       )}
     </div>
   );
 });
+
+const DEFAULT_LIST_HEIGHT = 400;
+
+/**
+ * Tracks the pixel height of the list viewport while ignoring zero heights reported when a kept
+ * SessionView hides with `display: none`. Passing a pixel height to `react-window` keeps its rows
+ * mounted across session switches instead of unmounting and remounting the visible slice.
+ */
+function useRetainedListHeight(element: HTMLDivElement | null, fallbackHeight: number): number {
+  const [height, setHeight] = useState(fallbackHeight);
+  useLayoutEffect(() => {
+    if (!element) return;
+    const update = (next: number) => {
+      if (next > 0) setHeight((current) => (current === next ? current : next));
+    };
+    update(element.getBoundingClientRect().height);
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (entry) update(entry.contentRect.height);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return height;
+}
 
 const EMPTY_INLINE_COMMENTS: InlineCommentDraft[] = [];
 

@@ -706,13 +706,12 @@ test.each([OPENCODE_RUNTIME_DESCRIPTOR, CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME
       () => new Promise(() => {}),
     );
     connection.host.client.workspaceSessionStart = start;
-    const chat = (record: WorkspaceSession, visitKey: number) => (
+    const chat = (record: WorkspaceSession) => (
       <Harness>
         <WorkspaceSessionChat
           isActive
           workspace={workspace}
           record={record}
-          visitKey={visitKey}
           chatSettings={DEFAULT_CHAT_SETTINGS}
           reusablePrompts={[]}
           onToolRefresh={() => {}}
@@ -720,7 +719,7 @@ test.each([OPENCODE_RUNTIME_DESCRIPTOR, CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME
         />
       </Harness>
     );
-    const view = render(chat(entry, 0));
+    const view = render(chat(entry));
     try {
       const triggerNameFor = (modelId: string, effort: string, speed: string): string =>
         descriptor.kind === "opencode"
@@ -735,7 +734,7 @@ test.each([OPENCODE_RUNTIME_DESCRIPTOR, CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME
         [second, "high", "Fast", "20.0% used, 20K tokens"],
         [entry, "low", "Standard", "10.0% used, 10K tokens"],
       ] as const) {
-        view.rerender(chat(record, 1));
+        view.rerender(chat(record));
         expect(view.getByRole("combobox", { name: "Message composer" })).toBe(editor);
         expect(editor.getAttribute("aria-disabled")).toBe("false");
         expect(editor.getAttribute("contenteditable")).toBe("true");

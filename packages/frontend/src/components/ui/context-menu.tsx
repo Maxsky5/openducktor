@@ -1,11 +1,32 @@
 import * as ContextMenuPrimitive from "@radix-ui/react-context-menu";
 import { Check, ChevronRight } from "lucide-react";
+import { createContext, use } from "react";
 import type * as React from "react";
 import { isContextMenuKey } from "@/lib/context-menu-key";
 import { cn } from "@/lib/utils";
+import { useOverlayOpenState } from "./use-overlay-open-state";
 
-function ContextMenu(props: React.ComponentProps<typeof ContextMenuPrimitive.Root>) {
-  return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />;
+const ContextMenuMountedContext = createContext(true);
+
+function ContextMenu({
+  open,
+  onOpenChange,
+  ...props
+}: React.ComponentProps<typeof ContextMenuPrimitive.Root>) {
+  const { isOpen, mounted, handleOpenChange } = useOverlayOpenState({
+    open,
+    onOpenChange,
+  });
+  return (
+    <ContextMenuMountedContext value={mounted}>
+      <ContextMenuPrimitive.Root
+        data-slot="context-menu"
+        open={isOpen}
+        onOpenChange={handleOpenChange}
+        {...props}
+      />
+    </ContextMenuMountedContext>
+  );
 }
 
 function ContextMenuTrigger({
@@ -55,6 +76,7 @@ function ContextMenuContent({
   className,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Content>) {
+  if (!use(ContextMenuMountedContext) && !props.forceMount) return null;
   return (
     <ContextMenuPrimitive.Portal>
       <ContextMenuPrimitive.Content

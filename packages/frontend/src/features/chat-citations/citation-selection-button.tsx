@@ -1,5 +1,9 @@
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
+  useOnSessionViewHide,
+  useOnSessionViewShow,
+} from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import {
   type ChatCitationSelector,
   type ChatCitationSource,
   citationSourceLabel,
@@ -124,7 +128,19 @@ export const CitationSelectionButton = memo(function CitationSelectionButton({
   const { drafts, feedback } = useClientConnection();
   const [target, setTarget] = useState<SelectionTarget | null>(null);
   const [draft, setDraft] = useState<CommentDraft | null>(null);
+  const [draftHidden, setDraftHidden] = useState(false);
   const [comment, setComment] = useState("");
+
+  useOnSessionViewHide(
+    () => {
+      setTarget(null);
+      if (draft !== null) setDraftHidden(true);
+    },
+    { onUnmount: false },
+  );
+  useOnSessionViewShow(() => {
+    setDraftHidden(false);
+  });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -148,11 +164,15 @@ export const CitationSelectionButton = memo(function CitationSelectionButton({
   }, [containerRef]);
 
   // The passage keeps a mark while its comment box is open, since the field takes the selection.
-  useEffect(() => (draft === null ? undefined : showDraftPassage(draft.range)), [draft]);
+  useEffect(
+    () => (draft === null || draftHidden ? undefined : showDraftPassage(draft.range)),
+    [draft, draftHidden],
+  );
 
   const close = (): void => {
     setDraft(null);
     setComment("");
+    setDraftHidden(false);
   };
 
   const save = (open: CommentDraft): void => {
@@ -175,7 +195,7 @@ export const CitationSelectionButton = memo(function CitationSelectionButton({
     close();
   };
 
-  if (draft !== null) {
+  if (draft !== null && !draftHidden) {
     const { box } = draft;
     return createPortal(
       <section
@@ -202,7 +222,7 @@ export const CitationSelectionButton = memo(function CitationSelectionButton({
     );
   }
 
-  if (target === null) return null;
+  if (draft !== null || target === null) return null;
 
   return createPortal(
     <Button
@@ -226,6 +246,7 @@ export const CitationSelectionButton = memo(function CitationSelectionButton({
           target: source ? citationSourceLabel(source) : "this passage",
           box: placeCommentBox(range),
         });
+        setDraftHidden(false);
         target.root.ownerDocument.getSelection()?.removeAllRanges();
       }}
       data-testid="chat-citation-cite-button"

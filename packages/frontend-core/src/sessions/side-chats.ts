@@ -45,6 +45,9 @@ type SideChatOptions = {
 };
 
 const noSubscription = () => () => {};
+const EMPTY_DELEGATION_ALERTS: ReturnType<typeof delegationAlerts> extends Map<string, infer T>
+  ? T
+  : never = [];
 
 function sideChatBlockedReason(
   { parent, identity, hasMessages, readOnly }: SideChatOptions,
@@ -180,7 +183,7 @@ export function useSideChats(options: SideChatOptions) {
       canStopDelegation: !readOnly && key !== null && stopTargets.has(key),
       stopTargets,
       alertsByParent,
-      alerts: (key && alertsByParent.get(key)) || [],
+      alerts: (key && alertsByParent.get(key)) || EMPTY_DELEGATION_ALERTS,
       onOpen,
       tree,
       all,
@@ -228,7 +231,7 @@ export function childScope(chat: SideChat | undefined, parent?: ParentScope): Ch
   return {
     kind: chat && isSubagentChat(chat) ? "delegated" : "child",
     canStopDelegation: !!key && !chat.readOnly && !!parent?.stopTargets.has(key),
-    alerts: (key && parent?.alertsByParent.get(key)) || [],
+    alerts: (key && parent?.alertsByParent.get(key)) || EMPTY_DELEGATION_ALERTS,
   };
 }
 export type SideChatScope = ParentScope | ChildScope | null;

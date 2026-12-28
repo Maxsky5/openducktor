@@ -1,10 +1,11 @@
 "use client";
 
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
-import { createContext, use, useState } from "react";
+import { createContext, use } from "react";
 import type * as React from "react";
 
 import { cn } from "@/lib/utils";
+import { useOverlayOpenState } from "./use-overlay-open-state";
 
 /** The settings of the nearest provider, so a nested provider with the same settings is skipped. */
 const ProviderSettingsContext = createContext<string | null>(null);
@@ -14,18 +15,23 @@ const ProviderSettingsContext = createContext<string | null>(null);
  * settings renders only its children, so each tooltip group does not add its own provider.
  */
 function TooltipProvider({
-  delayDuration = 80,
+  delayDuration,
   skipDelayDuration,
   disableHoverableContent,
   children,
 }: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
-  const settings = `${delayDuration}|${skipDelayDuration ?? ""}|${disableHoverableContent ?? false}`;
+  const hasExplicitSettings =
+    delayDuration !== undefined ||
+    skipDelayDuration !== undefined ||
+    disableHoverableContent !== undefined;
+  const resolvedDelayDuration = delayDuration ?? 80;
+  const settings = `${resolvedDelayDuration}|${skipDelayDuration ?? ""}|${disableHoverableContent ?? false}`;
   const inherited = use(ProviderSettingsContext);
-  if (inherited === settings) return children;
+  if (inherited !== null && (!hasExplicitSettings || inherited === settings)) return children;
   return (
     <ProviderSettingsContext value={settings}>
       <TooltipPrimitive.Provider
-        delayDuration={delayDuration}
+        delayDuration={resolvedDelayDuration}
         skipDelayDuration={skipDelayDuration}
         disableHoverableContent={disableHoverableContent}
       >
@@ -50,18 +56,18 @@ function Tooltip({
   onOpenChange,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Root>) {
-  const [opened, setOpened] = useState(Boolean(defaultOpen));
-  if (open && !opened) setOpened(true);
+  const { isOpen, mounted, handleOpenChange } = useOverlayOpenState({
+    open,
+    defaultOpen,
+    onOpenChange,
+    blockOpenWhileHidden: true,
+  });
   return (
-    <ContentMountedContext value={opened || Boolean(open)}>
+    <ContentMountedContext value={mounted}>
       <TooltipPrimitive.Root
         data-slot="tooltip"
-        open={open}
-        defaultOpen={defaultOpen}
-        onOpenChange={(next) => {
-          if (next) setOpened(true);
-          onOpenChange?.(next);
-        }}
+        open={isOpen}
+        onOpenChange={handleOpenChange}
         {...props}
       />
     </ContentMountedContext>

@@ -14,7 +14,7 @@ import {
   Upload,
   Workflow,
 } from "lucide-react";
-import { type ReactElement, useState } from "react";
+import { memo, type ReactElement, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { cn } from "@/lib/utils";
 import { useWorkspaceState } from "@/state";
@@ -76,7 +76,7 @@ const draftReadiness = ({
 };
 
 /** The name of a workflow and its board columns in order. */
-function NameCell({
+const NameCell = memo(function NameCell({
   entry,
   isDefault,
 }: {
@@ -132,10 +132,14 @@ function NameCell({
       </div>
     </div>
   );
-}
+});
 
 /** The state of a workflow, and under it the version and the check result of a draft. */
-function StatusCell({ entry }: { entry: WorkflowLibraryEntry }): ReactElement {
+const StatusCell = memo(function StatusCell({
+  entry,
+}: {
+  entry: WorkflowLibraryEntry;
+}): ReactElement {
   const { pill, version } = workflowListStatus({
     builtin: entry.source === "builtin",
     hasDraft: entry.draft !== null,
@@ -155,7 +159,7 @@ function StatusCell({ entry }: { entry: WorkflowLibraryEntry }): ReactElement {
       ) : null}
     </div>
   );
-}
+});
 
 const AVAILABILITY_ICONS = { all: Globe, only: ListChecks, except: ListX } as const;
 
@@ -396,12 +400,15 @@ export function WorkflowList({
   duplicatingId: string | null;
   commands: WorkflowRowCommands;
 }): ReactElement {
-  const ordered = [
-    ...entries.filter(({ source }) => source === "builtin"),
-    ...entries
-      .filter(({ source }) => source === "custom")
-      .sort((left, right) => left.name.localeCompare(right.name)),
-  ];
+  const ordered = useMemo(
+    () => [
+      ...entries.filter(({ source }) => source === "builtin"),
+      ...entries
+        .filter(({ source }) => source === "custom")
+        .sort((left, right) => left.name.localeCompare(right.name)),
+    ],
+    [entries],
+  );
   const repositories = useWorkflowRepositories();
   const rows = repositories
     ? filterWorkflowRows({ entries: ordered, model: repositories, workspaceId })

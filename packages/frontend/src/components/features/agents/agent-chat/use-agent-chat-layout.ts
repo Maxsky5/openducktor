@@ -70,11 +70,10 @@ export const resizeComposerEditorElement = (
   readContentHeight: (editor: ComposerResizableElement) => number = readRenderedContentHeight,
 ): void => {
   const resolvedSerializedDraftText = serializedDraftText ?? editor.textContent ?? "";
-  const currentHeight = readComposerEditorHeight(editor, previousHeightPx);
   if (resolvedSerializedDraftText.length === 0) {
     const nextHeight = COMPOSER_EDITOR_MIN_HEIGHT_PX;
-    const didHeightChange = Math.abs(currentHeight - nextHeight) > 0.5;
-    if (didHeightChange) {
+    const inlineHeight = readInlineHeightPx(editor.style.height);
+    if (inlineHeight === null || Math.abs(inlineHeight - nextHeight) > 0.5) {
       editor.style.height = `${nextHeight}px`;
     }
     if (editor.style.overflowY !== "hidden") {
@@ -83,6 +82,7 @@ export const resizeComposerEditorElement = (
     return;
   }
 
+  const currentHeight = readComposerEditorHeight(editor, previousHeightPx);
   const previousInlineHeight = editor.style.height;
   editor.style.height = "auto";
   const layout = computeComposerEditorLayout(readContentHeight(editor), editor.scrollHeight);

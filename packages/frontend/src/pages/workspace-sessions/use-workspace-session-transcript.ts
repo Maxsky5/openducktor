@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { deriveAgentChatReadiness } from "@openducktor/frontend-core/sessions/send/agent-chat-readiness";
 import { resolveAgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-presentation";
 import { useFailedTranscriptAction } from "@openducktor/frontend-core/sessions/transcript/use-failed-transcript-action";
@@ -43,11 +44,16 @@ export function useWorkspaceSessionTranscript({
   suppressLoadingNotice?: boolean;
 }) {
   const { workspaceId } = workspace;
+  const chatRef = useMemo(
+    () => ({ kind: "workspace_session" as const, workspaceId, sessionId }),
+    [sessionId, workspaceId],
+  );
+  const scope = useMemo(() => ({ kind: "repository" as const, workspaceId }), [workspaceId]);
   const session = useRuntimeHandoffTranscript({
     session: state.transcriptSession,
-    chat: { kind: "workspace_session", workspaceId, sessionId },
+    chat: chatRef,
     workspaceId,
-    scope: { kind: "repository", workspaceId },
+    scope,
     links,
   });
   const presentation = useAgentChatPresentation({
@@ -69,34 +75,58 @@ export function useWorkspaceSessionTranscript({
     loadHistory,
     reloadReadModel: readModel.reloadSessionReadModel,
   });
-  const readiness = deriveAgentChatReadiness({
-    transcriptState: state.transcriptState,
-    runtimeReadiness,
-    runtimeBlockedAction: presentation.runtimeBlockedAction,
-    failedTranscriptAction: recovery.action,
-  });
-  let notice =
-    suppressLoadingNotice && readiness.transcriptNotice?.severity === "loading"
-      ? null
-      : readiness.transcriptNotice;
-  if (state.targetFault) {
-    notice = {
-      kind: "session_failed",
-      severity: "error",
-      title: "Workspace Session target mismatch",
-      description: state.targetFault.message,
-    };
-    if (recovery.action) notice.action = recovery.action;
-  }
-  notice ??= branchNaming;
-  const transcript = resolveAgentChatTranscriptPresentation({
-    workspaceId,
-    sessionKey: state.sessionKey,
-    session: presentation.transcriptSession,
-    target: state.transcriptTarget,
-    state: state.transcriptState,
-    notice,
-  });
+  const readiness = useMemo(
+    () =>
+      deriveAgentChatReadiness({
+        transcriptState: state.transcriptState,
+        runtimeReadiness,
+        runtimeBlockedAction: presentation.runtimeBlockedAction,
+        failedTranscriptAction: recovery.action,
+      }),
+    [presentation.runtimeBlockedAction, recovery.action, runtimeReadiness, state.transcriptState],
+  );
+  const targetFaultMessage = state.targetFault?.message ?? null;
+  const notice = useMemo(() => {
+    let next =
+      suppressLoadingNotice && readiness.transcriptNotice?.severity === "loading"
+        ? null
+        : readiness.transcriptNotice;
+    if (targetFaultMessage !== null) {
+      next = {
+        kind: "session_failed",
+        severity: "error",
+        title: "Workspace Session target mismatch",
+        description: targetFaultMessage,
+      };
+      if (recovery.action) next.action = recovery.action;
+    }
+    return next ?? branchNaming;
+  }, [
+    branchNaming,
+    readiness.transcriptNotice,
+    recovery.action,
+    suppressLoadingNotice,
+    targetFaultMessage,
+  ]);
+  const transcript = useMemo(
+    () =>
+      resolveAgentChatTranscriptPresentation({
+        workspaceId,
+        sessionKey: state.sessionKey,
+        session: presentation.transcriptSession,
+        target: state.transcriptTarget,
+        state: state.transcriptState,
+        notice,
+      }),
+    [
+      notice,
+      presentation.transcriptSession,
+      state.sessionKey,
+      state.transcriptState,
+      state.transcriptTarget,
+      workspaceId,
+    ],
+  );
   return {
     readiness,
     transcript,

@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useCallback, useState } from "react";
+import { memo, type ReactElement, type ReactNode, useCallback, useState } from "react";
 import { ArrowUpRightFromSquare } from "lucide-react";
 import { ShortcutText } from "@/features/shortcuts/shortcut-controls";
 import { TaskServerPortsMenu } from "@/components/features/processes/task-server-links";
@@ -106,7 +106,7 @@ function AgentStudioQuickActionsMenu({
   );
 }
 
-export function AgentStudioHeader({
+export const AgentStudioHeader = memo(function AgentStudioHeader({
   model,
   mcpControl = null,
   repoActions,
@@ -163,4 +163,4 @@ export function AgentStudioHeader({
       viewControls={viewControls}
     />
   );
-}
+});

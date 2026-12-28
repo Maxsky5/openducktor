@@ -1,49 +1,32 @@
-import { createElement, type Context, type ReactNode, useContext, useMemo } from "react";
 import { UNSAFE_LocationContext } from "react-router";
-import {
-  ActiveWorkspaceContext,
-  DocumentStateContext,
-  TasksStateContext,
-  TaskControlContext,
-  TaskSnapshotContext,
-} from "@openducktor/frontend-core/app-state/app-state-contexts";
-import {
-  ChecksStateContext,
-  WorkspaceBranchStateContext,
-  WorkspaceStateContext,
-} from "@/state/app-state-contexts";
 import {
   AgentOperationsContext,
   AgentSessionHistoryLoadContext,
   AgentSessionReadModelStateContext,
   AgentSessionsContext,
 } from "@openducktor/frontend-core/sessions/session-contexts";
+import {
+  type ContextBinding,
+  useContextBinding,
+  useWorkspaceScopeBindings,
+} from "@/state/workspace-scope-bindings";
 
-export type SessionViewScope = readonly ((children: ReactNode) => ReactNode)[];
+export type SessionViewScope = readonly ContextBinding[];
 
 /** Bind a kept view to the workspace and address that its operations own. */
 export function useSessionViewScope(): SessionViewScope {
+  const location = useContextBinding(UNSAFE_LocationContext);
+  const workspaceScope = useWorkspaceScopeBindings();
+  const agentOperations = useContextBinding(AgentOperationsContext);
+  const agentSessions = useContextBinding(AgentSessionsContext);
+  const agentSessionReadModelState = useContextBinding(AgentSessionReadModelStateContext);
+  const agentSessionHistoryLoad = useContextBinding(AgentSessionHistoryLoadContext);
   return [
-    useBinding(UNSAFE_LocationContext),
-    useBinding(ActiveWorkspaceContext),
-    useBinding(WorkspaceStateContext),
-    useBinding(WorkspaceBranchStateContext),
-    useBinding(TasksStateContext),
-    useBinding(TaskSnapshotContext),
-    useBinding(TaskControlContext),
-    useBinding(ChecksStateContext),
-    useBinding(DocumentStateContext),
-    useBinding(AgentOperationsContext),
-    useBinding(AgentSessionsContext),
-    useBinding(AgentSessionReadModelStateContext),
-    useBinding(AgentSessionHistoryLoadContext),
+    location,
+    ...workspaceScope,
+    agentOperations,
+    agentSessions,
+    agentSessionReadModelState,
+    agentSessionHistoryLoad,
   ];
-}
-
-function useBinding<T>(context: Context<T>): (children: ReactNode) => ReactNode {
-  const value = useContext(context);
-  return useMemo(
-    () => (children) => createElement(context.Provider, { value }, children),
-    [context, value],
-  );
 }

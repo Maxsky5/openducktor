@@ -36,10 +36,9 @@ type VisibleSessionControls = {
   hideView: (viewId: string) => void;
   /** The published target, for an event handler that must not render on each change. */
   readVisible: () => VisibleSession | null;
-};
-type VisibleSessionStore = VisibleSessionControls & {
   subscribe: (listener: () => void) => () => void;
 };
+type VisibleSessionStore = VisibleSessionControls;
 
 /**
  * The provider value never changes, so a published target renders only the components that read

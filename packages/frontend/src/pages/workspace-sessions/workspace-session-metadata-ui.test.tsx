@@ -1,3 +1,16 @@
+import { SessionNavigationTestProvider } from "@/components/layout/sidebar/session-navigation.test-provider";
+import {
+  SessionViewContext,
+  SessionViewVisibilityBusContext,
+  type SessionViewVisibilityBus,
+} from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import { CommandPaletteRegistryProvider } from "@/features/command-palette/command-palette-registry";
+import {
+  type CommandPaletteRegistry,
+  CommandPaletteRegistryContext,
+} from "@/features/command-palette/command-palette-registry-context";
+import { commandDefinition } from "@/features/shortcuts/catalogue";
+import { resolvePageCommand } from "@/features/shortcuts/command-resolution";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import {
   TEST_RUNNER_ID,
@@ -11,7 +24,7 @@ import {
   type WorkspaceSession,
 } from "@openducktor/contracts";
 import { fireEvent, render, waitFor } from "@testing-library/react";
-import { act } from "react";
+import { act, use } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { WorkspaceSessionHistoryDialog } from "./workspace-session-history-dialog";
@@ -464,6 +477,69 @@ describe("Workspace Session metadata UI", () => {
         timeout: 800,
       });
       expect(view.queryByRole("dialog", { name: "Rename session" })).toBeNull();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("hiding the session view excludes header commands immediately even while SessionViewContext stays active", () => {
+    let shown = true;
+    const bus: SessionViewVisibilityBus = {
+      isShown: () => shown,
+      subscribeHide: () => () => {},
+      subscribeShow: () => () => {},
+    };
+    let registry: CommandPaletteRegistry | null = null;
+    function RegistryProbe(): null {
+      registry = use(CommandPaletteRegistryContext);
+      return null;
+    }
+    const view = render(
+      <SessionNavigationTestProvider>
+        <CommandPaletteRegistryProvider>
+          <RegistryProbe />
+          <SessionViewContext value={{ id: "view-1", isActive: true }}>
+            <SessionViewVisibilityBusContext value={bus}>
+              <WorkspaceSessionHeader
+                repoActions={null}
+                viewControls={null}
+                onArchive={() => {}}
+                isArchiving={false}
+                workspace={{
+                  workspaceId: "A",
+                  workspaceName: "Workspace",
+                  checkout: testWorkspaceRecordCheckout("/repo"),
+                }}
+                record={record()}
+              />
+            </SessionViewVisibilityBusContext>
+          </SessionViewContext>
+        </CommandPaletteRegistryProvider>
+      </SessionNavigationTestProvider>,
+    );
+    try {
+      const readRegistry = (): CommandPaletteRegistry => {
+        if (!registry) throw new Error("Expected CommandPaletteRegistry.");
+        return registry;
+      };
+      const unreadDef = commandDefinition("chat-unread");
+      if (!unreadDef) throw new Error("Expected chat-unread command definition.");
+      const ownerWhileShown = resolvePageCommand(
+        readRegistry().pageCommands,
+        unreadDef,
+        document.body,
+        { palette: false, typing: false },
+      );
+      expect(ownerWhileShown?.id).toBe("chat-unread");
+
+      shown = false;
+      const ownerWhileHidden = resolvePageCommand(
+        readRegistry().pageCommands,
+        unreadDef,
+        document.body,
+        { palette: false, typing: false },
+      );
+      expect(ownerWhileHidden).toBeNull();
     } finally {
       view.unmount();
     }

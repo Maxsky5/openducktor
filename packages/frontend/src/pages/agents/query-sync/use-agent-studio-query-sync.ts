@@ -67,7 +67,7 @@ export function useAgentStudioQuerySync({
     activeWorkspaceId,
     routeState,
   );
-  const { navigation, setNavigation, updateQuery } = useNavigationUrlSync({
+  const { navigation, setNavigation, updateQuery, writeQueryNow } = useNavigationUrlSync({
     workspaceId: activeWorkspaceId,
     initialNavigation,
     locationKey,
@@ -109,6 +109,7 @@ export function useAgentStudioQuerySync({
     navigationPersistenceError: agentStudioStateError,
     retryNavigationPersistence: retryAgentStudioStateLoad,
     updateQuery,
+    writeQueryNow,
   } satisfies {
     taskIdParam: string;
     sessionExternalIdParam: string | null;
@@ -121,6 +122,7 @@ export function useAgentStudioQuerySync({
     navigationPersistenceError: Error | null;
     retryNavigationPersistence: () => void;
     updateQuery: (updates: AgentStudioQueryUpdate) => void;
+    writeQueryNow: (updates: AgentStudioQueryUpdate) => void;
   };
 }
 

@@ -182,18 +182,23 @@ function useAgentStudioHandoffTranscript({
       : null,
     selectedSessionIdentity,
   );
+  const handoffScope = useMemo(
+    () =>
+      handoff
+        ? {
+            kind: "workflow" as const,
+            workspaceId: handoff.chat.workspaceId,
+            taskId: handoff.chat.taskId,
+            role: handoff.chat.role,
+          }
+        : null,
+    [handoff],
+  );
   const handoffTranscript = useRuntimeHandoffTranscript({
     session: rawTranscriptSession,
     chat: handoff?.chat,
     workspaceId: workspace?.workspaceId ?? null,
-    scope: handoff
-      ? {
-          kind: "workflow",
-          workspaceId: handoff.chat.workspaceId,
-          taskId: handoff.chat.taskId,
-          role: handoff.chat.role,
-        }
-      : null,
+    scope: handoffScope,
     links: handoff?.links,
   });
   const historicalRuntimeReason =
@@ -487,9 +492,17 @@ export function useAgentStudioChatModel({
     [draftPersistence, draftStateKey],
   );
   const onResumeSession = sessionActions.onResumeSession;
+  const pendingSendOwner = useMemo(
+    () => resolvePendingSendOwner(composer.workspaceId, selectedSession.taskId),
+    [composer.workspaceId, selectedSession.taskId],
+  );
+  const citationOwner = useMemo(
+    () => toCitationOwner(composer.workspaceId, draftSession),
+    [composer.workspaceId, draftSession],
+  );
   const pendingSendContext = usePendingSendContext({
-    owner: resolvePendingSendOwner(composer.workspaceId, selectedSession.taskId),
-    citationOwner: toCitationOwner(composer.workspaceId, draftSession),
+    owner: pendingSendOwner,
+    citationOwner,
     workingDirectory: selectedSessionIdentity?.workingDirectory ?? null,
     onSend: sessionActions.messageDelivery.onSend,
     visibility: documentVisibility,
@@ -665,15 +678,20 @@ export function useAgentStudioChatModel({
     sessionActions.stopAgentSession,
   ]);
 
+  const forkScope = useMemo(
+    () =>
+      resolveTaskSessionForkScope(
+        activeWorkspace?.workspaceId ?? null,
+        selectedSession.taskId,
+        selectedSession.role,
+      ),
+    [activeWorkspace?.workspaceId, selectedSession.role, selectedSession.taskId],
+  );
   const fork = useTaskSessionFork({
     runtimeProfileId: selectedSessionState.loadedSession?.runtimeProfileId,
     workspaceId: activeWorkspace?.workspaceId ?? null,
     identity: selectedSessionIdentity,
-    scope: resolveTaskSessionForkScope(
-      activeWorkspace?.workspaceId ?? null,
-      selectedSession.taskId,
-      selectedSession.role,
-    ),
+    scope: forkScope,
     disabledReason: sessionForkDisabledReason({
       runtimeReadiness,
       interactionEnabled: chatReadiness.interactionEnabled,

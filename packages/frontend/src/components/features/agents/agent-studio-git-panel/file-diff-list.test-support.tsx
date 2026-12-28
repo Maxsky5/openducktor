@@ -320,12 +320,14 @@ export function installMeasuredRows({
         act(() => {
           for (const observer of observers) {
             const entries = Array.from(observer.elements, (element) => {
-              const isList = element.getAttribute("role") === "list";
-              const height = rowHeight(element);
+              const isList =
+                element.getAttribute("role") === "list" ||
+                element.hasAttribute("data-file-diff-list-viewport");
+              const height = isList ? listHeight : rowHeight(element);
               const boxSize = { blockSize: height, inlineSize: width };
               return {
                 target: element,
-                contentRect: new DOMRect(0, 0, width, isList ? listHeight : height),
+                contentRect: new DOMRect(0, 0, width, height),
                 borderBoxSize: [boxSize],
                 contentBoxSize: [boxSize],
                 devicePixelContentBoxSize: [boxSize],
@@ -336,7 +338,13 @@ export function installMeasuredRows({
         });
         for (const observer of observers) {
           for (const element of observer.elements) {
-            if (element.getAttribute("role") === "list") fireEvent.scroll(element);
+            const listElement =
+              element.getAttribute("role") === "list"
+                ? element
+                : element.hasAttribute("data-file-diff-list-viewport")
+                  ? element.querySelector<HTMLElement>('[role="list"]')
+                  : null;
+            if (listElement) fireEvent.scroll(listElement);
           }
         }
       }

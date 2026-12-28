@@ -10,7 +10,11 @@ import {
   CommandPaletteContext,
   useCommandPalettePageCommands,
 } from "@/features/command-palette/command-palette-context";
-import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import {
+  useOnSessionViewHide,
+  useSessionViewActive,
+  useSessionViewShown,
+} from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { useDndContext, useDroppable } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -23,7 +27,6 @@ import {
   type ReactNode,
   type RefObject,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -41,10 +44,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { horizontalTabSortTransition } from "@/components/ui/use-horizontal-sortable-tabs";
 import { TerminalRestartButton, TerminalStatusMessages } from "@/features/terminals";
-import {
-  useOnSessionViewHide,
-  useSessionViewShown,
-} from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { terminalTabLifecycle } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
 import { cn } from "@/lib/utils";
 import {
@@ -117,19 +116,19 @@ const TAB_TOOLTIP_SIDES = { right: "left", bottom: "top" } satisfies Record<
 >;
 
 /** One panel of a session page: a tab strip and the selected tab content. */
-export const SessionPanel = memo(function SessionPanel({
+/**
+ * Registers panel keyboard/command-palette actions and focus transitions in its own leaf component
+ * so toggling `useSessionViewActive()` does not re-render `SessionPanel`, its tabs, or its body.
+ */
+function SessionPanelEffects({
   model,
-  toolTabs: pageToolTabs,
-  isShown = true,
-}: SessionPanelProps): ReactElement {
-  const viewTabs = use(SessionPanelViewTabsContext);
-  const toolTabs = useMemo(
-    () => (viewTabs ? { ...pageToolTabs, ...viewTabs } : pageToolTabs),
-    [pageToolTabs, viewTabs],
-  );
-  // The content stays mounted with its kept view and hides with it, so a switch paints the panel
-  // without a mount. A dialog that stays open closes when its view hides.
-  const root = useRef<HTMLDivElement>(null);
+  isShown,
+  root,
+}: {
+  model: SessionPanelModel;
+  isShown: boolean;
+  root: RefObject<HTMLDivElement | null>;
+}): null {
   const shortcutActive = useSessionViewActive();
   const { activeKind } = model;
   const focusesTab =
@@ -147,7 +146,7 @@ export const SessionPanel = memo(function SessionPanel({
       model.contentFocus.done();
     });
     return () => cancelAnimationFrame(frame);
-  }, [tabFocus, isShown, shortcutActive, model.contentFocus]);
+  }, [tabFocus, isShown, shortcutActive, model.contentFocus, root]);
   const pendingShortcutClose = useRef<string | null>(null);
   const runPageCommand = use(CommandPaletteContext)?.runPageCommand;
   useOnSessionViewHide(() => {
@@ -182,7 +181,7 @@ export const SessionPanel = memo(function SessionPanel({
       cancelAnimationFrame(frame);
       stopListening();
     };
-  }, [model.tabs, shortcutActive, runPageCommand]);
+  }, [model.tabs, shortcutActive, runPageCommand, root]);
   const moves = useSessionPanelMoves();
   const focusedCommands =
     shortcutActive && isShown
@@ -232,11 +231,26 @@ export const SessionPanel = memo(function SessionPanel({
         ]
       : [];
   useCommandPalettePageCommands(focusedCommands);
+  return null;
+}
+
+export const SessionPanel = memo(function SessionPanel({
+  model,
+  toolTabs: pageToolTabs,
+  isShown = true,
+}: SessionPanelProps): ReactElement {
+  const viewTabs = use(SessionPanelViewTabsContext);
+  const toolTabs = useMemo(
+    () => (viewTabs ? { ...pageToolTabs, ...viewTabs } : pageToolTabs),
+    [pageToolTabs, viewTabs],
+  );
+  const root = useRef<HTMLDivElement>(null);
   const hasTerminalTabs = model.tabs.some((tab) => tab.kind === "terminal");
   const showsTerminalStatus = model.panel === "bottom" || hasTerminalTabs;
   return (
     <ShortcutScope owners={[model.tabIdBase]}>
       <TooltipProvider>
+        <SessionPanelEffects model={model} isShown={isShown} root={root} />
         <Tabs
           ref={root}
           data-panel-owner={model.tabIdBase}
@@ -245,9 +259,7 @@ export const SessionPanel = memo(function SessionPanel({
           data-testid={`session-panel-${model.panel}`}
           className="flex h-full min-h-0 flex-col gap-0 overflow-hidden bg-panel"
         >
-          <SessionViewShownActivity>
-            {isShown && <SessionPanelTabStrip model={model} toolTabs={toolTabs} />}
-          </SessionViewShownActivity>
+          {isShown ? <SessionPanelTabStrip model={model} toolTabs={toolTabs} /> : null}
           {showsTerminalStatus ? <TerminalStatusMessages terminals={model.terminals} /> : null}
           <SessionPanelBody model={model} toolTabs={toolTabs} isShown={isShown} />
         </Tabs>
@@ -256,7 +268,7 @@ export const SessionPanel = memo(function SessionPanel({
   );
 });
 
-function SessionPanelBody({
+const SessionPanelBody = memo(function SessionPanelBody({
   model,
   toolTabs,
   isShown,
@@ -275,34 +287,32 @@ function SessionPanelBody({
   );
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden">
-      <SessionViewShownActivity>
-        {isShown &&
-          model.tabs.map((tab) => (
-            <PanelTabContent
-              // The preview tab keeps its view while it shows another file and when it is kept.
-              key={tab.kind === "file" ? (tab.viewKey ?? tab.id) : tab.id}
-              tab={tab}
-              isSelected={tab.id === model.selectedTabId}
-              model={model}
-              toolTabs={toolTabs}
-            />
-          ))}
-        {isShown && isEmpty && !isLoadingEmptyBottom ? (
-          <PanelLauncher model={model} isSelected entryId={null} />
-        ) : null}
-        {isShown && isLoadingEmptyBottom ? (
-          <p
-            role="status"
-            className="flex h-full items-center justify-center text-sm text-muted-foreground"
-          >
-            Loading terminals...
-          </p>
-        ) : null}
-      </SessionViewShownActivity>
+      {isShown &&
+        model.tabs.map((tab) => (
+          <PanelTabContent
+            // The preview tab keeps its view while it shows another file and when it is kept.
+            key={tab.kind === "file" ? (tab.viewKey ?? tab.id) : tab.id}
+            tab={tab}
+            isSelected={tab.id === model.selectedTabId}
+            model={model}
+            toolTabs={toolTabs}
+          />
+        ))}
+      {isShown && isEmpty && !isLoadingEmptyBottom ? (
+        <PanelLauncher model={model} isSelected entryId={null} />
+      ) : null}
+      {isShown && isLoadingEmptyBottom ? (
+        <p
+          role="status"
+          className="flex h-full items-center justify-center text-sm text-muted-foreground"
+        >
+          Loading terminals...
+        </p>
+      ) : null}
       <SessionTerminalSurface model={surfaceModel} />
     </div>
   );
-}
+});
 
 function PanelTabContent({
   tab,
@@ -347,16 +357,18 @@ function PanelTabContent({
     );
   }
   const content =
-    tab.kind === "browser"
-      ? (model.browserTabView?.({
+    tab.kind === "browser" ? (
+      <SessionViewShownActivity>
+        {model.browserTabView?.({
           tab,
           // A closed panel keeps its content mounted but hides it, so the page shows no surface.
           isShown: isSelected && model.presence !== "closed",
           addressFocusRequest: addressFocusRequestOf(model, tab),
-        }) ?? null)
-      : isToolTabKind(tab.kind) || isViewTabKind(tab.kind)
-        ? (toolTabs?.[tab.kind]?.content ?? null)
-        : null;
+        }) ?? null}
+      </SessionViewShownActivity>
+    ) : isToolTabKind(tab.kind) || isViewTabKind(tab.kind) ? (
+      (toolTabs?.[tab.kind]?.content ?? null)
+    ) : null;
   if (PANEL_TAB_KIND_RULES[tab.kind].keepMounted) {
     return (
       <TabsContent value={tab.id} {...ids} forceMount hidden={!isSelected} className={className}>
@@ -446,9 +458,22 @@ const addressFocusRequestOf = (model: SessionPanelModel, tab: ResolvedPanelTab):
     ? model.browserAddressFocus.request
     : 0;
 
-function SessionPanelTabStrip({ model, toolTabs }: SessionPanelProps): ReactElement {
-  const shortcut = useShortcutLabel(model.panel === "bottom" ? "new-bottom-tab" : "new-right-tab");
+function AddTabShortcutBadge({ panel }: { panel: PanelId }): ReactElement | null {
+  const shortcut = useShortcutLabel(panel === "bottom" ? "new-bottom-tab" : "new-right-tab");
   const shortcutActive = useSessionViewActive();
+  if (!shortcutActive || !shortcut) return null;
+  return (
+    <>
+      {" "}
+      <span className="ml-1 font-mono text-xs opacity-75">{shortcut}</span>
+    </>
+  );
+}
+
+const SessionPanelTabStrip = memo(function SessionPanelTabStrip({
+  model,
+  toolTabs,
+}: SessionPanelProps): ReactElement {
   const hostClient = useHostClient();
   const stripData: PanelDragData = { type: "strip", panel: model.panel };
   const { setNodeRef } = useDroppable({ id: `strip:${model.panel}`, data: stripData });
@@ -462,6 +487,7 @@ function SessionPanelTabStrip({ model, toolTabs }: SessionPanelProps): ReactElem
     // Only scroll the strip. Scrolling its ancestors can move the Back button off a narrow screen.
     const reveal = () => {
       const area = strip.getBoundingClientRect();
+      if (area.width === 0 && area.height === 0) return;
       const tab = selected.getBoundingClientRect();
       if (tab.left < area.left || tab.width > area.width) strip.scrollLeft += tab.left - area.left;
       else if (tab.right > area.right) strip.scrollLeft += tab.right - area.right;
@@ -553,12 +579,7 @@ function SessionPanelTabStrip({ model, toolTabs }: SessionPanelProps): ReactElem
         </TooltipTrigger>
         <TooltipContent side={PANEL_TOOLTIP_SIDE}>
           New tab
-          {shortcutActive && shortcut ? (
-            <>
-              {" "}
-              <span className="ml-1 font-mono text-xs opacity-75">{shortcut}</span>
-            </>
-          ) : null}
+          <AddTabShortcutBadge panel={model.panel} />
         </TooltipContent>
       </Tooltip>
       {controller &&
@@ -582,14 +603,14 @@ function SessionPanelTabStrip({ model, toolTabs }: SessionPanelProps): ReactElem
       ) : null}
     </div>
   );
-}
+});
 
 type ScrollEdges = { start: boolean; end: boolean };
 
 /** Tells which ends of a horizontal scroll area have hidden content. */
 function useScrollEdges(scrollRef: RefObject<HTMLDivElement | null>): ScrollEdges {
   const [edges, setEdges] = useState<ScrollEdges>({ start: false, end: false });
-  useLayoutEffect(() => {
+  useEffect(() => {
     const strip = scrollRef.current;
     if (!strip) return;
     const update = (): void => {

@@ -10,7 +10,9 @@ import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import { useCommandPalettePageCommands } from "@/features/command-palette/command-palette-context";
 import {
   SessionViewContext,
+  useOnSessionViewShow,
   useSessionViewActive,
+  useSessionViewShownReader,
 } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import {
   createTerminalChatBindingKey,
@@ -333,11 +335,13 @@ export function AgentChatComposer({
     void handleSubmit(primaryMode);
   }, [handleSubmit, primaryMode]);
   const shortcutActive = useSessionViewActive();
+  const isViewShown = useSessionViewShownReader();
   useCommandPalettePageCommands(
     shortcutActive
       ? [
           {
             id: "session-send" as const,
+            isVisible: isViewShown,
             keywords: ["submit", "send"],
             target: { kind: "session", key: model.displayedSessionKey ?? "draft" },
             disabledReason: () =>
@@ -346,6 +350,7 @@ export function AgentChatComposer({
           },
           {
             id: "session-stop" as const,
+            isVisible: isViewShown,
             keywords: ["stop", "interrupt"],
             target: { kind: "session", key: model.displayedSessionKey ?? "draft" },
             disabledReason: () => (model.canStopSession ? null : "No run can be stopped."),
@@ -353,6 +358,7 @@ export function AgentChatComposer({
           },
           {
             id: "session-attach" as const,
+            isVisible: isViewShown,
             keywords: ["files", "attachment"],
             target: { kind: "session", key: model.displayedSessionKey ?? "draft" },
             disabledReason: () =>
@@ -895,11 +901,12 @@ function useAgentChatComposerFocus({
   const composerAutofocusStateRef = useRef<ReturnType<typeof createComposerAutofocusState> | null>(
     null,
   );
+  const isViewShown = useSessionViewShownReader();
 
   const focusComposerEditor = useCallback(
     (focusTarget?: AgentChatComposerFocusTarget | null): boolean => {
       const editor = composerEditorRef.current;
-      if (!editor?.isConnected) return false;
+      if (!editor?.isConnected || !isViewShown()) return false;
       if (focusTarget) {
         const segment = editor.querySelector<HTMLElement>(
           `[data-text-segment-id="${CSS.escape(focusTarget.segmentId)}"]`,
@@ -912,7 +919,7 @@ function useAgentChatComposerFocus({
       focusEditorEnd(editor);
       return editor.contains(editor.ownerDocument.activeElement);
     },
-    [composerEditorRef],
+    [composerEditorRef, isViewShown],
   );
 
   const scheduleComposerFocus = useCallback(
@@ -940,12 +947,26 @@ function useAgentChatComposerFocus({
     [composerEditorRef],
   );
 
-  useLayoutEffect(() => {
+  const runAutofocus = useCallback((): void => {
     if (composerAutofocusStateRef.current === null) {
       composerAutofocusStateRef.current = createComposerAutofocusState();
     }
 
     const composerAutofocusState = composerAutofocusStateRef.current;
+    if (!isViewShown()) {
+      if (
+        displayedSessionKey &&
+        composerAutofocusState.lastDisplayedSessionKey !== displayedSessionKey
+      ) {
+        composerAutofocusStateRef.current = {
+          lastDisplayedSessionKey: displayedSessionKey,
+          pendingAutofocusSessionKey: displayedSessionKey,
+          waitAnchor: null,
+        };
+      }
+      return;
+    }
+
     const isComposerInteractive = !isComposerInputDisabled;
     const activeElement = globalThis.document?.activeElement ?? null;
     const focusInsideComposer = isFocusInsideComposer(activeElement);
@@ -964,7 +985,23 @@ function useAgentChatComposerFocus({
             waitAnchor: activeElement,
           }
         : autofocusResult.nextState;
-  }, [displayedSessionKey, isComposerInputDisabled, isFocusInsideComposer, focusComposerEditor]);
+  }, [
+    displayedSessionKey,
+    focusComposerEditor,
+    isComposerInputDisabled,
+    isFocusInsideComposer,
+    isViewShown,
+  ]);
+
+  useLayoutEffect(() => {
+    runAutofocus();
+  }, [runAutofocus]);
+
+  useOnSessionViewShow(() => {
+    if (composerAutofocusStateRef.current?.pendingAutofocusSessionKey) {
+      runAutofocus();
+    }
+  });
 
   return scheduleComposerFocus;
 }

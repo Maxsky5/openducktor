@@ -1,5 +1,9 @@
 import { CommandPaletteRegistryContext } from "@/features/command-palette/command-palette-registry-context";
-import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import {
+  useOnSessionViewHide,
+  useSessionViewActive,
+  useSessionViewShownReader,
+} from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { useCommandPalettePageCommands } from "@/features/command-palette/command-palette-context";
 import {
   useSessionUnreadKey,
@@ -9,7 +13,7 @@ import { workspaceSessionReadKey } from "@openducktor/frontend-core/sessions/nav
 import { formatSessionLink, type WorkspaceSession } from "@openducktor/contracts";
 import { SESSION_LINK_COPIED_MESSAGE } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import { Archive, Pencil } from "lucide-react";
-import { type ReactElement, type ReactNode, use, useRef, useState } from "react";
+import { memo, type ReactElement, type ReactNode, use, useRef, useState } from "react";
 import {
   SessionActionButton,
   SessionActionMenuTrigger,
@@ -73,7 +77,7 @@ const chromeRevealClass = (chromeReveal: HeaderChromeReveal): string => {
   return "contents";
 };
 
-export function WorkspaceSessionHeader({
+export const WorkspaceSessionHeader = memo(function WorkspaceSessionHeader({
   workspace,
   record,
   repoActions,
@@ -87,6 +91,7 @@ export function WorkspaceSessionHeader({
   const shortcutRegistry = use(CommandPaletteRegistryContext);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  useOnSessionViewHide(() => setRenaming(false));
   const renameMounted = useDialogPresence(renaming);
   const actionsButton = useRef<HTMLButtonElement>(null);
   const hasRecordTitle =
@@ -224,7 +229,7 @@ export function WorkspaceSessionHeader({
       )}
     </>
   );
-}
+});
 
 function WorkspaceSessionShortcuts({
   workspace,
@@ -242,6 +247,7 @@ function WorkspaceSessionShortcuts({
   onArchive(): void;
 }): null {
   const active = useSessionViewActive();
+  const isShown = useSessionViewShownReader();
   const readKey = workspaceSessionReadKey(workspace.workspaceId, record);
   const unread = useSessionUnreadKey(readKey);
   const setUnread = useSetSessionUnreadKey();
@@ -304,6 +310,7 @@ function WorkspaceSessionShortcuts({
       : []
     ).map((command) => ({
       ...command,
+      isVisible: isShown,
       icon: Pencil,
       keywords: [command.label],
       target: { kind: "chat", key: record.id },

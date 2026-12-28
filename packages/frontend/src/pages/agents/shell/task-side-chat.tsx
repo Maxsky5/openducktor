@@ -10,16 +10,23 @@ import type { ChatFileLinkOwner } from "@/components/features/agents/agent-chat/
 import { useAgentStudioOrchestrationController } from "../use-agent-studio-orchestration-controller";
 import { useAgentStudioSelectionController } from "../use-agent-studio-selection-controller";
 import { toAgentStudioSessionSelection } from "./agent-studio-selection-state";
+import {
+  TaskSideChatControllerContext,
+  type TaskSideChatController,
+} from "./task-side-chat-controller-context";
 
 type Props = {
   row: SideChatRow;
-  controller: Parameters<typeof useAgentStudioOrchestrationController>[0];
   fileOwner: ChatFileLinkOwner;
 };
 
 export function TaskSideChat(props: Props) {
+  const controller = use(TaskSideChatControllerContext);
+  if (!controller) {
+    throw new Error("TaskSideChat must be used within TaskSideChatControllerContext.");
+  }
   const session = useAgentSession(props.row.identity);
-  const task = props.controller.selection.view.selectedTask;
+  const task = controller.selection.view.selectedTask;
   const { getSessionFault, sessionReadModelLoadState, reloadSessionReadModel } =
     useAgentSessionReadModelStateContext();
   const failure =
@@ -40,7 +47,14 @@ export function TaskSideChat(props: Props) {
         Loading side chat…
       </p>
     );
-  return <TaskSideChatContent {...props} task={task} summary={toAgentSessionSummary(session)} />;
+  return (
+    <TaskSideChatContent
+      {...props}
+      controller={controller}
+      task={task}
+      summary={toAgentSessionSummary(session)}
+    />
+  );
 }
 
 function TaskSideChatContent({
@@ -50,7 +64,8 @@ function TaskSideChatContent({
   task,
   summary,
 }: Props & {
-  task: NonNullable<Props["controller"]["selection"]["view"]["selectedTask"]>;
+  controller: TaskSideChatController;
+  task: NonNullable<TaskSideChatController["selection"]["view"]["selectedTask"]>;
   summary: ReturnType<typeof toAgentSessionSummary>;
 }) {
   const selection = useAgentStudioSelectionController({
