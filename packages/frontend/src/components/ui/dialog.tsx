@@ -5,11 +5,40 @@ import type * as React from "react";
 import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import { cn } from "@/lib/utils";
 import type { DialogMotion } from "./dialog-presence";
+import { observeDialogBodyGutter } from "./dialog-body-gutter";
 import { observeDialogResize } from "./dialog-resize";
 import { DialogRoot, useDialogMounted, useDialogOpen } from "./dialog-root";
 import { DialogLoadingContent } from "./dialog-loading";
 import { DialogLoadingContext } from "./dialog-loading-context";
 import { afterDialogCloseAutoFocus } from "./open-dialogs";
+
+function useObservedRef<T extends HTMLElement>(
+  ref: React.Ref<T> | undefined,
+  observe: ((element: T) => () => void) | null,
+): React.Ref<T> | undefined {
+  const callbackRef = useCallback(
+    (element: T | null) => {
+      if (!element || !observe) return;
+      const stopObserving = observe(element);
+      if (!ref) return stopObserving;
+      if ("current" in ref) {
+        ref.current = element;
+        return () => {
+          stopObserving();
+          ref.current = null;
+        };
+      }
+      const releaseRef = ref(element);
+      return () => {
+        stopObserving();
+        if (releaseRef) releaseRef();
+        else ref(null);
+      };
+    },
+    [observe, ref],
+  );
+  return observe ? callbackRef : ref;
+}
 
 function Dialog(props: React.ComponentProps<typeof DialogRoot>) {
   return <DialogRoot {...props} data-slot="dialog" />;
@@ -87,29 +116,7 @@ function DialogContentInner({
     () => (loading === undefined ? null : { loading: isLoading, label: loadingLabel }),
     [loading, isLoading, loadingLabel],
   );
-  const setContentRef = useCallback(
-    (element: HTMLDivElement | null) => {
-      if (!element) return;
-      const stopObserving = shouldResize ? observeDialogResize(element) : () => {};
-      if (ref && "current" in ref) {
-        ref.current = element;
-        return () => {
-          stopObserving();
-          ref.current = null;
-        };
-      }
-      if (ref) {
-        const releaseRef = ref(element);
-        return () => {
-          stopObserving();
-          if (releaseRef) releaseRef();
-          else ref(null);
-        };
-      }
-      return stopObserving;
-    },
-    [shouldResize, ref],
-  );
+  const contentRef = useObservedRef(ref, shouldResize ? observeDialogResize : null);
   const renderedCloseButton =
     closeButton === undefined ? (
       <DialogPrimitive.Close
@@ -151,9 +158,9 @@ function DialogContentInner({
           data-slot="dialog-content"
           data-page-occluder=""
           data-motion={motion}
-          ref={setContentRef}
+          ref={contentRef}
           className={cn(
-            "t-modal pointer-events-auto relative z-[70] flex outline-none w-full min-h-0 max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-y-auto rounded-xl border border-overlay-border bg-dialog p-6 shadow-xl",
+            "t-modal pointer-events-auto relative z-[70] flex outline-none w-full min-h-0 max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-hidden rounded-xl border border-overlay-border bg-dialog px-[var(--dialog-px,1.5rem)] py-6 shadow-xl",
             shouldResize && "t-resize",
             className,
           )}
@@ -171,13 +178,34 @@ function DialogContentInner({
   );
 }
 
-function DialogBody({ className, children, ...props }: React.ComponentProps<"div">) {
+function DialogBody({
+  bleed = false,
+  className,
+  children,
+  ref,
+  ...props
+}: React.ComponentProps<"div"> & {
+  /**
+   * Bleeds the body scrollport to the edges of a padded `DialogContent` while keeping content
+   * aligned with the header and footer regardless of scrollbar gutter reservation. Dialogs that
+   * customize `DialogContent` horizontal padding must override `--dialog-px` instead of `px-*`
+   * or `p-*` so the bleed matches the container inset.
+   */
+  bleed?: boolean;
+}) {
   const state = useContext(DialogLoadingContext);
   const loading = state?.loading === true;
+  const bodyRef = useObservedRef(ref, bleed ? observeDialogBodyGutter : null);
   return (
     <div
       data-slot="dialog-body"
-      className={cn("min-w-0 flex-1", className, loading && "px-6")}
+      data-dialog-bleed={bleed ? "" : undefined}
+      ref={bodyRef}
+      className={cn(
+        "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain",
+        className,
+        loading && !bleed && "px-6",
+      )}
       {...props}
       aria-busy={loading || undefined}
     >
@@ -196,7 +224,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn("sticky top-0 z-10 flex shrink-0 flex-col gap-1.5 bg-dialog pr-8", className)}
+      className={cn("flex min-w-0 shrink-0 flex-col gap-1.5 bg-dialog pr-8", className)}
       {...props}
     />
   );
@@ -212,7 +240,7 @@ function DialogFooter({ className, style, ...props }: React.ComponentProps<"div"
     <div
       data-slot="dialog-footer"
       className={cn(
-        "sticky bottom-0 z-10 mt-6 flex shrink-0 flex-col-reverse justify-between gap-2 bg-dialog [&_button]:min-h-11 sm:flex-row sm:[&_button]:min-h-9",
+        "mt-6 flex shrink-0 flex-col-reverse justify-between gap-2 bg-dialog [&_button]:min-h-11 sm:flex-row sm:[&_button]:min-h-9",
         className,
       )}
       {...props}
@@ -226,7 +254,7 @@ function DialogFooter({ className, style, ...props }: React.ComponentProps<"div"
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
   return (
     <DialogPrimitive.Title
-      className={cn("text-lg font-semibold leading-6", className)}
+      className={cn("min-w-0 wrap-anywhere text-lg font-semibold leading-6", className)}
       {...props}
     />
   );
@@ -238,7 +266,7 @@ function DialogDescription({
 }: React.ComponentProps<typeof DialogPrimitive.Description>) {
   return (
     <DialogPrimitive.Description
-      className={cn("text-sm leading-6 text-muted-foreground", className)}
+      className={cn("min-w-0 wrap-anywhere text-sm leading-6 text-muted-foreground", className)}
       {...props}
     />
   );

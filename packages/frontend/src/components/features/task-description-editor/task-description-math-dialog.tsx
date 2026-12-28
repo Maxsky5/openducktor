@@ -96,7 +96,7 @@ export function TaskDescriptionMathDialog({
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>Write a LaTeX formula without $ signs.</DialogDescription>
           </DialogHeader>
-          <DialogBody className="mt-4 space-y-2 overflow-visible">
+          <DialogBody bleed className="space-y-2 pt-4">
             <Label htmlFor="task-description-latex">LaTeX formula</Label>
             {edit.kind === "inline" ? (
               <Input {...fieldProps} autoFocus placeholder="e^{i\\pi} + 1 = 0" />

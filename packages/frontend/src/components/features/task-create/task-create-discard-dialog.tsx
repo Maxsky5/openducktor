@@ -31,11 +31,11 @@ export function TaskCreateDiscardDialog({
           <DialogTitle>Discard unsaved changes?</DialogTitle>
         </DialogHeader>
 
-        <DialogBody className="pt-2">
+        <DialogBody bleed className="pt-2">
           <DialogDescription>Your changes to this document have not been saved.</DialogDescription>
         </DialogBody>
 
-        <DialogFooter className="mt-0 flex-row gap-2 border-t border-border pt-5">
+        <DialogFooter className="mt-0 flex-row flex-wrap gap-2 border-t border-border pt-5">
           <Button type="button" variant="outline" onClick={onKeepEditing}>
             Keep editing
           </Button>

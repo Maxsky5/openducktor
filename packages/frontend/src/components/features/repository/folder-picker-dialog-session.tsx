@@ -50,7 +50,7 @@ export function FolderPickerDialogSession({
     >
       <DialogContent
         loading={controller.isInitialLoad && controller.requestedPath === initialPath}
-        className="my-0 h-[calc(100dvh-2rem)] max-w-4xl px-5 pb-8 pt-6 sm:px-6"
+        className="my-0 h-[calc(100dvh-2rem)] max-w-4xl pb-8 pt-6 sm:[--dialog-px:1.75rem]"
         {...(controller.canDismiss ? {} : { closeButton: null })}
         onEscapeKeyDown={(event) => {
           if (!controller.canDismiss) {
@@ -63,19 +63,16 @@ export function FolderPickerDialogSession({
           }
         }}
       >
-        <DialogHeader className="px-1">
+        <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
-        <DialogBody
-          data-slot="folder-picker-dialog-body"
-          className="flex min-h-0 flex-col overflow-y-auto px-1 pt-4"
-        >
+        <DialogBody bleed data-slot="folder-picker-dialog-body" className="flex flex-col pt-4">
           <FolderPickerContent controller={controller} treeHeight="fill" />
         </DialogBody>
 
-        <DialogFooter className="mt-4 block border-t-0 px-1 pt-0">
+        <DialogFooter className="mt-4 block border-t-0 pt-0">
           <div className="flex flex-col-reverse justify-between gap-3 border-t border-border pt-4 sm:flex-row">
             <FolderPickerCancelAction controller={controller} />
             <FolderPickerConfirmAction controller={controller} confirmLabel={confirmLabel} />

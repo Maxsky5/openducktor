@@ -217,7 +217,7 @@ function SessionStartForm({
 
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
-      <DialogBody className="pt-2 pb-4">
+      <DialogBody bleed className="pt-2 pb-4">
         <fieldset className="space-y-5" disabled={isStarting}>
           <StartModeField
             availableStartModes={availableStartModes}

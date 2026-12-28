@@ -123,7 +123,10 @@ function ArchiveDialogFrame({
             {ARCHIVED_CHATS_TEXT.description}
           </DialogDescription>
         </DialogHeader>
-        <DialogBody className="mt-4 flex min-h-0 flex-col gap-3">{children}</DialogBody>
+        {/* Children own their own scrollers; keep -mx-6 px-6 + overflow-hidden so ArchivedSessionList's -mr-4.5 fits without an outer gutter. */}
+        <DialogBody className="-mx-6 flex flex-col gap-3 overflow-hidden px-6 pt-4">
+          {children}
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

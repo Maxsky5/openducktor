@@ -152,7 +152,7 @@ function LifecycleDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <DialogBody className="flex flex-col gap-3 py-4 text-sm text-muted-foreground">
+        <DialogBody bleed className="flex flex-col gap-3 py-4 text-sm text-muted-foreground">
           <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
             {children}
           </fieldset>

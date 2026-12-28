@@ -58,7 +58,7 @@ export const GitConflictDialog = memo(function GitConflictDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <DialogBody className="pt-4">
+        <DialogBody bleed className="pt-4">
           {conflict ? (
             <div className="space-y-4">
               <div>
@@ -81,7 +81,7 @@ export const GitConflictDialog = memo(function GitConflictDialog({
           ) : null}
         </DialogBody>
 
-        <DialogFooter className="mt-0 flex flex-row items-center gap-2 border-t border-border pt-5">
+        <DialogFooter className="mt-0 flex flex-row flex-wrap items-center gap-2 border-t border-border pt-5">
           <Button
             type="button"
             variant="outline"
@@ -96,7 +96,7 @@ export const GitConflictDialog = memo(function GitConflictDialog({
             abortTestId={abortTestId}
             askBuilderTestId={askBuilderTestId}
             size="default"
-            className="flex items-center gap-2"
+            className="flex flex-wrap items-center gap-2"
           />
         </DialogFooter>
       </DialogContent>

@@ -76,7 +76,7 @@ export function TaskDescriptionLinkDialog({
               Paste a web address that starts with https:// or http://.
             </DialogDescription>
           </DialogHeader>
-          <DialogBody className="mt-4 flex flex-col gap-2 overflow-visible">
+          <DialogBody bleed className="flex flex-col gap-2 pt-4">
             <Label htmlFor="task-description-link-destination">Web address</Label>
             <Input
               id="task-description-link-destination"

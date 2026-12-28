@@ -344,7 +344,7 @@ export function MediaPreviewDialog({
         loadingLabel="Loading preview…"
         ref={dialogRef}
         overlayClassName="t-lightbox"
-        className="t-lightbox my-0 max-w-[min(96vw,76rem)] gap-3 border-border bg-dialog p-4 sm:p-5"
+        className="t-lightbox my-0 max-w-[min(96vw,76rem)] gap-3 border-border bg-dialog [--dialog-px:1rem] py-4 sm:[--dialog-px:1.25rem] sm:py-5"
         onKeyDown={(event) =>
           handleLightboxKeyDown(
             event,
@@ -405,7 +405,7 @@ export function MediaPreviewDialog({
           </span>
         ) : null}
 
-        <DialogBody className="flex min-h-0 flex-col gap-3">
+        <DialogBody bleed className="flex flex-col gap-3">
           <div className="relative flex min-h-[220px] max-h-[72vh] flex-1 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/40 p-2">
             {activeItem ? (
               <MediaPreviewStage
