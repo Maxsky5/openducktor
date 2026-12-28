@@ -131,6 +131,17 @@ test.each([false, true])("opens the import form while runtimes load, cached=%s",
   }
 });
 
+test("closes from the default close button", () => {
+  const view = renderImport();
+  try {
+    fireEvent.click(view.getByRole("button", { name: "Close" }));
+    expect(view.closed()).toBe(1);
+  } finally {
+    view.unmount();
+    view.client.clear();
+  }
+});
+
 test("waits for runtime choice and debounces metadata search", async () => {
   const view = renderImport();
   try {

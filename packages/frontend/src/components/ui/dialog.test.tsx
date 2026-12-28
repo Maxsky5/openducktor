@@ -165,6 +165,33 @@ describe("DialogContent", () => {
     }
   });
 
+  test("closes from the default close button unless closeDisabled is set", () => {
+    const changes: boolean[] = [];
+    const renderDialog = (closeDisabled: boolean) => (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          changes.push(open);
+        }}
+      >
+        <DialogContent closeDisabled={closeDisabled}>
+          <DialogTitle>Close test</DialogTitle>
+        </DialogContent>
+      </Dialog>
+    );
+
+    const view = render(renderDialog(true));
+    const closeButton = screen.getByRole<HTMLButtonElement>("button", { name: "Close" });
+    expect(closeButton.disabled).toBe(true);
+    fireEvent.click(closeButton);
+    expect(changes).toEqual([]);
+
+    view.rerender(renderDialog(false));
+    expect(closeButton.disabled).toBe(false);
+    fireEvent.click(closeButton);
+    expect(changes).toEqual([false]);
+  });
+
   test("animates each content-driven width and height change", async () => {
     const notifyResize = installResizeObserver();
 
