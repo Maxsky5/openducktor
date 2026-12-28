@@ -132,10 +132,7 @@ export const createElectronShellBridge = (): ShellBridge => {
       check: (input) => electronApi.appUpdates.check(input),
       download: () => electronApi.appUpdates.download(),
       install: () => electronApi.appUpdates.install(),
-      subscribeState: async (listener) =>
-        electronApi.appUpdates.subscribe((state) => {
-          listener(state);
-        }),
+      subscribeState: async (listener) => electronApi.appUpdates.subscribe(listener),
     },
     openExternalUrl: (url) => electronApi.openExternalUrl(url),
     resolveMediaSource: async (streamId) => {

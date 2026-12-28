@@ -51,12 +51,9 @@ describe("electron app update service", () => {
 
   test("does not block while background updater initialization is pending", async () => {
     const fakeScheduler = createFakeScheduler();
-    let resolveUpdateConfig: (config: string) => void = () => {};
-    const updateConfig = new Promise<string>((resolve) => {
-      resolveUpdateConfig = resolve;
-    });
+    const updateConfig = Promise.withResolvers<string>();
     const { adapter, service } = createService({
-      readUpdateConfig: async () => updateConfig,
+      readUpdateConfig: async () => updateConfig.promise,
       scheduler: fakeScheduler.scheduler,
     });
 
@@ -67,7 +64,7 @@ describe("electron app update service", () => {
     expect(adapter.checkCalls).toBe(0);
     expect(service.getState()).toMatchObject({ status: "checking" });
 
-    resolveUpdateConfig("provider: github\n");
+    updateConfig.resolve("provider: github\n");
     await flushAsyncWork();
     await flushAsyncWork();
 

@@ -467,21 +467,15 @@ describe("Electron main lifecycle policy", () => {
   test("shutdown controller disposes the host once for concurrent shutdown triggers", async () => {
     const disposeReasons: string[] = [];
     const quitCalls: string[] = [];
-    let markDisposeStarted: () => void = () => {};
-    const disposeStarted = new Promise<void>((resolve) => {
-      markDisposeStarted = resolve;
-    });
-    let releaseDispose: () => void = () => {};
-    const disposeGate = new Promise<void>((resolve) => {
-      releaseDispose = resolve;
-    });
+    const disposeStart = Promise.withResolvers<void>();
+    const disposeGate = Promise.withResolvers<void>();
     const controller = createElectronMainShutdownController({
       disposeHost: (reason) =>
         Effect.tryPromise({
           try: async () => {
             disposeReasons.push(reason);
-            markDisposeStarted();
-            await disposeGate;
+            disposeStart.resolve();
+            await disposeGate.promise;
           },
           catch: (cause) =>
             new ElectronLifecycleError({
@@ -505,11 +499,11 @@ describe("Electron main lifecycle policy", () => {
     const firstShutdown = controller.shutdownHostAndQuit({ reason: "window-all-closed" });
     const secondShutdown = controller.shutdownHostAndQuit({ reason: "before-quit" });
 
-    await disposeStarted;
+    await disposeStart.promise;
     expect(disposeReasons).toEqual(["window-all-closed"]);
     expect(controller.isHostShutdownStarted()).toBe(true);
 
-    releaseDispose();
+    disposeGate.resolve();
     await Promise.all([firstShutdown, secondShutdown]);
 
     expect(disposeReasons).toEqual(["window-all-closed"]);
@@ -519,14 +513,8 @@ describe("Electron main lifecycle policy", () => {
 
   test("shutdown persists an admitted host command failure before quitting", async () => {
     const records: string[] = [];
-    let markErrorAppendStarted: () => void = () => {};
-    const errorAppendStarted = new Promise<void>((resolve) => {
-      markErrorAppendStarted = resolve;
-    });
-    let releaseErrorAppend: () => void = () => {};
-    const errorAppendGate = new Promise<void>((resolve) => {
-      releaseErrorAppend = resolve;
-    });
+    const errorAppendStart = Promise.withResolvers<void>();
+    const errorAppendGate = Promise.withResolvers<void>();
     const logger = await Effect.runPromise(
       createElectronMainLogger({
         stream: { write: () => {} },
@@ -538,8 +526,8 @@ describe("Electron main lifecycle policy", () => {
               });
             }
             return Effect.promise(async () => {
-              markErrorAppendStarted();
-              await errorAppendGate;
+              errorAppendStart.resolve();
+              await errorAppendGate.promise;
               records.push(record);
             });
           },
@@ -547,15 +535,12 @@ describe("Electron main lifecycle policy", () => {
       }),
     );
     const runtimeBindings = createElectronMainRuntimeBindings(logger);
-    let markDisposeCompleted: () => void = () => {};
-    const disposeCompleted = new Promise<void>((resolve) => {
-      markDisposeCompleted = resolve;
-    });
+    const disposeEnd = Promise.withResolvers<void>();
     let quitCalled = false;
     const controller = createElectronMainShutdownController({
       disposeHost: () =>
         Effect.sync(() => {
-          markDisposeCompleted();
+          disposeEnd.resolve();
         }),
       drainHostCommands: runtimeBindings.drainHostCommands,
       exitProcess: () => {},
@@ -574,12 +559,12 @@ describe("Electron main lifecycle policy", () => {
       "runtime.session.context-usage",
       Effect.fail(commandFailure),
     );
-    await errorAppendStarted;
+    await errorAppendStart.promise;
     const shutdown = controller.shutdownHostAndQuit({ reason: "window-close" });
-    await disposeCompleted;
+    await disposeEnd.promise;
 
     expect(quitCalled).toBe(false);
-    releaseErrorAppend();
+    errorAppendGate.resolve();
     await expect(command).rejects.toBe(commandFailure);
     await shutdown;
 

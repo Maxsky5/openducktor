@@ -133,7 +133,6 @@ type PreventableEvent = { preventDefault(): void };
 
 /** The part of an Electron `BrowserWindow` that startup windows use. */
 export type StartupWindow = DataUpgradeWindow & {
-  focus(): void;
   on(event: "close", listener: (event: PreventableEvent) => void): void;
   on(event: "closed", listener: () => void): void;
   webContents: {
@@ -201,12 +200,7 @@ export const createElectronStartupWindows = <Window extends StartupWindow>({
     return window;
   };
 
-  let startupFailureWindow: Window | null = null;
   const showStartupError = async (message: string): Promise<void> => {
-    if (startupFailureWindow !== null) {
-      startupFailureWindow.focus();
-      return;
-    }
     await whenReady();
     const window = createStartupWindow({
       width: 760,
@@ -215,11 +209,7 @@ export const createElectronStartupWindows = <Window extends StartupWindow>({
       minHeight: 360,
       title: STARTUP_ERROR_TITLE,
     });
-    startupFailureWindow = window;
-    window.on("closed", () => {
-      startupFailureWindow = null;
-      exitApp(1);
-    });
+    window.on("closed", () => exitApp(1));
     await window.loadURL(startupWindowUrl(renderStartupErrorHtml(message, resolveLogDirectory())));
   };
 

@@ -24,19 +24,11 @@ const createFakeWindow = (steps: string[], loadFailure?: Error) => {
   };
 };
 
-const deferred = () => {
-  let resolve = () => {};
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-};
-
 describe("data upgrade window", () => {
   test("lets the import start before Electron is ready, and closes when the import finishes", async () => {
     const steps: string[] = [];
-    const ready = deferred();
-    const loaded = deferred();
+    const ready = Promise.withResolvers<void>();
+    const loaded = Promise.withResolvers<void>();
     const hook = createDataUpgradeWindowHook({
       openWindow: () => {
         steps.push("open");
@@ -58,7 +50,7 @@ describe("data upgrade window", () => {
 
   test("does not open the window when the import finishes before Electron is ready", async () => {
     const steps: string[] = [];
-    const ready = deferred();
+    const ready = Promise.withResolvers<void>();
     const hook = createDataUpgradeWindowHook({
       openWindow: () => {
         steps.push("open");
@@ -80,7 +72,7 @@ describe("data upgrade window", () => {
   test("reports a window failure without failing the import", async () => {
     const loadFailure = new Error("load failed");
     const steps: string[] = [];
-    const reported = deferred();
+    const reported = Promise.withResolvers<void>();
     const reports: unknown[] = [];
     const hook = createDataUpgradeWindowHook({
       openWindow: () => createFakeWindow(steps, loadFailure),
@@ -116,7 +108,6 @@ describe("startup error window", () => {
     const closedListeners: Array<(event: { preventDefault(): void }) => void> = [];
     const window: StartupWindow = {
       destroy: () => {},
-      focus: () => steps.push("focus"),
       isDestroyed: () => false,
       loadURL: async (url) => {
         steps.push(
@@ -147,13 +138,12 @@ describe("startup error window", () => {
     return { close, steps, windows };
   };
 
-  test("shows one window and exits with a failure status when the user closes it", async () => {
+  test("shows a window and exits with a failure status when the user closes it", async () => {
     const { close, steps, windows } = createErrorWindows();
 
     await windows.showStartupError("Fix config.json");
-    await windows.showStartupError("Fix config.json");
     close();
 
-    expect(steps).toEqual(["open", "load-error", "focus", "exit 1"]);
+    expect(steps).toEqual(["open", "load-error", "exit 1"]);
   });
 });

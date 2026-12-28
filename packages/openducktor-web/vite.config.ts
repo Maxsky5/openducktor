@@ -39,14 +39,9 @@ export default defineConfig(({ mode }) => ({
     alias: [
       { find: "@", replacement: frontendSrc },
       {
-        find: "@openducktor/frontend/styles.css",
-        replacement: path.join(frontendSrc, "styles.css"),
-      },
-      {
         find: /^@openducktor\/frontend\/lib\/(.*)$/,
         replacement: path.join(frontendSrc, "lib/$1"),
       },
-      { find: "@openducktor/frontend", replacement: path.join(frontendSrc, "index.ts") },
     ],
   },
   define: {

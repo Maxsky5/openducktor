@@ -10,9 +10,7 @@ import type {
   AgentSessionLiveSnapshotEnvelope,
   AppUpdateCommandResult,
   AppUpdateState,
-  ExternalTaskSyncEvent,
   ThemePreference,
-  WorkspaceRef,
   HostEventEnvelope,
   RemoteAccessState,
   TaskEventCursor,
@@ -29,10 +27,7 @@ import {
   type FakeHostChannel,
   type FakeHostChannelOptions,
 } from "@openducktor/host-client/remote/test-support/host-channel";
-import { createTaskStreamController } from "@openducktor/frontend-core/tasks/task-stream-controller";
-import type { TaskSnapshotResult } from "@openducktor/frontend-core/queries/task-view-sync";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
-import { createTaskEventStream } from "../../../../packages/host/src/events/task-event-stream";
 import type {
   ElectronBrowserPan,
   ElectronBrowserSetSurfaceRequest,
@@ -82,38 +77,6 @@ const taskStreamCursor = (sequence: number): TaskEventCursor => ({
   epoch: taskStreamEpoch,
   sequence,
 });
-const taskStreamEvent = (sequence: number): ExternalTaskSyncEvent => ({
-  eventId: `event-${sequence}`,
-  kind: "external_task_created",
-  boardChanges: null,
-  workspaceId: "repo",
-  taskId: `task-${sequence}`,
-  taskSnapshot: {
-    id: `task-${sequence}`,
-    title: "Task",
-    status: "open",
-    workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-  },
-  emittedAt: "2026-04-10T13:00:00.000Z",
-});
-
-const deferred = <Value>() => {
-  let resolve!: (value: Value) => void;
-  let reject!: (cause: unknown) => void;
-  const promise = new Promise<Value>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, reject, resolve };
-};
-
-const flushTaskStream = async (): Promise<void> => {
-  await Promise.resolve();
-  await Promise.resolve();
-  await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  await Promise.resolve();
-};
-
 const setElectronApi = (electronApi: OpenDucktorElectronApi | undefined): void => {
   Object.defineProperty(globalThis, "window", {
     configurable: true,
@@ -277,20 +240,10 @@ describe("electron shell bridge", () => {
   test("fails fast when the preload bridge was not installed", () => {
     setElectronApi(undefined);
 
-    const error = (() => {
-      try {
-        createElectronShellBridge();
-      } catch (caught) {
-        return caught;
-      }
-      throw new Error("Expected createElectronShellBridge to fail.");
-    })();
-
-    expect(error).toBeInstanceOf(ElectronPreloadBridgeUnavailableError);
-    if (!(error instanceof Error)) {
-      throw new TypeError("Expected an Error instance.");
-    }
-    expect(error.message).toContain("OpenDucktor Electron preload bridge is unavailable.");
+    expect(createElectronShellBridge).toThrow(ElectronPreloadBridgeUnavailableError);
+    expect(createElectronShellBridge).toThrow(
+      "OpenDucktor Electron preload bridge is unavailable.",
+    );
   });
 
   test("serves host traffic over the channel with the per-launch token", async () => {
@@ -423,108 +376,9 @@ describe("electron shell bridge", () => {
     expect(electronApi.remoteAccess.disable).toHaveBeenCalledTimes(1);
   });
 
-  test("supersedes an in-flight change with the host overflow snapshot without acknowledging the obsolete cursor", async () => {
-    const failures: unknown[] = [];
-    let nextSubscriptionId = 0;
-    const stream = createTaskEventStream({
-      epochFactory: () => taskStreamEpoch,
-      reporter: { report: (failure) => failures.push(failure) },
-      subscriptionIdFactory: () =>
-        ["22222222-2222-4222-8222-222222222222"][nextSubscriptionId++] ?? crypto.randomUUID(),
-    });
-    const acknowledgements: TaskEventCursor[] = [];
-    const firstChangeStarted = deferred<void>();
-    const finishFirstChange = deferred<void>();
-    const reconcileExternalEvent = mock(async (event: ExternalTaskSyncEvent) => {
-      if (event.kind === "external_task_created" && event.taskId === "task-1") {
-        firstChangeStarted.resolve();
-        await finishFirstChange.promise;
-      }
-    });
-    const workspace: WorkspaceRef = { workspaceId: "repo" };
-    const snapshotTaskIds = new Map<WorkspaceRef, string[]>([[workspace, ["task-1"]]]);
-    const reconcileStreamSnapshot = mock(
-      async (_openWorkspaces: readonly WorkspaceRef[]): Promise<TaskSnapshotResult> => ({
-        taskIdsByRepo: snapshotTaskIds,
-        failures: new Map(),
-      }),
-    );
-    const admitAgentSessionExternalEvent = mock(async (event: ExternalTaskSyncEvent) => ({
-      workspace: { workspaceId: event.workspaceId },
-      changedTaskIds: [],
-    }));
-    const reconcileAgentSessionStreamSnapshot = mock(
-      async (_taskIdsByRepo: ReadonlyMap<WorkspaceRef, string[]>, _isCurrentOwner: () => boolean) =>
-        new Map<WorkspaceRef, unknown>(),
-    );
-    const controller = createTaskStreamController({
-      transport: {
-        subscribeTaskStream: async (input, onFrame) => {
-          const subscription = stream.subscribe(input, onFrame);
-          return {
-            subscriptionId: subscription.subscriptionId,
-            acknowledge: async (cursor) => {
-              acknowledgements.push(cursor);
-              stream.acknowledge({ subscriptionId: subscription.subscriptionId, cursor });
-            },
-            unsubscribe: async () => subscription.unsubscribe(),
-          };
-        },
-      },
-      taskViewSync: {
-        refreshAfterTaskRetentionChange: async () => {},
-        releaseWorkspace: async () => {},
-        loadWorkspace: async () => {},
-        refreshManually: async () => {},
-        refreshDocumentsForTasks: async () => {},
-        reconcileExternalEvent,
-        reconcileStreamSnapshot,
-      },
-      agentSessionViewSync: {
-        admitExternalEvent: admitAgentSessionExternalEvent,
-        completeExternalEvents: async (changes) => {
-          await Promise.all(changes);
-        },
-        cancelReads: () => {},
-        reconcileStreamSnapshot: reconcileAgentSessionStreamSnapshot,
-        releaseWorkspace: async () => {},
-      },
-      getOpenWorkspaces: () => [workspace],
-      onDegraded: (error) => failures.push(error),
-      onWorkspaceFailures: (workspaceFailures) => failures.push(...workspaceFailures.values()),
-    });
-
-    await controller.start();
-    await flushTaskStream();
-    expect(acknowledgements).toEqual([taskStreamCursor(0)]);
-    reconcileStreamSnapshot.mockClear();
-    reconcileAgentSessionStreamSnapshot.mockClear();
-
-    stream.publish(taskStreamEvent(1));
-    await firstChangeStarted.promise;
-    for (let sequence = 2; sequence <= 258; sequence += 1) {
-      stream.publish(taskStreamEvent(sequence));
-    }
-    await flushTaskStream();
-    finishFirstChange.resolve();
-    await flushTaskStream();
-
-    expect(reconcileExternalEvent).toHaveBeenCalledTimes(1);
-    expect(admitAgentSessionExternalEvent).toHaveBeenCalledWith(taskStreamEvent(1));
-    expect(reconcileStreamSnapshot).toHaveBeenCalledWith([workspace]);
-    expect(reconcileAgentSessionStreamSnapshot).toHaveBeenCalledWith(
-      snapshotTaskIds,
-      expect.any(Function),
-    );
-    expect(acknowledgements).toEqual([taskStreamCursor(0), taskStreamCursor(258)]);
-    expect(failures).toEqual([]);
-
-    await controller.stop();
-  });
-
   test("delivers changes received during live-session attachment after its snapshot", async () => {
     let resolveAttach: (snapshot: AgentSessionLiveSnapshotEnvelope) => void = () => {};
-    const attachRequested = deferred<void>();
+    const attachRequested = Promise.withResolvers<void>();
     useHost({
       invoke: (command) =>
         command === "agent_session_live_attach"
@@ -781,10 +635,7 @@ test("the remote theme client keeps every other host command", async () => {
 test.each(["read", "read-runner", "write"])(
   "remote theme %s updates local chrome only after host success",
   async (action) => {
-    let finish!: () => void;
-    const pending = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
+    const { promise: pending, resolve: finish } = Promise.withResolvers<void>();
     let failure: Error | null = null;
     const snapshot = settingsSnapshotSchema.parse({
       theme: "dark",

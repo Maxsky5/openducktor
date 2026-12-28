@@ -84,13 +84,13 @@ export const createElectronUpdaterAdapter = ({
 
   const createNativeLogger = (options: ElectronUpdaterConfigureOptions): Logger => ({
     error: (message) => {
-      nativeLogOwner.run(() => options.logger.error(String(message)), options.onLogFailure);
+      nativeLogOwner.run(() => options.logger.error(String(message)));
     },
     info: (message) => {
-      nativeLogOwner.run(() => options.logger.info(String(message)), options.onLogFailure);
+      nativeLogOwner.run(() => options.logger.info(String(message)));
     },
     warn: (message) => {
-      nativeLogOwner.run(() => options.logger.warn(String(message)), options.onLogFailure);
+      nativeLogOwner.run(() => options.logger.warn(String(message)));
     },
   });
 

@@ -14,13 +14,7 @@ import type {
   NotificationOsDeliveryRequest,
   ThemePreference,
 } from "@openducktor/contracts";
-import {
-  browserTabIdSchema,
-  notificationClickEventSchema,
-  notificationDeliveryResultSchema,
-  notificationOsCapabilitySchema,
-  notificationOsDeliveryRequestSchema,
-} from "@openducktor/contracts";
+import { browserTabIdSchema } from "@openducktor/contracts";
 import { z } from "zod";
 
 export const ELECTRON_HOST_CHANNEL_ENDPOINT_CHANNEL = "openducktor:host-channel:endpoint";
@@ -79,11 +73,12 @@ export const ELECTRON_NOTIFICATION_GET_APP_FOCUS_CHANNEL = "openducktor:notifica
 export const ELECTRON_NOTIFICATION_SHOW_CHANNEL = "openducktor:notification:show";
 export const ELECTRON_WINDOW_TITLE_BAR_HEIGHT = 40;
 
-export type ElectronTerminalEventEnvelope = {
+/** One frame of the terminal or browser channel, for one renderer client. */
+export type ElectronFrameEventEnvelope = {
   clientId: string;
   frame: Uint8Array;
 };
-export const electronTerminalEventEnvelopeSchema: z.ZodType<ElectronTerminalEventEnvelope> =
+export const electronFrameEventEnvelopeSchema: z.ZodType<ElectronFrameEventEnvelope> =
   z.strictObject({
     clientId: z.string(),
     frame: z.instanceof(Uint8Array),
@@ -91,15 +86,6 @@ export const electronTerminalEventEnvelopeSchema: z.ZodType<ElectronTerminalEven
 
 export const electronBrowserClientIdSchema = z.string().min(1).max(128);
 
-export type ElectronBrowserEventEnvelope = {
-  clientId: string;
-  frame: Uint8Array;
-};
-export const electronBrowserEventEnvelopeSchema: z.ZodType<ElectronBrowserEventEnvelope> =
-  z.strictObject({
-    clientId: z.string(),
-    frame: z.instanceof(Uint8Array),
-  });
 export const electronBrowserSendRequestSchema = z.strictObject({
   clientId: electronBrowserClientIdSchema,
   frame: z.instanceof(Uint8Array),
@@ -143,11 +129,9 @@ export const electronBrowserPickFilesRequestSchema = z.strictObject({
 export type ElectronBrowserPickFilesRequest = z.infer<typeof electronBrowserPickFilesRequestSchema>;
 export const electronBrowserPickFilesResultSchema = z.array(z.string().min(1));
 
-export type ElectronAppUpdateCheckInput = AppUpdateCheckInput;
-
 export type OpenDucktorElectronAppUpdateApi = {
   getState(): Promise<AppUpdateState>;
-  check(input: ElectronAppUpdateCheckInput): Promise<AppUpdateCommandResult>;
+  check(input: AppUpdateCheckInput): Promise<AppUpdateCommandResult>;
   download(): Promise<AppUpdateCommandResult>;
   install(): Promise<AppUpdateCommandResult>;
   subscribe(listener: (state: AppUpdateState) => void): () => void;
@@ -176,11 +160,6 @@ export type OpenDucktorElectronBrowserApi = {
   capturePage(tabId: string): Promise<string>;
   pickFiles(input: { multiple: boolean; accept: readonly string[] }): Promise<string[]>;
 };
-
-export const electronNotificationCapabilitySchema = notificationOsCapabilitySchema;
-export const electronNotificationDeliveryRequestSchema = notificationOsDeliveryRequestSchema;
-export const electronNotificationDeliveryResultSchema = notificationDeliveryResultSchema;
-export const electronNotificationClickEventSchema = notificationClickEventSchema;
 
 export type OpenDucktorElectronNotificationApi = {
   getCapability(): Promise<NotificationOsCapability>;

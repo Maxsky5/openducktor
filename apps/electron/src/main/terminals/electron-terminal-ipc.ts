@@ -14,8 +14,8 @@ import { runElectronEffect } from "../../effect/electron-boundary";
 import {
   causeToElectronBoundaryError,
   ElectronValidationError,
-  jsonIssues,
 } from "../../effect/electron-errors";
+import { parseIpcInput } from "../electron-ipc-input";
 import {
   createRendererClientCleanup,
   type ElectronRendererLifecycle,
@@ -24,7 +24,7 @@ import {
   ELECTRON_TERMINAL_DISCONNECT_CHANNEL,
   ELECTRON_TERMINAL_EVENT_CHANNEL,
   ELECTRON_TERMINAL_SEND_CHANNEL,
-  type ElectronTerminalEventEnvelope,
+  type ElectronFrameEventEnvelope,
 } from "../../shared/electron-bridge-contract";
 import { z } from "zod";
 
@@ -36,12 +36,11 @@ const electronTerminalSendRequestSchema = z.strictObject({
   clientId: electronTerminalClientIdSchema,
   frame: electronTerminalFrameSchema,
 });
-type ElectronTerminalSendRequest = z.infer<typeof electronTerminalSendRequestSchema>;
 
 export type ElectronTerminalSender = {
   readonly id: number;
   isDestroyed(): boolean;
-  send(channel: string, envelope: ElectronTerminalEventEnvelope): void;
+  send(channel: string, envelope: ElectronFrameEventEnvelope): void;
 };
 
 type ElectronTerminalSenderState = {
@@ -71,32 +70,6 @@ type RegisterElectronTerminalIpcInput = {
   ipcMain: ElectronTerminalIpcMain;
   reportLifecycleFailure(senderId: number, cause: unknown): void;
   openTerminalSession: ElectronTerminalService;
-};
-
-const readElectronTerminalSendRequest = (
-  parsedRequest: z.ZodSafeParseResult<ElectronTerminalSendRequest>,
-): ElectronTerminalSendRequest => {
-  if (parsedRequest.success) return parsedRequest.data;
-  throw new ElectronValidationError({
-    operation: "electron.terminal.request",
-    field: "request",
-    message: "Electron terminal send requests must contain a client ID and protocol frame.",
-    details: { issues: jsonIssues(parsedRequest.error.issues) },
-  });
-};
-
-const readClientId = (
-  parsedClientId: z.ZodSafeParseResult<string>,
-): Effect.Effect<string, ElectronValidationError> => {
-  return parsedClientId.success
-    ? Effect.succeed(parsedClientId.data)
-    : Effect.fail(
-        new ElectronValidationError({
-          operation: "electron.terminal.client",
-          field: "clientId",
-          message: "Electron terminal client IDs must contain between 1 and 128 characters.",
-        }),
-      );
 };
 
 export const createElectronTerminalIpcController = (
@@ -215,7 +188,10 @@ export const registerElectronTerminalIpc = ({
 
   ipcMain.handle(ELECTRON_TERMINAL_SEND_CHANNEL, async (event, request) => {
     bindTerminalSenderCleanup(event.sender);
-    const parsedRequest = readElectronTerminalSendRequest(
+    const parsedRequest = parseIpcInput(
+      "electron.terminal.request",
+      "request",
+      "Electron terminal send requests must contain a client ID and protocol frame.",
       electronTerminalSendRequestSchema.safeParse(request),
     );
     await runElectronEffect(
@@ -225,8 +201,11 @@ export const registerElectronTerminalIpc = ({
 
   ipcMain.handle(ELECTRON_TERMINAL_DISCONNECT_CHANNEL, async (event, clientId) => {
     bindTerminalSenderCleanup(event.sender);
-    const parsedClientId = await runElectronEffect(
-      readClientId(electronTerminalClientIdSchema.safeParse(clientId)),
+    const parsedClientId = parseIpcInput(
+      "electron.terminal.client",
+      "clientId",
+      "Electron terminal client IDs must contain between 1 and 128 characters.",
+      electronTerminalClientIdSchema.safeParse(clientId),
     );
     await runElectronEffect(terminalIpc.detachClient(event.sender.id, parsedClientId));
   });

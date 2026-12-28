@@ -98,10 +98,7 @@ test("a result in a closed accordion on the current page opens it", async ({ pag
 });
 
 test("a search tap before the page hydrates opens search when it hydrates", async ({ page }) => {
-  let release = () => {};
-  const scripts = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: scripts, resolve: release } = Promise.withResolvers<void>();
   await page.route("**/_next/static/chunks/*.js", async (route) => {
     await scripts;
     await route.continue();

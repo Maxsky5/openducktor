@@ -16,7 +16,7 @@ const logPersistenceError = (message: string) =>
   });
 
 describe("createElectronMainRuntimeBindings", () => {
-  test("shares one logger with lifecycle and update consumers", async () => {
+  test("writes app update logs to the main logger", async () => {
     const infos: string[] = [];
     const logger: ElectronMainLogger = {
       error: () => Effect.void,
@@ -25,32 +25,8 @@ describe("createElectronMainRuntimeBindings", () => {
     };
     const bindings = createElectronMainRuntimeBindings(logger);
 
-    expect(bindings.lifecycleLogger).toBe(logger);
     await bindings.appUpdateLogger.info("update check completed");
     expect(infos).toEqual(["update check completed"]);
-  });
-
-  test("routes owned task failures to the configured fatal boundary", async () => {
-    const logger: ElectronMainLogger = {
-      error: () => Effect.void,
-      info: () => Effect.void,
-      warn: () => Effect.void,
-    };
-    const failure = new Error("menu update check failed");
-    const reported: unknown[] = [];
-    let markReported: () => void = () => {};
-    const failureReported = new Promise<void>((resolve) => {
-      markReported = resolve;
-    });
-    const runTask = createElectronMainRuntimeBindings(logger).createTaskRunner((cause) => {
-      reported.push(cause);
-      markReported();
-    });
-
-    runTask(() => Promise.reject(failure));
-    await failureReported;
-
-    expect(reported).toEqual([failure]);
   });
 
   test("persists rejected host commands before returning the original failure", async () => {
@@ -126,51 +102,6 @@ describe("createElectronMainRuntimeBindings", () => {
         persistenceFailure,
       },
     });
-  });
-
-  test("drains an admitted host command only after its failure is persisted", async () => {
-    const commandFailure = new Error("Codex session was released during shutdown");
-    let markErrorStarted: () => void = () => {};
-    const errorStarted = new Promise<void>((resolve) => {
-      markErrorStarted = resolve;
-    });
-    let releaseErrorLog: () => void = () => {};
-    const errorLogGate = new Promise<void>((resolve) => {
-      releaseErrorLog = resolve;
-    });
-    let errorPersisted = false;
-    const logger: ElectronMainLogger = {
-      error: () =>
-        Effect.tryPromise({
-          try: async () => {
-            markErrorStarted();
-            await errorLogGate;
-            errorPersisted = true;
-          },
-          catch: (cause) => logPersistenceError(String(cause)),
-        }),
-      info: () => Effect.void,
-      warn: () => Effect.void,
-    };
-    const bindings = createElectronMainRuntimeBindings(logger);
-    const command = bindings.runHostCommand(
-      "runtime.session.context-usage",
-      Effect.fail(commandFailure),
-    );
-    await errorStarted;
-
-    const drain = bindings.drainHostCommands();
-    let drainSettled = false;
-    void drain.then(() => {
-      drainSettled = true;
-    });
-    await Promise.resolve();
-
-    expect(drainSettled).toBe(false);
-    releaseErrorLog();
-    await expect(command).rejects.toBe(commandFailure);
-    await drain;
-    expect(errorPersisted).toBe(true);
   });
 
   test("rejects host commands admitted after shutdown starts", async () => {

@@ -7,7 +7,7 @@ import type { BrowserClientSession, BrowserService } from "@openducktor/host";
 import { Effect } from "effect";
 import type { z } from "zod";
 import { runElectronEffect } from "../../effect/electron-boundary";
-import { ElectronValidationError, jsonIssues } from "../../effect/electron-errors";
+import { ElectronValidationError } from "../../effect/electron-errors";
 import {
   ELECTRON_BROWSER_CAPTURE_PAGE_CHANNEL,
   ELECTRON_BROWSER_CONNECT_CHANNEL,
@@ -18,7 +18,7 @@ import {
   ELECTRON_BROWSER_SEND_CHANNEL,
   ELECTRON_BROWSER_SET_PAN_CHANNEL,
   ELECTRON_BROWSER_SET_SURFACE_CHANNEL,
-  type ElectronBrowserEventEnvelope,
+  type ElectronFrameEventEnvelope,
   type ElectronBrowserPickFilesRequest,
   electronBrowserCapturePageResultSchema,
   electronBrowserClientIdSchema,
@@ -33,6 +33,7 @@ import {
   type ElectronRendererLifecycle,
 } from "../electron-renderer-client-cleanup";
 import type { ElectronBrowserEngine } from "./electron-browser-engine";
+import { parseIpcInput } from "../electron-ipc-input";
 import { scaleBox, scalePoint } from "./electron-browser-geometry";
 
 export type ElectronBrowserSender = {
@@ -40,7 +41,7 @@ export type ElectronBrowserSender = {
   isDestroyed(): boolean;
   /** The zoom factor of the renderer. Its CSS pixels scale by this factor into window DIP. */
   getZoomFactor(): number;
-  send(channel: string, envelope: ElectronBrowserEventEnvelope): void;
+  send(channel: string, envelope: ElectronFrameEventEnvelope): void;
 };
 
 type ElectronBrowserLifecycleSender = ElectronBrowserSender & ElectronRendererLifecycle;
@@ -182,23 +183,6 @@ export type RegisterElectronBrowserIpcInput = {
   /** Opens the OS file dialog over the window of the sender. An empty list means cancel. */
   pickFiles(senderId: number, request: ElectronBrowserPickFilesRequest): Promise<string[]>;
   reportLifecycleFailure(senderId: number, cause: unknown): void;
-};
-
-const parseIpcInput = <Output>(
-  operation: string,
-  field: string,
-  message: string,
-  parsed: z.ZodSafeParseResult<Output>,
-): Output => {
-  if (parsed.success) {
-    return parsed.data;
-  }
-  throw new ElectronValidationError({
-    operation,
-    field,
-    message,
-    details: { issues: jsonIssues(parsed.error.issues) },
-  });
 };
 
 /** Registers the browser IPC of the OpenDucktor windows. Other senders get a validation error. */

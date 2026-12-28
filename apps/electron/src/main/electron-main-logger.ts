@@ -62,26 +62,15 @@ const isSuccessLogMessage = (message: string): boolean => {
     normalized.includes(" is ready") ||
     normalized.includes(" is listening") ||
     normalized.includes(" stopped") ||
-    normalized.includes("shutdown complete") ||
-    normalized.includes("web is ready")
+    normalized.includes("shutdown complete")
   );
 };
 
-const colorMessage = (useAnsi: boolean, level: LogLevel, message: string): string => {
-  if (!useAnsi) {
-    return message;
+const colorForMessage = (level: LogLevel, message: string): string | null => {
+  if (level !== "INFO") {
+    return colorForLevel(level);
   }
-
-  if (level === "ERROR") {
-    return colorize(true, ANSI_RED, message);
-  }
-  if (level === "WARN") {
-    return colorize(true, ANSI_ORANGE, message);
-  }
-  if (isSuccessLogMessage(message)) {
-    return colorize(true, ANSI_GREEN, message);
-  }
-  return message;
+  return isSuccessLogMessage(message) ? ANSI_GREEN : null;
 };
 
 const formatError = (cause: unknown): string => {
@@ -121,7 +110,9 @@ export const createElectronMainLogger = ({
           const plainTimestamp = formatLogTimestamp(recordedAt);
           const renderedTimestamp = colorize(useAnsi, ANSI_DIM, plainTimestamp);
           const renderedLevel = colorize(useAnsi, colorForLevel(level), level);
-          const renderedMessage = colorMessage(useAnsi, level, message);
+          const messageColor = colorForMessage(level, message);
+          const renderedMessage =
+            messageColor === null ? message : colorize(useAnsi, messageColor, message);
           stream.write(`${renderedTimestamp}  ${renderedLevel} ${renderedMessage}\n`);
           yield* resolvedWriter.append(recordedAt, `${plainTimestamp}  ${level} ${message}`);
         });

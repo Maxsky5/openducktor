@@ -2,20 +2,15 @@ import type { BaseWindow, MenuItemConstructorOptions } from "electron";
 
 export type MainMenuInput = {
   isDevelopment: boolean;
-  appName?: string;
-  onCheckForUpdates?: () => void;
+  appName: string;
+  onCheckForUpdates: () => void;
   /** Reloads the page of the focused window itself. */
   onReloadWindow: (window: BaseWindow | undefined, ignoreCache: boolean) => void;
 };
 
-const checkForUpdatesMenuItem = (
-  onCheckForUpdates: (() => void) | undefined,
-): MenuItemConstructorOptions => ({
+const checkForUpdatesMenuItem = (onCheckForUpdates: () => void): MenuItemConstructorOptions => ({
   label: "Check for Updates...",
-  enabled: Boolean(onCheckForUpdates),
-  click: () => {
-    onCheckForUpdates?.();
-  },
+  click: () => onCheckForUpdates(),
 });
 
 /**
@@ -39,7 +34,7 @@ const reloadMenuItems = (
 
 const mainMenu = (
   appName: string,
-  onCheckForUpdates: (() => void) | undefined,
+  onCheckForUpdates: () => void,
   onReloadWindow: MainMenuInput["onReloadWindow"],
 ): MenuItemConstructorOptions => ({
   label: appName,
@@ -63,9 +58,7 @@ const mainMenu = (
   ],
 });
 
-const createHelpMenu = (
-  onCheckForUpdates: (() => void) | undefined,
-): MenuItemConstructorOptions => ({
+const createHelpMenu = (onCheckForUpdates: () => void): MenuItemConstructorOptions => ({
   role: "help",
   submenu: [checkForUpdatesMenuItem(onCheckForUpdates)],
 });
@@ -97,7 +90,7 @@ export const createViewMenu = (isDevelopment: boolean): MenuItemConstructorOptio
 
 export const createApplicationMenuTemplate = ({
   isDevelopment,
-  appName = "OpenDucktor",
+  appName,
   onCheckForUpdates,
   onReloadWindow,
 }: MainMenuInput): MenuItemConstructorOptions[] => {
