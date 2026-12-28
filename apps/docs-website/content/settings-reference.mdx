@@ -587,6 +587,7 @@ The dialog errors are `Enter an action name.`, `Enter a command.`, and `Add a co
 - The default is blank. When the computer keeps its own commands, they show below the field as **In use**.
 - OpenDucktor runs the lines in order. Each line runs as a program, not in a shell, with a 5-minute limit.
 - For shell features, call a shell, for example `sh -c "npm run clean && rm -rf tmp"`.
+- Quotes and backslashes work as in a POSIX shell. On Windows, a backslash is a normal character, and only `\"` is an escape.
 - The first failed command stops the removal. OpenDucktor keeps the worktree, deletes no branch, and does not change the task status. See [Before worktree removal script command failed:](/troubleshooting/#before-worktree-removal-failed).
 
 #### Files copied to worktrees [#repository-scripts-files-copied-to-worktrees]

@@ -61,7 +61,7 @@ const createCleanup = () =>
     gitPort: git,
     filesystem,
     worktreeFiles: createWorktreeFileAdapter(),
-    worktreeHooks: createWorktreeHooks(createBuildSystemCommands(hookCalls)),
+    worktreeHooks: createWorktreeHooks(createBuildSystemCommands(hookCalls), "linux"),
     branchClaims: createTaskBranchClaimsTestDouble(),
     locations: createTestWorktreeLocations({
       paths: { defaultWorktreeBasePath: () => join(root, "worktrees"), join },

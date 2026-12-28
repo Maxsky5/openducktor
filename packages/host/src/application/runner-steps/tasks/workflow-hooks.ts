@@ -5,19 +5,28 @@ import type { WorktreeHooksPort } from "../../../ports/worktree-hooks-port";
 
 const WORKFLOW_HOOK_TIMEOUT_MS = 300_000;
 
-const parseHookCommand = (hook: string): string[] => {
+type HookQuote = "'" | '"' | null;
+
+/**
+ * Tells if a backslash escapes the next character, as in a POSIX shell. On Windows, it escapes only
+ * a double quote, because it separates the parts of a path.
+ */
+const isEscaped = (next: string, quote: HookQuote, platform: NodeJS.Platform): boolean => {
+  if (next === "" || quote === "'") return false;
+  if (platform === "win32") return next === '"';
+  return quote === null || '"\\$`'.includes(next);
+};
+
+const parseHookCommand = (hook: string, platform: NodeJS.Platform): string[] => {
   const tokens: string[] = [];
   let current = "";
-  let quote: "'" | '"' | null = null;
-  let escaping = false;
-  for (const character of hook) {
-    if (escaping) {
-      current += character;
-      escaping = false;
-      continue;
-    }
-    if (character === "\\") {
-      escaping = true;
+  let quote: HookQuote = null;
+  for (let index = 0; index < hook.length; index += 1) {
+    const character = hook.charAt(index);
+    const next = hook.charAt(index + 1);
+    if (character === "\\" && isEscaped(next, quote, platform)) {
+      current += next;
+      index += 1;
       continue;
     }
     if (quote !== null) {
@@ -40,9 +49,6 @@ const parseHookCommand = (hook: string): string[] => {
       continue;
     }
     current += character;
-  }
-  if (escaping) {
-    current += "\\";
   }
   if (quote !== null) {
     throw new HostValidationError({
@@ -71,13 +77,14 @@ const runHookCommandsAllowFailure = (
   systemCommands: SystemCommandPort,
   hooks: readonly string[],
   cwd: string,
+  platform: NodeJS.Platform,
   environment?: Readonly<Record<string, string>>,
 ): Effect.Effect<{ hook: string; output: string } | null, never> =>
   Effect.gen(function* () {
     for (const hook of hooks) {
       let argv: string[];
       try {
-        argv = parseHookCommand(hook);
+        argv = parseHookCommand(hook, platform);
       } catch (error) {
         return { hook, output: errorMessage(error) };
       }
@@ -110,15 +117,19 @@ const runHookCommandsAllowFailure = (
 
 /**
  * The worktree hooks of the runner. They run the before worktree removal commands with the system
- * commands of the runner, in the worktree.
+ * commands of the runner, in the worktree. `platform` is the platform of the runner.
  */
-export const createWorktreeHooks = (systemCommands: SystemCommandPort): WorktreeHooksPort => ({
+export const createWorktreeHooks = (
+  systemCommands: SystemCommandPort,
+  platform: NodeJS.Platform,
+): WorktreeHooksPort => ({
   runBeforeRemovalHooks: ({ worktreePath, commands, environment }) =>
     Effect.gen(function* () {
       const failure = yield* runHookCommandsAllowFailure(
         systemCommands,
         commands,
         worktreePath,
+        platform,
         environment,
       );
       if (failure !== null) {
