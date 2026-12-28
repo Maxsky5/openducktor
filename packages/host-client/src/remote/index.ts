@@ -258,9 +258,19 @@ export const createRemoteHostClient = (
           "Use the final work endpoint and correct proxy routing.",
         );
       if (response.status < 200 || response.status >= 300) {
-        const payload: JSONType = JSON.parse(
-          new TextDecoder().decode(await readBytes(response, combined)),
+        const httpError = remoteError(
+          "transport_failure",
+          `Remote request failed with HTTP ${response.status}.`,
+          "Check the host and proxy configuration.",
         );
+        const text = new TextDecoder().decode(await readBytes(response, combined));
+        let payload: JSONType;
+        try {
+          payload = JSON.parse(text);
+        } catch {
+          // A proxy or the host can answer with HTML, plain text, or no body.
+          throw httpError;
+        }
         const negotiated = readWire(remoteNegotiationResultSchema, payload);
         if (negotiated.status === "read" && negotiated.data.status === "rejected") {
           const refusal = new RemoteRefusalError(negotiated.data.failure);
@@ -282,11 +292,7 @@ export const createRemoteHostClient = (
             undefined,
             hostError.data.details ?? null,
           );
-        throw remoteError(
-          "transport_failure",
-          `Remote request failed with HTTP ${response.status}.`,
-          "Check the host and proxy configuration.",
-        );
+        throw httpError;
       }
       if (streaming || response.status === 204 || response.status === 205) clearTimeout(timer);
       return {

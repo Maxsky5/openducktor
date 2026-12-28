@@ -388,6 +388,33 @@ test("a redirected request releases its transport request", async () => {
   }
 });
 
+test.each([
+  ["the HTML page of a proxy", 502, "<html><body>502 Bad Gateway</body></html>"],
+  ["an empty body", 502, ""],
+  ["the plain text of the host", 403, "Request host is not allowed."],
+])("an HTTP error with %s names its status", async (_body, status, body) => {
+  const f = fixture();
+  f.transport.request = async () => ({
+    status,
+    headers: {},
+    body: (async function* () {
+      yield encoder.encode(body);
+    })(),
+  });
+  const remote = createRemoteHostClient("https://host.example", hello, f.transport, async () => {});
+  try {
+    const failure = await remote.connect().catch((cause: unknown) => cause);
+    expect(failure).toMatchObject({
+      failure: {
+        code: "transport_failure",
+        message: `Remote request failed with HTTP ${status}.`,
+      },
+    });
+  } finally {
+    await remote.disconnect();
+  }
+});
+
 test("a file transfer can outlast its completed setup deadline", async () => {
   const f = fixture();
   const started = latch<void>();
