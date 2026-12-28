@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { PublicTaskSummaryTask } from "@openducktor/contracts";
+import { createPublicTaskSummaryFixture } from "../../test-support/shared-test-fixtures";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import {
   buildTaskToolSummary,
@@ -7,21 +7,12 @@ import {
   showsInvalidTaskToolAlert,
 } from "./agent-chat-task-tool-model";
 
-const summaryTask: PublicTaskSummaryTask = {
-  id: "task-1",
+const summaryTask = createPublicTaskSummaryFixture({
   title: "Fix login",
-  status: "open",
   priority: 1,
   issueType: "bug",
   labels: ["auth"],
-  createdAt: "2026-09-08T10:00:00.000Z",
-  updatedAt: "2026-09-08T10:00:00.000Z",
-  workflowArtifacts: {
-    spec: { present: false },
-    plan: { present: false },
-    qaReport: { present: false },
-  },
-};
+});
 
 const meta = (overrides: Partial<ToolMeta> = {}): ToolMeta => ({
   kind: "tool",

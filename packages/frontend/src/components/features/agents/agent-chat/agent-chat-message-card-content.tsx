@@ -58,18 +58,14 @@ import { WorkflowToolMessage } from "./agent-chat-workflow-tool-message";
 import { DesignerToolOpenAction } from "./agent-chat-designer-tool-action";
 import { readOdtWorkflowsToolCallName } from "@openducktor/frontend-core/sessions/messages/odt-tool-call";
 import { ArtifactToolMessage } from "./agent-chat-artifact-tool-message";
-import { AssistantRoleIcon } from "./agent-role-icon";
-import { useChatWorkflowTask } from "./agent-chat-workflow-context";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { SubagentMessage } from "./subagent-message";
 import { buildToolSummary } from "@openducktor/frontend-core/sessions/messages/tool-summary";
-import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 
 type MessageHeaderProps = {
   message: AgentChatMessage;
   timeLabel: string;
   showHeader: boolean;
-  assistantRole: AgentRole | null;
   compactPadding: boolean;
 };
 
@@ -77,10 +73,8 @@ export const MessageHeader = ({
   message,
   timeLabel,
   showHeader,
-  assistantRole,
   compactPadding,
 }: MessageHeaderProps): ReactElement | null => {
-  const task = useChatWorkflowTask();
   if (!showHeader) {
     return null;
   }
@@ -89,20 +83,13 @@ export const MessageHeader = ({
     <header
       className={cn(
         "mb-1 flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground",
-        message.role === "assistant" ? "mb-2" : "mb-1",
         compactPadding ? "" : "px-1",
       )}
     >
       <span className="inline-flex items-center gap-1">
         {message.role === "thinking" ? <Brain className="size-3" /> : null}
         {message.role === "tool" ? <Hammer className="size-3" /> : null}
-        {message.role === "assistant" && assistantRole ? (
-          <AssistantRoleIcon role={assistantRole} />
-        ) : null}
-        {message.role === "assistant" && assistantRole
-          ? (task?.taskWorkflow.catalogRole(assistantRole)?.label ??
-            roleLabel(message.role, message))
-          : roleLabel(message.role, message)}
+        {roleLabel(message.role, message)}
       </span>
       {timeLabel ? <span className="font-normal normal-case">{timeLabel}</span> : null}
     </header>
@@ -173,20 +160,22 @@ const renderUserMessageInlineContent = (nodes: UserMessageContentNode[]): ReactE
 };
 
 type SessionNoticeMessageProps = {
-  message: AgentChatMessage;
+  title: string;
+  content: string;
   timeLabel: string;
 };
 
-const SessionNoticeMessage = ({ message, timeLabel }: SessionNoticeMessageProps): ReactElement => {
-  const meta = message.meta?.kind === "session_notice" ? message.meta : null;
+const SessionNoticeMessage = ({
+  title,
+  content,
+  timeLabel,
+}: SessionNoticeMessageProps): ReactElement => {
   return (
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0 space-y-1">
-        <p className="text-[11px] font-semibold uppercase tracking-wide opacity-80">
-          {meta?.title ?? "Notice"}
-        </p>
+        <p className="text-[11px] font-semibold uppercase tracking-wide opacity-80">{title}</p>
         <AgentChatTranscriptProse className="leading-6 text-inherit">
-          {message.content}
+          {content}
         </AgentChatTranscriptProse>
       </div>
       {timeLabel ? <span className="shrink-0 text-[11px] opacity-70">{timeLabel}</span> : null}
@@ -634,7 +623,9 @@ export const MessageBody = ({
   }
 
   if (meta?.kind === "session_notice") {
-    return <SessionNoticeMessage message={message} timeLabel={timeLabel} />;
+    return (
+      <SessionNoticeMessage title={meta.title} content={message.content} timeLabel={timeLabel} />
+    );
   }
 
   const systemMessage = renderSystemMessage(message, systemPromptBody, sessionRuntimeKind);

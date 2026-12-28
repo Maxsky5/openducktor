@@ -38,20 +38,9 @@ export const layoutConversationMinimap = (
   };
 };
 
-export const findTickOfMessage = (ticks: MinimapTick[], message: number): number => {
-  let low = 0;
-  let high = ticks.length - 1;
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
-    const tick = ticks[middle];
-    if (tick && tick.firstMessage <= message) {
-      low = middle;
-    } else {
-      high = middle - 1;
-    }
-  }
-  return low;
-};
+/** The ticks cover every message without a gap, so one tick always holds the message. */
+export const findTickOfMessage = (ticks: MinimapTick[], message: number): number =>
+  ticks.findIndex((tick) => message < tick.endMessage);
 
 /**
  * Tells how much a tick grows, from 0 at rest to 1 at full length, for its distance to the crest.

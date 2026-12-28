@@ -1,4 +1,4 @@
-import type { AgentChatModel } from "@/components/features/agents/agent-chat";
+import type { AgentChatModel } from "@/components/features/agents/agent-chat/agent-chat.types";
 import type { AgentStudioHeaderModel } from "@/components/features/agents/agent-studio-header";
 import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
 

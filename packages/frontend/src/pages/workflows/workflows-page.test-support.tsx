@@ -215,7 +215,6 @@ export const renderPage = ({
   workflowActions = createTaskWorkflowActionsFixture(),
   selectWorkspace = async () => {},
   workspaces,
-  sharedFiles = false,
   repository = {},
   openSettings = () => {},
   withToaster = false,
@@ -224,11 +223,6 @@ export const renderPage = ({
   repository?: RepositoryCommands;
   openSettings?: (request?: SettingsModalOpenRequest) => void;
   withWorkspace: boolean;
-  /**
-   * True for a host that reads and writes the shared files of a checkout. Off by default, as on an
-   * older remote host, so the other page tests read no repository.
-   */
-  sharedFiles?: boolean;
   builtinOnly?: boolean;
   workflowAvailabilitySet?: HostClient["workflowAvailabilitySet"];
   workflowDefaultSet?: HostClient["workflowDefaultSet"];
@@ -252,7 +246,6 @@ export const renderPage = ({
   const deleted = new Set<string>();
   const connection = createTestClientConnection({
     host: createTestHostConnection({
-      hasCapability: () => sharedFiles,
       client: {
         workflowLibraryList: async () => {
           const value = library(libraryOptions);
@@ -417,7 +410,7 @@ export const teamFiles =
 export const renderRepositories = (
   repository: RepositoryCommands,
   options: Partial<Parameters<typeof renderPage>[0]> = {},
-) => renderPage({ withWorkspace: true, sharedFiles: true, workspaces, repository, ...options });
+) => renderPage({ withWorkspace: true, workspaces, repository, ...options });
 
 export const openRepositories = async (name: string) => {
   fireEvent.click(

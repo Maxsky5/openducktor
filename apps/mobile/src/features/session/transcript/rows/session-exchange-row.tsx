@@ -16,7 +16,7 @@ import { sansWeight } from "@/theme/tokens";
 import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable, type TouchableProps } from "@/ui/touchable";
-import type { AgentExchangeListItem } from "../transcript-list-items";
+import type { AgentExchangeItem } from "@openducktor/frontend-core/sessions/transcript/agent-exchange";
 import { type MessageRowKind, messageRowKind } from "../transcript-row-type";
 import { useTranscriptRows } from "../transcript-rows-context";
 import { messageTimeLabel } from "../transcript-text";
@@ -316,7 +316,7 @@ const useExchangeCall = (message: AgentChatMessage): ExchangeCall | null => {
 export const AgentExchangeRow = memo(function AgentExchangeRow({
   item,
 }: {
-  item: AgentExchangeListItem;
+  item: AgentExchangeItem;
 }): ReactElement {
   const send = useExchangeCall(item.send.message);
   const wait = useExchangeCall(item.wait.message);

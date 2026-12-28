@@ -3,7 +3,6 @@ import {
   type AgentSessionRecord,
   formatSessionId,
   parseSessionId,
-  REMOTE_SESSION_MENTIONS_CAPABILITY,
   type SessionDirectoryEntry,
   type SessionDirectoryListInput,
   type SessionDirectorySearchContext,
@@ -13,7 +12,6 @@ import {
 } from "@openducktor/contracts";
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
-import { useHostCapability } from "../connection/use-host-capability";
 import { errorMessage } from "../lib/errors";
 import { loadSessionDirectoryEntry, sideChatDirectoryInput } from "./session-directory-entry-batch";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
@@ -301,13 +299,6 @@ export const invalidateSideChatDirectory = (
 export const invalidateSessionDirectory = (queryClient: QueryClient): Promise<void> =>
   queryClient.invalidateQueries({ queryKey: sessionDirectoryQueryKeys.all });
 
-/**
- * True when the host serves session mentions, session link chips, and the session tools. Composers
- * read it through their session mention scope.
- */
-export const useSessionMentionsAvailable = (): boolean =>
-  useHostCapability(REMOTE_SESSION_MENTIONS_CAPABILITY);
-
 export type SessionDirectoryLookup =
   | { status: "loading" }
   | { status: "available"; entry: SessionDirectoryEntry }
@@ -332,20 +323,19 @@ export const lookupOfEntryRead = (read: {
  */
 export const useSessionDirectoryEntry = (address: SessionKey | null): SessionDirectoryLookup => {
   const queryClient = useQueryClient();
-  const available = useSessionMentionsAvailable();
-  const workspaces = useQuery({ ...workspaceListQueryOptions(), enabled: available && !!address });
+  const workspaces = useQuery({ ...workspaceListQueryOptions(), enabled: address !== null });
   const workspaceOpen =
     address !== null &&
     workspaces.data?.some((workspace) => workspace.workspaceId === address.workspaceId) === true;
   const entry = useQuery(
-    address !== null && available && workspaceOpen
+    address !== null && workspaceOpen
       ? sessionEntryQueryOptions(queryClient, address)
       : skippedQueryOptions<SessionDirectoryEntry | null>({
           queryKey: [...sessionDirectoryQueryKeys.all, "entry", SKIPPED_QUERY_KEY_SEGMENT],
           staleTime: Number.POSITIVE_INFINITY,
         }),
   );
-  if (!available || address === null) return { status: "unavailable" };
+  if (address === null) return { status: "unavailable" };
   if (workspaces.isPending) return { status: "loading" };
   if (workspaces.isError) return { status: "error", error: errorMessage(workspaces.error) };
   if (!workspaceOpen) return { status: "unavailable" };

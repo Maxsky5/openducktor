@@ -38,8 +38,7 @@ import {
   createSettingsSnapshotFixture,
 } from "@/test-utils/shared-test-fixtures";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
-import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
-import { createWorkspaceActivityObserverStub as createActivityStub } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { RouterWithActivity } from "@/test-utils/router-with-activity";
 import {
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckouts,
@@ -109,15 +108,6 @@ const createSheetConnection = () =>
   createTestClientConnection({
     client: { workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture() },
   });
-
-/** The sheet links to the workflow of the task and shows its live role lane. */
-const RouterWithActivity = ({ children }: PropsWithChildren) => (
-  <MemoryRouter>
-    <WorkspaceActivityContext.Provider value={createActivityStub()}>
-      {children}
-    </WorkspaceActivityContext.Provider>
-  </MemoryRouter>
-);
 
 const render = (ui: ReactElement, options?: RenderOptions) =>
   renderView(ui, { ...options, wrapper: RouterWithActivity });

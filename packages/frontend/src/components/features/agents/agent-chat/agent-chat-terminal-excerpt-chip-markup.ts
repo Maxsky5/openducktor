@@ -1,7 +1,7 @@
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import type { TerminalExcerpt } from "@openducktor/frontend-core/terminals/terminal-excerpt";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { badgeVariants } from "@/components/ui/badge-variants";
 import { cn } from "@/lib/utils";
 
@@ -17,16 +17,6 @@ export const AGENT_CHAT_TERMINAL_EXCERPT_CHIP_RANGE_CLASS_NAME =
   "shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums opacity-75";
 export const AGENT_CHAT_TERMINAL_EXCERPT_CHIP_REMOVE_CLASS_NAME =
   "-mr-1 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-65 transition-opacity hover:bg-emerald-500/20 hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500";
-
-export const getAgentChatTerminalExcerptIconMarkup = (className = "size-3.5"): string => {
-  const classes = ["lucide", "lucide-square-terminal", className].filter(Boolean).join(" ");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="${classes}" aria-hidden="true"><path d="m7 11 2-2-2-2"></path><path d="M11 13h4"></path><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect></svg>`;
-};
-
-export const getAgentChatTerminalExcerptCloseIconMarkup = (className = "size-3"): string => {
-  const classes = ["lucide", "lucide-x", className].filter(Boolean).join(" ");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="${classes}" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>`;
-};
 
 export type ComposerTerminalExcerptTooltipState = {
   segmentId: string;
@@ -91,27 +81,23 @@ export function useComposerTerminalExcerptHover(draft: AgentChatComposerDraft) {
     }, COMPOSER_TERMINAL_EXCERPT_HOVER_CLOSE_MS);
   }, [cancelPendingClose]);
 
-  const activeTooltip = useMemo(() => {
-    if (!tooltip) return null;
-    const stillPresent = draft.segments.some(
-      (segment) => segment.kind === "terminal_excerpt" && segment.id === tooltip.segmentId,
-    );
-    return stillPresent ? tooltip : null;
-  }, [draft.segments, tooltip]);
+  const isStillPresent = draft.segments.some(
+    (segment) => segment.kind === "terminal_excerpt" && segment.id === tooltip?.segmentId,
+  );
+  const activeTooltip = isStillPresent ? tooltip : null;
 
   useEffect(() => cancelPendingClose, [cancelPendingClose]);
 
   useEffect(() => {
     if (!activeTooltip) return;
-    const handleResize = (): void => clearTooltip();
     const handleScroll = (event: Event): void => {
       if (event.target instanceof Node && previewRef.current?.contains(event.target)) return;
       clearTooltip();
     };
-    window.addEventListener("resize", handleResize);
+    window.addEventListener("resize", clearTooltip);
     window.addEventListener("scroll", handleScroll, true);
     return () => {
-      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("resize", clearTooltip);
       window.removeEventListener("scroll", handleScroll, true);
     };
   }, [activeTooltip, clearTooltip]);

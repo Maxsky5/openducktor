@@ -14,22 +14,17 @@ import {
 import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import { taskQueryKeys, type RepoTaskData } from "@openducktor/frontend-core/queries/tasks";
 import { finishSheetExit, withSheetAnimations } from "@/test-utils/mock-sheet-animations";
-import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { AgentChatTaskTool } from "../agents/agent-chat/agent-chat-task-tool";
 import { TaskDetailsSheetFrame } from "../task-details/task-details-sheet-frame";
 import TaskDetailsSheetViewer from "./task-details-sheet-viewer";
 import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
-import { createWorkspaceActivityObserverStub as createActivityStub } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import {
+  createPublicTaskSummaryFixture,
+  createWorkspaceActivityObserverStub as createActivityStub,
+} from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { createWorkspaceStateFixture } from "@/test-utils/shared-test-fixtures";
+import { RouterWithActivity } from "@/test-utils/router-with-activity";
 import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
-
-/** The sheet links to the workflow of the task and shows its live role lane. */
-const RouterWithActivity = ({ children }: { children: ReactNode }) => (
-  <MemoryRouter>
-    <WorkspaceActivityContext.Provider value={createActivityStub()}>
-      {children}
-    </WorkspaceActivityContext.Provider>
-  </MemoryRouter>
-);
 
 const activeWorkspace = {
   workspaceId: "workspace-a",
@@ -44,47 +39,8 @@ const activeWorkspace = {
     }),
   ],
 };
-const createWorkspaceState = (): WorkspaceStateContextValue => ({
-  activeWorkspace: {
-    ...activeWorkspace,
-    isActive: true,
-  },
-  isSwitchingWorkspace: false,
-  isLoadingBranches: false,
-  isSwitchingBranch: false,
-  branchSyncDegraded: false,
-  workspaces: [],
-  closedWorkspaces: [],
-  incompleteRemovals: [],
-  branches: [],
-  activeBranch: null,
-  commitWorkspaceProviderSetup: async () => {
-    throw new Error("Not used");
-  },
-  selectWorkspace: async () => {},
-  closeWorkspace: async () => {},
-  removeWorkspace: async () => {},
-  reopenWorkspace: async () => {},
-  resolveWorkspacePath: async () => {
-    throw new Error("Unexpected path resolution");
-  },
-  reorderWorkspaces: async () => {},
-  refreshBranches: async () => {},
-  switchBranch: async () => {},
-  loadRepoSettings: async () => {
-    throw new Error("Unused");
-  },
-  detectGithubRepository: async () => null,
-  previewSettingsSnapshotRuntime: async () => ({ impact: null }),
-  saveSettingsSnapshot: async () => ({
-    type: "saved" as const,
-    shared: "saved" as const,
-    preferences: "saved" as const,
-    workspaces: [],
-    runtimeApplications: [],
-    refreshError: null,
-  }),
-});
+const createWorkspaceState = () =>
+  createWorkspaceStateFixture({ activeWorkspace: { ...activeWorkspace, isActive: true } });
 
 function createHarness(
   snapshot: TaskSnapshotContextValue,
@@ -244,21 +200,7 @@ test.each(["failure", "missing"])(
 function renderChatTaskTool(
   snapshot: TaskSnapshotContextValue = { tasks: [], isLoadingTasks: true },
 ) {
-  const task = {
-    id: "task-1",
-    title: "Chat-created task",
-    status: "open",
-    priority: 2,
-    issueType: "task",
-    labels: [],
-    createdAt: "2026-09-09T10:00:00.000Z",
-    updatedAt: "2026-09-09T10:00:00.000Z",
-    workflowArtifacts: {
-      spec: { present: false },
-      plan: { present: false },
-      qaReport: { present: false },
-    },
-  };
+  const task = createPublicTaskSummaryFixture({ title: "Chat-created task" });
   return render(
     <QueryProvider>
       <ActiveWorkspaceContext value={{ activeWorkspace, setActiveWorkspace: () => {} }}>

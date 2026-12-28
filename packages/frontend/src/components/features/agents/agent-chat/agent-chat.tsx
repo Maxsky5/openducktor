@@ -4,17 +4,7 @@ import { SubagentIcon } from "./subagent-message";
 import { ChevronRight, MessageSquare } from "lucide-react";
 import { useCommandPalettePageCommand } from "@/features/command-palette/command-palette-context";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
-import {
-  memo,
-  use,
-  type ReactElement,
-  type ReactNode,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useReducer,
-  useRef,
-} from "react";
+import { memo, use, type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import type { AgentChatSurfaceModel } from "./agent-chat.types";
 import { AgentChatComposer, type AgentChatComposerHandle } from "./agent-chat-composer";
 import { ModelMentionScopeContext } from "./agent-chat-model-mention-context";
@@ -31,21 +21,8 @@ import {
 const MemoizedAgentChatThreads = memo(AgentChatThreads);
 const MemoizedAgentChatComposer = memo(AgentChatComposer);
 
-const hasDraggedFiles = (dataTransfer: DataTransfer | null | undefined): boolean => {
-  if (!dataTransfer) {
-    return false;
-  }
-
-  if (dataTransfer.files.length > 0) {
-    return true;
-  }
-
-  if (Array.from(dataTransfer.items ?? []).some((item) => item.kind === "file")) {
-    return true;
-  }
-
-  return Array.from(dataTransfer.types ?? []).includes("Files");
-};
+const hasDraggedFiles = (dataTransfer: DataTransfer | null): boolean =>
+  dataTransfer?.types.includes("Files") ?? false;
 
 function AgentChatFocusComposerCommand({
   hasComposer,
@@ -79,19 +56,14 @@ function AgentChatFocusComposerCommand({
 
 export const AgentChatSurface = memo(function AgentChatSurface({
   model,
-  header,
 }: {
   model: AgentChatSurfaceModel;
-  header?: ReactNode;
 }): ReactElement {
   const composerRef = useRef<AgentChatComposerHandle | null>(null);
   const dropTargetRef = useRef<HTMLDivElement | null>(null);
   const dragDepthRef = useRef(0);
   const isDraggingFilesRef = useRef(false);
-  const [isDraggingFiles, dispatchIsDraggingFiles] = useReducer(
-    (_current: boolean, next: boolean) => next,
-    false,
-  );
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const supportsComposer = model.composer !== undefined;
   const scope = use(SideChatContext);
   const composerModel = useMemo(
@@ -104,91 +76,63 @@ export const AgentChatSurface = memo(function AgentChatSurface({
   const citationOwnerKey = composerModel?.citationOwnerKey ?? null;
   const citationNavigators = useChatCitationNavigatorSlot();
   const child = isChildChat(scope);
-  const clearDrag = useEffectEvent(() => {
-    dragDepthRef.current = 0;
-    isDraggingFilesRef.current = false;
-    dispatchIsDraggingFiles(false);
-  });
-
-  const handleDragEnter = useEffectEvent((event: DragEvent): void => {
-    if (!supportsComposer) {
-      return;
-    }
-    if (!hasDraggedFiles(event.dataTransfer)) {
-      return;
-    }
-    event.preventDefault();
-    dragDepthRef.current += 1;
-    isDraggingFilesRef.current = true;
-    dispatchIsDraggingFiles(true);
-  });
-
-  const handleDragOver = useEffectEvent((event: DragEvent): void => {
-    if (!supportsComposer) {
-      return;
-    }
-    if (!hasDraggedFiles(event.dataTransfer)) {
-      return;
-    }
-    event.preventDefault();
-    if (event.dataTransfer) {
-      event.dataTransfer.dropEffect = "copy";
-    }
-    isDraggingFilesRef.current = true;
-    dispatchIsDraggingFiles(true);
-  });
-
-  const handleDragLeave = useEffectEvent((event: DragEvent): void => {
-    if (!supportsComposer) {
-      return;
-    }
-    if (!hasDraggedFiles(event.dataTransfer)) {
-      return;
-    }
-    event.preventDefault();
-    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
-    if (dragDepthRef.current === 0) {
-      isDraggingFilesRef.current = false;
-      dispatchIsDraggingFiles(false);
-    }
-  });
-
-  const handleDrop = useEffectEvent((event: DragEvent): void => {
-    if (!supportsComposer) {
-      return;
-    }
-    if (!hasDraggedFiles(event.dataTransfer)) {
-      return;
-    }
-    event.preventDefault();
-    clearDrag();
-    const files = Array.from(event.dataTransfer?.files ?? []);
-    if (files.length > 0) {
-      composerRef.current?.addFiles(files);
-    }
-  });
-
   useEffect(() => {
-    if (!supportsComposer) {
-      clearDrag();
-      return;
-    }
+    if (!supportsComposer) return;
     const node = dropTargetRef.current;
     if (!node) {
       return;
     }
 
+    const clearDrag = (): void => {
+      dragDepthRef.current = 0;
+      isDraggingFilesRef.current = false;
+      setIsDraggingFiles(false);
+    };
+
     const onDragEnter = (event: DragEvent): void => {
-      handleDragEnter(event);
+      if (!hasDraggedFiles(event.dataTransfer)) {
+        return;
+      }
+      event.preventDefault();
+      dragDepthRef.current += 1;
+      isDraggingFilesRef.current = true;
+      setIsDraggingFiles(true);
     };
+
     const onDragOver = (event: DragEvent): void => {
-      handleDragOver(event);
+      if (!hasDraggedFiles(event.dataTransfer)) {
+        return;
+      }
+      event.preventDefault();
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = "copy";
+      }
+      isDraggingFilesRef.current = true;
+      setIsDraggingFiles(true);
     };
+
     const onDragLeave = (event: DragEvent): void => {
-      handleDragLeave(event);
+      if (!hasDraggedFiles(event.dataTransfer)) {
+        return;
+      }
+      event.preventDefault();
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+      if (dragDepthRef.current === 0) {
+        isDraggingFilesRef.current = false;
+        setIsDraggingFiles(false);
+      }
     };
+
     const onDrop = (event: DragEvent): void => {
-      handleDrop(event);
+      if (!hasDraggedFiles(event.dataTransfer)) {
+        return;
+      }
+      event.preventDefault();
+      clearDrag();
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      if (files.length > 0) {
+        composerRef.current?.addFiles(files);
+      }
     };
     const onWindowDragOver = (event: DragEvent): void => {
       if (dragDepthRef.current === 0 && !isDraggingFilesRef.current) {
@@ -208,14 +152,7 @@ export const AgentChatSurface = memo(function AgentChatSurface({
         event.preventDefault();
         event.stopPropagation();
       }
-      dragDepthRef.current = 0;
-      isDraggingFilesRef.current = false;
-      dispatchIsDraggingFiles(false);
-    };
-    const onWindowDragEnd = (): void => {
-      dragDepthRef.current = 0;
-      isDraggingFilesRef.current = false;
-      dispatchIsDraggingFiles(false);
+      clearDrag();
     };
 
     node.addEventListener("dragenter", onDragEnter);
@@ -224,7 +161,7 @@ export const AgentChatSurface = memo(function AgentChatSurface({
     node.addEventListener("drop", onDrop);
     window.addEventListener("dragover", onWindowDragOver);
     window.addEventListener("drop", onWindowDrop);
-    window.addEventListener("dragend", onWindowDragEnd);
+    window.addEventListener("dragend", clearDrag);
     return () => {
       clearDrag();
       node.removeEventListener("dragenter", onDragEnter);
@@ -233,7 +170,7 @@ export const AgentChatSurface = memo(function AgentChatSurface({
       node.removeEventListener("drop", onDrop);
       window.removeEventListener("dragover", onWindowDragOver);
       window.removeEventListener("drop", onWindowDrop);
-      window.removeEventListener("dragend", onWindowDragEnd);
+      window.removeEventListener("dragend", clearDrag);
     };
   }, [supportsComposer]);
 
@@ -244,7 +181,6 @@ export const AgentChatSurface = memo(function AgentChatSurface({
         child={child}
         dropTargetRef={dropTargetRef}
       />
-      {header}
       {scope && scope.alerts.length > 0 && (
         <div
           role="status"

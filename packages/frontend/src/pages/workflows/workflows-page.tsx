@@ -1,8 +1,4 @@
-import {
-  REMOTE_SHARED_REPO_FILES_CAPABILITY,
-  type WorkflowLibraryEntry,
-} from "@openducktor/contracts";
-import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import type { WorkflowLibraryEntry } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workflowLibraryQueryOptions } from "@openducktor/frontend-core/queries/workflow-library";
 import { workflowCatalogQueryOptions } from "@openducktor/frontend-core/queries/workflows";
@@ -130,10 +126,8 @@ export function WorkflowsPage(): ReactElement {
   // A user here opens a workflow next, so its editor code and catalog load now.
   useEffect(() => workflowEditorPageLoader.preload(), []);
   useQuery(workflowCatalogQueryOptions());
-  // An older remote host cannot read or write the shared files of a checkout.
-  const sharingAvailable = useHostCapability(REMOTE_SHARED_REPO_FILES_CAPABILITY);
   const filter = useWorkspaceFilter();
-  const workspaceFilter = sharingAvailable ? filter.workspaceId : null;
+  const workspaceFilter = filter.workspaceId;
   const setDefault = useSetDefaultWorkflow();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
@@ -174,10 +168,7 @@ export function WorkflowsPage(): ReactElement {
 
           {library ? (
             <>
-              <WorkflowRepositoriesProvider
-                available={sharingAvailable}
-                entries={library.workflows}
-              >
+              <WorkflowRepositoriesProvider entries={library.workflows}>
                 {/* The focus comes here when the row of a closed dialog is gone, such as after a delete. */}
                 <section
                   ref={workflowList}
@@ -185,7 +176,7 @@ export function WorkflowsPage(): ReactElement {
                   tabIndex={-1}
                   className="flex flex-col gap-4 outline-none"
                 >
-                  {sharingAvailable && filter.workspaces.length > 0 ? (
+                  {filter.workspaces.length > 0 ? (
                     <div className="flex items-center gap-2">
                       <WorkspacePicker
                         workspaces={filter.workspaces}

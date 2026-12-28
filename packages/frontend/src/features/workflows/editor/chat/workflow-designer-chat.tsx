@@ -1,6 +1,5 @@
-import { REMOTE_WORKFLOW_DESIGNER_CAPABILITY, type WorkspaceSession } from "@openducktor/contracts";
+import type { WorkspaceSession } from "@openducktor/contracts";
 import type { AgentUserMessagePart } from "@openducktor/core";
-import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
@@ -291,8 +290,8 @@ function WorkspaceDesignerChat({
 }
 
 /**
- * The chat of the right panel: a `Workflow designer` session of the active workspace. A host that
- * cannot run the role, and an app without an active workspace, show what to do instead.
+ * The chat of the right panel: a `Workflow designer` session of the active workspace. An
+ * app without an active workspace shows what to do instead.
  */
 export function WorkflowDesignerChat({
   isShown,
@@ -302,15 +301,7 @@ export function WorkflowDesignerChat({
   /** The place of the session controls in the tab strip of the panel. */
   toolbarSlot?: HTMLElement | null;
 }): ReactElement {
-  const supported = useHostCapability(REMOTE_WORKFLOW_DESIGNER_CAPABILITY);
   const workspace = useActiveWorkspace();
-  if (!supported)
-    return (
-      <ChatNotice title="Update the host">
-        The connected host cannot run the Workflow designer. Update OpenDucktor on the host
-        computer, then connect again.
-      </ChatNotice>
-    );
   if (workspace === null)
     return (
       <ChatNotice title="No workspace is selected">

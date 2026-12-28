@@ -20,7 +20,10 @@ import {
 } from "@/pages/agents/agent-studio-test-utils";
 import { toAgentStudioTranscriptTarget } from "@/pages/agents/agent-studio-transcript";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
-import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import {
+  RuntimeDefinitionsContext,
+  type RuntimeDefinitionsContextValue,
+} from "@openducktor/frontend-core/app-state/app-state-contexts";
 import {
   AgentOperationsContext,
   AgentSessionHistoryLoadContext,
@@ -32,11 +35,11 @@ import {
   appendSessionMessage,
   createSessionMessagesState,
 } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
+import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import {
   createAgentSessionFixture,
   createChatSettingsFixture,
-  createHostRuntimeStatusFixture,
   createRuntimeCatalogFixture,
   createSettingsSnapshotFixture,
 } from "@/test-utils/shared-test-fixtures";
@@ -120,61 +123,40 @@ const RECOVERED_HISTORY: AgentSessionHistoryMessage = {
   parts: [],
 };
 
+type TranscriptProviderOptions = Pick<
+  Partial<RuntimeDefinitionsContextValue>,
+  "runtimeDefinitions" | "loadRepoRuntimeCatalog"
+> & {
+  connection?: ReturnType<typeof createTestClientConnection>;
+  operations?: Partial<AgentOperationsContextValue>;
+};
+
 /** The session providers of a transcript tab, with a history read of the runtime. */
 const createTranscriptProviders = (
   readSessionHistory: AgentOperationsContextValue["readSessionHistory"],
   sessionStore = createAgentSessionsStore("/repo-a"),
+  {
+    connection = createTestClientConnection(),
+    operations: operationOverrides,
+    runtimeDefinitions = [OPENCODE_RUNTIME_DESCRIPTOR],
+    ...runtimeOverrides
+  }: TranscriptProviderOptions = {},
 ) => {
-  const connection = createTestClientConnection();
-  const queryClient = connection.queryClient;
-  queryClient.setQueryData(
+  connection.queryClient.setQueryData(
     settingsSnapshotQueryOptions().queryKey,
     createSettingsSnapshotFixture(),
   );
   const runtimeDefinitionsContext = createRuntimeDefinitionsContextValue({
-    runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-    availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+    runtimeDefinitions,
+    availableRuntimeDefinitions: runtimeDefinitions,
+    ...runtimeOverrides,
   });
-  const hostRuntimeStatusContext = createHostRuntimeStatusContextValue({
-    statusByKind: {
-      opencode: createHostRuntimeStatusFixture({ kind: "opencode" }),
-    },
-  });
-  const operations: AgentOperationsContextValue = {
-    describeGeneratedImages: async () => {
-      throw new Error("Unexpected image metadata read");
-    },
-    beginGeneratedImageBatch: async () => {
-      throw new Error("Unexpected beginGeneratedImageBatch");
-    },
-    releaseGeneratedImageBatch: async () => {
-      throw new Error("Unexpected releaseGeneratedImageBatch");
-    },
-    readGeneratedImage: async () => {
-      throw new Error("Unexpected generated image read");
-    },
-    readSessionTodos: async () => [],
-    readSessionToolPart: async () => {
-      throw new Error("Unexpected tool part read");
-    },
+  const hostRuntimeStatusContext = createHostRuntimeStatusContextValue();
+  const operations = createAgentOperationsFixture({
     readSessionHistory,
-    readSessionSubagentHistory: async () => [],
-    readSessionHistoryPage: async () => {
-      throw new Error("Unexpected history page read");
-    },
     loadAgentSessionHistory: async () => null,
-    loadEarlierAgentSessionHistory: async () => null,
-    loadAgentSessionContext: async () => undefined,
-    sendAgentMessage: async () => null,
-    manageAgentMessageQueue: async () => {},
-    stopAgentSession: async () => undefined,
-    continueInterruptedTurn: async () => undefined,
-    cancelUsageLimitAutoResume: async () => {},
-    updateAgentSessionModel: async () => undefined,
-    replyAgentApproval: async () => undefined,
-    answerAgentQuestion: async () => undefined,
-    allowDeniedAction: async () => undefined,
-  };
+    ...operationOverrides,
+  });
   return ({ children }: PropsWithChildren): ReactElement => (
     <ClientConnectionProvider connection={connection}>
       <RuntimeDefinitionsContext.Provider value={runtimeDefinitionsContext}>
@@ -355,81 +337,13 @@ describe("NativeTranscriptTab", () => {
         },
       });
       const queryClient = connection.queryClient;
-      queryClient.setQueryData(
-        settingsSnapshotQueryOptions().queryKey,
-        createSettingsSnapshotFixture(),
-      );
-      const runtimeDefinitionsContext = createRuntimeDefinitionsContextValue({
+      const replyAgentApproval = mock(async () => undefined);
+      const answerAgentQuestion = mock(async () => undefined);
+      const wrapper = createTranscriptProviders(async () => [], sessionStore, {
+        connection,
+        operations: { replyAgentApproval, answerAgentQuestion },
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
-        availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
       });
-      const hostRuntimeStatusContext = createHostRuntimeStatusContextValue({
-        statusByKind: {
-          codex: createHostRuntimeStatusFixture({ kind: "codex" }),
-          opencode: createHostRuntimeStatusFixture({ kind: "opencode" }),
-        },
-      });
-      const operations: AgentOperationsContextValue = {
-        describeGeneratedImages: async () => {
-          throw new Error("Unexpected image metadata read");
-        },
-        beginGeneratedImageBatch: async () => {
-          throw new Error("Unexpected beginGeneratedImageBatch");
-        },
-        releaseGeneratedImageBatch: async () => {
-          throw new Error("Unexpected releaseGeneratedImageBatch");
-        },
-        readGeneratedImage: async () => {
-          throw new Error("Unexpected generated image read");
-        },
-        readSessionTodos: async () => [],
-        readSessionHistory: async () => [],
-        readSessionSubagentHistory: async () => [],
-        readSessionHistoryPage: async () => {
-          throw new Error("Unexpected history page read");
-        },
-        readSessionToolPart: async () => {
-          throw new Error("Unexpected tool part read");
-        },
-        loadAgentSessionHistory: async () => null,
-        loadEarlierAgentSessionHistory: async () => null,
-        loadAgentSessionContext: async () => undefined,
-        sendAgentMessage: async () => null,
-        manageAgentMessageQueue: async () => {},
-        stopAgentSession: async () => undefined,
-        continueInterruptedTurn: async () => undefined,
-        cancelUsageLimitAutoResume: async () => {},
-        updateAgentSessionModel: async () => undefined,
-        replyAgentApproval: mock(async () => undefined),
-        answerAgentQuestion: mock(async () => undefined),
-        allowDeniedAction: async () => undefined,
-      };
-      const wrapper = ({ children }: PropsWithChildren): ReactElement => (
-        <ClientConnectionProvider connection={connection}>
-          <RuntimeDefinitionsContext.Provider value={runtimeDefinitionsContext}>
-            <HostRuntimeStatusContext.Provider value={hostRuntimeStatusContext}>
-              <AgentSessionsContext.Provider value={sessionStore}>
-                <AgentOperationsContext.Provider value={operations}>
-                  <AgentSessionHistoryLoadContext
-                    value={{ loadAgentSessionHistory: operations.loadAgentSessionHistory }}
-                  >
-                    <AgentSessionReadModelStateContext
-                      value={{
-                        sessionReadModelLoadState: { kind: "ready", workspaceId: "workspace-a" },
-                        reloadSessionReadModel: () => {},
-                        getSessionFault: () => null,
-                        workspaceSessionRecordsError: null,
-                      }}
-                    >
-                      {children}
-                    </AgentSessionReadModelStateContext>
-                  </AgentSessionHistoryLoadContext>
-                </AgentOperationsContext.Provider>
-              </AgentSessionsContext.Provider>
-            </HostRuntimeStatusContext.Provider>
-          </RuntimeDefinitionsContext.Provider>
-        </ClientConnectionProvider>
-      );
       queryClient.setQueryData(
         taskWorktreeQueryOptions({
           workspaceId: "workspace-1",
@@ -483,14 +397,14 @@ describe("NativeTranscriptTab", () => {
         );
         fireEvent.click(screen.getByRole("button", { name: "Approve once" }));
         const childIdentity = { ...transcriptTarget, runtimeKind };
-        expect(operations.replyAgentApproval).toHaveBeenCalledWith(
+        expect(replyAgentApproval).toHaveBeenCalledWith(
           childIdentity,
           expect.objectContaining({ requestId: "permission-1" }),
           "approve_once",
         );
         fireEvent.click(screen.getByText("Frontend"));
         fireEvent.click(screen.getByText("Confirm Answers"));
-        expect(operations.answerAgentQuestion).toHaveBeenCalledWith(
+        expect(answerAgentQuestion).toHaveBeenCalledWith(
           childIdentity,
           expect.objectContaining({ requestId: "request-1" }),
           [["Frontend"]],
@@ -545,18 +459,10 @@ describe("NativeTranscriptTab", () => {
   });
 
   test("retries a failed skill catalog from the transcript notice", async () => {
-    const sessionStore = createAgentSessionsStore("/repo-a");
-    const connection = createTestClientConnection();
-    const queryClient = connection.queryClient;
-    queryClient.setQueryData(
-      settingsSnapshotQueryOptions().queryKey,
-      createSettingsSnapshotFixture(),
-    );
     let catalogAttempts = 0;
     let catalogAvailable = false;
-    const runtimeDefinitionsContext = createRuntimeDefinitionsContextValue({
+    const wrapper = createTranscriptProviders(async () => [], undefined, {
       runtimeDefinitions: [CLAUDE_RUNTIME_DESCRIPTOR],
-      availableRuntimeDefinitions: [CLAUDE_RUNTIME_DESCRIPTOR],
       loadRepoRuntimeCatalog: async () => {
         catalogAttempts += 1;
         if (!catalogAvailable) {
@@ -565,72 +471,6 @@ describe("NativeTranscriptTab", () => {
         return createRuntimeCatalogFixture({ skills: { skills: [] } });
       },
     });
-    const hostRuntimeStatusContext = createHostRuntimeStatusContextValue({
-      statusByKind: {
-        claude: createHostRuntimeStatusFixture({ kind: "claude" }),
-      },
-    });
-    const operations: AgentOperationsContextValue = {
-      describeGeneratedImages: async () => {
-        throw new Error("Unexpected image metadata read");
-      },
-      beginGeneratedImageBatch: async () => {
-        throw new Error("Unexpected beginGeneratedImageBatch");
-      },
-      releaseGeneratedImageBatch: async () => {
-        throw new Error("Unexpected releaseGeneratedImageBatch");
-      },
-      readGeneratedImage: async () => {
-        throw new Error("Unexpected generated image read");
-      },
-      readSessionTodos: async () => [],
-      readSessionHistory: async () => [],
-      readSessionSubagentHistory: async () => [],
-      readSessionHistoryPage: async () => {
-        throw new Error("Unexpected history page read");
-      },
-      readSessionToolPart: async () => {
-        throw new Error("Unexpected tool part read");
-      },
-      loadAgentSessionHistory: async () => null,
-      loadEarlierAgentSessionHistory: async () => null,
-      loadAgentSessionContext: async () => undefined,
-      sendAgentMessage: async () => null,
-      manageAgentMessageQueue: async () => {},
-      stopAgentSession: async () => undefined,
-      continueInterruptedTurn: async () => undefined,
-      cancelUsageLimitAutoResume: async () => {},
-      updateAgentSessionModel: async () => undefined,
-      replyAgentApproval: async () => undefined,
-      answerAgentQuestion: async () => undefined,
-      allowDeniedAction: async () => undefined,
-    };
-    const wrapper = ({ children }: PropsWithChildren): ReactElement => (
-      <ClientConnectionProvider connection={connection}>
-        <RuntimeDefinitionsContext.Provider value={runtimeDefinitionsContext}>
-          <HostRuntimeStatusContext.Provider value={hostRuntimeStatusContext}>
-            <AgentSessionsContext.Provider value={sessionStore}>
-              <AgentOperationsContext.Provider value={operations}>
-                <AgentSessionHistoryLoadContext
-                  value={{ loadAgentSessionHistory: operations.loadAgentSessionHistory }}
-                >
-                  <AgentSessionReadModelStateContext
-                    value={{
-                      sessionReadModelLoadState: { kind: "ready", workspaceId: "workspace-a" },
-                      reloadSessionReadModel: () => {},
-                      getSessionFault: () => null,
-                      workspaceSessionRecordsError: null,
-                    }}
-                  >
-                    {children}
-                  </AgentSessionReadModelStateContext>
-                </AgentSessionHistoryLoadContext>
-              </AgentOperationsContext.Provider>
-            </AgentSessionsContext.Provider>
-          </HostRuntimeStatusContext.Provider>
-        </RuntimeDefinitionsContext.Provider>
-      </ClientConnectionProvider>
-    );
     const rendered = render(
       <NativeTranscriptTab
         workspaceId="workspace-a"
@@ -656,23 +496,17 @@ describe("NativeTranscriptTab", () => {
     }
   });
 
-  const TranscriptRequestCaptureProvider = ({
-    children,
-    onOpen,
-  }: PropsWithChildren<{
-    onOpen: (request: NativeRow) => void;
-  }>): ReactElement => <OpenSubagentContext value={onOpen}>{children}</OpenSubagentContext>;
   test("opens a linked subagent transcript from the visible subagent card", async () => {
     let request: NativeRow | null = null;
     const wrapper = ({ children }: PropsWithChildren): ReactElement => (
       <QueryProvider>
-        <TranscriptRequestCaptureProvider
-          onOpen={(nextRequest) => {
+        <OpenSubagentContext
+          value={(nextRequest) => {
             request = nextRequest;
           }}
         >
           {children}
-        </TranscriptRequestCaptureProvider>
+        </OpenSubagentContext>
       </QueryProvider>
     );
 
@@ -762,15 +596,15 @@ describe("NativeTranscriptTab", () => {
 
     const wrapper = ({ children }: PropsWithChildren): ReactElement => (
       <QueryProvider>
-        <TranscriptRequestCaptureProvider
-          onOpen={(nextRequest) => {
+        <OpenSubagentContext
+          value={(nextRequest) => {
             request = nextRequest;
           }}
         >
           <AgentChatSettingsProvider value={createChatSettingsFixture()}>
             {children}
           </AgentChatSettingsProvider>
-        </TranscriptRequestCaptureProvider>
+        </OpenSubagentContext>
       </QueryProvider>
     );
 

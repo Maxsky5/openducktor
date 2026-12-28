@@ -43,15 +43,9 @@ export const mapUserMessageToRecallDraft = (
   if (message.role !== "user") {
     return null;
   }
-  if (
-    message.meta !== undefined &&
-    (message.meta.kind !== "user" || message.meta.origin !== undefined)
-  ) {
-    return null;
-  }
 
   // Recall restores the text and inline chips. Browser annotations describe a past page, so they
-  // stay out. A message that another agent sent is not a prompt of the user.
+  // stay out. A message that another agent or an automation sent is not a prompt of the user.
   const { nodes, origin } = readUserMessageDisplayContent(message, literalPrompt);
   if (origin !== null || !nodes || nodes.length === 0) {
     return null;

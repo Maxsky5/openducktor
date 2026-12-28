@@ -431,14 +431,4 @@ describe("repository sharing in Repository settings", () => {
       ]),
     );
   });
-
-  test("a host without shared files shows no sharing", async () => {
-    renderHarness(
-      { workspaceGetSharedRepoSettings: async () => settingsReview({ version: 1 }) },
-      localConfig(),
-      { capability: false },
-    );
-    expect(await screen.findByText("No repository edits")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /in repository/i })).toBeNull();
-  });
 });

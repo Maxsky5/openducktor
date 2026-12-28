@@ -19,6 +19,7 @@ import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/se
 import { useAgentChatSurfaceModel } from "../use-agent-chat-surface-model";
 import { deriveRuntimeTranscriptSurfaceState } from "@openducktor/frontend-core/sessions/readonly-transcript/runtime-transcript-surface-state";
 import { useRuntimeTranscriptInteractions } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-interactions";
+import { useRuntimeTranscriptNoticeActions } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-notice-actions";
 import { useRuntimeTranscriptSessionHistory } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-session-history";
 
 const EMPTY_TODOS = Object.freeze(new Array<AgentSessionTodoItem>());
@@ -51,7 +52,6 @@ export function useSessionTranscriptSurfaceModel({
       target?.runtimeProfileId,
     ),
   });
-  const { refreshChecks: refreshRuntimeChecks } = runtimeReadiness;
 
   const sessionHistory = useRuntimeTranscriptSessionHistory({
     isOpen,
@@ -90,48 +90,8 @@ export function useSessionTranscriptSurfaceModel({
     runtimeRef,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
   });
-  const runtimeBlockedAction = useMemo(
-    () => ({
-      label: "Recheck",
-      onAction: () => {
-        void refreshRuntimeChecks();
-      },
-      disabled: runtimeReadiness.isLoadingChecks,
-      isPending: runtimeReadiness.isLoadingChecks,
-    }),
-    [refreshRuntimeChecks, runtimeReadiness.isLoadingChecks],
-  );
-  const failedTranscriptAction = useMemo(
-    () =>
-      sessionHistory.retryHistory
-        ? {
-            label: "Retry",
-            onAction: sessionHistory.retryHistory,
-            disabled: sessionHistory.isRetryingHistory,
-            isPending: sessionHistory.isRetryingHistory,
-          }
-        : null,
-    [sessionHistory.isRetryingHistory, sessionHistory.retryHistory],
-  );
-  const failedCatalogSurfaceAction = useMemo(
-    () =>
-      sessionHistory.retrySkills
-        ? {
-            label: "Retry",
-            onAction: sessionHistory.retrySkills,
-            disabled: sessionHistory.isRetryingSkills,
-            isPending: sessionHistory.isRetryingSkills,
-          }
-        : null,
-    [sessionHistory.isRetryingSkills, sessionHistory.retrySkills],
-  );
-  const catalogSurfaceFailure = useMemo(
-    () =>
-      sessionHistory.skillSurfaceError === null
-        ? null
-        : { message: sessionHistory.skillSurfaceError, action: failedCatalogSurfaceAction },
-    [failedCatalogSurfaceAction, sessionHistory.skillSurfaceError],
-  );
+  const { runtimeBlockedAction, failedTranscriptAction, catalogSurfaceFailure } =
+    useRuntimeTranscriptNoticeActions(sessionHistory, runtimeReadiness);
   const chatReadiness = useMemo(
     () =>
       deriveAgentChatReadiness({
@@ -187,7 +147,7 @@ export function useSessionTranscriptSurfaceModel({
     ],
   );
 
-  const model = useAgentChatSurfaceModel({
+  return useAgentChatSurfaceModel({
     modelCatalog: modelCatalog.catalog,
     transcript,
     chatSettings,
@@ -202,6 +162,4 @@ export function useSessionTranscriptSurfaceModel({
     approvals: transcriptInteractions.approvals,
     onLoadEarlierHistory: sessionHistory.loadEarlierHistory,
   });
-
-  return model;
 }

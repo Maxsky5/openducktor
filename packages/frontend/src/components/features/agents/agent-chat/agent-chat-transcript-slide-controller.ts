@@ -46,15 +46,7 @@ export type TranscriptSlideController = {
 const readCurrentTranslateY = (element: HTMLElement): number => {
   const transform = getComputedStyle(element).transform;
   if (!transform || transform === "none") return 0;
-  const Matrix = globalThis.DOMMatrixReadOnly;
-  if (Matrix) {
-    const value = new Matrix(transform).m42;
-    return Number.isFinite(value) ? Math.max(0, value) : 0;
-  }
-  const match = /matrix\(([^)]+)\)/.exec(transform);
-  const parts = match?.[1]?.split(",");
-  const ty = parts ? Number(parts[5]) : Number.NaN;
-  return Number.isFinite(ty) ? Math.max(0, ty) : 0;
+  return Math.max(0, new DOMMatrixReadOnly(transform).m42);
 };
 
 /**
@@ -121,10 +113,6 @@ export const createTranscriptSlideController = (): TranscriptSlideController => 
       return false;
     }
     const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
-    if (maxScrollTop <= 0) {
-      syncBaseline(container, firstMountedKey);
-      return false;
-    }
 
     const existingOffsetPx = state.kind === "sliding" ? readCurrentTranslateY(turns) : 0;
     // Bound only by maxScrollTop so tall appends preserve the prior viewport position on frame 0
@@ -205,7 +193,7 @@ export const createTranscriptSlideController = (): TranscriptSlideController => 
     elements: TranscriptSlideElements,
     options?: { preserveVisualPosition?: boolean },
   ): void => {
-    const { container, turnsClip, turns } = elements;
+    const { container, turns } = elements;
     cancelRowAnimations();
     let remainingOffsetPx = 0;
     if (state.kind === "sliding") {
@@ -218,9 +206,6 @@ export const createTranscriptSlideController = (): TranscriptSlideController => 
       previous.turnsClip.style.overflowY = "";
     } else {
       state = { kind: "idle" };
-    }
-    if (turnsClip) {
-      turnsClip.style.overflowY = "";
     }
     if (container && remainingOffsetPx > 0) {
       container.scrollTop = Math.max(0, container.scrollTop - remainingOffsetPx);

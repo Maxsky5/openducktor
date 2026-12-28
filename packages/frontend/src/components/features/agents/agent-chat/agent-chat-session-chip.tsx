@@ -56,15 +56,14 @@ export const useOpenSessionEntry = (): ((entry: SessionDirectoryEntry) => void) 
     },
     [client, dialogs, navigate, openTab],
   );
-  return useOpenSessionEntryTarget(open, useReportSessionOpenFailure());
+  return useOpenSessionEntryTarget(open, reportSessionOpenFailure);
 };
 
 /** Shows why a session did not open, in a toast. */
-export const useReportSessionOpenFailure = (): ((failure: SessionOpenFailure) => void) =>
-  useCallback((failure: SessionOpenFailure) => {
-    const show = failure.tone === "warning" ? toast.warning : toast.error;
-    show(failure.title, { description: failure.description });
-  }, []);
+export const reportSessionOpenFailure = (failure: SessionOpenFailure): void => {
+  const show = failure.tone === "warning" ? toast.warning : toast.error;
+  show(failure.title, { description: failure.description });
+};
 
 type SessionChipProps = {
   address: SessionKey;

@@ -147,13 +147,12 @@ function SharingHarness({
 export const renderHarness = (
   client: Partial<HostClient>,
   initial: SettingsRepoConfig = localConfig(),
-  options: { capability?: boolean; catalog?: AgentModelCatalog; runners?: RunnersListResult } = {},
+  options: { catalog?: AgentModelCatalog; runners?: RunnersListResult } = {},
 ) => {
   const state: HarnessState = {
     current: { local: initial, saveError: null, update: () => undefined },
   };
   const host = createTestHostConnection({ client });
-  if (options.capability === false) host.hasCapability = () => false;
   const connection = createTestClientConnection({ host });
   connection.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
   const runners = options.runners ?? testRunnersList();

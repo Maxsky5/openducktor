@@ -2,16 +2,14 @@ import { enableIframeLoading } from "@/test-utils/enable-iframe-loading";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, render } from "@testing-library/react";
 import { Profiler, createElement } from "react";
-import { enableReactActEnvironment } from "@openducktor/frontend-core/test-support/react-act-environment";
 import { readHtmlPreviewPlaceholderHeight } from "./html-preview-cache";
 import { HtmlPreviewFrame } from "./html-preview-frame";
-
-enableReactActEnvironment();
 
 type FakeMessage = {
   type: string;
   generation?: string;
   html?: string;
+  url?: string;
   height?: number;
   css?: string;
   surface?: { appearance: string; background: string };
@@ -70,6 +68,12 @@ const installTestMessageChannel = () => {
   return channels;
 };
 
+/** Sends messages of the preview page to its frame, in order. */
+const receive = (channel: FakeChannel, ...messages: FakeMessage[]) =>
+  act(async () => {
+    for (const data of messages) channel.port1.onmessage?.(new MessageEvent("message", { data }));
+  });
+
 describe("HtmlPreviewFrame", () => {
   test("updates height without extra renders, resets on uncached key, and pushes live theme surface", async () => {
     const channels = installTestMessageChannel();
@@ -123,11 +127,7 @@ describe("HtmlPreviewFrame", () => {
       const channel = channels[0];
       if (!channel) throw new Error("Missing the preview channel");
 
-      await act(async () => {
-        channel.port1.onmessage?.(
-          new MessageEvent("message", { data: { type: "displayed", generation } }),
-        );
-      });
+      await receive(channel, { type: "displayed", generation });
 
       expect(frame.style.visibility).toBe("visible");
       expect(channel.port1.posted).toEqual([]);
@@ -135,11 +135,7 @@ describe("HtmlPreviewFrame", () => {
       expect(container?.style.height).toBe("320px");
       commits = 0;
 
-      await act(async () => {
-        channel.port1.onmessage?.(
-          new MessageEvent("message", { data: { type: "resize", generation, height: 480 } }),
-        );
-      });
+      await receive(channel, { type: "resize", generation, height: 480 });
 
       expect(container?.style.height).toBe("480px");
       expect(commits).toBe(0);
@@ -221,42 +217,24 @@ describe("HtmlPreviewFrame", () => {
       if (!generation || !channel) throw new Error("Missing channel");
 
       // Unfocused iframe cannot trigger link opens or Escape.
-      await act(async () => {
-        channel.port1.onmessage?.(
-          new MessageEvent("message", {
-            data: { type: "open-link", generation, url: "https://example.com/unfocused" },
-          }),
-        );
-        channel.port1.onmessage?.(
-          new MessageEvent("message", { data: { type: "escape", generation } }),
-        );
-      });
+      await receive(
+        channel,
+        { type: "open-link", generation, url: "https://example.com/unfocused" },
+        { type: "escape", generation },
+      );
       expect(onOpenLink).not.toHaveBeenCalled();
       expect(onEscape).not.toHaveBeenCalled();
 
       // Focusing the iframe permits one external http(s) link open and Escape.
       frame.focus();
-      await act(async () => {
-        channel.port1.onmessage?.(
-          new MessageEvent("message", {
-            data: { type: "open-link", generation, url: "javascript:alert(1)" },
-          }),
-        );
-        channel.port1.onmessage?.(
-          new MessageEvent("message", {
-            data: { type: "open-link", generation, url: "https://example.com/docs" },
-          }),
-        );
+      await receive(
+        channel,
+        { type: "open-link", generation, url: "javascript:alert(1)" },
+        { type: "open-link", generation, url: "https://example.com/docs" },
         // Immediate duplicate within cooldown is dropped.
-        channel.port1.onmessage?.(
-          new MessageEvent("message", {
-            data: { type: "open-link", generation, url: "https://example.com/spam" },
-          }),
-        );
-        channel.port1.onmessage?.(
-          new MessageEvent("message", { data: { type: "escape", generation } }),
-        );
-      });
+        { type: "open-link", generation, url: "https://example.com/spam" },
+        { type: "escape", generation },
+      );
       expect(onOpenLink).toHaveBeenCalledTimes(1);
       expect(onOpenLink).toHaveBeenCalledWith("https://example.com/docs");
       expect(onEscape).toHaveBeenCalledTimes(1);
@@ -338,11 +316,7 @@ describe("HtmlPreviewFrame", () => {
       const channel = channels[0];
       if (!channel) throw new Error("Missing channel");
 
-      await act(async () => {
-        channel.port1.onmessage?.(
-          new MessageEvent("message", { data: { type: "ready", generation } }),
-        );
-      });
+      await receive(channel, { type: "ready", generation });
       expect(channel.port1.posted).toEqual([]);
 
       view.rerender(createElement(HtmlPreviewFrame, { ...baseProps, html: "<p>Arrived</p>" }));
@@ -351,11 +325,7 @@ describe("HtmlPreviewFrame", () => {
         { type: "render", generation, html: "<p>Arrived</p>" },
       ]);
 
-      await act(async () => {
-        channel.port1.onmessage?.(
-          new MessageEvent("message", { data: { type: "displayed", generation } }),
-        );
-      });
+      await receive(channel, { type: "displayed", generation });
       expect(frame.style.visibility).toBe("visible");
     } finally {
       view.unmount();

@@ -40,9 +40,6 @@ const THEME_VARIABLES = [
   "--ring",
 ] as const;
 
-const FALLBACK_SANS = '"Space Grotesk", "Avenir Next", "Segoe UI", sans-serif';
-const FALLBACK_MONO = '"IBM Plex Mono", "SF Mono", Menlo, Monaco, Consolas, monospace';
-
 type HtmlPreviewTheme = {
   css: string;
   surface: HtmlPreviewSurface;
@@ -55,22 +52,14 @@ const readThemeFromStyles = (root: HTMLElement, styles: CSSStyleDeclaration): Ht
     const value = styles.getPropertyValue(name).trim();
     if (value.length > 0) variables[name] = value;
   }
-  const bodyFont = root.ownerDocument.body
-    ? getComputedStyle(root.ownerDocument.body).fontFamily.trim()
-    : "";
-  const fontSans = styles.getPropertyValue("--app-font-sans").trim() || bodyFont || FALLBACK_SANS;
-  const fontMono = styles.getPropertyValue("--app-font-mono").trim() || FALLBACK_MONO;
-  const radius = styles.getPropertyValue("--radius").trim();
   const theme: HtmlPreviewThemeSheet = {
     appearance,
     variables,
-    fontSans,
-    fontMono,
+    fontSans: styles.getPropertyValue("--app-font-sans").trim(),
+    fontMono: styles.getPropertyValue("--app-font-mono").trim(),
+    radius: styles.getPropertyValue("--radius").trim(),
   };
-  if (radius.length > 0) theme.radius = radius;
-  const background =
-    styles.getPropertyValue("--chat-background").trim() ||
-    styles.getPropertyValue("--background").trim();
+  const background = styles.getPropertyValue("--chat-background").trim();
   return {
     css: buildHtmlPreviewThemeSheet(theme),
     surface: { appearance, background },

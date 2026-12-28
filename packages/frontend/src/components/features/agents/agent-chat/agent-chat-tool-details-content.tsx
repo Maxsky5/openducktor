@@ -79,10 +79,10 @@ const DetailsStatusLine = ({
   meta,
   messageTimestamp,
   timeLabel,
-  exitCode = null,
+  exitCode,
 }: {
   meta: ToolMeta;
-  exitCode?: number | null;
+  exitCode: number | null;
 } & ToolDetailsTiming): ReactElement => {
   const phase = getToolLifecyclePhase(meta);
   const durationMs = getToolDuration(meta, messageTimestamp);
@@ -113,6 +113,32 @@ const DetailsStatusLine = ({
     </p>
   );
 };
+
+/** A part of the details: its label, its facts and actions, then its content. */
+export const DetailsSection = ({
+  label,
+  facts,
+  actions,
+  className,
+  children,
+}: {
+  label: string;
+  facts?: ReactNode;
+  actions?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}): ReactElement => (
+  <section aria-label={label} className={cn("flex shrink-0 flex-col gap-1.5", className)}>
+    <div className="flex h-7 items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2">
+        <h3 className="text-xs font-medium">{label}</h3>
+        {facts}
+      </div>
+      {actions}
+    </div>
+    {children}
+  </section>
+);
 
 /** The input and the output of a call, each in a block that the reader can copy. */
 const ToolCallInputOutput = ({
@@ -217,10 +243,7 @@ export const ToolCallDetails = ({
         />
         {error ? <DetailsError error={error} /> : null}
         {previewImages.length > 0 ? (
-          <section aria-label="Preview" className="flex flex-col gap-1.5">
-            <div className="flex h-7 items-center">
-              <h4 className="text-xs font-medium">Preview</h4>
-            </div>
+          <DetailsSection label="Preview">
             <AgentChatImageStrip
               images={previewImages}
               runnerId={runnerId}
@@ -228,15 +251,12 @@ export const ToolCallDetails = ({
               dialogTitle={title}
               className="mt-0"
             />
-          </section>
+          </DetailsSection>
         ) : null}
         {note ? (
-          <section aria-label="Note" className="flex flex-col gap-1.5">
-            <div className="flex h-7 items-center">
-              <h4 className="text-xs font-medium">Note</h4>
-            </div>
+          <DetailsSection label="Note">
             <AgentChatMarkdownRenderer markdown={note} variant="compact" />
-          </section>
+          </DetailsSection>
         ) : null}
         <ToolCallInputOutput meta={meta} workingDirectory={workingDirectory} />
         {hasInput || hasOutput || error || note || previewImages.length > 0 ? null : (
@@ -278,13 +298,14 @@ const DetailsBlock = ({
   kind: "input" | "output";
   children: ReactNode;
 }): ReactElement => (
-  <section aria-label={label} className="flex flex-col gap-1.5">
-    <div className="flex h-7 items-center justify-between gap-2">
-      <h4 className="text-xs font-medium">{label}</h4>
-      {copyText ? (
+  <DetailsSection
+    label={label}
+    actions={
+      copyText ? (
         <DetailsCopyButton text={copyText} what={label.toLowerCase()} className="-mr-1.5" />
-      ) : null}
-    </div>
+      ) : null
+    }
+  >
     <div
       className={cn(
         "max-h-[60vh] min-w-0 overflow-auto rounded-lg px-3 py-2.5 font-mono text-[12px] leading-5 text-foreground",
@@ -293,7 +314,7 @@ const DetailsBlock = ({
     >
       {children}
     </div>
-  </section>
+  </DetailsSection>
 );
 
 export const DetailsCopyButton = ({

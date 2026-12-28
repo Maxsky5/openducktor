@@ -1,9 +1,6 @@
 import "@openducktor/frontend-core/test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
-import {
-  REMOTE_SESSION_MENTIONS_CAPABILITY,
-  REMOTE_SUBAGENTS_CAPABILITY,
-} from "@openducktor/contracts";
+import { REMOTE_SUBAGENTS_CAPABILITY } from "@openducktor/contracts";
 import type { AgentSlashCommand } from "@openducktor/core";
 import { WorkspaceScopeContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -71,8 +68,7 @@ const setup = (first: ComposerTrigger, commands: AgentSlashCommand[] = []) => {
   });
   const connection = createTestClientConnection({
     host: createTestHostConnection({
-      hasCapability: (capability) =>
-        [REMOTE_SESSION_MENTIONS_CAPABILITY, REMOTE_SUBAGENTS_CAPABILITY].includes(capability),
+      hasCapability: (capability) => capability === REMOTE_SUBAGENTS_CAPABILITY,
       client: {
         sessionDirectoryList: async () => ({ entries: [], nextCursor: null, total: 0 }),
       },

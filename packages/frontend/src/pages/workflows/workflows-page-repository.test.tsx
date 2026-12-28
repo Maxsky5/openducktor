@@ -317,11 +317,4 @@ describe("WorkflowsPage repositories", () => {
       deepLink: { kind: "repository-configuration", workspaceId: "workspace-2" },
     });
   });
-
-  test("shows no repositories and no filter on a host without the shared files of a checkout", async () => {
-    render({}, { withWorkspace: true, sharedFiles: false });
-    await waitFor(() => expect(rows()).toHaveLength(3));
-    expect(screen.queryByRole("button", { name: /^Repositories of/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Workspace:/ })).toBeNull();
-  });
 });

@@ -20,7 +20,7 @@ const approval = (overrides: Partial<AgentApprovalRequest> = {}): AgentApprovalR
 });
 
 describe("approval reply outcomes", () => {
-  test("keeps request order and drops outcomes that the runtime does not support", () => {
+  test("keeps request order, drops outcomes that the runtime does not support, and takes the runtime list for a request without outcomes", () => {
     expect(
       resolveApprovalReplyOutcomes({
         requestSupportedReplyOutcomes: ["reject", "approve_once", "approve_turn", "reject"],
@@ -33,6 +33,9 @@ describe("approval reply outcomes", () => {
         runtimeSupportedReplyOutcomes: null,
       }),
     ).toEqual([]);
+    expect(
+      resolveApprovalReplyOutcomes({ runtimeSupportedReplyOutcomes: ["approve_once", "reject"] }),
+    ).toEqual(["approve_once", "reject"]);
   });
 
   test("labels each outcome and a project grant", () => {

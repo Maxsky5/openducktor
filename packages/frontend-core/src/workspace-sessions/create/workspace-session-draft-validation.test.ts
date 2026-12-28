@@ -26,7 +26,6 @@ const baseInput = () => ({
     errorMessage: null,
     data: [{ id: "role-1", name: "Reviewer", systemPrompt: "Review code" }],
   },
-  includeBuiltinRoles: true,
   branches: {
     isPending: false,
     isError: false,
@@ -116,7 +115,6 @@ describe("validateWorkspaceSessionDraft", () => {
       isConnected: base.isConnected,
       composer: base.composer,
       repoConfig: base.repoConfig,
-      includeBuiltinRoles: true,
       effectiveSelection: base.effectiveSelection,
       selectedModelAvailable: true,
       runtimeSelectionError: null,
@@ -133,10 +131,6 @@ describe("validateWorkspaceSessionDraft", () => {
       customAgentRoleId: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
       targetBranch: { remote: "origin", branch: "main" },
     });
-
-    const blocked = validateWorkspaceSessionDraft({ ...input, includeBuiltinRoles: false });
-    expect(blocked.fieldErrors.role).toContain("Update the host");
-    expect(blocked.canSubmit).toBe(false);
   });
 
   test("requires explicit target branch when leaving current checkout and repo default is Tracked upstream", () => {

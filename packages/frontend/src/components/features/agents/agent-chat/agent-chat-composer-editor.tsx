@@ -22,7 +22,6 @@ import {
 import {
   AGENT_CHAT_GOAL_CHIP_CLASS_NAME,
   AGENT_CHAT_GOAL_CHIP_LABEL,
-  getAgentChatGoalIconMarkup,
 } from "./agent-chat-goal-chip-markup";
 import type {
   AgentFileSearchResult,
@@ -37,6 +36,7 @@ import {
   useId,
   useLayoutEffect,
 } from "react";
+import { Target } from "lucide-react";
 import { badgeVariants } from "@/components/ui/badge-variants";
 import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import { cn } from "@/lib/utils";
@@ -70,6 +70,7 @@ import {
   usePullRequestMenuFocus,
 } from "./agent-chat-composer-pull-request-menu";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
+import { chipIconMarkup } from "./session-icon-of";
 import { useAgentChatComposerEditor } from "./use-agent-chat-composer-editor";
 
 const COMPOSER_TEXT_SEGMENT_BASE_CLASS_NAME =
@@ -161,7 +162,7 @@ const buildComposerContentMarkup = (
       if (segment.kind === "slash_command" && isGoalSlashCommand(segment.command)) {
         return `<span contenteditable="false" data-chip-segment-id="${escapeHtml(segment.id)}" data-segment-id="${escapeHtml(segment.id)}" data-slash-command-id="${escapeHtml(segment.command.id)}" class="${escapeHtml(
           cn(AGENT_CHAT_GOAL_CHIP_CLASS_NAME, "mx-0.5 mr-2"),
-        )}"><span class="inline-flex shrink-0">${getAgentChatGoalIconMarkup()}</span><span>${escapeHtml(AGENT_CHAT_GOAL_CHIP_LABEL)}</span></span>`;
+        )}"><span class="inline-flex shrink-0">${chipIconMarkup(Target)}</span><span>${escapeHtml(AGENT_CHAT_GOAL_CHIP_LABEL)}</span></span>`;
       }
 
       if (segment.kind === "slash_command") {

@@ -22,7 +22,7 @@ import type { ToolPartSession } from "@openducktor/frontend-core/queries/agent-s
 import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { MemoryRouter } from "react-router";
 import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactElement, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -167,9 +167,37 @@ const pressRow = (name: RegExp): void => {
 
 const panel = (): HTMLElement => screen.getByRole("complementary");
 
+const buildSource = (chatSettings: ToolCallSource["chatSettings"] = null): ToolCallSource => ({
+  key: "session-1",
+  workingDirectory: "/repo",
+  runtimePresentation: PRESENTATION,
+  toolPartSession: null,
+  chatSettings,
+});
+
+const renderInWorkspace = (ui: ReactElement) =>
+  render(
+    <QueryProvider connection={directoryConnection()}>
+      <ActiveWorkspaceContext
+        value={{
+          activeWorkspace: {
+            workspaceId: "ws-1",
+            workspaceName: "Repo",
+            checkouts: testWorkspaceRecordCheckouts("/repo"),
+          },
+          setActiveWorkspace: () => {},
+        }}
+      >
+        <TooltipProvider>
+          <MemoryRouter>{ui}</MemoryRouter>
+        </TooltipProvider>
+      </ActiveWorkspaceContext>
+    </QueryProvider>,
+  );
+
 describe("AgentChatToolDetailsBeside", () => {
   test("shows a command without its first change of directory, and its colored output", () => {
-    const view = render(
+    render(
       <Transcript
         messages={[
           toolMessage("search", {
@@ -179,42 +207,34 @@ describe("AgentChatToolDetailsBeside", () => {
         ]}
       />,
     );
-    try {
-      const row = screen.getByRole("button", { name: /rg -n auth src/ });
-      expect(within(row).queryByText(/cd \/repo\/app/)).toBeNull();
-      fireEvent.click(row);
-      const details = within(panel());
-      expect(details.getByText("rg -n auth src")).toBeTruthy();
-      // The folder of the command shows against the folder of the session, `/repo`.
-      expect(details.getByText("app")).toBeTruthy();
-      expect(details.getByRole("heading", { name: "rg" })).toBeTruthy();
-      // A colored run gets its own element with the color of its tone.
-      expect(details.getByText("src/auth.ts").tagName).toBe("SPAN");
-      expect(panel().textContent).not.toContain("\u001b");
-    } finally {
-      view.unmount();
-    }
+    const row = screen.getByRole("button", { name: /rg -n auth src/ });
+    expect(within(row).queryByText(/cd \/repo\/app/)).toBeNull();
+    fireEvent.click(row);
+    const details = within(panel());
+    expect(details.getByText("rg -n auth src")).toBeTruthy();
+    // The folder of the command shows against the folder of the session, `/repo`.
+    expect(details.getByText("app")).toBeTruthy();
+    expect(details.getByRole("heading", { name: "rg" })).toBeTruthy();
+    // A colored run gets its own element with the color of its tone.
+    expect(details.getByText("src/auth.ts").tagName).toBe("SPAN");
+    expect(panel().textContent).not.toContain("\u001b");
   });
 
   test("shows the last 1,000 lines of a long output, and all of them on request", () => {
     const output = Array.from({ length: 1_005 }, (_, line) => `line ${line}`).join("\n");
-    const view = render(
+    render(
       <Transcript messages={[toolMessage("log", { input: { command: "cat log" }, output })]} />,
     );
-    try {
-      pressRow(/cat log/);
-      const details = within(panel());
-      expect(details.queryByText("line 4")).toBeNull();
-      expect(details.getByText("line 5")).toBeTruthy();
-      expect(details.getByText("line 1004")).toBeTruthy();
+    pressRow(/cat log/);
+    const details = within(panel());
+    expect(details.queryByText("line 4")).toBeNull();
+    expect(details.getByText("line 5")).toBeTruthy();
+    expect(details.getByText("line 1004")).toBeTruthy();
 
-      fireEvent.click(details.getByRole("button", { name: "Show 5 earlier lines" }));
+    fireEvent.click(details.getByRole("button", { name: "Show 5 earlier lines" }));
 
-      expect(details.getByText("line 0")).toBeTruthy();
-      expect(details.queryByRole("button", { name: /earlier lines/ })).toBeNull();
-    } finally {
-      view.unmount();
-    }
+    expect(details.getByText("line 0")).toBeTruthy();
+    expect(details.queryByRole("button", { name: /earlier lines/ })).toBeNull();
   });
 
   test("keeps the blocks of the lines that stay when an output drops its first lines", () => {
@@ -222,23 +242,19 @@ describe("AgentChatToolDetailsBeside", () => {
       Array.from({ length: to - from }, (_, index) => `line ${from + index}`).join("\n");
     const call = (output: string) => toolMessage("log", { input: { command: "tail log" }, output });
     const view = render(<Transcript messages={[call(lines(0, 10))]} />);
-    try {
-      pressRow(/tail log/);
-      const kept = within(panel()).getByText("line 5");
+    pressRow(/tail log/);
+    const kept = within(panel()).getByText("line 5");
 
-      view.rerender(<Transcript messages={[call(lines(2, 12))]} />);
+    view.rerender(<Transcript messages={[call(lines(2, 12))]} />);
 
-      const details = within(panel());
-      expect(details.queryByText("line 1")).toBeNull();
-      expect(details.getByText("line 11")).toBeTruthy();
-      expect(details.getByText("line 5")).toBe(kept);
-    } finally {
-      view.unmount();
-    }
+    const details = within(panel());
+    expect(details.queryByText("line 1")).toBeNull();
+    expect(details.getByText("line 11")).toBeTruthy();
+    expect(details.getByText("line 5")).toBe(kept);
   });
 
   test("keeps a file read between commands in their log, and shows it as a tool call", () => {
-    const view = render(
+    render(
       <Transcript
         messages={[
           toolMessage("status", { input: { command: "git status" }, output: "clean" }),
@@ -252,21 +268,17 @@ describe("AgentChatToolDetailsBeside", () => {
         ]}
       />,
     );
-    try {
-      const log = screen.getByRole("region", { name: "2 commands, 1 read" });
-      const read = within(log).getByRole("button", { name: /src\/auth\.ts/ });
-      // The row shows the run time and the clock time of the call.
-      expect(read.textContent).toContain("2.0s");
-      fireEvent.click(read);
-      expect(within(panel()).getByText(/export const auth = true;/)).toBeTruthy();
-      expect(within(panel()).queryByRole("region", { name: "Command output" })).toBeNull();
-    } finally {
-      view.unmount();
-    }
+    const log = screen.getByRole("region", { name: "2 commands, 1 read" });
+    const read = within(log).getByRole("button", { name: /src\/auth\.ts/ });
+    // The row shows the run time and the clock time of the call.
+    expect(read.textContent).toContain("2.0s");
+    fireEvent.click(read);
+    expect(within(panel()).getByText(/export const auth = true;/)).toBeTruthy();
+    expect(within(panel()).queryByRole("region", { name: "Command output" })).toBeNull();
   });
 
   test("keeps a file edit between commands in their log, and shows its changes", () => {
-    const view = render(
+    render(
       <Transcript
         messages={[
           toolMessage("status", { input: { command: "git status" }, output: "clean" }),
@@ -287,21 +299,17 @@ describe("AgentChatToolDetailsBeside", () => {
         ]}
       />,
     );
-    try {
-      pressRow(/edit src\/auth\.ts/);
-      const details = within(panel());
-      expect(details.getByRole("heading", { name: "edit" })).toBeTruthy();
-      // The panel is outside the chat, and still shows the changes of the file, open.
-      const changes = details.getByRole("region", { name: "Changes" });
-      expect(within(changes).getByText("auth.ts")).toBeTruthy();
-      expect(within(changes).getByRole("button", { expanded: true })).toBeTruthy();
-    } finally {
-      view.unmount();
-    }
+    pressRow(/edit src\/auth\.ts/);
+    const details = within(panel());
+    expect(details.getByRole("heading", { name: "edit" })).toBeTruthy();
+    // The panel is outside the chat, and still shows the changes of the file, open.
+    const changes = details.getByRole("region", { name: "Changes" });
+    expect(within(changes).getByText("auth.ts")).toBeTruthy();
+    expect(within(changes).getByRole("button", { expanded: true })).toBeTruthy();
   });
 
   test("shows the input of a failed edit, which has no changes to show", () => {
-    const view = render(
+    render(
       <Transcript
         messages={[
           toolMessage("edit", {
@@ -314,17 +322,13 @@ describe("AgentChatToolDetailsBeside", () => {
         ]}
       />,
     );
-    try {
-      pressRow(/edit src\/auth\.ts/);
-      const details = within(panel());
-      expect(details.getByRole("region", { name: "Error" })).toBeTruthy();
-      // The reader sees the replacement that the agent tried.
-      const input = details.getByRole("region", { name: "Input" });
-      expect(within(input).getByText(/"old_string": "one"/)).toBeTruthy();
-      expect(details.queryByRole("region", { name: "Changes" })).toBeNull();
-    } finally {
-      view.unmount();
-    }
+    pressRow(/edit src\/auth\.ts/);
+    const details = within(panel());
+    expect(details.getByRole("region", { name: "Error" })).toBeTruthy();
+    // The reader sees the replacement that the agent tried.
+    const input = details.getByRole("region", { name: "Input" });
+    expect(within(input).getByText(/"old_string": "one"/)).toBeTruthy();
+    expect(details.queryByRole("region", { name: "Changes" })).toBeNull();
   });
 
   test("shows the live input of a regular call, and a second press on its row closes it", () => {
@@ -333,24 +337,20 @@ describe("AgentChatToolDetailsBeside", () => {
     const view = render(
       <Transcript messages={[call({ content: "first input", path: "/repo/src/file.ts" })]} />,
     );
-    try {
-      expect(screen.queryByRole("complementary")).toBeNull();
-      pressRow(/inspect/);
-      expect(within(panel()).getByRole("heading", { name: "inspect" })).toBeTruthy();
-      expect(within(panel()).getByText(/"path": "src\/file.ts"/)).toBeTruthy();
+    expect(screen.queryByRole("complementary")).toBeNull();
+    pressRow(/inspect/);
+    expect(within(panel()).getByRole("heading", { name: "inspect" })).toBeTruthy();
+    expect(within(panel()).getByText(/"path": "src\/file.ts"/)).toBeTruthy();
 
-      view.rerender(<Transcript messages={[call({ content: "new input" })]} />);
-      expect(within(panel()).getByText(/new input/)).toBeTruthy();
+    view.rerender(<Transcript messages={[call({ content: "new input" })]} />);
+    expect(within(panel()).getByText(/new input/)).toBeTruthy();
 
-      pressRow(/inspect/);
-      expect(screen.queryByRole("complementary")).toBeNull();
-    } finally {
-      view.unmount();
-    }
+    pressRow(/inspect/);
+    expect(screen.queryByRole("complementary")).toBeNull();
   });
 
   test("shows the command and output of a shell call, with the runtime error above the output", () => {
-    const view = render(
+    render(
       <Transcript
         messages={[
           toolMessage("check", {
@@ -363,25 +363,21 @@ describe("AgentChatToolDetailsBeside", () => {
         ]}
       />,
     );
-    try {
-      pressRow(/bun run typecheck/);
-      const details = within(panel());
-      expect(details.getByRole("heading", { name: "bun run typecheck" })).toBeTruthy();
-      expect(details.getByText("Failed")).toBeTruthy();
-      expect(details.getByText("exit 2")).toBeTruthy();
-      expect(details.getByText("Check types")).toBeTruthy();
-      expect(details.getByText("Shell command exited with code 2.")).toBeTruthy();
-      expect(details.getByText(/Found 1 error\./)).toBeTruthy();
-      expect(details.getByText("2 lines")).toBeTruthy();
-    } finally {
-      view.unmount();
-    }
+    pressRow(/bun run typecheck/);
+    const details = within(panel());
+    expect(details.getByRole("heading", { name: "bun run typecheck" })).toBeTruthy();
+    expect(details.getByText("Failed")).toBeTruthy();
+    expect(details.getByText("exit 2")).toBeTruthy();
+    expect(details.getByText("Check types")).toBeTruthy();
+    expect(details.getByText("Shell command exited with code 2.")).toBeTruthy();
+    expect(details.getByText(/Found 1 error\./)).toBeTruthy();
+    expect(details.getByText("2 lines")).toBeTruthy();
   });
 
   test("shows a failed command once when the runtime gives its output as the error", () => {
     const output =
       "src/a.ts(2,51): error TS2307: Cannot find module 'x'.\nsrc/b.ts(3,1): error TS7006";
-    const view = render(
+    render(
       <Transcript
         messages={[
           toolMessage("tsc", {
@@ -393,19 +389,15 @@ describe("AgentChatToolDetailsBeside", () => {
         ]}
       />,
     );
-    try {
-      // The row keeps the command, and its error preview is one line.
-      const row = screen.getByRole("button", { name: /bunx tsc --noEmit/ });
-      expect(
-        within(row).getByText("src/a.ts(2,51): error TS2307: Cannot find module 'x'."),
-      ).toBeTruthy();
-      expect(within(row).queryByText(/TS7006/)).toBeNull();
+    // The row keeps the command, and its error preview is one line.
+    const row = screen.getByRole("button", { name: /bunx tsc --noEmit/ });
+    expect(
+      within(row).getByText("src/a.ts(2,51): error TS2307: Cannot find module 'x'."),
+    ).toBeTruthy();
+    expect(within(row).queryByText(/TS7006/)).toBeNull();
 
-      pressRow(/bunx tsc --noEmit/);
-      expect(within(panel()).getAllByText(/TS7006/)).toHaveLength(1);
-    } finally {
-      view.unmount();
-    }
+    pressRow(/bunx tsc --noEmit/);
+    expect(within(panel()).getAllByText(/TS7006/)).toHaveLength(1);
   });
 
   test("shows a workflow call in the panel with its note, and keeps its error in the transcript", () => {
@@ -440,43 +432,26 @@ describe("AgentChatToolDetailsBeside", () => {
   });
 
   test("shows a message to another agent and its reply each in its own details, as Markdown", () => {
-    render(
-      <QueryProvider connection={directoryConnection()}>
-        <ActiveWorkspaceContext
-          value={{
-            activeWorkspace: {
-              workspaceId: "ws-1",
-              workspaceName: "Repo",
-              checkouts: testWorkspaceRecordCheckouts("/repo"),
-            },
-            setActiveWorkspace: () => {},
-          }}
-        >
-          <TooltipProvider>
-            <MemoryRouter>
-              <Transcript
-                messages={[
-                  toolMessage("send", {
-                    tool: "odt_send_session_message",
-                    toolType: "workflow",
-                    input: { session: "chat:c-1", message: "Please **check** the build." },
-                    output: JSON.stringify({ sendId: "send-1", delivery: "started" }),
-                  }),
-                  toolMessage("wait", {
-                    tool: "odt_wait_session_reply",
-                    toolType: "generic",
-                    input: { session: "chat:c-1", sendId: "send-1" },
-                    output: JSON.stringify({
-                      status: "completed",
-                      reply: { text: "Use **OAuth**.", messageId: "m-1", nextTextOffset: 4_000 },
-                    }),
-                  }),
-                ]}
-              />
-            </MemoryRouter>
-          </TooltipProvider>
-        </ActiveWorkspaceContext>
-      </QueryProvider>,
+    renderInWorkspace(
+      <Transcript
+        messages={[
+          toolMessage("send", {
+            tool: "odt_send_session_message",
+            toolType: "workflow",
+            input: { session: "chat:c-1", message: "Please **check** the build." },
+            output: JSON.stringify({ sendId: "send-1", delivery: "started" }),
+          }),
+          toolMessage("wait", {
+            tool: "odt_wait_session_reply",
+            toolType: "generic",
+            input: { session: "chat:c-1", sendId: "send-1" },
+            output: JSON.stringify({
+              status: "completed",
+              reply: { text: "Use **OAuth**.", messageId: "m-1", nextTextOffset: 4_000 },
+            }),
+          }),
+        ]}
+      />,
     );
 
     pressRow(/^Message details$/);
@@ -492,59 +467,42 @@ describe("AgentChatToolDetailsBeside", () => {
   });
 
   test("shows the messages that a read of a session got, with their senders, as Markdown", () => {
-    render(
-      <QueryProvider connection={directoryConnection()}>
-        <ActiveWorkspaceContext
-          value={{
-            activeWorkspace: {
-              workspaceId: "ws-1",
-              workspaceName: "Repo",
-              checkouts: testWorkspaceRecordCheckouts("/repo"),
-            },
-            setActiveWorkspace: () => {},
-          }}
-        >
-          <TooltipProvider>
-            <MemoryRouter>
-              <Transcript
-                messages={[
-                  toolMessage("read", {
-                    tool: "odt_read_session",
-                    toolType: "generic",
-                    input: { session: "chat:c-1", limit: 10 },
-                    output: JSON.stringify({
-                      session: {
-                        link: "openducktor://session?workspace=ws-1&kind=workspace&session=c-1",
-                        title: "Login decision",
-                        type: "chat",
-                        runtimeKind: "opencode",
-                        status: "idle",
-                        lastActivityAt: "2026-11-09T08:00:00.000Z",
-                      },
-                      messages: [
-                        {
-                          sender: { kind: "user" },
-                          createdAt: "2026-11-09T07:58:00.000Z",
-                          text: "Which login?",
-                        },
-                        {
-                          sender: { kind: "agent" },
-                          createdAt: "2026-11-09T07:59:00.000Z",
-                          text: "Use **OAuth**.",
-                          messageId: "m-5",
-                          nextTextOffset: 500,
-                        },
-                      ],
-                      beforePosition: 4,
-                      afterPosition: null,
-                    }),
-                  }),
-                ]}
-              />
-            </MemoryRouter>
-          </TooltipProvider>
-        </ActiveWorkspaceContext>
-      </QueryProvider>,
+    renderInWorkspace(
+      <Transcript
+        messages={[
+          toolMessage("read", {
+            tool: "odt_read_session",
+            toolType: "generic",
+            input: { session: "chat:c-1", limit: 10 },
+            output: JSON.stringify({
+              session: {
+                link: "openducktor://session?workspace=ws-1&kind=workspace&session=c-1",
+                title: "Login decision",
+                type: "chat",
+                runtimeKind: "opencode",
+                status: "idle",
+                lastActivityAt: "2026-11-09T08:00:00.000Z",
+              },
+              messages: [
+                {
+                  sender: { kind: "user" },
+                  createdAt: "2026-11-09T07:58:00.000Z",
+                  text: "Which login?",
+                },
+                {
+                  sender: { kind: "agent" },
+                  createdAt: "2026-11-09T07:59:00.000Z",
+                  text: "Use **OAuth**.",
+                  messageId: "m-5",
+                  nextTextOffset: 500,
+                },
+              ],
+              beforePosition: 4,
+              afterPosition: null,
+            }),
+          }),
+        ]}
+      />,
     );
 
     pressRow(/odt_read_session details/);
@@ -703,84 +661,72 @@ describe("AgentChatToolDetailsBeside", () => {
         output,
       });
     const view = render(<Transcript messages={[run("step 1\n")]} />);
-    try {
-      pressRow(/bun run build/);
-      const region = within(panel()).getByRole("region", { name: "Command output" });
-      let scrollHeight = 400;
-      Object.defineProperty(region, "clientHeight", { value: 100 });
-      Object.defineProperty(region, "scrollHeight", { get: () => scrollHeight });
+    pressRow(/bun run build/);
+    const region = within(panel()).getByRole("region", { name: "Command output" });
+    let scrollHeight = 400;
+    Object.defineProperty(region, "clientHeight", { value: 100 });
+    Object.defineProperty(region, "scrollHeight", { get: () => scrollHeight });
 
-      scrollHeight = 500;
-      view.rerender(<Transcript messages={[run("step 1\nstep 2\n")]} />);
-      expect(region.scrollTop).toBe(500);
+    scrollHeight = 500;
+    view.rerender(<Transcript messages={[run("step 1\nstep 2\n")]} />);
+    expect(region.scrollTop).toBe(500);
 
-      region.scrollTop = 120;
-      fireEvent.scroll(region);
-      scrollHeight = 600;
-      view.rerender(<Transcript messages={[run("step 1\nstep 2\nstep 3\n")]} />);
-      expect(region.scrollTop).toBe(120);
-    } finally {
-      view.unmount();
-    }
+    region.scrollTop = 120;
+    fireEvent.scroll(region);
+    scrollHeight = 600;
+    view.rerender(<Transcript messages={[run("step 1\nstep 2\nstep 3\n")]} />);
+    expect(region.scrollTop).toBe(120);
   });
 
   test("keeps a reader at the end there when the full output of the ended command comes", () => {
     const build = (status: "running" | "completed", output: string) =>
       toolMessage("build", { status, input: { command: "bun run build" }, output });
     const view = render(<Transcript messages={[build("running", "tail\n")]} />);
-    try {
-      pressRow(/bun run build/);
-      const region = within(panel()).getByRole("region", { name: "Command output" });
-      let scrollHeight = 400;
-      Object.defineProperty(region, "clientHeight", { value: 100 });
-      Object.defineProperty(region, "scrollHeight", { get: () => scrollHeight });
-      view.rerender(<Transcript messages={[build("running", "tail\nmore\n")]} />);
-      expect(region.scrollTop).toBe(400);
+    pressRow(/bun run build/);
+    const region = within(panel()).getByRole("region", { name: "Command output" });
+    let scrollHeight = 400;
+    Object.defineProperty(region, "clientHeight", { value: 100 });
+    Object.defineProperty(region, "scrollHeight", { get: () => scrollHeight });
+    view.rerender(<Transcript messages={[build("running", "tail\nmore\n")]} />);
+    expect(region.scrollTop).toBe(400);
 
-      scrollHeight = 900;
-      view.rerender(<Transcript messages={[build("completed", "head\ntail\nmore\n")]} />);
-      expect(region.scrollTop).toBe(900);
-    } finally {
-      view.unmount();
-    }
+    scrollHeight = 900;
+    view.rerender(<Transcript messages={[build("completed", "head\ntail\nmore\n")]} />);
+    expect(region.scrollTop).toBe(900);
   });
 
   test("closes on Escape from the panel or the row, and gives focus back to the row", () => {
-    const view = render(
+    render(
       <>
         <textarea aria-label="Composer" />
         <Transcript messages={[toolMessage("status", { input: { command: "git status" } })]} />
       </>,
     );
-    try {
-      const row = screen.getByRole("button", { name: /git status/ });
-      fireEvent.click(row);
-      const composerEscape = new KeyboardEvent("keydown", {
-        key: "Escape",
-        bubbles: true,
-        cancelable: true,
-      });
-      screen.getByRole("textbox", { name: "Composer" }).dispatchEvent(composerEscape);
-      expect(composerEscape.defaultPrevented).toBe(false);
-      expect(screen.getByRole("complementary")).toBeTruthy();
+    const row = screen.getByRole("button", { name: /git status/ });
+    fireEvent.click(row);
+    const composerEscape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    screen.getByRole("textbox", { name: "Composer" }).dispatchEvent(composerEscape);
+    expect(composerEscape.defaultPrevented).toBe(false);
+    expect(screen.getByRole("complementary")).toBeTruthy();
 
-      fireEvent.keyDown(within(panel()).getByRole("button", { name: "Close tool details" }), {
-        key: "Escape",
-      });
-      expect(screen.queryByRole("complementary")).toBeNull();
-      expect(document.activeElement).toBe(row);
+    fireEvent.keyDown(within(panel()).getByRole("button", { name: "Close tool details" }), {
+      key: "Escape",
+    });
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(document.activeElement).toBe(row);
 
-      fireEvent.click(row);
-      fireEvent.keyDown(row, { key: "Escape" });
-      expect(screen.queryByRole("complementary")).toBeNull();
-    } finally {
-      view.unmount();
-    }
+    fireEvent.click(row);
+    fireEvent.keyDown(row, { key: "Escape" });
+    expect(screen.queryByRole("complementary")).toBeNull();
   });
 
   test("closes on Escape inside a transcript dialog and keeps the dialog open", () => {
     const onOpenChange = mock((_open: boolean) => {});
-    const view = render(
+    render(
       <Dialog open onOpenChange={onOpenChange}>
         <DialogContent>
           <DialogTitle>Session transcript</DialogTitle>
@@ -789,19 +735,15 @@ describe("AgentChatToolDetailsBeside", () => {
         </DialogContent>
       </Dialog>,
     );
-    try {
-      fireEvent.click(screen.getByRole("button", { name: /git status/ }));
-      fireEvent.keyDown(within(panel()).getByRole("button", { name: "Close tool details" }), {
-        key: "Escape",
-      });
-      expect(screen.queryByRole("complementary")).toBeNull();
-      expect(onOpenChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /git status/ }));
+    fireEvent.keyDown(within(panel()).getByRole("button", { name: "Close tool details" }), {
+      key: "Escape",
+    });
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(onOpenChange).not.toHaveBeenCalled();
 
-      fireEvent.keyDown(screen.getByRole("button", { name: /git status/ }), { key: "Escape" });
-      expect(onOpenChange).toHaveBeenCalledWith(false);
-    } finally {
-      view.unmount();
-    }
+    fireEvent.keyDown(screen.getByRole("button", { name: /git status/ }), { key: "Escape" });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });
 
@@ -847,15 +789,11 @@ const renderCutCall = (
 describe("AgentChatToolDetailsBeside with cut details", () => {
   test("reads the full call only when the panel opens", async () => {
     const read = mock(async () => fullCall);
-    const view = renderCutCall(read);
-    try {
-      expect(read).not.toHaveBeenCalled();
-      await act(async () => pressRow(/cat log/));
-      expect(await screen.findByText("first characters and the rest of the log")).toBeTruthy();
-      expect(read).toHaveBeenCalledTimes(1);
-    } finally {
-      view.unmount();
-    }
+    renderCutCall(read);
+    expect(read).not.toHaveBeenCalled();
+    await act(async () => pressRow(/cat log/));
+    expect(await screen.findByText("first characters and the rest of the log")).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   test("shows the full note of a workflow event when its full call loads", async () => {
@@ -876,13 +814,9 @@ describe("AgentChatToolDetailsBeside with cut details", () => {
       status: "completed",
       input: { ...input, note: "Login works on every page." },
     }));
-    const view = renderCutCall(read, cutEvent);
-    try {
-      await act(async () => pressRow(/Build Completed/));
-      expect(await within(panel()).findByText("Login works on every page.")).toBeTruthy();
-    } finally {
-      view.unmount();
-    }
+    renderCutCall(read, cutEvent);
+    await act(async () => pressRow(/Build Completed/));
+    expect(await within(panel()).findByText("Login works on every page.")).toBeTruthy();
   });
 
   test("says why the full call could not load and reads it again on retry", async () => {
@@ -892,17 +826,13 @@ describe("AgentChatToolDetailsBeside with cut details", () => {
       if (attempts === 1) throw new Error("The session history no longer has this tool call.");
       return fullCall;
     });
-    const view = renderCutCall(read);
-    try {
-      await act(async () => pressRow(/cat log/));
-      expect((await screen.findByRole("alert")).textContent).toContain(
-        "The session history no longer has this tool call.",
-      );
-      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-      expect(await screen.findByText("first characters and the rest of the log")).toBeTruthy();
-    } finally {
-      view.unmount();
-    }
+    renderCutCall(read);
+    await act(async () => pressRow(/cat log/));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "The session history no longer has this tool call.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("first characters and the rest of the log")).toBeTruthy();
   });
 });
 
@@ -917,13 +847,7 @@ describe("useShownToolCallTab", () => {
         toolMessage("status", { input: { command: "git status" } }),
       ]),
     };
-    const source: ToolCallSource = {
-      key: "session-1",
-      workingDirectory: "/repo",
-      runtimePresentation: PRESENTATION,
-      toolPartSession: null,
-      chatSettings: null,
-    };
+    const source = buildSource();
     const trigger = document.createElement("button");
 
     act(() => store.toggle("status", source, session, trigger));
@@ -936,19 +860,11 @@ describe("useShownToolCallTab", () => {
 });
 
 describe("createToolDetailsStore", () => {
-  const source = (chatSettings: ToolCallSource["chatSettings"]): ToolCallSource => ({
-    key: "session-1",
-    workingDirectory: "/repo",
-    runtimePresentation: PRESENTATION,
-    toolPartSession: null,
-    chatSettings,
-  });
-
   test("gives the shown call the new facts of its transcript, such as its chat settings", () => {
     const store = createToolDetailsStore();
-    const before = source(null);
+    const before = buildSource();
     store.toggle("message-1", before, null, document.createElement("button"));
-    const after = source(createChatSettingsFixture({ diffStyle: "unified" }));
+    const after = buildSource(createChatSettingsFixture({ diffStyle: "unified" }));
 
     store.syncTranscript({ ...after, key: "session-2" }, null);
     expect(store.read().source).toBe(before);
@@ -960,7 +876,7 @@ describe("createToolDetailsStore", () => {
 
   test("changes only when the shown call changes, not on each change of the transcript", () => {
     const store = createToolDetailsStore();
-    const shownSource = source(null);
+    const shownSource = buildSource();
     const shown = toolMessage("status", { status: "running", input: { command: "git status" } });
     const other = toolMessage("test", { input: { command: "bun test" } });
     const transcript = (messages: AgentChatMessage[]) => ({
@@ -993,13 +909,7 @@ describe("tool row transition stability", () => {
       toolType: "generic",
       status: "running",
     });
-    const source: ToolCallSource = {
-      key: "session-1",
-      workingDirectory: "/repo",
-      runtimePresentation: PRESENTATION,
-      toolPartSession: null,
-      chatSettings: null,
-    };
+    const source = buildSource();
     const renderRows = (bash: AgentChatMessage, zeroArg: AgentChatMessage) => {
       const session = {
         externalSessionId: "session-1",
@@ -1040,48 +950,44 @@ describe("tool row transition stability", () => {
     };
 
     const view = render(renderRows(runningBash, runningZeroArg));
-    try {
-      const bashSummaryBefore = view
-        .getByTestId("bash-row")
-        .querySelector('[data-slot="tool-summary"]');
-      const zeroLineBefore = view.getByTestId("zero-row").querySelector('[data-slot="tool-line"]');
-      const zeroButtonBefore = view.getByTestId("zero-row").querySelector("button");
-      expect(bashSummaryBefore?.classList.contains("tool-line-swap-in")).toBe(false);
-      expect(zeroButtonBefore?.disabled).toBe(true);
-      expect(zeroButtonBefore?.hasAttribute("aria-pressed")).toBe(false);
+    const bashSummaryBefore = view
+      .getByTestId("bash-row")
+      .querySelector('[data-slot="tool-summary"]');
+    const zeroLineBefore = view.getByTestId("zero-row").querySelector('[data-slot="tool-line"]');
+    const zeroButtonBefore = view.getByTestId("zero-row").querySelector("button");
+    expect(bashSummaryBefore?.classList.contains("tool-line-swap-in")).toBe(false);
+    expect(zeroButtonBefore?.disabled).toBe(true);
+    expect(zeroButtonBefore?.hasAttribute("aria-pressed")).toBe(false);
 
-      const completedBash = toolMessage("bash-1", {
-        status: "completed",
-        input: { command: "bun test" },
-        output: "all passed",
-      });
-      const completedZeroArg = toolMessage("zero-1", {
-        tool: "list_tabs",
-        toolType: "generic",
-        status: "completed",
-        output: "3 tabs",
-      });
-      view.rerender(renderRows(completedBash, completedZeroArg));
+    const completedBash = toolMessage("bash-1", {
+      status: "completed",
+      input: { command: "bun test" },
+      output: "all passed",
+    });
+    const completedZeroArg = toolMessage("zero-1", {
+      tool: "list_tabs",
+      toolType: "generic",
+      status: "completed",
+      output: "3 tabs",
+    });
+    view.rerender(renderRows(completedBash, completedZeroArg));
 
-      const bashSummaryAfter = view
-        .getByTestId("bash-row")
-        .querySelector('[data-slot="tool-summary"]');
-      const zeroLineAfter = view.getByTestId("zero-row").querySelector('[data-slot="tool-line"]');
-      const zeroSummaryAfter = view
-        .getByTestId("zero-row")
-        .querySelector('[data-slot="tool-summary"]');
-      const zeroButtonAfter = view.getByTestId("zero-row").querySelector("button");
-      expect(bashSummaryAfter).toBe(bashSummaryBefore);
-      expect(bashSummaryAfter?.classList.contains("tool-line-swap-in")).toBe(false);
-      expect(zeroLineAfter).toBe(zeroLineBefore);
-      expect(zeroButtonAfter).toBe(zeroButtonBefore);
-      expect(zeroButtonAfter?.disabled).toBe(false);
-      expect(zeroButtonAfter?.getAttribute("aria-pressed")).toBe("false");
-      // Summary text genuinely changed from empty/default to "3 tabs", so it swaps in cleanly.
-      expect(zeroSummaryAfter?.classList.contains("tool-line-swap-in")).toBe(true);
-    } finally {
-      view.unmount();
-    }
+    const bashSummaryAfter = view
+      .getByTestId("bash-row")
+      .querySelector('[data-slot="tool-summary"]');
+    const zeroLineAfter = view.getByTestId("zero-row").querySelector('[data-slot="tool-line"]');
+    const zeroSummaryAfter = view
+      .getByTestId("zero-row")
+      .querySelector('[data-slot="tool-summary"]');
+    const zeroButtonAfter = view.getByTestId("zero-row").querySelector("button");
+    expect(bashSummaryAfter).toBe(bashSummaryBefore);
+    expect(bashSummaryAfter?.classList.contains("tool-line-swap-in")).toBe(false);
+    expect(zeroLineAfter).toBe(zeroLineBefore);
+    expect(zeroButtonAfter).toBe(zeroButtonBefore);
+    expect(zeroButtonAfter?.disabled).toBe(false);
+    expect(zeroButtonAfter?.getAttribute("aria-pressed")).toBe("false");
+    // Summary text genuinely changed from empty/default to "3 tabs", so it swaps in cleanly.
+    expect(zeroSummaryAfter?.classList.contains("tool-line-swap-in")).toBe(true);
   });
 
   test("does not blink unchanged command text in grouped tool runs on completion, while fading in preparing commands", () => {
@@ -1094,29 +1000,25 @@ describe("tool row transition stability", () => {
       inputStreaming: true,
     });
     const view = render(<Transcript messages={[runningCall, preparingCall]} />);
-    try {
-      const commandWrapperBefore = screen.getByText("bun test").parentElement;
-      expect(commandWrapperBefore?.classList.contains("tool-line-swap-in")).toBe(false);
+    const commandWrapperBefore = screen.getByText("bun test").parentElement;
+    expect(commandWrapperBefore?.classList.contains("tool-line-swap-in")).toBe(false);
 
-      const completedCall = toolMessage("run-1", {
-        status: "completed",
-        input: { command: "bun test" },
-        output: "ok",
-      });
-      const readyCall = toolMessage("prep-1", {
-        status: "running",
-        inputStreaming: false,
-        input: { command: "bun run lint" },
-      });
-      view.rerender(<Transcript messages={[completedCall, readyCall]} />);
+    const completedCall = toolMessage("run-1", {
+      status: "completed",
+      input: { command: "bun test" },
+      output: "ok",
+    });
+    const readyCall = toolMessage("prep-1", {
+      status: "running",
+      inputStreaming: false,
+      input: { command: "bun run lint" },
+    });
+    view.rerender(<Transcript messages={[completedCall, readyCall]} />);
 
-      const commandWrapperAfter = screen.getByText("bun test").parentElement;
-      const readyWrapper = screen.getByText("bun run lint").parentElement;
-      expect(commandWrapperAfter).toBe(commandWrapperBefore);
-      expect(commandWrapperAfter?.classList.contains("tool-line-swap-in")).toBe(false);
-      expect(readyWrapper?.classList.contains("tool-line-swap-in")).toBe(true);
-    } finally {
-      view.unmount();
-    }
+    const commandWrapperAfter = screen.getByText("bun test").parentElement;
+    const readyWrapper = screen.getByText("bun run lint").parentElement;
+    expect(commandWrapperAfter).toBe(commandWrapperBefore);
+    expect(commandWrapperAfter?.classList.contains("tool-line-swap-in")).toBe(false);
+    expect(readyWrapper?.classList.contains("tool-line-swap-in")).toBe(true);
   });
 });

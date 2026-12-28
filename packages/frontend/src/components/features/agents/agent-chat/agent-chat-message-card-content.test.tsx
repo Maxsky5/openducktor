@@ -113,6 +113,7 @@ You remain in Plan mode until the user switches agents. If the user asks you to 
       const disclosure = summary.closest("details");
       expect(disclosure?.open).toBe(false);
       expect(disclosure?.querySelector("p")).toBeNull();
+      expect(disclosure?.textContent).toContain(content);
 
       fireEvent.click(summary);
 

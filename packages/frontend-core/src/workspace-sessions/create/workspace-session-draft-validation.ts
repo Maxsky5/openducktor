@@ -32,7 +32,6 @@ import {
   worktreeNameError,
   type WorkspaceSessionWorktreeFieldError,
 } from "./workspace-session-worktree-rules";
-import { isAvailableBuiltinRoleId } from "./workspace-session-role-choices";
 
 export type DraftQueryReadState<Data> = {
   isPending: boolean;
@@ -63,8 +62,6 @@ export type WorkspaceSessionDraftValidationInput = {
   composer: AgentChatComposerDraft;
   repoConfig: DraftQueryReadState<{ defaultTargetBranch: GitTargetBranch }>;
   roles: DraftQueryReadState<readonly CustomAgentRole[]>;
-  /** True when the host can run built-in roles, as the `workflows.designer.v1` capability tells. */
-  includeBuiltinRoles: boolean;
   branches: DraftQueryReadState<readonly GitBranch[]>;
   worktrees: DraftQueryReadState<WorkspaceSessionWorktreesListResult>;
   effectiveSelection: AgentModelSelection | null;
@@ -113,7 +110,6 @@ export function validateWorkspaceSessionDraft(
     composer,
     repoConfig,
     roles,
-    includeBuiltinRoles,
     branches,
     worktrees,
     effectiveSelection,
@@ -152,18 +148,18 @@ export function validateWorkspaceSessionDraft(
 
   let roleError: string | null = null;
   const selectedRoleId = options.customAgentRoleId;
-  if (selectedRoleId !== null && isBuiltinWorkspaceSessionRoleId(selectedRoleId)) {
-    if (!isAvailableBuiltinRoleId(selectedRoleId, { includeBuiltinRoles }))
-      roleError = "This host cannot run built-in roles. Update the host, or choose another role.";
-  } else if (roles.isError) {
-    roleError = roles.errorMessage ?? "Could not load custom agent roles.";
-  } else if (
-    options.customAgentRoleId !== null &&
-    !roles.isPending &&
-    roles.data &&
-    !roles.data.some((role) => role.id === options.customAgentRoleId)
-  ) {
-    roleError = "The selected custom role no longer exists. Choose another role or No role.";
+  // A built-in role needs no read of the custom roles.
+  if (selectedRoleId === null || !isBuiltinWorkspaceSessionRoleId(selectedRoleId)) {
+    if (roles.isError) {
+      roleError = roles.errorMessage ?? "Could not load custom agent roles.";
+    } else if (
+      selectedRoleId !== null &&
+      !roles.isPending &&
+      roles.data &&
+      !roles.data.some((role) => role.id === selectedRoleId)
+    ) {
+      roleError = "The selected custom role no longer exists. Choose another role or No role.";
+    }
   }
 
   let targetBranchError: string | null = null;

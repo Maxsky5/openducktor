@@ -1,10 +1,6 @@
 import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import { runnerBlockReason } from "@openducktor/frontend-core/connection/runner-selection";
-import type {
-  WorkflowLibraryEntry,
-  WorkflowRepositoryVersions,
-  WorkspaceRecord,
-} from "@openducktor/contracts";
+import type { WorkflowLibraryEntry, WorkflowRepositoryVersions } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
   type SharedRepoSettingsReviewRead,
@@ -72,14 +68,11 @@ const combineVersions = (results: readonly UseQueryResult<WorkflowRepositoryVers
  * of the published versions of each workflow that a repository has, one read per workflow, to tell
  * older and changed files apart.
  */
-function WorkflowRepositoriesReader({
-  workspaces,
+export function WorkflowRepositoriesProvider({
   entries,
   children,
-}: PropsWithChildren<{
-  workspaces: readonly WorkspaceRecord[];
-  entries: readonly WorkflowLibraryEntry[];
-}>): ReactElement {
+}: PropsWithChildren<{ entries: readonly WorkflowLibraryEntry[] }>): ReactElement {
+  const { workspaces } = useWorkspaceState();
   // The dialog keeps its last removal while it closes.
   const [removal, setRemoval] = useState<RepositoryWorkflowRemoval | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -162,11 +155,13 @@ function WorkflowRepositoriesReader({
   return (
     <WorkflowRepositoriesContext value={value}>
       {children}
-      <RepositoryWorkflowRemoveConfirm
-        request={removal}
-        open={removing}
-        onClose={() => setRemoving(false)}
-      />
+      {removal ? (
+        <RepositoryWorkflowRemoveConfirm
+          request={removal}
+          open={removing}
+          onClose={() => setRemoving(false)}
+        />
+      ) : null}
       {importMounted && imported ? (
         <RepositoryImportDialog
           request={imported}
@@ -175,26 +170,5 @@ function WorkflowRepositoriesReader({
         />
       ) : null}
     </WorkflowRepositoriesContext>
-  );
-}
-
-/**
- * The workflow files of every open workspace for the Workflows list. It reads nothing on a host
- * that cannot read the shared files of a checkout.
- */
-export function WorkflowRepositoriesProvider({
-  available,
-  entries,
-  children,
-}: PropsWithChildren<{
-  available: boolean;
-  entries: readonly WorkflowLibraryEntry[];
-}>): ReactElement {
-  const { workspaces } = useWorkspaceState();
-  if (!available) return <>{children}</>;
-  return (
-    <WorkflowRepositoriesReader workspaces={workspaces} entries={entries}>
-      {children}
-    </WorkflowRepositoriesReader>
   );
 }

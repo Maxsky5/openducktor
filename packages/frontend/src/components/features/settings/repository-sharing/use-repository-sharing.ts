@@ -1,7 +1,6 @@
 import { runnerWorkspaceKey } from "@openducktor/core";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import {
-  REMOTE_SHARED_REPO_FILES_CAPABILITY,
   sharedSettingConfigValue,
   withSharedSettingConfigValue,
   withSharedSettingFileValue,
@@ -11,7 +10,6 @@ import {
   type SharedSettingTarget,
   type SharedSettingValue,
 } from "@openducktor/contracts";
-import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { runnerKeeps } from "@openducktor/frontend-core/queries/checkout-overrides";
 import { useFolderReview } from "@openducktor/frontend-core/queries/checkout-review";
 import {
@@ -191,8 +189,7 @@ export const useRepositorySharing = ({
   local: SettingsRepoConfig | null;
   updateLocal: UpdateRepoConfig;
 }): RepositorySharing => {
-  const available = useHostCapability(REMOTE_SHARED_REPO_FILES_CAPABILITY);
-  const scope = available && open ? workspace : null;
+  const scope = open ? workspace : null;
   const review = useFolderReview(readFiles ? scope : null);
   const writes = useSharedRepoSettingsWrites();
   const [drafts, setDrafts] = useState(NO_DRAFTS);
@@ -202,7 +199,7 @@ export const useRepositorySharing = ({
   const dirty = Object.values(drafts).some(isDraftChanged);
   const checkouts = inspectModelDefaults ?? [];
   const reviews = useSharedRepoSettingsReviews(
-    available && workspace
+    workspace
       ? checkouts.map(({ workspaceId }) => ({ workspaceId, runnerId: workspace.runnerId }))
       : [],
   );
@@ -258,17 +255,18 @@ export const useRepositorySharing = ({
       const file = change(draft.file);
       return file === draft.file ? current : { ...current, [key]: { ...draft, file } };
     });
+  const sharing: SelectedRepositorySharing = {
+    ...selected,
+    setting: (target) =>
+      settingState(source, local, target, { file: editFile, local: updateLocal }),
+  };
   const targets = repositoryEditedTargets(source, local);
   const sharedFile = source.file;
   if (!sharedFile)
     return {
       view: local,
       update: updateServer,
-      selected: {
-        ...selected,
-        setting: (target) =>
-          settingState(source, local, target, { file: editFile, local: updateLocal }),
-      },
+      selected: sharing,
       ...state,
     };
   /** The config that the sections show: the repository values, and the actions view. */
@@ -295,11 +293,7 @@ export const useRepositorySharing = ({
   return {
     view: showOf(local, sharedFile),
     update,
-    selected: {
-      ...selected,
-      setting: (target) =>
-        settingState(source, local, target, { file: editFile, local: updateLocal }),
-    },
+    selected: sharing,
     ...state,
   };
 };

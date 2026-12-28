@@ -23,7 +23,6 @@ import {
   sessionDirectoryQueryKeys,
   sessionDirectorySearchQueryOptions,
   sessionEntryQueryOptions,
-  useSessionMentionsAvailable,
 } from "../../queries/session-directory";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "../../queries/skipped-query";
 import {
@@ -41,7 +40,7 @@ type SessionMentionDirectory = SessionLinkScope & {
   context: SessionDirectorySearchContext | null;
 };
 
-/** The host advertises session links and model mentions independently. */
+/** Without a workspace there are no session links. An older host has no model mentions. */
 export type SessionMentionScope = {
   directory: SessionMentionDirectory | null;
   modelCheckout?: WorkspaceCheckoutRef;
@@ -55,7 +54,6 @@ export const useSessionMentionScope = (
   workingDirectory?: string,
   runnerId?: string | null,
 ): SessionMentionScope | null => {
-  const available = useSessionMentionsAvailable();
   const workspace = use(WorkspaceScopeContext)?.workspaces.find(
     (item) => item.workspaceId === workspaceId,
   );
@@ -68,7 +66,7 @@ export const useSessionMentionScope = (
   const workspaceSessionId =
     current?.kind === "workspace" ? current.workspaceSessionId.trim() : null;
   const directory = useMemo(() => {
-    if (!available || workspaceId === null) return null;
+    if (workspaceId === null) return null;
     let context: SessionDirectorySearchContext | null = null;
     if (kind === "task" && taskId) {
       context =
@@ -83,7 +81,7 @@ export const useSessionMentionScope = (
       currentSessionId: sessionDirectoryContextSessionId(context),
       context,
     };
-  }, [available, externalSessionId, kind, taskId, workspaceId, workspaceSessionId]);
+  }, [externalSessionId, kind, taskId, workspaceId, workspaceSessionId]);
   const modelCheckout = models && workspaceId !== null ? checkout : null;
   return useMemo(() => {
     if (!directory && !modelCheckout) return null;

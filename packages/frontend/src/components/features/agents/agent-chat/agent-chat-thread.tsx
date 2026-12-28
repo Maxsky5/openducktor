@@ -691,14 +691,10 @@ function AgentChatTranscriptEmptyState({
           type="button"
           size="sm"
           variant="outline"
-          disabled={disabled || emptyState.actionDisabled || emptyState.isActionPending}
+          disabled={disabled}
           onClick={emptyState.onAction}
         >
-          {emptyState.isActionPending ? (
-            <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" />
-          ) : (
-            <Sparkles className="size-3.5" />
-          )}
+          <Sparkles className="size-3.5" />
           {emptyState.actionLabel}
         </Button>
       ) : null}
@@ -763,7 +759,7 @@ const AgentChatBottomStack = memo(function AgentChatBottomStack({
             request={request}
             rejectScope={approvalRejectScope(request, pendingApprovals)}
             collapseResetKey={collapseResetKey}
-            runtimeSupportedReplyOutcomes={runtimeSupportedApprovalReplyOutcomes ?? null}
+            runtimeSupportedReplyOutcomes={runtimeSupportedApprovalReplyOutcomes}
             disabled={!canReplyToApprovals}
             isSubmitting={Boolean(isSubmittingApprovalByRequestId[request.requestId])}
             errorMessage={approvalReplyErrorByRequestId[request.requestId]}

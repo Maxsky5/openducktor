@@ -1,29 +1,7 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { describe, expect, test } from "bun:test";
+import { render, screen, within } from "@testing-library/react";
 import { buildTodoItem } from "./agent-chat-test-fixtures";
 import { AgentSessionTodoPanel } from "./agent-session-todo-panel";
-
-const reactActEnvironmentGlobal: typeof globalThis & {
-  IS_REACT_ACT_ENVIRONMENT?: boolean;
-} = globalThis;
-const previousActEnvironmentValue = reactActEnvironmentGlobal.IS_REACT_ACT_ENVIRONMENT;
-
-beforeAll(() => {
-  reactActEnvironmentGlobal.IS_REACT_ACT_ENVIRONMENT = true;
-});
-
-afterAll(() => {
-  if (previousActEnvironmentValue === undefined) {
-    delete reactActEnvironmentGlobal.IS_REACT_ACT_ENVIRONMENT;
-    return;
-  }
-
-  reactActEnvironmentGlobal.IS_REACT_ACT_ENVIRONMENT = previousActEnvironmentValue;
-});
-
-afterEach(() => {
-  cleanup();
-});
 
 const renderPanel = (props: Partial<Parameters<typeof AgentSessionTodoPanel>[0]> = {}) => {
   return render(

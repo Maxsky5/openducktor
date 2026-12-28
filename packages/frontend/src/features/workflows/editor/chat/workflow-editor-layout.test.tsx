@@ -248,11 +248,4 @@ describe("WorkflowEditorLayout", () => {
     await screen.findByRole("heading", { name: "Flow alpha with QA" });
     expect(screen.getByText("No workspace is selected")).toBe(notice);
   });
-
-  test("asks to update a host that cannot run the Workflow designer", async () => {
-    renderEditor("/workflows/alpha", connectionOf(draftOnly, { hasCapability: () => false }));
-    fireEvent.click(await chatToggle());
-
-    expect(await screen.findByText("Update the host")).toBeTruthy();
-  });
 });

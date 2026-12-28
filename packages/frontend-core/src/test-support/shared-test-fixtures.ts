@@ -10,6 +10,7 @@ import {
   GITHUB_PROVIDER_DESCRIPTOR,
   type HostMcpBridgeStatus,
   type HostRuntimeStatus,
+  type PublicTaskSummaryTask,
   type RepoGitConfig,
   repositoryGitProviderContextSchema,
   type RepositoryGitProviderContext,
@@ -607,6 +608,26 @@ export const createWorkspaceRecordFixture = (
   iconDataUrl: undefined,
   isActive: true,
   checkouts: testWorkspaceRecordCheckouts("/repo"),
+  ...overrides,
+});
+
+/** A task as the task tools of the MCP server return it. */
+export const createPublicTaskSummaryFixture = (
+  overrides: Partial<PublicTaskSummaryTask> = {},
+): PublicTaskSummaryTask => ({
+  id: "task-1",
+  title: "Add task search shortcut",
+  status: "open",
+  priority: 2,
+  issueType: "task",
+  labels: [],
+  createdAt: "2026-09-08T10:00:00.000Z",
+  updatedAt: "2026-09-08T10:00:00.000Z",
+  workflowArtifacts: {
+    spec: { present: false },
+    plan: { present: false },
+    qaReport: { present: false },
+  },
   ...overrides,
 });
 

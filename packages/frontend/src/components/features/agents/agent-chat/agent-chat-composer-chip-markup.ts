@@ -1,4 +1,5 @@
 import { escapeHtml } from "@pierre/words/html";
+import { Bot, GitPullRequest, ScrollText, SquareTerminal, X } from "lucide-react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentRuntimeIcon } from "../agent-runtime-icon";
@@ -26,7 +27,6 @@ import {
   AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_BASE_CLASS_NAME,
   AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_ICON_CLASS_NAME,
   AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_LABEL_CLASS_NAME,
-  getAgentChatPullRequestReferenceIconMarkup,
 } from "./agent-chat-pull-request-reference-chip-markup";
 import {
   AGENT_CHAT_SESSION_CHIP_BUTTON_CLASS_NAME,
@@ -35,19 +35,17 @@ import {
   AGENT_CHAT_SESSION_CHIP_LABEL_CLASS_NAME,
   AGENT_CHAT_SESSION_CHIP_UNAVAILABLE_CLASS_NAME,
 } from "./agent-chat-session-chip-markup";
-import { type SessionIconOf, sessionIconMarkup } from "./session-icon-of";
+import { type SessionIconOf, chipIconMarkup } from "./session-icon-of";
 import { sessionCardAttributes } from "./session-card-attributes";
 import {
   AGENT_CHAT_SKILL_REFERENCE_CHIP_BASE_CLASS_NAME,
   AGENT_CHAT_SKILL_REFERENCE_CHIP_ICON_CLASS_NAME,
   AGENT_CHAT_SKILL_REFERENCE_CHIP_LABEL_CLASS_NAME,
-  getAgentChatSkillReferenceIconMarkup,
 } from "./agent-chat-skill-reference-chip-markup";
 import {
   AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_BASE_CLASS_NAME,
   AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_ICON_CLASS_NAME,
   AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_LABEL_CLASS_NAME,
-  getAgentChatSubagentReferenceIconMarkup,
 } from "./agent-chat-subagent-reference-chip-markup";
 import {
   AGENT_CHAT_TERMINAL_EXCERPT_CHIP_BASE_CLASS_NAME,
@@ -55,8 +53,6 @@ import {
   AGENT_CHAT_TERMINAL_EXCERPT_CHIP_NAME_CLASS_NAME,
   AGENT_CHAT_TERMINAL_EXCERPT_CHIP_RANGE_CLASS_NAME,
   AGENT_CHAT_TERMINAL_EXCERPT_CHIP_REMOVE_CLASS_NAME,
-  getAgentChatTerminalExcerptCloseIconMarkup,
-  getAgentChatTerminalExcerptIconMarkup,
 } from "./agent-chat-terminal-excerpt-chip-markup";
 
 /**
@@ -88,7 +84,7 @@ export const buildComposerSkillReferenceChipMarkup = (
 ): string => {
   return `<span contenteditable="false" data-chip-segment-id="${escapeHtml(segmentId)}" data-segment-id="${escapeHtml(segmentId)}" data-skill-reference-name="${escapeHtml(skill.name)}" class="${escapeHtml(
     cn(AGENT_CHAT_SKILL_REFERENCE_CHIP_BASE_CLASS_NAME, "mx-0.5 mr-2 max-w-48 align-middle"),
-  )}"><span class="${escapeHtml(AGENT_CHAT_SKILL_REFERENCE_CHIP_ICON_CLASS_NAME)}">${getAgentChatSkillReferenceIconMarkup()}</span><span class="${escapeHtml(AGENT_CHAT_SKILL_REFERENCE_CHIP_LABEL_CLASS_NAME)}">${escapeHtml(skill.name)}</span></span>`;
+  )}"><span class="${escapeHtml(AGENT_CHAT_SKILL_REFERENCE_CHIP_ICON_CLASS_NAME)}">${chipIconMarkup(ScrollText)}</span><span class="${escapeHtml(AGENT_CHAT_SKILL_REFERENCE_CHIP_LABEL_CLASS_NAME)}">${escapeHtml(skill.name)}</span></span>`;
 };
 
 export const buildComposerSubagentReferenceChipMarkup = (
@@ -97,8 +93,14 @@ export const buildComposerSubagentReferenceChipMarkup = (
 ): string => {
   return `<span contenteditable="false" data-chip-segment-id="${escapeHtml(segmentId)}" data-segment-id="${escapeHtml(segmentId)}" data-subagent-reference-name="${escapeHtml(subagent.name)}" class="${escapeHtml(
     cn(AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_BASE_CLASS_NAME, "mx-0.5 mr-2 max-w-48 align-middle"),
-  )}"><span class="${escapeHtml(AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_ICON_CLASS_NAME)}">${getAgentChatSubagentReferenceIconMarkup()}</span><span class="${escapeHtml(AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_LABEL_CLASS_NAME)}">${escapeHtml(subagent.name)}</span></span>`;
+  )}"><span class="${escapeHtml(AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_ICON_CLASS_NAME)}">${chipIconMarkup(Bot)}</span><span class="${escapeHtml(AGENT_CHAT_SUBAGENT_REFERENCE_CHIP_LABEL_CLASS_NAME)}">${escapeHtml(subagent.name)}</span></span>`;
 };
+
+let closeIconMarkup: string | undefined;
+const readCloseIconMarkup = (): string =>
+  (closeIconMarkup ??= renderToStaticMarkup(
+    createElement(X, { "aria-hidden": true, className: "size-3" }),
+  ));
 
 export const buildComposerTerminalExcerptChipMarkup = (
   excerpt: TerminalExcerpt,
@@ -109,7 +111,7 @@ export const buildComposerTerminalExcerptChipMarkup = (
   const source = formatTerminalExcerptSource(excerpt);
   return `<span contenteditable="false" data-chip-segment-id="${escapeHtml(segmentId)}" data-segment-id="${escapeHtml(segmentId)}" data-terminal-excerpt-segment-id="${escapeHtml(segmentId)}" data-testid="terminal-excerpt-chip" aria-label="Terminal output: ${escapeHtml(source)}" class="${escapeHtml(
     cn(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_BASE_CLASS_NAME, "mx-0.5 mr-2 align-middle"),
-  )}"><span class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_ICON_CLASS_NAME)}">${getAgentChatTerminalExcerptIconMarkup()}</span><span class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_NAME_CLASS_NAME)}">${escapeHtml(name)}</span><span class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_RANGE_CLASS_NAME)}">${escapeHtml(range)}</span><button type="button" data-terminal-excerpt-remove-id="${escapeHtml(segmentId)}" aria-label="Remove terminal excerpt from ${escapeHtml(source)}" class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_REMOVE_CLASS_NAME)}">${getAgentChatTerminalExcerptCloseIconMarkup()}</button></span>`;
+  )}"><span class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_ICON_CLASS_NAME)}">${chipIconMarkup(SquareTerminal)}</span><span class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_NAME_CLASS_NAME)}">${escapeHtml(name)}</span><span class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_RANGE_CLASS_NAME)}">${escapeHtml(range)}</span><button type="button" data-terminal-excerpt-remove-id="${escapeHtml(segmentId)}" aria-label="Remove terminal excerpt from ${escapeHtml(source)}" class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_REMOVE_CLASS_NAME)}">${readCloseIconMarkup()}</button></span>`;
 };
 
 export const buildComposerModelChipMarkup = (
@@ -127,7 +129,7 @@ export const buildComposerPullRequestReferenceChipMarkup = (
 ): string => {
   return `<span contenteditable="false" data-chip-segment-id="${escapeHtml(segmentId)}" data-segment-id="${escapeHtml(segmentId)}" data-pull-request-url="${escapeHtml(pullRequest.url)}" data-chip-tooltip="${escapeHtml(pullRequest.title)}" class="${escapeHtml(
     cn(AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_BASE_CLASS_NAME, "mx-0.5 mr-2 max-w-48 align-middle"),
-  )}"><span class="${escapeHtml(AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_ICON_CLASS_NAME)}">${getAgentChatPullRequestReferenceIconMarkup()}</span><span class="${escapeHtml(AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_LABEL_CLASS_NAME)}">${escapeHtml(pullRequestChipLabel(pullRequest))}</span></span>`;
+  )}"><span class="${escapeHtml(AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_ICON_CLASS_NAME)}">${chipIconMarkup(GitPullRequest)}</span><span class="${escapeHtml(AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_LABEL_CLASS_NAME)}">${escapeHtml(pullRequestChipLabel(pullRequest))}</span></span>`;
 };
 
 export const buildComposerSessionMentionChipMarkup = (
@@ -148,7 +150,7 @@ export const buildComposerSessionMentionChipMarkup = (
         ),
         { identifierPrefix: segmentId },
       )
-    : sessionIconMarkup(icon.Icon);
+    : chipIconMarkup(icon.Icon);
   const { label, unavailable } = display;
   // A chip of a session that loaded opens the card of its session while the pointer rests on it.
   const cardAttributes = unavailable

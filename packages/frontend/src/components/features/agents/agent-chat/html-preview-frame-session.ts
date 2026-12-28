@@ -24,18 +24,13 @@ const previewMessageSchema = z.discriminatedUnion("type", [
 const OPEN_LINK_COOLDOWN_MS = 1_000;
 const FRAME_START_TIMEOUT_MS = 5_000;
 
-const bootstrapSource = (base: string, surface: HtmlPreviewSurface | undefined): string => {
-  if (!surface) return base;
+const bootstrapSource = (base: string, surface: HtmlPreviewSurface): string => {
   const url = new URL(base);
   url.hash = `odt-surface=${encodeURIComponent(JSON.stringify(surface))}`;
   return url.href;
 };
 
-const applyOuterFrameSurface = (
-  frame: HTMLIFrameElement,
-  surface: HtmlPreviewSurface | undefined,
-): void => {
-  if (!surface) return;
+const applyOuterFrameSurface = (frame: HTMLIFrameElement, surface: HtmlPreviewSurface): void => {
   frame.style.colorScheme = surface.appearance;
   if (surface.background.length > 0) {
     frame.style.background = surface.background;
@@ -45,13 +40,8 @@ const applyOuterFrameSurface = (
 const sameSurface = (left: HtmlPreviewSurface, right: HtmlPreviewSurface): boolean =>
   left.appearance === right.appearance && left.background === right.background;
 
-const hasActiveUserActivation = (): boolean => {
-  // SAFETY: UserActivation is a standard Chromium/Web API property absent from older lib.dom types.
-  const activation = (navigator as Navigator & { userActivation?: { isActive: boolean } })
-    .userActivation;
-  // Environments without UserActivation API (for example unit test DOMs) fall back to activeElement.
-  return activation ? activation.isActive : true;
-};
+// An older browser or a test DOM has no UserActivation, so there the focus check decides alone.
+const hasActiveUserActivation = (): boolean => navigator.userActivation?.isActive ?? true;
 
 const isSafeExternalHttpUrl = (rawUrl: string): string | null => {
   try {
@@ -105,7 +95,6 @@ export const mountHtmlPreviewFrame = ({
   const channel = new MessageChannel();
   const generation = crypto.randomUUID();
   const applyMeasuredHeight = (height: number): void => {
-    if (disposed) return;
     if (fitContent) {
       owner.style.height = `${height}px`;
     }

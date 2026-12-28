@@ -1,13 +1,11 @@
-import { type WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import { AGENT_SESSION_SYSTEM_PROMPT_PREFIX } from "@openducktor/core";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
 import type { AgentChatToolCallPresentation } from "../send/agent-chat.types";
-import { assistantRoleFromMessage, formatTime } from "./message-formatting";
+import { formatTime } from "./message-formatting";
 
 /** What a transcript message is. Each client draws each kind in its own way. */
 export type AgentChatMessageKind = {
   timeLabel: string;
-  assistantRole: AgentRole | null;
   systemPromptBody: string;
   /** The role header that kinds without their own header show. */
   showSharedHeader: boolean;
@@ -77,7 +75,6 @@ export const classifyAgentChatMessage = ({
 
   return {
     timeLabel,
-    assistantRole: assistantRoleFromMessage(message),
     systemPromptBody,
     showSharedHeader,
     isReasoningMessage,

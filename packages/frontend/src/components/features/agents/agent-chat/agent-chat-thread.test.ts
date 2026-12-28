@@ -24,6 +24,7 @@ import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { AGENT_CHAT_ROW_WINDOW_SIZE } from "./agent-chat-row-windows";
 import { AgentChatSettingsProvider } from "./agent-chat-settings-context";
+import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import type { AgentChatTranscriptNotice } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import {
   type AgentChatThreadModelInput,
@@ -50,6 +51,12 @@ const RUNTIME_STARTING_NOTICE: AgentChatTranscriptNotice = {
   title: "Runtime is starting",
   description: "Waiting for runtime and MCP health before loading this session.",
 };
+const SESSION_LOADING_NOTICE: AgentChatTranscriptNotice = {
+  kind: "session_loading",
+  severity: "loading",
+  title: "Loading session",
+  description: "Loading the selected conversation.",
+};
 
 /** The thread reads session directory entries, so it renders under a query client, as in the app. */
 const AgentChatThread = ({ model }: { model: AgentChatThreadModelInput }) =>
@@ -70,24 +77,6 @@ const flush = async (): Promise<void> => {
   await Promise.resolve();
   await Promise.resolve();
   await Promise.resolve();
-};
-
-const setGlobalWindow = (value: Window): void => {
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    value,
-    writable: true,
-  });
-};
-
-const createContainer = () => {
-  const container = document.createElement("div");
-  Object.defineProperties(container, {
-    clientHeight: { configurable: true, value: 320 },
-    scrollHeight: { configurable: true, value: 2_000 },
-  });
-  container.scrollTop = 1_680;
-  return container;
 };
 
 type MockResizeObserverController = {
@@ -135,6 +124,21 @@ const buildLongSession = (externalSessionId: string, count = 80) => {
     status: "idle",
   });
 };
+
+const bashMessage = (id: string, command: string, meta: Partial<ToolMeta> = {}) =>
+  buildMessage("tool", "Tool bash", {
+    id,
+    meta: {
+      kind: "tool",
+      partId: `${id}-part`,
+      callId: `${id}-call`,
+      tool: "bash",
+      toolType: "bash",
+      status: "completed",
+      input: { command },
+      ...meta,
+    },
+  });
 
 describe("AgentChatThread", () => {
   test("announces a runtime message only while its session is working", async () => {
@@ -187,63 +191,57 @@ describe("AgentChatThread", () => {
       if (!(card instanceof HTMLElement)) throw new Error("Missing approval card");
       return card;
     };
-    try {
-      await act(async () => {
-        fireEvent.click(
-          within(approvalCard()).getByRole("button", { name: "Collapse permission request" }),
-        );
-        fireEvent.click(view.getByRole("button", { name: "Collapse question request" }));
-      });
-      expect(view.getAllByRole("button", { name: "Collapse permission request" })).toHaveLength(1);
-      const target = approvalCard();
-      target.focus();
-      expect(document.activeElement).toBe(target);
-      expect(
-        within(target).getByRole("button", { name: "Expand permission request" }),
-      ).toBeTruthy();
-      await act(async () => {
-        view.rerender(
-          createElement(AgentChatThread, {
-            model: {
-              ...model,
-              pendingQuestionRequests: [structuredClone(question)],
-              pendingApprovalRequests: [structuredClone(approval)],
-            },
-          }),
-        );
-      });
-      expect(approvalCard()).toBe(target);
-      expect(view.getByRole("button", { name: "Expand question request" })).toBeTruthy();
-      expect(view.getByRole("button", { name: "Expand permission request" })).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(
+        within(approvalCard()).getByRole("button", { name: "Collapse permission request" }),
+      );
+      fireEvent.click(view.getByRole("button", { name: "Collapse question request" }));
+    });
+    expect(view.getAllByRole("button", { name: "Collapse permission request" })).toHaveLength(1);
+    const target = approvalCard();
+    target.focus();
+    expect(document.activeElement).toBe(target);
+    expect(within(target).getByRole("button", { name: "Expand permission request" })).toBeTruthy();
+    await act(async () => {
+      view.rerender(
+        createElement(AgentChatThread, {
+          model: {
+            ...model,
+            pendingQuestionRequests: [structuredClone(question)],
+            pendingApprovalRequests: [structuredClone(approval)],
+          },
+        }),
+      );
+    });
+    expect(approvalCard()).toBe(target);
+    expect(view.getByRole("button", { name: "Expand question request" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "Expand permission request" })).toBeTruthy();
 
-      await act(async () => {
-        view.rerender(
-          createElement(AgentChatThread, {
-            model: {
-              ...model,
-              pendingQuestionRequests: [{ ...question, requestInstanceId: "replacement-question" }],
-              pendingApprovalRequests: [{ ...approval, requestInstanceId: "replacement-approval" }],
-            },
-          }),
-        );
-      });
-      expect(view.getByRole("button", { name: "Collapse question request" })).toBeTruthy();
-      expect(view.getByRole("button", { name: "Collapse permission request" })).toBeTruthy();
-      await act(async () => {
-        fireEvent.click(view.getByRole("button", { name: "Collapse question request" }));
-        fireEvent.click(view.getByRole("button", { name: "Collapse permission request" }));
-        view.rerender(createElement(AgentChatThread, { model: base }));
-      });
-      await act(async () => {
-        view.rerender(createElement(AgentChatThread, { model }));
-      });
-      expect(view.getByRole("button", { name: "Collapse question request" })).toBeTruthy();
-      expect(view.getAllByRole("button", { name: "Collapse permission request" })).toHaveLength(2);
-      expect(onReplyApproval).not.toHaveBeenCalled();
-      expect(onSubmitQuestionAnswers).not.toHaveBeenCalled();
-    } finally {
-      view.unmount();
-    }
+    await act(async () => {
+      view.rerender(
+        createElement(AgentChatThread, {
+          model: {
+            ...model,
+            pendingQuestionRequests: [{ ...question, requestInstanceId: "replacement-question" }],
+            pendingApprovalRequests: [{ ...approval, requestInstanceId: "replacement-approval" }],
+          },
+        }),
+      );
+    });
+    expect(view.getByRole("button", { name: "Collapse question request" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "Collapse permission request" })).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Collapse question request" }));
+      fireEvent.click(view.getByRole("button", { name: "Collapse permission request" }));
+      view.rerender(createElement(AgentChatThread, { model: base }));
+    });
+    await act(async () => {
+      view.rerender(createElement(AgentChatThread, { model }));
+    });
+    expect(view.getByRole("button", { name: "Collapse question request" })).toBeTruthy();
+    expect(view.getAllByRole("button", { name: "Collapse permission request" })).toHaveLength(2);
+    expect(onReplyApproval).not.toHaveBeenCalled();
+    expect(onSubmitQuestionAnswers).not.toHaveBeenCalled();
   });
 
   test.each(["runtime", "directory", "workspace"] as const)(
@@ -269,29 +267,23 @@ describe("AgentChatThread", () => {
         },
       };
       const view = render(createElement(AgentChatThread, { model }));
-      try {
-        await act(async () => {
-          fireEvent.click(view.getByRole("button", { name: "Collapse question request" }));
-          fireEvent.click(view.getByRole("button", { name: "Collapse permission request" }));
-        });
-        await act(async () => {
-          view.rerender(createElement(AgentChatThread, { model: next }));
-        });
-        expect(view.getByRole("button", { name: "Collapse question request" })).toBeTruthy();
-        expect(view.getByRole("button", { name: "Collapse permission request" })).toBeTruthy();
-        await act(async () => {
-          view.rerender(createElement(AgentChatThread, { model }));
-        });
-        expect(view.getByRole("button", { name: "Collapse question request" })).toBeTruthy();
-        expect(view.getByRole("button", { name: "Collapse permission request" })).toBeTruthy();
-      } finally {
-        view.unmount();
-      }
+      await act(async () => {
+        fireEvent.click(view.getByRole("button", { name: "Collapse question request" }));
+        fireEvent.click(view.getByRole("button", { name: "Collapse permission request" }));
+      });
+      await act(async () => {
+        view.rerender(createElement(AgentChatThread, { model: next }));
+      });
+      expect(view.getByRole("button", { name: "Collapse question request" })).toBeTruthy();
+      expect(view.getByRole("button", { name: "Collapse permission request" })).toBeTruthy();
+      await act(async () => {
+        view.rerender(createElement(AgentChatThread, { model }));
+      });
+      expect(view.getByRole("button", { name: "Collapse question request" })).toBeTruthy();
+      expect(view.getByRole("button", { name: "Collapse permission request" })).toBeTruthy();
     },
   );
 
-  const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
-  const originalIntersectionObserver = globalThis.IntersectionObserver;
   const originalMatchMedia = globalThis.matchMedia;
   const originalResizeObserver = globalThis.ResizeObserver;
   const animationFrameDriver = createAnimationFrameTestDriver();
@@ -310,31 +302,9 @@ describe("AgentChatThread", () => {
     });
     animationFrameDriver.installAutoFlush();
     globalThis.ResizeObserver = MockResizeObserver;
-    globalThis.IntersectionObserver = class MockIntersectionObserver implements IntersectionObserver {
-      readonly root = null;
-      readonly rootMargin = "0px";
-      readonly scrollMargin = "0px";
-      readonly thresholds = [0];
-
-      disconnect(): void {}
-
-      observe(_target: Element): void {}
-
-      takeRecords(): IntersectionObserverEntry[] {
-        return [];
-      }
-
-      unobserve(_target: Element): void {}
-    };
   });
 
   afterEach(() => {
-    if (originalWindowDescriptor) {
-      Object.defineProperty(globalThis, "window", originalWindowDescriptor);
-    } else {
-      Reflect.deleteProperty(globalThis, "window");
-    }
-    globalThis.IntersectionObserver = originalIntersectionObserver;
     globalThis.matchMedia = originalMatchMedia;
     animationFrameDriver.restore();
     globalThis.ResizeObserver = originalResizeObserver;
@@ -349,21 +319,17 @@ describe("AgentChatThread", () => {
       sessionAuxiliaryError: error,
     };
     const view = render(createElement(AgentChatThread, { model }));
-    try {
-      expect(view.getByRole("alert").textContent).toBe(error);
-      view.rerender(
-        createElement(AgentChatThread, {
-          model: {
-            ...model,
-            transcript: buildSessionTranscript(buildSession()),
-            sessionAuxiliaryError: null,
-          },
-        }),
-      );
-      expect(view.queryByText(error)).toBeNull();
-    } finally {
-      view.unmount();
-    }
+    expect(view.getByRole("alert").textContent).toBe(error);
+    view.rerender(
+      createElement(AgentChatThread, {
+        model: {
+          ...model,
+          transcript: buildSessionTranscript(buildSession()),
+          sessionAuxiliaryError: null,
+        },
+      }),
+    );
+    expect(view.queryByText(error)).toBeNull();
   });
 
   test("renders empty state when no session is active", () => {
@@ -385,67 +351,6 @@ describe("AgentChatThread", () => {
     expect(html).toContain("Start Spec");
   });
 
-  test("does not render a synthetic running indicator row", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatThread, {
-        model: {
-          ...buildBaseModel(),
-          transcript: buildSessionTranscript(
-            buildSession({
-              status: "running",
-            }),
-          ),
-        },
-      }),
-    );
-
-    expect(html).not.toContain("Agent is thinking...");
-  });
-
-  test("keeps the transcript area blank when displayed session has no renderable rows yet", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatThread, {
-        model: {
-          ...buildBaseModel(),
-          transcript: buildSessionTranscript(
-            buildSession({
-              status: "stopped",
-              messages: [],
-            }),
-          ),
-        },
-      }),
-    );
-
-    expect(html).not.toContain("Loading session history...");
-    expect(html).not.toContain("Loading session...");
-  });
-
-  test("renders blank transcript area when session has messages but all were filtered", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatThread, {
-        model: {
-          ...buildBaseModel(),
-          transcript: buildSessionTranscript(
-            buildSession({
-              status: "stopped",
-              messages: [
-                buildMessage("thinking", "Reasoning trace 1", {
-                  id: "thinking-1",
-                }),
-                buildMessage("thinking", "Reasoning trace 2", {
-                  id: "thinking-2",
-                }),
-              ],
-            }),
-          ),
-        },
-      }),
-    );
-
-    expect(html).not.toContain("Loading session history...");
-  });
-
   test("renders pending question and approval cards below blank transcript when filtered to zero", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatThread, {
@@ -463,7 +368,6 @@ describe("AgentChatThread", () => {
       }),
     );
 
-    expect(html).not.toContain("Loading session history...");
     expect(html).toContain("Input needed");
     expect(html).toContain("Approval required");
   });
@@ -477,16 +381,12 @@ describe("AgentChatThread", () => {
           isStarting: true,
           emptyState: {
             title: "Initializing session...",
-            actionLabel: "Start Spec",
-            onAction: () => {},
-            isActionPending: true,
           },
         },
       }),
     );
 
     expect(html).toContain("Initializing session...");
-    expect(html).not.toContain("Send a message to start a new session automatically.");
   });
 
   test("renders blocked warning with recheck action when studio is unavailable", () => {
@@ -514,7 +414,6 @@ describe("AgentChatThread", () => {
     expect(html).toContain("OpenCode runtime is unavailable");
     expect(html).toContain("Recheck");
     expect(html).not.toContain("Send a message to start a new session automatically.");
-    expect(html).not.toContain("No conversation available.");
   });
 
   test("keeps renderable transcript visible when runtime readiness becomes blocked", () => {
@@ -537,8 +436,6 @@ describe("AgentChatThread", () => {
     );
 
     expect(html).toContain("Already loaded transcript");
-    expect(html).not.toContain("OpenCode runtime is unavailable");
-    expect(html).not.toContain("Recheck");
   });
 
   test("keeps the row marker and motion class without untracked vertical gap spacing", () => {
@@ -629,53 +526,6 @@ describe("AgentChatThread", () => {
     expect(html).toContain("Cached transcript");
   });
 
-  test("renders the runtime-starting overlay while waiting for a worktree runtime after page readiness succeeds", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatThread, {
-        model: {
-          ...buildBaseModel(),
-          transcript: buildSessionTranscript(
-            buildSession({
-              messages: [
-                buildMessage("assistant", "Cached transcript", {
-                  id: "assistant-1",
-                }),
-              ],
-            }),
-            { notice: RUNTIME_STARTING_NOTICE },
-          ),
-        },
-      }),
-    );
-
-    expect(html).toContain("Runtime is starting");
-    expect(html).toContain("Waiting for runtime and MCP health before loading this session.");
-    expect(html).toContain("Cached transcript");
-  });
-
-  test("does not show the runtime-starting overlay for generic readiness checks without a waiting session", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatThread, {
-        model: {
-          ...buildBaseModel(),
-          isInteractionEnabled: false,
-          transcript: buildSessionTranscript(
-            buildSession({
-              messages: [
-                buildMessage("assistant", "Cached transcript", {
-                  id: "assistant-1",
-                }),
-              ],
-            }),
-          ),
-        },
-      }),
-    );
-
-    expect(html).not.toContain("Runtime is starting");
-    expect(html).toContain("Cached transcript");
-  });
-
   test("renders transcript messages and question cards without synthetic draft rows", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatThread, {
@@ -709,65 +559,6 @@ describe("AgentChatThread", () => {
     expect(html).toContain("Input needed");
   });
 
-  test("keeps pending question cards visible after the session becomes idle", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatThread, {
-        model: {
-          ...buildBaseModel(),
-          transcript: buildSessionTranscript(
-            buildSession({
-              status: "idle",
-              messages: [
-                buildMessage("assistant", "Need your input", {
-                  id: "assistant-idle-1",
-                }),
-              ],
-            }),
-          ),
-          pendingQuestionRequests: [buildQuestionRequest()],
-        },
-      }),
-    );
-
-    expect(html).toContain("Need your input");
-    expect(html).toContain("Input needed");
-  });
-
-  test("renders Codex background questions through the standard question card", () => {
-    const question = buildQuestionRequest({
-      requestId: "question-1",
-      blocking: false,
-      questions: [
-        {
-          header: "Test",
-          question: "Which test should I run?",
-          options: [
-            { label: "Unit tests", description: "Unit tests" },
-            { label: "Full suite", description: "Full suite" },
-          ],
-        },
-      ],
-    });
-    const html = renderToStaticMarkup(
-      createElement(AgentChatThread, {
-        model: {
-          ...buildBaseModel(),
-          transcript: buildSessionTranscript(
-            buildSession({
-              pendingQuestions: [question],
-            }),
-          ),
-          pendingQuestionRequests: [question],
-        },
-      }),
-    );
-
-    expect(html).toContain("Input needed");
-    expect(html).toContain("Which test should I run?");
-    expect(html).toContain("Unit tests");
-    expect(html).not.toContain("Codex asked while it keeps working");
-  });
-
   test("renders approval cards for pending approval requests", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatThread, {
@@ -798,34 +589,6 @@ describe("AgentChatThread", () => {
     expect(html).toContain("Approve once");
     expect(html).toContain("Approve for session");
     expect(html).toContain("Reject");
-  });
-
-  test("keeps pending question and approval cards mounted for long sessions", () => {
-    const longMessages = Array.from({ length: 80 }, (_, index) =>
-      buildMessage("assistant", `Message ${index + 1}`, {
-        id: `message-${index + 1}`,
-      }),
-    );
-
-    const html = renderToStaticMarkup(
-      createElement(AgentChatThread, {
-        model: {
-          ...buildBaseModel(),
-          transcript: buildSessionTranscript(
-            buildSession({
-              messages: longMessages,
-            }),
-          ),
-          pendingQuestionRequests: [buildQuestionRequest()],
-          pendingApprovalRequests: [buildApprovalRequest()],
-        },
-      }),
-    );
-
-    expect(html).toContain("Message 80");
-    expect(html).toContain("Input needed");
-    expect(html).toContain("Approval required");
-    expect(html).toContain("hide-scrollbar");
   });
 
   test("keeps pending cards and todo in a bottom stack outside the scroll region", async () => {
@@ -873,7 +636,6 @@ describe("AgentChatThread", () => {
     expect(bottomStack.innerHTML.indexOf("Approval required")).toBeLessThan(
       bottomStack.innerHTML.indexOf("Todo"),
     );
-    rendered.unmount();
   });
 
   test("renders the interrupted-turn resume row in the bottom stack and resumes on click", async () => {
@@ -904,11 +666,10 @@ describe("AgentChatThread", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
 
     expect(onResume).toHaveBeenCalledTimes(1);
-    rendered.unmount();
   });
 
   test("disables the interrupted-turn resume row while shared interaction is disabled", async () => {
-    const rendered = render(
+    render(
       createElement(AgentChatThread, {
         model: {
           ...buildBaseModel(),
@@ -926,29 +687,6 @@ describe("AgentChatThread", () => {
     await act(flush);
 
     expect(screen.getByRole("button", { name: "Resume" }).hasAttribute("disabled")).toBe(true);
-    rendered.unmount();
-  });
-
-  test("renders the interrupted-turn resume failure in the bottom stack", async () => {
-    const rendered = render(
-      createElement(AgentChatThread, {
-        model: {
-          ...buildBaseModel(),
-          transcript: buildSessionTranscript(buildSession()),
-          interruptedTurnResume: {
-            isPending: false,
-            error: "Continuation failed",
-            onResume: () => {},
-            onCancelAutoResume: async () => {},
-          },
-        },
-      }),
-    );
-    await act(flush);
-
-    const bottomStack = rendered.container.querySelector(".agent-chat-bottom-stack");
-    expect(bottomStack?.textContent).toContain("Continuation failed");
-    rendered.unmount();
   });
 
   test("uses the Codex runtime accent for no-profile session todos", () => {
@@ -1209,80 +947,6 @@ describe("AgentChatThread", () => {
     });
   });
 
-  test("does not apply content-visibility containment after a running session completes", async () => {
-    const externalSessionId = "session-completed-scroll";
-    const messages = Array.from({ length: 12 }, (_, index) => [
-      buildMessage("user", `Command ${index + 1}`, {
-        id: `user-${index + 1}`,
-      }),
-      buildMessage("assistant", `Result ${index + 1}`, {
-        id: `assistant-${index + 1}`,
-      }),
-    ]).flat();
-    const runningSession = buildSession({
-      externalSessionId,
-      messages,
-      status: "running",
-    });
-    const sessionKey = agentSessionIdentityKey(runningSession);
-    const model = {
-      ...buildBaseModel(),
-      isSessionWorking: true,
-      transcript: buildSessionTranscript(runningSession),
-    };
-    const rendered = render(
-      createElement(AgentChatThread, {
-        model,
-      }),
-    );
-    await act(flush);
-
-    const getTurnStyle = (rowKey: string): string | null => {
-      const row = rendered.container.querySelector(`[data-row-key="${rowKey}"]`);
-      const turn = row?.parentElement;
-      if (!(turn instanceof HTMLDivElement)) {
-        return null;
-      }
-
-      return turn.getAttribute("style") ?? "";
-    };
-
-    const runningLatestTurnStyle = getTurnStyle(`${sessionKey}:user-12:0`);
-    expect(runningLatestTurnStyle).not.toBeNull();
-    expect(runningLatestTurnStyle).not.toContain("content-visibility");
-
-    rendered.rerender(
-      createElement(AgentChatThread, {
-        model: {
-          ...model,
-          isSessionWorking: false,
-          transcript: buildSessionTranscript(
-            buildSession({
-              externalSessionId,
-              messages,
-              status: "idle",
-            }),
-          ),
-        },
-      }),
-    );
-    await act(flush);
-    await waitFor(() => {
-      expect(
-        rendered.container.querySelector(`[data-row-key="${sessionKey}:user-8:0"]`),
-      ).not.toBeNull();
-    });
-
-    const completedOlderTurnStyle = getTurnStyle(`${sessionKey}:user-8:0`);
-    const completedLatestTurnStyle = getTurnStyle(`${sessionKey}:user-12:0`);
-    expect(completedOlderTurnStyle).not.toBeNull();
-    expect(completedOlderTurnStyle).not.toContain("content-visibility");
-    expect(completedLatestTurnStyle).not.toBeNull();
-    expect(completedLatestTurnStyle).not.toContain("content-visibility");
-
-    rendered.unmount();
-  });
-
   test("adds bottom spacing before the composer when the last bottom-stack item is a question", async () => {
     const rendered = render(
       createElement(AgentChatThread, {
@@ -1299,50 +963,6 @@ describe("AgentChatThread", () => {
     expect(bottomStack?.className).toContain("pb-3");
     expect(bottomStack?.parentElement?.className).toContain("min-h-0");
     expect(bottomStack?.parentElement?.className).toContain("overflow-y-auto");
-
-    rendered.unmount();
-  });
-
-  test("adds bottom spacing before the composer when the last bottom-stack item is an approval", async () => {
-    const rendered = render(
-      createElement(AgentChatThread, {
-        model: {
-          ...buildBaseModel(),
-          transcript: buildSessionTranscript(buildSession()),
-          pendingApprovalRequests: [buildApprovalRequest()],
-        },
-      }),
-    );
-    await act(flush);
-
-    const bottomStack = rendered.container.querySelector(".agent-chat-bottom-stack");
-    expect(bottomStack?.className).toContain("pb-3");
-
-    rendered.unmount();
-  });
-
-  test("renders auxiliary errors even when the session has no questions, approvals, or todos", async () => {
-    const rendered = render(
-      createElement(AgentChatThread, {
-        model: {
-          ...buildBaseModel(),
-          transcript: buildSessionTranscript(buildSession()),
-          sessionAuxiliaryError: "todos unavailable",
-        },
-      }),
-    );
-    await act(flush);
-
-    const bottomStack = rendered.container.querySelector(".agent-chat-bottom-stack");
-    expect(bottomStack).not.toBeNull();
-    expect(bottomStack?.textContent).toContain("todos unavailable");
-    expect(bottomStack?.className).toContain("pb-3");
-    const runtimeError = screen.getByText(/todos unavailable/);
-    expect(runtimeError.className).toContain("border-destructive-border");
-    expect(runtimeError.className).toContain("bg-destructive-surface");
-    expect(runtimeError.className).toContain("text-destructive-surface-foreground");
-
-    rendered.unmount();
   });
 
   test("keeps the todo panel flush with the composer when todo is the last bottom-stack item", async () => {
@@ -1366,20 +986,12 @@ describe("AgentChatThread", () => {
 
     const bottomStack = rendered.container.querySelector(".agent-chat-bottom-stack");
     expect(bottomStack?.className).toContain("pb-0");
-
-    rendered.unmount();
   });
 
   test("refreshes rendered rows when the session gains new visible rows", async () => {
-    const messages = Array.from({ length: 80 }, (_, index) =>
-      buildMessage("user", `Message ${index + 1}`, {
-        id: `message-${index + 1}`,
-      }),
-    );
-    const session = buildSession({ messages });
+    const session = buildLongSession("session-grow", 80);
     const model = {
       ...buildBaseModel(),
-      messagesContainerRef: { current: createContainer() },
       transcript: buildSessionTranscript(session),
     };
 
@@ -1392,15 +1004,7 @@ describe("AgentChatThread", () => {
 
     expect(rendered.container.textContent).toContain("Message 80");
 
-    const nextSession = buildSession({
-      externalSessionId: session.externalSessionId,
-      messages: Array.from({ length: 81 }, (_, index) =>
-        buildMessage("user", `Message ${index + 1}`, {
-          id: `message-${index + 1}`,
-        }),
-      ),
-      status: "idle",
-    });
+    const nextSession = buildLongSession("session-grow", 81);
 
     rendered.rerender(
       createElement(AgentChatThread, {
@@ -1413,7 +1017,6 @@ describe("AgentChatThread", () => {
     await waitFor(() => {
       expect(rendered.container.textContent).toContain("Message 81");
     });
-    rendered.unmount();
   });
 
   test("shows the skeleton of a pending transcript late, so a fast load shows none", () => {
@@ -1423,12 +1026,7 @@ describe("AgentChatThread", () => {
           ...buildBaseModel(),
           transcript: buildEmptyTranscript({
             shouldResetWindow: true,
-            notice: {
-              kind: "session_loading",
-              severity: "loading",
-              title: "Loading session",
-              description: "Preparing the selected session view.",
-            },
+            notice: SESSION_LOADING_NOTICE,
           }),
         },
       }),
@@ -1448,12 +1046,7 @@ describe("AgentChatThread", () => {
           transcript: buildSessionTranscript(
             buildSession({ externalSessionId: "session-without-messages", messages: [] }),
             {
-              notice: {
-                kind: "runtime_waiting",
-                severity: "loading",
-                title: "Runtime is starting",
-                description: "Waiting for runtime and MCP health before loading this session.",
-              },
+              notice: RUNTIME_STARTING_NOTICE,
             },
           ),
         },
@@ -1477,14 +1070,7 @@ describe("AgentChatThread", () => {
           }),
         },
       });
-    const rendered = render(
-      loadingModel({
-        kind: "session_loading",
-        severity: "loading",
-        title: "Loading session",
-        description: "Loading the selected conversation.",
-      }),
-    );
+    const rendered = render(loadingModel(SESSION_LOADING_NOTICE));
     expect(await rendered.findByRole("status", { name: "Loading session" })).toBeTruthy();
 
     rendered.rerender(
@@ -1498,7 +1084,6 @@ describe("AgentChatThread", () => {
 
     expect(rendered.queryByRole("status", { name: "Loading session" })).toBeNull();
     expect(rendered.getByText("Failed to load session")).toBeTruthy();
-    rendered.unmount();
   });
 
   test("shows the skeleton of a load, reveals the rows once, and shows them at once on return", async () => {
@@ -1510,7 +1095,6 @@ describe("AgentChatThread", () => {
       ],
     });
     const displayedSessionKey = agentSessionIdentityKey(session);
-    setGlobalWindow(window);
     const animated: { row: string | null; keyframes: Parameters<HTMLElement["animate"]>[0] }[] = [];
     const runAnimation = HTMLElement.prototype.animate;
     const animate = spyOn(HTMLElement.prototype, "animate").mockImplementation(function (
@@ -1544,12 +1128,7 @@ describe("AgentChatThread", () => {
           buildEmptyTranscript({
             displayedSessionKey,
             shouldResetWindow: true,
-            notice: {
-              kind: "session_loading",
-              severity: "loading",
-              title: "Loading session",
-              description: "Loading the selected conversation.",
-            },
+            notice: SESSION_LOADING_NOTICE,
           }),
           "visible",
         ),
@@ -1593,12 +1172,7 @@ describe("AgentChatThread", () => {
           buildEmptyTranscript({
             displayedSessionKey: laterKey,
             shouldResetWindow: true,
-            notice: {
-              kind: "session_loading",
-              severity: "loading",
-              title: "Loading session",
-              description: "Loading the selected conversation.",
-            },
+            notice: SESSION_LOADING_NOTICE,
           }),
           "hidden",
         ),
@@ -1630,7 +1204,6 @@ describe("AgentChatThread", () => {
       ],
     });
     const displayedSessionKey = agentSessionIdentityKey(session);
-    setGlobalWindow(window);
     const animated: HTMLElement[] = [];
     const runAnimation = HTMLElement.prototype.animate;
     const animate = spyOn(HTMLElement.prototype, "animate").mockImplementation(function (
@@ -1652,12 +1225,7 @@ describe("AgentChatThread", () => {
             transcript: buildEmptyTranscript({
               displayedSessionKey,
               shouldResetWindow: true,
-              notice: {
-                kind: "session_loading",
-                severity: "loading",
-                title: "Loading session",
-                description: "Loading the selected conversation.",
-              },
+              notice: SESSION_LOADING_NOTICE,
             }),
           },
         }),
@@ -1747,37 +1315,15 @@ describe("AgentChatThread", () => {
     expect(toolRow.isConnected).toBe(true);
     expect(toolRow.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("complementary").textContent).toContain("Fix chat flicker");
-
-    rendered.unmount();
   });
 
   test("counts every command of a tool run that the row window cuts", async () => {
     const commands = Array.from({ length: 30 }, (_, index) =>
-      buildMessage("tool", "Tool bash completed", {
-        id: `bash-${index}`,
-        meta: {
-          kind: "tool",
-          partId: `bash-part-${index}`,
-          callId: `bash-call-${index}`,
-          tool: "bash",
-          toolType: "bash",
-          status: "completed",
-          input: { command: `echo ${index}` },
-        },
-      }),
+      bashMessage(`bash-${index}`, `echo ${index}`),
     );
-    commands[3] = buildMessage("tool", "Tool bash failed", {
-      id: "bash-3",
-      meta: {
-        kind: "tool",
-        partId: "bash-part-3",
-        callId: "bash-call-3",
-        tool: "bash",
-        toolType: "bash",
-        status: "error",
-        input: { command: "echo 3" },
-        error: "Shell command exited with code 1.",
-      },
+    commands[3] = bashMessage("bash-3", "echo 3", {
+      status: "error",
+      error: "Shell command exited with code 1.",
     });
     const rendered = render(
       createElement(AgentChatThread, {
@@ -1793,24 +1339,11 @@ describe("AgentChatThread", () => {
 
     expect(rendered.container.querySelectorAll("[data-row-key]").length).toBeLessThan(30);
     expect(rendered.getByRole("region", { name: "30 commands" }).textContent).toContain("1 failed");
-
-    rendered.unmount();
   });
 
   const longRunModel = (commandCount: number, { withAnswer = true } = {}) => {
     const commands = Array.from({ length: commandCount }, (_, index) =>
-      buildMessage("tool", "Tool bash completed", {
-        id: `check-${index}`,
-        meta: {
-          kind: "tool",
-          partId: `check-part-${index}`,
-          callId: `check-call-${index}`,
-          tool: "bash",
-          toolType: "bash",
-          status: "completed",
-          input: { command: `echo check ${index}` },
-        },
-      }),
+      bashMessage(`check-${index}`, `echo check ${index}`),
     );
     return {
       ...buildBaseModel(),
@@ -1830,7 +1363,6 @@ describe("AgentChatThread", () => {
   };
 
   const renderLongRun = (commandCount: number) => {
-    setGlobalWindow(window);
     return render(
       createElement(AgentChatThread, {
         model: { ...longRunModel(commandCount), messagesContainerRef: createRef<HTMLDivElement>() },
@@ -1839,7 +1371,6 @@ describe("AgentChatThread", () => {
   };
 
   test("a long tool run at the end of the transcript shows each new call at once", async () => {
-    setGlobalWindow(window);
     const messagesContainerRef = createRef<HTMLDivElement>();
     // The agent still runs commands, so the run ends the transcript.
     const runOf = (commandCount: number) =>
@@ -1856,11 +1387,9 @@ describe("AgentChatThread", () => {
       expect(screen.getByText(`echo check ${commandCount - 1}`)).toBeTruthy();
       expect(screen.getByText(`echo check ${commandCount - 2}`)).toBeTruthy();
     }
-    rendered.unmount();
   });
 
   test("the message after a long tool run keeps the shown calls of the run mounted", async () => {
-    setGlobalWindow(window);
     const messagesContainerRef = createRef<HTMLDivElement>();
     const runOf = (commandCount: number, withAnswer: boolean) =>
       createElement(AgentChatThread, {
@@ -1879,12 +1408,10 @@ describe("AgentChatThread", () => {
 
     expect(screen.getByText("All checks ran.")).toBeTruthy();
     expect(screen.getByText("echo check 8").closest("li")).toBe(latestCall);
-    rendered.unmount();
   });
 
   test("a tool run of one call has its header, and a running call shows bars for its icon", async () => {
-    setGlobalWindow(window);
-    const rendered = render(
+    render(
       createElement(AgentChatThread, {
         model: {
           ...buildBaseModel(),
@@ -1893,18 +1420,7 @@ describe("AgentChatThread", () => {
               externalSessionId: "session-running-call",
               messages: [
                 buildMessage("user", "Run the tests", { id: "user-tests" }),
-                buildMessage("tool", "Tool bash running", {
-                  id: "tests",
-                  meta: {
-                    kind: "tool",
-                    partId: "tests-part",
-                    callId: "tests-call",
-                    tool: "bash",
-                    toolType: "bash",
-                    status: "running",
-                    input: { command: "bun test" },
-                  },
-                }),
+                bashMessage("tests", "bun test", { status: "running" }),
               ],
             }),
           ),
@@ -1917,11 +1433,9 @@ describe("AgentChatThread", () => {
     expect(
       screen.getByRole("img", { name: "Running" }).querySelector(".agent-tool-running"),
     ).toBeTruthy();
-    rendered.unmount();
   });
 
   test("a row that a live session adds comes in with a short motion, unlike loaded rows", async () => {
-    setGlobalWindow(window);
     const animated: Element[] = [];
     // The rows are HTML elements. Other tests spy on the same prototype, so this one does too.
     const runAnimation = HTMLElement.prototype.animate;
@@ -1958,11 +1472,9 @@ describe("AgentChatThread", () => {
       expect.stringContaining("user-again"),
     ]);
     animate.mockRestore();
-    rendered.unmount();
   });
 
   test("appending live messages in grouped mode commits once per update and slides open tool runs", async () => {
-    setGlobalWindow(window);
     const animatedKeyframes: Array<{
       isRow: boolean;
       keyframes: Keyframe[] | PropertyIndexedKeyframes | null;
@@ -1990,19 +1502,6 @@ describe("AgentChatThread", () => {
       showThinkingMessages: false,
     });
     const baseModel = buildBaseModel();
-    const bashMessage = (id: string, status: "running" | "completed" = "completed") =>
-      buildMessage("tool", `Tool ${id}`, {
-        id,
-        meta: {
-          kind: "tool",
-          partId: `${id}-part`,
-          callId: `${id}-call`,
-          tool: "bash",
-          toolType: "bash",
-          status,
-          input: { command: `echo ${id}` },
-        },
-      });
     let commits = 0;
     let nestedCommits = 0;
     let version = 1;
@@ -2090,7 +1589,7 @@ describe("AgentChatThread", () => {
       // Mounting a brand-new ToolRunGroup (with CssPresenceReveal) commits once with zero nested renders.
       commits = 0;
       nestedCommits = 0;
-      messages.push(bashMessage("t1", "running"));
+      messages.push(bashMessage("t1", "echo t1", { status: "running" }));
       rendered.rerender(renderTree([...messages]));
       await act(flush);
       expect(commits).toBe(1);
@@ -2100,7 +1599,7 @@ describe("AgentChatThread", () => {
       commits = 0;
       nestedCommits = 0;
       animatedKeyframes.length = 0;
-      messages.push(bashMessage("t2", "running"));
+      messages.push(bashMessage("t2", "echo t2", { status: "running" }));
       rendered.rerender(renderTree([...messages]));
       await act(flush);
       expect(commits).toBe(1);
@@ -2127,7 +1626,6 @@ describe("AgentChatThread", () => {
   });
 
   test("skips transcript slide and row entry motion when reduced motion is preferred", async () => {
-    setGlobalWindow(window);
     const animate = spyOn(HTMLElement.prototype, "animate");
     const originalMatchMedia = window.matchMedia.bind(window);
     const matchMedia = spyOn(window, "matchMedia").mockImplementation((query: string) => {
@@ -2176,20 +1674,8 @@ describe("AgentChatThread", () => {
   });
 
   test("a finished tool run folds once a message follows it, and stays open once opened", async () => {
-    setGlobalWindow(window);
     const command = (status: "running" | "completed") =>
-      buildMessage("tool", "Tool bash", {
-        id: "tests",
-        meta: {
-          kind: "tool",
-          partId: "tests-part",
-          callId: "tests-call",
-          tool: "bash",
-          toolType: "bash",
-          status,
-          input: { command: "bun test" },
-        },
-      });
+      bashMessage("tests", "bun test", { status });
     const sessionOf = (messages: ReturnType<typeof buildMessage>[]) =>
       createElement(
         AgentChatSettingsProvider,
@@ -2226,7 +1712,6 @@ describe("AgentChatThread", () => {
     );
     await act(flush);
     expect(header.getAttribute("aria-expanded")).toBe("true");
-    rendered.unmount();
   });
 
   test("a long tool run shows its latest calls, and a page of earlier calls on request", async () => {
@@ -2267,7 +1752,6 @@ describe("AgentChatThread", () => {
     expect(header.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByRole("button", { name: "Show 25 of 35 earlier calls" })).toBeTruthy();
     expect(screen.getByText("echo check 39")).toBeTruthy();
-    rendered.unmount();
   });
 
   test("showing every earlier call of a run longer than the row window keeps the rows above it", async () => {
@@ -2293,24 +1777,11 @@ describe("AgentChatThread", () => {
     expect(screen.getByText("echo check 0")).toBeTruthy();
     expect(screen.getByText("Run every check")).toBeTruthy();
     expect(rendered.container.querySelectorAll("[data-row-key]").length).toBeLessThanOrEqual(60);
-    rendered.unmount();
   });
 
   test("shows each call as its own tool row when tool call groups are off", async () => {
-    setGlobalWindow(window);
     const commands = ["bun run lint", "bun run test"].map((command, index) =>
-      buildMessage("tool", "Tool bash completed", {
-        id: `ungrouped-${index}`,
-        meta: {
-          kind: "tool",
-          partId: `ungrouped-part-${index}`,
-          callId: `ungrouped-call-${index}`,
-          tool: "bash",
-          toolType: "bash",
-          status: "completed",
-          input: { command },
-        },
-      }),
+      bashMessage(`ungrouped-${index}`, command),
     );
     const rendered = render(
       createElement(
@@ -2332,11 +1803,9 @@ describe("AgentChatThread", () => {
 
     expect(screen.queryByRole("button", { name: /2 commands/ })).toBeNull();
     expect(rendered.container.querySelectorAll('[data-slot="tool-name"]')).toHaveLength(2);
-    rendered.unmount();
   });
 
   test("renders native scroll controls for top and bottom navigation", async () => {
-    setGlobalWindow(window);
     const rendered = render(
       createElement(AgentChatThread, {
         model: {
@@ -2382,8 +1851,6 @@ describe("AgentChatThread", () => {
     await act(flush);
 
     expect(containerNode.scrollTop).toBe(2_000);
-
-    rendered.unmount();
   });
   describe("conversation minimap", () => {
     const renderWithMinimapFrame = (

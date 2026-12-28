@@ -11,7 +11,6 @@ type AgentContextUsageIndicatorProps = {
   totalTokens: number;
   contextWindow: number;
   outputLimit?: number;
-  className?: string;
 };
 
 type ContextUsageColorClasses = {
@@ -38,7 +37,6 @@ export function AgentContextUsageIndicator({
   totalTokens,
   contextWindow,
   outputLimit,
-  className,
 }: AgentContextUsageIndicatorProps): ReactElement {
   const {
     usageLabel,
@@ -60,10 +58,7 @@ export function AgentContextUsageIndicator({
             type="button"
             variant="ghost"
             size="xs"
-            className={cn(
-              "h-7 gap-1.5 rounded-lg px-1.5 font-medium hover:bg-muted data-[state=delayed-open]:bg-muted data-[state=instant-open]:bg-muted",
-              className,
-            )}
+            className="h-7 min-w-0 gap-1.5 rounded-lg px-1.5 font-medium hover:bg-muted data-[state=delayed-open]:bg-muted data-[state=instant-open]:bg-muted"
             aria-label={accessibleLabel}
           >
             <svg viewBox="0 0 16 16" className="size-4 shrink-0 -rotate-90" aria-hidden="true">

@@ -1,10 +1,4 @@
-import {
-  isPlainUnifiedDiff,
-  parseTerminalLines,
-  readDiffLineTone,
-  type TerminalTextSegment,
-  terminalColorValue,
-} from "@openducktor/frontend-core/sessions/messages/terminal-text";
+import { parseTerminalPreviewLines } from "@openducktor/frontend-core/sessions/messages/terminal-text";
 import {
   formatTerminalExcerptName,
   formatTerminalExcerptRowRange,
@@ -12,7 +6,7 @@ import {
   type TerminalExcerpt,
 } from "@openducktor/frontend-core/terminals/terminal-excerpt";
 import { SquareTerminal } from "lucide-react";
-import { type CSSProperties, type ReactElement, type ReactNode, useMemo } from "react";
+import { type ReactElement, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -24,42 +18,7 @@ import {
   AGENT_CHAT_TERMINAL_EXCERPT_CHIP_RANGE_CLASS_NAME,
   type ComposerTerminalExcerptTooltipState,
 } from "./agent-chat-terminal-excerpt-chip-markup";
-
-const segmentStyle = (segment: TerminalTextSegment): CSSProperties | undefined => {
-  if (!segment.fg && !segment.bg) return undefined;
-  return {
-    color: segment.fg ? terminalColorValue(segment.fg) : undefined,
-    backgroundColor: segment.bg ? terminalColorValue(segment.bg) : undefined,
-  };
-};
-
-const isPlainSegment = (segment: TerminalTextSegment): boolean =>
-  !segment.fg &&
-  !segment.bg &&
-  !segment.bold &&
-  !segment.dim &&
-  !segment.italic &&
-  !segment.underline &&
-  !segment.strikethrough;
-
-const renderTerminalSegment = (segment: TerminalTextSegment, key: number): ReactNode =>
-  isPlainSegment(segment) ? (
-    segment.text
-  ) : (
-    <span
-      key={key}
-      style={segmentStyle(segment)}
-      className={cn(
-        segment.bold && "font-semibold",
-        segment.dim && "opacity-60",
-        segment.italic && "italic",
-        segment.underline && "underline",
-        segment.strikethrough && "line-through",
-      )}
-    >
-      {segment.text}
-    </span>
-  );
+import { TerminalSegment } from "./agent-chat-terminal-segment";
 
 /**
  * Strips one trailing line break that xterm appends to full-line selections so the line gutter
@@ -78,19 +37,7 @@ function TerminalExcerptLogPreview({ excerpt }: { excerpt: TerminalExcerpt }): R
   const range = formatTerminalExcerptRowRange(excerpt.firstRow, excerpt.lastRow);
   const isWhitespaceOnly = excerpt.text.trim().length === 0;
   const previewText = useMemo(() => previewTextForLines(excerpt), [excerpt]);
-  const lines = useMemo(() => {
-    const isDiff = isPlainUnifiedDiff(previewText);
-    return parseTerminalLines(previewText).map((segments) => {
-      if (!isDiff) return segments;
-      const lineText = segments.map((segment) => segment.text).join("");
-      const tone = readDiffLineTone(lineText);
-      if (!tone) return segments;
-      return segments.map((segment) => ({
-        ...segment,
-        fg: { kind: "tone" as const, tone, bright: false },
-      }));
-    });
-  }, [previewText]);
+  const lines = useMemo(() => parseTerminalPreviewLines(previewText), [previewText]);
 
   return (
     <div data-testid="terminal-excerpt-log-preview" className="flex flex-col">
@@ -125,9 +72,9 @@ function TerminalExcerptLogPreview({ excerpt }: { excerpt: TerminalExcerpt }): R
                 <span className="whitespace-pre">
                   {segments.length === 0
                     ? "\u200b"
-                    : segments.map((segment, segmentIndex) =>
-                        renderTerminalSegment(segment, segmentIndex),
-                      )}
+                    : segments.map((segment, segmentIndex) => (
+                        <TerminalSegment key={segmentIndex} segment={segment} />
+                      ))}
                 </span>
               </div>
             );

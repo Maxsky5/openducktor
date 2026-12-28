@@ -19,52 +19,30 @@ import {
   DetailsCopyButton,
   DetailsError,
   DetailsHeading,
+  DetailsSection,
   RawCallData,
   type ToolDetailsTiming,
 } from "./agent-chat-tool-details-content";
 import { toolIcon } from "./agent-chat-tool-icon";
 
-/** A labeled part of the details, such as the session or the message. */
-const DetailsSection = ({
-  label,
-  action,
-  children,
-}: {
-  label: string;
-  action?: ReactNode;
-  children: ReactNode;
-}): ReactElement => (
-  <section aria-label={label} className="flex flex-col gap-1.5">
-    <div className="flex h-7 items-center justify-between gap-2">
-      <h4 className="text-xs font-medium">{label}</h4>
-      {action}
-    </div>
-    {children}
-  </section>
-);
-
 /** A message between agents as Markdown, in a block that the reader can copy. */
 const MessageSection = ({
   label,
   text,
-  notes = [],
+  note,
 }: {
   label: string;
   text: string;
-  notes?: readonly string[];
+  note: string | null;
 }): ReactElement => (
   <DetailsSection
     label={label}
-    action={<DetailsCopyButton text={text} what={label.toLowerCase()} className="-mr-1.5" />}
+    actions={<DetailsCopyButton text={text} what={label.toLowerCase()} className="-mr-1.5" />}
   >
     <div className="min-w-0 rounded-lg border border-border px-3 py-2.5 text-sm leading-6 [overflow-wrap:anywhere]">
       <AgentChatMarkdownRenderer markdown={text} variant="compact" />
     </div>
-    {notes.map((note) => (
-      <p key={note} className="text-[11px] leading-4 text-muted-foreground">
-        {note}
-      </p>
-    ))}
+    {note ? <p className="text-[11px] leading-4 text-muted-foreground">{note}</p> : null}
   </DetailsSection>
 );
 
@@ -97,7 +75,7 @@ const ReadMessages = ({ meta }: { meta: ToolMeta }): ReactElement | null => {
   return (
     <DetailsSection
       label="Messages"
-      action={
+      actions={
         <span className="text-[11px] text-muted-foreground tabular-nums">
           {plural(page.messages.length, "message")}
         </span>
@@ -183,12 +161,11 @@ export const SessionToolDetails = ({
             </div>
           </DetailsSection>
         ) : null}
-        {isSend && message ? <MessageSection label="Message" text={message.text} /> : null}
-        {!isSend && message ? (
+        {message ? (
           <MessageSection
-            label="Reply"
+            label={isSend ? "Message" : "Reply"}
             text={message.text}
-            notes={message.isCut ? [SESSION_REPLY_CUT_NOTE] : []}
+            note={message.isCut ? SESSION_REPLY_CUT_NOTE : null}
           />
         ) : null}
         {line.kind === "read" ? <ReadMessages meta={meta} /> : null}

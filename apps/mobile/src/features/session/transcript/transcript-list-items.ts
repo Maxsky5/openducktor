@@ -1,9 +1,7 @@
 import {
-  ODT_SEND_SESSION_MESSAGE_TOOL_NAME,
-  ODT_WAIT_SESSION_REPLY_TOOL_NAME,
-} from "@openducktor/contracts";
-import { readOdtToolName } from "@openducktor/frontend-core/sessions/messages/odt-tool-call";
-import { readSessionSendId } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
+  type AgentExchangeItem,
+  readAgentExchange,
+} from "@openducktor/frontend-core/sessions/transcript/agent-exchange";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import {
   groupToolRuns,
@@ -51,25 +49,12 @@ export type ToolRunListItem = ToolRunSummary & {
   readonly settled: boolean;
 };
 
-type MessageRow = Extract<AgentChatTranscriptRow, { kind: "message" }>;
-
-/**
- * A message that this agent sent to another agent and the wait that follows it for its reply, as
- * the desktop `AgentExchangeItem`. The two calls show as one conversation.
- */
-export type AgentExchangeListItem = {
-  readonly kind: "agent_exchange";
-  readonly key: string;
-  readonly send: MessageRow;
-  readonly wait: MessageRow;
-};
-
 /** An item that shows rows of the transcript. */
 export type TranscriptRowItem =
   | AgentChatTranscriptRow
   | MessagePartItem
   | ToolRunListItem
-  | AgentExchangeListItem;
+  | AgentExchangeItem;
 
 export type TranscriptListItem = TranscriptRowItem | BottomEdgeItem | TopEdgeItem;
 
@@ -105,41 +90,14 @@ const runItem = (run: ToolRun, followed: boolean): ToolRunListItem => {
   return item;
 };
 
-/** The send ID of a session tool call of this kind that did not fail, or null for other rows. */
-const readExchangeSendId = (
-  row: AgentChatTranscriptRow | undefined,
-  tool: typeof ODT_SEND_SESSION_MESSAGE_TOOL_NAME | typeof ODT_WAIT_SESSION_REPLY_TOOL_NAME,
-): string | null => {
-  if (row?.kind !== "message") return null;
-  const meta = row.message.meta;
-  if (meta?.kind !== "tool" || meta.status === "error" || meta.denial) return null;
-  return readOdtToolName(meta.tool) === tool ? readSessionSendId(meta) : null;
-};
-
-// An exchange keeps its item while its two rows do not change, so the list keeps its cell.
-const exchangeItems = new WeakMap<MessageRow, AgentExchangeListItem>();
-
-const exchangeItem = (send: MessageRow, wait: MessageRow): AgentExchangeListItem => {
-  const known = exchangeItems.get(send);
-  if (known?.wait === wait) return known;
-  const item: AgentExchangeListItem = {
-    kind: "agent_exchange",
-    key: `${send.key}:agent-exchange`,
-    send,
-    wait,
-  };
-  exchangeItems.set(send, item);
-  return item;
-};
-
 /** A part of the list: a segment of the transcript, or an exchange of two rows at `index`. */
 type ListSegment =
   | ToolRunSegment
-  | { kind: "agent_exchange"; item: AgentExchangeListItem; index: number };
+  | { kind: "agent_exchange"; item: AgentExchangeItem; index: number };
 
 /**
  * Joins a send to another agent and the wait that directly follows it for the same message into
- * one segment, as the desktop `joinAgentExchanges`.
+ * one segment.
  */
 const joinAgentExchanges = (segments: readonly ToolRunSegment[]): ListSegment[] => {
   const joined: ListSegment[] = [];
@@ -147,14 +105,8 @@ const joinAgentExchanges = (segments: readonly ToolRunSegment[]): ListSegment[] 
     const segment = segments[index]!;
     const next = segments[index + 1];
     if (segment.kind === "row" && next?.kind === "row") {
-      const sendId = readExchangeSendId(segment.row, ODT_SEND_SESSION_MESSAGE_TOOL_NAME);
-      if (
-        sendId !== null &&
-        segment.row.kind === "message" &&
-        next.row.kind === "message" &&
-        readExchangeSendId(next.row, ODT_WAIT_SESSION_REPLY_TOOL_NAME) === sendId
-      ) {
-        const item = exchangeItem(segment.row, next.row);
+      const item = readAgentExchange(segment.row, next.row);
+      if (item) {
         joined.push({ kind: "agent_exchange", item, index: segment.index });
         index += 1;
         continue;
@@ -281,7 +233,7 @@ const buildTranscriptListEntry = (
     }
   };
   // Adds a send and the wait that follows it, which start at `start`, as one item.
-  const addExchange = (start: number, item: AgentExchangeListItem): void => {
+  const addExchange = (start: number, item: AgentExchangeItem): void => {
     add(item, start);
     topItemOfRow[start] = items.length - 1;
     topItemOfRow[start + 1] = items.length - 1;

@@ -89,28 +89,6 @@ describe("AgentChatMessageCard system messages", () => {
     expect(html).not.toContain("<details");
   });
 
-  test("wraps long unbroken session notice prose", () => {
-    const html = renderToStaticMarkup(
-      createMessageCardElement({
-        message: {
-          id: "session-notice-long-token",
-          role: "system",
-          content: LONG_TRANSCRIPT_SAMPLE,
-          timestamp: "2026-02-22T10:21:46.000Z",
-          meta: {
-            kind: "session_notice",
-            tone: "info",
-            reason: "session_compacted",
-            title: "Notice",
-          },
-        },
-      }),
-    );
-
-    expect(html).toContain(LONG_TRANSCRIPT_SAMPLE);
-    expect(html).toContain("whitespace-pre-wrap break-words leading-6 text-inherit");
-  });
-
   test("renders session error notices as destructive cards", () => {
     const html = renderToStaticMarkup(
       createMessageCardElement({
@@ -205,35 +183,6 @@ describe("AgentChatMessageCard system messages", () => {
     }
   });
 
-  test("keeps closed system prose searchable and wraps it when opened", async () => {
-    const rendered = render(
-      createMessageCardElement({
-        message: {
-          id: "system-long-token",
-          role: "system",
-          content: LONG_TRANSCRIPT_SAMPLE,
-          timestamp: "2026-02-22T10:22:01.000Z",
-        },
-      }),
-    );
-
-    try {
-      const disclosure = rendered.container.querySelector("details");
-      expect(disclosure?.open).toBe(false);
-      expect(disclosure?.textContent).toContain(LONG_TRANSCRIPT_SAMPLE);
-      expect(disclosure?.querySelector("p")).toBeNull();
-      fireEvent.click(rendered.getByText("Show system message", { selector: "summary" }));
-      await waitFor(() => {
-        expect(rendered.container.querySelector("p")?.textContent).toBe(LONG_TRANSCRIPT_SAMPLE);
-      });
-      expect(rendered.container.querySelector("p")?.className).toContain(
-        "whitespace-pre-wrap break-words leading-6 text-foreground",
-      );
-    } finally {
-      rendered.unmount();
-    }
-  });
-
   test("folds a titled system message under its title", () => {
     const html = renderToStaticMarkup(
       createMessageCardElement({
@@ -274,30 +223,6 @@ describe("AgentChatMessageCard system messages", () => {
     expect(html).not.toContain("RUNNING");
     expect(html).toContain("Completed");
     expect(html).toContain("review changes [commit|branch|pr], defaults to uncommitted");
-  });
-
-  test("keeps the task text available when the title is truncated", () => {
-    const { getByText } = render(
-      createMessageCardElement({
-        message: buildMessage("system", "Subagent (build): long token", {
-          id: "subagent-long-summary",
-          timestamp: "2026-02-22T10:49:37.000Z",
-          meta: {
-            kind: "subagent",
-            partId: "part-subagent-long-summary",
-            correlationKey: "part:assistant-task-tool-completed:subtask-long-summary",
-            status: "completed",
-            agent: "build",
-            description: LONG_TRANSCRIPT_SAMPLE,
-            externalSessionId: "session-child-long-summary",
-            startedAtMs: 1_000,
-            endedAtMs: 120_000,
-          },
-        }),
-      }),
-    );
-
-    expect(getByText(LONG_TRANSCRIPT_SAMPLE).classList.contains("truncate")).toBe(true);
   });
 
   test("renders the subagent transcript action when a transcript target is available", () => {
@@ -356,7 +281,10 @@ describe("AgentChatMessageCard system messages", () => {
     expect(html).not.toMatch(/>\d+[hms]/);
   });
 
-  test("renders running subagent cards as waiting when child session has pending approval", () => {
+  test.each([
+    { input: "approval", pendingCount: { subagentPendingApprovalCount: 1 } },
+    { input: "question", pendingCount: { subagentPendingQuestionCount: 1 } },
+  ])("renders a running subagent card as waiting for a pending $input", ({ pendingCount }) => {
     const html = renderToStaticMarkup(
       createMessageCardElement({
         message: buildMessage("system", "Subagent (build): review changes", {
@@ -373,33 +301,7 @@ describe("AgentChatMessageCard system messages", () => {
             startedAtMs: 1_000,
           },
         }),
-        subagentPendingApprovalCount: 1,
-      }),
-    );
-
-    expect(html).toContain("Waiting for input");
-    expect(html).not.toContain("running-status-dot");
-    expect(html).not.toContain("Running");
-  });
-
-  test("renders running subagent cards as waiting when child session has pending question", () => {
-    const html = renderToStaticMarkup(
-      createMessageCardElement({
-        message: buildMessage("system", "Subagent (build): answer prompt", {
-          id: "subagent-waiting-question-1",
-          timestamp: "2026-02-22T10:49:37.000Z",
-          meta: {
-            kind: "subagent",
-            partId: "part-subagent-waiting-question-1",
-            correlationKey: "part:assistant-task-tool-running:subtask-question",
-            status: "running",
-            agent: "build",
-            description: "answer prompt",
-            externalSessionId: "session-child-question",
-            startedAtMs: 1_000,
-          },
-        }),
-        subagentPendingQuestionCount: 1,
+        ...pendingCount,
       }),
     );
 

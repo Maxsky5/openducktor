@@ -118,7 +118,6 @@ export const pullRequestListStatus = (
         notice: `${PULL_REQUEST_PICKER_TEXT.setupRequired}. ${REPOSITORY_SETTINGS_ELSEWHERE}`,
       };
     case "no_match":
-    case "host_outdated":
       return { ...NO_STATUS, notice: pullRequestPickerNoticeText(picker) };
   }
 };

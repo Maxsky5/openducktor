@@ -64,7 +64,6 @@ export const AgentChatMessageCard = memo(function AgentChatMessageCard({
         message={message}
         timeLabel={vm.timeLabel}
         showHeader={vm.showSharedHeader}
-        assistantRole={vm.assistantRole}
         compactPadding={vm.isRichCardMessage && !vm.isRegularToolMessage}
       />
       <MessageBody

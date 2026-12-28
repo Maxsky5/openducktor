@@ -5,7 +5,6 @@ import {
   type CustomAgentRole,
   type GitBranch,
   type GitTargetBranch,
-  REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
   type RepoConfig,
   type ReusablePrompt,
   type WorkspaceSession,
@@ -17,7 +16,6 @@ import type { AgentModelSelection, AgentUserMessagePart } from "@openducktor/cor
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
-import { useHostCapability } from "../../connection/use-host-capability";
 import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
 import type {
   WorkspaceSessionDraft,
@@ -207,7 +205,6 @@ function useDraftOptionsModel({
   effectiveTargetBranch,
   fieldErrors,
   setPreSaveError,
-  includeBuiltinRoles,
 }: {
   draftId: string;
   /** No read runs, so the choices are the last known ones, or only the selected one. */
@@ -220,7 +217,6 @@ function useDraftOptionsModel({
   effectiveTargetBranch: GitTargetBranch | null;
   fieldErrors: WorkspaceSessionDraftFieldErrors;
   setPreSaveError: (error: Error | null) => void;
-  includeBuiltinRoles: boolean;
 }): WorkspaceSessionDraftOptionsModel {
   const { drafts } = useClientConnection();
   const draftStore = drafts.newWorkspaceSessions;
@@ -285,15 +281,12 @@ function useDraftOptionsModel({
     [knownBranches, defaultTargetBranch, effectiveTargetBranch, options.location],
   );
   const roleChoices = useMemo(
-    () => projectRoleChoices(roles, options.customAgentRoleId, { includeBuiltinRoles }),
-    [includeBuiltinRoles, options.customAgentRoleId, roles],
+    () => projectRoleChoices(roles, options.customAgentRoleId),
+    [options.customAgentRoleId, roles],
   );
   const selectedRoleName = useMemo(
-    () =>
-      selectedWorkspaceSessionRoleName(roles.data, options.customAgentRoleId, {
-        includeBuiltinRoles,
-      }),
-    [includeBuiltinRoles, options.customAgentRoleId, roles.data],
+    () => selectedWorkspaceSessionRoleName(roles.data, options.customAgentRoleId),
+    [options.customAgentRoleId, roles.data],
   );
   const existingWorktreeChoices = useMemo(
     () => projectExistingWorktreeChoices(worktrees, options.existingWorktreeDirectory, isOffline),
@@ -488,7 +481,6 @@ export function useNewSessionDraftLaunch({
 }) {
   const connection = useClientConnection();
   const sessions = useAgentSessionsContext();
-  const includeBuiltinRoles = useHostCapability(REMOTE_WORKFLOW_DESIGNER_CAPABILITY);
   const { options } = choices;
   const checkout = readableCheckout(target);
   const runnerId = target?.runnerId ?? null;
@@ -580,7 +572,6 @@ export function useNewSessionDraftLaunch({
         connectionBlockedReason,
         composer,
         repoConfig: repoConfigState,
-        includeBuiltinRoles,
         effectiveSelection: model.selection,
         selectedModelAvailable: modelReadiness.available,
         isModelCatalogLoading: modelReadiness.isLoading,
@@ -596,7 +587,6 @@ export function useNewSessionDraftLaunch({
       connectionBlockedReason,
       goals,
       hostValidationError,
-      includeBuiltinRoles,
       isConnected,
       model.selection,
       modelReadiness.available,
@@ -764,7 +754,6 @@ export function useWorkspaceSessionDraftCore({
 }) {
   const connection = useClientConnection();
   const draftStore = connection.drafts.newWorkspaceSessions;
-  const includeBuiltinRoles = useHostCapability(REMOTE_WORKFLOW_DESIGNER_CAPABILITY);
   const draftId = draft.id;
   const { options } = draft;
   const { workspaceId } = draft;
@@ -829,7 +818,6 @@ export function useWorkspaceSessionDraftCore({
     effectiveTargetBranch: validation.effectiveTargetBranch,
     fieldErrors: validation.fieldErrors,
     setPreSaveError,
-    includeBuiltinRoles,
   });
 
   const actions = useDraftActions({

@@ -330,104 +330,33 @@ describe("areAgentChatTurnGroupPropsEqual", () => {
   });
 
   test("compaction rows stay stable until their status, label, or context changes", () => {
+    const row = {
+      kind: "compaction",
+      key: "compaction-1",
+      status: "completed",
+      label: "Compacted",
+      context: "Summary",
+    } as const;
     const props = baseProps({
       turn: {
         key: "turn-compaction",
-        rows: [
-          {
-            kind: "compaction",
-            key: "compaction-1",
-            status: "completed",
-            label: "Compacted",
-            context: "Summary",
-          },
-        ],
+        rows: [row],
         items: [],
         activeStreamingAssistantMessageId: null,
       },
     });
+    // Keep the same runtimePresentation object so only the row changes.
+    const propsWith = (change: Partial<Extract<AgentChatTranscriptRow, { kind: "compaction" }>>) =>
+      baseProps({ ...props, turn: { ...props.turn, rows: [{ ...row, ...change }] } });
 
-    expect(
-      areAgentChatTurnGroupPropsEqual(
-        props,
-        baseProps({
-          // Keep the same runtimePresentation object so only the row changes.
-          ...props,
-          turn: {
-            ...props.turn,
-            rows: [
-              {
-                kind: "compaction",
-                key: "compaction-1",
-                status: "completed",
-                label: "Compacted",
-                context: "Summary",
-              },
-            ],
-          },
-        }),
-      ),
-    ).toBe(true);
-    expect(
-      areAgentChatTurnGroupPropsEqual(
-        props,
-        baseProps({
-          ...props,
-          turn: {
-            ...props.turn,
-            rows: [
-              {
-                kind: "compaction",
-                key: "compaction-1",
-                status: "running",
-                label: "Compacted",
-                context: "Summary",
-              },
-            ],
-          },
-        }),
-      ),
-    ).toBe(false);
-    expect(
-      areAgentChatTurnGroupPropsEqual(
-        props,
-        baseProps({
-          ...props,
-          turn: {
-            ...props.turn,
-            rows: [
-              {
-                kind: "compaction",
-                key: "compaction-1",
-                status: "completed",
-                label: "Session compacted.",
-                context: "Summary",
-              },
-            ],
-          },
-        }),
-      ),
-    ).toBe(false);
-    expect(
-      areAgentChatTurnGroupPropsEqual(
-        props,
-        baseProps({
-          ...props,
-          turn: {
-            ...props.turn,
-            rows: [
-              {
-                kind: "compaction",
-                key: "compaction-1",
-                status: "completed",
-                label: "Compacted",
-                context: "Other",
-              },
-            ],
-          },
-        }),
-      ),
-    ).toBe(false);
+    expect(areAgentChatTurnGroupPropsEqual(props, propsWith({}))).toBe(true);
+    for (const change of [
+      { status: "running" as const },
+      { label: "Session compacted." },
+      { context: "Other" },
+    ]) {
+      expect(areAgentChatTurnGroupPropsEqual(props, propsWith(change))).toBe(false);
+    }
   });
 
   test("active streaming assistant id differences only invalidate the affected turn", () => {

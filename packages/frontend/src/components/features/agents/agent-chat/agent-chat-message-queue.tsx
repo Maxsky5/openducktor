@@ -1,5 +1,3 @@
-import { REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY } from "@openducktor/contracts";
-import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { ConfirmDialog } from "@/components/features/confirm/confirm-dialog";
 import { ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 import type { AgentMessageQueueAction, AgentMessageTarget } from "@openducktor/contracts";
@@ -49,7 +47,6 @@ export function AgentChatMessageQueue({
 }): ReactElement {
   const { running, track } = useQueuedMessageActionRuns();
   const { queue, onAction, onSaveEdit } = model;
-  const dismissAvailable = useHostCapability(REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY);
   const [dismissTarget, setDismissTarget] = useState<{
     submissionId: string;
     sessionKey: string | null;
@@ -96,7 +93,6 @@ export function AgentChatMessageQueue({
           isPaused={Boolean(queue?.pause)}
           steerContext={composer}
           runningActions={running}
-          dismissAvailable={dismissAvailable}
           onAction={(action) => {
             if (action.kind === "dismiss") {
               returnFocus.current =
@@ -132,9 +128,8 @@ export function AgentChatMessageQueue({
           variant="destructive"
           pending={isDismissing}
           error={dismissError}
-          confirmDisabled={!dismissAvailable}
           onConfirm={() => {
-            if (!dismissId || !dismissAvailable) return;
+            if (!dismissId) return;
             void track(dismissId, "dismiss", async () => {
               await onAction({ kind: "dismiss", submissionId: dismissId });
               setDismissTarget(null);

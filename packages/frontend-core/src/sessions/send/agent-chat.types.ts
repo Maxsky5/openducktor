@@ -24,8 +24,6 @@ export type AgentChatEmptyStateModel = {
   title: string;
   actionLabel?: string;
   onAction?: () => void;
-  actionDisabled?: boolean;
-  isActionPending?: boolean;
 };
 
 export type AgentChatTranscriptNoticeAction = {

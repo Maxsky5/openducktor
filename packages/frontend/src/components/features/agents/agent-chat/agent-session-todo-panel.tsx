@@ -21,7 +21,6 @@ type AgentSessionTodoPanelProps = {
   isSessionWorking: boolean;
   accentColor?: string | undefined;
   onToggleCollapse: () => void;
-  className?: string;
 };
 
 const statusIcon = (
@@ -47,13 +46,8 @@ export function AgentSessionTodoPanel({
   isSessionWorking,
   accentColor,
   onToggleCollapse,
-  className,
 }: AgentSessionTodoPanelProps): ReactElement | null {
   const visibleTodos = getVisibleSessionTodos(todos);
-  if (visibleTodos.length === 0) {
-    return null;
-  }
-
   const actionableTodo = getActionableSessionTodo(visibleTodos);
   if (!actionableTodo) {
     return null;
@@ -63,7 +57,7 @@ export function AgentSessionTodoPanel({
 
   return (
     <section
-      className={cn("w-full border border-input border-b-0 border-l-0 bg-card", className)}
+      className="w-full border border-input border-b-0 border-l-0 bg-card"
       aria-label="Agent todo list"
     >
       <div

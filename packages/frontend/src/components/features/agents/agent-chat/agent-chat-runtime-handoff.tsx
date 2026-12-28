@@ -15,25 +15,23 @@ function RuntimeLabel({
   kind,
   runtimeLabel,
   model,
-  showRuntimeWithModel = false,
+  showRuntimeWithModel,
 }: {
   kind: RuntimeKind;
-  runtimeLabel?: string | undefined;
+  runtimeLabel: string;
   model?: string | undefined;
-  showRuntimeWithModel?: boolean;
+  showRuntimeWithModel: boolean;
 }) {
-  const runtime = runtimeLabel ?? RUNTIME_DESCRIPTORS_BY_KIND[kind].label;
   const displayText = model
-    ? showRuntimeWithModel ||
-      (runtimeLabel && runtimeLabel !== RUNTIME_DESCRIPTORS_BY_KIND[kind].label)
-      ? `${runtime} · ${model}`
+    ? showRuntimeWithModel || runtimeLabel !== RUNTIME_DESCRIPTORS_BY_KIND[kind].label
+      ? `${runtimeLabel} · ${model}`
       : model
-    : runtime;
+    : runtimeLabel;
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       <AgentRuntimeIcon runtimeKind={kind} className="size-3.5 shrink-0" />
       <span className="min-w-0 [overflow-wrap:anywhere]">
-        {model && displayText === model ? <span className="sr-only">{runtime}: </span> : null}
+        {model && displayText === model ? <span className="sr-only">{runtimeLabel}: </span> : null}
         {displayText}
       </span>
     </span>

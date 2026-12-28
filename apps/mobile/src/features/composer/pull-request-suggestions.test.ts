@@ -12,12 +12,6 @@ describe("pullRequestListStatus", () => {
     );
   });
 
-  test("asks for a host update when the host cannot search pull requests", () => {
-    expect(pullRequestListStatus({ kind: "host_outdated" }).notice).toBe(
-      "Update OpenDucktor on the host computer to reference pull requests.",
-    );
-  });
-
   test("offers a retry for a provider read failure", () => {
     const retry = () => {};
     expect(

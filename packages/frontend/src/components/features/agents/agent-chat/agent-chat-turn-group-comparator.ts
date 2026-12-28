@@ -1,4 +1,5 @@
 import type { AgentChatThreadModel } from "./agent-chat.types";
+import { agentSessionScopesEqual } from "@openducktor/core";
 import { isAssistantMessageStreaming } from "@openducktor/frontend-core/sessions/transcript/agent-chat-streaming";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import type { AgentChatTurnItem } from "./agent-chat-tool-run-layout";
@@ -39,14 +40,10 @@ const areAgentSessionTranscriptTargetsEqual = (
 
   const leftScope = left.sessionScope ?? null;
   const rightScope = right.sessionScope ?? null;
-  let scopesEqual = leftScope === rightScope;
-  if (leftScope !== null && rightScope !== null && leftScope.kind === rightScope.kind) {
-    scopesEqual =
-      leftScope.kind === "repository" ||
-      (rightScope.kind === "workflow" &&
-        leftScope.taskId === rightScope.taskId &&
-        leftScope.role === rightScope.role);
-  }
+  const scopesEqual =
+    leftScope && rightScope
+      ? agentSessionScopesEqual(leftScope, rightScope)
+      : leftScope === rightScope;
 
   return (
     left.externalSessionId === right.externalSessionId &&
@@ -91,9 +88,10 @@ const areChatRowsEquivalent = (
   return left.kind === "message" && right.kind === "message" && left.message === right.message;
 };
 
-export const readSubagentPendingApprovalCount = (
+/** The pending approvals or questions of the subagent that a row shows. */
+export const readSubagentPendingCount = (
   row: AgentChatTranscriptRow,
-  countsBySessionKey: AgentChatThreadModel["subagentPendingApprovalCountBySessionKey"],
+  countsBySessionKey: Record<string, number> | undefined,
   sessionIdentity: AgentSessionTranscriptTarget | null,
 ): number => {
   if (row.kind !== "message") {
@@ -105,41 +103,6 @@ export const readSubagentPendingApprovalCount = (
     parentSession: sessionIdentity,
   });
   return sessionKey ? (countsBySessionKey?.[sessionKey] ?? 0) : 0;
-};
-
-export const readSubagentPendingQuestionCount = (
-  row: AgentChatTranscriptRow,
-  countsBySessionKey: AgentChatThreadModel["subagentPendingQuestionCountBySessionKey"],
-  sessionIdentity: AgentSessionTranscriptTarget | null,
-): number => {
-  if (row.kind !== "message") {
-    return 0;
-  }
-
-  const sessionKey = getSubagentMessageSessionKey({
-    message: row.message,
-    parentSession: sessionIdentity,
-  });
-  return sessionKey ? (countsBySessionKey?.[sessionKey] ?? 0) : 0;
-};
-
-const areTurnRowsEquivalent = (
-  previousRows: readonly AgentChatTranscriptRow[],
-  nextRows: readonly AgentChatTranscriptRow[],
-): boolean => {
-  if (previousRows.length !== nextRows.length) {
-    return false;
-  }
-
-  for (let index = 0; index < previousRows.length; index += 1) {
-    const row = previousRows[index];
-    const nextRow = nextRows[index];
-    if (!row || !nextRow || !areChatRowsEquivalent(row, nextRow)) {
-      return false;
-    }
-  }
-
-  return true;
 };
 
 const areTurnSubagentPendingCountsEquivalent = ({
@@ -164,20 +127,13 @@ const areTurnSubagentPendingCountsEquivalent = ({
     return true;
   }
 
-  for (const row of rows) {
-    if (
-      readSubagentPendingApprovalCount(row, previousApprovalCounts, sessionIdentity) ===
-        readSubagentPendingApprovalCount(row, nextApprovalCounts, sessionIdentity) &&
-      readSubagentPendingQuestionCount(row, previousQuestionCounts, sessionIdentity) ===
-        readSubagentPendingQuestionCount(row, nextQuestionCounts, sessionIdentity)
-    ) {
-      continue;
-    }
-
-    return false;
-  }
-
-  return true;
+  return rows.every(
+    (row) =>
+      readSubagentPendingCount(row, previousApprovalCounts, sessionIdentity) ===
+        readSubagentPendingCount(row, nextApprovalCounts, sessionIdentity) &&
+      readSubagentPendingCount(row, previousQuestionCounts, sessionIdentity) ===
+        readSubagentPendingCount(row, nextQuestionCounts, sessionIdentity),
+  );
 };
 
 // The rows of the items compare with the rows of the turn. A tool run keeps its item while its
@@ -230,7 +186,7 @@ export const areAgentChatTurnGroupPropsEqual = (
     (previousProps.turn.key === nextProps.turn.key &&
       previousProps.turn.activeStreamingAssistantMessageId ===
         nextProps.turn.activeStreamingAssistantMessageId &&
-      areTurnRowsEquivalent(previousProps.turn.rows, nextProps.turn.rows) &&
+      arraysEqual(previousProps.turn.rows, nextProps.turn.rows, areChatRowsEquivalent) &&
       areTurnItemsEquivalent(previousProps.turn.items, nextProps.turn.items));
   if (!sameTurn) {
     return false;

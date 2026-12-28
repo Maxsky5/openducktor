@@ -62,7 +62,6 @@ describe("classifyAgentChatMessage", () => {
       toolCallPresentation: null,
     });
     expect(kind.isAssistantMessage).toBe(true);
-    expect(kind.assistantRole).toBe("build");
     expect(kind.showSharedHeader).toBe(false);
   });
 

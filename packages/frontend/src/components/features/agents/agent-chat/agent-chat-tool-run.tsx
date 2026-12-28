@@ -65,13 +65,6 @@ type ToolRunGroupProps = {
   runnerId?: RunnerId | null | undefined;
 };
 
-const areToolRunGroupPropsEqual = (previous: ToolRunGroupProps, next: ToolRunGroupProps): boolean =>
-  previous.runtimePresentation === next.runtimePresentation &&
-  previous.workingDirectory === next.workingDirectory &&
-  previous.runnerId === next.runnerId &&
-  // A tool run keeps its item while its calls and its folds do not change.
-  previous.item === next.item;
-
 /** True once a value differs from its value when the component mounted. */
 const useChangedSinceMount = <Value,>(value: Value): boolean => value !== useValueAtMount(value);
 
@@ -105,7 +98,8 @@ const rowClassName = (isShown: boolean | null): string => {
  * it failed, and its timing. A press on a row shows the call in the tool details panel. Each run,
  * also a run of one call, gets a header with its counts and state, which folds it, so nothing
  * moves when the next call comes. The calls show under the header along a guide line. A long run
- * shows its latest calls under a control that shows the others.
+ * shows its latest calls under a control that shows the others. A run keeps its item while its
+ * calls and its folds do not change, so an unchanged run does not render again.
  */
 export const ToolRunGroup = memo(function ToolRunGroup({
   item,
@@ -163,7 +157,7 @@ export const ToolRunGroup = memo(function ToolRunGroup({
       ) : null}
     </section>
   );
-}, areToolRunGroupPropsEqual);
+});
 
 /**
  * The calls of an open run along the guide line, which runs under the kind icon of the header. A

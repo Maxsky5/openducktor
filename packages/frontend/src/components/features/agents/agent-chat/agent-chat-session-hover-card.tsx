@@ -12,8 +12,7 @@ import { SessionFact, SessionModelFact, SessionPreviewDetails } from "./session-
 
 /**
  * The facts of a session in its hover card: its icon, title, and task; its workspace, its runtime
- * with its model and effort, and the branch of its folder; and its last activity. Every fact comes
- * from data that the chip already loaded, so the card shows all of them when it opens.
+ * with its model and effort, and the branch of its folder; and its last activity.
  */
 export function SessionHoverCardBody({
   entry,
