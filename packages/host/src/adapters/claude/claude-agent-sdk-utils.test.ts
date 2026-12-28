@@ -3,6 +3,11 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
+  ODT_WORKFLOWS_MCP_SERVER_NAME,
+  toClaudeOdtToolId,
+} from "@openducktor/contracts";
+import {
   encodeClaudePromptText,
   encodeClaudePromptTextWithSourceRanges,
   toClaudeMessageFromParts,
@@ -13,6 +18,7 @@ import { AgentSessionBusyError } from "../../ports/agent-session-send-error";
 import {
   fromPromise,
   mutationForTool,
+  permissionRequestTypeForTool,
   readStringProp,
   toolPartType,
 } from "./claude-agent-sdk-utils";
@@ -176,7 +182,22 @@ describe("encodeClaudePromptText", () => {
   });
 });
 
-describe("toolPartType", () => {
+describe("Claude tool classification", () => {
+  test.each(ODT_WORKFLOW_DESIGNER_TOOL_NAMES)(
+    "preserves Workflow designer presentation for %s",
+    (name) => {
+      for (const tool of [name, toClaudeOdtToolId(ODT_WORKFLOWS_MCP_SERVER_NAME, name)]) {
+        expect(toolPartType(tool)).toBe("generic");
+        expect(permissionRequestTypeForTool(tool)).toBe("runtime_tool");
+      }
+    },
+  );
+
+  test.each(["Edit", "Write"])("keeps native %s calls as file edits", (tool) => {
+    expect(toolPartType(tool)).toBe("file_edit");
+    expect(permissionRequestTypeForTool(tool)).toBe("file_change");
+  });
+
   test("classifies Claude task tools as TODO tools", () => {
     expect(toolPartType("TaskCreate")).toBe("todo");
     expect(toolPartType("TaskUpdate")).toBe("todo");
