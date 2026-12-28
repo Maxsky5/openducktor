@@ -10,7 +10,7 @@ import {
 } from "@openducktor/frontend-core/connection/runner-selection";
 import { FormField, MenuSelect } from "@/ui/form-rows";
 import { Text } from "@/ui/text";
-import { View } from "react-native";
+import { type StyleProp, View, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { Icon, type IconName } from "@/ui/icon";
 import { StatusDot } from "@/ui/badge";
@@ -68,21 +68,39 @@ export function RunnerLabel({
 export function RunnerName({
   identity,
   expanded = false,
+  iconStyle,
 }: {
   identity: RunnerIdentity;
   expanded?: boolean;
+  /** The icon column of a row, so the name lines up with the text above it. */
+  iconStyle?: StyleProp<ViewStyle>;
 }) {
   const { problem, label } = identity;
   return (
     <View style={styles.runner} pointerEvents="none">
-      <RunnerIcon status={identity.status} />
+      <View style={iconStyle}>
+        <RunnerIcon status={identity.status} />
+      </View>
       <Text
         numberOfLines={expanded ? 2 : 1}
         variant="caption1"
-        tone={problem ? "amber" : "secondary"}
+        tone={problem ? "amber" : "tertiary"}
         style={styles.name}
       >
         {label}
+      </Text>
+    </View>
+  );
+}
+
+/** The runner of a screen or a sheet, above its settings. */
+export function RunnerHeading({ runner }: { runner: RunnerSummary }) {
+  const online = runner.status === "online";
+  return (
+    <View style={styles.runner}>
+      <RunnerIcon status={runner.status} size={18} />
+      <Text variant="headline" tone={online ? "label" : "amber"} style={styles.name}>
+        {online ? runner.displayName : runnerCaption(runner)}
       </Text>
     </View>
   );

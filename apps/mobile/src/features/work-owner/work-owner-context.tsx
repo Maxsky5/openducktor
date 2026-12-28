@@ -31,12 +31,13 @@ import { sessionWorkFolder } from "@openducktor/frontend-core/workspace-sessions
 import { useWorkspaceSessionGitPanel } from "@openducktor/frontend-core/git/workspace-session/use-workspace-session-git-panel";
 import { agentSessionListQueryOptions } from "@openducktor/frontend-core/queries/agent-sessions";
 import { currentBranchQueryOptions } from "@openducktor/frontend-core/queries/git";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import {
   repoConfigQueryOptions,
   toRepoSettingsInput,
 } from "@openducktor/frontend-core/queries/workspace";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
-import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { useSelectedCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { type WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRoute } from "expo-router";
@@ -53,7 +54,8 @@ import { useScreenInView } from "@/navigation/use-screen-in-view";
 import { useFocusGitRefresh } from "./use-focus-git-refresh";
 import {
   chatFeedbackTarget,
-  type OwnerResolution,
+  checkoutUnavailable,
+  type PendingOwnerResolution,
   resolveChatOwner,
   taskFeedbackTarget,
   type WorkOwnerFeedbackTarget,
@@ -106,10 +108,12 @@ export type WorkOwner = {
   key: string;
   workspace: WorkspaceRecord;
   /**
-   * The checkout of the workspace, or null when the workspace has no repository folder. A chat
-   * owner always has one. Views that read the folder show `workspaceCheckoutMissingFailure` without it.
+   * The checkout of the workspace on the runner of the owner. A chat owner always has one. Views
+   * that read the folder show `checkoutState` without it.
    */
   checkout: WorkspaceCheckoutRef | null;
+  /** Why `checkout` is null: its runner still loads or cannot give the folder. */
+  checkoutState: UnresolvedOwnerState | null;
   title: string;
   task: TaskCard | null;
   record: WorkspaceSession | null;
@@ -123,10 +127,13 @@ export type WorkOwner = {
 /** A work owner whose workspace has a repository folder on the host. */
 export type CheckedOutWorkOwner = WorkOwner & { checkout: WorkspaceCheckoutRef };
 
-export type WorkOwnerState =
+export type UnresolvedOwnerState =
   | { status: "loading"; label: string }
-  | { status: "error"; title: string; message: string; retry: (() => void) | null }
-  | { status: "ready"; owner: WorkOwner };
+  | (Omit<Extract<PendingOwnerResolution, { status: "error" }>, "canRetry"> & {
+      retry: (() => void) | null;
+    });
+
+export type WorkOwnerState = UnresolvedOwnerState | { status: "ready"; owner: WorkOwner };
 
 const WorkOwnerContext = createContext<WorkOwnerState | null>(null);
 
@@ -169,20 +176,13 @@ export function WorkOwnerProvider({
   );
 }
 
-const toOwnerState = <Owner,>(
-  resolution: OwnerResolution<Owner>,
+const toOwnerState = (
+  resolution: PendingOwnerResolution,
   retry: () => void,
-): Exclude<WorkOwnerState, { status: "ready" }> | null => {
+): UnresolvedOwnerState => {
   if (resolution.status === "loading") return resolution;
-  if (resolution.status === "error") {
-    return {
-      status: "error",
-      title: resolution.title,
-      message: resolution.message,
-      retry: resolution.canRetry ? retry : null,
-    };
-  }
-  return null;
+  const { canRetry, ...error } = resolution;
+  return { ...error, retry: canRetry ? retry : null };
 };
 
 type TaskOwnerRef = Extract<WorkOwnerRef, { kind: "task" }>;
@@ -312,7 +312,8 @@ function TaskOwnerSource({
   const { resolution, workspace, retry } = useTaskOwnerResolution(ownerRef);
   const resolved = resolution.status === "ready" ? resolution.owner : null;
   const task = resolved?.task ?? null;
-  const checkout = useWorkspaceCheckout(workspace, task?.runnerId ?? task?.pendingRunnerId);
+  const runner = useRunnerSelection(workspace, null, task?.runnerId ?? task?.pendingRunnerId);
+  const checkout = useSelectedCheckout(workspace, runner);
   const { panel, fileRoot, workingDirectoryPending, fileTreeTargetBranch } = useTaskWorkGit({
     ownerRef,
     workspaceResolved: workspace !== null,
@@ -369,20 +370,22 @@ function TaskOwnerSource({
     ],
   );
   const state = useMemo<WorkOwnerState>(() => {
-    if (!resolved) {
-      return toOwnerState(resolution, retry) ?? { status: "loading", label: "Loading the task" };
-    }
+    if (resolution.status !== "ready") return toOwnerState(resolution, retry);
+    const { owner } = resolution;
     return {
       status: "ready",
       owner: {
         ref: ownerRef,
         key: workOwnerRefKey(ownerRef),
-        workspace: resolved.workspace,
+        workspace: owner.workspace,
         checkout,
-        title: workOwnerTitle(resolved),
-        task: resolved.task,
+        checkoutState: checkout
+          ? null
+          : toOwnerState(checkoutUnavailable(owner.workspace, runner), retry),
+        title: workOwnerTitle(owner),
+        task: owner.task,
         record: null,
-        commentOwner: resolved.commentOwner,
+        commentOwner: owner.commentOwner,
         recipientLabel: "Builder",
         feedback,
         git: {
@@ -416,8 +419,8 @@ function TaskOwnerSource({
     panel.manualRefresh,
     panel.refresh,
     resolution,
-    resolved,
     retry,
+    runner,
     workingDirectoryPending,
   ]);
   return <WorkOwnerContext value={state}>{children}</WorkOwnerContext>;
@@ -445,11 +448,15 @@ function ChatOwnerSource({
     void refetchWorkspaces();
     void refetchRecords();
   }, [refetchRecords, refetchWorkspaces]);
+  const workspace = resolution.status === "ready" ? resolution.owner.workspace : null;
+  const runner = useRunnerSelection(workspace, null, ownerRef.runnerId);
+  const checkout = useSelectedCheckout(workspace, runner);
   if (resolution.status !== "ready") {
-    const state = toOwnerState(resolution, retry) ?? {
-      status: "loading",
-      label: "Loading the session",
-    };
+    return <WorkOwnerContext value={toOwnerState(resolution, retry)}>{children}</WorkOwnerContext>;
+  }
+  const { owner } = resolution;
+  if (!checkout) {
+    const state = toOwnerState(checkoutUnavailable(owner.workspace, runner), retry);
     return <WorkOwnerContext value={state}>{children}</WorkOwnerContext>;
   }
   // The Git hooks need the saved chat, so they mount once it loads.
@@ -457,11 +464,11 @@ function ChatOwnerSource({
     <ChatGitSource
       ownerRef={ownerRef}
       diffs={diffs}
-      workspace={resolution.owner.workspace}
-      checkout={resolution.owner.checkout}
-      record={resolution.owner.record}
-      commentOwner={resolution.owner.commentOwner}
-      title={workOwnerTitle(resolution.owner)}
+      workspace={owner.workspace}
+      checkout={checkout}
+      record={owner.record}
+      commentOwner={owner.commentOwner}
+      title={workOwnerTitle(owner)}
     >
       {children}
     </ChatGitSource>
@@ -542,6 +549,7 @@ function ChatGitSource({
         key: workOwnerRefKey(ownerRef),
         workspace,
         checkout,
+        checkoutState: null,
         title,
         task: null,
         record,

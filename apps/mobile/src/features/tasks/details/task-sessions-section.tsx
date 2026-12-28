@@ -111,8 +111,15 @@ function TaskSessionItem({
   return (
     <DetailsItem
       leading={<RoleTile hint={iconHint} />}
-      trailing={
-        row.statusTone === "neutral" ? null : (
+      accessibilityLabel={`${row.label}, ${row.statusDescription}, ${row.runtimeLabel}, started ${started}`}
+      accessibilityHint="Opens the session."
+      onPress={onPress}
+    >
+      <View style={styles.heading}>
+        <Text variant="subhead" weight="semibold" numberOfLines={1} style={styles.title}>
+          {row.label}
+        </Text>
+        {row.statusTone === "neutral" ? null : (
           <Badge
             label={row.statusLabel}
             tone={row.statusTone}
@@ -120,15 +127,8 @@ function TaskSessionItem({
             dot={row.live}
             accessibilityLabel={row.statusDescription}
           />
-        )
-      }
-      accessibilityLabel={`${row.label}, ${row.statusDescription}, ${row.runtimeLabel}, started ${started}`}
-      accessibilityHint="Opens the session."
-      onPress={onPress}
-    >
-      <Text variant="subhead" weight="semibold" numberOfLines={1} style={styles.title}>
-        {row.label}
-      </Text>
+        )}
+      </View>
       <View style={styles.meta}>
         <RuntimeIcon runtimeKind={row.identity.runtimeKind} size={12} />
         <Text variant="footnote" numberOfLines={1} style={styles.muted}>
@@ -145,7 +145,8 @@ function TaskSessionItem({
 }
 
 const styles = StyleSheet.create((theme) => ({
-  title: { color: theme.desktop.foreground },
+  heading: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
+  title: { flex: 1, color: theme.desktop.foreground },
   meta: { flexDirection: "row", alignItems: "center", gap: 6 },
   muted: { flexShrink: 1, color: theme.desktop.mutedForeground },
   notice: { paddingHorizontal: theme.layout.screenPadding, paddingTop: theme.space.sm },

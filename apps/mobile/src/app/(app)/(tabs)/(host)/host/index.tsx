@@ -32,19 +32,16 @@ function RunnerSettingsRow(): ReactElement {
   return (
     <SettingsRow
       title="Runners"
-      description="Connect computers to this host."
+      // The dot of the icon says that every runner is online, so only a problem gets its count.
+      description={
+        availability && availability.indicator !== "online"
+          ? availability.label
+          : "Connect computers to this host."
+      }
       leading={
         <SettingsIconTile>
           <RunnerIcon status={availability?.indicator} size={18} />
         </SettingsIconTile>
-      }
-      trailing={
-        availability && (
-          <StatusPill
-            label={availability.label}
-            variant={availability.indicator === "online" ? "success" : "warning"}
-          />
-        )
       }
       onPress={() => router.push(routes.runners())}
       accessibilityLabel={availability ? `Runners, ${availability.label}` : "Runners"}

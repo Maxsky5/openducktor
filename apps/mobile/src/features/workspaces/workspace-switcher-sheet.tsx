@@ -1,20 +1,23 @@
 import { runnerCaption } from "@openducktor/frontend-core/connection/runner-selection";
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import {
+  linkableRunners,
   workspaceCheckoutDetail,
   workspaceCheckoutPaths,
 } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { useWorkspaceActivity } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
-import { useNavigation } from "expo-router";
+import { useNavigation, useRouter } from "expo-router";
 import { memo, type ReactElement, useCallback, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
+import { routes } from "@/navigation/routes";
 import { SheetScreen } from "@/navigation/sheet-screen";
 import { StatusLabel } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { haptics } from "@/ui/haptics";
+import { Icon } from "@/ui/icon";
 import { Screen } from "@/ui/screen";
 import { SearchField } from "@/ui/search-field";
 import { ErrorState } from "@/ui/states";
@@ -49,7 +52,12 @@ const WorkspaceOption = memo(function WorkspaceOption({
       meta={
         <>
           {paths ? (
-            <Text variant="monoSmall" numberOfLines={1} ellipsizeMode="middle" style={styles.path}>
+            <Text
+              variant={workspace.checkouts.length > 1 ? "footnote" : "monoSmall"}
+              numberOfLines={1}
+              ellipsizeMode="middle"
+              style={styles.path}
+            >
               {paths}
             </Text>
           ) : null}
@@ -96,6 +104,38 @@ const matchesWorkspace = (workspace: WorkspaceRecord, term: string): boolean =>
     ...workspaceCheckoutPaths(workspace).flatMap((path) => path.split(/[\\/]/)),
   ].some((keyword) => keyword.toLowerCase().includes(term));
 
+/** The runners of the selected workspace, as the desktop workspace menu shows them. */
+function WorkspaceRunners({ workspace }: { workspace: WorkspaceRecord }): ReactElement | null {
+  const router = useRouter();
+  const { options, runnerId, reason, list, select } = useRunnerSelection(workspace);
+  const choices = options.length > 1 ? options : [];
+  const canLink = linkableRunners(workspace, list?.runners ?? []).length > 0;
+  if (choices.length === 0 && !canLink) return null;
+  return (
+    <ListSection title={`Runner for ${workspace.workspaceName}`} footer={runnerId ? reason : null}>
+      {choices.map((option) => (
+        <ListRow
+          key={option.runnerId}
+          title={option.displayName}
+          accessibilityLabel={runnerCaption(option)}
+          leading={<RunnerIcon status={option.status} size={18} />}
+          selected={option.runnerId === runnerId}
+          accessory="none"
+          onPress={() => select(option.runnerId)}
+        />
+      ))}
+      {canLink ? (
+        <ListRow
+          title="Link another runner"
+          leading={<Icon name="link-2" size={18} color="secondaryLabel" />}
+          accessibilityHint="Choose a folder or clone the repository on another runner."
+          onPress={() => router.push(routes.linkRunner(workspace.workspaceId))}
+        />
+      ) : null}
+    </ListSection>
+  );
+}
+
 function WorkspaceOptions(): ReactElement {
   const navigation = useNavigation();
   const { workspaces, selectedWorkspace, error, selectWorkspace, refreshWorkspaces } =
@@ -107,7 +147,6 @@ function WorkspaceOptions(): ReactElement {
     ? workspaces.filter((workspace) => matchesWorkspace(workspace, term))
     : workspaces;
 
-  const runner = useRunnerSelection(selectedWorkspace);
   const selectedId = selectedWorkspace?.workspaceId ?? null;
   const select = useCallback(
     (workspaceId: string) => {
@@ -170,24 +209,7 @@ function WorkspaceOptions(): ReactElement {
           ))}
         </ListSection>
       )}
-      {selectedWorkspace && runner.options.length > 1 && !term ? (
-        <ListSection
-          title={`Runner for ${selectedWorkspace.workspaceName}`}
-          footer={runner.runnerId ? runner.reason : null}
-        >
-          {runner.options.map((option) => (
-            <ListRow
-              key={option.runnerId}
-              title={option.displayName}
-              accessibilityLabel={runnerCaption(option)}
-              leading={<RunnerIcon status={option.status} size={18} />}
-              selected={option.runnerId === runner.runnerId}
-              accessory="none"
-              onPress={() => runner.select(option.runnerId)}
-            />
-          ))}
-        </ListSection>
-      ) : null}
+      {selectedWorkspace && !term ? <WorkspaceRunners workspace={selectedWorkspace} /> : null}
     </ScrollView>
   );
 }

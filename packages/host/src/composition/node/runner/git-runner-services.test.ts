@@ -88,7 +88,7 @@ describe("Git runner services", () => {
     });
     expect(await git.failure("git_get_status", { workspaceId: "known" })).toMatchObject({
       message:
-        "Workspace known has no checkout on the selected runner. Attach its checkout in Settings before continuing.",
+        "Workspace known has no checkout on the selected runner. Set up the repository under Runners before continuing.",
     });
   });
 

@@ -1,4 +1,5 @@
 import { RunnerField } from "@/features/runners/runner-field";
+import { ReconnectGuide } from "@/features/runners/runner-problem";
 import { Stack } from "expo-router";
 import { type ReactElement, useCallback } from "react";
 import { ScrollView } from "react-native";
@@ -87,6 +88,7 @@ export function DiagnosticsScreen(): ReactElement {
       >
         <RunnerField choice={runner} showReason={model.overview.description !== runner.reason} />
         <DiagnosticsOverview overview={model.overview} />
+        <ReconnectGuide runner={runner.runner} />
         {model.runnerAvailable ? <DiagnosticsHostGroup host={model.host} /> : null}
         <DiagnosticsWorkspaceGroup workspace={model.workspace} />
       </ScrollView>

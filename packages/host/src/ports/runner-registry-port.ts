@@ -56,7 +56,7 @@ export const withRunner = <A, E, R>(connection: RunnerConnection, work: Effect.E
 export const runnerRequired = (operation = "runners.select") =>
   new HostOperationError({
     operation,
-    message: `Select an online runner for ${operation}. Attach a checkout in Settings if needed.`,
+    message: `Select an online runner for ${operation}. Set up the repository under Runners if needed.`,
   });
 export const selectedRunner = Effect.flatMap(CurrentRunner, (connection) =>
   connection ? Effect.succeed(connection) : Effect.fail(runnerRequired()),

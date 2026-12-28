@@ -1,8 +1,9 @@
-import type { RepoSharedSettingsReview } from "@openducktor/contracts";
+import type { RepoSharedSettingsReview, RunnerSummary } from "@openducktor/contracts";
 import {
   checkoutReviewProblems,
   useCheckoutReviewOnOpen,
 } from "@openducktor/frontend-core/queries/checkout-review";
+import { useRunnerName } from "@openducktor/frontend-core/queries/runners";
 import { useSetSharedRepoTrust } from "@openducktor/frontend-core/queries/shared-repo-files";
 import { useCheckoutToReview } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
@@ -16,6 +17,8 @@ import { DividedCard, SettingsIconTile, SettingsRow } from "@/ui/settings-layout
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { InPlaceSheet } from "@/ui/in-place-sheet";
 import { Callout } from "@/ui/callout";
+import { SheetActions } from "./editor-sheet";
+import { RunnerIcon } from "./runner-field";
 
 export function CheckoutTrustPrompt() {
   const { selectedWorkspace } = useMobileWorkspaces();
@@ -24,18 +27,18 @@ export function CheckoutTrustPrompt() {
     <ReadOnOpen
       key={JSON.stringify([scope.workspaceId, scope.runnerId, scope.repoPath])}
       scope={scope}
-      name={runner.displayName}
+      runner={runner}
     />
   ) : null;
 }
 
-function ReadOnOpen({ scope, name }: { scope: WorkspaceCheckoutRef; name: string }) {
+function ReadOnOpen({ scope, runner }: Pick<TrustProps, "scope" | "runner">) {
   const { review, error, refreshing, retry, dismiss } = useCheckoutReviewOnOpen(scope);
   if (error)
     return (
       <ReviewError
         key={error.message}
-        name={name}
+        runner={runner}
         message={error.message}
         refreshing={refreshing}
         retry={retry}
@@ -44,7 +47,7 @@ function ReadOnOpen({ scope, name }: { scope: WorkspaceCheckoutRef; name: string
   return review ? (
     <TrustSheet
       scope={scope}
-      name={name}
+      runner={runner}
       review={review}
       refreshing={refreshing}
       retry={retry}
@@ -55,18 +58,23 @@ function ReadOnOpen({ scope, name }: { scope: WorkspaceCheckoutRef; name: string
 }
 
 function ReviewError({
-  name,
+  runner,
   message,
   refreshing,
   retry,
-}: Pick<TrustProps, "name" | "refreshing" | "retry"> & { message: string }) {
+}: Pick<TrustProps, "runner" | "refreshing" | "retry"> & { message: string }) {
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
   return (
-    <InPlaceSheet visible title="Shared files unavailable" onClose={() => setDismissed(true)}>
+    <InPlaceSheet
+      visible
+      separateIOSWindow
+      title="Shared files unavailable"
+      onClose={() => setDismissed(true)}
+    >
       <Callout
         tone="destructive"
-        title={name}
+        title={runner.displayName}
         message={message}
         action={
           <Button icon="refresh" label="Read files again" loading={refreshing} onPress={retry} />
@@ -78,7 +86,7 @@ function ReviewError({
 
 type TrustProps = {
   scope: WorkspaceCheckoutRef;
-  name: string;
+  runner: RunnerSummary;
   review: RepoSharedSettingsReview;
   refreshing: boolean;
   retry: () => void;
@@ -131,7 +139,8 @@ function SharedFiles({
       <Button
         fill
         variant="outline"
-        label={expanded ? "Hide review" : "Review settings and commands"}
+        icon={expanded ? "eye-off" : "eye"}
+        label={expanded ? "Hide the files" : "Review settings and commands"}
         onPress={() => setExpanded(!expanded)}
       />
     </>
@@ -140,7 +149,7 @@ function SharedFiles({
 
 function TrustSheet({
   scope,
-  name,
+  runner,
   review,
   onClose,
   opening = false,
@@ -148,6 +157,7 @@ function TrustSheet({
   retry,
 }: TrustProps & { onClose: () => void; opening?: boolean }) {
   const trust = useSetSharedRepoTrust(scope);
+  const runnerName = useRunnerName(runner);
   const changed = review.trust === "commands_changed";
   const problems = checkoutReviewProblems(review);
   const pending = trust.isPending || refreshing;
@@ -165,17 +175,57 @@ function TrustSheet({
   return (
     <InPlaceSheet
       visible
+      separateIOSWindow={opening}
       title={changed ? "Review commands" : "Do you trust this repository?"}
       dismissible={!pending}
+      closeControl={opening}
       onClose={onClose}
+      footer={
+        opening ? (
+          <View style={styles.actions}>
+            <Button
+              variant="outline"
+              icon="folder-open"
+              label="Open without trusting"
+              size="lg"
+              fill
+              command
+              disabled={pending}
+              onPress={() => save(false)}
+            />
+            <Button
+              icon="shield-check"
+              label="Trust and open"
+              size="lg"
+              fill
+              command
+              disabled={pending || !!problems.length}
+              loading={trust.isPending}
+              onPress={() => save(true)}
+            />
+          </View>
+        ) : (
+          <SheetActions
+            label="Trust repository"
+            icon="shield-check"
+            pending={trust.isPending}
+            onSubmit={pending || problems.length ? null : () => save(true)}
+            onCancel={onClose}
+          />
+        )
+      }
     >
       <View style={styles.content}>
         <DividedCard>
           <SettingsRow
-            title={name}
-            leading={<SettingsIconTile icon="folder-git" />}
+            title={runnerName ?? "Repository folder"}
+            leading={
+              <SettingsIconTile>
+                <RunnerIcon status={runner.status} size={18} />
+              </SettingsIconTile>
+            }
             detail={
-              <Text variant="monoSmall" selectable tone="secondary">
+              <Text variant="monoSmall" selectable tone="tertiary">
                 {scope.repoPath}
               </Text>
             }
@@ -184,7 +234,7 @@ function TrustSheet({
         <Callout
           tone="warning"
           title={changed ? "Commands or variables changed" : "Trust only repositories you know"}
-          message={`Repository commands can run on ${name}. Opening without trust disables shared settings and workflows on this runner.`}
+          message={`Repository commands can run on ${runnerName ?? "the host computer"}. Without trust, the shared settings and workflows stay off.`}
         />
         <SharedFiles review={review} defaultExpanded={!opening} />
         {problems.map((problem) => (
@@ -207,26 +257,6 @@ function TrustSheet({
         {trust.error ? (
           <Callout tone="destructive" title="Trust did not change" message={trust.error.message} />
         ) : null}
-        <Button
-          icon="shield-check"
-          label={opening ? "Trust and open" : "Trust repository"}
-          fill
-          command
-          disabled={pending || !!problems.length}
-          loading={trust.isPending}
-          onPress={() => save(true)}
-        />
-        {opening ? (
-          <Button
-            variant="outline"
-            icon="folder-open"
-            label="Open without trusting"
-            fill
-            command
-            disabled={pending}
-            onPress={() => save(false)}
-          />
-        ) : null}
       </View>
     </InPlaceSheet>
   );
@@ -234,6 +264,7 @@ function TrustSheet({
 
 const styles = StyleSheet.create((theme) => ({
   content: { gap: theme.space.lg },
+  actions: { flex: 1, gap: theme.space.sm },
 }));
 
 export function CheckoutTrust(props: TrustProps) {
@@ -274,7 +305,7 @@ export function CheckoutTrust(props: TrustProps) {
               command
               disabled={pending}
               loading={trust.isPending}
-              variant="plain"
+              variant="outline"
               onPress={() => trust.mutate({ kind: "revoke" })}
             />
           )

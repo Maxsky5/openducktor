@@ -1,4 +1,5 @@
 import { RunnerIcon } from "@/features/runners/runner-field";
+import { Icon } from "@/ui/icon";
 import { MenuSelect } from "@/ui/form-rows";
 import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import { workflowDocumentPlaceholder } from "@openducktor/workflows";
@@ -425,6 +426,7 @@ const taskImageContext = (workspace: WorkspaceRecord, task: TaskCard | null) =>
     : null;
 
 const NO_RUNNER = "none";
+const NO_RUNNER_MARK = <Icon name="circle-slash" size={16} color="tertiaryLabel" />;
 
 /** The runner whose repository workflows join the list of the workflow step. */
 function WorkflowSourceField({
@@ -440,12 +442,12 @@ function WorkflowSourceField({
       <MenuSelect
         title="Repository workflows"
         placeholder="None"
-        leading={chosen ? <RunnerIcon status={chosen.runner.status} size={16} /> : null}
+        leading={chosen ? <RunnerIcon status={chosen.runner.status} size={16} /> : NO_RUNNER_MARK}
         disabled={disabled}
         selected={source.runnerId ?? NO_RUNNER}
         onSelect={(value) => source.select(value === NO_RUNNER ? null : value)}
         choices={[
-          { value: NO_RUNNER, label: "None" },
+          { value: NO_RUNNER, label: "None", leading: NO_RUNNER_MARK },
           ...source.options.map(({ runner, problem, disabled: unavailable }) => ({
             value: runner.runnerId,
             label: problem ? `${runner.displayName} · ${problem}` : runner.displayName,

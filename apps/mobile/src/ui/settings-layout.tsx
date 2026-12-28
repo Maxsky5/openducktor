@@ -166,7 +166,8 @@ export function SettingsRow({
     return (
       <View
         style={styles.row}
-        accessible={children === undefined}
+        // One element would hide a button of the row from VoiceOver.
+        accessible={children === undefined && !trailing}
         accessibilityLabel={accessibilityLabel}
       >
         {content}

@@ -1,5 +1,3 @@
-import { FlashList } from "@/ui/flash-list";
-import { useAppTheme } from "@/theme/app-theme-context";
 import { type AgentChatRef, type SessionAddress, formatSessionLink } from "@openducktor/contracts";
 import { taskDraftSession } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
 import {
@@ -18,8 +16,9 @@ import {
 } from "@openducktor/frontend-core/sessions/side-chats";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { Stack } from "expo-router";
-import { Platform, View } from "react-native";
+import { Platform, ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { useAppTheme } from "@/theme/app-theme-context";
 import type { SessionTarget } from "@/features/session/session-target";
 import { sessionAddressOfTarget } from "@/features/session/session-visible-target";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
@@ -29,17 +28,19 @@ import { RouteSessionTitle } from "@/features/session/header/session-header-titl
 import { runnerHistoryNotice, type RunnerChoice } from "@openducktor/frontend-core/queries/runners";
 import { Screen, useScreenEndSpace } from "@/ui/screen";
 import { Text } from "@/ui/text";
-import { Callout } from "@/ui/callout";
+import { RunnerProblem } from "./runner-problem";
 
 function SavedDraft(scope: SavedChatDraftScope) {
   const draft = useSavedChatDraft(scope);
   if (!draftHasMeaningfulContent(draft)) return null;
   return (
     <View style={styles.group}>
-      <Text variant="headline">Unsent draft</Text>
+      <Text variant="footnote" weight="medium" tone="tertiary">
+        Unsent draft
+      </Text>
       <Text selectable>{draftToSerializedText(draft)}</Text>
       {draft.attachments?.map((file) => (
-        <Text key={file.id} variant="footnote" tone="secondary">
+        <Text key={file.id} variant="footnote" tone="tertiary">
           {file.name}
         </Text>
       ))}
@@ -67,7 +68,7 @@ function CopySessionLink({ address, title }: { address: SessionAddress; title: s
 function SavedChat({ row }: { row: SideChatRow }) {
   const title = row.title || "Side chat draft";
   return (
-    <View style={[styles.group, styles.child]}>
+    <View style={styles.group}>
       <View style={styles.subject}>
         <Text selectable style={styles.title}>
           {title}
@@ -78,8 +79,6 @@ function SavedChat({ row }: { row: SideChatRow }) {
     </View>
   );
 }
-
-const renderChat = ({ item }: { item: SideChatRow }) => <SavedChat row={item} />;
 
 export function UnavailableHistory({
   target,
@@ -120,45 +119,45 @@ export function UnavailableHistory({
           ),
           workspaceId,
         };
+  const copyLink = address ? <CopySessionLink address={address} title={subject} /> : null;
   return (
     <Screen inlineHeader={Platform.OS === "android"}>
       {Platform.OS === "android" ? (
-        <InlineStackHeader title={<RouteSessionTitle title={subject} task={false} />} />
+        <InlineStackHeader
+          title={<RouteSessionTitle title={subject} task={false} />}
+          right={copyLink}
+        />
       ) : (
-        <Stack.Screen options={{ title: subject, headerTitle: subject, headerRight: () => null }} />
+        <Stack.Screen
+          options={{ title: subject, headerTitle: subject, headerRight: () => copyLink }}
+        />
       )}
-      <FlashList
-        data={chats.all}
-        keyExtractor={(row) => row.sideChat.id}
-        renderItem={renderChat}
-        contentContainerStyle={[styles.content, { paddingBottom: end }]}
-        ListHeaderComponent={
-          <View style={styles.heading}>
-            <View style={styles.subject}>
-              <Text variant="headline" selectable style={styles.title}>
-                {subject}
-              </Text>
-              {address ? <CopySessionLink address={address} title={subject} /> : null}
-            </View>
-            <Callout tone="warning" title={notice.title} message={notice.message} />
-            <SavedDraft identity={identity} taskId={taskId} />
-            {chats.all.length ? <Text variant="headline">Side chats</Text> : null}
-          </View>
-        }
-      />
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: end }]}>
+        <RunnerProblem runner={runner.runner} title={notice.title} message={notice.message} />
+        <SavedDraft identity={identity} taskId={taskId} />
+        {chats.all.length ? <Text variant="headline">Side chats</Text> : null}
+        {chats.all.map((row) => (
+          <SavedChat key={row.sideChat.id} row={row} />
+        ))}
+      </ScrollView>
     </Screen>
   );
 }
+
 const styles = StyleSheet.create((theme) => ({
   subject: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
   title: { flex: 1 },
-  content: { padding: theme.layout.screenPadding },
-  heading: { gap: theme.space.lg },
-  child: { marginTop: theme.space.lg },
+  content: {
+    flexGrow: 1,
+    gap: theme.space.lg,
+    paddingHorizontal: theme.layout.screenPadding,
+  },
   group: {
     gap: theme.space.sm,
     padding: theme.space.md,
     borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.desktop.border,
     backgroundColor: theme.desktop.card,
   },
 }));

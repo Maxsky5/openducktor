@@ -136,13 +136,9 @@ export const writeWorkspaceListToQuery = (
   queryClient: QueryClient,
   recordsOrUpdater: WorkspaceRecordUpdate,
 ): void => {
-  void queryClient.cancelQueries(
-    {
-      queryKey: workspaceQueryKeys.list(),
-      exact: true,
-    },
-    { revert: false },
-  );
+  // A host event can start a read before the result of the command arrives. The default cancel
+  // leaves no error on the query.
+  void queryClient.cancelQueries({ queryKey: workspaceQueryKeys.list(), exact: true });
   const catalog = queryClient.getQueryData<WorkspaceCatalog>(workspaceQueryKeys.catalog());
   const records = Array.isArray(recordsOrUpdater)
     ? recordsOrUpdater
@@ -158,13 +154,7 @@ export const writeWorkspaceCatalogToQuery = (
   queryClient: QueryClient,
   catalog: WorkspaceCatalog,
 ): void => {
-  void queryClient.cancelQueries(
-    {
-      queryKey: workspaceQueryKeys.catalog(),
-      exact: true,
-    },
-    { revert: false },
-  );
+  void queryClient.cancelQueries({ queryKey: workspaceQueryKeys.catalog(), exact: true });
   queryClient.setQueryData<WorkspaceCatalog>(workspaceQueryKeys.catalog(), catalog);
   queryClient.setQueryData<WorkspaceRecord[]>(workspaceQueryKeys.list(), catalog.openWorkspaces);
 };

@@ -7,70 +7,25 @@ import {
 import { useState } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import { Button } from "@/ui/button";
-import { IconButton } from "@/ui/icon-button";
 import { Text } from "@/ui/text";
 import { SegmentedControl } from "@/ui/fields";
 import { Callout } from "@/ui/callout";
 import { InPlaceSheet } from "@/ui/in-place-sheet";
-import { DividedCard, SettingsSection } from "@/ui/settings-layout";
+import { SettingsSection } from "@/ui/settings-layout";
 import { StatusPill } from "@/ui/status-pill";
+import { RegistrationValue } from "./registration-value";
 
 type Issued = NonNullable<Manage["issued"]>;
 
-export function RegistrationValue({ value, secret = false }: { value: string; secret?: boolean }) {
-  const { copyText } = useClipboardCopy();
-  const [visible, setVisible] = useState(false);
-  const hidden = secret && !visible;
-  return (
-    <DividedCard>
-      <View style={styles.valueRow}>
-        <View style={styles.value}>
-          <Text
-            variant="monoSmall"
-            selectable={!hidden}
-            accessibilityLabel={hidden ? "Token hidden" : undefined}
-          >
-            {hidden ? "•••• •••• ••••" : value}
-          </Text>
-        </View>
-        {secret && (
-          <IconButton
-            icon="eye"
-            size={18}
-            selected={visible}
-            color={visible ? "tint" : "secondaryLabel"}
-            accessibilityLabel={visible ? "Hide token" : "Show token"}
-            onPress={() => setVisible(!visible)}
-          />
-        )}
-        <IconButton
-          icon="copy"
-          size={18}
-          accessibilityLabel={secret ? "Copy token" : "Copy command"}
-          onPress={() =>
-            void copyText(value, {
-              copied: secret ? "Token copied." : "Command copied.",
-              failed: secret ? "The token was not copied." : "The command was not copied.",
-            })
-          }
-        />
-      </View>
-    </DividedCard>
-  );
-}
+export const tokenExpiry = (expiresAtMs: number) =>
+  `Expires at ${new Date(expiresAtMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
 
-function RegistrationSteps({ issued, waiting }: { issued: Issued; waiting: boolean }) {
+function RegistrationSteps({ issued }: { issued: Issued }) {
   const [launcher, setLauncher] = useState<RunnerLauncher>("npx");
   const { warning, command, installHint } = runnerRegistration(issued.serverUrl, launcher);
   return (
     <View style={styles.content}>
-      {waiting && (
-        <View style={styles.waiting}>
-          <StatusPill label="Waiting for connection" busy variant="secondary" />
-        </View>
-      )}
       <SettingsSection
         title="1. Run on the other computer"
         description="Requires Git and Node.js 24.14 or later."
@@ -83,23 +38,23 @@ function RegistrationSteps({ issued, waiting }: { issued: Issued; waiting: boole
         />
         {warning && <Callout tone="warning" message={warning} size="sm" />}
         <RegistrationValue value={command} />
-        <Text variant="footnote" tone="secondary">
+        <Text variant="footnote" tone="tertiary">
           {installHint}
+          {issued.targetRunnerId ? " Use the original runner profile and data folder." : null}
         </Text>
-        {issued.targetRunnerId && (
-          <Text variant="footnote">Use the original runner profile and data folder.</Text>
-        )}
       </SettingsSection>
       <SettingsSection
         title="2. Paste the token"
         trailing={
-          <Text variant="footnote" tone="secondary">
-            Expires at {new Date(issued.expiresAtMs).toLocaleTimeString()}
+          <Text variant="footnote" tone="tertiary">
+            {tokenExpiry(issued.expiresAtMs)}
           </Text>
         }
-        description="The terminal hides your input. Press Enter and leave it open."
       >
         <RegistrationValue value={issued.token} secret />
+        <Text variant="footnote" tone="tertiary">
+          The terminal hides your input. Press Enter and leave it open.
+        </Text>
       </SettingsSection>
     </View>
   );
@@ -118,16 +73,24 @@ export function RunnerRegistrationSheet({
   return (
     <InPlaceSheet
       visible={!!issued}
-      title={issued?.targetRunnerId ? "Reconnect your runner" : "Connect a runner"}
+      title={issued?.targetRunnerId ? "Reconnect runner" : "Connect a runner"}
+      intro={
+        issued && !result && !failed ? (
+          <View style={styles.waiting}>
+            <StatusPill label="Waiting for connection" busy variant="secondary" />
+          </View>
+        ) : null
+      }
       onClose={dismissToken}
       closeControl={false}
       footer={
         <View style={styles.status}>
-          <Button variant="outline" icon="x" label="Close" onPress={dismissToken} />
+          <Button variant="outline" icon="x" label="Close" size="lg" onPress={dismissToken} />
           {connected && onSelect && (
             <Button
               icon="folder-git"
               label="Set up repositories"
+              size="lg"
               onPress={() => {
                 dismissToken();
                 onSelect(connected.runnerId);
@@ -154,7 +117,7 @@ export function RunnerRegistrationSheet({
           message={result.message}
         />
       ) : issued ? (
-        <RegistrationSteps key={issued.tokenId} issued={issued} waiting={!failed} />
+        <RegistrationSteps key={issued.tokenId} issued={issued} />
       ) : null}
     </InPlaceSheet>
   );
@@ -162,15 +125,7 @@ export function RunnerRegistrationSheet({
 
 const styles = StyleSheet.create((theme) => ({
   content: { gap: theme.space.xl },
-  waiting: { alignItems: "center" },
-  valueRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingStart: theme.space.md,
-    paddingEnd: theme.space.xs,
-    paddingVertical: theme.space.sm,
-  },
-  value: { flex: 1, paddingEnd: theme.space.xs },
+  waiting: { alignItems: "flex-start", paddingHorizontal: theme.space.xs },
   status: {
     flex: 1,
     flexDirection: "row",

@@ -99,7 +99,7 @@ export function CardPrimaryAction({
   const { appearance } = primary;
   const control = [
     styles.control,
-    !expanded && styles.compactControl,
+    expanded ? styles.expandedControl : styles.compactControl,
     styles[CONTROL_STYLES[appearance]],
   ];
   const container = [styles.primary, expanded && styles.expandedPrimary];
@@ -286,11 +286,12 @@ const styles = StyleSheet.create((theme) => ({
   shrink: { flexShrink: 1 },
   primary: { flexShrink: 1 },
   expandedPrimary: { flex: 1, minWidth: 0 },
+  // The control is as wide as its content, so a rounded width would wrap the icon above the label.
   compactControl: { maxWidth: 210 },
+  expandedControl: { flexWrap: "wrap" },
   control: {
     minHeight: CONTROL_HEIGHT,
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "center",
     alignContent: "center",
     gap: 6,

@@ -1,14 +1,23 @@
+import { runnersForDisplay } from "@openducktor/core";
+import { runnerBlockReason } from "@openducktor/frontend-core/connection/runner-selection";
 import {
   TEST_RUNNER_ID,
+  testRunnersList,
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionRecord, WorkspaceRecord, WorkspaceSession } from "@openducktor/contracts";
+import type {
+  AgentSessionRecord,
+  RunnersListResult,
+  WorkspaceRecord,
+  WorkspaceSession,
+} from "@openducktor/contracts";
 import {
   chatFeedbackTarget,
+  checkoutUnavailable,
   findChatRecord,
   type OwnerRead,
   pickFeedbackBuilder,
@@ -213,6 +222,76 @@ describe("chat owner resolution", () => {
       blockedReason: null,
       retry: null,
     });
+  });
+});
+
+describe("repository folder of an owner", () => {
+  const unlinked = { workspaceName: "Repo", checkouts: [] };
+  // The host keeps the link of a runner without its folder while the runner cannot report it.
+  const linked = {
+    workspaceName: "Repo",
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: null }],
+  };
+  const runnerOf = (
+    status: RunnersListResult["runners"][number]["status"],
+    checkouts: WorkspaceRecord["checkouts"],
+  ) => {
+    const list = testRunnersList();
+    const display = runnersForDisplay({
+      ...list,
+      runners: [{ ...list.runners[0]!, displayName: "Laptop B", status }],
+    });
+    return {
+      runnerId: TEST_RUNNER_ID,
+      runner: display.runners[0]!,
+      reason: runnerBlockReason(display, TEST_RUNNER_ID, { workspaceId: "ws-1", checkouts }),
+      isPending: false,
+    };
+  };
+
+  test("names the linked runner that is not online", () => {
+    const offline = runnerOf("offline", linked.checkouts);
+    expect(checkoutUnavailable(linked, offline)).toEqual({
+      status: "error",
+      title: "Laptop B is offline",
+      message: "Reconnect the runner to open this view.",
+      canRetry: false,
+      offlineRunner: offline.runner,
+    });
+    expect(checkoutUnavailable(linked, runnerOf("recovering", linked.checkouts))).toEqual({
+      status: "error",
+      title: "Repository Folder Unavailable",
+      message: "Laptop B is recovering. Wait for session recovery to finish.",
+      canRetry: false,
+    });
+  });
+
+  test("asks to check a folder that an online runner does not report", () => {
+    expect(checkoutUnavailable(linked, runnerOf("online", linked.checkouts))).toEqual({
+      status: "error",
+      title: "Repository Folder Unavailable",
+      message: "Check the repository folder on Laptop B under Runners.",
+      canRetry: true,
+    });
+  });
+
+  test("asks for a repository folder only without a link", () => {
+    expect(checkoutUnavailable(unlinked, runnerOf("offline", []))).toMatchObject({
+      status: "error",
+      title: "Repository Folder Missing",
+      canRetry: true,
+    });
+  });
+
+  test("waits for the runners before it names a problem", () => {
+    expect(
+      checkoutUnavailable(linked, {
+        runnerId: TEST_RUNNER_ID,
+        runner: undefined,
+        reason: "Loading runners…",
+        isPending: true,
+      }),
+    ).toEqual({ status: "loading", label: "Loading the runner" });
   });
 });
 

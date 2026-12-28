@@ -28,7 +28,7 @@ export const localFiles: LocalFileSystem = {
     draftDirectory().create({ intermediates: true, idempotent: true });
     const destination = draftFile(digest);
     if (fromUri) await new File(fromUri).copy(destination);
-    else if (base64 !== null) destination.write(base64, { encoding: "base64" });
+    else if (base64 !== null) await destination.write(base64, { encoding: "base64" });
     else throw new Error("Add the missing file again.");
   },
   async removeDraft(digest) {

@@ -396,15 +396,17 @@ export function DiagnosticsWorkspaceGroup({
               <Text weight="medium" numberOfLines={1}>
                 {workspace.name}
               </Text>
-              <Text
-                variant="monoSmall"
-                tone="tertiary"
-                numberOfLines={1}
-                ellipsizeMode="middle"
-                selectable
-              >
-                {workspace.path}
-              </Text>
+              {workspace.path ? (
+                <Text
+                  variant="monoSmall"
+                  tone="tertiary"
+                  numberOfLines={1}
+                  ellipsizeMode="middle"
+                  selectable
+                >
+                  {workspace.path}
+                </Text>
+              ) : null}
             </View>
           </View>
         }

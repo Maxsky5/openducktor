@@ -1,4 +1,6 @@
+import { canSelectRunner, runnerNotice } from "@openducktor/frontend-core/queries/runners";
 import { RunnerField } from "@/features/runners/runner-field";
+import { RunnerProblem } from "@/features/runners/runner-problem";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { useSessionStartMcpState } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
 import {
@@ -226,6 +228,15 @@ export function SessionStartForm({
     });
   };
 
+  // The runner of a task cannot change, so an offline one leaves nothing to choose.
+  const runnerProblem =
+    model.runnerChoice?.reason && !canSelectRunner(model.runnerChoice)
+      ? runnerNotice(model.runnerChoice, {
+          title: "Runner unavailable",
+          offline: "Reconnect the runner to start a session.",
+        })
+      : null;
+
   const choosesTargetBranch = sections.targetBranch && model.onSelectTargetBranch !== undefined;
 
   return (
@@ -258,7 +269,9 @@ export function SessionStartForm({
     >
       <StartNotices model={model} branchesFailure={choosesTargetBranch ? branchesFailure : null} />
       <FormBody>
-        {model.runnerChoice ? (
+        {runnerProblem ? (
+          <RunnerProblem runner={model.runnerChoice?.runner} {...runnerProblem} />
+        ) : model.runnerChoice ? (
           <RunnerField
             choice={model.runnerChoice}
             disabled={busy}

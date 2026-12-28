@@ -10,7 +10,7 @@ import { HostValidationError } from "../effect/host-errors";
 export const missingCheckout = (workspaceId: string) =>
   new HostValidationError({
     field: "workspaceId",
-    message: `Workspace ${workspaceId} has no checkout on the selected runner. Attach its checkout in Settings before continuing.`,
+    message: `Workspace ${workspaceId} has no checkout on the selected runner. Set up the repository under Runners before continuing.`,
   });
 
 /** Require a checkout for operations that use files on the selected runner. */

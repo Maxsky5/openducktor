@@ -155,7 +155,7 @@ function ModelPickerContent({
   runnerId: string | null;
   picker: ModelPicker;
   disabled: boolean;
-  onChoose: (value: ModelPickerValue) => void;
+  onChoose: ((value: ModelPickerValue) => void) | undefined;
 }): ReactElement {
   const { rows } = picker;
   const valuesByKey = useMemo(
@@ -165,7 +165,7 @@ function ModelPickerContent({
   const choose = useCallback(
     (key: string) => {
       const value = valuesByKey.get(key);
-      if (value) onChoose(value);
+      if (value) onChoose?.(value);
     },
     [onChoose, valuesByKey],
   );
@@ -194,13 +194,13 @@ function ModelPickerContent({
       ) : (
         <ModelRow
           row={item}
-          disabled={disabled}
+          disabled={disabled || (!onChoose && favoriteDisabledReason !== null)}
           favoriteDisabledReason={favoriteDisabledReason}
-          onSelect={choose}
+          onSelect={onChoose ? choose : toggle}
           onToggleFavorite={toggle}
         />
       ),
-    [choose, disabled, favoriteDisabledReason, toggle],
+    [choose, disabled, favoriteDisabledReason, onChoose, toggle],
   );
   // A browsed list opens at the selected model, with the rows above it in view.
   const initialIndex = useMemo(
@@ -258,6 +258,7 @@ function ModelPickerContent({
  * adds or removes a favorite. A choice closes the sheet.
  */
 export function ModelPickerSheet({
+  title = "Model",
   runnerId,
   visible,
   runtimes,
@@ -268,6 +269,7 @@ export function ModelPickerSheet({
   onChoose,
   onClose,
 }: {
+  title?: string;
   runnerId: string | null;
   visible: boolean;
   /** One runtime shows its models without a choice of runtime. */
@@ -279,14 +281,15 @@ export function ModelPickerSheet({
   lock?: ModelPickerLock | null | undefined;
   /** True while a choice cannot apply, such as while the host connection is down. */
   disabled?: boolean | undefined;
-  onChoose: (value: ModelPickerValue) => void;
+  /** Without it, the sheet edits the favorites: a row does the same as its star. */
+  onChoose?: ((value: ModelPickerValue) => void) | undefined;
   onClose: () => void;
 }): ReactElement {
   const runtimesPending = useAreRuntimesPending(runnerId);
   const picker = useModelPicker({ visible, runtimes, selection, favorites, lock });
   const choose = useCallback(
     (value: ModelPickerValue) => {
-      onChoose(value);
+      onChoose?.(value);
       onClose();
     },
     [onChoose, onClose],
@@ -294,7 +297,7 @@ export function ModelPickerSheet({
   return (
     <InPlaceSheet
       visible={visible}
-      title="Model"
+      title={title}
       onClose={onClose}
       scrolls={false}
       padded={false}
@@ -313,7 +316,7 @@ export function ModelPickerSheet({
           runnerId={runnerId}
           picker={picker}
           disabled={disabled}
-          onChoose={choose}
+          onChoose={onChoose && choose}
         />
       )}
     </InPlaceSheet>

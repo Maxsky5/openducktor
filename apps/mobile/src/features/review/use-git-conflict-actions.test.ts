@@ -68,6 +68,7 @@ const taskOwner = (refresh: GitRefresh): CheckedOutWorkOwner => ({
   key: "task-1",
   workspace: createWorkspaceRecordFixture(),
   checkout: testWorkspaceCheckout(),
+  checkoutState: null,
   title: "Fix parser",
   task: createTaskCardFixture({ id: "task-1" }),
   record: null,

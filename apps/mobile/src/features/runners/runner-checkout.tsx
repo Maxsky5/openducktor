@@ -1,8 +1,4 @@
-import {
-  agentModelFavoriteKey,
-  type WorkspaceRecord,
-  type RunnerSummary,
-} from "@openducktor/contracts";
+import type { RunnerSummary, WorkspaceRecord } from "@openducktor/contracts";
 import {
   useRunnerFolderSettings,
   hasRepositoryTrustSettings,
@@ -12,79 +8,37 @@ import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/works
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
 import { type PropsWithChildren, useState } from "react";
+import { View } from "react-native";
+import { StyleSheet } from "react-native-unistyles";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
-import { useModelFavorites } from "@/features/model-picker/use-model-favorites";
 import { WorkspaceTile } from "@/features/workspaces/workspace-tile";
 import { routes } from "@/navigation/routes";
 import { Button } from "@/ui/button";
+import { LoadingState } from "@/ui/states";
 import { Text } from "@/ui/text";
-
 import { Callout } from "@/ui/callout";
 import { InPlaceSheet } from "@/ui/in-place-sheet";
-import type { IconName } from "@/ui/icon";
+import { Icon, type IconName } from "@/ui/icon";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { DividedCard, SettingsIconTile, SettingsRow, SettingsSection } from "@/ui/settings-layout";
 
 import { CheckoutTrust } from "./checkout-trust";
+import { RepositoryFolder, WorktreeFolder } from "./runner-folders";
 import { RunnerOverrides } from "./runner-overrides";
 import { WorkspaceVariables } from "./workspace-variables";
 import { CheckoutForm } from "./checkout-form";
-
-function Favorites({ runner, disabled }: { runner: RunnerSummary; disabled: boolean }) {
-  const state = useModelFavorites(runner.runnerId);
-  const error = state.readError ?? state.mutationError;
-  if (!error && !state.favorites?.length) return null;
-  return (
-    <DividedCard>
-      <CheckoutSettingsLink
-        title="Favorite models"
-        description={error ?? `Saved on ${runner.displayName}`}
-        icon="star"
-        busy={disabled || state.isMutationPending}
-      >
-        <SettingsSection
-          title={runner.displayName}
-          description="Removing a favorite updates all devices that use this computer."
-        >
-          {error ? (
-            <Callout tone="destructive" title="Favorites unavailable" message={error} />
-          ) : null}
-          <DividedCard>
-            {state.favorites?.map((model) => (
-              <SettingsRow
-                key={agentModelFavoriteKey(model)}
-                title={model.modelId}
-                description={`${model.providerId} · ${model.runtimeProfileId ?? model.runtimeKind}`}
-                trailing={
-                  <Button
-                    command
-                    size="sm"
-                    icon="trash"
-                    label="Remove"
-                    disabled={disabled || !state.canMutate}
-                    variant="plain"
-                    onPress={() => state.toggleFavorite(model, [model])}
-                  />
-                }
-              />
-            ))}
-          </DividedCard>
-        </SettingsSection>
-      </CheckoutSettingsLink>
-    </DividedCard>
-  );
-}
+import { RunnerFavorites } from "./runner-favorites";
+import { RunnerHeading } from "./runner-field";
+import { ReconnectGuide } from "./runner-problem";
 
 function CheckoutSettingsLink({
   title,
-  description,
   busy,
   disabled = false,
   icon,
   children,
 }: PropsWithChildren<{
   title: string;
-  description: string;
   busy: boolean;
   disabled?: boolean;
   icon: IconName;
@@ -94,7 +48,6 @@ function CheckoutSettingsLink({
     <>
       <SettingsRow
         title={title}
-        description={description}
         leading={<SettingsIconTile icon={icon} />}
         onPress={
           busy || disabled
@@ -124,7 +77,7 @@ function useCheckoutSettings(workspace: WorkspaceRecord, runner: RunnerSummary) 
   return { ...settings, review: settings.read.data, config };
 }
 
-function ReadError({
+export function ReadError({
   title,
   error,
   onRetry,
@@ -148,70 +101,73 @@ function ReadError({
 function RepositorySettingsCard({
   settings,
   workspaceId,
-  displayName,
+  runner,
   busy,
 }: {
   settings: ReturnType<typeof useCheckoutSettings>;
   workspaceId: string;
-  displayName: string;
+  runner: RunnerSummary;
   busy: boolean;
 }) {
-  const { scope, review, read, config, unavailable } = settings;
+  const { scope, folder, review, read, config, unavailable } = settings;
+  const { displayName } = runner;
+  // An offline runner does not report its folder. The workspace defaults stay open for edits.
+  const online = runner.status === "online";
   const checkout = review && scope ? { scope, review, displayName } : null;
   const refreshing = read.isFetching || busy;
   const active = unavailable ? null : checkout;
+  const folderProps = {
+    workspaceId,
+    runnerName: displayName,
+    disabled: busy || !!unavailable,
+  };
   return (
     <DividedCard>
-      <SettingsRow
-        leading={<SettingsIconTile icon="folder-git" />}
-        title={`Folder on ${displayName}`}
-        detail={
-          <Text variant="monoSmall" tone="secondary" selectable>
-            {settings.folder?.repoPath ?? "Folder unavailable"}
-          </Text>
-        }
-      />
-      {active && hasRepositoryTrustSettings(active.review) && (
-        <CheckoutTrust
-          key={`trust:${active.scope.repoPath}`}
-          review={active.review}
-          scope={active.scope}
-          name={displayName}
-          refreshing={refreshing}
-          retry={() => void read.refetch()}
-        />
-      )}
-      {checkout && (
+      {(folder || online) && <RepositoryFolder {...folderProps} checkout={folder} />}
+      {folder && <WorktreeFolder {...folderProps} checkout={folder} />}
+      {(folder || online) && (
         <CheckoutSettingsLink
-          key={`actions:${checkout.scope.repoPath}`}
+          key={`actions:${scope?.repoPath}`}
           title="Actions and worktrees"
-          description={unavailable ?? "Commands and files for new worktrees"}
           icon="sliders"
           busy={busy}
-          disabled={!!unavailable}
+          disabled={!active}
         >
-          <RunnerOverrides
-            runnerName={displayName}
-            unavailable={unavailable}
-            scope={checkout.scope}
-            review={checkout.review}
-            refreshing={refreshing}
-          />
+          {checkout && (
+            <RunnerOverrides
+              runnerName={displayName}
+              unavailable={unavailable}
+              scope={checkout.scope}
+              review={checkout.review}
+              refreshing={refreshing}
+            />
+          )}
         </CheckoutSettingsLink>
       )}
-      {config.data && (
-        <CheckoutSettingsLink
-          title="Environment variables"
-          description={active ? "Values for terminals and commands" : "Workspace defaults only"}
-          icon="terminal"
-          busy={busy}
-        >
+      <CheckoutSettingsLink
+        title="Environment variables"
+        icon="terminal"
+        busy={busy}
+        disabled={!config.data || (!unavailable && read.isPending)}
+      >
+        {config.data && (
           <WorkspaceVariables
             server={{ kind: "server", workspaceId, values: config.data.environment }}
             runner={active && { kind: "runner", ...active }}
             disabled={refreshing || config.isFetching}
           />
-        </CheckoutSettingsLink>
+        )}
+      </CheckoutSettingsLink>
+      {/* The review decides if the repository needs trust, so its row comes last and moves nothing. */}
+      {active && hasRepositoryTrustSettings(active.review) && (
+        <CheckoutTrust
+          key={`trust:${active.scope.repoPath}`}
+          review={active.review}
+          scope={active.scope}
+          runner={runner}
+          refreshing={refreshing}
+          retry={() => void read.refetch()}
+        />
       )}
     </DividedCard>
   );
@@ -219,30 +175,27 @@ function RepositorySettingsCard({
 
 function CheckoutOptions({ runner, workspace, busy }: CheckoutProps) {
   const settings = useCheckoutSettings(workspace, runner);
-  const { scope, unavailable, review, read, config } = settings;
+  const { unavailable, review, read, config } = settings;
   const online = runner.status === "online";
   return (
     <>
-      {unavailable && (
-        <Callout
-          tone="warning"
-          title={online ? "Folder unavailable" : "Computer unavailable"}
-          message={unavailable}
-        />
-      )}
-      {settings.binding ? (
-        <RepositorySettingsCard
-          settings={settings}
-          workspaceId={workspace.workspaceId}
-          displayName={runner.displayName}
-          busy={busy}
-        />
-      ) : (
-        online && <CheckoutForm runner={runner} workspace={workspace} git={config.data?.git} />
-      )}
-      {scope && !unavailable && read.isPending && (
-        <Text tone="secondary">Reading repository settings…</Text>
-      )}
+      <View style={styles.section}>
+        <RunnerHeading runner={runner} />
+        <ReconnectGuide runner={runner} />
+        {unavailable && runner.status !== "offline" && (
+          <Callout tone="warning" title="Folder unavailable" message={unavailable} />
+        )}
+        {settings.binding ? (
+          <RepositorySettingsCard
+            settings={settings}
+            workspaceId={workspace.workspaceId}
+            runner={runner}
+            busy={busy}
+          />
+        ) : (
+          online && <CheckoutForm runner={runner} workspace={workspace} git={config.data?.git} />
+        )}
+      </View>
       {!unavailable && (
         <ReadError
           title="Cannot read repository settings"
@@ -277,14 +230,14 @@ export function RunnerRepositories({ runner, busy }: RunnerProps) {
   const create = online && (
     <Button
       size="sm"
-      variant="plain"
+      variant="outline"
       disabled={busy}
       icon="plus"
       label="New workspace"
       onPress={() => router.push(routes.runnerRepository(runner.runnerId))}
     />
   );
-  if (isLoading) return <Text tone="secondary">Loading repositories…</Text>;
+  if (isLoading) return <LoadingState label="Loading repositories" />;
   if (error)
     return <Callout tone="destructive" title="Could not read repositories" message={error} />;
   return (
@@ -300,24 +253,30 @@ export function RunnerRepositories({ runner, busy }: RunnerProps) {
                   title={workspaceName}
                   leading={<WorkspaceTile workspace={workspace} />}
                   detail={
-                    linked && (
+                    linked &&
+                    (folder || online) && (
                       <Text
                         variant="monoSmall"
-                        tone="secondary"
+                        tone="tertiary"
                         numberOfLines={1}
-                        ellipsizeMode="middle"
+                        ellipsizeMode="head"
                       >
                         {folder?.repoPath ?? "Folder unavailable"}
                       </Text>
                     )
                   }
                   trailing={
-                    !linked && (
-                      <Text variant="subhead" weight="medium" tone={online ? "tint" : "secondary"}>
-                        {online ? "Set up" : "Not set up"}
-                      </Text>
+                    !linked &&
+                    online && (
+                      <View style={styles.link}>
+                        <Icon name="link-2" size={14} color="tint" />
+                        <Text variant="subhead" weight="medium" tone="tint">
+                          Link
+                        </Text>
+                      </View>
                     )
                   }
+                  accessibilityLabel={linked ? workspaceName : `Link repository ${workspaceName}`}
                   accessibilityHint={
                     linked
                       ? "View the folder and settings on this computer."
@@ -338,7 +297,7 @@ export function RunnerRepositories({ runner, busy }: RunnerProps) {
           <CheckoutForm runner={runner} />
         </SettingsSection>
       ) : null}
-      <Favorites runner={runner} disabled={busy} />
+      <RunnerFavorites runner={runner} disabled={busy} />
     </>
   );
 }
@@ -351,7 +310,7 @@ export function RunnerRepository({
   const { workspaces, error, isLoading } = useMobileWorkspaces();
   const router = useRouter();
   const workspace = workspaces.find((row) => row.workspaceId === workspaceId);
-  if (isLoading) return <Text tone="secondary">Loading repository…</Text>;
+  if (isLoading) return <LoadingState label="Loading repository" />;
   if (error)
     return <Callout tone="destructive" title="Could not read repository" message={error} />;
   if (workspaceId && !workspace) {
@@ -374,6 +333,7 @@ export function RunnerRepository({
     return (
       <>
         <Stack.Screen options={{ title: "New workspace" }} />
+        <RunnerHeading runner={runner} />
         <CheckoutForm runner={runner} onCreated={(id) => router.setParams({ workspaceId: id })} />
       </>
     );
@@ -390,3 +350,8 @@ export function RunnerRepository({
     </>
   );
 }
+
+const styles = StyleSheet.create((theme) => ({
+  section: { gap: theme.space.lg },
+  link: { flexDirection: "row", alignItems: "center", gap: theme.space.xs },
+}));

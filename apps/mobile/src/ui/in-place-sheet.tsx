@@ -34,7 +34,10 @@ export type InPlaceSheetProps = PropsWithChildren<{
   background?: "grouped" | "surface" | undefined;
   /** Presents the native iOS sheet immediately. Dismissal still uses the native slide. */
   opensImmediately?: boolean | undefined;
-  /** Lets the screen below an iOS sheet navigate during dismissal. */
+  /**
+   * Presents the iOS sheet in its own window. The screen below can then navigate during the
+   * dismissal, and a sheet of the app root opens above a route sheet, which UIKit refuses otherwise.
+   */
   separateIOSWindow?: boolean | undefined;
   /** The sheet finished opening. Android opens the keyboard for a field only after this. */
   onShow?: (() => void) | undefined;

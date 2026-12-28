@@ -5,6 +5,7 @@ import {
   settingsSnapshotSaveInputSchema,
   type AgentModelDefault,
   type AgentRuntimesPatch,
+  type RunnerWorkspaceRef,
   type RuntimeKind,
   type RuntimeProfileSettings,
   type SettingsSnapshotSaveInput,
@@ -292,6 +293,17 @@ const withoutCheckoutEdits = (edits: SettingsSnapshotSaveInput): SettingsSnapsho
         ),
       };
 
+/**
+ * The binding of a checkout whose folders a save changes. The runner holds the folders, so only
+ * the event of this binding tells the other clients to read the workspaces again.
+ */
+const changedFolderBinding = (edits: SettingsSnapshotSaveInput): RunnerWorkspaceRef | undefined => {
+  for (const [workspaceId, { checkout }] of Object.entries(edits.workspaces ?? {}))
+    if (checkout && (checkout.repoPath !== undefined || checkout.worktreeBasePath !== undefined))
+      return { workspaceId, runnerId: checkout.runnerId };
+  return undefined;
+};
+
 /** The next checkout of each workspace whose checkout a save edits. */
 const editedCheckoutsOf = (
   edits: SettingsSnapshotSaveInput,
@@ -400,6 +412,7 @@ export const saveSettingsSnapshotWith = <A, E>(
             );
           },
           Object.keys(edits.workspaces ?? {}),
+          changedFolderBinding(edits),
         )
         .pipe(
           Effect.mapError((cause) =>

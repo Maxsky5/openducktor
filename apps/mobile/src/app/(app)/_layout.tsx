@@ -232,6 +232,7 @@ export default function AppLayout(): ReactElement {
           <Stack.Screen name="work/documents" options={detailScreenOptions} />
           <Stack.Screen name="work/terminal" options={{ animation: "none" }} />
           <Stack.Screen name="workspace-switcher" options={sheetOptions("Workspaces")} />
+          <Stack.Screen name="link-runner" options={fullSheetOptions("Link another runner")} />
           <Stack.Screen name="new-task" options={fullSheetOptions("New Task")} />
           <Stack.Screen name="edit-task" options={fullSheetOptions("Edit Task")} />
           <Stack.Screen name="import-issues" options={fullSheetOptions("Import Issues")} />

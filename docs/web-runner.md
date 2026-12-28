@@ -66,11 +66,11 @@ In **New workspace**, select **Clone**. Select **Paste URL** for an HTTPS or SSH
 | GitLab | An account saved in OpenDucktor. The list shows the name and instance of each account. If none is saved, connect one before the search. See [what you need](../apps/docs-website/content/git-and-pull-requests/gitlab.mdx#before-you-start). | Search projects that the account belongs to on its instance. An `http://` instance has no search. Paste the SSH address instead. |
 | Azure DevOps Services | The connection of an open workspace, after you select **Allow and search**, or a **New connection**. Both allow the search of one organization and the reuse for the new workspace. See [how to reuse an account](../apps/docs-website/content/git-and-pull-requests/azure-devops.mdx#search). | Search the repositories of one organization. For Azure DevOps Server, paste the Git address. |
 
-Select the repository and check its address and destination folder. If the provider supplies an SSH address, you can switch between HTTPS and SSH. Select **Clone on** with the runner name.
+Select the repository and check its address and destination folder. If the provider supplies an SSH address, you can switch between HTTPS and SSH. Select **Clone**.
 
 ### Set up a repository on a computer
 
-To use another computer for the same workspace, turn on **Link another runner after creation** in **Workspace details**. For an existing workspace, right-click its icon and select **Link another runner**. The link does not change the current runner of the workspace. You can also start from Settings.
+To use another computer for the same workspace, turn on **Link another runner after creation** in **Workspace details**. For an existing workspace, right-click its icon and select **Link another runner**. The link does not change the current runner of the workspace. You can also start from Settings. On mobile, use the steps in [Runners](../apps/mobile/README.md#runners).
 
 1. Open **Settings** and select **Runners**. If the list shows more than one computer, select the computer that will run the work.
 2. Select **Link repository** next to the workspace. In **Existing folder**, open the Git repository and select **Link folder**. To get a new copy, select **Clone**. This option uses the Git provider of the workspace. For a self-managed GitLab instance or Azure DevOps Server, it clones over HTTPS only. To use SSH there, clone the repository on that computer, then select **Existing folder**.

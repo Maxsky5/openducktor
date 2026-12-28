@@ -6,7 +6,6 @@ import { HostConnectionState, useHostUnavailable } from "@/host-session/host-con
 import { routes } from "@/navigation/routes";
 import { Button } from "@/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/ui/states";
-import { workspaceCheckoutMissingFailure } from "./workspace-checkout-missing";
 
 export function NoOpenWorkspaceState(): ReactElement {
   const router = useRouter();
@@ -14,11 +13,11 @@ export function NoOpenWorkspaceState(): ReactElement {
     <EmptyState
       icon="folder-open"
       title="No Open Workspace"
-      message="Select a runner to open a Git folder or clone a repository."
+      message="Open a Git folder or clone a repository."
       action={
         <Button
           label="Open Runners"
-          icon="arrow-right"
+          icon="server"
           variant="tinted"
           onPress={() => router.push(routes.runners())}
         />
@@ -72,27 +71,6 @@ export function OtherWorkspaceState(): ReactElement {
       icon="link-off"
       title="Another Workspace Is Selected"
       message="This sheet belongs to another workspace. Close it, select that workspace, and open the sheet again."
-    />
-  );
-}
-
-/**
- * A view that reads the repository folder of a workspace that has none on the host. Check Again
- * reads the workspaces again, so the view shows when the host lists the folder.
- */
-export function WorkspaceCheckoutMissingState({
-  workspace,
-}: {
-  workspace: Pick<WorkspaceRecord, "workspaceName">;
-}): ReactElement {
-  const { refreshWorkspaces } = useMobileWorkspaces();
-  const failure = workspaceCheckoutMissingFailure(workspace.workspaceName);
-  return (
-    <ErrorState
-      title={failure.title}
-      message={failure.message}
-      onRetry={refreshWorkspaces}
-      retryLabel="Check Again"
     />
   );
 }

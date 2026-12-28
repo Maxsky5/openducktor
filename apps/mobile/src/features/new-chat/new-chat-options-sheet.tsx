@@ -28,7 +28,7 @@ import {
   worktreeFolderName,
 } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-worktree-rules";
 import { type ReactElement, useMemo, useState } from "react";
-import { ScrollView } from "react-native";
+import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { BranchPickerSheet } from "@/features/branches/branch-picker-sheet";
 import { EffortField, ModelField, SpeedField } from "@/features/model-picker/model-field";
@@ -153,9 +153,13 @@ function RunnerChip({
       onSelect={selectRunner}
     >
       <OptionChip
-        leading={<RunnerIcon status={selected?.status} size={13} />}
+        leading={
+          <View style={styles.runnerIcon}>
+            <RunnerIcon status={selected?.status} size={13} />
+          </View>
+        }
         label={selected?.displayName ?? "Select runner"}
-        hasError={Boolean(choice.runnerId && choice.reason)}
+        hasError={Boolean(choice.runnerId && !selected)}
         accessibilityLabel={caption ? `Runner: ${caption}` : "Select a runner"}
         disabled={disabled}
       />
@@ -449,6 +453,8 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
   },
+  // The status dot is wider than the icon, so it needs its own space before the name.
+  runnerIcon: { paddingEnd: 2 },
   chipError: {
     borderColor: theme.colors.redBorder,
     backgroundColor: theme.colors.redSoft,

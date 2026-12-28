@@ -227,6 +227,10 @@ describe("withRepositoryWorkflows", () => {
     const source = await reviewed();
     trusted = false;
     const context = await run(workflows.context(harness.scope));
+    // Every client has Runners. Only desktop and web have Settings for a repository.
+    expect(context.repositoryIssues).toEqual([
+      "Open Runners and trust the shared files of this repository before you use its workflows.",
+    ]);
     expect(context.newTaskWorkflows.map(({ id }) => id)).not.toContain(workflowId());
     const error = await run(
       Effect.flip(workflows.newTaskWorkflow(harness.scope, workflowId(), source)),

@@ -1285,7 +1285,7 @@ describe("createGitService", () => {
 
     expect((await failure("unknown")).message).toBe("Workspace is not configured: unknown");
     expect((await failure("known")).message).toBe(
-      "Workspace known has no checkout on the selected runner. Attach its checkout in Settings before continuing.",
+      "Workspace known has no checkout on the selected runner. Set up the repository under Runners before continuing.",
     );
   });
   test("returns file diffs from an authorized worktree", async () => {

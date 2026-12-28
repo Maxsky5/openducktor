@@ -88,9 +88,12 @@ function SessionStatusDot({
 function RowMetadata({
   entry,
   starting,
+  runnerProblem,
 }: {
   entry: SessionNavigationEntry;
   starting: boolean;
+  /** The runner line of the row already tells why the status is unavailable. */
+  runnerProblem: boolean;
 }): ReactElement | null {
   const { snooze } = entry;
   const label = useMinuteClockLabel((now) => sessionEntryShortTime(entry, now));
@@ -107,7 +110,7 @@ function RowMetadata({
       </View>
     );
   }
-  const mark = rowStatusMark(entry);
+  const mark = runnerProblem && entry.status.kind === "unavailable" ? null : rowStatusMark(entry);
   if (!mark && !snooze && !label) return null;
   return (
     <View style={styles.meta}>
@@ -363,7 +366,7 @@ export const SessionRow = memo(function SessionRow({
                 {entry.workspace.workspaceName}
               </Text>
               <SessionContextBadge entry={entry} />
-              <RowMetadata entry={entry} starting={rowStarting} />
+              <RowMetadata entry={entry} starting={rowStarting} runnerProblem={!!runner?.problem} />
             </View>
             <View style={styles.line}>
               <View style={styles.iconFrame}>
@@ -397,7 +400,7 @@ export const SessionRow = memo(function SessionRow({
                 </View>
               ) : null}
             </View>
-            {runner ? <RunnerName identity={runner} /> : null}
+            {runner ? <RunnerName identity={runner} iconStyle={styles.iconFrame} /> : null}
           </SessionListPress>
         </ActionMenu>
       </SwipeRow>

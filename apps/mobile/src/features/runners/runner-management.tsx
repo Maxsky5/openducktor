@@ -5,22 +5,19 @@ import {
   type RunnerManagement as Manage,
   runnerForgetPreviewQueryOptions,
   runnerForgetWarning,
-  runnerReconnectGuide,
-  runnerStartCommand,
   runnerRevocationWarning,
 } from "@openducktor/frontend-core/queries/runner-management";
 import {
-  runnerAvailabilitySummary,
   runnerCaption,
   runnerDetails,
   runnerStatusLabel,
 } from "@openducktor/frontend-core/connection/runner-selection";
 import { RunnerIcon } from "./runner-field";
-import { RegistrationValue } from "./runner-registration-sheet";
+import { EditorSheet } from "./editor-sheet";
+import { ReconnectGuide } from "./runner-problem";
+import { tokenExpiry } from "./runner-registration-sheet";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import { Button } from "@/ui/button";
 import { Text } from "@/ui/text";
@@ -30,18 +27,14 @@ import { IconButton } from "@/ui/icon-button";
 import { DividedCard, SettingsIconTile, SettingsRow, SettingsSection } from "@/ui/settings-layout";
 import { Callout } from "@/ui/callout";
 import { useConfirm } from "@/ui/confirm-dialog";
-import { InPlaceSheet } from "@/ui/in-place-sheet";
-import { FormBody } from "@/ui/form-rows";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
 
-function MachineStatus({ machine }: { machine: DisplayRunner }) {
+/** The dot of the icon says that a runner is online, so only a problem gets its word. */
+function MachineProblem({ machine }: { machine: DisplayRunner }) {
   const { status } = machine;
+  if (status === "online") return null;
   return (
-    <Text
-      variant="footnote"
-      weight="medium"
-      tone={status === "online" ? "green" : status === "revoked" ? "red" : "amber"}
-    >
+    <Text variant="footnote" weight="medium" tone={status === "revoked" ? "red" : "amber"}>
       {runnerStatusLabel(machine)}
     </Text>
   );
@@ -78,17 +71,23 @@ function RunnerMenu({
         message: runnerRevocationWarning,
         confirmLabel: "Revoke runner",
         destructive: true,
-        icon: "shield-x",
+        icon: "unplug",
       })
     )
       change.mutate({ kind: "revoke", runnerId });
   };
   const actions: ActionMenuItem[] = [
     { id: "rename", title: "Rename", icon: "pencil" },
-    { id: "copy", title: "Copy runner ID", detail: runnerId, icon: "copy" },
+    { id: "copy", title: "Copy runner ID", icon: "copy" },
   ];
   if (kind === "remote" && status !== "revoked")
-    actions.push({ id: "revoke", title: "Revoke access", destructive: true, command: true });
+    actions.push({
+      id: "revoke",
+      title: "Revoke access",
+      icon: "unplug",
+      destructive: true,
+      command: true,
+    });
   return (
     <>
       <ActionMenu
@@ -115,39 +114,32 @@ function RunnerMenu({
           onPress={() => {}}
         />
       </ActionMenu>
-      <InPlaceSheet
+      <EditorSheet
         visible={name !== null}
         title="Rename runner"
-        dismissible={!change.isPending}
-        onClose={cancel}
-      >
-        <FormBody>
-          <TextField
-            label="Runner name"
-            value={name ?? ""}
-            onChangeText={setName}
-            maxLength={128}
-            editable={!change.isPending}
-            autoCorrect={false}
-          />
-          {name !== null && <ChangeError change={change} />}
-          <Button
-            icon="save"
-            label="Save name"
-            fill
-            command
-            loading={change.isPending}
-            disabled={!validation.success || validation.data === registeredName}
-            onPress={() => {
-              if (validation.success)
+        saving={change.isPending}
+        saveLabel="Save name"
+        error={change.error?.message}
+        onSave={
+          validation.success && validation.data !== registeredName
+            ? () =>
                 change.mutate(
                   { kind: "rename", runnerId, displayName: validation.data },
                   { onSuccess: () => setName(null) },
-                );
-            }}
-          />
-        </FormBody>
-      </InPlaceSheet>
+                )
+            : null
+        }
+        onCancel={cancel}
+      >
+        <TextField
+          label="Runner name"
+          value={name ?? ""}
+          onChangeText={setName}
+          maxLength={128}
+          editable={!change.isPending}
+          autoCorrect={false}
+        />
+      </EditorSheet>
     </>
   );
 }
@@ -194,22 +186,25 @@ export function RunnerDetails({
   const removal = useForgetRunner(machine, change);
   const requesting = (kind: "token" | "forget") =>
     change.isPending && change.variables.kind === kind;
-  const { runnerId, kind, status, reason } = machine;
+  const { runnerId, status, reason } = machine;
   return (
     <>
       <DividedCard>
-        <View style={styles.summary}>
-          <SettingsIconTile>
-            <RunnerIcon status={machine.status} size={18} />
-          </SettingsIconTile>
-          <View style={styles.machine}>
-            <MachineStatus machine={machine} />
-            <Text variant="footnote" tone="secondary">
-              {runnerDetails(machine)}
-            </Text>
-          </View>
-          <RunnerMenu machine={machine} change={change} busy={busy || change.isPending} />
-        </View>
+        <SettingsRow
+          title="Connection"
+          description={runnerDetails(machine)}
+          leading={
+            <SettingsIconTile>
+              <RunnerIcon status={status} size={18} />
+            </SettingsIconTile>
+          }
+          trailing={
+            <>
+              <MachineProblem machine={machine} />
+              <RunnerMenu machine={machine} change={change} busy={busy || change.isPending} />
+            </>
+          }
+        />
       </DividedCard>
       {change.variables?.kind !== "rename" && <ChangeError change={change} />}
       {removal.error && (
@@ -227,7 +222,7 @@ export function RunnerDetails({
           action={
             <>
               <Button
-                icon="terminal"
+                icon="key-round"
                 label="Reconnect"
                 command
                 loading={requesting("token")}
@@ -246,20 +241,12 @@ export function RunnerDetails({
             </>
           }
         />
-      ) : status === "offline" && kind === "remote" ? (
-        <View style={styles.reconnect}>
-          <Text variant="subhead" tone="secondary">
-            {runnerReconnectGuide.running}
-          </Text>
-          <Text variant="subhead" tone="secondary">
-            {runnerReconnectGuide.stopped}
-          </Text>
-          <RegistrationValue value={runnerStartCommand("npx")} />
+      ) : (
+        <>
+          <ReconnectGuide runner={machine} />
           {reason && <Callout tone="warning" message={reason} />}
-        </View>
-      ) : reason ? (
-        <Callout tone="warning" message={reason} />
-      ) : null}
+        </>
+      )}
     </>
   );
 }
@@ -293,14 +280,14 @@ function PendingConnections({ manage }: { manage: Manage }) {
                   ? `Reconnect ${runner?.displayName ?? token.targetRunnerId}`
                   : "New runner"
               }
-              description={`Expires at ${new Date(token.expiresAtMs).toLocaleTimeString()}`}
+              description={tokenExpiry(token.expiresAtMs)}
               leading={<SettingsIconTile icon="clock" />}
               trailing={
                 <Button
                   icon="unlink"
                   label="Revoke token"
                   command
-                  variant="plain"
+                  variant="outline"
                   size="sm"
                   disabled={change.isPending}
                   onPress={() => change.mutate({ kind: "revokeToken", tokenId: token.tokenId })}
@@ -329,62 +316,42 @@ export function RunnerList({
 }) {
   const { list, change } = manage;
   const runners = list.data?.runners ?? [];
-  const connect = (
-    <Button
-      label="Connect runner"
-      icon="plus"
-      command
-      size={runners.length ? "sm" : "md"}
-      loading={change.isPending && change.variables.kind === "token"}
-      disabled={!list.isSuccess || change.isPending || busy}
-      onPress={() => {
-        blurFocusedField();
-        change.mutate({ kind: "token" });
-      }}
-    />
-  );
   return (
     <>
-      <SettingsSection
-        title={runnerAvailabilitySummary(runners)?.label ?? "Connect your first runner"}
-        trailing={runners.length ? connect : undefined}
-      >
-        {runners.length ? (
-          <DividedCard>
-            {runners.map((machine) => (
-              <SettingsRow
-                key={machine.runnerId}
-                title={machine.displayName}
-                description={runnerDetails(machine)}
-                leading={
-                  <SettingsIconTile>
-                    <RunnerIcon status={machine.status} size={18} />
-                  </SettingsIconTile>
-                }
-                trailing={<MachineStatus machine={machine} />}
-                accessibilityLabel={runnerCaption(machine)}
-                accessibilityHint="Open repositories and settings on this computer."
-                onPress={busy || change.isPending ? undefined : () => onOpen(machine.runnerId)}
-              />
-            ))}
-          </DividedCard>
-        ) : (
-          connect
-        )}
-        <ChangeError change={change} />
-      </SettingsSection>
+      <Button
+        label="Connect runner"
+        icon="plus"
+        command
+        fill
+        loading={change.isPending && change.variables.kind === "token"}
+        disabled={!list.isSuccess || change.isPending || busy}
+        onPress={() => {
+          blurFocusedField();
+          change.mutate({ kind: "token" });
+        }}
+      />
+      <ChangeError change={change} />
+      {runners.length > 0 && (
+        <DividedCard>
+          {runners.map((machine) => (
+            <SettingsRow
+              key={machine.runnerId}
+              title={machine.displayName}
+              description={runnerDetails(machine)}
+              leading={
+                <SettingsIconTile>
+                  <RunnerIcon status={machine.status} size={18} />
+                </SettingsIconTile>
+              }
+              trailing={<MachineProblem machine={machine} />}
+              accessibilityLabel={runnerCaption(machine)}
+              accessibilityHint="Open repositories and settings on this computer."
+              onPress={busy || change.isPending ? undefined : () => onOpen(machine.runnerId)}
+            />
+          ))}
+        </DividedCard>
+      )}
       <PendingConnections manage={manage} />
     </>
   );
 }
-
-const styles = StyleSheet.create((theme) => ({
-  reconnect: { gap: theme.space.sm },
-  summary: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.space.md,
-    padding: theme.space.md,
-  },
-  machine: { flex: 1, alignItems: "flex-start", gap: theme.space.xs },
-}));

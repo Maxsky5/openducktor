@@ -1097,6 +1097,57 @@ describe("createNodeEffectHostCommandRouter", () => {
     expect(restored).toEqual(["added", "closed"]);
   });
 
+  test("a changed repository folder tells every client to read the workspaces again", async () => {
+    const root = await realpath(await mkdtemp(path.join(tmpdir(), "openducktor-folder-change-")));
+    const before = path.join(root, "before");
+    const after = path.join(root, "after");
+    const configRoot = path.join(root, "config");
+    await Promise.all([before, after, configRoot].map((directory) => mkdir(directory)));
+    await Promise.all([before, after].map((repo) => promisify(execFile)("git", ["init", repo])));
+    const config = createDefaultGlobalConfig();
+    config.workspaces = {
+      alpha: repoConfigFixture({
+        workspaceId: "alpha",
+        workspaceName: "Alpha",
+        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: before } }],
+      }),
+    };
+    await writeFile(
+      path.join(configRoot, "config.json"),
+      JSON.stringify(toLegacyGlobalConfig(config)),
+    );
+    const bindingChanges: Array<boolean | undefined> = [];
+    const router = await createRouter({
+      configRoot,
+      logger: createLogger().logger,
+      eventBus: {
+        ...createEventBus(),
+        publish: (envelope) => {
+          if (envelope.channel === "openducktor://runners-changed")
+            bindingChanges.push(envelope.payload.bindingsChanged);
+        },
+      },
+    });
+    try {
+      const { runners } = await Effect.runPromise(invokeHostCommand(router, "runners_list"));
+      const runnerId = runners.find(({ kind }) => kind === "embedded")!.runnerId;
+      bindingChanges.length = 0;
+      await Effect.runPromise(
+        invokeHostCommand(router, "workspace_save_settings_snapshot", {
+          snapshot: {
+            workspaces: {
+              alpha: { checkout: { runnerId, expectedRepoPath: before, repoPath: after } },
+            },
+          },
+        }),
+      );
+      expect(bindingChanges).toContain(true);
+    } finally {
+      await Effect.runPromise(router.dispose());
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("tool catalog requests reach the runtime readiness check", async () => {
     const { logger } = createLogger();
     const router = await createRouter({ logger });

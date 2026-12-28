@@ -23,7 +23,7 @@ import { useTabBarSpace } from "@/navigation/tab-bar/tab-bar-metrics";
 import { Callout } from "@/ui/callout";
 import { Button } from "@/ui/button";
 import { Screen } from "@/ui/screen";
-import { Text } from "@/ui/text";
+import { LoadingState } from "@/ui/states";
 import { RunnerRegistrationSheet } from "./runner-registration-sheet";
 import { RunnerDetails, RunnerList } from "./runner-management";
 import { RunnerRepositories, RunnerRepository } from "./runner-checkout";
@@ -53,10 +53,18 @@ function RunnerPage({
             tone="destructive"
             title="Could not read the runners"
             message={list.error.message}
-            action={<Button label="Retry" size="sm" onPress={() => void list.refetch()} />}
+            action={
+              <Button
+                icon="refresh"
+                label="Retry"
+                size="sm"
+                variant="gray"
+                onPress={() => void list.refetch()}
+              />
+            }
           />
         ) : list.isPending ? (
-          <Text tone="secondary">Loading runners…</Text>
+          <LoadingState label="Loading runners" />
         ) : (
           children || (
             <Callout

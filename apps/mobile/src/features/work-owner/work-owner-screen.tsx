@@ -1,16 +1,17 @@
 import { Stack } from "expo-router";
 import type { ReactElement, ReactNode } from "react";
+import { RunnerProblem } from "@/features/runners/runner-problem";
 import { Screen } from "@/ui/screen";
 import { EmptyState, ErrorState, LoadingState } from "@/ui/states";
 import { useWorkOwnerRef } from "./use-work-owner-ref";
 import { hasWorkspaceCheckout } from "./work-owner-model";
 import {
   type CheckedOutWorkOwner,
+  type UnresolvedOwnerState,
   type WorkOwner,
   WorkOwnerProvider,
   useWorkOwner,
 } from "./work-owner-context";
-import { WorkspaceCheckoutMissingState } from "@/features/workspaces/no-open-workspace";
 
 type WorkOwnerScreenBaseProps = {
   /** The header title while the owner loads. */
@@ -30,7 +31,7 @@ export type WorkOwnerScreenProps = WorkOwnerScreenBaseProps &
   (
     | { needsCheckout?: false; children: (owner: WorkOwner) => ReactNode }
     | {
-        /** The views read the repository folder, so a workspace without one shows a failure. */
+        /** The views read the repository folder. Without it, the screen shows why. */
         needsCheckout: true;
         children: (owner: CheckedOutWorkOwner) => ReactNode;
       }
@@ -60,23 +61,52 @@ export function WorkOwnerScreen(props: WorkOwnerScreenProps): ReactElement {
   return (
     <WorkOwnerProvider ownerRef={ownerRef} diffs={diffs}>
       <WorkOwnerStates title={title} background={background} skeleton={skeleton}>
-        {props.needsCheckout ? checkedOutContent(title, props.children) : props.children}
+        {props.needsCheckout ? checkedOutContent(props) : props.children}
       </WorkOwnerStates>
     </WorkOwnerProvider>
   );
 }
 
 const checkedOutContent =
-  (title: string, children: (owner: CheckedOutWorkOwner) => ReactNode): OwnerContent =>
+  ({
+    title,
+    skeleton,
+    children,
+  }: Extract<WorkOwnerScreenProps, { needsCheckout: true }>): OwnerContent =>
   (owner) => {
     if (hasWorkspaceCheckout(owner)) return children(owner);
     return (
-      <>
-        <Stack.Screen options={{ title }} />
-        <WorkspaceCheckoutMissingState workspace={owner.workspace} />
-      </>
+      owner.checkoutState && (
+        <UnresolvedOwner title={title} skeleton={skeleton} state={owner.checkoutState} />
+      )
     );
   };
+
+function UnresolvedOwner({
+  title,
+  skeleton,
+  state,
+}: Pick<WorkOwnerScreenBaseProps, "title" | "skeleton"> & {
+  state: UnresolvedOwnerState;
+}): ReactElement {
+  return (
+    <>
+      {/* The actions of a view go with it, for example when its runner goes offline. */}
+      <Stack.Screen options={{ title, headerRight: () => null }} />
+      {state.status === "loading" ? (
+        (skeleton ?? <LoadingState label={state.label} />)
+      ) : state.offlineRunner ? (
+        <RunnerProblem runner={state.offlineRunner} title={state.title} message={state.message} />
+      ) : (
+        <ErrorState
+          title={state.title}
+          message={state.message}
+          onRetry={state.retry ?? undefined}
+        />
+      )}
+    </>
+  );
+}
 
 function WorkOwnerStates({
   title,
@@ -90,20 +120,13 @@ function WorkOwnerStates({
   children: OwnerContent;
 }): ReactElement {
   const state = useWorkOwner();
-  if (state.status === "ready")
-    return <Screen background={background}>{children(state.owner)}</Screen>;
-  let content: ReactElement;
-  if (state.status === "loading") {
-    content = skeleton ?? <LoadingState label={state.label} />;
-  } else {
-    content = (
-      <ErrorState title={state.title} message={state.message} onRetry={state.retry ?? undefined} />
-    );
-  }
   return (
     <Screen background={background}>
-      <Stack.Screen options={{ title }} />
-      {content}
+      {state.status === "ready" ? (
+        children(state.owner)
+      ) : (
+        <UnresolvedOwner title={title} skeleton={skeleton} state={state} />
+      )}
     </Screen>
   );
 }

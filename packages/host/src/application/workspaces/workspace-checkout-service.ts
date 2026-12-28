@@ -12,6 +12,7 @@ import type { WorkspaceCheckoutsPort } from "../../ports/workspace-checkouts-por
 import type { RunnerSettingsReadPort } from "../../ports/runner-settings-port";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import {
+  hasNestedNodeErrorCode,
   type HostError,
   HostValidationError,
   toHostOperationError,
@@ -30,7 +31,15 @@ type CheckoutGit = Pick<GitPort, "readCheckout" | "canonicalizePath">;
 
 export const requireCheckoutRoot = (git: CheckoutGit, path: string) =>
   Effect.gen(function* () {
-    const repoPath = yield* git.canonicalizePath(path);
+    const repoPath = yield* git
+      .canonicalizePath(path)
+      .pipe(
+        Effect.mapError((error) =>
+          hasNestedNodeErrorCode(error, "ENOENT")
+            ? invalid(`The folder ${path} does not exist on this runner. Check the path.`)
+            : error,
+        ),
+      );
     const checkout = yield* git.readCheckout(repoPath);
     if (!checkout || checkout.root !== repoPath)
       return yield* invalid("Choose the Git repository root on this runner.");
@@ -74,7 +83,7 @@ export const createWorkspaceCheckoutService = (deps: {
       if (source.kind === "clone") {
         if (existing)
           return yield* invalid(
-            "This runner already has a checkout. Review its folder in Settings before cloning.",
+            "This runner already has a checkout. Review its folder under Runners before cloning.",
           );
         const repository = deps.configuredRepository(repo.git, source.protocol);
         if (!repository)
