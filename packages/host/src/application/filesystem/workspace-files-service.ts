@@ -16,12 +16,12 @@ import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { MachineGitPort } from "../../ports/git-port";
 import {
   canonicalizeWorkspaceRoot,
-  loadWorkspaceFileEntries,
+  requireWorkspaceCheckout,
   workspaceFileValidationError,
 } from "./workspace-file-access";
 import { prepareWorkspaceFileDownload } from "./workspace-file-download";
 import { buildWorkspaceTree } from "./workspace-files-projection";
-import { createWorkspaceTreeRefresh } from "./workspace-tree-refresh";
+import { createWorkspaceTreeRefresh, loadWorkspaceFileEntries } from "./workspace-tree-refresh";
 import {
   createWorkspaceTextFileService,
   type WorkspaceTextFileWriteError,
@@ -55,7 +55,6 @@ export const createWorkspaceFilesService = (
     | "getFileTreeContext"
     | "listFileRegions"
     | "getCurrentBranch"
-    | "getRepositoryRoot"
     | "getStatus"
     | "readCheckout"
     | "listChangedFiles"
@@ -70,18 +69,8 @@ export const createWorkspaceFilesService = (
     listTree(input) {
       return Effect.gen(function* () {
         const canonicalRoot = yield* canonicalizeWorkspaceRoot(filesystem, input.rootPath);
+        const repositoryRoot = yield* requireWorkspaceCheckout(gitPort, canonicalRoot);
         const listedFiles = yield* loadWorkspaceFileEntries(gitPort, canonicalRoot);
-        const repositoryRoot = yield* gitPort.getRepositoryRoot(canonicalRoot).pipe(
-          Effect.mapError((cause) =>
-            workspaceFileValidationError(
-              cause,
-              `Unable to resolve Git repository root for '${canonicalRoot}'.`,
-              {
-                rootPath: canonicalRoot,
-              },
-            ),
-          ),
-        );
         const targetChanges = input.targetBranch
           ? yield* gitPort.listChangedFiles(canonicalRoot, input.targetBranch).pipe(
               Effect.mapError((cause) =>

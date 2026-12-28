@@ -72,9 +72,8 @@ const chatFileScopeSchema = z.strictObject({
 });
 
 /**
- * Local access opens a file that the user selected, with no Git membership check. A chat scope
- * makes the host check that the root is still the saved chat directory. A request without a
- * scope reads a workspace file.
+ * A local file can be outside a Git checkout. A chat uses its saved directory. A request
+ * without a scope requires a checkout. File actions do not depend on the file tree.
  */
 export const workspaceFileScopeSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("local") }),

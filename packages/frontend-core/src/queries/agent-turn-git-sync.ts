@@ -6,7 +6,7 @@ import type {
 } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { agentSessionIdentityKey } from "../lib/agent-session-identity";
-import { refreshWorkspaceFileQueries } from "./filesystem";
+import { refreshExternalFilePreviews, refreshWorkspaceFileQueries } from "./filesystem";
 import { refreshGitWorkingDirectory } from "./git";
 
 type ObservedSession = { ref: AgentSessionLiveRef; activity: AgentSessionActivity };
@@ -47,6 +47,7 @@ export const createAgentTurnGitSync = (queryClient: QueryClient): AgentTurnGitSy
       () => {},
     );
     void refreshWorkspaceFileQueries(queryClient, runnerId, workingDirectory).catch(() => {});
+    void refreshExternalFilePreviews(queryClient, runnerId, workingDirectory);
   };
   const refreshAfterToolCalls = (ref: AgentSessionLiveRef): void => {
     const key = directoryKey(ref);

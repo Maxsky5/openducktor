@@ -4,6 +4,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readlink,
   truncate,
   rename,
   rm,
@@ -31,27 +32,13 @@ const createRoot = async (): Promise<string> => {
   return rootPath;
 };
 
-const createGitPort = (
-  files: string[],
-  requestedPaths?: Array<string | undefined>,
-): Parameters<typeof createWorkspaceTextFileService>[1] =>
-  ({
-    readCheckout: (root) => Effect.succeed({ root, commonDirectory: `${root}/.git` }),
-    getCurrentBranch: () => Effect.succeed({ name: "main", detached: false }),
-    listFiles: (_rootPath, relativePath, options?: { caseInsensitive?: boolean }) => {
-      requestedPaths?.push(relativePath);
-      return Effect.succeed(
-        (relativePath === undefined
-          ? files
-          : files.filter((filePath) =>
-              options?.caseInsensitive
-                ? filePath.toLowerCase() === relativePath.toLowerCase()
-                : filePath === relativePath,
-            )
-        ).map((filePath) => ({ kind: "file" as const, path: filePath })),
-      );
-    },
-  }) satisfies Parameters<typeof createWorkspaceTextFileService>[1];
+const createGitPort = (): Parameters<typeof createWorkspaceTextFileService>[1] => ({
+  readCheckout: (root) => Effect.succeed({ root, commonDirectory: `${root}/.git` }),
+  getCurrentBranch: () => Effect.succeed({ name: "main", detached: false }),
+});
+
+const createService = () =>
+  createWorkspaceTextFileService(createFilesystemAdapter(), createGitPort());
 
 const writeError = async (
   effect: ReturnType<ReturnType<typeof createWorkspaceTextFileService>["writeTextFile"]>,
@@ -79,7 +66,7 @@ describe("createWorkspaceTextFileService", () => {
   test("reports why a selected local path cannot be read as a regular file", async () => {
     const rootPath = await createRoot();
     await mkdir(path.join(rootPath, "directory"));
-    const service = createWorkspaceTextFileService(createFilesystemAdapter(), createGitPort([]));
+    const service = createService();
     const exit = await Effect.runPromiseExit(
       service.readTextFile({
         runnerId: TEST_RUNNER_ID,
@@ -102,7 +89,7 @@ describe("createWorkspaceTextFileService", () => {
       const filePath = path.join(rootPath, relativePath);
       await mkdir(path.dirname(filePath), { recursive: true });
       await writeFile(filePath, "plain text");
-      const service = createWorkspaceTextFileService(createFilesystemAdapter(), createGitPort([]));
+      const service = createService();
       const input = {
         runnerId: TEST_RUNNER_ID,
         rootPath,
@@ -125,7 +112,6 @@ describe("createWorkspaceTextFileService", () => {
     await writeFile(filePath, "# Before\n");
     const service = createWorkspaceTextFileService(createFilesystemAdapter(), {
       readCheckout: () => Effect.die("Local access must not read Git"),
-      listFiles: () => Effect.die("Local access must not list Git files"),
       getCurrentBranch: () => Effect.die("Local access must not check a branch"),
     });
     const input = {
@@ -156,7 +142,7 @@ describe("createWorkspaceTextFileService", () => {
     const outsideRoot = await createRoot();
     await writeFile(path.join(outsideRoot, "outside.txt"), "private");
     await symlink(path.join(outsideRoot, "outside.txt"), path.join(rootPath, "link.txt"));
-    const service = createWorkspaceTextFileService(createFilesystemAdapter(), createGitPort([]));
+    const service = createService();
     for (const relativePath of [`../${path.basename(outsideRoot)}/outside.txt`, "link.txt"]) {
       const input = {
         runnerId: TEST_RUNNER_ID,
@@ -180,10 +166,7 @@ describe("createWorkspaceTextFileService", () => {
   ])("only sends %s as media on a preview read", async (relativePath, mime) => {
     const rootPath = await createRoot();
     const input = { runnerId: TEST_RUNNER_ID, rootPath, relativePath };
-    const service = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort([relativePath]),
-    );
+    const service = createService();
     const bytes = Buffer.from([1, 0, 3]);
     await writeFile(path.join(rootPath, relativePath), bytes);
     expect(await Effect.runPromise(service.readTextFile(input))).toMatchObject({
@@ -204,9 +187,9 @@ describe("createWorkspaceTextFileService", () => {
     ).toMatchObject({ code: "unsupported_file" });
   });
 
-  test("prepares a download of any listed file, empty or large, and reports a missing file", async () => {
+  test("downloads empty and large files without listing Git files and reports a missing file", async () => {
     const rootPath = await createRoot();
-    const gitPort = createGitPort(["empty.txt", "big.bin", "gone.txt"]);
+    const gitPort = createGitPort();
     const prepare = (relativePath: string) =>
       Effect.runPromise(
         prepareWorkspaceFileDownload(createFilesystemAdapter(), gitPort, {
@@ -232,10 +215,7 @@ describe("createWorkspaceTextFileService", () => {
     const rootPath = await createRoot();
     const relativePath = "clip.mp4";
     const file = path.join(rootPath, relativePath);
-    const service = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort([relativePath]),
-    );
+    const service = createService();
     const read = () =>
       Effect.runPromise(
         service.readTextFile({
@@ -254,7 +234,7 @@ describe("createWorkspaceTextFileService", () => {
     expect(result).not.toHaveProperty("base64");
   });
 
-  test("previews images above the text limit, returns header dimensions, and rejects image text writes and oversized images", async () => {
+  test("previews ignored images above the text limit, returns dimensions, and rejects text writes and oversized images", async () => {
     const rootPath = await createRoot();
     const bytes = Buffer.alloc(MAX_WORKSPACE_TEXT_FILE_BYTES + 1);
     // Write a valid 640x480 PNG IHDR header at the start of the buffer.
@@ -265,10 +245,7 @@ describe("createWorkspaceTextFileService", () => {
     bytes.writeUInt32BE(480, 20);
     const relativePath = "screenshot.PNG";
     await writeFile(path.join(rootPath, relativePath), bytes);
-    const service = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort([relativePath]),
-    );
+    const service = createService();
     const input = { runnerId: TEST_RUNNER_ID, rootPath, relativePath };
     const result = await Effect.runPromise(service.readTextFile(input));
     expect(result.kind).toBe("image");
@@ -295,9 +272,8 @@ describe("createWorkspaceTextFileService", () => {
     const rootPath = await createRoot();
     const filePath = path.join(rootPath, "file.txt");
     await writeFile(filePath, "before");
-    const requestedPaths: Array<string | undefined> = [];
     const gitPort = {
-      ...createGitPort(["file.txt"], requestedPaths),
+      ...createGitPort(),
       getCurrentBranch: () => Effect.die("Unexpected branch read"),
     };
     const service = createWorkspaceTextFileService(createFilesystemAdapter(), gitPort);
@@ -319,23 +295,42 @@ describe("createWorkspaceTextFileService", () => {
     expect(await readFile(filePath, "utf8")).toBe("after\n");
     expect(saved).toMatchObject({ contents: "after\n", size: 6 });
     expect(saved.revision).not.toBe(loaded.revision);
-    expect(requestedPaths).toEqual(["file.txt", "file.txt"]);
   });
 
-  test("checks only the selected Git path before reading it", async () => {
+  test("previews, saves and downloads a file without asking Git to list it", async () => {
     const rootPath = await createRoot();
-    await writeFile(path.join(rootPath, "selected.txt"), "selected");
-    const requestedPaths: Array<string | undefined> = [];
-    const service = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort(["selected.txt", "other.txt"], requestedPaths),
+    const relativePath = "out/notes.txt";
+    const filePath = path.join(rootPath, relativePath);
+    await mkdir(path.dirname(filePath));
+    await writeFile(filePath, "before");
+    const filesystem = createFilesystemAdapter();
+    const gitPort = {
+      ...createGitPort(),
+      listFiles: () => Effect.die("File actions must not list Git files"),
+    };
+    const service = createWorkspaceTextFileService(filesystem, gitPort);
+    const input = { runnerId: TEST_RUNNER_ID, rootPath, relativePath };
+    const loaded = await Effect.runPromise(service.readTextFile(input));
+    if (loaded.kind !== "text") throw new Error("Expected text.");
+    const saved = await Effect.runPromise(
+      service.writeTextFile({
+        ...input,
+        contents: "after",
+        revision: loaded.revision,
+        expectedBranch: "branch:main",
+      }),
     );
-
-    await Effect.runPromise(
-      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "selected.txt" }),
-    );
-
-    expect(requestedPaths).toEqual(["selected.txt"]);
+    expect(await readFile(filePath, "utf8")).toBe("after");
+    expect(await Effect.runPromise(service.readTextFile(input))).toMatchObject({
+      contents: "after",
+      revision: saved.revision,
+    });
+    expect(
+      await Effect.runPromise(prepareWorkspaceFileDownload(filesystem, gitPort, input)),
+    ).toMatchObject({
+      relativePath,
+      size: 5,
+    });
   });
 
   test("uses filesystem semantics when the canonical path case differs", async () => {
@@ -345,7 +340,6 @@ describe("createWorkspaceTextFileService", () => {
     const canonicalPath = path.join(directoryPath, "file.ts");
     await mkdir(directoryPath);
     await writeFile(canonicalPath, "content");
-    const requestedPaths: Array<string | undefined> = [];
     const filesystem = createFilesystemAdapter();
     const service = createWorkspaceTextFileService(
       {
@@ -354,59 +348,35 @@ describe("createWorkspaceTextFileService", () => {
           inputPath === requestedPath
             ? Effect.succeed(canonicalPath)
             : filesystem.canonicalize(inputPath),
-        relative: (from, to) =>
-          from.toLowerCase() === to.toLowerCase() ? "" : filesystem.relative(from, to),
       },
-      createGitPort(["src/File.ts"], requestedPaths),
+      createGitPort(),
     );
 
-    const loaded = await Effect.runPromise(
-      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "src/File.ts" }),
-    );
-
+    const input = { runnerId: TEST_RUNNER_ID, rootPath, relativePath: "src/File.ts" };
+    const loaded = await Effect.runPromise(service.readTextFile(input));
     expect(loaded).toMatchObject({ kind: "text", contents: "content" });
-    expect(requestedPaths).toEqual(["src/File.ts"]);
+    if (loaded.kind !== "text") throw new Error("Expected text.");
+    await Effect.runPromise(
+      service.writeTextFile({ ...input, contents: "new", revision: loaded.revision }),
+    );
+    expect(await readFile(canonicalPath, "utf8")).toBe("new");
   });
 
-  test("checks the selected path and its contained symlink target", async () => {
+  test("saves through a contained symlink without replacing the link", async () => {
     const rootPath = await createRoot();
     await writeFile(path.join(rootPath, "target.txt"), "target");
     await symlink("target.txt", path.join(rootPath, "link.txt"));
-    const requestedPaths: Array<string | undefined> = [];
-    const service = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort(["link.txt", "target.txt"], requestedPaths),
-    );
+    const service = createService();
 
-    const loaded = await Effect.runPromise(
-      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "link.txt" }),
-    );
-
+    const input = { runnerId: TEST_RUNNER_ID, rootPath, relativePath: "link.txt" };
+    const loaded = await Effect.runPromise(service.readTextFile(input));
     expect(loaded).toMatchObject({ kind: "text", contents: "target" });
-    expect(requestedPaths).toEqual(["link.txt", "target.txt"]);
-  });
-
-  test("uses filesystem semantics for a symlink target with different index casing", async () => {
-    const rootPath = await createRoot();
-    await writeFile(path.join(rootPath, "target.txt"), "target");
-    await symlink("target.txt", path.join(rootPath, "link.txt"));
-    const requestedPaths: Array<string | undefined> = [];
-    const filesystem = createFilesystemAdapter();
-    const service = createWorkspaceTextFileService(
-      {
-        ...filesystem,
-        relative: (from, to) =>
-          from.toLowerCase() === to.toLowerCase() ? "" : filesystem.relative(from, to),
-      },
-      createGitPort(["link.txt", "Target.txt"], requestedPaths),
+    if (loaded.kind !== "text") throw new Error("Expected text.");
+    await Effect.runPromise(
+      service.writeTextFile({ ...input, contents: "new", revision: loaded.revision }),
     );
-
-    const loaded = await Effect.runPromise(
-      service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "link.txt" }),
-    );
-
-    expect(loaded).toMatchObject({ kind: "text", contents: "target" });
-    expect(requestedPaths).toEqual(["link.txt", "target.txt"]);
+    expect(await readFile(path.join(rootPath, "target.txt"), "utf8")).toBe("new");
+    expect(await readlink(path.join(rootPath, "link.txt"))).toBe("target.txt");
   });
 
   test("preserves a UTF-8 BOM when saving edited contents", async () => {
@@ -414,10 +384,7 @@ describe("createWorkspaceTextFileService", () => {
     const filePath = path.join(rootPath, "file.txt");
     const bom = new Uint8Array([0xef, 0xbb, 0xbf]);
     await writeFile(filePath, new Uint8Array([...bom, ...new TextEncoder().encode("before")]));
-    const service = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort(["file.txt"]),
-    );
+    const service = createService();
     const loaded = await Effect.runPromise(
       service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
@@ -442,10 +409,7 @@ describe("createWorkspaceTextFileService", () => {
   test("accepts an exact one MiB draft", async () => {
     const rootPath = await createRoot();
     await writeFile(path.join(rootPath, "file.txt"), "before");
-    const service = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort(["file.txt"]),
-    );
+    const service = createService();
     const loaded = await Effect.runPromise(
       service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
@@ -469,10 +433,7 @@ describe("createWorkspaceTextFileService", () => {
     const rootPath = await createRoot();
     const filePath = path.join(rootPath, "file.txt");
     await writeFile(filePath, "before");
-    const service = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort(["file.txt"]),
-    );
+    const service = createService();
     const loaded = await Effect.runPromise(
       service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
@@ -499,7 +460,7 @@ describe("createWorkspaceTextFileService", () => {
     await writeFile(filePath, "same contents");
     let branch = "main";
     const gitPort = {
-      ...createGitPort(["file.txt"]),
+      ...createGitPort(),
       getCurrentBranch: () => Effect.succeed({ name: branch, detached: false }),
     };
     const service = createWorkspaceTextFileService(createFilesystemAdapter(), gitPort);
@@ -530,7 +491,7 @@ describe("createWorkspaceTextFileService", () => {
     const filePath = path.join(rootPath, "file.txt");
     await writeFile(filePath, "before");
     const gitPort = {
-      ...createGitPort(["file.txt"]),
+      ...createGitPort(),
       getCurrentBranch: () =>
         Effect.fail(
           new HostOperationError({ operation: "git.currentBranch", message: "Git is unavailable" }),
@@ -594,7 +555,7 @@ describe("createWorkspaceTextFileService", () => {
               return yield* filesystem.replaceFileBytes(input);
             }),
         },
-        createGitPort(["file.txt"]),
+        createGitPort(),
       );
       const loaded = await Effect.runPromise(
         service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
@@ -652,7 +613,7 @@ describe("createWorkspaceTextFileService", () => {
             return yield* filesystem.replaceFileBytes(input);
           }),
       },
-      createGitPort(["nested/file.txt"]),
+      createGitPort(),
     );
     const loaded = await Effect.runPromise(
       service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "nested/file.txt" }),
@@ -677,10 +638,7 @@ describe("createWorkspaceTextFileService", () => {
     const rootPath = await createRoot();
     const filePath = path.join(rootPath, "file.txt");
     await writeFile(filePath, "before");
-    const service = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort(["file.txt"]),
-    );
+    const service = createService();
     const loaded = await Effect.runPromise(
       service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
@@ -724,10 +682,7 @@ describe("createWorkspaceTextFileService", () => {
     const rootPath = await createRoot();
     const filePath = path.join(rootPath, "file.txt");
     await writeFile(filePath, "before");
-    const service = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort(["file.txt"]),
-    );
+    const service = createService();
     const loaded = await Effect.runPromise(
       service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
@@ -751,10 +706,7 @@ describe("createWorkspaceTextFileService", () => {
     const rootPath = await createRoot();
     const filePath = path.join(rootPath, "file.txt");
     await writeFile(filePath, "before");
-    const service = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort(["file.txt"]),
-    );
+    const service = createService();
     const loaded = await Effect.runPromise(
       service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
@@ -781,10 +733,7 @@ describe("createWorkspaceTextFileService", () => {
     const rootPath = await createRoot();
     const filePath = path.join(rootPath, "file.txt");
     await writeFile(filePath, "before");
-    const service = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort(["file.txt"]),
-    );
+    const service = createService();
     const loaded = await Effect.runPromise(
       service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
@@ -804,23 +753,15 @@ describe("createWorkspaceTextFileService", () => {
     expect(failure.code).toBe("stale_revision");
   });
 
-  test("rejects unlisted, missing, and escaping files without creating a target", async () => {
+  test("rejects missing and escaping files without creating a target", async () => {
     const rootPath = await createRoot();
     const outsideRoot = await createRoot();
     const outsidePath = path.join(outsideRoot, "outside.txt");
     await writeFile(outsidePath, "outside");
     await symlink(outsidePath, path.join(rootPath, "link.txt"));
-    const unlistedService = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort([]),
-    );
-    const linkedService = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort(["link.txt"]),
-    );
-
-    const unlisted = await writeFailure(
-      unlistedService.writeTextFile({
+    const service = createService();
+    const missing = await writeFailure(
+      service.writeTextFile({
         runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "missing.txt",
@@ -829,7 +770,7 @@ describe("createWorkspaceTextFileService", () => {
       }),
     );
     const escapingError = await writeError(
-      linkedService.writeTextFile({
+      service.writeTextFile({
         runnerId: TEST_RUNNER_ID,
         rootPath,
         relativePath: "link.txt",
@@ -839,7 +780,7 @@ describe("createWorkspaceTextFileService", () => {
     );
     const escaping = escapingError.failure;
 
-    expect(unlisted.code).toBe("unavailable_file");
+    expect(missing.code).toBe("unavailable_file");
     expect(escaping.code).toBe("path_escape");
     expect(escapingError.cause).toBeInstanceOf(WorkspaceFileAccessError);
     expect(escapingError.cause).toMatchObject({ code: "path_escape" });
@@ -849,10 +790,7 @@ describe("createWorkspaceTextFileService", () => {
   test("rejects traversal, absolute paths, and directory targets", async () => {
     const rootPath = await createRoot();
     await mkdir(path.join(rootPath, "directory"));
-    const service = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort(["directory"]),
-    );
+    const service = createService();
 
     const traversal = await writeFailure(
       service.writeTextFile({
@@ -882,7 +820,7 @@ describe("createWorkspaceTextFileService", () => {
       }),
     );
 
-    expect(traversal.code).toBe("unavailable_file");
+    expect(traversal.code).toBe("path_escape");
     expect(absolute.code).toBe("invalid_input");
     expect(directory.code).toBe("unavailable_file");
   });
@@ -891,7 +829,7 @@ describe("createWorkspaceTextFileService", () => {
     const rootPath = await createRoot();
     const filePath = path.join(rootPath, "file.txt");
     const filesystem = createFilesystemAdapter();
-    const service = createWorkspaceTextFileService(filesystem, createGitPort(["file.txt"]));
+    const service = createWorkspaceTextFileService(filesystem, createGitPort());
     const cases = [
       new Uint8Array([0x61, 0, 0x62]),
       new Uint8Array([0xc3, 0x28]),
@@ -922,10 +860,7 @@ describe("createWorkspaceTextFileService", () => {
     const filePath = path.join(rootPath, "file.txt");
     const movedPath = path.join(rootPath, "moved.txt");
     await writeFile(filePath, "before");
-    const service = createWorkspaceTextFileService(
-      createFilesystemAdapter(),
-      createGitPort(["file.txt"]),
-    );
+    const service = createService();
     const loaded = await Effect.runPromise(
       service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
@@ -964,7 +899,7 @@ describe("createWorkspaceTextFileService", () => {
             }),
           ),
       },
-      createGitPort(["file.txt"]),
+      createGitPort(),
     );
     const loaded = await Effect.runPromise(
       service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
@@ -1003,7 +938,7 @@ describe("createWorkspaceTextFileService", () => {
             }),
           ),
       },
-      createGitPort(["file.txt"]),
+      createGitPort(),
     );
     const loaded = await Effect.runPromise(
       service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),

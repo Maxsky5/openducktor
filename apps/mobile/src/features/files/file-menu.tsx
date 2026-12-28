@@ -1,7 +1,6 @@
-import { FILE_DOWNLOAD_CAPABILITY } from "@openducktor/contracts";
 import type { FileActionTarget } from "@openducktor/frontend-core/files/file-actions";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
-import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import { useFileDownloadSupport } from "@openducktor/frontend-core/files/use-file-download-support";
 import { chatLinkedFilePaths } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import type { ReactElement } from "react";
 import { useFeedbackStore } from "@/app-shell/app-services";
@@ -28,9 +27,9 @@ const useFileMenu = (target: FileActionTarget) => {
   const { feedback } = useFeedbackStore();
   const notice = useDemoNotice();
   const { copyText } = useClipboardCopy();
-  const canDownload = useHostCapability(FILE_DOWNLOAD_CAPABILITY);
+  const canDownload = useFileDownloadSupport();
+  const paths = chatLinkedFilePaths(target.file);
   const select = (action: FileMenuAction): void => {
-    const paths = chatLinkedFilePaths(target.file);
     switch (action) {
       case "share":
         if (session.kind === "demo") {
@@ -59,7 +58,8 @@ const useFileMenu = (target: FileActionTarget) => {
         });
         return;
       case "copy-relative":
-        void copyText(target.file.relativePath, {
+        if (paths.relativePath === null) return;
+        void copyText(paths.relativePath, {
           copied: "Relative path copied",
           failed: "The relative path was not copied.",
         });
@@ -72,7 +72,8 @@ const useFileMenu = (target: FileActionTarget) => {
         return;
     }
   };
-  return { items: fileMenuItems(canDownload), select };
+  const items = fileMenuItems(paths, canDownload(target.file.access));
+  return { title: paths.fileName, items, select };
 };
 
 /** The More control of a file view, which opens the file menu. */
@@ -83,9 +84,9 @@ export function FileMenuButton({
 }: {
   target: FileActionTarget;
 } & Pick<IconButtonProps, "size" | "color">): ReactElement {
-  const { items, select } = useFileMenu(target);
+  const { title, items, select } = useFileMenu(target);
   return (
-    <ActionMenu title={chatLinkedFilePaths(target.file).fileName} items={items} onSelect={select}>
+    <ActionMenu title={title} items={items} onSelect={select}>
       <IconButton
         icon="more"
         size={size}

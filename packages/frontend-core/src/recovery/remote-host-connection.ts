@@ -29,6 +29,7 @@ import {
   REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
   FILE_DOWNLOAD_CAPABILITY,
+  EXTERNAL_FILE_STREAMS_CAPABILITY,
   type RemoteClientKind,
 } from "@openducktor/contracts/remote-host";
 import {
@@ -120,6 +121,7 @@ const remoteClientHello = (version: string) => ({
     REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
     MEDIA_PREVIEW_CAPABILITY,
     FILE_DOWNLOAD_CAPABILITY,
+    EXTERNAL_FILE_STREAMS_CAPABILITY,
   ],
 });
 

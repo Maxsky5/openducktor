@@ -35,8 +35,7 @@ import {
   MEDIA_PREVIEW_CAPABILITY,
   MEDIA_PREVIEW_PATH,
   FILE_DOWNLOAD_CAPABILITY,
-  workspaceFileDownloadInputSchema,
-  workspaceTextFileReadInputSchema,
+  EXTERNAL_FILE_STREAMS_CAPABILITY,
   REMOTE_CONNECTION_HEADER,
   REMOTE_MAX_REPLY_BYTES,
   REMOTE_PROTOCOL_VERSION,
@@ -189,6 +188,7 @@ const HOST_CAPABILITIES: readonly string[] = [
   REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
   FILE_DOWNLOAD_CAPABILITY,
+  EXTERNAL_FILE_STREAMS_CAPABILITY,
 ];
 
 const WORK_COMMANDS = new Set<string>(HOST_COMMAND_NAMES);
@@ -422,35 +422,22 @@ export const createRemoteWorkInterface = (
         `Shell function ${command} is unavailable remotely.`,
         "Use the local shell for this action.",
       );
-    if (command === "filesystem_read_text_file" && args.mediaPreview === true) {
-      if (!connectionCapabilities.mediaStreams)
-        return refused(
-          "function_unavailable",
-          "This connection did not request media streams.",
-          "Reconnect with media preview support.",
-        );
-      if (workspaceTextFileReadInputSchema.safeParse(args).data?.scope?.kind === "local")
-        return refused(
-          "function_unavailable",
-          "Local media files are unavailable remotely.",
-          "Open a file in the workspace.",
-        );
-    }
-    if (command === "filesystem_prepare_file_download") {
-      if (!connectionCapabilities.fileDownloads)
-        return refused(
-          "function_unavailable",
-          "This connection did not request file downloads.",
-          "Reconnect with file download support.",
-        );
-      // A stream URL skips the admission headers, so a lease must not cover any host path.
-      if (workspaceFileDownloadInputSchema.safeParse(args).data?.scope?.kind === "local")
-        return refused(
-          "function_unavailable",
-          "Files outside the working directory cannot be downloaded remotely.",
-          "Download a file of the working directory.",
-        );
-    }
+    if (
+      command === "filesystem_read_text_file" &&
+      args.mediaPreview === true &&
+      !connectionCapabilities.mediaStreams
+    )
+      return refused(
+        "function_unavailable",
+        "This connection did not request media streams.",
+        "Reconnect with media preview support.",
+      );
+    if (command === "filesystem_prepare_file_download" && !connectionCapabilities.fileDownloads)
+      return refused(
+        "function_unavailable",
+        "This connection did not request file downloads.",
+        "Reconnect with file download support.",
+      );
     if (command === "system_list_open_in_tools") {
       if (!systemListOpenInToolsRequestSchema.safeParse(args).success)
         return refused(

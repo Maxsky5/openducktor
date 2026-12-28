@@ -17,13 +17,25 @@ import type {
 } from "../../ports/git-port";
 import {
   canonicalizeWorkspaceRoot,
-  loadWorkspaceFileEntries,
+  requireWorkspaceCheckout,
   workspaceFileValidationError,
 } from "./workspace-file-access";
 import { toWorkspaceRelativeGitPath } from "./workspace-files-paths";
 import { compareWorkspacePaths, buildWorkspaceTree } from "./workspace-files-projection";
 import { topPaths, inRegion, parentPath, WorkspaceTreeIndex } from "./workspace-tree-index";
 import { createSerialGate } from "../../effect/serial-gate";
+
+export const loadWorkspaceFileEntries = (
+  git: Pick<MachineGitPort, "listFiles">,
+  rootPath: string,
+) =>
+  git.listFiles(rootPath).pipe(
+    Effect.mapError((cause) =>
+      workspaceFileValidationError(cause, `Unable to list Git files for '${rootPath}'.`, {
+        rootPath,
+      }),
+    ),
+  );
 
 type TreeGit = Pick<
   MachineGitPort,
@@ -113,19 +125,10 @@ export const createWorkspaceTreeRefresh = (filesystem: FilesystemPort, git: Tree
               return reset("context_changed");
             // The Git panel and the chat directory check of this refresh read the same checkout.
             const readContext = { refreshId: input.refreshId };
-            const checkout = yield* git.readCheckout(root, readContext);
-            if (!checkout)
-              return yield* new HostValidationError({
-                field: "rootPath",
-                message: `File explorer requires a Git repository root: ${root}`,
-                details: { rootPath: root },
-              });
-            const repositoryRoot = checkout.root;
+            const repositoryRoot = yield* requireWorkspaceCheckout(git, root, readContext);
             const needsSnapshot = !view || needsFull || !sameContext(context, view.context);
             // Inventory reads can take time. Read Git badges after that inventory.
-            const files = needsSnapshot
-              ? yield* loadWorkspaceFileEntries(git, root, { readContext })
-              : [];
+            const files = needsSnapshot ? yield* loadWorkspaceFileEntries(git, root) : [];
             // Earlier Git captures can miss unstaged edits without changing this context.
             const [statuses, comparison] = yield* Effect.all(
               [

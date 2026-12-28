@@ -1,4 +1,4 @@
-import type { ChatFileScope } from "@openducktor/contracts";
+import type { FileActionTarget } from "@openducktor/frontend-core/files/file-actions";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { isMarkdownFile } from "@openducktor/frontend-core/lib/markdown-file";
 import { workspaceFilePreviewQueryOptions } from "@openducktor/frontend-core/queries/filesystem";
@@ -48,24 +48,21 @@ import { useScreenInView } from "@/navigation/use-screen-in-view";
  * the desktop syntax colors, a formatted Markdown document, or the image on a muted page.
  */
 export function FileViewer({
-  runnerId,
-  rootPath,
-  relativePath,
-  scope,
+  target,
   showsPath = false,
   onClose,
 }: {
-  /** The runner that holds the working directory. */
-  runnerId: string;
-  rootPath: string;
-  relativePath: string;
-  /** The chat that owns the file, so the host checks that the file is in its directory. */
-  scope: ChatFileScope | undefined;
+  target: FileActionTarget;
   /** True when no navigation bar names the file, such as the detail pane of a wide screen. */
   showsPath?: boolean | undefined;
   /** Closes the preview, such as in the detail pane of a wide screen. */
   onClose?: (() => void) | undefined;
 }): ReactElement {
+  const {
+    runnerId,
+    file: { rootPath, relativePath },
+    scope,
+  } = target;
   const inView = useScreenInView();
   const gate = useCommandGate();
   const query = useQuery({
@@ -103,13 +100,7 @@ export function FileViewer({
       {showsPath ? (
         <PreviewHeader
           path={relativePath}
-          menu={
-            <FileMenuButton
-              target={{ runnerId, file: { rootPath, relativePath }, scope }}
-              size={16}
-              color="secondaryLabel"
-            />
-          }
+          menu={<FileMenuButton target={target} size={16} color="secondaryLabel" />}
           onClose={onClose}
         />
       ) : null}

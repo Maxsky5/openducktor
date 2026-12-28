@@ -313,15 +313,10 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
     readBranchRefs(repoPath) {
       return readBranchRefs(runner, repoPath);
     },
-    listFiles(workingDirectory, relativePath, options) {
-      return Effect.gen(function* () {
-        const pathspec =
-          relativePath === undefined
-            ? "."
-            : `:(${options?.caseInsensitive ? "icase," : ""}literal)${relativePath}`;
-        const output = yield* runGit(runner, workingDirectory, [...FILE_LIST_ARGS, pathspec]);
-        return yield* parseMaterializedGitFiles(output);
-      });
+    listFiles(workingDirectory) {
+      return runGit(runner, workingDirectory, [...FILE_LIST_ARGS, "."]).pipe(
+        Effect.flatMap(parseMaterializedGitFiles),
+      );
     },
     getCurrentBranch(workingDirectory, context) {
       return branch(workingDirectory, context);

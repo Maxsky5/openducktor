@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { EXTERNAL_FILE_STREAMS_CAPABILITY, MEDIA_PREVIEW_CAPABILITY } from "@openducktor/contracts";
 import type {
   WorkspaceFileTreeRefreshResult,
   WorkspaceTextFileReadResult,
@@ -80,12 +81,12 @@ test.each([".png", "nested/.PNG", "nested.png/jpg", "picture.avif"])(
   },
 );
 
-test.each([true, false])(
-  "media reads respect host support (%s) and retain the file scope",
-  async (supported) => {
+test.each([null, MEDIA_PREVIEW_CAPABILITY, EXTERNAL_FILE_STREAMS_CAPABILITY])(
+  "external media reads respect host support (missing %s) and retain the file scope",
+  async (missing) => {
     const inputs: Parameters<HostClient["filesystemReadTextFile"]>[0][] = [];
     const host = createTestHostConnection({
-      hasCapability: () => supported,
+      hasCapability: (name) => name !== missing,
       client: {
         filesystemReadTextFile: async (input) => {
           inputs.push(input);
@@ -115,7 +116,7 @@ test.each([true, false])(
         scope,
       );
       expect(ordinary.queryKey).not.toEqual(preview.queryKey);
-      if (supported) {
+      if (!missing) {
         await queryClient.fetchQuery(preview);
         expect(inputs).toEqual([
           {
@@ -386,6 +387,10 @@ describe("workspace session file context", () => {
 
       const first = await queryClient.fetchQuery(panelOptions);
       expect(first).toMatchObject({ kind: "image", base64: "AAAA", revision: "rev-1" });
+      const external = workspaceFilePreviewQueryOptions(TEST_RUNNER_ID, "/exports", "story.jpg", {
+        kind: "local",
+      });
+      expect(await queryClient.fetchQuery(external)).toMatchObject({ revision: "rev-1" });
       await queryClient.fetchQuery({
         queryKey: inRootLocalKey,
         queryFn: async () => "in",
@@ -400,11 +405,13 @@ describe("workspace session file context", () => {
       });
 
       revision = 2;
+      expect(await queryClient.fetchQuery(panelOptions)).toBe(first);
       await refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo", "incremental");
 
       expect(queryClient.getQueryState(panelOptions.queryKey)?.isInvalidated).toBe(true);
       expect(queryClient.getQueryState(inRootLocalKey)?.isInvalidated).toBe(true);
       expect(queryClient.getQueryState(outsideRootLocalKey)?.isInvalidated).toBe(false);
+      expect(await queryClient.fetchQuery(external)).toMatchObject({ revision: "rev-2" });
       expect(await queryClient.fetchQuery(panelOptions)).toMatchObject({
         kind: "image",
         base64: "BBBB",

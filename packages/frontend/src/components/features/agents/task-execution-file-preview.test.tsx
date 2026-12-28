@@ -449,15 +449,19 @@ function WindowsTranscriptPreview({
     ownerKey: "main",
     onSelectFile: preview.onSelectFile,
   };
+  const workspaceSession = { workspaceId: common.workspaceId, sessionId: "chat" };
   const owner: ChatFileLinkOwner =
-    scope === "workspace" ? { ...common, kind: "workspace" } : { ...common, taskId: "a" };
+    scope === "workspace"
+      ? { ...common, kind: "workspace", workspaceSession }
+      : { ...common, taskId: "a" };
   return (
     <>
       <ChatFileLinkProvider owner={owner}>
-        <AgentChatMarkdownRenderer markdown={`[outside file](${href})`} />
+        <AgentChatMarkdownRenderer markdown={`[linked file](${href})`} />
       </ChatFileLinkProvider>
       <TaskExecutionSelectedFilePreview
         runnerId={TEST_RUNNER_ID}
+        workspaceSession={owner.workspaceSession}
         {...preview.model}
         store={preview.store}
         onFileSaved={() => {}}
@@ -498,7 +502,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         </PreviewTestProviders>,
       );
       try {
-        fireEvent.click(screen.getByRole("link", { name: "outside file" }));
+        fireEvent.click(screen.getByRole("link", { name: "linked file" }));
         await screen.findByText("before");
         expect(readTextFileMock).toHaveBeenCalledWith(localRequest(selectedFile));
         const item = firstCodeViewItem();
@@ -532,8 +536,67 @@ describe("TaskExecutionSelectedFilePreview", () => {
     });
   }
 
+  for (const [phase, scope, rootPath, relativePath] of [
+    ["during", "workspace", "D:/reports", "story.jpg"],
+    ["after", "workspace", "D:/reports", "story.jpg"],
+    ["after", "workspace", "C:/repo/task", "out/story.jpg"],
+    ["after", "task", "C:/repo/task", "out/story.jpg"],
+  ] as const) {
+    previewTest(
+      `clicking the same ${scope} link ${phase} the initial read reloads ${relativePath}`,
+      async () => {
+        hostClient = {
+          gitCanonicalizePath: async (_runnerId, path) => path,
+          filesystemResolvePath: async () => "C:/repo/task",
+          filesystemReadTextFile: readTextFileMock,
+        };
+        const first: WorkspaceTextFileReadResult = {
+          kind: "image",
+          rootPath,
+          relativePath,
+          mime: "image/jpeg",
+          base64: "b2xk",
+          revision: "first",
+          width: 1080,
+          height: 1920,
+          size: 3,
+          mtimeMs: 1,
+        };
+        const pending = Promise.withResolvers<WorkspaceTextFileReadResult>();
+        readTextFileMock.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({
+          ...first,
+          revision: "second",
+          base64: "bmV3",
+          width: 1280,
+          height: 720,
+        });
+        const view = render(
+          <PreviewTestProviders>
+            <WindowsTranscriptPreview scope={scope} href={`file:///${rootPath}/${relativePath}`} />
+          </PreviewTestProviders>,
+        );
+        try {
+          const link = screen.getByRole("link", { name: "linked file" });
+          await act(async () => fireEvent.click(link));
+          expect(readTextFileMock).toHaveBeenCalledTimes(1);
+          if (phase === "after") {
+            pending.resolve(first);
+            await screen.findByText(/1080 × 1920/);
+          }
+          await act(async () => fireEvent.click(link));
+          if (phase === "during") await act(async () => pending.resolve(first));
+          expect(readTextFileMock).toHaveBeenCalledTimes(2);
+          await screen.findByText(/1280 × 720/);
+        } finally {
+          pending.resolve(first);
+          view.unmount();
+        }
+      },
+    );
+  }
+
   previewTest(
-    "bounds image reads across file switches and reuses cached image data on return",
+    "bounds image reads and shows the cached external image while checking its revision on return",
     async () => {
       const files = ["one.png", "two.JPG", "three.webp", "four.svg"].map((relativePath) => ({
         rootPath: "/tmp",
@@ -541,7 +604,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         access: "local" as const,
       }));
       const reads = files.map(() => Promise.withResolvers<WorkspaceTextFileReadResult>());
-      const result = (index: number): WorkspaceTextFileReadResult => ({
+      const result = (index: number): Extract<WorkspaceTextFileReadResult, { kind: "image" }> => ({
         kind: "image",
         ...files[index]!,
         mime: "image/png",
@@ -586,13 +649,26 @@ describe("TaskExecutionSelectedFilePreview", () => {
           reads[3]!.resolve(result(3));
         });
         await screen.findByRole("img", { name: "four.svg" });
-        // Hiding and returning to a completed image reuses its cached entry without another read.
+        // The file can change outside the working directory while the preview is closed.
         await act(async () =>
           view.rerender(renderPreview({ selectedFile: null, onClose: () => {} })),
         );
+        const replacement = Promise.withResolvers<WorkspaceTextFileReadResult>();
+        readTextFileMock.mockReturnValueOnce(replacement.promise);
         await act(async () => view.rerender(content(3)));
         expect(screen.getByRole("img", { name: "four.svg" })).toBeTruthy();
-        expect(readTextFileMock).toHaveBeenCalledTimes(3);
+        await act(async () =>
+          replacement.resolve({
+            ...result(3),
+            base64: "bmV3",
+            revision: "replaced",
+            width: 1280,
+            height: 720,
+            size: 3,
+          }),
+        );
+        expect(readTextFileMock).toHaveBeenCalledTimes(4);
+        await screen.findByText(/1280 × 720/);
       } finally {
         view.unmount();
         await act(async () => {

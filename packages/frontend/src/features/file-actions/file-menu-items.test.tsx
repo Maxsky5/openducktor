@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import {
+  EXTERNAL_FILE_STREAMS_CAPABILITY,
   FILE_DOWNLOAD_CAPABILITY,
   type SystemOpenFileRequest,
   type SystemOpenInToolInfo,
@@ -43,17 +44,17 @@ const source: FileMenuSource = {
 const renderMenu = async ({
   menuSource = source,
   remote = false,
-  canDownload = true,
+  missing,
 }: {
   menuSource?: FileMenuSource;
   remote?: boolean;
-  canDownload?: boolean;
+  missing?: string | undefined;
 } = {}) => {
   const opened: SystemOpenFileRequest[] = [];
   const host = createTestHostConnection({
     client: { systemOpenFile: async (request) => void opened.push(request) },
   });
-  host.hasCapability = (name) => name !== FILE_DOWNLOAD_CAPABILITY || canDownload;
+  host.hasCapability = (name) => name !== missing;
   const connection = createTestClientConnection({ host });
   const settings = createSettingsSnapshotFixture();
   connection.queryClient.setQueryData(workspaceQueryKeys.settingsSnapshot(), {
@@ -119,7 +120,7 @@ describe("FileMenuItems", () => {
   });
 
   test("hides the app items remotely and explains a download that the host cannot run", async () => {
-    const { menu } = await renderMenu({ remote: true, canDownload: false });
+    const { menu } = await renderMenu({ remote: true, missing: FILE_DOWNLOAD_CAPABILITY });
 
     expect(labels(menu)).toEqual([
       "DownloadUpdate OpenDucktor on the host to download files.",
@@ -130,6 +131,29 @@ describe("FileMenuItems", () => {
     expect(
       menu.getByRole("menuitem", { name: /Download/ }).getAttribute("data-disabled"),
     ).not.toBeNull();
+  });
+
+  test.each([true, false])("external download support (%s)", async (supported) => {
+    const { menu } = await renderMenu({
+      remote: true,
+      missing: supported ? undefined : EXTERNAL_FILE_STREAMS_CAPABILITY,
+      menuSource: {
+        kind: "file",
+        target: {
+          runnerId: TEST_RUNNER_ID,
+          file: { rootPath: "/exports", relativePath: "story.jpg", access: "local" },
+          scope: { kind: "local" },
+        },
+      },
+    });
+    expect(labels(menu)).toEqual([
+      supported ? "Download" : "DownloadUpdate OpenDucktor on the host to download files.",
+      "Copy file name",
+      "Copy full path",
+    ]);
+    expect(menu.getByRole("menuitem", { name: /Download/ }).hasAttribute("data-disabled")).toBe(
+      !supported,
+    );
   });
 
   test("offers only the copy items of a deleted file", async () => {

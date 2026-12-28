@@ -19,8 +19,9 @@ import { get, type IncomingMessage } from "node:http";
 import { setImmediate } from "node:timers/promises";
 import os from "node:os";
 import {
-  MEDIA_PREVIEW_PATH,
+  mediaPreviewUrl,
   MEDIA_PREVIEW_CAPABILITY,
+  EXTERNAL_FILE_STREAMS_CAPABILITY,
   FILE_DOWNLOAD_CAPABILITY,
   workspaceFileDownloadInputSchema,
   workspaceTextFileReadInputSchema,
@@ -91,16 +92,8 @@ const fixture = async ({
   runnerFeatures?: { subagents: boolean; modelSelection: boolean; sessionDraftTools: boolean };
 } = {}) => {
   const gitPort = {
-    readCheckout: (root) => Effect.succeed({ root, commonDirectory: root }),
-    listFiles: (root) =>
-      Effect.succeed(
-        root === mediaRoot
-          ? ["video.webm", "notes.txt", "empty.txt"].map((file) => ({
-              kind: "file" as const,
-              path: file,
-            }))
-          : [],
-      ),
+    readCheckout: (root) =>
+      Effect.succeed(root === mediaRoot ? { root, commonDirectory: root } : null),
     getCurrentBranch: () => Effect.succeed({ name: "main", detached: false }),
   } satisfies Parameters<typeof createWorkspaceTextFileService>[1];
   const files = createWorkspaceTextFileService(createFilesystemAdapter(), gitPort);
@@ -265,18 +258,12 @@ test("streams only authorized file ranges while the remote channel is open", asy
     const channel = await f.channel(result.connectionId, { origin });
     const args = { runnerId: TEST_RUNNER_ID, rootPath, relativePath, mediaPreview: true };
     const command = "filesystem_read_text_file";
-    const denied = await channel.request({
-      method: "invoke",
-      command,
-      args: { ...args, scope: { kind: "local" } },
-    });
-    expect(denied.header.type).toBe("error");
     const reply = await channel.request({ method: "invoke", command, args });
     expect(reply.header.type).toBe("result");
     const metadata = JSON.parse(reply.body ?? "");
     expect(metadata).toMatchObject({ kind: "media", size, mime: "video/webm" });
     expect(metadata).not.toHaveProperty("base64");
-    const url = f.base + MEDIA_PREVIEW_PATH + metadata.streamId;
+    const url = mediaPreviewUrl(f.base, metadata.streamId);
     const read = (range: string) => fetch(url, { headers: { origin, range } });
     expect((await fetch(url, { headers: { origin: "http://localhost:56789" } })).status).toBe(404);
     const other = await f.negotiate();
@@ -343,16 +330,10 @@ test("streams downloads to a native client that requested them", async () => {
     });
     // The Android socket of the mobile app sends the host origin, as OkHttp does.
     const channel = await f.channel(result.connectionId, { origin: "https://machine.test" });
-    const local = await channel.request({
-      method: "invoke",
-      command,
-      args: { ...args("notes.txt"), scope: { kind: "local" } },
-    });
-    expect(JSON.stringify(local.header)).toContain("cannot be downloaded remotely");
     const reply = await channel.request({ method: "invoke", command, args: args("notes.txt") });
     const download = JSON.parse(reply.body ?? "");
     expect(download).toMatchObject({ relativePath: "notes.txt", size: 5 });
-    const url = f.base + MEDIA_PREVIEW_PATH + download.streamId;
+    const url = mediaPreviewUrl(f.base, download.streamId);
     const response = await fetch(url);
     expect(response.headers.get("content-type")).toBe("application/octet-stream");
     expect(await response.text()).toBe("hello");
@@ -361,10 +342,11 @@ test("streams downloads to a native client that requested them", async () => {
     const empty = JSON.parse(
       (await channel.request({ method: "invoke", command, args: args("empty.txt") })).body ?? "",
     );
-    const emptyResponse = await fetch(f.base + MEDIA_PREVIEW_PATH + empty.streamId);
+    const emptyUrl = mediaPreviewUrl(f.base, empty.streamId);
+    const emptyResponse = await fetch(emptyUrl);
     expect(emptyResponse.status).toBe(200);
     expect(await emptyResponse.text()).toBe("");
-    const emptyRange = await fetch(f.base + MEDIA_PREVIEW_PATH + empty.streamId, {
+    const emptyRange = await fetch(emptyUrl, {
       headers: { range: "bytes=-10" },
     });
     expect(emptyRange.status).toBe(416);
@@ -1348,15 +1330,50 @@ test("refuses a channel upgrade whose tags do not match the connection", async (
   }
 });
 
-test("a released admission refuses the work of its open channel", async () => {
+test("an admitted client can play and download an external file until release", async () => {
+  const rootPath = await realpath(await mkdtemp(path.join(os.tmpdir(), "odt-external-")));
   const f = await fixture();
   try {
-    const id = (await f.negotiate()).result.connectionId;
+    const relativePath = "clip.webm";
+    await writeFile(path.join(rootPath, relativePath), "clip");
+    const streams = [
+      MEDIA_PREVIEW_CAPABILITY,
+      FILE_DOWNLOAD_CAPABILITY,
+      EXTERNAL_FILE_STREAMS_CAPABILITY,
+    ];
+    const { result } = await f.negotiate({ ...hello, optionalCapabilities: streams });
+    expect(result.missingOptionalCapabilities).toEqual([]);
+    const id = result.connectionId;
     const channel = await f.channel(id);
+    const args = { runnerId: TEST_RUNNER_ID, rootPath, relativePath, scope: { kind: "local" } };
+    const preview = await channel.request({
+      method: "invoke",
+      command: "filesystem_read_text_file",
+      args: { ...args, mediaPreview: true },
+    });
+    const download = await channel.request({
+      method: "invoke",
+      command: "filesystem_prepare_file_download",
+      args,
+    });
+    const streamUrl = (reply: typeof preview) => {
+      expect(reply.header.type).toBe("result");
+      return mediaPreviewUrl(f.base, JSON.parse(reply.body ?? "").streamId);
+    };
+    const videoUrl = streamUrl(preview);
+    const downloadUrl = streamUrl(download);
+    const [video, file] = await Promise.all([fetch(videoUrl), fetch(downloadUrl)]);
+    expect(video.headers.get("content-type")).toBe("video/webm");
+    expect(file.headers.get("content-type")).toBe("application/octet-stream");
+    expect(await video.text()).toBe("clip");
+    expect(await file.text()).toBe("clip");
     await fetch(`${f.base}/connections/current`, { method: "DELETE", headers: f.headers(id) });
     expect(await channel.closed).toMatchObject({ code: 1001 });
+    expect((await fetch(videoUrl)).status).toBe(404);
+    expect((await fetch(downloadUrl)).status).toBe(404);
   } finally {
     await f.close();
+    await rm(rootPath, { recursive: true, force: true });
   }
 });
 

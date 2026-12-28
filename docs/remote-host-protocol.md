@@ -29,7 +29,7 @@ Closing the Electron window still stops its host and all remote connections.
 
 Remote access is disabled by default. No pairing code exists until the local operator selects Add device. Add device opens a pairing window with one six-digit code that approves one new client. The window closes when a client pairs, after five minutes, after five wrong codes, when the operator selects Stop pairing, or when Remote control stops. The operator state reports why the last window closed in `pairingEnd`: `paired`, `expired`, `refused` after five wrong codes, or `stopped`. While the operator keeps the pairing view open, an expired code gets a new one at once, and the old code stays dimmed until the new one arrives. A pairing shows Device paired, and five wrong codes show why pairing stopped. A closed window refuses every code, so code guessing never outlasts one operator request. The view asks for the next code with `startPairing({ renew: true })`. A renewal of an open or expired window keeps the count of wrong codes, so a view that stays open gives no fresh guesses. Add device sends no `renew` and starts a new count. Approval needs no separate host click. The pairing view shows two numbered steps: the host address with Copy, then the code. The QR code tab shows the same address and code for the mobile app, and the QR code is created only when the operator opens that tab. Copy address copies no secret. Pairing QR codes contain the address and current code, never a saved credential.
 
-Sharing a code grants control of the host's workspaces, agents, and terminals. Unprotected HTTP can expose pairing codes, access credentials, and host data. Anyone who intercepts the codes or credentials can use this host. Use HTTPS or a protected network.
+Sharing a code grants control of the host's workspaces, agents, and terminals. A paired client can also read and download files and edit text files outside these workspaces with the permissions of the runner. Unprotected HTTP can expose pairing codes, access credentials, and host data. Anyone who intercepts the codes or credentials can use this host. Use HTTPS or a protected network.
 
 The host and client save each approval. Browser and desktop clients use a separate versioned localStorage entry per canonical endpoint. Mobile uses Expo SecureStore per saved host. Reload, restart, network loss, and mobile suspension reuse saved access. Disconnecting or switching hosts keeps approval. Removing a mobile host deletes its device data and credential. Revoked or damaged access requests a new code without dropping the entered address. On browser and desktop clients, the Pair with host page uses the same code field, alert, and Connected view as the connect screen: it pairs, shows Connected for one second, and then the connection reconnects with the new saved access.
 
@@ -174,6 +174,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `agent.queue_dismiss.v1` | The host accepts the `dismiss` action in `agent_session_message_queue_manage` for messages with unknown delivery. The client offers Dismiss when the host supports it and asks for confirmation before sending the action. |
 | `filesystem.media_stream.v1` | Read audio and video metadata and play a file through [media streams](#media-streams). |
 | `filesystem.file_download.v1` | The host serves `filesystem_prepare_file_download` and sends the bytes of the file through [media streams](#media-streams). A client without it disables file downloads and tells the user to update the host. |
+| `filesystem.external_streams.v1` | The host also supports media streams and downloads outside the working directory. Each action still needs its own capability. |
 | `history.tool_details.v1` | The host reads `toolDetails: "on_demand"` in a session history read and serves `agent_runtime_load_session_tool_part`. See [reply size and compact reads](#reply-size-and-compact-reads). |
 | `history.compact_pages.v1` | The host serves `agent_runtime_load_session_history_page` for compact paged session history. See [reply size and compact reads](#reply-size-and-compact-reads). |
 | `history.subagents.v1` | The host reads `content: "subagents"` in a session history read. See [reply size and compact reads](#reply-size-and-compact-reads). |
@@ -403,12 +404,18 @@ A client can list `history.compact_pages.v1` in its optional capabilities to loa
 
 A client can list `tasks.shared_workflow.v1` in its optional capabilities. On that admission, the host can send the `tasks_list` result as `{ projections, tasks }` when the table reduces the result size. Each projection contains `workflow`, `workflowSteps`, `availableActions`, and `agentWorkflows`. Each task carries the other task-card fields and a zero-based `projection` index. The client validates these fields and reconstructs complete task cards in the same order. Clients that omit the capability receive the task-card array. Clients that request it accept both formats.
 
+## File previews, downloads and saves
+
+`filesystem_read_text_file`, `filesystem_prepare_file_download` and `filesystem_write_text_file` use the same path checks. They can access files that Git ignores.
+The runner checks that the requested path and the resolved target stay inside the selected directory.
+A chat request uses the saved session directory. A request without a scope requires a Git checkout. The `local` scope lets local and paired clients preview, stream, download and save files outside a checkout.
+A save requires an existing text file with the same revision. If the client sends an expected branch, the runner also checks that branch before it writes.
+
 ## Media streams
 
 A client that negotiated `filesystem.media_stream.v1` sends `mediaPreview: true` with `filesystem_read_text_file`.
 The runner checks file access and returns `kind: "media"`, the media type, size, date, and revision. It reads no file contents.
 The authenticated host channel adds a random `streamId` for this file, scope, and revision. A channel keeps up to 128 of these identifiers in memory.
-The remote host refuses media reads with the local file scope.
 
 Native audio and video players cannot set the admission headers. The stream URL grants read access to that revision while the channel and admission are open. Keep this URL private.
 The host checks the requesting origin and the channel lifetime. The private web runner also checks its app cookie.
@@ -419,9 +426,8 @@ A closed channel or revoked admission stops the stream and invalidates its URLs.
 ### File downloads
 
 A client that negotiated `filesystem.file_download.v1` sends `filesystem_prepare_file_download` with `runnerId`, `rootPath`, `relativePath`, and an optional `scope`.
-The runner checks file access with the rules of `filesystem_read_text_file` for the scope. It returns the size and revision of the file and reads no file contents. It has no size limit.
+The runner returns the size and revision of the file and reads no file contents. It has no size limit.
 The host channel adds a `streamId` in the same registry as media leases, with the same channel limit and lifetime. The stream sends `application/octet-stream`. An empty file returns `200` with an empty body.
-The remote host refuses a download with the local file scope, because a stream URL must not cover any host path.
 
 ### Native clients
 

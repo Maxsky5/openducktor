@@ -22,13 +22,10 @@ import type {
 } from "../../ports/filesystem-port";
 import type { MachineGitPort } from "../../ports/git-port";
 import {
-  canonicalizeWorkspaceRoot,
-  resolveAvailableWorkspaceFile,
   resolveReadableWorkspaceFile,
-  WorkspaceFileAccessError,
+  resolveWorkspaceFile,
   workspaceFileValidationError,
 } from "./workspace-file-access";
-import { requireRelativePath } from "./workspace-files-paths";
 
 export const MAX_WORKSPACE_TEXT_FILE_BYTES = 1024 * 1024;
 const MAX_IMAGE_PREVIEW_BYTES = 10 * 1024 * 1024;
@@ -131,16 +128,6 @@ const invalidWriteInput = (
   );
 };
 
-const mapValidationFailure = (
-  cause: HostValidationErrorAggregate,
-  input: WorkspaceTextFileWriteInput,
-): WorkspaceTextFileWriteError => writeFailure("invalid_input", cause.message, input, cause);
-
-const mapAccessFailure = (
-  cause: WorkspaceFileAccessError,
-  input: WorkspaceTextFileWriteInput,
-): WorkspaceTextFileWriteError => writeFailure(cause.code, cause.message, input, cause);
-
 const mapFileOperationFailure = (
   cause: FilesystemFileOperationError,
   input: WorkspaceTextFileWriteInput,
@@ -165,19 +152,14 @@ const unsupportedWrite = (
 
 export const createWorkspaceTextFileService = (
   filesystem: FilesystemPort,
-  gitPort: Pick<MachineGitPort, "readCheckout" | "listFiles" | "getCurrentBranch">,
+  gitPort: Pick<MachineGitPort, "readCheckout" | "getCurrentBranch">,
 ): WorkspaceTextFileService => ({
   readTextFile(input) {
     return Effect.gen(function* () {
-      const canonicalRoot = yield* canonicalizeWorkspaceRoot(filesystem, input.rootPath);
-      const relativePath = yield* requireRelativePath(input.relativePath);
-      const canonicalPath = yield* resolveReadableWorkspaceFile(
+      const { canonicalRoot, relativePath, canonicalPath } = yield* resolveReadableWorkspaceFile(
         filesystem,
         gitPort,
-        canonicalRoot,
-        relativePath,
-        input.scope,
-        input.readContext,
+        input,
       );
       const extension = filesystem.extension(relativePath);
       const media = input.mediaPreview && mediaPreviewMime(extension);
@@ -332,26 +314,18 @@ export const createWorkspaceTextFileService = (
         );
       }
 
-      const canonicalRoot = yield* canonicalizeWorkspaceRoot(filesystem, input.rootPath).pipe(
-        Effect.mapError((cause) => mapValidationFailure(cause, input)),
-      );
-      const relativePath = yield* requireRelativePath(input.relativePath).pipe(
-        Effect.mapError((cause) => mapValidationFailure(cause, input)),
-      );
-      const canonicalInput = { ...input, rootPath: canonicalRoot, relativePath };
-      const canonicalPath = yield* resolveAvailableWorkspaceFile(
+      const { canonicalRoot, relativePath, canonicalPath } = yield* resolveWorkspaceFile(
         filesystem,
         gitPort,
-        canonicalRoot,
-        relativePath,
-        input.scope,
+        input,
       ).pipe(
         Effect.mapError((cause) =>
           cause._tag === "WorkspaceFileAccessError"
-            ? mapAccessFailure(cause, canonicalInput)
-            : mapValidationFailure(cause, canonicalInput),
+            ? writeFailure(cause.code, cause.message, cause.details, cause)
+            : writeFailure("invalid_input", cause.message, input, cause),
         ),
       );
+      const canonicalInput = { ...input, rootPath: canonicalRoot, relativePath };
       const current = yield* filesystem
         .readFileSnapshot(canonicalPath, MAX_WORKSPACE_TEXT_FILE_BYTES + 1)
         .pipe(Effect.mapError((cause) => mapFileOperationFailure(cause, canonicalInput)));

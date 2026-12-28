@@ -19,11 +19,13 @@ import {
   imagePreviewMime,
   mediaPreviewMime,
   MEDIA_PREVIEW_CAPABILITY,
+  EXTERNAL_FILE_STREAMS_CAPABILITY,
 } from "@openducktor/contracts";
 import { normalizePathForComparison } from "@openducktor/path-support";
 import {
   mutationOptions,
   type QueryClient,
+  type QueryFilters,
   type QueryKey,
   queryOptions,
 } from "@tanstack/react-query";
@@ -34,6 +36,7 @@ import {
   workspaceRefreshMode,
 } from "./workspace-refresh";
 import { connectionHost, connectionOf } from "../connection/client-connection";
+import type { FileActionTarget } from "../files/file-actions";
 import { runImagePreview } from "../lib/image-preview-queue";
 import { recordCachedImageBytes } from "./image-cache-budget";
 import "./query-meta";
@@ -122,6 +125,42 @@ const invalidateWorkspaceLocalImages = (
     },
   });
 };
+
+const refreshFilePreviews = async (
+  queryClient: QueryClient,
+  filters: QueryFilters,
+): Promise<void> => {
+  // Invalidation alone reuses a pending first read, which can return the previous revision.
+  await queryClient.cancelQueries(filters);
+  await queryClient.invalidateQueries(filters);
+};
+
+export const refreshLinkedFilePreview = (
+  queryClient: QueryClient,
+  target: FileActionTarget,
+): void => {
+  const { runnerId, file, scope } = target;
+  // Workspace images stay cached until a refresh. Leave the text editor's draft alone.
+  const queryKey =
+    scope?.kind === "local"
+      ? filesystemQueryKeys.textFile(runnerId, file.rootPath, file.relativePath, scope)
+      : filesystemQueryKeys.image(runnerId, file.rootPath, file.relativePath, scope);
+  void refreshFilePreviews(queryClient, { queryKey });
+};
+
+/** The workspace refresh already covers the session directory. */
+export const refreshExternalFilePreviews = (
+  queryClient: QueryClient,
+  runnerId: RunnerId,
+  workingDirectory: string,
+): Promise<void> =>
+  refreshFilePreviews(queryClient, {
+    type: "active",
+    predicate: ({ meta }) => {
+      const file = meta?.externalPreview;
+      return file?.runnerId === runnerId && file.rootPath !== workingDirectory;
+    },
+  });
 
 export const refreshWorkspaceFileQueries = (
   queryClient: QueryClient,
@@ -349,9 +388,8 @@ const imageReadOptions = (
         }
         return result;
       }),
-    // Workspace file refreshes invalidate panel image previews so overwritten files reload, while
-    // unchanged images stay cached across tab and session switches within the inactive byte budget.
-    staleTime: Number.POSITIVE_INFINITY,
+    // Workspace refreshes cannot see external changes. Recheck local files when the view returns.
+    staleTime: scope?.kind === "local" ? 0 : Number.POSITIVE_INFINITY,
   };
 };
 
@@ -362,6 +400,7 @@ const fileReadOptions = (
   scope?: WorkspaceFileScope,
   mediaPreview = false,
 ) => ({
+  ...(scope?.kind === "local" && { meta: { externalPreview: { runnerId, rootPath } } }),
   queryFn: async ({
     client,
     signal,
@@ -371,7 +410,12 @@ const fileReadOptions = (
   }): Promise<WorkspaceTextFileReadResult> => {
     const input: WorkspaceTextFileReadInput = { runnerId, rootPath, relativePath };
     if (mediaPreview) {
-      if (connectionOf(client).host.hasCapability?.(MEDIA_PREVIEW_CAPABILITY) === false)
+      const { host } = connectionOf(client);
+      if (
+        host.hasCapability?.(MEDIA_PREVIEW_CAPABILITY) === false ||
+        (scope?.kind === "local" &&
+          host.hasCapability?.(EXTERNAL_FILE_STREAMS_CAPABILITY) === false)
+      )
         throw new Error("Update the host to preview audio and video files.");
       input.mediaPreview = true;
     }

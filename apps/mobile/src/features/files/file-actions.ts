@@ -7,7 +7,10 @@ import {
 } from "@openducktor/frontend-core/files/file-actions";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { ClientFeedback } from "@openducktor/frontend-core/platform/client-feedback";
-import { chatLinkedFilePaths } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
+import {
+  type ChatLinkedFilePaths,
+  chatLinkedFilePaths,
+} from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import type { ActionMenuItem } from "@/ui/action-menu";
 import type { HostClient } from "@openducktor/host-client";
 import type { RemoteTransport } from "@openducktor/host-client/remote";
@@ -16,14 +19,12 @@ import { formatFileSize } from "./file-tree-model";
 
 export type FileMenuAction = "share" | "copy-name" | "copy-relative" | "copy-full";
 
-/**
- * The file menu of the phone. The host is remote, so the menu has no open, reveal, or default app
- * actions. The phone opens only files of the working directory, so each file has a relative path.
- * A disabled Share file shows its reason under its title.
- */
-export const fileMenuItems = (canDownload: boolean): ActionMenuItem<FileMenuAction>[] => {
+export const fileMenuItems = (
+  paths: ChatLinkedFilePaths,
+  canDownload: boolean,
+): ActionMenuItem<FileMenuAction>[] => {
   const reason = canDownload ? null : FILE_DOWNLOAD_UPDATE_REASON;
-  return [
+  const items: ActionMenuItem<FileMenuAction>[] = [
     {
       id: "share",
       title: "Share file",
@@ -33,9 +34,11 @@ export const fileMenuItems = (canDownload: boolean): ActionMenuItem<FileMenuActi
       detail: reason ?? undefined,
     },
     { id: "copy-name", title: "Copy file name", icon: "copy" },
-    { id: "copy-relative", title: "Copy relative path", icon: "copy" },
-    { id: "copy-full", title: "Copy full path", icon: "copy" },
   ];
+  if (paths.relativePath !== null)
+    items.push({ id: "copy-relative", title: "Copy relative path", icon: "copy" });
+  items.push({ id: "copy-full", title: "Copy full path", icon: "copy" });
+  return items;
 };
 
 /**

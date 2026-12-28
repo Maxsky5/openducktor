@@ -100,21 +100,18 @@ const createFakeGitPort = ({
       isRepository ? { root: repositoryRoot, commonDirectory: `${repositoryRoot}/.git` } : null,
     ),
   getCurrentBranch: () => Effect.succeed({ name: "main", detached: false }),
-  getRepositoryRoot: () => Effect.succeed(repositoryRoot),
-  listFiles: (_rootPath, relativePath) =>
+  listFiles: () =>
     Effect.succeed(
-      files
-        .filter((path) => relativePath === undefined || path === relativePath)
-        .map((path) => {
-          const entry: GitFileListEntry = {
-            kind: directories.includes(path) ? "directory" : "file",
-            path,
-          };
-          if (worktreeDirectories.includes(path)) {
-            entry.worktreeKind = "directory";
-          }
-          return entry;
-        }),
+      files.map((path) => {
+        const entry: GitFileListEntry = {
+          kind: directories.includes(path) ? "directory" : "file",
+          path,
+        };
+        if (worktreeDirectories.includes(path)) {
+          entry.worktreeKind = "directory";
+        }
+        return entry;
+      }),
     ),
   getStatus: () => Effect.succeed(statuses),
   listChangedFiles: () =>
@@ -495,70 +492,59 @@ describe("createWorkspaceFilesService", () => {
     ).rejects.toThrow("outside the selected workspace root");
   });
 
-  test("rejects files that are not exposed by the workspace file tree", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo": { isDirectory: true },
-          "/repo/.env": { isDirectory: false, isFile: true, size: 12, mtimeMs: 20 },
-        },
-        files: {
-          "/repo/.env": encoder.encode("SECRET=value"),
-        },
-      }),
-      createFakeGitPort({ files: ["README.md"] }),
-    );
+  test.each([".env", "secrets"])(
+    "previews and downloads an ignored file via %s without adding it to the tree",
+    async (relativePath) => {
+      const service = createWorkspaceFilesService(
+        createFakeFilesystem({
+          canonical: { "/repo/secrets": "/repo/.env" },
+          stats: {
+            "/repo": { isDirectory: true },
+            "/repo/.env": { isDirectory: false, isFile: true, size: 12, mediaRevision: "v1" },
+          },
+          files: { "/repo/.env": encoder.encode("SECRET=value") },
+        }),
+        createFakeGitPort({ files: ["secrets"] }),
+      );
 
-    await expect(Effect.runPromise(service.readTextFile(readInput(".env")))).rejects.toThrow(
-      "not available in the workspace file tree",
-    );
-  });
+      const input = readInput(relativePath);
+      const tree = await Effect.runPromise(service.listTree({ rootPath: input.rootPath }));
+      expect(tree.entries.map((entry) => entry.path)).toEqual(["secrets"]);
+      await expect(Effect.runPromise(service.readTextFile(input))).resolves.toMatchObject({
+        kind: "text",
+        contents: "SECRET=value",
+      });
+      await expect(Effect.runPromise(service.prepareDownload(input))).resolves.toMatchObject({
+        relativePath,
+        size: 12,
+        revision: "v1",
+      });
+    },
+  );
 
-  test("rejects tracked symlinks whose canonical targets are not exposed", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        canonical: {
-          "/repo/secrets": "/repo/.env",
-        },
-        stats: {
-          "/repo": { isDirectory: true },
-          "/repo/.env": { isDirectory: false, isFile: true, size: 12, mtimeMs: 20 },
-        },
-        files: {
-          "/repo/.env": encoder.encode("SECRET=value"),
-        },
-      }),
-      createFakeGitPort({ files: ["secrets"] }),
-    );
-
-    await expect(Effect.runPromise(service.readTextFile(readInput("secrets")))).rejects.toThrow(
-      "target is not available in the workspace file tree",
-    );
-  });
-
-  test("allows tracked symlinks whose canonical targets are also exposed", async () => {
+  test("rejects previews and downloads when a symlink points outside the workspace", async () => {
     const service = createWorkspaceFilesService(
       createFakeFilesystem({
         canonical: {
-          "/repo/config-link": "/repo/config.txt",
+          "/repo/config-link": "/outside/config.txt",
         },
         stats: {
           "/repo": { isDirectory: true },
-          "/repo/config.txt": { isDirectory: false, isFile: true, size: 2, mtimeMs: 20 },
-        },
-        files: {
-          "/repo/config.txt": encoder.encode("ok"),
         },
       }),
-      createFakeGitPort({ files: ["config-link", "config.txt"] }),
+      createFakeGitPort({ files: ["config-link"] }),
     );
 
-    await expect(
-      Effect.runPromise(service.readTextFile(readInput("config-link"))),
-    ).resolves.toMatchObject({ kind: "text", relativePath: "config-link", contents: "ok" });
+    const input = readInput("config-link");
+    await expect(Effect.runPromise(service.readTextFile(input))).rejects.toThrow(
+      "outside the selected workspace root",
+    );
+    await expect(Effect.runPromise(service.prepareDownload(input))).rejects.toThrow(
+      "outside the selected workspace root",
+    );
   });
 
-  test("requires a Git repository when reading a workspace file", async () => {
+  test("requires a checkout for workspace file actions without a scope", async () => {
     const service = createWorkspaceFilesService(
       createFakeFilesystem({
         stats: {
@@ -569,9 +555,12 @@ describe("createWorkspaceFilesService", () => {
       createFakeGitPort({ isRepository: false, files: ["README.md"] }),
     );
 
-    await expect(Effect.runPromise(service.readTextFile(readInput("README.md")))).rejects.toThrow(
-      "File explorer requires a Git repository root",
-    );
+    const input = readInput("README.md");
+    await expect(Effect.runPromise(service.readTextFile(input))).rejects.toThrow("Git checkout");
+    await expect(Effect.runPromise(service.prepareDownload(input))).rejects.toThrow("Git checkout");
+    await expect(
+      Effect.runPromise(service.writeTextFile({ ...input, contents: "new", revision: "v1" })),
+    ).rejects.toThrow("Git checkout");
   });
 
   test("accepts contained files whose names begin with two dots", async () => {

@@ -1,13 +1,18 @@
-import { resolveChatFilePath } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import { Stack, useLocalSearchParams } from "expo-router";
 import type { ReactElement } from "react";
 import { WorkHeaderTitle } from "@/features/work-owner/work-header-title";
 import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
-import { EmptyState, LoadingState } from "@/ui/states";
-import type { FileActionTarget } from "@openducktor/frontend-core/files/file-actions";
+import type { CheckedOutWorkOwner } from "@/features/work-owner/work-owner-context";
+import { useScreenInView } from "@/navigation/use-screen-in-view";
+import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { canonicalPathQueryOptions } from "@openducktor/frontend-core/queries/git";
+import type { ChatFileLink } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
+import { useQuery } from "@tanstack/react-query";
+import { EmptyState, ErrorState, LoadingState } from "@/ui/states";
+import { fileActionTarget } from "@openducktor/frontend-core/files/file-actions";
 import { FileMenuButton } from "./file-menu";
 import { FileViewer } from "./file-viewer";
-import { fileScopeOf } from "./file-scope";
+import { fileScopeOf, resolveFileScreenLink } from "./file-scope";
 
 const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1) || path;
 
@@ -31,70 +36,65 @@ export function FileScreen(): ReactElement {
             />
           );
         }
-        const rootPath = owner.git.workingDirectory;
-        if (!rootPath && owner.git.workingDirectoryPending) {
-          return <LoadingState label="Resolving the task worktree" />;
-        }
-        if (!rootPath) {
-          return (
-            <EmptyState
-              icon="folder-x"
-              title="File Unavailable"
-              message={
-                owner.git.workingDirectoryUnavailableReason ??
-                "The working directory is unavailable."
-              }
-            />
-          );
-        }
-        // A transcript link can name an absolute path. It opens only inside the owner directory.
-        const link = resolveChatFilePath(
-          path,
-          rootPath,
-          owner.ref.kind === "task" ? "task" : "workspace",
-        );
-        if (link.kind !== "file" || link.file.access === "local") {
-          return (
-            <EmptyState
-              icon="folder-x"
-              title="File Unavailable"
-              message={
-                link.kind === "invalid"
-                  ? link.message
-                  : `${path} is outside ${owner.ref.kind === "task" ? "the task worktree" : "the session directory"}. The app opens only files inside it.`
-              }
-            />
-          );
-        }
-        const relativePath = link.file.relativePath;
-        const target: FileActionTarget = {
-          runnerId: owner.checkout.runnerId,
-          file: link.file,
-          scope: fileScopeOf(owner),
-        };
-        return (
-          <>
-            <Stack.Screen
-              options={{
-                title: fileName(relativePath),
-                headerTitle: () => (
-                  <WorkHeaderTitle
-                    title={fileName(relativePath)}
-                    subtitle={directoryOf(relativePath)}
-                  />
-                ),
-                headerRight: () => <FileMenuButton target={target} />,
-              }}
-            />
-            <FileViewer
-              runnerId={target.runnerId}
-              rootPath={rootPath}
-              relativePath={relativePath}
-              scope={fileScopeOf(owner)}
-            />
-          </>
-        );
+        const link = resolveFileScreenLink(path, owner.ref.kind, owner.git);
+        if (!link) return <LoadingState label="Resolving the task worktree" />;
+        if (link.kind === "canonicalize") return <ExternalFile owner={owner} link={link} />;
+        return renderFile(owner, link);
       }}
     </WorkOwnerScreen>
+  );
+}
+
+function ExternalFile({
+  owner,
+  link,
+}: {
+  owner: CheckedOutWorkOwner;
+  link: Extract<ReturnType<typeof resolveFileScreenLink>, { kind: "canonicalize" }>;
+}): ReactElement {
+  const resolved = useQuery({
+    ...canonicalPathQueryOptions(owner.checkout.runnerId, link.path),
+    enabled: useScreenInView(),
+    select: link.resolve,
+    gcTime: 0,
+    retry: false,
+  });
+  if (resolved.isError)
+    return <ErrorState title="Could Not Resolve the File" message={errorMessage(resolved.error)} />;
+  if (resolved.isPending || resolved.isFetching) return <LoadingState label="Resolving the file" />;
+  return renderFile(owner, resolved.data);
+}
+
+function renderFile(owner: CheckedOutWorkOwner, link: ChatFileLink): ReactElement {
+  if (link.kind !== "file") {
+    return (
+      <EmptyState
+        icon="folder-x"
+        title="File Unavailable"
+        message={
+          owner.git.workingDirectoryUnavailableReason ??
+          (link.kind === "invalid" ? link.message : "The link does not name a file.")
+        }
+      />
+    );
+  }
+  const target = fileActionTarget(owner.checkout.runnerId, link.file, fileScopeOf(owner)?.session);
+  const { relativePath, access } = target.file;
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          title: fileName(relativePath),
+          headerTitle: () => (
+            <WorkHeaderTitle
+              title={fileName(relativePath)}
+              subtitle={access === "local" ? target.file.rootPath : directoryOf(relativePath)}
+            />
+          ),
+          headerRight: () => <FileMenuButton target={target} />,
+        }}
+      />
+      <FileViewer target={target} />
+    </>
   );
 }
