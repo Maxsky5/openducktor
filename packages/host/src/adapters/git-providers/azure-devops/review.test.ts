@@ -3,15 +3,14 @@ import type {
   AzureDevOpsRepository,
   PullRequest,
   PullRequestReviewContext,
-  RepoConfig,
 } from "@openducktor/contracts";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { Effect } from "effect";
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
 import type { AzureDevOpsJson } from "./json";
 import { createAzureDevOpsReviewPort } from "./review";
 import { azureDevOpsResolvedRepositoryIdentity } from "@openducktor/core";
 import type { AzureDevOpsRequest, AzureDevOpsRestClient } from "./rest-client";
+import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 
 const repository: AzureDevOpsRepository = {
   providerId: "azure_devops",
@@ -22,30 +21,9 @@ const repository: AzureDevOpsRepository = {
   name: "app",
 };
 
-const repoConfig: RepoConfig & { repoPath: string } = {
-  workspaceId: "workspace-1",
-  workspaceName: "OpenDucktor",
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-  repoPath: "/repo",
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {
-    provider: {
-      id: "azure_devops",
-      enabled: true,
-      autoDetected: false,
-      repository,
-    },
-  },
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
-  agentStudioState: { openTaskIds: [] },
-};
+const repoConfig = providerWorkspaceFixture({
+  git: { provider: { id: "azure_devops", enabled: true, repository } },
+});
 
 const pullRequest: PullRequest = {
   providerId: "azure_devops",
@@ -379,88 +357,70 @@ describe("Azure DevOps review adapter", () => {
     const originalLine =
       '      "serverError": "Erreur du serveur de connexion. Veuillez réessayer.",';
     const suggestedLine = '      "serverError": "Erreur de connexion. Veuillez réessayer.",';
-    const client: AzureDevOpsRestClient = {
-      request: (_config, _repository, request) => {
-        if (request.operation === "resolve repository for review") {
-          return Effect.succeed({ body: pullRequestResponse.repository, continuationToken: null });
-        }
-        if (request.operation === "read pull request review") {
-          return Effect.succeed({ body: pullRequestResponse, continuationToken: null });
-        }
-        if (request.operation === "read pull request suggestion file") {
-          expect(request.path).toBe("git/repositories/repository-1/items");
-          expect(request.query).toEqual({
-            $format: "json",
-            path: "/src/locales/fr.json",
-            includeContent: true,
-            "versionDescriptor.version": "latest-source-commit",
-            "versionDescriptor.versionType": "commit",
-          });
-          return Effect.succeed({
-            body: { content: `${"unchanged\n".repeat(210)}${originalLine}\n` },
-            continuationToken: null,
-          });
-        }
-        return Effect.die(new Error(`unexpected request: ${request.operation}`));
-      },
-      readContinuationPages: (_config, _repository, request) =>
-        request.operation === "read pull request iterations"
-          ? Effect.succeed([
-              { id: 1, sourceRefCommit: { commitId: "older-source-commit" } },
-              { id: 2, sourceRefCommit: { commitId: "latest-source-commit" } },
-            ])
-          : request.operation === "read pull request threads"
-            ? Effect.succeed([
-                {
-                  id: 12,
-                  status: "active",
-                  pullRequestThreadContext: {
-                    iterationContext: { firstComparingIteration: 1, secondComparingIteration: 2 },
-                  },
-                  threadContext: {
-                    filePath: "/src/locales/fr.json",
-                    rightFileStart: { line: 211, offset: 1 },
-                    rightFileEnd: { line: 211, offset: originalLine.length + 1 },
-                  },
-                  comments: [
-                    {
-                      id: 13,
-                      content: `Use that **label** instead:\n\n\`\`\`suggestion\n${suggestedLine}\n\`\`\`\n`,
-                      author: { displayName: "Maxime" },
-                    },
-                  ],
-                },
-                {
-                  id: 14,
-                  status: "active",
-                  pullRequestThreadContext: {
-                    iterationContext: { firstComparingIteration: 1, secondComparingIteration: 1 },
-                  },
-                  threadContext: {
-                    filePath: "/src/locales/fr.json",
-                    rightFileStart: { line: 211, offset: 1 },
-                    rightFileEnd: { line: 211, offset: originalLine.length + 1 },
-                  },
-                  comments: [
-                    {
-                      id: 15,
-                      content: `Older suggestion:\n\n\`\`\`suggestion\n${suggestedLine}\n\`\`\``,
-                      author: { displayName: "Maxime" },
-                    },
-                  ],
-                },
-              ])
-            : Effect.succeed([]),
-      readOffsetPage: () => Effect.die("Unexpected offset page request"),
-      readOffsetPages: () => Effect.succeed([]),
-    };
-    const port = createAzureDevOpsReviewPort({ client, repositoryPort: reviewRepositoryPort });
+    const requests: AzureDevOpsRequest[] = [];
+    const context = await readLoadedContext({
+      requests,
+      iterations: [
+        { id: 1, sourceRefCommit: { commitId: "older-source-commit" } },
+        { id: 2, sourceRefCommit: { commitId: "latest-source-commit" } },
+      ],
+      suggestionFile: { content: `${"unchanged\n".repeat(210)}${originalLine}\n` },
+      threads: [
+        {
+          id: 12,
+          status: "active",
+          pullRequestThreadContext: {
+            iterationContext: { firstComparingIteration: 1, secondComparingIteration: 2 },
+          },
+          threadContext: {
+            filePath: "/src/locales/fr.json",
+            rightFileStart: { line: 211, offset: 1 },
+            rightFileEnd: { line: 211, offset: originalLine.length + 1 },
+          },
+          comments: [
+            {
+              id: 13,
+              content: `Use that **label** instead:\n\n\`\`\`suggestion\n${suggestedLine}\n\`\`\`\n`,
+              author: { displayName: "Maxime" },
+            },
+          ],
+        },
+        {
+          id: 14,
+          status: "active",
+          pullRequestThreadContext: {
+            iterationContext: { firstComparingIteration: 1, secondComparingIteration: 1 },
+          },
+          threadContext: {
+            filePath: "/src/locales/fr.json",
+            rightFileStart: { line: 211, offset: 1 },
+            rightFileEnd: { line: 211, offset: originalLine.length + 1 },
+          },
+          comments: [
+            {
+              id: 15,
+              content: `Older suggestion:\n\n\`\`\`suggestion\n${suggestedLine}\n\`\`\``,
+              author: { displayName: "Maxime" },
+            },
+          ],
+        },
+      ],
+    });
 
-    const context = await Effect.runPromise(
-      port.readContext({ repoConfig, linkedPullRequest: pullRequest }),
-    );
-
-    if (context.status !== "loaded") throw new Error("Expected loaded review context");
+    expect(
+      requests.filter((request) => request.operation === "read pull request suggestion file"),
+    ).toEqual([
+      expect.objectContaining({
+        path: "git/repositories/repository-1/items",
+        query: {
+          $format: "json",
+          path: "/src/locales/fr.json",
+          includeContent: true,
+          "versionDescriptor.version": "latest-source-commit",
+          "versionDescriptor.versionType": "commit",
+        },
+      }),
+    ]);
     expect(context.comments).toContainEqual(
       expect.objectContaining({
         id: "12:13",
@@ -603,6 +563,7 @@ type ReviewFixtures = {
   iterations?: AzureDevOpsJson[];
   threads?: AzureDevOpsJson[];
   builds?: Record<number, AzureDevOpsJson>;
+  suggestionFile?: AzureDevOpsJson;
   requests?: AzureDevOpsRequest[];
 };
 
@@ -613,6 +574,7 @@ const reviewClient = ({
   iterations = [],
   threads = [],
   builds = {},
+  suggestionFile,
   requests = [],
 }: ReviewFixtures = {}): AzureDevOpsRestClient => {
   const pages = new Map<string, AzureDevOpsJson[]>([
@@ -629,6 +591,9 @@ const reviewClient = ({
       }
       if (request.operation === "read pull request review") {
         return Effect.succeed({ body: pullRequestResponse, continuationToken: null });
+      }
+      if (request.operation === "read pull request suggestion file" && suggestionFile) {
+        return Effect.succeed({ body: suggestionFile, continuationToken: null });
       }
       const build = Object.entries(builds).find(([id]) => request.path === `build/builds/${id}`);
       return build === undefined

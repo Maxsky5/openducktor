@@ -7,11 +7,10 @@ import {
 import { Effect } from "effect";
 import { HostValidationError } from "../../../effect/host-errors";
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
-import type { SystemCommandPort } from "../../../ports/system-command-port";
-import type { ToolDiscoveryPort } from "../../../ports/tool-discovery-port";
-import { createGithubCli, type GithubCli } from "./cli";
-import { parseGithubPullListResponse, parseGithubPullResponse } from "./pull-request-model";
+import { createGithubCli } from "./cli";
+import { parseGithubPullResponse } from "./pull-request-model";
 import { createGithubPullRequestProviderPort } from "./pull-requests";
+import { createGithubTestCli } from "./test-support";
 import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 
 const githubPullResponse = {
@@ -101,10 +100,6 @@ describe("GitHub pull request response parsing", () => {
     });
   });
 
-  test("flattens paginated gh arrays after validating every pull request", () => {
-    expect(parseGithubPullListResponse(JSON.stringify([[githubPullResponse]]))).toHaveLength(1);
-  });
-
   test("rejects a response whose known branch contract is malformed", () => {
     const malformed = { ...githubPullResponse, head: { ref: 42 } };
     expect(() => parseGithubPullResponse(JSON.stringify(malformed))).toThrow(
@@ -151,55 +146,6 @@ describe("GitHub Pull Request capability failures", () => {
 
     expect(failure).toBeInstanceOf(HostValidationError);
     expect(failure).toMatchObject({ field: "head.ref" });
-  });
-
-  test("disables inherited CLI color so gh api stdout remains parseable JSON", async () => {
-    const commandCalls: Array<{
-      args: string[];
-      options: Parameters<SystemCommandPort["runCommandAllowFailure"]>[2];
-    }> = [];
-    const systemCommands: SystemCommandPort = {
-      resolveCommandPath(command) {
-        return Effect.succeed(command);
-      },
-      versionCommand() {
-        return Effect.succeed("gh version 2.95.0");
-      },
-      runCommandAllowFailure(_command, args, options) {
-        commandCalls.push({ args, options });
-        const machineJson =
-          options?.env?.NO_COLOR === "1" &&
-          options.env.FORCE_COLOR === "0" &&
-          options.env.CLICOLOR_FORCE === "0";
-        return Effect.succeed({
-          ok: true,
-          stdout: machineJson ? "[]" : "\u001b[1;37m[\u001b[m\u001b[1;37m]\u001b[m\n",
-          stderr: "",
-        });
-      },
-    };
-    const toolDiscovery: ToolDiscoveryPort = {
-      discoverTool: () => Effect.die("Unexpected discoverTool call"),
-      resolveTool: () => Effect.die("Unexpected resolveTool call"),
-      resolveToolPath: () => Effect.succeed("gh"),
-      validateToolPath: () => Effect.die("Unexpected validateToolPath call"),
-    };
-    const githubCli = createGithubCli({ systemCommands, toolDiscovery });
-
-    const port = createGithubPullRequestProviderPort({ githubCli, repositoryPort });
-
-    const pullRequest = await Effect.runPromise(
-      port.findOpenForSourceBranch({ repoConfig, sourceBranch: "odt/task-1" }),
-    );
-
-    expect(pullRequest).toBeUndefined();
-    expect(commandCalls[0]?.options?.env).toMatchObject({
-      GH_PROMPT_DISABLED: "1",
-      NO_COLOR: "1",
-      CLICOLOR: "0",
-      CLICOLOR_FORCE: "0",
-      FORCE_COLOR: "0",
-    });
   });
 });
 
@@ -376,23 +322,12 @@ describe("GitHub pull request search", () => {
 
   const searchPort = (result: { ok: boolean; stdout: string; stderr?: string }) => {
     const calls: string[][] = [];
-    const githubCli: GithubCli = {
-      resolve: () =>
-        Effect.succeed({
-          executablePath: "gh",
-          getAuth: () => Effect.die("unexpected auth request"),
-          readVersion: () => Effect.die("unexpected version request"),
-          run: (args) =>
-            Effect.sync(() => {
-              calls.push(args);
-              return {
-                ok: result.ok,
-                stdout: result.stdout,
-                stderr: result.stderr ?? "",
-              };
-            }),
-        }),
-    };
+    const githubCli = createGithubTestCli((_command, args) =>
+      Effect.sync(() => {
+        calls.push(args);
+        return { ok: result.ok, stdout: result.stdout, stderr: result.stderr ?? "" };
+      }),
+    );
     return { port: createGithubPullRequestProviderPort({ githubCli, repositoryPort }), calls };
   };
 

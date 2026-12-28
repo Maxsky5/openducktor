@@ -1,32 +1,11 @@
 import { parseCodexAppServerRequestResult, type CodexAppServerTurn } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { HostValidationError } from "../../effect/host-errors";
 import type { CodexAppServerError, CodexAppServerPort } from "../../ports/codex-app-server-port";
 
 type CodexTurnReaderPort = Pick<CodexAppServerPort, "request">;
-type CodexTurnParseErrorDetails = {
-  method: "thread/turns/list";
-  runtimeId: string;
-  threadId: string;
-};
 
 const isActiveCodexTurn = (turn: CodexAppServerTurn): boolean =>
   turn.id.length > 0 && turn.startedAt !== null && turn.completedAt === null;
-
-const parseCodexTurnCandidates = (
-  value: Parameters<typeof parseCodexAppServerRequestResult>[1],
-  runtimeId: string,
-  threadId: string,
-): Effect.Effect<CodexAppServerTurn[], HostValidationError<CodexTurnParseErrorDetails>> =>
-  Effect.try({
-    try: () => parseCodexAppServerRequestResult("thread/turns/list", value).data,
-    catch: (cause) =>
-      new HostValidationError({
-        message: cause instanceof Error ? cause.message : String(cause),
-        cause,
-        details: { method: "thread/turns/list", runtimeId, threadId },
-      }),
-  });
 
 export const findActiveCodexTurnId = (
   codexAppServer: CodexTurnReaderPort,
@@ -44,6 +23,7 @@ export const findActiveCodexTurnId = (
         itemsView: "summary",
       },
     });
-    const turns = yield* parseCodexTurnCandidates(response, runtimeId, threadId);
-    return turns.find(isActiveCodexTurn)?.id ?? null;
+    // The transport already checked the result. This parse only narrows its type.
+    const { data } = parseCodexAppServerRequestResult("thread/turns/list", response);
+    return data.find(isActiveCodexTurn)?.id ?? null;
   });

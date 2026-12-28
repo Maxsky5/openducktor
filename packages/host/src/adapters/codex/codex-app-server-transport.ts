@@ -2,6 +2,7 @@ import { createInterface } from "node:readline";
 import { type CodexAppServerJsonObject } from "@openducktor/contracts";
 import { Effect, Exit } from "effect";
 import { redactError } from "../../domain/runtimes/secret-redaction";
+import { describeProcessExit } from "../../infrastructure/process/process-tree";
 import {
   HostOperationError,
   HostResourceError,
@@ -39,8 +40,6 @@ import {
   writeJsonLine,
 } from "./codex-json-line-writer";
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
-const exitDetail = (exitCode: number | null, signal: NodeJS.Signals | null): string =>
-  signal === null ? `process exited with code ${exitCode}` : `process exited from signal ${signal}`;
 
 export const createCodexAppServerTransport = (
   runtimeId: string,
@@ -337,7 +336,9 @@ export const createCodexAppServerTransport = (
       if (closed || fatalError) return;
       // The process can exit before its `close` event, which also waits for stderr.
       const exited = child.exitCode !== null || child.signalCode !== null;
-      const detail = exited ? `closed: ${exitDetail(child.exitCode, child.signalCode)}` : null;
+      const detail = exited
+        ? `closed: ${describeProcessExit(child.exitCode, child.signalCode)}`
+        : null;
       failFast(processClosedError(detail ?? "stdout closed unexpectedly"));
     }, 25);
   });
@@ -355,7 +356,7 @@ export const createCodexAppServerTransport = (
   child.once("error", (error) => failFast(redactError(error, redact)));
   child.once("close", (exitCode, signal) => {
     clearUnexpectedStdoutCloseTimer();
-    if (!closed) failFast(processClosedError(`closed: ${exitDetail(exitCode, signal)}`));
+    if (!closed) failFast(processClosedError(`closed: ${describeProcessExit(exitCode, signal)}`));
   });
 
   return {

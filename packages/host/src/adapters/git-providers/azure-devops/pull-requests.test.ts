@@ -3,10 +3,8 @@ import { describe, expect, mock, test } from "bun:test";
 import type {
   AzureDevOpsRepository,
   PullRequest,
-  RepoConfig,
   TaskApprovalContext,
 } from "@openducktor/contracts";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { Effect } from "effect";
 import { HostValidationError } from "../../../effect/host-errors";
 import type { AzureDevOpsConnectionPort } from "../../../ports/azure-devops-connection-port";
@@ -14,6 +12,7 @@ import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port
 import { createAzureDevOpsPullRequestPort } from "./pull-requests";
 import { azureDevOpsResolvedRepositoryIdentity } from "@openducktor/core";
 import { createAzureDevOpsRestClient } from "./rest-client";
+import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 
 const repository: AzureDevOpsRepository = {
   providerId: "azure_devops",
@@ -24,23 +23,9 @@ const repository: AzureDevOpsRepository = {
   name: "app",
 };
 
-const repoConfig: RepoConfig & { repoPath: string } = {
-  workspaceId: "workspace-1",
-  workspaceName: "OpenDucktor",
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-  repoPath: "/repo",
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: { provider: { id: "azure_devops", enabled: true, autoDetected: false, repository } },
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
-  agentStudioState: { openTaskIds: [] },
-};
+const repoConfig = providerWorkspaceFixture({
+  git: { provider: { id: "azure_devops", enabled: true, repository } },
+});
 
 const approval: TaskApprovalContext = {
   taskId: "task-42",
@@ -70,16 +55,8 @@ const pullRequestResponse = (number: number) => ({
   repository: resolvedRepository,
 });
 
-const connection: AzureDevOpsConnectionPort = {
-  shutdown: () => Effect.void,
+const connection: Pick<AzureDevOpsConnectionPort, "getAuthorization"> = {
   getAuthorization: () => Effect.succeed({ headerValue: "Bearer secret", account: null }),
-  getState: () => Effect.die(new Error("unexpected connection state")),
-  replacePat: () => Effect.die(new Error("unexpected PAT replacement")),
-  startCloudSignIn: () => Effect.die(new Error("unexpected sign-in")),
-  cancelCloudSignIn: () => Effect.die(new Error("unexpected sign-in cancellation")),
-  disconnect: () => Effect.die(new Error("unexpected disconnect")),
-  removeWorkspaceCredentials: () => Effect.die(new Error("unexpected workspace cleanup")),
-  removeUnusedCredentials: () => Effect.die(new Error("unexpected workspace cleanup")),
 };
 
 const repositoryPort: GitProviderRepositoryPort<AzureDevOpsRepository> = {
@@ -88,28 +65,34 @@ const repositoryPort: GitProviderRepositoryPort<AzureDevOpsRepository> = {
   getMapping: () => Effect.succeed({ repository, remoteName: "origin" }),
 };
 
+/** A port whose requests go to `answer`. The repository read answers by default. */
+const fakePort = (answer: (url: URL) => Response | undefined) => {
+  const urls: URL[] = [];
+  const client = createAzureDevOpsRestClient({
+    connection,
+    fetchImplementation: mock(async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      urls.push(url);
+      return answer(url) ?? new Response(JSON.stringify(resolvedRepository));
+    }) as unknown as typeof fetch,
+  });
+  return { port: createAzureDevOpsPullRequestPort({ client, repositoryPort }), urls };
+};
+
 describe("Azure DevOps pull request adapter", () => {
   test("lists the active pull requests and leaves out pull requests from forks", async () => {
-    const requests: string[] = [];
     const active = (number: number) => ({ ...pullRequestResponse(number), status: "active" });
-    const client = createAzureDevOpsRestClient({
-      connection,
-      fetchImplementation: mock(async (input: string | URL | Request) => {
-        const url = String(input);
-        requests.push(url);
-        if (!url.includes("/pullrequests")) return new Response(JSON.stringify(resolvedRepository));
-        return new Response(
-          JSON.stringify({
+    const { port, urls } = fakePort((url) =>
+      url.pathname.endsWith("/pullrequests")
+        ? Response.json({
             value: [
               active(1),
               { ...active(2), forkSource: { repository: { id: "fork-1" } } },
               active(3),
             ],
-          }),
-        );
-      }) as unknown as typeof fetch,
-    });
-    const port = createAzureDevOpsPullRequestPort({ client, repositoryPort });
+          })
+        : undefined,
+    );
 
     const open = await Effect.runPromise(port.listOpen({ repoConfig }));
 
@@ -117,21 +100,13 @@ describe("Azure DevOps pull request adapter", () => {
       [1, "open"],
       [3, "open"],
     ]);
-    const list = new URL(requests.find((url) => url.includes("/pullrequests"))!);
+    const list = urls.find((url) => url.pathname.endsWith("/pullrequests"))!;
     expect(list.searchParams.get("searchCriteria.status")).toBe("active");
     expect(list.searchParams.has("searchCriteria.sourceRefName")).toBe(false);
   });
 
   test("rejects a legacy link before it sends an Azure DevOps request", async () => {
-    const requests: string[] = [];
-    const client = createAzureDevOpsRestClient({
-      connection,
-      fetchImplementation: mock(async (input: string | URL | Request) => {
-        requests.push(String(input));
-        return new Response(JSON.stringify(resolvedRepository));
-      }) as unknown as typeof fetch,
-    });
-    const port = createAzureDevOpsPullRequestPort({ client, repositoryPort });
+    const { port, urls } = fakePort(() => undefined);
     const linkedPullRequest: PullRequest = {
       providerId: "azure_devops",
       number: 42,
@@ -146,19 +121,11 @@ describe("Azure DevOps pull request adapter", () => {
     );
 
     expect(failure).toMatchObject({ field: "pullRequest.repositoryIdentity" });
-    expect(requests).toEqual([]);
+    expect(urls).toEqual([]);
   });
 
   test("does not read a same-number pull request from another repository", async () => {
-    const requests: string[] = [];
-    const client = createAzureDevOpsRestClient({
-      connection,
-      fetchImplementation: mock(async (input: string | URL | Request) => {
-        requests.push(String(input));
-        return new Response(JSON.stringify(resolvedRepository));
-      }) as unknown as typeof fetch,
-    });
-    const port = createAzureDevOpsPullRequestPort({ client, repositoryPort });
+    const { port, urls } = fakePort(() => undefined);
     const linkedPullRequest: PullRequest = {
       providerId: "azure_devops",
       repositoryIdentity: azureDevOpsResolvedRepositoryIdentity({
@@ -178,29 +145,21 @@ describe("Azure DevOps pull request adapter", () => {
     );
 
     expect(failure).toMatchObject({ field: "pullRequest.repositoryIdentity" });
-    expect(requests).toHaveLength(1);
-    expect(requests[0]).not.toContain("pullrequests/42");
+    expect(urls).toHaveLength(1);
+    expect(String(urls[0])).not.toContain("pullrequests/42");
   });
 
   test("rejects an update when the linked pull request uses another source branch", async () => {
-    const client = createAzureDevOpsRestClient({
-      connection,
-      fetchImplementation: mock(async (input: string | URL | Request) => {
-        const url = new URL(String(input));
-        if (url.pathname.endsWith("/pullrequests/42")) {
-          return new Response(
-            JSON.stringify({
-              ...pullRequestResponse(42),
-              status: "active",
-              closedDate: undefined,
-              sourceRefName: "refs/heads/odt/other-task",
-            }),
-          );
-        }
-        return new Response(JSON.stringify(resolvedRepository));
-      }) as unknown as typeof fetch,
-    });
-    const port = createAzureDevOpsPullRequestPort({ client, repositoryPort });
+    const { port } = fakePort((url) =>
+      url.pathname.endsWith("/pullrequests/42")
+        ? Response.json({
+            ...pullRequestResponse(42),
+            status: "active",
+            closedDate: undefined,
+            sourceRefName: "refs/heads/odt/other-task",
+          })
+        : undefined,
+    );
     const linkedApproval = {
       ...approval,
       pullRequest: {
@@ -229,33 +188,24 @@ describe("Azure DevOps pull request adapter", () => {
   });
 
   test("reads all offset pages when it finds the latest merged pull request", async () => {
-    const urls: string[] = [];
-    const client = createAzureDevOpsRestClient({
-      connection,
-      fetchImplementation: mock(async (input: string | URL | Request) => {
-        const url = new URL(String(input));
-        urls.push(url.toString());
-        if (!url.pathname.endsWith("/pullrequests")) {
-          return new Response(JSON.stringify(resolvedRepository));
-        }
-        const offset = Number(url.searchParams.get("$skip") ?? "0");
-        const values =
-          offset === 0
-            ? Array.from({ length: 100 }, (_value, index) => pullRequestResponse(index + 1))
-            : [pullRequestResponse(101)];
-        return new Response(JSON.stringify({ value: values }));
-      }) as unknown as typeof fetch,
+    const { port, urls } = fakePort((url) => {
+      if (!url.pathname.endsWith("/pullrequests")) return undefined;
+      const offset = Number(url.searchParams.get("$skip") ?? "0");
+      const values =
+        offset === 0
+          ? Array.from({ length: 100 }, (_value, index) => pullRequestResponse(index + 1))
+          : [pullRequestResponse(101)];
+      return Response.json({ value: values });
     });
-    const port = createAzureDevOpsPullRequestPort({ client, repositoryPort });
 
     const result = await Effect.runPromise(
       port.findLatestMergedForSourceBranch({ repoConfig, sourceBranch: "odt/task-42" }),
     );
 
     expect(result?.record.number).toBe(101);
-    const pages = urls.filter((url) => new URL(url).pathname.endsWith("/pullrequests"));
+    const pages = urls.filter((url) => url.pathname.endsWith("/pullrequests"));
     expect(pages).toHaveLength(2);
-    expect(new URL(pages[1]!).searchParams.get("$skip")).toBe("100");
+    expect(pages[1]!.searchParams.get("$skip")).toBe("100");
   });
 });
 
@@ -269,24 +219,11 @@ describe("Azure DevOps pull request search", () => {
     ...overrides,
   });
 
-  const searchPort = (answer: (url: URL) => Response | undefined) => {
-    const urls: URL[] = [];
-    const client = createAzureDevOpsRestClient({
-      connection,
-      fetchImplementation: mock(async (input: string | URL | Request) => {
-        const url = new URL(String(input));
-        urls.push(url);
-        return answer(url) ?? new Response(JSON.stringify(resolvedRepository));
-      }) as unknown as typeof fetch,
-    });
-    return { port: createAzureDevOpsPullRequestPort({ client, repositoryPort }), urls };
-  };
-
   const listUrls = (urls: readonly URL[]) =>
     urls.filter((url) => url.pathname.endsWith("/pullrequests"));
 
   test("lists the newest pull requests of every status with their web address", async () => {
-    const { port, urls } = searchPort((url) =>
+    const { port, urls } = fakePort((url) =>
       url.pathname.endsWith("/pullrequests")
         ? new Response(
             JSON.stringify({
@@ -331,7 +268,7 @@ describe("Azure DevOps pull request search", () => {
   });
 
   test("finds one pull request by its ID", async () => {
-    const { port, urls } = searchPort((url) =>
+    const { port, urls } = fakePort((url) =>
       url.pathname.endsWith("/pullrequests/42")
         ? new Response(JSON.stringify(searchResponse(42)))
         : undefined,
@@ -346,7 +283,7 @@ describe("Azure DevOps pull request search", () => {
   });
 
   test("returns no match only for the pull request not-found error", async () => {
-    const { port } = searchPort((url) =>
+    const { port } = fakePort((url) =>
       url.pathname.endsWith("/pullrequests/99")
         ? new Response(
             JSON.stringify({
@@ -377,7 +314,7 @@ describe("Azure DevOps pull request search", () => {
     },
     { name: "a rejected credential", status: 401, body: "", message: "Sign in again" },
   ])("reports $name during a number search", async ({ status, body, message }) => {
-    const { port } = searchPort((url) =>
+    const { port } = fakePort((url) =>
       url.pathname.endsWith("/pullrequests/99") ? new Response(body, { status }) : undefined,
     );
 
@@ -390,7 +327,7 @@ describe("Azure DevOps pull request search", () => {
 
   /** A repository with `total` pull requests that answers each page as Azure DevOps does. */
   const repositoryOf = (total: number) =>
-    searchPort((url) => {
+    fakePort((url) => {
       if (!url.pathname.endsWith("/pullrequests")) return undefined;
       const skip = Number(url.searchParams.get("$skip") ?? "0");
       const top = Number(url.searchParams.get("$top"));
@@ -433,7 +370,7 @@ describe("Azure DevOps pull request search", () => {
   });
 
   test("reads one page and searches every pull request when the first page is short", async () => {
-    const { port, urls } = searchPort((url) =>
+    const { port, urls } = fakePort((url) =>
       url.pathname.endsWith("/pullrequests")
         ? new Response(
             JSON.stringify({

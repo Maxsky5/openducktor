@@ -20,6 +20,7 @@ import {
   type CreateRuntimeSessionOperationsInput,
   createRuntimeSessionOperations,
 } from "./runtime-session-operations";
+import { codexThreadFixture } from "../../test-support/codex-thread-fixture";
 
 const openCodeRuntime: RuntimeInstanceSummary = {
   kind: "opencode",
@@ -51,37 +52,7 @@ const codexThreadReadResult = (
   status: { type: "active"; activeFlags: [] } | { type: "idle" | "notLoaded" | "systemError" },
 ) =>
   codexResult("thread/read", {
-    thread: {
-      id: threadId,
-      extra: null,
-      sessionId: threadId,
-      forkedFromId: null,
-      parentThreadId: null,
-      preview: "Test thread",
-      ephemeral: false,
-      section: null,
-      sectionEnteredAt: null,
-      projectId: null,
-      historyMode: "paginated",
-      modelProvider: "openai",
-      model: null,
-      reasoningEffort: null,
-      createdAt: 1,
-      updatedAt: 1,
-      recencyAt: 1,
-      status,
-      path: null,
-      cwd,
-      cliVersion: "0.149.0-test",
-      source: "appServer",
-      canAcceptDirectInput: true,
-      threadSource: null,
-      agentNickname: null,
-      agentRole: null,
-      gitInfo: null,
-      name: null,
-      turns: [],
-    },
+    thread: codexThreadFixture({ id: threadId, status, cwd }),
   });
 
 const sessionTarget = (runtimeKind: RuntimeKind, externalSessionId = "session-1") => ({

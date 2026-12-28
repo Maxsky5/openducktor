@@ -24,7 +24,7 @@ export const createAzureDevOpsHealthPort = ({
   repositoryPort,
 }: {
   client: AzureDevOpsRestClient;
-  connection: AzureDevOpsConnectionPort;
+  connection: Pick<AzureDevOpsConnectionPort, "getState">;
   repositoryPort: GitProviderRepositoryPort<AzureDevOpsRepository>;
 }): GitProviderHealthPort => ({
   getStatus(repoConfig: GitProviderReadScope) {

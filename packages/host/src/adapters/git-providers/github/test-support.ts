@@ -1,11 +1,11 @@
 import { Effect } from "effect";
-import type { SystemCommandPort } from "../../../../ports/system-command-port";
-import type { GithubCli } from "../cli";
+import type { SystemCommandPort } from "../../../ports/system-command-port";
+import type { GithubCli } from "./cli";
 
 const unexpectedCall = (operation: string): Effect.Effect<never, never> =>
   Effect.die(`Unexpected ${operation} call`);
 
-export const createGithubReviewTestCli = (
+export const createGithubTestCli = (
   runCommandAllowFailure: SystemCommandPort["runCommandAllowFailure"],
 ): GithubCli => ({
   resolve: () =>

@@ -10,6 +10,7 @@ import type {
   GitProviderHealthPort,
   GitProviderRepositoryPort,
 } from "../../../ports/git-provider-port";
+import { unavailableProviderHealth } from "../provider-health";
 import type { GithubCli } from "./cli";
 import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 
@@ -26,15 +27,16 @@ export const createGithubProviderHealthPort = ({
     Effect.gen(function* () {
       const provider = repoConfig.git.provider;
       if (provider?.id !== GITHUB_PROVIDER_ID || !provider.enabled) {
-        return unhealthy({
-          enabled: false,
-          reason: "GitHub provider is not enabled for this repository.",
-        });
+        return unavailableProviderHealth(
+          GITHUB_PROVIDER_ID,
+          "GitHub provider is not enabled for this repository.",
+          { enabled: false },
+        );
       }
 
       const commandResult = yield* Effect.result(githubCli.resolve());
       if (commandResult._tag === "Failure") {
-        return unhealthy({ reason: errorMessage(commandResult.failure) });
+        return unavailableProviderHealth(GITHUB_PROVIDER_ID, errorMessage(commandResult.failure));
       }
       const command = commandResult.success;
       const versionResult = yield* Effect.result(command.readVersion());
@@ -43,40 +45,38 @@ export const createGithubProviderHealthPort = ({
           versionResult._tag === "Failure"
             ? `Failed to read GitHub CLI version: ${errorMessage(versionResult.failure)}`
             : "Failed to read GitHub CLI version.";
-        return unhealthy({ executablePath: command.executablePath, reason });
+        return unavailableProviderHealth(GITHUB_PROVIDER_ID, reason, {
+          executablePath: command.executablePath,
+        });
       }
       const version = versionResult.success;
       if (!provider.repository) {
-        return unhealthy({
-          executablePath: command.executablePath,
-          version,
-          reason: "GitHub repository coordinates are missing.",
-        });
+        return unavailableProviderHealth(
+          GITHUB_PROVIDER_ID,
+          "GitHub repository coordinates are missing.",
+          { executablePath: command.executablePath, version },
+        );
       }
       const repositoryResult = yield* Effect.result(repositoryPort.getRepository(repoConfig));
       if (repositoryResult._tag === "Failure") {
-        return unhealthy({
-          executablePath: command.executablePath,
-          version,
-          repositoryMappingValid: false,
-          reason: errorMessage(repositoryResult.failure),
-        });
+        return unavailableProviderHealth(
+          GITHUB_PROVIDER_ID,
+          errorMessage(repositoryResult.failure),
+          { executablePath: command.executablePath, version, repositoryMappingValid: false },
+        );
       }
       const authResult = yield* Effect.result(command.getAuth(repositoryResult.success.host));
       if (authResult._tag === "Failure") {
-        return unhealthy({
-          executablePath: command.executablePath,
-          version,
-          reason: `Failed to check GitHub authentication: ${errorMessage(authResult.failure)}`,
-        });
+        return unavailableProviderHealth(
+          GITHUB_PROVIDER_ID,
+          `Failed to check GitHub authentication: ${errorMessage(authResult.failure)}`,
+          { executablePath: command.executablePath, version },
+        );
       }
       if (!authResult.success.authenticated) {
-        return unhealthy({
+        return unavailableProviderHealth(GITHUB_PROVIDER_ID, authResult.success.reason, {
           executablePath: command.executablePath,
           version,
-          reason:
-            authResult.success.reason ??
-            "GitHub authentication is not configured. Run `gh auth login`.",
         });
       }
       const account = authResult.success.account;
@@ -86,13 +86,12 @@ export const createGithubProviderHealthPort = ({
         if (mappingError._tag !== "GitProviderRepositoryError") {
           return yield* Effect.fail(mappingError);
         }
-        return unhealthy({
+        return unavailableProviderHealth(GITHUB_PROVIDER_ID, mappingError.message, {
           executablePath: command.executablePath,
           version,
           authenticated: true,
           account,
           repositoryMappingValid: false,
-          reason: mappingError.message,
         });
       }
       return {
@@ -107,27 +106,3 @@ export const createGithubProviderHealthPort = ({
       } satisfies GitProviderHealth;
     }),
 });
-
-function unhealthy({
-  enabled = true,
-  executablePath = null,
-  version = null,
-  authenticated = false,
-  account = null,
-  repositoryMappingValid = null,
-  reason,
-}: Partial<Omit<GitProviderHealth, "providerId" | "available">> & {
-  reason: string;
-}): GitProviderHealth {
-  return {
-    providerId: GITHUB_PROVIDER_ID,
-    enabled,
-    available: false,
-    executablePath,
-    version,
-    authenticated,
-    account,
-    repositoryMappingValid,
-    reason,
-  };
-}

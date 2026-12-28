@@ -22,6 +22,7 @@ import {
 } from "../../effect/host-errors";
 import { trackManagedProcess } from "../../infrastructure/process/managed-processes";
 import {
+  describeProcessExit,
   processTreeIsAlive,
   terminateProcessTree,
   waitForChildProcessClose,
@@ -103,10 +104,7 @@ export const spawnAntigravityAcp = ({
   let stderr = "";
   child.once("close", (exitCode, signal) => {
     closed = true;
-    closeDescription =
-      signal === null
-        ? `process exited with code ${exitCode}`
-        : `process exited from signal ${signal}`;
+    closeDescription = describeProcessExit(exitCode, signal);
   });
   // A spawn failure, such as a missing executable, closes the process without a close event.
   child.once("error", (error) => {

@@ -2,6 +2,7 @@ import type {
   PullRequestReviewAggregateStatus,
   PullRequestReviewCheck,
 } from "@openducktor/contracts";
+import { aggregatePullRequestChecks } from "../pull-request-checks";
 import {
   optionalRecord,
   optionalString,
@@ -61,18 +62,20 @@ export const reviewChecks = ({
       return withSource(policy.check, statusChecks.get(policy.statusKey));
     }
     const build = policy.currentBuildId === null ? undefined : builds.get(policy.currentBuildId);
-    return withSource(policy.check, build === undefined ? undefined : parseBuildCheck(build));
+    return withSource(policy.check, build === undefined ? undefined : parseBuildSource(build));
   });
   const unclaimedStatusChecks = [...statusChecks]
     .filter(([key]) => !claimedStatusKeys.has(key))
     .map(([, check]) => check);
   const checks = [...policyChecks, ...unclaimedStatusChecks];
-  return { checks, aggregateStatus: aggregateChecks(checks) };
+  return { checks, aggregateStatus: aggregatePullRequestChecks(checks) };
 };
+
+type CheckSource = Pick<PullRequestReviewCheck, "url" | "details" | "startedAt" | "completedAt">;
 
 const withSource = (
   check: PullRequestReviewCheck,
-  source: PullRequestReviewCheck | undefined,
+  source: CheckSource | undefined,
 ): PullRequestReviewCheck =>
   source === undefined
     ? check
@@ -181,7 +184,6 @@ const statusState = (state: string): CheckState => {
   switch (state) {
     case "pending":
     case "notset":
-    case "not_set":
       return { status: "in_progress", conclusion: null };
     case "succeeded":
       return { status: "completed", conclusion: "success" };
@@ -189,7 +191,6 @@ const statusState = (state: string): CheckState => {
     case "error":
       return { status: "completed", conclusion: "failure" };
     case "notapplicable":
-    case "not_applicable":
       return { status: "completed", conclusion: "skipped" };
     case "unknown":
       return { status: "unknown", conclusion: "unknown" };
@@ -244,80 +245,16 @@ const readBuildId = (value: AzureDevOpsJson | undefined): number | null => {
   return azureDevOpsPositiveIntegerSchema.safeParse(numeric).data ?? null;
 };
 
-const parseBuildCheck = (value: AzureDevOpsJson): PullRequestReviewCheck => {
+const parseBuildSource = (value: AzureDevOpsJson): CheckSource => {
   const record = requireRecord(value, "build");
-  const definition = requireRecord(record.definition, "build.definition");
-  const statusValue = optionalString(record.status)?.toLowerCase() ?? "unknown";
+  const status = optionalString(record.status)?.toLowerCase() ?? "unknown";
   const result = optionalString(record.result)?.toLowerCase() ?? null;
-  const status = buildStatus(statusValue);
-  const conclusion = buildConclusion(result, status);
   return {
-    name: optionalString(definition.name) ?? `Build ${String(record.id ?? "unknown")}`,
-    workflow: "Azure Pipelines",
-    status,
-    conclusion,
     url: buildWebUrl(record),
-    details: `Azure build status: ${statusValue}${result ? `; result: ${result}` : ""}`,
+    details: `Azure build status: ${status}${result ? `; result: ${result}` : ""}`,
     startedAt: timestampOrNull(record.startTime),
     completedAt: timestampOrNull(record.finishTime),
   };
-};
-
-const buildStatus = (statusValue: string): PullRequestReviewCheck["status"] => {
-  switch (statusValue) {
-    case "notstarted":
-    case "postponed":
-      return "queued";
-    case "inprogress":
-    case "cancelling":
-      return "in_progress";
-    case "completed":
-      return "completed";
-    default:
-      return "unknown";
-  }
-};
-
-const buildConclusion = (
-  result: string | null,
-  status: PullRequestReviewCheck["status"],
-): PullRequestReviewCheck["conclusion"] => {
-  switch (result) {
-    case "succeeded":
-      return "success";
-    case "failed":
-      return "failure";
-    case "canceled":
-      return "cancelled";
-    case "partiallysucceeded":
-      return "neutral";
-    default:
-      return status === "unknown" ? "unknown" : null;
-  }
-};
-
-const aggregateChecks = (checks: PullRequestReviewCheck[]): PullRequestReviewAggregateStatus => {
-  if (checks.length === 0) {
-    return "unknown";
-  }
-  if (
-    checks.some((check) =>
-      ["failure", "cancelled", "timed_out", "action_required"].includes(check.conclusion ?? ""),
-    )
-  ) {
-    return "failure";
-  }
-  if (checks.some((check) => ["queued", "in_progress"].includes(check.status))) {
-    return "pending";
-  }
-  if (checks.some((check) => check.status === "unknown" || check.conclusion === "unknown")) {
-    return "unknown";
-  }
-  const applicable = checks.filter((check) => check.conclusion !== "skipped");
-  if (applicable.length > 0 && applicable.every((check) => check.conclusion === "neutral")) {
-    return "neutral";
-  }
-  return applicable.every((check) => check.conclusion === "success") ? "success" : "unknown";
 };
 
 const buildWebUrl = (record: AzureDevOpsJsonRecord): string | null => {

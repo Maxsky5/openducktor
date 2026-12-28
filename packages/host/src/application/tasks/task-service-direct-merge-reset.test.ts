@@ -17,7 +17,6 @@ import { gitFixtureCommand, gitFixtureEnv } from "../../test-support/git-reposit
 import { TerminalServiceError } from "../terminals/terminal-service";
 import { createLiveWorkflowObservations } from "../agent-sessions/live-workflow-observations";
 import {
-  cleanWorktreeStatusSummary,
   createBuildSettingsConfig,
   createBuildStartWorktreeFiles,
   createBuildWorkspaceSettingsService,
@@ -112,7 +111,6 @@ const createHarness = (
             inclusionChecks += 1;
             return targetIncludesMerge;
           }),
-        getWorktreeStatusSummaryData: () => Effect.succeed(cleanWorktreeStatusSummary()),
         suggestedSquashCommitMessage: () => Effect.succeed("Merge task work"),
         mergeBranch: () =>
           Effect.sync(() => {

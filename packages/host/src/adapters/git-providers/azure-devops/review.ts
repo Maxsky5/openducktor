@@ -11,20 +11,20 @@ import {
   HostValidationError,
   errorMessage,
   type HostError,
-  type HostValidationErrorAggregate,
+  toHostValidationError,
 } from "../../../effect/host-errors";
 import type { PullRequestReviewProviderPort } from "../../../ports/pull-request-review-provider-port";
 import {
   optionalString,
   optionalRecord,
   parseAzurePullRequest,
-  parseAzureRepository,
   requireAzureLinkedRepository,
   requirePositiveInteger,
   requireRecord,
   requireString,
   timestampOrNull,
 } from "./models";
+import { resolveAzureRepository } from "./resolve-repository";
 import type { AzureDevOpsRestClient } from "./rest-client";
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
 import {
@@ -53,26 +53,14 @@ export const createAzureDevOpsReviewPort = ({
   providerId: PROVIDER_ID,
   readContext(input) {
     return Effect.gen(function* () {
-      const configured = yield* repositoryPort.getRepository(input.repoConfig);
-      if (configured.providerId !== PROVIDER_ID) {
-        return unavailable("Azure DevOps repository settings are missing.");
-      }
-      yield* Effect.try({
-        try: () => requireAzureLinkedRepository(input.linkedPullRequest),
-        catch: asValidationError,
-      });
-      const repositoryResponse = yield* client.request(input.repoConfig, configured, {
+      yield* requireAzureLinkedRepository(input.linkedPullRequest);
+      const repository = yield* resolveAzureRepository({
+        client,
+        repositoryPort,
+        repoConfig: input.repoConfig,
         operation: "resolve repository for review",
-        path: `git/repositories/${encodeURIComponent(configured.name)}`,
       });
-      const repository = yield* Effect.try({
-        try: () => parseAzureRepository(repositoryResponse.body, configured),
-        catch: asValidationError,
-      });
-      yield* Effect.try({
-        try: () => requireAzureLinkedRepository(input.linkedPullRequest, repository),
-        catch: asValidationError,
-      });
+      yield* requireAzureLinkedRepository(input.linkedPullRequest, repository);
       const number = input.linkedPullRequest.number;
       const pullRequestResponse = yield* client.request(input.repoConfig, repository, {
         operation: "read pull request review",
@@ -80,7 +68,7 @@ export const createAzureDevOpsReviewPort = ({
       });
       const pullRequest = yield* Effect.try({
         try: () => parseAzurePullRequest(pullRequestResponse.body, repository),
-        catch: asValidationError,
+        catch: toHostValidationError,
       });
 
       const artifactId = `vstfs:///CodeReview/CodeReviewId/${repository.projectId}/${number}`;
@@ -120,7 +108,7 @@ export const createAzureDevOpsReviewPort = ({
             ciPolicies: parseCiPolicies(policies),
           };
         },
-        catch: asValidationError,
+        catch: toHostValidationError,
       });
       const iterationStatuses =
         iterationId === null
@@ -183,7 +171,7 @@ export const createAzureDevOpsReviewPort = ({
           };
           return pullRequestReviewContextSchema.parse(context);
         },
-        catch: asValidationError,
+        catch: toHostValidationError,
       });
     }).pipe(
       Effect.mapError((cause) =>
@@ -196,12 +184,6 @@ export const createAzureDevOpsReviewPort = ({
       ),
     );
   },
-});
-
-const unavailable = (reason: string): PullRequestReviewContext => ({
-  status: "unavailable",
-  providerId: PROVIDER_ID,
-  reason,
 });
 
 const readBuilds = (
@@ -359,14 +341,9 @@ const readVoter = (thread: AzureDevOpsJsonRecord, threadId: string): AzureVoter 
 };
 
 const resolvedThreadStatus = (value: string | null): boolean | null => {
-  const normalized = value?.toLowerCase().replaceAll("-", "_") ?? "unknown";
-  if (["fixed", "closed", "wontfix", "wont_fix", "bydesign", "by_design"].includes(normalized)) {
+  const normalized = value?.toLowerCase() ?? "unknown";
+  if (["fixed", "closed", "wontfix", "bydesign"].includes(normalized)) {
     return true;
   }
   return ["active", "pending"].includes(normalized) ? false : null;
 };
-
-const asValidationError = (cause: unknown): HostValidationErrorAggregate =>
-  cause instanceof HostValidationError
-    ? cause
-    : new HostValidationError({ message: errorMessage(cause), cause });

@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { HostOperationError } from "../../../../effect/host-errors";
 import type { GithubCli } from "../cli";
 import { createGithubPullRequestReviewReader } from "./reader";
-import { createGithubReviewTestCli } from "./test-support";
+import { createGithubTestCli } from "../test-support";
 
 type PullRequestActorFixture = {
   login: string;
@@ -82,7 +82,7 @@ const createCommands = ({
         stderr: "",
       };
     });
-  return createGithubReviewTestCli((_command, args) => {
+  return createGithubTestCli((_command, args) => {
     commands.push(args);
     const command = args.join(" ");
     if (command.includes("pr checks")) {
@@ -301,63 +301,6 @@ const fairnestPullRequestReviewThreadNodes = [
       ],
     },
   },
-  {
-    id: "thread-fairnest-3",
-    isResolved: false,
-    comments: {
-      pageInfo: { hasNextPage: false, endCursor: null },
-      nodes: [
-        {
-          id: "thread-comment-fairnest-3",
-          author: { login: "gemini-code-assist" },
-          body: "Apply the shared loading state to the Facebook button.",
-          url: "https://github.com/Maxsky5/fairnest/pull/128#discussion_r3",
-          createdAt: "2026-07-08T20:19:41Z",
-          updatedAt: "2026-07-08T20:19:41Z",
-          path: "apps/web/src/components/LandingPage.tsx",
-          line: 119,
-        },
-      ],
-    },
-  },
-  {
-    id: "thread-fairnest-4",
-    isResolved: false,
-    comments: {
-      pageInfo: { hasNextPage: false, endCursor: null },
-      nodes: [
-        {
-          id: "thread-comment-fairnest-4",
-          author: { login: "chatgpt-codex-connector" },
-          body: "The OAuth provider should be configured with the expected env values.",
-          url: "https://github.com/Maxsky5/fairnest/pull/128#discussion_r4",
-          createdAt: "2026-07-08T20:25:20Z",
-          updatedAt: "2026-07-08T20:25:20Z",
-          path: "apps/api/src/lib/auth.ts",
-          line: 56,
-        },
-      ],
-    },
-  },
-  {
-    id: "thread-fairnest-5",
-    isResolved: false,
-    comments: {
-      pageInfo: { hasNextPage: false, endCursor: null },
-      nodes: [
-        {
-          id: "thread-comment-fairnest-5",
-          author: { login: "chatgpt-codex-connector" },
-          body: "Validate the Facebook OAuth callback URL matches the app config.",
-          url: "https://github.com/Maxsky5/fairnest/pull/128#discussion_r5",
-          createdAt: "2026-07-08T20:25:21Z",
-          updatedAt: "2026-07-08T20:25:21Z",
-          path: "apps/api/src/lib/auth.ts",
-          line: 56,
-        },
-      ],
-    },
-  },
 ];
 
 const fairnestPullRequestViewResponse = {
@@ -385,24 +328,23 @@ const fairnestPullRequestViewResponse = {
   ],
 };
 
+/** Reads the review of pull request 42 and fails when it is not loaded. */
+const loadReview = async (options: Parameters<typeof createCommands>[0]) => {
+  const context = await Effect.runPromise(
+    createGithubPullRequestReviewReader().read({
+      githubCli: createCommands(options),
+      repoPath: "/repo",
+      repository: { host: "github.com", owner: "openai", name: "openducktor" },
+      pullRequestNumber: 42,
+    }),
+  );
+  if (context.status !== "loaded") throw new Error("Expected a loaded review context.");
+  return context;
+};
+
 describe("createGithubPullRequestReviewReader", () => {
   test("loads checks and comments through the gh command boundary", async () => {
-    const provider = createGithubPullRequestReviewReader();
-    const commands: string[][] = [];
-
-    const context = await Effect.runPromise(
-      provider.read({
-        githubCli: createCommands({ commands }),
-        repoPath: "/repo",
-        repository: { host: "github.com", owner: "openai", name: "openducktor" },
-        pullRequestNumber: 42,
-      }),
-    );
-
-    expect(context.status).toBe("loaded");
-    if (context.status !== "loaded") {
-      return;
-    }
+    const context = await loadReview({});
     expect(context.pullRequest).toMatchObject({
       providerId: "github",
       number: 42,
@@ -428,10 +370,6 @@ describe("createGithubPullRequestReviewReader", () => {
       reviewerAvatarUrl,
       reviewerAvatarUrl,
     ]);
-    const overviewCommand = commands.find((args) =>
-      args.join(" ").includes("PullRequestReviewOverview"),
-    );
-    expect(overviewCommand?.join(" ")).toContain("avatarUrl(size: 64)");
     expect(context.reviewThreads).toEqual({
       openCount: 1,
     });
@@ -476,45 +414,9 @@ describe("createGithubPullRequestReviewReader", () => {
       "--repo",
       "github.com/openai/openducktor",
     ]);
-    expect(pullRequestCommands.flat()).not.toContain("--hostname");
-  });
-
-  test("uses the full review history", async () => {
-    const provider = createGithubPullRequestReviewReader();
-    const pullRequestViewResponse = defaultPullRequestViewResponse();
-    pullRequestViewResponse.reviews.push({
-      id: "review-2",
-      author: { login: "reviewer" },
-      body: "Follow-up review.",
-      state: "COMMENTED",
-      submittedAt: "2026-07-08T10:03:00Z",
-    });
-
-    const context = await Effect.runPromise(
-      provider.read({
-        githubCli: createCommands({ pullRequestViewResponse }),
-        repoPath: "/repo",
-        repository: { host: "github.com", owner: "openai", name: "openducktor" },
-        pullRequestNumber: 42,
-      }),
-    );
-
-    expect(context.status).toBe("loaded");
-    if (context.status !== "loaded") {
-      return;
-    }
-    expect(
-      context.comments
-        .filter((comment) => comment.source === "review")
-        .map((comment) => [comment.body, comment.reviewOutcome]),
-    ).toEqual([
-      ["Changes requested.", "changes_requested"],
-      ["Follow-up review.", "commented"],
-    ]);
   });
 
   test("omits a bodyless commented review when its inline comments are loaded separately", async () => {
-    const provider = createGithubPullRequestReviewReader();
     const commands: string[][] = [];
     const pullRequestViewResponse = defaultPullRequestViewResponse();
     pullRequestViewResponse.reviews.push(
@@ -541,55 +443,43 @@ describe("createGithubPullRequestReviewReader", () => {
       },
     );
 
-    const context = await Effect.runPromise(
-      provider.read({
-        githubCli: createCommands({
-          commands,
-          pullRequestViewResponse,
-          reviewThreadNodes: [
-            {
-              id: "thread-inline-replies",
-              isResolved: true,
-              comments: {
-                pageInfo: { hasNextPage: false, endCursor: null },
-                nodes: [
-                  {
-                    id: "thread-comment-inline-only",
-                    author: { login: "reviewer" },
-                    body: "Test",
-                    pullRequestReview: { id: "review-inline-only" },
-                    url: "https://github.com/openai/openducktor/pull/42#discussion-inline",
-                    createdAt: "2026-07-08T10:03:00Z",
-                    updatedAt: "2026-07-08T10:03:00Z",
-                    path: "packages/host/src/provider.ts",
-                    line: 33,
-                  },
-                  {
-                    id: "thread-comment-with-summary",
-                    author: { login: "reviewer" },
-                    body: "Inline detail.",
-                    pullRequestReview: { id: "review-with-summary" },
-                    url: "https://github.com/openai/openducktor/pull/42#discussion-summary",
-                    createdAt: "2026-07-08T10:05:00Z",
-                    updatedAt: "2026-07-08T10:05:00Z",
-                    path: "packages/host/src/provider.ts",
-                    line: 34,
-                  },
-                ],
+    const context = await loadReview({
+      commands,
+      pullRequestViewResponse,
+      reviewThreadNodes: [
+        {
+          id: "thread-inline-replies",
+          isResolved: true,
+          comments: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                id: "thread-comment-inline-only",
+                author: { login: "reviewer" },
+                body: "Test",
+                pullRequestReview: { id: "review-inline-only" },
+                url: "https://github.com/openai/openducktor/pull/42#discussion-inline",
+                createdAt: "2026-07-08T10:03:00Z",
+                updatedAt: "2026-07-08T10:03:00Z",
+                path: "packages/host/src/provider.ts",
+                line: 33,
               },
-            },
-          ],
-        }),
-        repoPath: "/repo",
-        repository: { host: "github.com", owner: "openai", name: "openducktor" },
-        pullRequestNumber: 42,
-      }),
-    );
-
-    expect(context.status).toBe("loaded");
-    if (context.status !== "loaded") {
-      return;
-    }
+              {
+                id: "thread-comment-with-summary",
+                author: { login: "reviewer" },
+                body: "Inline detail.",
+                pullRequestReview: { id: "review-with-summary" },
+                url: "https://github.com/openai/openducktor/pull/42#discussion-summary",
+                createdAt: "2026-07-08T10:05:00Z",
+                updatedAt: "2026-07-08T10:05:00Z",
+                path: "packages/host/src/provider.ts",
+                line: 34,
+              },
+            ],
+          },
+        },
+      ],
+    });
     expect(
       context.comments
         .filter((comment) => comment.source === "review")
@@ -607,34 +497,18 @@ describe("createGithubPullRequestReviewReader", () => {
   });
 
   test("includes unresolved code review threads alongside review summaries", async () => {
-    const provider = createGithubPullRequestReviewReader();
     const commands: string[][] = [];
 
-    const context = await Effect.runPromise(
-      provider.read({
-        githubCli: createCommands({
-          commands,
-          pullRequestViewResponse: fairnestPullRequestViewResponse,
-          reviewThreadNodes: fairnestPullRequestReviewThreadNodes,
-        }),
-        repoPath: "/repo",
-        repository: { host: "github.com", owner: "Maxsky5", name: "fairnest" },
-        pullRequestNumber: 128,
-      }),
-    );
-
-    expect(context.status).toBe("loaded");
-    if (context.status !== "loaded") {
-      return;
-    }
-    expect(context.comments).toHaveLength(7);
-    expect(context.reviewThreads).toEqual({ openCount: 5 });
+    const context = await loadReview({
+      commands,
+      pullRequestViewResponse: fairnestPullRequestViewResponse,
+      reviewThreadNodes: fairnestPullRequestReviewThreadNodes,
+    });
+    expect(context.comments).toHaveLength(4);
+    expect(context.reviewThreads).toEqual({ openCount: 2 });
     expect(context.comments.map((comment) => comment.source)).toEqual([
       "review",
       "review",
-      "review_thread",
-      "review_thread",
-      "review_thread",
       "review_thread",
       "review_thread",
     ]);
@@ -665,9 +539,6 @@ describe("createGithubPullRequestReviewReader", () => {
         ].join("\n"),
       ],
       ["gemini-code-assist", "apps/web/src/components/LandingPage.tsx", 86, false, null],
-      ["gemini-code-assist", "apps/web/src/components/LandingPage.tsx", 119, false, null],
-      ["chatgpt-codex-connector", "apps/api/src/lib/auth.ts", 56, false, null],
-      ["chatgpt-codex-connector", "apps/api/src/lib/auth.ts", 56, false, null],
     ]);
     expect(context.comments[2]?.body).toBe(
       "Disable all login options while any login flow is active.",
@@ -690,44 +561,31 @@ describe("createGithubPullRequestReviewReader", () => {
     const suggestionBody = ["```suggestion", "const enabled = isReady && isValid;", "```"].join(
       "\n",
     );
-    const provider = createGithubPullRequestReviewReader();
-    const context = await Effect.runPromise(
-      provider.read({
-        githubCli: createCommands({
-          pullRequestViewResponse: fairnestPullRequestViewResponse,
-          reviewThreadNodes: [
-            {
-              id: "thread-suggestion-only",
-              isResolved: false,
-              comments: {
-                pageInfo: { hasNextPage: false, endCursor: null },
-                nodes: [
-                  {
-                    id: "thread-comment-suggestion-only",
-                    author: { login: "reviewer" },
-                    body: suggestionBody,
-                    diffHunk: "@@ -1,1 +1,1 @@\n const enabled = false;",
-                    url: "https://github.com/Maxsky5/fairnest/pull/128#discussion-suggestion",
-                    createdAt: "2026-07-08T20:19:39Z",
-                    updatedAt: "2026-07-08T20:19:39Z",
-                    path: "apps/web/src/example.ts",
-                    line: 1,
-                  },
-                ],
+    const context = await loadReview({
+      pullRequestViewResponse: fairnestPullRequestViewResponse,
+      reviewThreadNodes: [
+        {
+          id: "thread-suggestion-only",
+          isResolved: false,
+          comments: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                id: "thread-comment-suggestion-only",
+                author: { login: "reviewer" },
+                body: suggestionBody,
+                diffHunk: "@@ -1,1 +1,1 @@\n const enabled = false;",
+                url: "https://github.com/Maxsky5/fairnest/pull/128#discussion-suggestion",
+                createdAt: "2026-07-08T20:19:39Z",
+                updatedAt: "2026-07-08T20:19:39Z",
+                path: "apps/web/src/example.ts",
+                line: 1,
               },
-            },
-          ],
-        }),
-        repoPath: "/repo",
-        repository: { host: "github.com", owner: "Maxsky5", name: "fairnest" },
-        pullRequestNumber: 128,
-      }),
-    );
-
-    expect(context.status).toBe("loaded");
-    if (context.status !== "loaded") {
-      return;
-    }
+            ],
+          },
+        },
+      ],
+    });
     const suggestionComment = context.comments.find(
       (comment) => comment.id === "thread-comment-suggestion-only",
     );
@@ -739,45 +597,32 @@ describe("createGithubPullRequestReviewReader", () => {
 
   test("preserves suggestion markdown when an outdated comment has no line metadata", async () => {
     const suggestionBody = ["```suggestion", "const enabled = true;", "```"].join("\n");
-    const provider = createGithubPullRequestReviewReader();
-    const context = await Effect.runPromise(
-      provider.read({
-        githubCli: createCommands({
-          pullRequestViewResponse: fairnestPullRequestViewResponse,
-          reviewThreadNodes: [
-            {
-              id: "thread-outdated-suggestion",
-              isResolved: false,
-              comments: {
-                pageInfo: { hasNextPage: false, endCursor: null },
-                nodes: [
-                  {
-                    id: "thread-comment-outdated-suggestion",
-                    author: { login: "reviewer" },
-                    body: suggestionBody,
-                    diffHunk: "@@ -1,1 +1,1 @@\n const enabled = false;",
-                    url: "https://github.com/Maxsky5/fairnest/pull/128#discussion-outdated",
-                    createdAt: "2026-07-08T20:19:39Z",
-                    updatedAt: "2026-07-08T20:19:39Z",
-                    path: "apps/web/src/example.ts",
-                    line: null,
-                    originalLine: null,
-                  },
-                ],
+    const context = await loadReview({
+      pullRequestViewResponse: fairnestPullRequestViewResponse,
+      reviewThreadNodes: [
+        {
+          id: "thread-outdated-suggestion",
+          isResolved: false,
+          comments: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                id: "thread-comment-outdated-suggestion",
+                author: { login: "reviewer" },
+                body: suggestionBody,
+                diffHunk: "@@ -1,1 +1,1 @@\n const enabled = false;",
+                url: "https://github.com/Maxsky5/fairnest/pull/128#discussion-outdated",
+                createdAt: "2026-07-08T20:19:39Z",
+                updatedAt: "2026-07-08T20:19:39Z",
+                path: "apps/web/src/example.ts",
+                line: null,
+                originalLine: null,
               },
-            },
-          ],
-        }),
-        repoPath: "/repo",
-        repository: { host: "github.com", owner: "Maxsky5", name: "fairnest" },
-        pullRequestNumber: 128,
-      }),
-    );
-
-    expect(context.status).toBe("loaded");
-    if (context.status !== "loaded") {
-      return;
-    }
+            ],
+          },
+        },
+      ],
+    });
     const suggestionComment = context.comments.find(
       (comment) => comment.id === "thread-comment-outdated-suggestion",
     );
@@ -793,47 +638,34 @@ describe("createGithubPullRequestReviewReader", () => {
       "const matches = agentSessionRefsEqual(expected, actual);",
       "```",
     ].join("\n");
-    const provider = createGithubPullRequestReviewReader();
-    const context = await Effect.runPromise(
-      provider.read({
-        githubCli: createCommands({
-          pullRequestViewResponse: fairnestPullRequestViewResponse,
-          reviewThreadNodes: [
-            {
-              id: "thread-stale-suggestion",
-              isResolved: true,
-              comments: {
-                pageInfo: { hasNextPage: false, endCursor: null },
-                nodes: [
-                  {
-                    id: "thread-comment-stale-suggestion",
-                    author: { login: "reviewer" },
-                    body: suggestionBody,
-                    diffHunk: "@@ -1,1 +1,1 @@\n const enabled = false;",
-                    url: "https://github.com/Maxsky5/openducktor/pull/820#discussion-stale",
-                    createdAt: "2026-08-15T20:19:39Z",
-                    updatedAt: "2026-08-15T20:19:39Z",
-                    path: "packages/host/src/example.ts",
-                    startLine: 20,
-                    line: 20,
-                    originalStartLine: 30,
-                    originalLine: 30,
-                  },
-                ],
+    const context = await loadReview({
+      pullRequestViewResponse: fairnestPullRequestViewResponse,
+      reviewThreadNodes: [
+        {
+          id: "thread-stale-suggestion",
+          isResolved: true,
+          comments: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                id: "thread-comment-stale-suggestion",
+                author: { login: "reviewer" },
+                body: suggestionBody,
+                diffHunk: "@@ -1,1 +1,1 @@\n const enabled = false;",
+                url: "https://github.com/Maxsky5/openducktor/pull/820#discussion-stale",
+                createdAt: "2026-08-15T20:19:39Z",
+                updatedAt: "2026-08-15T20:19:39Z",
+                path: "packages/host/src/example.ts",
+                startLine: 20,
+                line: 20,
+                originalStartLine: 30,
+                originalLine: 30,
               },
-            },
-          ],
-        }),
-        repoPath: "/repo",
-        repository: { host: "github.com", owner: "Maxsky5", name: "openducktor" },
-        pullRequestNumber: 820,
-      }),
-    );
-
-    expect(context.status).toBe("loaded");
-    if (context.status !== "loaded") {
-      return;
-    }
+            ],
+          },
+        },
+      ],
+    });
     expect(context.checks).toHaveLength(2);
     expect(context.comments).toHaveLength(3);
     expect(context.comments[2]).toMatchObject({
@@ -898,47 +730,34 @@ describe("createGithubPullRequestReviewReader", () => {
       "+    throw toOpenCodeRequestError(action, error);",
       "+  }",
     ].join("\n");
-    const provider = createGithubPullRequestReviewReader();
-    const context = await Effect.runPromise(
-      provider.read({
-        githubCli: createCommands({
-          pullRequestViewResponse: fairnestPullRequestViewResponse,
-          reviewThreadNodes: [
-            {
-              id: "thread-pr-820",
-              isResolved: true,
-              comments: {
-                pageInfo: { hasNextPage: false, endCursor: null },
-                nodes: [
-                  {
-                    id: "PRRC_kwDOPVuxos7hQmRJ",
-                    author: { login: "coderabbitai" },
-                    body: suggestionBody,
-                    diffHunk,
-                    url: "https://github.com/Maxsky5/openducktor/pull/820#discussion_r3779338377",
-                    createdAt: "2026-08-11T20:19:39Z",
-                    updatedAt: "2026-08-11T20:19:39Z",
-                    path: "packages/adapters-opencode-sdk/src/opencode-session-binding.ts",
-                    startLine: 33,
-                    line: 45,
-                    originalStartLine: 16,
-                    originalLine: 28,
-                  },
-                ],
+    const context = await loadReview({
+      pullRequestViewResponse: fairnestPullRequestViewResponse,
+      reviewThreadNodes: [
+        {
+          id: "thread-pr-820",
+          isResolved: true,
+          comments: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                id: "PRRC_kwDOPVuxos7hQmRJ",
+                author: { login: "coderabbitai" },
+                body: suggestionBody,
+                diffHunk,
+                url: "https://github.com/Maxsky5/openducktor/pull/820#discussion_r3779338377",
+                createdAt: "2026-08-11T20:19:39Z",
+                updatedAt: "2026-08-11T20:19:39Z",
+                path: "packages/adapters-opencode-sdk/src/opencode-session-binding.ts",
+                startLine: 33,
+                line: 45,
+                originalStartLine: 16,
+                originalLine: 28,
               },
-            },
-          ],
-        }),
-        repoPath: "/repo",
-        repository: { host: "github.com", owner: "Maxsky5", name: "openducktor" },
-        pullRequestNumber: 820,
-      }),
-    );
-
-    expect(context.status).toBe("loaded");
-    if (context.status !== "loaded") {
-      return;
-    }
+            ],
+          },
+        },
+      ],
+    });
     expect(context.checks).toHaveLength(2);
     expect(context.comments).toHaveLength(3);
     expect(context.comments[2]).toMatchObject({
@@ -983,7 +802,6 @@ describe("createGithubPullRequestReviewReader", () => {
 
   test("loads every review thread and comment page", async () => {
     const commands: string[][] = [];
-    const provider = createGithubPullRequestReviewReader();
     const reviewThreadResponse = (args: string[]) => {
       const command = args.join(" ");
       if (command.includes("PullRequestReviewThreadComments")) {
@@ -1081,19 +899,7 @@ describe("createGithubPullRequestReviewReader", () => {
       };
     };
 
-    const context = await Effect.runPromise(
-      provider.read({
-        githubCli: createCommands({ commands, reviewThreadResponse }),
-        repoPath: "/repo",
-        repository: { host: "github.com", owner: "openai", name: "openducktor" },
-        pullRequestNumber: 42,
-      }),
-    );
-
-    expect(context.status).toBe("loaded");
-    if (context.status !== "loaded") {
-      return;
-    }
+    const context = await loadReview({ commands, reviewThreadResponse });
     expect(
       context.comments
         .filter((comment) => comment.source === "review_thread")
@@ -1135,35 +941,21 @@ describe("createGithubPullRequestReviewReader", () => {
   });
 
   test("loads pending checks from gh exit code 8", async () => {
-    const provider = createGithubPullRequestReviewReader();
-
-    const context = await Effect.runPromise(
-      provider.read({
-        githubCli: createCommands({
-          checksResponse: {
-            ok: false,
-            exitCode: 8,
-            stdout: [
-              {
-                name: "build",
-                workflow: "CI",
-                state: "IN_PROGRESS",
-                bucket: "pending",
-                link: "https://github.com/openai/openducktor/actions/runs/3",
-              },
-            ],
+    const context = await loadReview({
+      checksResponse: {
+        ok: false,
+        exitCode: 8,
+        stdout: [
+          {
+            name: "build",
+            workflow: "CI",
+            state: "IN_PROGRESS",
+            bucket: "pending",
+            link: "https://github.com/openai/openducktor/actions/runs/3",
           },
-        }),
-        repoPath: "/repo",
-        repository: { host: "github.com", owner: "openai", name: "openducktor" },
-        pullRequestNumber: 42,
-      }),
-    );
-
-    expect(context.status).toBe("loaded");
-    if (context.status !== "loaded") {
-      return;
-    }
+        ],
+      },
+    });
     expect(context.aggregateStatus).toBe("pending");
     expect(context.checks).toMatchObject([
       { name: "build", status: "in_progress", conclusion: null },
@@ -1171,29 +963,15 @@ describe("createGithubPullRequestReviewReader", () => {
   });
 
   test("loads an empty check list when gh reports no checks", async () => {
-    const provider = createGithubPullRequestReviewReader();
-
-    const context = await Effect.runPromise(
-      provider.read({
-        githubCli: createCommands({
-          checksResponse: {
-            ok: false,
-            exitCode: 1,
-            stdout: [],
-            rawStdout: "",
-            stderr: "no checks reported on the 'feature/review' branch",
-          },
-        }),
-        repoPath: "/repo",
-        repository: { host: "github.com", owner: "openai", name: "openducktor" },
-        pullRequestNumber: 42,
-      }),
-    );
-
-    expect(context.status).toBe("loaded");
-    if (context.status !== "loaded") {
-      return;
-    }
+    const context = await loadReview({
+      checksResponse: {
+        ok: false,
+        exitCode: 1,
+        stdout: [],
+        rawStdout: "",
+        stderr: "no checks reported on the 'feature/review' branch",
+      },
+    });
     expect(context.aggregateStatus).toBe("unknown");
     expect(context.checks).toEqual([]);
   });

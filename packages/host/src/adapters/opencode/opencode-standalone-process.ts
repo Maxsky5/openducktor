@@ -32,6 +32,7 @@ import {
 } from "../../infrastructure/process/runtime-launch";
 import { resolveOpenCodeNpmShim } from "./opencode-npm-shim";
 import {
+  describeProcessExit,
   terminateProcessTree,
   waitForChildProcessClose,
   type ProcessTreePlatform,
@@ -216,9 +217,7 @@ export const acquireOpenCodeStandalone = (
       child.once("error", (cause) => rejectReady(cause));
       child.once("close", (code, signal) => {
         closed = true;
-        description = signal
-          ? `process exited from signal ${signal}`
-          : `process exited with code ${code}`;
+        description = describeProcessExit(code, signal);
         rejectReady(new Error(`OpenCode stopped before it was ready: ${stderr || description}`));
         for (const listener of listeners) listener();
       });

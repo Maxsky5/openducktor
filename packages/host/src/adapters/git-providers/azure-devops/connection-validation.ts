@@ -22,14 +22,6 @@ export const requireConnectionTransport = (
   Effect.gen(function* () {
     const collectionUrl = azureDevOpsCollectionUrl(repository);
     const protocol = new URL(collectionUrl).protocol;
-    if (repository.deployment === "services" && protocol !== "https:") {
-      return yield* Effect.fail(
-        new HostValidationError({
-          field: "git.provider.repository.serviceUrl",
-          message: "Azure DevOps Services requires HTTPS.",
-        }),
-      );
-    }
     if (
       repository.deployment === "server" &&
       protocol === "http:" &&

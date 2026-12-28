@@ -14,9 +14,11 @@ import {
   HostOperationError,
   HostValidationError,
   type HostValidationErrorAggregate,
+  toHostValidationError,
 } from "../../../effect/host-errors";
 import { runGithubApi, type GithubCli } from "./cli";
 import { githubGraphqlErrorsSchema, isGithubGraphqlNotFound } from "./graphql-errors";
+import { parseJsonText } from "../git-provider-fetch";
 import { parsePullRequestSearchItems } from "../pull-request-search-items";
 import type {
   GitProviderRepositoryPort,
@@ -26,7 +28,6 @@ import type {
 import {
   GITHUB_PULL_LIST_FILTER,
   githubPullRequestState,
-  isEditablePullRequest,
   parseGithubPullListResponse,
   parseGithubPullResponse,
   parseGithubSameRepositoryPullRows,
@@ -61,7 +62,7 @@ export const createGithubPullRequestProviderPort = ({
         );
         return yield* Effect.try({
           try: () => selectOpenPullRequest(pullRequests, input.sourceBranch),
-          catch: toPullRequestValidationError,
+          catch: toHostValidationError,
         });
       }),
     findLatestMergedForSourceBranch: (input) =>
@@ -76,14 +77,13 @@ export const createGithubPullRequestProviderPort = ({
         );
         return yield* Effect.try({
           try: () => selectLatestMergedPullRequest(pullRequests),
-          catch: toPullRequestValidationError,
+          catch: toHostValidationError,
         });
       }),
     listOpen: (input) =>
       Effect.gen(function* () {
         const repository = yield* repositoryPort.getRepository(input.repoConfig);
         const rows = yield* runGithubApi(githubCli, input.repoConfig.repoPath, repository.host, [
-          "api",
           "--paginate",
           "--method",
           "GET",
@@ -97,7 +97,7 @@ export const createGithubPullRequestProviderPort = ({
         ]);
         return yield* Effect.try({
           try: () => parseGithubSameRepositoryPullRows(rows),
-          catch: toPullRequestValidationError,
+          catch: toHostValidationError,
         });
       }),
     getByNumber,
@@ -157,14 +157,6 @@ const checkPullRequestProvider = (
   );
 };
 
-const toPullRequestValidationError = (cause: unknown): HostValidationErrorAggregate =>
-  cause instanceof HostValidationError
-    ? cause
-    : new HostValidationError({
-        message: cause instanceof Error ? cause.message : String(cause),
-        cause,
-      });
-
 const selectOpenPullRequest = (
   pullRequests: readonly ProviderPullRequest[],
   sourceBranch: string,
@@ -183,17 +175,9 @@ const selectLatestMergedPullRequest = (
   pullRequests: readonly ProviderPullRequest[],
 ): ProviderPullRequest | undefined =>
   pullRequests
-    .filter((pullRequest) => pullRequest.record.state === "merged")
-    .map((pullRequest) => {
-      const mergedAt = pullRequest.record.mergedAt;
-      if (mergedAt === undefined) {
-        throw new HostValidationError({
-          field: "mergedAt",
-          message: `GitHub merged pull request ${pullRequest.record.number} has no merge timestamp.`,
-          details: { pullRequestNumber: pullRequest.record.number },
-        });
-      }
-      return { mergedAt, pullRequest };
+    .flatMap((pullRequest) => {
+      const { mergedAt } = pullRequest.record;
+      return mergedAt === undefined ? [] : [{ mergedAt, pullRequest }];
     })
     .sort((left, right) => left.mergedAt.localeCompare(right.mergedAt))
     .at(-1)?.pullRequest;
@@ -208,7 +192,6 @@ const listPullRequests = (
   Effect.gen(function* () {
     const repoSlug = `${repository.owner}/${repository.name}`;
     const payload = yield* runGithubApi(githubCli, repoPath, repository.host, [
-      "api",
       "--paginate",
       "--slurp",
       "--method",
@@ -221,7 +204,7 @@ const listPullRequests = (
     ]);
     return yield* Effect.try({
       try: () => parseGithubPullListResponse(payload),
-      catch: toPullRequestValidationError,
+      catch: toHostValidationError,
     });
   });
 
@@ -234,12 +217,11 @@ const getPullRequest = (
   Effect.gen(function* () {
     const repoSlug = `${repository.owner}/${repository.name}`;
     const payload = yield* runGithubApi(githubCli, repoPath, repository.host, [
-      "api",
       `repos/${repoSlug}/pulls/${number}`,
     ]);
     return yield* Effect.try({
       try: () => parseGithubPullResponse(payload),
-      catch: toPullRequestValidationError,
+      catch: toHostValidationError,
     });
   });
 
@@ -255,10 +237,11 @@ const upsertPullRequest = (
     const repoSlug = `${repository.owner}/${repository.name}`;
     const existingPullRequest = approval.pullRequest;
     yield* checkPullRequestProvider(existingPullRequest);
+    const isEditable =
+      existingPullRequest?.state === "open" || existingPullRequest?.state === "draft";
     const args =
-      existingPullRequest !== undefined && isEditablePullRequest(existingPullRequest)
+      existingPullRequest !== undefined && isEditable
         ? [
-            "api",
             "--method",
             "PATCH",
             `repos/${repoSlug}/pulls/${existingPullRequest.number}`,
@@ -268,7 +251,6 @@ const upsertPullRequest = (
             `body=${body}`,
           ]
         : [
-            "api",
             "--method",
             "POST",
             `repos/${repoSlug}/pulls`,
@@ -284,7 +266,7 @@ const upsertPullRequest = (
     const payload = yield* runGithubApi(githubCli, repoPath, repository.host, args);
     const pullRequest = yield* Effect.try({
       try: () => parseGithubPullResponse(payload),
-      catch: toPullRequestValidationError,
+      catch: toHostValidationError,
     });
     return pullRequest.record;
   });
@@ -375,15 +357,8 @@ const githubSearchItem = (node: GithubSearchNode): PullRequestSearchItem => ({
 });
 
 /** The response of a command, or null when its output is no GitHub response. */
-const readSearchResponse = (stdout: string): GithubSearchResponse | null => {
-  if (!stdout.trim().startsWith("{")) return null;
-  try {
-    return githubSearchResponseSchema.safeParse(JSON.parse(stdout)).data ?? null;
-  } catch {
-    // Output that is not JSON has no GitHub message. The caller reports the command output.
-    return null;
-  }
-};
+const readSearchResponse = (stdout: string): GithubSearchResponse | null =>
+  githubSearchResponseSchema.safeParse(parseJsonText(stdout)).data ?? null;
 
 /** Only GitHub's own answer that the number has no pull request counts as no match. */
 const isMissingPullRequest = (response: GithubSearchResponse | null): boolean =>

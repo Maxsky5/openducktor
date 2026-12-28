@@ -13,8 +13,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { Cause, Effect, Option } from "effect";
-import { FilesystemFileOperationError } from "../../ports/filesystem-port";
+import { Effect } from "effect";
 import { createFilesystemAdapter } from "./filesystem-adapter";
 
 const tempDirectories: string[] = [];
@@ -27,6 +26,20 @@ const createTempFile = async (contents: Uint8Array): Promise<string> => {
   await writeFile(filePath, contents);
   return realpath(filePath);
 };
+
+/** The error of a replacement with other contents. It rejects when the replacement succeeds. */
+const replaceError = (input: { path: string; root: string; revision: string; maxBytes?: number }) =>
+  Effect.runPromise(
+    Effect.flip(
+      createFilesystemAdapter().replaceFileBytes({
+        canonicalRootPath: input.root,
+        path: input.path,
+        expectedRevision: input.revision,
+        bytes: encoder.encode("draft"),
+        maxCurrentBytes: input.maxBytes ?? 1024,
+      }),
+    ),
+  );
 
 afterEach(async () => {
   await Promise.all(
@@ -77,7 +90,6 @@ describe("createFilesystemAdapter file snapshots", () => {
               timer = setTimeout(() => resolve(null), 2_000);
             }),
           ]);
-          expect(exitCode).not.toBeNull();
           expect(exitCode).toBe(0);
           const output = JSON.parse(await new Response(child.stdout).text());
           expect(output).toMatchObject({
@@ -148,24 +160,14 @@ describe("createFilesystemAdapter file snapshots", () => {
 
   test("rejects a stale revision without changing the file", async () => {
     const filePath = await createTempFile(encoder.encode("current"));
-    const filesystem = createFilesystemAdapter();
 
-    const exit = await Effect.runPromiseExit(
-      filesystem.replaceFileBytes({
-        canonicalRootPath: path.dirname(filePath),
-        path: filePath,
-        expectedRevision: "sha256:stale",
-        bytes: encoder.encode("draft"),
-        maxCurrentBytes: 1024,
-      }),
-    );
+    const error = await replaceError({
+      path: filePath,
+      root: path.dirname(filePath),
+      revision: "sha256:stale",
+    });
 
-    expect(exit._tag).toBe("Failure");
-    if (exit._tag === "Failure") {
-      const failure = Option.getOrNull(Cause.findErrorOption(exit.cause));
-      expect(failure).toBeInstanceOf(FilesystemFileOperationError);
-      expect(failure).toMatchObject({ code: "stale_revision" });
-    }
+    expect(error).toMatchObject({ code: "stale_revision" });
     expect(await readFile(filePath, "utf8")).toBe("current");
   });
 
@@ -177,21 +179,13 @@ describe("createFilesystemAdapter file snapshots", () => {
     await rename(filePath, movedPath);
     await writeFile(filePath, "same contents");
 
-    const exit = await Effect.runPromiseExit(
-      filesystem.replaceFileBytes({
-        canonicalRootPath: path.dirname(filePath),
-        path: filePath,
-        expectedRevision: original.revision,
-        bytes: encoder.encode("draft"),
-        maxCurrentBytes: 1024,
-      }),
-    );
+    const error = await replaceError({
+      path: filePath,
+      root: path.dirname(filePath),
+      revision: original.revision,
+    });
 
-    expect(exit._tag).toBe("Failure");
-    if (exit._tag === "Failure") {
-      const failure = Option.getOrNull(Cause.findErrorOption(exit.cause));
-      expect(failure).toMatchObject({ code: "stale_revision" });
-    }
+    expect(error).toMatchObject({ code: "stale_revision" });
     expect(await readFile(filePath, "utf8")).toBe("same contents");
     expect(await readFile(movedPath, "utf8")).toBe("same contents");
   });
@@ -206,17 +200,13 @@ describe("createFilesystemAdapter file snapshots", () => {
     await rename(filePath, movedPath);
     await symlink(outsidePath, filePath);
 
-    const exit = await Effect.runPromiseExit(
-      filesystem.replaceFileBytes({
-        canonicalRootPath: path.dirname(filePath),
-        path: filePath,
-        expectedRevision: original.revision,
-        bytes: encoder.encode("draft"),
-        maxCurrentBytes: 1024,
-      }),
-    );
+    const error = await replaceError({
+      path: filePath,
+      root: path.dirname(filePath),
+      revision: original.revision,
+    });
 
-    expect(exit._tag).toBe("Failure");
+    expect(error).toMatchObject({ code: "unavailable_file" });
     expect(await readFile(outsidePath, "utf8")).toBe("same contents");
     expect(await readFile(movedPath, "utf8")).toBe("same contents");
   });
@@ -229,17 +219,13 @@ describe("createFilesystemAdapter file snapshots", () => {
     await rename(filePath, movedPath);
     await symlink(movedPath, filePath);
 
-    const exit = await Effect.runPromiseExit(
-      filesystem.replaceFileBytes({
-        canonicalRootPath: path.dirname(filePath),
-        path: filePath,
-        expectedRevision: original.revision,
-        bytes: encoder.encode("draft"),
-        maxCurrentBytes: 1024,
-      }),
-    );
+    const error = await replaceError({
+      path: filePath,
+      root: path.dirname(filePath),
+      revision: original.revision,
+    });
 
-    expect(exit._tag).toBe("Failure");
+    expect(error).toMatchObject({ code: "unavailable_file" });
     expect(await readFile(movedPath, "utf8")).toBe("same contents");
   });
 
@@ -257,17 +243,13 @@ describe("createFilesystemAdapter file snapshots", () => {
     await rename(parentPath, movedParentPath);
     await symlink(movedParentPath, parentPath);
 
-    const exit = await Effect.runPromiseExit(
-      filesystem.replaceFileBytes({
-        canonicalRootPath: rootPath,
-        path: filePath,
-        expectedRevision: original.revision,
-        bytes: encoder.encode("draft"),
-        maxCurrentBytes: 1024,
-      }),
-    );
+    const error = await replaceError({
+      path: filePath,
+      root: rootPath,
+      revision: original.revision,
+    });
 
-    expect(exit._tag).toBe("Failure");
+    expect(error).toMatchObject({ code: "unavailable_file" });
     expect(await readFile(path.join(movedParentPath, "file.txt"), "utf8")).toBe("same contents");
   });
 
@@ -287,40 +269,28 @@ describe("createFilesystemAdapter file snapshots", () => {
     await rename(parentPath, movedParentPath);
     await symlink(movedParentPath, parentPath);
 
-    const exit = await Effect.runPromiseExit(
-      filesystem.replaceFileBytes({
-        canonicalRootPath: rootPath,
-        path: filePath,
-        expectedRevision: original.revision,
-        bytes: encoder.encode("draft"),
-        maxCurrentBytes: 1024,
-      }),
-    );
+    const error = await replaceError({
+      path: filePath,
+      root: rootPath,
+      revision: original.revision,
+    });
 
-    expect(exit._tag).toBe("Failure");
+    expect(error).toMatchObject({ code: "unavailable_file" });
     expect(await readFile(path.join(movedParentPath, "file.txt"), "utf8")).toBe("same contents");
   });
 
   test("rejects an oversized current file without changing it", async () => {
     const bytes = new Uint8Array(17).fill(0x61);
     const filePath = await createTempFile(bytes);
-    const filesystem = createFilesystemAdapter();
 
-    const exit = await Effect.runPromiseExit(
-      filesystem.replaceFileBytes({
-        canonicalRootPath: path.dirname(filePath),
-        path: filePath,
-        expectedRevision: "not-used",
-        bytes: encoder.encode("draft"),
-        maxCurrentBytes: 16,
-      }),
-    );
+    const error = await replaceError({
+      path: filePath,
+      root: path.dirname(filePath),
+      revision: "not-used",
+      maxBytes: 16,
+    });
 
-    expect(exit._tag).toBe("Failure");
-    if (exit._tag === "Failure") {
-      const failure = Option.getOrNull(Cause.findErrorOption(exit.cause));
-      expect(failure).toMatchObject({ code: "too_large" });
-    }
+    expect(error).toMatchObject({ code: "too_large" });
     expect(new Uint8Array(await readFile(filePath))).toEqual(bytes);
   });
 
@@ -328,23 +298,14 @@ describe("createFilesystemAdapter file snapshots", () => {
     const tempDirectory = await mkdtemp(path.join(tmpdir(), "openducktor-file-write-"));
     tempDirectories.push(tempDirectory);
     const directory = await realpath(tempDirectory);
-    const filesystem = createFilesystemAdapter();
 
-    const exit = await Effect.runPromiseExit(
-      filesystem.replaceFileBytes({
-        canonicalRootPath: directory,
-        path: path.join(directory, "missing.txt"),
-        expectedRevision: "revision",
-        bytes: encoder.encode("draft"),
-        maxCurrentBytes: 1024,
-      }),
-    );
+    const error = await replaceError({
+      path: path.join(directory, "missing.txt"),
+      root: directory,
+      revision: "revision",
+    });
 
-    expect(exit._tag).toBe("Failure");
-    if (exit._tag === "Failure") {
-      const failure = Option.getOrNull(Cause.findErrorOption(exit.cause));
-      expect(failure).toMatchObject({ code: "unavailable_file" });
-    }
+    expect(error).toMatchObject({ code: "unavailable_file" });
   });
 
   test("reports a directory target as unavailable", async () => {
@@ -352,12 +313,10 @@ describe("createFilesystemAdapter file snapshots", () => {
     tempDirectories.push(directory);
     const filesystem = createFilesystemAdapter();
 
-    const exit = await Effect.runPromiseExit(filesystem.readFileSnapshot(directory, 1024));
+    const error = await Effect.runPromise(
+      Effect.flip(filesystem.readFileSnapshot(directory, 1024)),
+    );
 
-    expect(exit._tag).toBe("Failure");
-    if (exit._tag === "Failure") {
-      const failure = Option.getOrNull(Cause.findErrorOption(exit.cause));
-      expect(failure).toMatchObject({ code: "unavailable_file" });
-    }
+    expect(error).toMatchObject({ code: "unavailable_file" });
   });
 });

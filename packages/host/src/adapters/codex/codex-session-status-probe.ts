@@ -1,23 +1,8 @@
 import { Effect } from "effect";
 import { z } from "zod";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
-import type {
-  CodexAppServerError,
-  CodexAppServerPort,
-  CodexSessionStatus,
-} from "../../ports/codex-app-server-port";
-import { readCodexThread } from "./codex-thread-lookup";
-import type { CodexDirectoryMatcher } from "./codex-directory-identity";
-
-export type CodexSessionStatusProbeInput = {
-  codexAppServer: Pick<CodexAppServerPort, "request">;
-  directoriesMatch: CodexDirectoryMatcher;
-  runtimeId: string;
-  externalSessionId: string;
-  workingDirectory: string;
-};
-
-export type CodexSessionStatusProbeError = CodexAppServerError;
+import type { CodexAppServerError, CodexSessionStatus } from "../../ports/codex-app-server-port";
+import { type CodexSessionTarget, readCodexThread } from "./codex-thread-lookup";
 
 const threadReadErrorDetailsSchema = z.object({ method: z.literal("thread/read") });
 
@@ -54,13 +39,13 @@ const isLiveCodexThreadStatus = (
 };
 
 export const probeCodexSessionStatus = (
-  input: CodexSessionStatusProbeInput,
+  input: CodexSessionTarget,
 ): Effect.Effect<
   {
     supported: boolean;
     hasLiveSession: boolean;
   },
-  CodexSessionStatusProbeError
+  CodexAppServerError
 > =>
   Effect.gen(function* () {
     const threadResult = yield* Effect.result(

@@ -11,15 +11,18 @@ import {
   gitlabVersionDiffsSchema,
   gitlabVersionSchema,
 } from "./models";
-import { fileSuggestionPatch } from "../suggestion-patch";
+import {
+  extractSuggestions,
+  fileSuggestionPatch,
+  hasSuggestion,
+  splitLines,
+} from "../suggestion-patch";
 import { type GitlabProjectContext, type GitlabRestClient, gitlabProjectPath } from "./rest-client";
 
 const CONTEXT_LINES = 3;
 const HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/u;
-// GitLab 17.7+ wraps a suggestion that contains a code block in a longer fence. The block ends at
-// a line with the same fence, so a shorter inner fence stays part of the suggestion.
-const SUGGESTION_BLOCK =
-  /^(`{3,})suggestion(?::-(\d+)\+(\d+))?[ \t]*\r?\n([\s\S]*?)^\1[ \t]*\r?$/gmu;
+/** The lines above and below the commented line that a GitLab suggestion also replaces. */
+const SUGGESTION_RANGE = /^:-(\d+)\+(\d+)$/u;
 
 type DiffDiscussion = { discussion: GitlabDiscussion; position: GitlabPosition };
 type SuggestionFile = { content: string | null; warning: string | null };
@@ -31,16 +34,8 @@ type NoteContent = Pick<
 export const urlOrNull = (value: string | null | undefined): string | null =>
   value && URL.canParse(value) ? value : null;
 
-const splitLines = (text: string): string[] =>
-  text.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n");
-
 const diffPosition = (discussion: GitlabDiscussion): GitlabPosition | null =>
   discussion.notes.find((note) => note.type === "DiffNote" && note.position)?.position ?? null;
-
-const hasSuggestion = (body: string): boolean => {
-  SUGGESTION_BLOCK.lastIndex = 0;
-  return SUGGESTION_BLOCK.test(body);
-};
 
 type DiffLine = { text: string; oldLine: number; newLine: number; hunk: number };
 
@@ -201,22 +196,7 @@ const parseGitlabNoteContent = (
   position: GitlabPosition,
   file: SuggestionFile | undefined,
 ): NoteContent => {
-  const blocks: { above: number; below: number; replacement: string }[] = [];
-  SUGGESTION_BLOCK.lastIndex = 0;
-  const markdownBody = body
-    .replace(
-      SUGGESTION_BLOCK,
-      (_block, _fence: string, above?: string, below?: string, replacement = "") => {
-        blocks.push({
-          above: Number(above ?? 0),
-          below: Number(below ?? 0),
-          replacement: replacement.replace(/\r?\n$/u, ""),
-        });
-        return "";
-      },
-    )
-    .replace(/\n{3,}/gu, "\n\n")
-    .trim();
+  const { body: markdownBody, blocks } = extractSuggestions(body);
   if (blocks.length === 0)
     return { body: markdownBody, suggestionPatches: [], suggestionWarning: null };
   const keep = (suggestionWarning: string): NoteContent => ({
@@ -232,12 +212,13 @@ const parseGitlabNoteContent = (
   if (!file?.content) return keep(file?.warning ?? LOCATION_WARNING);
   const content = file.content.replace(/\r?\n$/u, "");
   const suggestionPatches: string[] = [];
-  for (const block of blocks) {
+  for (const { info, replacement } of blocks) {
+    const [, above = 0, below = 0] = SUGGESTION_RANGE.exec(info) ?? [];
     const patch = fileSuggestionPatch(
       content,
-      line - block.above,
-      line + block.below,
-      block.replacement,
+      line - Number(above),
+      line + Number(below),
+      replacement,
     );
     if (!patch) return keep(LOCATION_WARNING);
     suggestionPatches.push(patch);

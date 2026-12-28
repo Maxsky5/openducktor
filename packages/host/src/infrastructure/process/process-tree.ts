@@ -450,3 +450,9 @@ export const waitForChildProcessClose = (
 export const shouldStartDetachedProcessGroup = (
   platform: ProcessTreePlatform = process.platform,
 ): boolean => platform !== "win32";
+
+export const describeProcessExit = (
+  exitCode: number | null,
+  signal: NodeJS.Signals | null,
+): string =>
+  signal === null ? `process exited with code ${exitCode}` : `process exited from signal ${signal}`;

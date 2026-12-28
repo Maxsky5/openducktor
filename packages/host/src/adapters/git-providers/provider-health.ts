@@ -3,7 +3,7 @@ import type { GitProviderRepositoryPort } from "../../ports/git-provider-port";
 import type { GitProviderReadScope } from "../../ports/git-provider-workspace";
 import type { GitProviderHealth, GitProviderId } from "@openducktor/contracts";
 
-/** The health of a REST provider that is not available, with the reason to show. */
+/** The health of a provider that is not available, with the reason to show. */
 export const unavailableProviderHealth = (
   providerId: GitProviderId,
   reason: string,
@@ -12,19 +12,23 @@ export const unavailableProviderHealth = (
     authenticated = false,
     account = null,
     repositoryMappingValid = null,
+    executablePath = null,
+    version = null,
   }: {
     enabled?: boolean;
     authenticated?: boolean;
     account?: string | null;
     repositoryMappingValid?: boolean | null;
+    executablePath?: string | null;
+    version?: string | null;
   } = {},
 ): GitProviderHealth => ({
   providerId,
   enabled,
   available: false,
   reason,
-  executablePath: null,
-  version: null,
+  executablePath,
+  version,
   authenticated,
   account,
   repositoryMappingValid,

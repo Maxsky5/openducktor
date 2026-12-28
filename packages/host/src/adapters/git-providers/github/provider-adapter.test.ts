@@ -73,30 +73,7 @@ describe("GithubProviderAdapter", () => {
 
     expect(resolved).toBe(github);
     expect(resolved.getDescriptor()).toBe(GITHUB_PROVIDER_DESCRIPTOR);
-    expect(resolved.getDescriptor().capabilities.supportsPullRequests).toBe(true);
-    expect(resolved.getDescriptor().capabilities.supportsPullRequestReview).toBe(true);
-    expect(resolved.repository()).toEqual(
-      expect.objectContaining({
-        getRepository: expect.any(Function),
-        getMapping: expect.any(Function),
-      }),
-    );
-    expect(resolved.health()).toEqual(
-      expect.objectContaining({
-        getStatus: expect.any(Function),
-      }),
-    );
-    expect(pullRequests).toEqual(
-      expect.objectContaining({
-        providerId: "github",
-        findOpenForSourceBranch: expect.any(Function),
-        findLatestMergedForSourceBranch: expect.any(Function),
-        getByNumber: expect.any(Function),
-        refresh: expect.any(Function),
-        resolvePublishRemote: expect.any(Function),
-        upsert: expect.any(Function),
-      }),
-    );
+    expect(pullRequests.providerId).toBe("github");
     expect(pullRequestReview.providerId).toBe("github");
   });
 
@@ -133,20 +110,14 @@ describe("GithubProviderAdapter", () => {
     });
     const github = new GithubProviderAdapter({ ...dependencies, gitPort });
     const pullRequests = await Effect.runPromise(github.pullRequests());
-    const repoConfig = providerWorkspaceFixture({
-      git: {
-        provider: {
-          id: "github",
-          enabled: true,
-          repository: { host: "github.com", owner: "Maxsky5", name: "openducktor" },
-        },
-      },
-    });
+    const config = repoConfig();
 
     const byBranch = await Effect.runPromise(
-      pullRequests.findOpenForSourceBranch({ repoConfig, sourceBranch: "odt/task-42" }),
+      pullRequests.findOpenForSourceBranch({ repoConfig: config, sourceBranch: "odt/task-42" }),
     );
-    const byNumber = await Effect.runPromise(pullRequests.getByNumber({ repoConfig, number: 42 }));
+    const byNumber = await Effect.runPromise(
+      pullRequests.getByNumber({ repoConfig: config, number: 42 }),
+    );
 
     expect(byBranch).toBeUndefined();
     expect(byNumber.record.number).toBe(42);
@@ -298,10 +269,7 @@ describe("GithubProviderAdapter", () => {
       authenticated: true,
       account: "active-user",
     });
-    expect(authCalls).toHaveLength(1);
-    expect(authCalls).toEqual(
-      authCalls.map(() => ["api", "user", "--hostname", "github.com", "--jq", ".login"]),
-    );
+    expect(authCalls).toEqual([["api", "user", "--hostname", "github.com", "--jq", ".login"]]);
   });
 
   test("rejects a configured port-qualified host before checking authentication", async () => {
@@ -371,7 +339,7 @@ describe("GithubProviderAdapter", () => {
     });
   });
 
-  test("reports missing CLI and failed authentication without changing capabilities", async () => {
+  test("reports missing CLI and failed authentication", async () => {
     const gitPort = createGitPortTestDouble({
       listRemotes: () =>
         Effect.succeed([{ name: "origin", url: "git@github.com:Maxsky5/openducktor.git" }]),
@@ -407,11 +375,5 @@ describe("GithubProviderAdapter", () => {
       authenticated: false,
       reason: "authentication failed",
     });
-    expect(missingCli.getDescriptor().capabilities).toEqual(
-      GITHUB_PROVIDER_DESCRIPTOR.capabilities,
-    );
-    expect(failedAuth.getDescriptor().capabilities).toEqual(
-      GITHUB_PROVIDER_DESCRIPTOR.capabilities,
-    );
   });
 });

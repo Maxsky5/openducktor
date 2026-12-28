@@ -1,12 +1,19 @@
-import type {
-  GithubGitProviderRepository,
-  PullRequestReviewActivity,
-} from "@openducktor/contracts";
+import type { PullRequestReviewActivity } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
-import { errorMessage, HostValidationError } from "../../../../effect/host-errors";
-import { runGithubApi, type GithubCli } from "../cli";
-import { parseGithubJson } from "./payload";
+import { toHostValidationError } from "../../../../effect/host-errors";
+import {
+  type GithubGraphqlVariable,
+  type GithubReviewReadInput,
+  runReviewGraphql,
+} from "./graphql";
+import {
+  actorSchema,
+  optionalTextSchema,
+  pageInfoSchema,
+  parseGithubJson,
+  toNullableText,
+} from "./payload";
 import { type GithubReviewCommentLineRange, parseGithubReviewCommentContent } from "./suggestions";
 
 type ReviewThreadCommentsCursor = {
@@ -14,19 +21,12 @@ type ReviewThreadCommentsCursor = {
   cursor: string;
 };
 
-export type ParsedReviewThreadsPage = {
+type ParsedReviewThreadsPage = {
   comments: PullRequestReviewActivity[];
   openThreadIds: string[];
   nextThreadsCursor: string | null;
   commentPageCursors: ReviewThreadCommentsCursor[];
   reviewIdsWithComments: string[];
-};
-
-export type ParsedReviewThreadCommentsPage = {
-  comments: PullRequestReviewActivity[];
-  nextCommentsCursor: string | null;
-  reviewIdsWithComments: string[];
-  threadId: string;
 };
 
 type ParsedReviewThreadComment = {
@@ -108,15 +108,7 @@ query PullRequestReviewThreadComments($threadId: ID!, $commentsCursor: String) {
 }
 `;
 
-const optionalTextSchema = z.string().nullable().optional();
 const optionalLineSchema = z.number().int().positive().nullable().optional();
-const actorSchema = z
-  .object({
-    login: optionalTextSchema,
-    avatarUrl: optionalTextSchema,
-  })
-  .nullable()
-  .optional();
 const pullRequestReviewSchema = z
   .object({ id: z.string().min(1) })
   .nullable()
@@ -136,10 +128,6 @@ const reviewThreadCommentSchema = z.object({
   originalLine: optionalLineSchema,
   originalStartLine: optionalLineSchema,
 });
-const pageInfoSchema = z.discriminatedUnion("hasNextPage", [
-  z.object({ hasNextPage: z.literal(true), endCursor: z.string().min(1) }),
-  z.object({ hasNextPage: z.literal(false), endCursor: z.string().nullable() }),
-]);
 const reviewThreadSchema = z.object({
   id: z.string().min(1),
   isResolved: z.boolean(),
@@ -166,9 +154,6 @@ const reviewThreadCommentsResponseSchema = z.object({
 
 type GithubReviewThread = z.output<typeof reviewThreadSchema>;
 type GithubReviewThreadComment = z.output<typeof reviewThreadCommentSchema>;
-
-const toNullableText = (value: string | null | undefined): string | null =>
-  value && value.trim().length > 0 ? value : null;
 
 const nextPageCursor = (pageInfo: z.output<typeof pageInfoSchema>): string | null =>
   pageInfo.hasNextPage ? pageInfo.endCursor : null;
@@ -277,58 +262,16 @@ const parseReviewThreadsPage = (payload: string): ParsedReviewThreadsPage => {
   };
 };
 
-const parseReviewThreadCommentsPage = (payload: string): ParsedReviewThreadCommentsPage => {
+const parseReviewThreadCommentsPage = (payload: string) => {
   const response = parseGithubJson(
     payload,
     "pull request review thread comments",
     reviewThreadCommentsResponseSchema,
   );
-  const thread = parseThread(response.data.node);
-  return {
-    comments: thread.comments,
-    nextCommentsCursor: thread.nextCommentsCursor,
-    reviewIdsWithComments: thread.reviewIdsWithComments,
-    threadId: thread.threadId,
-  };
+  return parseThread(response.data.node);
 };
 
-type GithubReviewThreadsReadInput = {
-  githubCli: GithubCli;
-  repoPath: string | null;
-  repository: GithubGitProviderRepository;
-  pullRequestNumber: number;
-};
-
-type GithubReviewGraphqlVariable = {
-  flag: "-f" | "-F";
-  name: string;
-  value: string | number;
-};
-
-const runReviewGraphql = (
-  input: GithubReviewThreadsReadInput,
-  query: string,
-  variables: readonly GithubReviewGraphqlVariable[],
-) =>
-  runGithubApi(input.githubCli, input.repoPath, input.repository.host, [
-    "api",
-    "graphql",
-    "-f",
-    `query=${query}`,
-    ...variables.flatMap(({ flag, name, value }) => [flag, `${name}=${value}`]),
-  ]).pipe(
-    Effect.mapError(
-      (cause) =>
-        new HostValidationError({
-          field: "github.review_threads",
-          message: errorMessage(cause),
-          cause,
-          details: { pullRequestNumber: input.pullRequestNumber },
-        }),
-    ),
-  );
-
-export const loadGithubReviewThreads = (input: GithubReviewThreadsReadInput) =>
+export const loadGithubReviewThreads = (input: GithubReviewReadInput) =>
   Effect.gen(function* () {
     const comments: PullRequestReviewActivity[] = [];
     const openThreadIds = new Set<string>();
@@ -336,7 +279,7 @@ export const loadGithubReviewThreads = (input: GithubReviewThreadsReadInput) =>
     let threadsCursor: string | null = null;
 
     do {
-      const variables: GithubReviewGraphqlVariable[] = [
+      const variables: GithubGraphqlVariable[] = [
         { flag: "-f", name: "owner", value: input.repository.owner },
         { flag: "-f", name: "name", value: input.repository.name },
         { flag: "-F", name: "number", value: input.pullRequestNumber },
@@ -344,19 +287,15 @@ export const loadGithubReviewThreads = (input: GithubReviewThreadsReadInput) =>
       if (threadsCursor) {
         variables.push({ flag: "-f", name: "threadsCursor", value: threadsCursor });
       }
-      const payload = yield* runReviewGraphql(input, REVIEW_THREADS_QUERY, variables);
+      const payload = yield* runReviewGraphql(
+        input,
+        REVIEW_THREADS_QUERY,
+        variables,
+        "github.review_threads",
+      );
       const page = yield* Effect.try({
         try: () => parseReviewThreadsPage(payload),
-        catch: (cause) => {
-          if (cause instanceof HostValidationError) {
-            return cause;
-          }
-          return new HostValidationError({
-            field: "github.review_threads",
-            message: errorMessage(cause),
-            cause,
-          });
-        },
+        catch: toHostValidationError,
       });
       comments.push(...page.comments);
       for (const reviewId of page.reviewIdsWithComments) {
@@ -376,28 +315,12 @@ export const loadGithubReviewThreads = (input: GithubReviewThreadsReadInput) =>
               { flag: "-f", name: "threadId", value: commentPage.threadId },
               { flag: "-f", name: "commentsCursor", value: commentsCursor },
             ],
+            "github.review_threads",
           );
-          const parsedCommentsPage: ParsedReviewThreadCommentsPage = yield* Effect.try({
+          const parsedCommentsPage: ReturnType<typeof parseThread> = yield* Effect.try({
             try: () => parseReviewThreadCommentsPage(commentsPayload),
-            catch: (cause) => {
-              if (cause instanceof HostValidationError) {
-                return cause;
-              }
-              return new HostValidationError({
-                field: "github.review_threads",
-                message: errorMessage(cause),
-                cause,
-              });
-            },
+            catch: toHostValidationError,
           });
-          if (parsedCommentsPage.threadId !== commentPage.threadId) {
-            return yield* Effect.fail(
-              new HostValidationError({
-                field: "github.review_threads.threadId",
-                message: `GitHub returned comments for unexpected review thread '${parsedCommentsPage.threadId}'.`,
-              }),
-            );
-          }
           comments.push(...parsedCommentsPage.comments);
           for (const reviewId of parsedCommentsPage.reviewIdsWithComments) {
             reviewIdsWithComments.add(reviewId);

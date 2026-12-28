@@ -170,14 +170,11 @@ export const createCodexModelCatalogPreview =
                           ),
                     ),
                   );
-                const page: CodexAppServerModelListResponse = yield* Effect.try({
-                  try: () => parseCodexAppServerRequestResult("model/list", response),
-                  catch: (cause) =>
-                    toHostOperationError(
-                      redactError(cause, redact),
-                      "codexModelCatalogPreview.parse",
-                    ),
-                });
+                // The transport already checked the result. This parse only narrows its type.
+                const page: CodexAppServerModelListResponse = parseCodexAppServerRequestResult(
+                  "model/list",
+                  response,
+                );
                 data.push(...page.data);
                 cursor = page.nextCursor;
               } while (cursor !== null);

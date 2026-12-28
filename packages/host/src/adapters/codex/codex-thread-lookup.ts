@@ -5,28 +5,18 @@ import {
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 import type { CodexAppServerError, CodexAppServerPort } from "../../ports/codex-app-server-port";
+import type { CodexDirectoryMatcher } from "./codex-directory-identity";
 
 type CodexThreadReaderPort = Pick<CodexAppServerPort, "request">;
-type CodexThreadParseErrorDetails = {
-  method: "thread/read";
-  runtimeId: string;
-  threadId: string;
-};
 
-const parseCodexThread = (
-  value: Parameters<typeof parseCodexAppServerRequestResult>[1],
-  runtimeId: string,
-  threadId: string,
-): Effect.Effect<CodexAppServerThread, HostValidationError<CodexThreadParseErrorDetails>> =>
-  Effect.try({
-    try: () => parseCodexAppServerRequestResult("thread/read", value).thread,
-    catch: (cause) =>
-      new HostValidationError({
-        message: cause instanceof Error ? cause.message : String(cause),
-        cause,
-        details: { method: "thread/read", runtimeId, threadId },
-      }),
-  });
+/** One session of a runtime, whose thread must be in the working directory. */
+export type CodexSessionTarget = {
+  codexAppServer: CodexThreadReaderPort;
+  directoriesMatch: CodexDirectoryMatcher;
+  runtimeId: string;
+  externalSessionId: string;
+  workingDirectory: string;
+};
 
 export const readCodexThread = (
   codexAppServer: CodexThreadReaderPort,
@@ -39,7 +29,8 @@ export const readCodexThread = (
       method: "thread/read",
       params: { threadId, includeTurns: false },
     });
-    const thread = yield* parseCodexThread(response, runtimeId, threadId);
+    // The transport already checked the result. This parse only narrows its type.
+    const { thread } = parseCodexAppServerRequestResult("thread/read", response);
     if (thread.id !== threadId) {
       return yield* new HostValidationError({
         field: "threadId",

@@ -7,6 +7,7 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
+  errorMessage,
   HostInvariantError,
   HostResourceError,
   type HostResourceErrorAggregate,
@@ -105,7 +106,7 @@ export const createCodexAppServerTransportRegistry = (): CodexAppServerTransport
         code: "invalid_runtime_response" | "request_failed",
         cause: unknown,
       ): CodexSessionHistoryError => {
-        const detail = cause instanceof Error ? cause.message : String(cause);
+        const detail = errorMessage(cause);
         return new CodexSessionHistoryError({
           message: detail,
           runtimeId,

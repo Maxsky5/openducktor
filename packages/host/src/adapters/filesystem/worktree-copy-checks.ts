@@ -94,20 +94,13 @@ export const validateSourceTree = (
     const stats = yield* Effect.tryPromise({
       try: () => plainFiles.lstat(sourcePath),
       catch: (cause) =>
-        toHostOperationError(cause, "worktreeFile.lstatSource", {
-          path: sourcePath,
+        new HostOperationError({
+          operation: "worktreeFile.lstatSource",
+          message: `Configured worktree copy source is unavailable: ${sourcePath}`,
+          cause,
+          details: { sourcePath },
         }),
-    }).pipe(
-      Effect.mapError(
-        (error) =>
-          new HostOperationError({
-            operation: "worktreeFile.lstatSource",
-            message: `Configured worktree copy source is unavailable: ${sourcePath}`,
-            cause: error,
-            details: { sourcePath },
-          }),
-      ),
-    );
+    });
     if (stats.isSymbolicLink()) {
       links.push(original);
       return;

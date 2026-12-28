@@ -37,11 +37,6 @@ const validateExpectedSnapshot = (
   }
 };
 
-const bytesEqual = (left: Uint8Array, right: Uint8Array): boolean => {
-  if (left.byteLength !== right.byteLength) return false;
-  return left.every((byte, index) => byte === right[index]);
-};
-
 export const conditionallyReplaceOpenFile = async (
   input: ConditionalFileReplaceInput,
 ): Promise<FilesystemFileSnapshot> => {
@@ -56,7 +51,7 @@ export const conditionallyReplaceOpenFile = async (
   await input.write(input.bytes);
   await input.sync();
   const saved = await input.snapshot();
-  if (!bytesEqual(saved.bytes, input.bytes)) {
+  if (Buffer.compare(saved.bytes, input.bytes) !== 0) {
     throw new FilesystemFileOperationError({
       code: "stale_revision",
       operation: "replace",

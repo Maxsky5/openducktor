@@ -40,7 +40,6 @@ const AZURE_DEVOPS_SCOPE = "499b84ac-1321-427f-aa17-267ca6975798/.default";
 type SignInAttempt = {
   request: DeviceCodeRequest;
   scope: string;
-  cancelled: boolean;
   cancelStart: () => void;
   fiber?: Fiber.Fiber<void, never>;
 };
@@ -77,27 +76,26 @@ export const createAzureDevOpsConnectionAdapter = ({
   };
 
   const cancelAttempt = (attemptId: string, attempt: SignInAttempt): void => {
-    attempt.cancelled = true;
     attempt.request.cancel = true;
     attempt.cancelStart();
     scopeGate.invalidate(attempt.scope);
-    if (attempts.get(attemptId) === attempt) {
-      attempts.delete(attemptId);
-    }
+    attempts.delete(attemptId);
     clearPendingAttempt(attemptId, attempt.scope);
   };
 
-  const cancelScopeAttempts = (scope: string) =>
+  const cancelAttempts = (matches: (attemptId: string, attempt: SignInAttempt) => boolean) =>
     Effect.gen(function* () {
       const fibers: Fiber.Fiber<void, never>[] = [];
       for (const [attemptId, attempt] of attempts) {
-        if (attempt.scope === scope) {
-          cancelAttempt(attemptId, attempt);
-          if (attempt.fiber) fibers.push(attempt.fiber);
-        }
+        if (!matches(attemptId, attempt)) continue;
+        cancelAttempt(attemptId, attempt);
+        if (attempt.fiber) fibers.push(attempt.fiber);
       }
       yield* Effect.forEach(fibers, (fiber) => Fiber.interrupt(fiber), { discard: true });
     });
+
+  const cancelScopeAttempts = (scope: string) =>
+    cancelAttempts((_attemptId, attempt) => attempt.scope === scope);
 
   const disconnectScope = (
     workspaceId: string,
@@ -107,7 +105,6 @@ export const createAzureDevOpsConnectionAdapter = ({
     Effect.gen(function* () {
       scopeGate.invalidate(scope);
       yield* cancelScopeAttempts(scope);
-      pendingByScope.delete(scope);
       errorsByScope.delete(scope);
       yield* scopeGate.run(
         scope,
@@ -308,7 +305,6 @@ export const createAzureDevOpsConnectionAdapter = ({
         const attemptId = randomUUID();
         return yield* Effect.callback<AzureDevOpsDeviceCode, HostError>((resume) => {
           let codeReturned = false;
-          let attempt: SignInAttempt;
           const request: DeviceCodeRequest = {
             scopes: [AZURE_DEVOPS_SCOPE],
             deviceCodeCallback(response) {
@@ -318,7 +314,7 @@ export const createAzureDevOpsConnectionAdapter = ({
                 userCode: response.userCode,
                 expiresAt: new Date(Date.now() + response.expiresIn * 1_000).toISOString(),
               };
-              if (attempt.cancelled || attempts.get(attemptId) !== attempt) {
+              if (!attempts.has(attemptId)) {
                 return;
               }
               codeReturned = true;
@@ -327,10 +323,9 @@ export const createAzureDevOpsConnectionAdapter = ({
               resume(Effect.succeed(deviceCode));
             },
           };
-          attempt = {
+          const attempt: SignInAttempt = {
             request,
             scope,
-            cancelled: false,
             cancelStart: () => {
               if (!codeReturned)
                 resume(
@@ -352,7 +347,7 @@ export const createAzureDevOpsConnectionAdapter = ({
                   () => application.acquireTokenByDeviceCode(request),
                   "complete Azure DevOps sign-in",
                 );
-                if (attempt.cancelled || attempts.get(attemptId) !== attempt) {
+                if (!attempts.has(attemptId)) {
                   return null;
                 }
                 const account = result?.account;
@@ -377,7 +372,7 @@ export const createAzureDevOpsConnectionAdapter = ({
             .pipe(
               Effect.tap((account) =>
                 Effect.sync(() => {
-                  if (attempt.cancelled || attempts.get(attemptId) !== attempt || !account) return;
+                  if (!attempts.has(attemptId) || !account) return;
                   attempts.delete(attemptId);
                   clearPendingAttempt(attemptId, scope);
                   errorsByScope.delete(scope);
@@ -391,7 +386,7 @@ export const createAzureDevOpsConnectionAdapter = ({
               ),
               Effect.catch((cause) =>
                 Effect.sync(() => {
-                  if (attempt.cancelled || attempts.get(attemptId) !== attempt) return;
+                  if (!attempts.has(attemptId)) return;
                   attempts.delete(attemptId);
                   clearPendingAttempt(attemptId, scope);
                   const message = `Microsoft Entra sign-in failed: ${errorMessage(cause)}`;
@@ -423,25 +418,8 @@ export const createAzureDevOpsConnectionAdapter = ({
         });
       });
     },
-    cancelCloudSignIn(attemptId) {
-      return Effect.gen(function* () {
-        const attempt = attempts.get(attemptId);
-        if (attempt) {
-          cancelAttempt(attemptId, attempt);
-          if (attempt.fiber) yield* Fiber.interrupt(attempt.fiber);
-        }
-      });
-    },
-    shutdown() {
-      return Effect.gen(function* () {
-        const fibers: Fiber.Fiber<void, never>[] = [];
-        for (const [attemptId, attempt] of attempts) {
-          cancelAttempt(attemptId, attempt);
-          if (attempt.fiber) fibers.push(attempt.fiber);
-        }
-        yield* Effect.forEach(fibers, (fiber) => Fiber.interrupt(fiber), { discard: true });
-      });
-    },
+    cancelCloudSignIn: (attemptId) => cancelAttempts((id) => id === attemptId),
+    shutdown: () => cancelAttempts(() => true),
     disconnect(repoConfig, repository) {
       return disconnectScope(
         repoConfig.workspaceId,

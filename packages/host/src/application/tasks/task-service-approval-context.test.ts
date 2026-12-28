@@ -67,21 +67,14 @@ describe("createTaskService approval context", () => {
               calls.push({ type: "listRemotes", workingDir });
               return [{ name: "origin", url: "git@github.com:openai/openducktor.git" }];
             }),
-          getWorktreeStatusSummaryData(workingDir, targetBranch, diffScope) {
-            return Effect.sync(() => {
-              calls.push({ type: "summary", workingDir, targetBranch, diffScope });
-              return {
-                currentBranch: { name: "odt/task-1", detached: false },
-                fileStatuses: [
-                  { path: "src/main.ts", status: "modified", staged: false },
-                  { path: "src/app.ts", status: "added", staged: true },
-                ],
-                fileStatusCounts: { total: 2, staged: 1, unstaged: 1 },
-                targetAheadBehind: { ahead: 3, behind: 0 },
-                upstreamAheadBehind: { outcome: "untracked", ahead: 3 },
-              };
-            });
-          },
+          getStatus: (workingDir) =>
+            Effect.sync(() => {
+              calls.push({ type: "status", workingDir });
+              return [
+                { path: "src/main.ts", status: "modified", staged: false },
+                { path: "src/app.ts", status: "added", staged: true },
+              ];
+            }),
           suggestedSquashCommitMessage: (workingDir, sourceBranch, targetBranch) =>
             Effect.sync(() => {
               calls.push({ type: "suggestedSquash", workingDir, sourceBranch, targetBranch });
@@ -125,10 +118,8 @@ describe("createTaskService approval context", () => {
     if (result.outcome !== "ready") throw new Error("Expected ready approval context");
     expect(Object.hasOwn(result.approvalContext, "pullRequest")).toBe(false);
     expect(calls).toContainEqual({
-      type: "summary",
+      type: "status",
       workingDir: "/worktrees/repo/task-1",
-      targetBranch: "origin/release",
-      diffScope: "uncommitted",
     });
     expect(calls).toContainEqual({
       type: "suggestedSquash",
@@ -258,14 +249,7 @@ describe("approval preparation", () => {
             name: scenario === "unnamed" ? "  " : "odt/task-1",
             detached: scenario === "detached",
           }),
-        getWorktreeStatusSummaryData: () =>
-          read("status", {
-            currentBranch: { name: "odt/task-1", detached: false },
-            fileStatuses: [],
-            fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
-            targetAheadBehind: { ahead: 1, behind: 0 },
-            upstreamAheadBehind: { outcome: "untracked" as const, ahead: 1 },
-          }),
+        getStatus: () => read("status", []),
         suggestedSquashCommitMessage: () => read("message", undefined),
       }),
     });
@@ -385,16 +369,10 @@ test.each([
           },
         }),
         {
-          getWorktreeStatusSummaryData: (workingDirectory, targetBranch, diffScope) =>
+          getStatus: (workingDirectory) =>
             Effect.sync(() => {
-              calls.push({ type: "status", workingDirectory, targetBranch, diffScope });
-              return {
-                currentBranch: { name: "odt/task-1", detached: false },
-                fileStatuses: [],
-                fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
-                targetAheadBehind: { ahead: 1, behind: 0 },
-                upstreamAheadBehind: { outcome: "untracked" as const, ahead: 1 },
-              };
+              calls.push({ type: "status", workingDirectory });
+              return [];
             }),
           suggestedSquashCommitMessage: (repoPath, sourceBranch, targetBranch) =>
             Effect.sync(() => {
@@ -429,8 +407,6 @@ test.each([
       {
         type: "status",
         workingDirectory: "/worktrees/repo/task-1",
-        targetBranch: "upstream/release",
-        diffScope: "uncommitted",
       },
       {
         type: "message",
@@ -468,14 +444,6 @@ test("approval context with a saved task target needs no shared setting", async 
         currentBranches: { "/worktrees/repo/task-1": { name: "odt/task-1", detached: false } },
       }),
       {
-        getWorktreeStatusSummaryData: () =>
-          Effect.succeed({
-            currentBranch: { name: "odt/task-1", detached: false },
-            fileStatuses: [],
-            fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
-            targetAheadBehind: { ahead: 1, behind: 0 },
-            upstreamAheadBehind: { outcome: "untracked" as const, ahead: 1 },
-          }),
         suggestedSquashCommitMessage: () => Effect.succeed(undefined),
       },
     ),

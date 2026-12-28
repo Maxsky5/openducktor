@@ -22,20 +22,16 @@ const GITHUB_CLI_MACHINE_ENV = {
  * `--hostname` or its repository with `--repo`, and uses no `{owner}`, `{repo}`, or `{branch}`
  * placeholder. Only these placeholders read the repository of the current folder.
  */
-type GithubCliRunOptions = Omit<SystemCommandRunOptions, "cwd">;
+type GithubCliRunOptions = Omit<SystemCommandRunOptions, "cwd" | "env">;
 
-type GithubCliAuth = {
-  authenticated: boolean;
-  account: string | null;
-  reason: string | null;
-};
+type GithubCliAuth =
+  | { authenticated: true; account: string | null; reason: null }
+  | { authenticated: false; account: null; reason: string };
 
 export type ResolvedGithubCli = {
   executablePath: string;
   getAuth(host: string): Effect.Effect<GithubCliAuth, HostOperationErrorAggregate>;
-  readVersion(
-    options?: GithubCliRunOptions,
-  ): Effect.Effect<string | null, HostPathAccessErrorAggregate>;
+  readVersion(): Effect.Effect<string | null, HostPathAccessErrorAggregate>;
   run(
     args: string[],
     options?: GithubCliRunOptions,
@@ -65,7 +61,7 @@ export const createGithubCli = ({
               commandOptions(),
             )
             .pipe(
-              Effect.map((result) => {
+              Effect.map((result): GithubCliAuth => {
                 const output = commandOutput(result.stdout, result.stderr);
                 const account = result.stdout.trim() || null;
                 return result.ok
@@ -78,14 +74,15 @@ export const createGithubCli = ({
                     };
               }),
             ),
-        readVersion: (options) =>
-          systemCommands.versionCommand(executablePath, ["--version"], commandOptions(options)),
+        readVersion: () =>
+          systemCommands.versionCommand(executablePath, ["--version"], commandOptions()),
         run: (args, options) =>
           systemCommands.runCommandAllowFailure(executablePath, args, commandOptions(options)),
       })),
     ),
 });
 
+/** Runs `gh api` with `args` on `host`, and returns its output. */
 export const runGithubApi = (
   githubCli: GithubCli,
   repoPath: string | null,
@@ -94,8 +91,7 @@ export const runGithubApi = (
 ) =>
   Effect.gen(function* () {
     const command = yield* githubCli.resolve();
-    const hostArgs = host.trim() ? ["api", "--hostname", host.trim(), ...args.slice(1)] : args;
-    const result = yield* command.run(hostArgs);
+    const result = yield* command.run(["api", "--hostname", host, ...args]);
     if (result.ok) {
       return result.stdout;
     }
@@ -119,13 +115,10 @@ export const runGithubRepositoryCommandAllowFailure = (
     return yield* command.run([...args, "--repo", repositoryName]);
   });
 
-const commandOptions = (options: GithubCliRunOptions = {}): GithubCliRunOptions => ({
+const commandOptions = (options: GithubCliRunOptions = {}) => ({
   ...options,
-  env: {
-    ...options.env,
-    ...GITHUB_CLI_MACHINE_ENV,
-  },
+  env: GITHUB_CLI_MACHINE_ENV,
 });
 
-const commandOutput = (stdout: string, stderr: string): string =>
+export const commandOutput = (stdout: string, stderr: string): string =>
   [stdout.trim(), stderr.trim()].filter((value) => value.length > 0).join("\n");

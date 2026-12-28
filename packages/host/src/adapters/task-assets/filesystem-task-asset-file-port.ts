@@ -13,7 +13,7 @@ import {
   validateTaskAssetTaskContext as validateTaskContext,
 } from "./filesystem-task-asset-errors";
 import { createTaskAssetFileSafety } from "./filesystem-task-asset-file-safety";
-import { existingStat } from "./filesystem-task-asset-fs";
+import { existingStat } from "../filesystem/existing-stat";
 import {
   createTaskAssetFileOwnership,
   type TaskAssetFileOwnershipDependencies,

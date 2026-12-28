@@ -20,7 +20,6 @@ import { createRuntimeTaskActivityGuard } from "./runtime-task-activity-guard";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import type { TaskWorktreeOwnerReader } from "../../ports/task-worktree-owner-port";
 import {
-  cleanWorktreeStatusSummary,
   createAgentSessionRecord,
   createBuildSettingsConfig,
   createBuildStartWorktreeFiles,
@@ -157,7 +156,6 @@ const createHarness = (worktreeOwners: TaskWorktreeOwnerReader = noWorktreeOwner
     ),
     gitPort: extendGitPort(gitPort, {
       suggestedSquashCommitMessage: () => Effect.succeed("Merge task"),
-      getWorktreeStatusSummaryData: () => Effect.succeed(cleanWorktreeStatusSummary()),
       mergeBranch: () => Effect.succeed({ outcome: "merged", output: "merged" }),
       removeWorktree: (repo, path, force) =>
         gitPort.removeWorktree(repo, path, force).pipe(

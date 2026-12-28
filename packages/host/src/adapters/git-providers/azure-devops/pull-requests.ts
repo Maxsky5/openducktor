@@ -7,7 +7,11 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { checkoutBranch } from "../../../domain/task";
-import { HostValidationError } from "../../../effect/host-errors";
+import {
+  type HostError,
+  HostValidationError,
+  toHostValidationError,
+} from "../../../effect/host-errors";
 import type {
   GitProviderRepositoryPort,
   ProviderPullRequest,
@@ -17,17 +21,16 @@ import type { AzureDevOpsJson } from "./json";
 import {
   headRef,
   parseAzurePullRequest,
-  parseAzureRepository,
   requireAzureLinkedRepository,
   requireRecord,
   requireString,
   type ResolvedAzureDevOpsRepository,
 } from "./models";
+import { resolveAzureRepository } from "./resolve-repository";
 import type { AzureDevOpsRestClient } from "./rest-client";
 import { parsePullRequestSearchItems } from "../pull-request-search-items";
 
-// A title search reads at most this many of the newest pull requests, because the REST API has
-// no title filter.
+// The REST API has no title filter, so a title search reads only the two newest pages.
 const TITLE_SEARCH_PAGE_SIZE = 100;
 const PULL_REQUEST_NOT_FOUND_TYPE_KEY = "GitPullRequestNotFoundException";
 
@@ -41,24 +44,11 @@ export const createAzureDevOpsPullRequestPort = ({
   repositoryPort: GitProviderRepositoryPort<AzureDevOpsRepository>;
 }): PullRequestProviderPort => {
   const resolve = (repoConfig: GitProviderReadScope) =>
-    Effect.gen(function* () {
-      const configured = yield* repositoryPort.getRepository(repoConfig);
-      if (configured.providerId !== PROVIDER_ID) {
-        return yield* Effect.fail(
-          new HostValidationError({
-            field: "git.provider.repository",
-            message: "Azure DevOps repository settings are required.",
-          }),
-        );
-      }
-      const response = yield* client.request(repoConfig, configured, {
-        operation: "resolve repository",
-        path: `git/repositories/${encodeURIComponent(configured.name)}`,
-      });
-      return yield* Effect.try({
-        try: () => parseAzureRepository(response.body, configured),
-        catch: asValidationError,
-      });
+    resolveAzureRepository({
+      client,
+      repositoryPort,
+      repoConfig,
+      operation: "resolve repository",
     });
 
   const getByNumber: PullRequestProviderPort["getByNumber"] = (input) =>
@@ -72,22 +62,7 @@ export const createAzureDevOpsPullRequestPort = ({
     findOpenForSourceBranch(input) {
       return Effect.gen(function* () {
         const repository = yield* resolve(input.repoConfig);
-        const pullRequests = yield* listPullRequests(
-          client,
-          input.repoConfig,
-          repository,
-          input.sourceBranch,
-          "active",
-        );
-        if (pullRequests.length > 1) {
-          return yield* Effect.fail(
-            new HostValidationError({
-              field: "sourceBranch",
-              message: `Several active Azure DevOps pull requests use source branch ${input.sourceBranch}. Link the intended pull request before retrying.`,
-            }),
-          );
-        }
-        return pullRequests[0];
+        return yield* findSingleActive(client, input.repoConfig, repository, input.sourceBranch);
       });
     },
     findLatestMergedForSourceBranch(input) {
@@ -120,22 +95,16 @@ export const createAzureDevOpsPullRequestPort = ({
               // A pull request from a fork has `forkSource`, and its branch is in another repository.
               .filter((value) => requireRecord(value, "pullRequest").forkSource === undefined)
               .map((value) => parseAzurePullRequest(value, repository)),
-          catch: asValidationError,
+          catch: toHostValidationError,
         });
       });
     },
     getByNumber,
     refresh(input) {
       return Effect.gen(function* () {
-        yield* Effect.try({
-          try: () => requireAzureLinkedRepository(input.linkedPullRequest),
-          catch: asValidationError,
-        });
+        yield* requireAzureLinkedRepository(input.linkedPullRequest);
         const repository = yield* resolve(input.repoConfig);
-        yield* Effect.try({
-          try: () => requireAzureLinkedRepository(input.linkedPullRequest, repository),
-          catch: asValidationError,
-        });
+        yield* requireAzureLinkedRepository(input.linkedPullRequest, repository);
         return yield* getPullRequest(
           client,
           input.repoConfig,
@@ -150,20 +119,14 @@ export const createAzureDevOpsPullRequestPort = ({
       return Effect.gen(function* () {
         const linkedPullRequest = input.approval.pullRequest;
         if (linkedPullRequest) {
-          yield* Effect.try({
-            try: () => requireAzureLinkedRepository(linkedPullRequest),
-            catch: asValidationError,
-          });
+          yield* requireAzureLinkedRepository(linkedPullRequest);
         }
         const repository = yield* resolve(input.repoConfig);
         const sourceBranch = input.approval.sourceBranch;
         const targetBranch = checkoutBranch(input.approval.targetBranch);
         let intended: ProviderPullRequest | undefined;
         if (linkedPullRequest) {
-          yield* Effect.try({
-            try: () => requireAzureLinkedRepository(linkedPullRequest, repository),
-            catch: asValidationError,
-          });
+          yield* requireAzureLinkedRepository(linkedPullRequest, repository);
           intended = yield* getPullRequest(
             client,
             input.repoConfig,
@@ -179,24 +142,9 @@ export const createAzureDevOpsPullRequestPort = ({
             );
           }
         } else {
-          const candidates = yield* listPullRequests(
-            client,
-            input.repoConfig,
-            repository,
-            sourceBranch,
-            "active",
-          );
-          if (candidates.length > 1) {
-            return yield* Effect.fail(
-              new HostValidationError({
-                field: "sourceBranch",
-                message: `Several active Azure DevOps pull requests use source branch ${sourceBranch}. Link the intended pull request before retrying.`,
-              }),
-            );
-          }
-          intended = candidates[0];
+          intended = yield* findSingleActive(client, input.repoConfig, repository, sourceBranch);
         }
-        if (intended?.sourceBranch !== undefined && intended.sourceBranch !== sourceBranch) {
+        if (intended && intended.sourceBranch !== sourceBranch) {
           return yield* Effect.fail(
             new HostValidationError({
               field: "sourceBranch",
@@ -204,7 +152,7 @@ export const createAzureDevOpsPullRequestPort = ({
             }),
           );
         }
-        if (intended?.targetBranch !== undefined && intended.targetBranch !== targetBranch) {
+        if (intended && intended.targetBranch !== targetBranch) {
           return yield* Effect.fail(
             new HostValidationError({
               field: "targetBranch",
@@ -229,7 +177,7 @@ export const createAzureDevOpsPullRequestPort = ({
         });
         return yield* Effect.try({
           try: () => parseAzurePullRequest(response.body, repository).record,
-          catch: asValidationError,
+          catch: toHostValidationError,
         });
       });
     },
@@ -328,7 +276,7 @@ const toSearchItems = (
         })
         .toSorted((left, right) => right.createdAt - left.createdAt)
         .map(({ item }) => item),
-    catch: asValidationError,
+    catch: toHostValidationError,
   }).pipe(Effect.flatMap((items) => parsePullRequestSearchItems("Azure DevOps", items)));
 
 const readPullRequestPages = (
@@ -340,7 +288,7 @@ const readPullRequestPages = (
   client.readOffsetPages(repoConfig, repository, {
     operation: "list pull requests",
     path: `git/repositories/${encodeURIComponent(repository.repositoryId)}/pullrequests`,
-    query: { ...query, $top: 100 },
+    query,
   });
 
 const listPullRequests = (
@@ -357,10 +305,33 @@ const listPullRequests = (
     Effect.flatMap((values) =>
       Effect.try({
         try: () => values.map((value) => parseAzurePullRequest(value, repository)),
-        catch: asValidationError,
+        catch: toHostValidationError,
       }),
     ),
   );
+
+const findSingleActive = (
+  client: AzureDevOpsRestClient,
+  repoConfig: GitProviderReadScope,
+  repository: ResolvedAzureDevOpsRepository,
+  sourceBranch: string,
+): Effect.Effect<ProviderPullRequest | undefined, HostError> =>
+  Effect.gen(function* () {
+    const pullRequests = yield* listPullRequests(
+      client,
+      repoConfig,
+      repository,
+      sourceBranch,
+      "active",
+    );
+    if (pullRequests.length > 1) {
+      return yield* new HostValidationError({
+        field: "sourceBranch",
+        message: `Several active Azure DevOps pull requests use source branch ${sourceBranch}. Link the intended pull request before retrying.`,
+      });
+    }
+    return pullRequests[0];
+  });
 
 const getPullRequest = (
   client: AzureDevOpsRestClient,
@@ -377,12 +348,7 @@ const getPullRequest = (
       Effect.flatMap((response) =>
         Effect.try({
           try: () => parseAzurePullRequest(response.body, repository),
-          catch: asValidationError,
+          catch: toHostValidationError,
         }),
       ),
     );
-
-const asValidationError = (cause: unknown) =>
-  cause instanceof HostValidationError
-    ? cause
-    : new HostValidationError({ message: cause instanceof Error ? cause.message : String(cause) });

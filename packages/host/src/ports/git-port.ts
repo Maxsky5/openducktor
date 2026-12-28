@@ -15,7 +15,6 @@ import type {
   GitChangeSelectionResult,
   GitCurrentBranch,
   GitDiffScope,
-  GitFileStatusCounts,
   GitHistoryPage,
   GitHistoryPageRequest,
   GitMergeMethod,
@@ -90,14 +89,6 @@ export type GitWorktreeStatusData = {
   currentBranch: GitCurrentBranch;
   fileStatuses: FileStatus[];
   fileDiffs: GitFileDiff[];
-  targetAheadBehind: CommitsAheadBehind;
-  upstreamAheadBehind: GitUpstreamAheadBehind;
-  gitConflict?: GitConflict;
-};
-export type GitWorktreeStatusSummaryData = {
-  currentBranch: GitCurrentBranch;
-  fileStatuses: FileStatus[];
-  fileStatusCounts: GitFileStatusCounts;
   targetAheadBehind: CommitsAheadBehind;
   upstreamAheadBehind: GitUpstreamAheadBehind;
   gitConflict?: GitConflict;
@@ -291,12 +282,6 @@ export type MachineGitPort = {
     diffScope: GitDiffScope,
     readContext?: GitReadContext,
   ): Effect.Effect<GitWorktreeStatusData, GitPortError>;
-  getWorktreeStatusSummaryData(
-    workingDir: string,
-    targetBranch: string,
-    diffScope: GitDiffScope,
-    readContext?: GitReadContext,
-  ): Effect.Effect<GitWorktreeStatusSummaryData, GitPortError>;
   getLocalChanges(
     workingDir: string,
     readContext?: GitReadContext,

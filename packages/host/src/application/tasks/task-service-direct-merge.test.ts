@@ -8,7 +8,6 @@ import { z } from "zod";
 import { HostOperationError } from "../../effect/host-errors";
 import { TaskMutationProgressFailure } from "./task-mutation-progress-failure";
 import {
-  cleanWorktreeStatusSummary,
   createAgentSessionRecord,
   createBuildSettingsConfig,
   createBuildStartWorktreeFiles,
@@ -133,12 +132,11 @@ describe("createTaskService direct merge", () => {
           },
         }),
         {
-          getWorktreeStatusSummaryData(workingDir, targetBranch, diffScope) {
-            return Effect.sync(() => {
-              calls.push({ type: "summary", workingDir, targetBranch, diffScope });
-              return cleanWorktreeStatusSummary();
-            });
-          },
+          getStatus: (workingDir) =>
+            Effect.sync(() => {
+              calls.push({ type: "status", workingDir });
+              return [];
+            }),
           suggestedSquashCommitMessage(workingDir, sourceBranch, targetBranch) {
             return Effect.sync(() => {
               calls.push({ type: "suggestedSquash", workingDir, sourceBranch, targetBranch });
@@ -169,10 +167,8 @@ describe("createTaskService direct merge", () => {
       { type: "metadata", input: { workspaceId: "repo", taskId: "task-1" } },
       { type: "currentBranch", workingDir: "/worktrees/repo/task-1" },
       {
-        type: "summary",
+        type: "status",
         workingDir: "/worktrees/repo/task-1",
-        targetBranch: "origin/main",
-        diffScope: "uncommitted",
       },
       {
         type: "suggestedSquash",
@@ -245,7 +241,6 @@ describe("createTaskService direct merge", () => {
             },
           }),
           {
-            getWorktreeStatusSummaryData: () => Effect.succeed(cleanWorktreeStatusSummary()),
             suggestedSquashCommitMessage: () => Effect.succeed("Direct merge task"),
             mergeBranch: () =>
               Effect.sync(() => {
@@ -299,7 +294,6 @@ describe("createTaskService direct merge", () => {
               },
             }),
             {
-              getWorktreeStatusSummaryData: () => Effect.succeed(cleanWorktreeStatusSummary()),
               suggestedSquashCommitMessage: () => Effect.succeed(undefined),
               mergeBranch: () =>
                 Effect.succeed({

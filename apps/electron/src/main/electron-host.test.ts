@@ -323,14 +323,6 @@ const createGit = (): MachineGitPort =>
         targetAheadBehind: { ahead: 3, behind: 2 },
         upstreamAheadBehind: { outcome: "untracked", ahead: 3 },
       }),
-    getWorktreeStatusSummaryData: () =>
-      Effect.succeed({
-        currentBranch: { name: "main", detached: false, revision: "abc123" },
-        fileStatuses: [{ path: "src/main.ts", status: "modified", staged: false }],
-        fileStatusCounts: { total: 1, staged: 0, unstaged: 1 },
-        targetAheadBehind: { ahead: 3, behind: 2 },
-        upstreamAheadBehind: { outcome: "untracked", ahead: 3 },
-      }),
     createWorktree: () => Effect.succeed(undefined),
     removeWorktree: () => Effect.succeed(undefined),
     deleteLocalBranch: () => Effect.succeed(undefined),

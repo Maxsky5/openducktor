@@ -2,13 +2,9 @@ import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
-import {
-  createGitCliAdapter as createEffectGitCliAdapter,
-  type GitCommandRunner,
-} from "./git-cli-adapter";
+import type { GitCommandRunner } from "../../infrastructure/git/git-command-runner";
+import { createGitCliAdapter } from "./git-cli-adapter";
 
-const createGitCliAdapter = (...args: Parameters<typeof createEffectGitCliAdapter>) =>
-  createEffectGitCliAdapter(...args);
 const createRunner =
   (outputs: Record<string, string>): GitCommandRunner =>
   (_workingDirectory, args) =>
@@ -17,6 +13,17 @@ const createRunner =
       stdout: outputs[args.join(" ")] ?? "",
       stderr: "",
     });
+/** A runner that also adds each command to `calls`. */
+const recordingRunner = (
+  calls: string[],
+  outputs: Record<string, string> = {},
+): GitCommandRunner => {
+  const run = createRunner(outputs);
+  return (workingDirectory, args) => {
+    calls.push(args.join(" "));
+    return run(workingDirectory, args);
+  };
+};
 describe("createGitCliAdapter", () => {
   test("lists branches with current local branches first and skips remote HEAD refs", async () => {
     const git = createGitCliAdapter({
@@ -376,49 +383,14 @@ describe("createGitCliAdapter", () => {
       }),
     );
   });
-  test("builds a worktree summary with counts and omits diff and conflict fields", async () => {
-    const git = createGitCliAdapter({
-      runner: createRunner({
-        "branch --show-current": "feature/summary\n",
-        "rev-parse HEAD": "abc123\n",
-        "status --porcelain=v1 -z --untracked-files=all --find-renames":
-          "M  staged.ts\0 M unstaged.ts\0",
-        "rev-list --count --left-right --end-of-options origin/main...HEAD": "1 2\n",
-        "rev-list --count abc123 --not --remotes": "3\n",
-      }),
-    });
-    const summary = await Effect.runPromise(
-      git.getWorktreeStatusSummaryData("/repo", "origin/main", "target"),
-    );
-    expect(summary).toEqual({
-      currentBranch: { name: "feature/summary", detached: false, revision: "abc123" },
-      fileStatuses: [
-        { path: "staged.ts", status: "modified", staged: true },
-        { path: "unstaged.ts", status: "modified", staged: false },
-      ],
-      fileStatusCounts: { total: 2, staged: 1, unstaged: 1 },
-      targetAheadBehind: { ahead: 2, behind: 1 },
-      upstreamAheadBehind: { outcome: "untracked", ahead: 3 },
-    });
+  test("worktree status rejects an empty target before Git reads", async () => {
+    const calls: string[] = [];
+    const git = createGitCliAdapter({ runner: recordingRunner(calls) });
+    await expect(
+      Effect.runPromise(git.getWorktreeStatusData("/repo", "", "target")),
+    ).rejects.toThrow("target branch");
+    expect(calls).toEqual([]);
   });
-  test.each(["full", "summary"] as const)(
-    "%s worktree status rejects an empty target before Git reads",
-    async (statusKind) => {
-      const calls: string[] = [];
-      const git = createGitCliAdapter({
-        runner: (_directory, args) => {
-          calls.push(args.join(" "));
-          return Effect.succeed({ ok: false, stdout: "", stderr: "unexpected Git read" });
-        },
-      });
-      const result =
-        statusKind === "full"
-          ? Effect.runPromise(git.getWorktreeStatusData("/repo", "", "target"))
-          : Effect.runPromise(git.getWorktreeStatusSummaryData("/repo", "", "target"));
-      await expect(result).rejects.toThrow("target branch");
-      expect(calls).toEqual([]);
-    },
-  );
   test("reports a diff failure before reading ahead and behind counts", async () => {
     const calls: string[] = [];
     const outputs = createRunner({
@@ -509,20 +481,11 @@ describe("createGitCliAdapter", () => {
   test("switches to an existing branch and returns the new current branch", async () => {
     const calls: string[] = [];
     const git = createGitCliAdapter({
-      runner: (_workingDirectory, args) => {
-        const command = args.join(" ");
-        calls.push(command);
-        return Effect.succeed({
-          ok: true,
-          stdout:
-            {
-              "switch --end-of-options feature/electron": "",
-              "branch --show-current": "feature/electron\n",
-              "rev-parse HEAD": "def456\n",
-            }[command] ?? "",
-          stderr: "",
-        });
-      },
+      runner: recordingRunner(calls, {
+        "switch --end-of-options feature/electron": "",
+        "branch --show-current": "feature/electron\n",
+        "rev-parse HEAD": "def456\n",
+      }),
     });
     await expect(
       Effect.runPromise(git.switchBranch("/repo", " feature/electron ", false)),
@@ -540,20 +503,11 @@ describe("createGitCliAdapter", () => {
   test("creates and switches to a new branch", async () => {
     const calls: string[] = [];
     const git = createGitCliAdapter({
-      runner: (_workingDirectory, args) => {
-        const command = args.join(" ");
-        calls.push(command);
-        return Effect.succeed({
-          ok: true,
-          stdout:
-            {
-              "switch -c feature/new": "",
-              "branch --show-current": "feature/new\n",
-              "rev-parse HEAD": "abc123\n",
-            }[command] ?? "",
-          stderr: "",
-        });
-      },
+      runner: recordingRunner(calls, {
+        "switch -c feature/new": "",
+        "branch --show-current": "feature/new\n",
+        "rev-parse HEAD": "abc123\n",
+      }),
     });
     await expect(
       Effect.runPromise(git.switchBranch("/repo", "feature/new", true)),
@@ -567,10 +521,7 @@ describe("createGitCliAdapter", () => {
   test("creates worktrees for new and existing branches", async () => {
     const calls: string[] = [];
     const git = createGitCliAdapter({
-      runner: (_workingDirectory, args) => {
-        calls.push(args.join(" "));
-        return Effect.succeed({ ok: true, stdout: "", stderr: "" });
-      },
+      runner: recordingRunner(calls),
     });
     await expect(
       Effect.runPromise(git.createWorktree("/repo", "/worktrees/new", " feature/new ", true)),
@@ -588,10 +539,7 @@ describe("createGitCliAdapter", () => {
   test("removes worktrees and deletes local branches with end-of-options", async () => {
     const calls: string[] = [];
     const git = createGitCliAdapter({
-      runner: (_workingDirectory, args) => {
-        calls.push(args.join(" "));
-        return Effect.succeed({ ok: true, stdout: "", stderr: "" });
-      },
+      runner: recordingRunner(calls),
     });
     await expect(
       Effect.runPromise(git.removeWorktree("/repo", "/worktrees/task", true)),
@@ -696,24 +644,15 @@ describe("createGitCliAdapter", () => {
   test("resolves the current branch upstream remote and compare target remote once each", async () => {
     const calls: string[] = [];
     const git = createGitCliAdapter({
-      runner: (_workingDirectory, args) => {
-        const command = args.join(" ");
-        calls.push(command);
-        return Effect.succeed({
-          ok: true,
-          stdout:
-            {
-              "branch --show-current": "feature/electron\n",
-              "rev-parse HEAD": "abc123\n",
-              remote: "origin\nbackup\n",
-              "config --get branch.feature/electron.remote": "origin\n",
-              "config --get branch.feature/electron.merge": "refs/heads/feature/electron\n",
-              "for-each-ref --format=%(upstream) refs/heads/feature/electron":
-                "refs/remotes/origin/feature/electron\n",
-            }[command] ?? "",
-          stderr: "",
-        });
-      },
+      runner: recordingRunner(calls, {
+        "branch --show-current": "feature/electron\n",
+        "rev-parse HEAD": "abc123\n",
+        remote: "origin\nbackup\n",
+        "config --get branch.feature/electron.remote": "origin\n",
+        "config --get branch.feature/electron.merge": "refs/heads/feature/electron\n",
+        "for-each-ref --format=%(upstream) refs/heads/feature/electron":
+          "refs/remotes/origin/feature/electron\n",
+      }),
     });
     await expect(
       Effect.runPromise(git.resolveFetchRemotes("/repo", "backup/main")),
@@ -815,21 +754,12 @@ describe("createGitCliAdapter", () => {
   test("commits all staged and unstaged changes", async () => {
     const calls: string[] = [];
     const git = createGitCliAdapter({
-      runner: (_workingDirectory, args) => {
-        const command = args.join(" ");
-        calls.push(command);
-        return Effect.succeed({
-          ok: true,
-          stdout:
-            {
-              "add -A": "",
-              "diff --cached --name-only": "src/main.ts\n",
-              "commit -m Ship Electron host": "[feature abc123] Ship Electron host\n",
-              "rev-parse HEAD": "abc123\n",
-            }[command] ?? "",
-          stderr: "",
-        });
-      },
+      runner: recordingRunner(calls, {
+        "add -A": "",
+        "diff --cached --name-only": "src/main.ts\n",
+        "commit -m Ship Electron host": "[feature abc123] Ship Electron host\n",
+        "rev-parse HEAD": "abc123\n",
+      }),
     });
     await expect(
       Effect.runPromise(git.commitAll("/repo", "  Ship Electron host  ")),
@@ -861,21 +791,12 @@ describe("createGitCliAdapter", () => {
   test("pushes a branch and syncs the remote tracking ref", async () => {
     const calls: string[] = [];
     const git = createGitCliAdapter({
-      runner: (_workingDirectory, args) => {
-        const command = args.join(" ");
-        calls.push(command);
-        return Effect.succeed({
-          ok: true,
-          stdout:
-            {
-              "push --porcelain -u --force-with-lease -- origin feature/electron":
-                "To github.com:openai/openducktor.git\n",
-              "rev-parse refs/heads/feature/electron": "abc123\n",
-              "update-ref refs/remotes/origin/feature/electron abc123": "",
-            }[command] ?? "",
-          stderr: "",
-        });
-      },
+      runner: recordingRunner(calls, {
+        "push --porcelain -u --force-with-lease -- origin feature/electron":
+          "To github.com:openai/openducktor.git\n",
+        "rev-parse refs/heads/feature/electron": "abc123\n",
+        "update-ref refs/remotes/origin/feature/electron abc123": "",
+      }),
     });
     await expect(
       Effect.runPromise(
@@ -1103,20 +1024,11 @@ describe("createGitCliAdapter", () => {
   test("aborts rebase and conflict operations with the operation-specific git command", async () => {
     const calls: string[] = [];
     const git = createGitCliAdapter({
-      runner: (_workingDirectory, args) => {
-        const command = args.join(" ");
-        calls.push(command);
-        return Effect.succeed({
-          ok: true,
-          stdout:
-            {
-              "rebase --abort": "rebase aborted\n",
-              "merge --abort": "merge aborted\n",
-              "reset --hard HEAD": "HEAD is now at abc123 feature\n",
-            }[command] ?? "",
-          stderr: "",
-        });
-      },
+      runner: recordingRunner(calls, {
+        "rebase --abort": "rebase aborted\n",
+        "merge --abort": "merge aborted\n",
+        "reset --hard HEAD": "HEAD is now at abc123 feature\n",
+      }),
     });
     await expect(Effect.runPromise(git.rebaseAbort("/repo"))).resolves.toEqual({
       outcome: "aborted",

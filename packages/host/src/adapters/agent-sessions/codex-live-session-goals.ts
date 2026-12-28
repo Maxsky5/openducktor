@@ -3,7 +3,8 @@ import { Effect } from "effect";
 import type { HostError, HostOperationErrorAggregate } from "../../effect/host-errors";
 import type { AgentSessionRuntimeAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import { messageAcceptedFailure } from "../../ports/agent-session-send-error";
-import { stopCodexSession, type CodexSessionStopInput } from "../codex/codex-session-stop";
+import { stopCodexSession } from "../codex/codex-session-stop";
+import type { CodexSessionTarget } from "../codex/codex-thread-lookup";
 import type { CodexSessionController } from "./codex-live-session-adapter-contract";
 
 /** The goal controls of the Codex live-session adapter. Codex reports each goal change live. */
@@ -16,7 +17,7 @@ export const createCodexGoalControls = ({
 }: {
   readonly controller: Pick<CodexSessionController, "controlGoal" | "pauseGoalForStop">;
   readonly stopTarget: Pick<
-    CodexSessionStopInput,
+    CodexSessionTarget,
     "codexAppServer" | "directoriesMatch" | "runtimeId"
   >;
   readonly refreshProjection: () => Effect.Effect<void, HostError>;

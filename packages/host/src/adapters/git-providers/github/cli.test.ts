@@ -53,15 +53,14 @@ describe("createGithubCli", () => {
     });
 
     await Effect.runPromise(
-      runGithubApi(githubCli, "/repo", " github.example.com ", [
-        "api",
+      runGithubApi(githubCli, "/repo", "github.example.com", [
         "search/issues",
         "-f",
         "q=repo:example/repo",
       ]),
     );
     await Effect.runPromise(
-      runGithubApi(githubCli, "/repo", "github.example.com", ["api", "repos/example/repo/pulls/1"]),
+      runGithubApi(githubCli, "/repo", "github.example.com", ["repos/example/repo/pulls/1"]),
     );
 
     expect(runCalls.map(({ args }) => args)).toEqual([
@@ -118,7 +117,6 @@ describe("createGithubCli", () => {
 
     await Effect.runPromise(
       command.run(["api", "repos/openai/openducktor/pulls"], {
-        env: { FORCE_COLOR: "1", CLICOLOR_FORCE: "1", CUSTOM_TOKEN: "kept" },
         timeoutMs: 1234,
       }),
     );
@@ -128,7 +126,6 @@ describe("createGithubCli", () => {
       args: ["api", "repos/openai/openducktor/pulls"],
       options: {
         env: {
-          CUSTOM_TOKEN: "kept",
           GH_PROMPT_DISABLED: "1",
           NO_COLOR: "1",
           CLICOLOR: "0",
@@ -148,16 +145,13 @@ describe("createGithubCli", () => {
     });
     const command = await Effect.runPromise(githubCli.resolve());
 
-    await Effect.runPromise(
-      command.readVersion({ env: { FORCE_COLOR: "1", CUSTOM_PATH: "/bin" } }),
-    );
+    await Effect.runPromise(command.readVersion());
 
     expect(versionCalls[0]).toEqual({
       command: "gh",
       args: ["--version"],
       options: {
         env: {
-          CUSTOM_PATH: "/bin",
           GH_PROMPT_DISABLED: "1",
           NO_COLOR: "1",
           CLICOLOR: "0",

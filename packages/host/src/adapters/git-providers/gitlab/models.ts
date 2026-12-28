@@ -26,7 +26,7 @@ export const gitlabMergeRequestSchema = z.object({
 });
 export type GitlabMergeRequest = z.output<typeof gitlabMergeRequestSchema>;
 
-/** `GET /merge_requests/:iid` adds the head pipeline and the diff refs. */
+/** `GET /merge_requests/:iid` adds the head pipeline. */
 export const gitlabMergeRequestDetailSchema = gitlabMergeRequestSchema.extend({
   head_pipeline: z.object({ id: z.number().int().positive() }).nullish(),
 });
@@ -151,7 +151,6 @@ export const gitlabPullRequestState = (mergeRequest: GitlabMergeRequest): PullRe
 export const gitlabPullRequest = (
   mergeRequest: GitlabMergeRequest,
   repositoryIdentity: string,
-  observedAt = new Date().toISOString(),
 ): ProviderPullRequest => {
   const state = gitlabPullRequestState(mergeRequest);
   const record: PullRequest = {
@@ -162,7 +161,7 @@ export const gitlabPullRequest = (
     state,
     createdAt: mergeRequest.created_at,
     updatedAt: mergeRequest.updated_at,
-    lastSyncedAt: observedAt,
+    lastSyncedAt: new Date().toISOString(),
   };
   if (state === "merged" && mergeRequest.merged_at) record.mergedAt = mergeRequest.merged_at;
   if (state === "closed_unmerged" && mergeRequest.closed_at)

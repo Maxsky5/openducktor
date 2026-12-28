@@ -1,5 +1,4 @@
 import {
-  type GithubGitProviderRepository,
   type PullRequestReviewAggregateStatus,
   type PullRequestReviewCheck,
   type PullRequestReviewCheckConclusion,
@@ -9,27 +8,21 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
-import { combinedCommandOutput } from "../pull-request-model";
 import {
   errorMessage,
   HostValidationError,
   type HostValidationErrorAggregate,
+  toHostValidationError,
 } from "../../../../effect/host-errors";
-import { runGithubRepositoryCommandAllowFailure, type GithubCli } from "../cli";
+import { commandOutput, runGithubRepositoryCommandAllowFailure } from "../cli";
+import type { GithubReviewReadInput } from "./graphql";
 import { loadGithubPullRequestReviewOverview } from "./overview";
-import { parseGithubJson } from "./payload";
+import { optionalTextSchema, parseGithubJson, toNullableText } from "./payload";
 import { loadGithubReviewThreads } from "./threads";
-
-type GithubPullRequestReviewReadInput = {
-  githubCli: GithubCli;
-  repoPath: string | null;
-  repository: GithubGitProviderRepository;
-  pullRequestNumber: number;
-};
 
 export type GithubPullRequestReviewReader = {
   read(
-    input: GithubPullRequestReviewReadInput,
+    input: GithubReviewReadInput,
   ): Effect.Effect<PullRequestReviewContext, HostValidationErrorAggregate>;
 };
 
@@ -99,37 +92,33 @@ const normalizeCheckConclusion = (
   return "unknown";
 };
 
-const optionalCheckTextSchema = z.string().nullable().optional();
 const checksResponseSchema = z.array(
   z.object({
     name: z.string().min(1),
-    workflow: optionalCheckTextSchema,
-    state: optionalCheckTextSchema,
-    bucket: optionalCheckTextSchema,
-    link: optionalCheckTextSchema,
-    description: optionalCheckTextSchema,
-    event: optionalCheckTextSchema,
-    startedAt: optionalCheckTextSchema,
-    completedAt: optionalCheckTextSchema,
+    workflow: optionalTextSchema,
+    state: optionalTextSchema,
+    bucket: optionalTextSchema,
+    link: optionalTextSchema,
+    description: optionalTextSchema,
+    event: optionalTextSchema,
+    startedAt: optionalTextSchema,
+    completedAt: optionalTextSchema,
   }),
 );
-
-const toNullableCheckText = (value: string | null | undefined): string | null =>
-  value && value.trim().length > 0 ? value : null;
 
 const parseChecks = (payload: string): PullRequestReviewCheck[] => {
   const checks = parseGithubJson(payload, "pull request checks", checksResponseSchema, "checks");
   return checks.map((check) => {
-    const state = toNullableCheckText(check.state);
+    const state = toNullableText(check.state);
     return {
       name: check.name,
-      workflow: toNullableCheckText(check.workflow),
+      workflow: toNullableText(check.workflow),
       status: normalizeCheckStatus(state),
-      conclusion: normalizeCheckConclusion(toNullableCheckText(check.bucket), state),
-      url: toNullableCheckText(check.link),
-      details: toNullableCheckText(check.description) ?? toNullableCheckText(check.event),
-      startedAt: toNullableCheckText(check.startedAt),
-      completedAt: toNullableCheckText(check.completedAt),
+      conclusion: normalizeCheckConclusion(toNullableText(check.bucket), state),
+      url: toNullableText(check.link),
+      details: toNullableText(check.description) ?? toNullableText(check.event),
+      startedAt: toNullableText(check.startedAt),
+      completedAt: toNullableText(check.completedAt),
     };
   });
 };
@@ -184,7 +173,7 @@ export const createGithubPullRequestReviewReader = (): GithubPullRequestReviewRe
                 new HostValidationError({
                   field: "github.checks",
                   message:
-                    combinedCommandOutput(result.stdout, result.stderr) ||
+                    commandOutput(result.stdout, result.stderr) ||
                     "Unable to read GitHub pull request checks.",
                   details: { pullRequestNumber: input.pullRequestNumber },
                 }),
@@ -206,16 +195,7 @@ export const createGithubPullRequestReviewReader = (): GithubPullRequestReviewRe
       );
       const checks = yield* Effect.try({
         try: () => parseChecks(checksPayload),
-        catch: (cause) => {
-          if (cause instanceof HostValidationError) {
-            return cause;
-          }
-          return new HostValidationError({
-            field: "github.checks",
-            message: errorMessage(cause),
-            cause,
-          });
-        },
+        catch: toHostValidationError,
       });
       const overviewComments = overview.comments.filter((comment) => {
         if (comment.source !== "review") {

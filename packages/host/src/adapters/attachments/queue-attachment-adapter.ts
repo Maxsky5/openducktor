@@ -22,7 +22,7 @@ import {
 } from "../../effect/host-errors";
 import type { LocalAttachmentPort } from "../../ports/local-attachment-port";
 import type { QueueAttachments, QueueEntryRef } from "../../ports/queue-attachment-port";
-import { isStrictPathDescendant } from "../../infrastructure/strict-path-descendant";
+import { isStrictPathDescendant } from "../../infrastructure/path-containment";
 
 type Part = AgentSessionUserMessagePart;
 

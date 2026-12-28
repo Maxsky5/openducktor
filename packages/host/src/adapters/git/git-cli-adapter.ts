@@ -72,13 +72,8 @@ import {
 import { renameCheckedOutBranch } from "../../infrastructure/git/git-branch-rename";
 import { configureBranchUpstream } from "../../infrastructure/git/git-branch-upstream";
 import { deleteOwnedReference } from "../../infrastructure/git/git-refs";
-import {
-  buildWorktreeStatusData,
-  buildWorktreeStatusSummaryData,
-} from "../../infrastructure/git/git-worktree-status";
+import { buildWorktreeStatusData } from "../../infrastructure/git/git-worktree-status";
 import type * as Git from "../../ports/git-port";
-
-export type { GitCommandRunner } from "../../infrastructure/git/git-command-runner";
 
 export type CreateGitCliAdapterInput = (
   | { resolveCommand?: never; runner: GitCommandRunner }
@@ -356,12 +351,6 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
     },
     getWorktreeStatusData(workingDirectory, targetBranch, diffScope, context) {
       return buildWorktreeStatusData(runner, workingDirectory, targetBranch, diffScope, {
-        branch: () => branch(workingDirectory, context),
-        status: () => status(workingDirectory, context),
-      });
-    },
-    getWorktreeStatusSummaryData(workingDirectory, targetBranch, _diffScope, context) {
-      return buildWorktreeStatusSummaryData(runner, workingDirectory, targetBranch, {
         branch: () => branch(workingDirectory, context),
         status: () => status(workingDirectory, context),
       });

@@ -5,7 +5,7 @@ import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { expect, test } from "bun:test";
 import { CodexAppServerAdapter } from "@openducktor/adapters-codex-app-server";
-import { DEFAULT_CODEX_RUNTIME_POLICY, type CodexAppServerThread } from "@openducktor/contracts";
+import { DEFAULT_CODEX_RUNTIME_POLICY } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   AgentSessionAcceptanceUnknownError,
@@ -16,40 +16,11 @@ import { createCodexAppServerTransportRegistry } from "../codex/codex-app-server
 import { codexNativeResults, codexThreadStartResult } from "./codex-native-results.test-support";
 import { toCodexMessageSendError } from "./codex-live-session-acceptance";
 import { createCodexRuntimeTransport } from "./codex-runtime-transport";
+import { codexThreadFixture } from "../../test-support/codex-thread-fixture";
 
 const runtimeId = "runtime-send";
 const threadId = "thread-send";
-const thread: CodexAppServerThread = {
-  id: threadId,
-  extra: null,
-  sessionId: threadId,
-  forkedFromId: null,
-  parentThreadId: null,
-  preview: "",
-  ephemeral: false,
-  section: null,
-  sectionEnteredAt: null,
-  projectId: null,
-  historyMode: "paginated",
-  modelProvider: "openai",
-  model: null,
-  reasoningEffort: null,
-  createdAt: 1_778_112_000,
-  updatedAt: 1_778_112_000,
-  recencyAt: 1_778_112_000,
-  status: { type: "idle" },
-  path: null,
-  cwd: "/repo",
-  cliVersion: "0.156.0-test",
-  source: "appServer",
-  canAcceptDirectInput: true,
-  threadSource: null,
-  agentNickname: null,
-  agentRole: null,
-  gitInfo: null,
-  name: null,
-  turns: [],
-};
+const thread = codexThreadFixture({ id: threadId });
 const nativeResults = {
   ...codexNativeResults,
   "thread/start": codexThreadStartResult(thread),

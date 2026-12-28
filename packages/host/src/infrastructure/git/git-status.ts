@@ -1,9 +1,4 @@
-import type {
-  CommitsAheadBehind,
-  FileStatus,
-  GitBranch,
-  GitFileStatusCounts,
-} from "@openducktor/contracts";
+import type { CommitsAheadBehind, GitBranch } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 import type { GitFileStatus } from "../../ports/git-port";
@@ -180,11 +175,6 @@ export const statusFromEntry = ({
 /** One status for each changed path, as the HEAD worktree status shows it. */
 const parseStatusPorcelain = (output: string): GitFileStatus[] =>
   parsePorcelainEntries(output).map(statusFromEntry);
-export const fileStatusCounts = (fileStatuses: FileStatus[]): GitFileStatusCounts => {
-  const total = fileStatuses.length;
-  const staged = fileStatuses.filter((status) => status.staged).length;
-  return { total, staged, unstaged: total - staged };
-};
 export const getCurrentBranchUnchecked = (runner: GitCommandRunner, workingDirectory: string) =>
   Effect.gen(function* () {
     const output = yield* runGit(runner, workingDirectory, ["branch", "--show-current"]);

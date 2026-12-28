@@ -11,7 +11,6 @@ import {
   createWorktreeGates,
 } from "./worktrees/task-session-lifecycle-coordinator";
 import {
-  cleanWorktreeStatusSummary,
   createAgentSessionRecord,
   createBuildSettingsConfig,
   createBuildStartWorktreeFiles,
@@ -59,7 +58,6 @@ const createHarness = (
       }),
       {
         suggestedSquashCommitMessage: () => Effect.succeed("Merge task"),
-        getWorktreeStatusSummaryData: () => Effect.succeed(cleanWorktreeStatusSummary()),
         mergeBranch: (_repoPath, request) =>
           Effect.sync(() => {
             request.onWorkIssued?.();

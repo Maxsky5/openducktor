@@ -4,8 +4,13 @@ import { access, lstat, open, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { Effect } from "effect";
-import { z } from "zod";
-import { toHostOperationError, toHostPathStatError } from "../../effect/host-errors";
+import {
+  errorMessage,
+  nodeErrorCode,
+  toHostOperationError,
+  toHostPathStatError,
+} from "../../effect/host-errors";
+import { isPathInside } from "../../infrastructure/path-containment";
 import {
   type FilesystemDirectoryEntry,
   FilesystemFileOperationError,
@@ -31,12 +36,6 @@ const revisionForMedia = (metadata: BigIntStats): string =>
 const revisionForFile = (bytes: Uint8Array, identity: { dev: bigint; ino: bigint }): string =>
   `sha256:${createHash("sha256").update(bytes).digest("hex")}:file:${identity.dev}:${identity.ino}`;
 
-const nodeErrorSchema = z.object({ code: z.string() }).passthrough();
-const nodeErrorCode = (cause: unknown): string | null => {
-  const parsed = nodeErrorSchema.safeParse(cause);
-  return parsed.success ? parsed.data.code : null;
-};
-
 const fileOperationError = (
   cause: unknown,
   operation: "read_snapshot" | "replace",
@@ -54,7 +53,7 @@ const fileOperationError = (
     code: operationCode,
     operation,
     path: inputPath,
-    message: cause instanceof Error ? cause.message : String(cause),
+    message: errorMessage(cause),
     cause,
   });
 };
@@ -94,12 +93,6 @@ const writeAllBytes = async (
   }
 };
 
-const isContainedPath = (rootPath: string, targetPath: string): boolean => {
-  const relativePath = path.relative(rootPath, targetPath);
-  const leavesRoot = relativePath === ".." || relativePath.startsWith(`..${path.sep}`);
-  return relativePath === "" || (!leavesRoot && !path.isAbsolute(relativePath));
-};
-
 const unavailableFile = (inputPath: string, message: string): FilesystemFileOperationError =>
   new FilesystemFileOperationError({
     code: "unavailable_file",
@@ -117,12 +110,12 @@ const verifyOpenFileContainment = async (
   if (path.relative(currentCanonicalRoot, path.resolve(canonicalRootPath)) !== "") {
     throw unavailableFile(inputPath, "The workspace root changed after the file was loaded.");
   }
-  if (!isContainedPath(currentCanonicalRoot, path.resolve(inputPath))) {
+  if (!isPathInside(currentCanonicalRoot, path.resolve(inputPath))) {
     throw unavailableFile(inputPath, "The selected path is outside the workspace root.");
   }
 
   const canonicalTarget = await realpath(inputPath);
-  if (!isContainedPath(currentCanonicalRoot, canonicalTarget)) {
+  if (!isPathInside(currentCanonicalRoot, canonicalTarget)) {
     throw unavailableFile(inputPath, "The selected file moved outside the workspace root.");
   }
   if (path.relative(path.resolve(inputPath), canonicalTarget) !== "") {
@@ -243,38 +236,21 @@ export const createFilesystemAdapter = (): FilesystemPort => ({
     });
   },
   stat(inputPath, options) {
-    if (options?.mediaRevision) {
-      return Effect.tryPromise({
-        try: async () => {
-          const metadata =
-            options.followSymbolicLinks === false
-              ? await lstat(inputPath, { bigint: true })
-              : await stat(inputPath, { bigint: true });
-          return {
-            isDirectory: metadata.isDirectory(),
-            isFile: metadata.isFile(),
-            size: Number(metadata.size),
-            mtimeMs: Number(metadata.mtimeMs),
-            mediaRevision: revisionForMedia(metadata),
-          };
-        },
-        catch: (cause) => toHostOperationError(cause, "filesystem.stat", { path: inputPath }),
-      });
-    }
-    return Effect.gen(function* () {
-      const metadata = yield* Effect.tryPromise({
-        try: () => (options?.followSymbolicLinks === false ? lstat(inputPath) : stat(inputPath)),
-        catch: (cause) =>
-          toHostOperationError(cause, "filesystem.stat", {
-            path: inputPath,
-          }),
-      });
-      return {
-        isDirectory: metadata.isDirectory(),
-        isFile: metadata.isFile(),
-        size: metadata.size,
-        mtimeMs: metadata.mtimeMs,
-      };
+    return Effect.tryPromise({
+      try: async () => {
+        const metadata =
+          options?.followSymbolicLinks === false
+            ? await lstat(inputPath, { bigint: true })
+            : await stat(inputPath, { bigint: true });
+        return {
+          isDirectory: metadata.isDirectory(),
+          isFile: metadata.isFile(),
+          size: Number(metadata.size),
+          mtimeMs: Number(metadata.mtimeMs),
+          ...(options?.mediaRevision && { mediaRevision: revisionForMedia(metadata) }),
+        };
+      },
+      catch: (cause) => toHostOperationError(cause, "filesystem.stat", { path: inputPath }),
     });
   },
   exists(inputPath) {

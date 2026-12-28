@@ -28,11 +28,7 @@ export const createLocalTaskGit = (git: MachineGitPort): TaskGitPort => ({
         });
       }
       if (targetRef === null) return { sourceBranch, target: null };
-      const worktreeStatus = yield* git.getWorktreeStatusSummaryData(
-        workingDirectory,
-        targetRef,
-        "uncommitted",
-      );
+      const fileStatuses = yield* git.getStatus(workingDirectory);
       const suggestedSquashCommitMessage = yield* git.suggestedSquashCommitMessage(
         repoPath,
         sourceBranch,
@@ -41,7 +37,7 @@ export const createLocalTaskGit = (git: MachineGitPort): TaskGitPort => ({
       return {
         sourceBranch,
         target: {
-          uncommittedFileCount: worktreeStatus.fileStatusCounts.total,
+          uncommittedFileCount: fileStatuses.length,
           suggestedSquashCommitMessage,
         },
       };

@@ -171,7 +171,14 @@ export const causeMessage = (cause: Cause.Cause<unknown>): string =>
 
 const nodeErrorCodeSchema = z.object({ code: z.string() });
 
-const nodeErrorCode = (cause: unknown): string | null => {
+/** Keeps a validation error. Any other cause becomes a validation error with its message. */
+export const toHostValidationError = (cause: unknown): HostValidationErrorAggregate =>
+  cause instanceof HostValidationError
+    ? cause
+    : new HostValidationError({ message: errorMessage(cause), cause });
+
+/** The error code of a failed Node.js API, such as `ENOENT`. */
+export const nodeErrorCode = (cause: unknown): string | null => {
   const parsed = nodeErrorCodeSchema.safeParse(cause);
   return parsed.success ? parsed.data.code : null;
 };

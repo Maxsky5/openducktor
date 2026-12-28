@@ -1,5 +1,5 @@
 import { resolveWorktreeRemovalPath } from "./worktree-removal-path";
-import { lstat, readlink, unlink } from "node:fs/promises";
+import { readlink, unlink } from "node:fs/promises";
 import path from "node:path";
 import { Effect } from "effect";
 import {
@@ -8,6 +8,7 @@ import {
   toHostOperationError,
 } from "../../effect/host-errors";
 import type { MachineWorktreeFilePort } from "../../ports/worktree-file-port";
+import { existingStat } from "./existing-stat";
 
 export const prepareWorktreeAliasRemoval: MachineWorktreeFilePort["prepareWorktreeAliasRemoval"] = (
   aliasPath,
@@ -16,13 +17,9 @@ export const prepareWorktreeAliasRemoval: MachineWorktreeFilePort["prepareWorktr
   Effect.gen(function* () {
     const aliasEntryPath = path.resolve(aliasPath);
     const stats = yield* Effect.tryPromise({
-      try: () => lstat(aliasEntryPath),
+      try: () => existingStat(aliasEntryPath),
       catch: (cause) => toHostOperationError(cause, "worktreeFile.inspectAlias", { aliasPath }),
-    }).pipe(
-      Effect.catch((error) =>
-        hasNestedNodeErrorCode(error, "ENOENT") ? Effect.succeed(null) : Effect.fail(error),
-      ),
-    );
+    });
     // A symlink in a parent directory needs no cleanup at the worktree path.
     if (!stats?.isSymbolicLink()) return { remove: Effect.void };
     const linkTarget = yield* Effect.tryPromise({
@@ -53,19 +50,14 @@ export const prepareWorktreeAliasRemoval: MachineWorktreeFilePort["prepareWorktr
             message: `Worktree alias ${aliasPath} changed during removal. Check it, then archive the session again.`,
           });
         }
-        const worktreeExists = yield* Effect.tryPromise({
-          try: () => lstat(canonicalWorktreePath),
+        const remainingWorktree = yield* Effect.tryPromise({
+          try: () => existingStat(canonicalWorktreePath),
           catch: (cause) =>
             toHostOperationError(cause, "worktreeFile.checkRemovedWorktree", {
               canonicalWorktreePath,
             }),
-        }).pipe(
-          Effect.as(true),
-          Effect.catch((error) =>
-            hasNestedNodeErrorCode(error, "ENOENT") ? Effect.succeed(false) : Effect.fail(error),
-          ),
-        );
-        if (worktreeExists) {
+        });
+        if (remainingWorktree) {
           return yield* new HostValidationError({
             field: "workingDirectory",
             message: `Worktree ${canonicalWorktreePath} still exists. Inspect it before removing alias ${aliasPath}.`,

@@ -71,7 +71,7 @@ const parse = <T>(value: AzureDevOpsJson, schema: z.ZodType<T>, operation: strin
   });
 
 const scopeForRepository = (repository: AzureDevOpsRepository): string =>
-  `${azureDevOpsCollectionUrl(repository).replace(/\/+$/u, "")}/${repository.project}`.toLowerCase();
+  `${azureDevOpsCollectionUrl(repository)}/${repository.project}`.toLowerCase();
 const issueApiVersion = (repository: AzureDevOpsRepository): string =>
   repository.deployment === "server" ? "7.0" : "7.1";
 
@@ -112,24 +112,25 @@ const readAreaPaths = (
     });
   });
 
-const selectedArea = (config: GitProviderReadScope, paths: string[]) => {
-  const configured = config.git.provider?.settings?.areaPath;
-  if (!configured) {
-    throw new HostValidationError({
-      field: "git.provider.settings.areaPath",
-      message:
-        "Choose an Azure DevOps area path in repository settings before importing work items.",
-    });
-  }
-  const valid = paths.find((path) => path.toLowerCase() === configured.toLowerCase());
-  if (!valid) {
-    throw new HostValidationError({
-      field: "git.provider.settings.areaPath",
-      message: `Azure DevOps area '${configured}' is unavailable. Choose a valid area path in repository settings.`,
-    });
-  }
-  return valid;
-};
+const selectedArea = (config: GitProviderReadScope, paths: string[]) =>
+  Effect.gen(function* () {
+    const configured = config.git.provider?.settings?.areaPath;
+    if (!configured) {
+      return yield* new HostValidationError({
+        field: "git.provider.settings.areaPath",
+        message:
+          "Choose an Azure DevOps area path in repository settings before importing work items.",
+      });
+    }
+    const valid = paths.find((path) => path.toLowerCase() === configured.toLowerCase());
+    if (!valid) {
+      return yield* new HostValidationError({
+        field: "git.provider.settings.areaPath",
+        message: `Azure DevOps area '${configured}' is unavailable. Choose a valid area path in repository settings.`,
+      });
+    }
+    return valid;
+  });
 
 type TypeStates = Map<string, Map<string, string>>;
 /** The state requests of the work item types that run at the same time. */
@@ -259,7 +260,7 @@ const toIssue = (
   }
   const creatorName = fields["System.CreatedBy"];
   const tags = fields["System.Tags"] ?? "";
-  const collectionUrl = azureDevOpsCollectionUrl(repository).replace(/\/+$/u, "");
+  const collectionUrl = azureDevOpsCollectionUrl(repository);
   return {
     providerId: "azure_devops",
     scope: scopeForRepository(repository),
@@ -285,16 +286,20 @@ const requireAreaAndStates = (
 ) =>
   Effect.gen(function* () {
     const paths = yield* readAreaPaths(client, config, repository);
-    const area = yield* Effect.try({
-      try: () => selectedArea(config, paths),
-      catch: (cause) =>
-        cause instanceof HostValidationError
-          ? cause
-          : new HostOperationError({ operation: "azureDevOps.area", message: String(cause) }),
-    });
+    const area = yield* selectedArea(config, paths);
     const states = yield* readTypeStates(client, config, repository);
     return { area, states };
   });
+
+const requireWorkItemId = (sourceId: string): Effect.Effect<void, HostValidationError> =>
+  /^[1-9]\d*$/u.test(sourceId)
+    ? Effect.void
+    : Effect.fail(
+        new HostValidationError({
+          field: "sourceId",
+          message: "Choose a valid Azure DevOps work item ID.",
+        }),
+      );
 
 const readIssue = (
   client: AzureDevOpsRestClient,
@@ -305,12 +310,7 @@ const readIssue = (
   sourceId: string,
 ) =>
   Effect.gen(function* () {
-    if (!/^[1-9]\d*$/u.test(sourceId)) {
-      return yield* new HostValidationError({
-        field: "sourceId",
-        message: "Choose a valid Azure DevOps work item ID.",
-      });
-    }
+    yield* requireWorkItemId(sourceId);
     const response = yield* client.request(config, repository, {
       operation: "read work item",
       path: `wit/workitems/${sourceId}`,
@@ -432,16 +432,10 @@ export const createAzureDevOpsIssueReader = ({
       });
     },
     get(input) {
-      return Effect.gen(function* () {
-        if (!/^[1-9]\d*$/u.test(input.sourceId)) {
-          return yield* new HostValidationError({
-            field: "sourceId",
-            message: "Choose a valid Azure DevOps work item ID.",
-          });
-        }
-        const preparedGet = yield* prepareAzureIssueGet(client, repositoryPort, input.repoConfig);
-        return yield* preparedGet(input.sourceId);
-      });
+      return requireWorkItemId(input.sourceId).pipe(
+        Effect.andThen(prepareAzureIssueGet(client, repositoryPort, input.repoConfig)),
+        Effect.flatMap((read) => read(input.sourceId)),
+      );
     },
     prepareGet(repoConfig) {
       return prepareAzureIssueGet(client, repositoryPort, repoConfig);

@@ -33,7 +33,6 @@ import type {
 } from "../../ports/git-provider-port";
 import { createGitProviderResolver } from "../git/git-provider-resolver";
 import {
-  cleanWorktreeStatusSummary,
   createBuildSettingsConfig,
   createBuildWorkspaceSettingsService,
   createDirectMergeGitPort,
@@ -498,8 +497,6 @@ describe("createTaskService Pull Request provider ports", () => {
           },
         }),
         {
-          getWorktreeStatusSummaryData: () =>
-            Effect.succeed(cleanWorktreeStatusSummary("odt/task-42")),
           suggestedSquashCommitMessage: () => Effect.succeed(message),
           pushBranch: (workingDirectory, branch, options) =>
             Effect.sync(() => {

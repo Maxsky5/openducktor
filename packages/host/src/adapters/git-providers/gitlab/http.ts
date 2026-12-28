@@ -216,15 +216,6 @@ export const createGitlabHttp = (fetchImplementation: GitProviderFetch = fetch):
                 { status },
               ),
             );
-          if (status === 403 && /insufficient_scope/iu.test(detail))
-            return yield* Effect.fail(
-              gitlabFailure(
-                request.operation,
-                "missing_scope",
-                "The GitLab token lacks the api scope. Create a token with the api scope.",
-                { status },
-              ),
-            );
           if (status === 403 || status === 404)
             return yield* Effect.fail(
               gitlabFailure(
