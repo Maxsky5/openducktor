@@ -234,7 +234,7 @@ export type AgentSessionRepository = {
     workspaceId: string;
     taskId: string;
     session: AgentSessionRecord;
-    ownershipScope?: RuntimeOwnershipScope;
+    ownershipScope: RuntimeOwnershipScope;
   }): Effect.Effect<boolean, TaskStoreError>;
   updateAgentSessionModel(input: {
     workspaceId: string;

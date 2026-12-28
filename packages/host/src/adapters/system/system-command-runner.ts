@@ -31,22 +31,6 @@ export type CreateSystemCommandRunnerInput = {
   platform?: NodeJS.Platform;
 };
 
-const resolveCommandPath = (
-  command: string,
-  {
-    env,
-    searchPath,
-  }: {
-    env: NodeJS.ProcessEnv;
-    searchPath?: readonly string[] | undefined;
-  },
-  platform: NodeJS.Platform,
-) =>
-  resolveProcessCommandPath(
-    command,
-    searchPath === undefined ? { env, platform } : { env, platform, searchPath },
-  );
-
 const firstNonEmptyLine = (value: string): string | null =>
   value
     .split(/\r?\n/)
@@ -67,11 +51,10 @@ export const createSystemCommandRunner = ({
       const timeoutMs =
         options.timeoutMs ?? (staysOpen ? DEFAULT_APP_START_MS : DEFAULT_COMMAND_TIMEOUT_MS);
       const commandEnv = normalizeProcessEnvironment({ ...readEnv(), ...options.env }, platform);
-      const resolvedCommand = yield* resolveCommandPath(
-        command,
-        { env: commandEnv },
+      const resolvedCommand = yield* resolveProcessCommandPath(command, {
+        env: commandEnv,
         platform,
-      ).pipe(
+      }).pipe(
         Effect.mapError((cause) =>
           toHostOperationError(cause, "systemCommand.resolveCommandPath", {
             command,
@@ -304,12 +287,11 @@ export const createSystemCommandRunner = ({
 
   return {
     resolveCommandPath(command, options?: SystemCommandResolveOptions) {
-      const commandEnv = normalizeProcessEnvironment(options?.env ?? readEnv(), platform);
-      return resolveCommandPath(
-        command,
-        { env: commandEnv, searchPath: options?.searchPath },
+      return resolveProcessCommandPath(command, {
+        env: normalizeProcessEnvironment(options?.env ?? readEnv(), platform),
         platform,
-      );
+        ...(options?.searchPath && { searchPath: options.searchPath }),
+      });
     },
     versionCommand(command, args, options = {}) {
       // Version text goes to the UI. Disable terminal color even when the host environment forces

@@ -11,6 +11,10 @@ describe("createUsageRuntimeSettingsGate", () => {
     const versionAfterFirst = gate.snapshotVersion();
     expect(gate.applyLocalUpdate(["codex", "claude"])).toBeNull();
     expect(gate.snapshotVersion()).toBe(versionAfterFirst);
+
+    // Saving unrelated settings notifies the same sources and must not disrupt a running read.
+    gate.applyLocalUpdate(["claude", "codex"], ["work", "home"]);
+    expect(gate.applyLocalUpdate(["codex", "claude"], ["home", "work"])).toBeNull();
   });
 
   test("rejects delayed reads that disagree with a newer local update, and admits fresh external edits", () => {

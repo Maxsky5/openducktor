@@ -25,9 +25,10 @@ import {
   createWorkflowLaunchCommandHandlers,
 } from "./agent-session-live-command-handlers";
 import { requestFor } from "../../application/agent-sessions/test-support/workflow-launch-harness";
-import type { WorkflowLaunchResult, WorkspaceSession } from "@openducktor/contracts";
+import type { WorkflowLaunchResult } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 
 const startInput: AgentRepositorySessionStartInput = {
   runnerId: TEST_RUNNER_ID,
@@ -588,21 +589,11 @@ describe("workflow launch snoozes", () => {
 
 describe("side chat snoozes", () => {
   const parent = { workspaceId: "repo", kind: "workspace_session" as const, sessionId: "chat-1" };
-  const record: WorkspaceSession = {
-    id: "side-1",
-    runnerId: TEST_RUNNER_ID,
+  const record = workspaceSessionRecord("side-1", {
     runtimeKind: "codex",
     externalSessionId: "side-native",
-    roleSnapshot: null,
-    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-    selectedModel: null,
-    targetBranch: null,
-    manualTitle: null,
     generatedTitle: "Side question",
-    archivedAt: null,
-    createdAt: 1,
-    updatedAt: 1,
-  };
+  });
   const unexpected = () => Effect.die(new Error("unexpected side chat command"));
 
   test.each([

@@ -5,7 +5,7 @@ import type { WorkflowVersionKey } from "../../ports/task-workflow-port";
 import type { HostDatabaseSession } from "./sqlite-host-database-schema";
 import { repositoryWorkflowVersions, workflowVersions } from "./sqlite-workflow-library-schema";
 
-/** Each query names at most this many versions, to stay within the SQLite bind limit. */
+/** Each query names at most this many versions: SQLite limits the depth of an OR chain to 1000. */
 const VERSION_BATCH = 100;
 
 type VersionTable = typeof workflowVersions | typeof repositoryWorkflowVersions;

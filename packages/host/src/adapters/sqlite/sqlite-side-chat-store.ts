@@ -16,10 +16,11 @@ import {
 import { sqliteValues } from "./sqlite-parameters";
 import { assertRuntimeOwnershipScope } from "./sqlite-runtime-ownership-scope";
 import { listRuntimeSessionOwners } from "./sqlite-runtime-session-owners";
-import { sessionMessageQueues } from "./sqlite-session-message-queue-schema";
 import {
   clearMessageQueues,
   clearWorkspaceSessionMessageQueues,
+  queueIdentityFilter,
+  taskQueuesFilter,
 } from "./sqlite-session-message-queues";
 import {
   acceptSideChat,
@@ -196,13 +197,7 @@ const removeUnused = (
       const { first, taskId } = child;
       yield* clearMessageQueues(
         tx,
-        and(
-          eq(sessionMessageQueues.workspaceId, workspaceId),
-          eq(sessionMessageQueues.taskId, taskId),
-          eq(sessionMessageQueues.runtimeKind, first.runtimeKind),
-          eq(sessionMessageQueues.externalSessionId, first.externalSessionId),
-          eq(sessionMessageQueues.workingDirectory, first.workingDirectory),
-        ),
+        and(taskQueuesFilter(workspaceId, taskId), queueIdentityFilter({ workspaceId, ...first })),
         onQueuesCleared,
       );
       yield* tx.execute(

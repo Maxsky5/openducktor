@@ -32,7 +32,7 @@ export const listAgentSessionsForTasks = (
       "sqliteTaskRepository.listAgentSessionsForTasks.selectTasks",
       { taskIds: input.taskIds },
     );
-    const rowsByTaskId = new Map(rows.map((row) => [row.id, row]));
+    const existingIds = new Set(rows.map(({ id }) => id));
     const sessionsByTask = yield* readTaskSessionsForTasks(session, workspaceId, input.taskIds);
     const links = input.rootsOnly
       ? yield* readSideChatLinks(
@@ -44,8 +44,7 @@ export const listAgentSessionsForTasks = (
     const linksByTask = groupSideChatLinksByTask(links);
     const results: TaskAgentSessions[] = [];
     for (const taskId of input.taskIds) {
-      const row = rowsByTaskId.get(taskId);
-      if (!row) {
+      if (!existingIds.has(taskId)) {
         return yield* new HostResourceError({
           resource: "task",
           operation: "sqliteTaskRepository.listAgentSessionsForTasks",
@@ -53,7 +52,7 @@ export const listAgentSessionsForTasks = (
           details: { workspaceId, taskId },
         });
       }
-      const records = sessionsByTask.get(row.id) ?? [];
+      const records = sessionsByTask.get(taskId) ?? [];
       const taskLinks = linksByTask.get(taskId);
       results.push({
         taskId,

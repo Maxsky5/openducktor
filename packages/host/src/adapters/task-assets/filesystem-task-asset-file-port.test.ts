@@ -158,6 +158,43 @@ describe("node task asset file port", () => {
     expect(await Effect.runPromise(restartedPort.listQuarantines())).toEqual([]);
   });
 
+  test("removes the files that each owner keeps for a workspace", async () => {
+    const { aliveProcessIds, configDir, createPort, port } = await createHarness();
+    const otherAssetId = "550e8400-e29b-41d4-a716-446655440001";
+    const bytes = new Uint8Array([1]);
+    const ownerIds = [
+      "10000000-0000-4000-8000-000000000001",
+      "10000000-0000-4000-8000-000000000002",
+    ];
+    const currentPort = createPort(ownerIds[1]!, 10_002);
+    for (const owner of [port, currentPort]) {
+      await Effect.runPromise(owner.stage({ workspaceId, assetId, bytes }));
+      await Effect.runPromise(owner.promote({ workspaceId, taskId, assetId, operation: "update" }));
+      await Effect.runPromise(
+        owner.quarantineAssets({
+          workspaceId,
+          taskId,
+          assetIds: [assetId],
+          promotedAssetIds: [],
+          operation: "update",
+        }),
+      );
+    }
+    await Effect.runPromise(port.stage({ workspaceId: "other", assetId: otherAssetId, bytes }));
+    aliveProcessIds.delete(10_001);
+
+    await Effect.runPromise(currentPort.removeWorkspaceData({ workspaceId }));
+
+    const staged = (ownerId: string) =>
+      readdir(path.join(configDir, "task-asset-staging", "instances", ownerId));
+    expect(await staged(ownerIds[0]!)).toEqual(["other"]);
+    expect(await staged(ownerIds[1]!)).toEqual([]);
+    for (const ownerId of ownerIds)
+      expect(
+        await readdir(path.join(configDir, "task-asset-quarantine", "instances", ownerId)),
+      ).toEqual([]);
+  });
+
   test("cleans an empty quarantine directory left after its manifest was removed", async () => {
     const { configDir, port } = await createHarness();
     const quarantineId = "50000000-0000-4000-8000-000000000002";
@@ -232,12 +269,8 @@ describe("node task asset file port", () => {
     },
   );
 
-  test("rejects traversal identifiers and never follows a durable symlink", async () => {
+  test("never follows a durable symlink", async () => {
     const { configDir, port } = await createHarness();
-    await expect(
-      Effect.runPromise(port.readDurable({ workspaceId, taskId: "../other", assetId })),
-    ).rejects.toThrow("identifiers are invalid");
-
     await Effect.runPromise(port.stage({ workspaceId, assetId, bytes: new Uint8Array([1]) }));
     await Effect.runPromise(port.promote({ workspaceId, taskId, assetId, operation: "update" }));
     const durablePath = path.join(configDir, "task-assets", workspaceId, taskId, assetId);

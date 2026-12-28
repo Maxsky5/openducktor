@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { promptOverrideKey, type AgentRoleDefinition } from "@openducktor/contracts";
+import { type AgentRoleDefinition } from "@openducktor/contracts";
 import { resolveWorkspaceBoard, specPlanBuildWorkflow } from "@openducktor/workflows";
 import {
   reviewTaskDefinition,
@@ -191,11 +191,6 @@ describe("workflow library store", () => {
 
   test("deletes a role and a workflow with the settings keyed by them", async () => {
     await run(publishReviewWorkflow(library));
-    const rolePrompt = promptOverrideKey({
-      ownerKind: "role",
-      ownerId: "editor",
-      promptId: "instructions",
-    });
     sql(
       "INSERT INTO global_prompt_overrides (owner_kind, owner_id, prompt_id, template, base_version) VALUES ('role', 'editor', 'instructions', 'x', 1), ('workflow', 'review', 'workflow.rules', 'y', 1)",
     );
@@ -232,7 +227,6 @@ describe("workflow library store", () => {
         .get();
       expect(JSON.parse(policy!.policy)).toEqual({ defaults: {}, roleOverrides: { writer: {} } });
     }
-    expect(rolePrompt).toContain("editor");
   });
 
   test("reads without the kept version of a deleted workflow after its role is deleted", async () => {

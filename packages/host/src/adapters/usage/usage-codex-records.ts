@@ -15,8 +15,6 @@ import {
   type LinePrefix,
   lineKindOf,
   linePrefixOf,
-  READ_EVENTS,
-  READ_RECORDS,
 } from "./usage-codex-lines";
 import { parseJsonWith } from "@openducktor/contracts";
 
@@ -99,14 +97,6 @@ type CodexRecord = z.infer<typeof recordSchema>;
 const compactionSchema = z.object({
   timestamp,
   payload: z.object({ compaction_response_id: z.string().min(1).nullable().optional() }),
-});
-
-const recordKindSchema = z.object({
-  type: z.string(),
-  payload: z
-    .object({ type: z.string().optional().catch(undefined) })
-    .optional()
-    .catch(undefined),
 });
 
 /** The first CLI version that writes one `token_usage_record` per response. */
@@ -226,7 +216,10 @@ const legacyUnit = (
 
 export type CodexRolloutParser = {
   readonly state: CodexParserState;
-  /** The units of one line, or null for a record of a read type in an unknown shape. */
+  /**
+   * The units of one line that `CODEX_USAGE_LINE_FILTER` accepts, or null for a record in an
+   * unknown shape.
+   */
   line(line: Buffer): UsageUnit[] | null;
   /**
    * Ends the read. A response without a usage record yet becomes an unmeasured request. It is
@@ -286,16 +279,7 @@ export const createCodexRolloutParser = (state: CodexParserState): CodexRolloutP
   };
 
   const readRecord = (line: Buffer): UsageUnit[] | null => {
-    const value: unknown = JSON.parse(line.toString("utf8"));
-    // Other records carry no usage.
-    const kind = recordKindSchema.safeParse(value);
-    if (!kind.success) return [];
-    const read =
-      kind.data.type === "event_msg"
-        ? READ_EVENTS.has(kind.data.payload?.type ?? "")
-        : READ_RECORDS.has(kind.data.type);
-    if (!read) return [];
-    const parsed = recordSchema.safeParse(value);
+    const parsed = recordSchema.safeParse(JSON.parse(line.toString("utf8")));
     // A record of a type that the parser reads, in an unknown shape.
     if (!parsed.success) return null;
     const record = parsed.data;

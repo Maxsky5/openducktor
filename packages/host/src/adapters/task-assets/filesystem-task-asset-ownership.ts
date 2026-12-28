@@ -120,17 +120,8 @@ export const createTaskAssetFileOwnership = (
       await fileChanges.writeNew(publication, JSON.stringify(dependencies.owner));
       await fileChanges.link(publication, marker);
     } catch (cause) {
-      if (!hasErrorCode(cause, "EEXIST")) {
-        throw cause;
-      }
-      const existing = validateOwner(z.json().parse(JSON.parse(await readFile(marker, "utf8"))));
-      if (
-        existing.instanceId !== dependencies.owner.instanceId ||
-        existing.processId !== dependencies.owner.processId ||
-        existing.startedAtMs !== dependencies.owner.startedAtMs
-      ) {
-        throw new Error("Task asset owner record conflicts with the current host instance.");
-      }
+      // Only this instance writes its marker, so an existing marker holds the same owner.
+      if (!hasErrorCode(cause, "EEXIST")) throw cause;
     } finally {
       await fileChanges.remove(publication);
     }

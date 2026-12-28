@@ -7,10 +7,10 @@ import {
   makePty,
   makeService,
   removeFakeShell,
-  workspaceSessionRecord,
   workspaceTerminalDependencies,
 } from "../terminals/test-support/terminal-service-harness";
 import { createWorkspaceSessionDraftRelease } from "./workspace-session-draft-release";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 
 afterAll(removeFakeShell);
 
@@ -105,13 +105,7 @@ describe("workspace session draft release", () => {
   test("keeps the tools of a draft that started its session", async () => {
     const h = await setup();
     await h.openTerminal();
-    h.records.set(
-      draft.sessionId,
-      workspaceSessionRecord(draft.sessionId, {
-        kind: "local_repo_root",
-        workingDirectory: "/repo",
-      }),
-    );
+    h.records.set(draft.sessionId, workspaceSessionRecord(draft.sessionId));
 
     expect(await Effect.runPromise(h.release(draft))).toBe(false);
     expect(await h.listTerminals()).toHaveLength(1);

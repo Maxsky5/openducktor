@@ -5,7 +5,6 @@ import { usagePreparingProgress } from "./usage-index-progress";
 import { toPublicUsageSource } from "./usage-locations";
 import type { UsageIndexReader } from "./usage-index-read";
 import type { createUsageRateCatalog } from "./usage-rate-catalog";
-import { matchesRuntimeSet, sameNullableStringSet, sameRuntimeSet } from "./usage-runtime-settings";
 import type { UsageIndexReadInput, UsageIndexReply } from "./usage-worker-protocol";
 
 type PendingRead = {
@@ -78,7 +77,8 @@ export const createUsageIndexQueue = ({
 
   /**
    * Applies a new enabled runtime/source set and permanently retires any queued or active read that does
-   * not match it. Returns whether the set changed and whether the active read was newly retired.
+   * not match it. Returns whether the active read was newly retired. The host sends only a changed
+   * set.
    */
   const applyEnabledRuntimes = (
     runtimes: readonly RuntimeKind[],
@@ -86,13 +86,6 @@ export const createUsageIndexQueue = ({
   ) => {
     const next = [...runtimes];
     const nextSources = sourceIds ? [...sourceIds] : null;
-    if (
-      authoritativeEnabledRuntimes !== null &&
-      sameRuntimeSet(authoritativeEnabledRuntimes, next) &&
-      sameNullableStringSet(authoritativeEnabledSourceIds, nextSources)
-    ) {
-      return { changed: false, newlyRetiredActive: false };
-    }
     authoritativeEnabledRuntimes = next;
     authoritativeEnabledSourceIds = nextSources;
     runtimeGeneration += 1;
@@ -104,7 +97,7 @@ export const createUsageIndexQueue = ({
         if (entry === activeRead) newlyRetiredActive = true;
       }
     }
-    return { changed: true, newlyRetiredActive };
+    return newlyRetiredActive;
   };
 
   /**
@@ -220,11 +213,6 @@ export const createUsageIndexQueue = ({
         authoritativeEnabledRuntimes = [...input.enabledRuntimes];
         authoritativeEnabledSourceIds = [...input.enabledSourceIds];
       }
-      if (!matchesRuntimeSet(authoritativeEnabledRuntimes, input, authoritativeEnabledSourceIds)) {
-        reply({ kind: "retired", requestId });
-        settle();
-        return;
-      }
       const entry: PendingRead = { requestId, input, retired: false };
       pendingReads.add(entry);
       waiting++;
@@ -253,8 +241,7 @@ export const createUsageIndexQueue = ({
     },
 
     setEnabledRuntimes: (runtimes: readonly RuntimeKind[], sourceIds?: readonly string[]) => {
-      const { changed, newlyRetiredActive } = applyEnabledRuntimes(runtimes, sourceIds);
-      if (!changed) return;
+      const newlyRetiredActive = applyEnabledRuntimes(runtimes, sourceIds);
       if (catchingUp || newlyRetiredActive) index.stopParsing();
       else settle();
     },

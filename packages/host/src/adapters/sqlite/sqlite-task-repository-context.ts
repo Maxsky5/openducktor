@@ -37,15 +37,11 @@ export type SqliteTaskRepositoryContextProvider = <A>(
   operation: string,
   use: (context: SqliteTaskRepositoryContext) => Effect.Effect<A, unknown>,
 ) => Effect.Effect<A, TaskStoreError>;
-type SqliteWorkspacesReadContext = {
-  session: HostDatabaseSession;
-  taskWorkflows: TaskWorkflowVersionCache;
-};
 /** Runs one read transaction over several workspaces. It checks every workspace in that transaction. */
 export type SqliteWorkspacesReadProvider = <A>(
   scopes: readonly WorkspaceDatabaseScope[],
   operation: string,
-  use: (context: SqliteWorkspacesReadContext) => Effect.Effect<A, unknown>,
+  use: (context: { session: HostDatabaseSession }) => Effect.Effect<A, unknown>,
 ) => Effect.Effect<A, TaskStoreError>;
 /** Reads several workspaces with one access in one transaction. An empty set reads nothing. */
 export const readWorkspaceSet = <A>(
@@ -71,10 +67,7 @@ export type SqliteHostDatabaseProvider = <A, E>(
   use: (session: HostDatabaseSession) => Effect.Effect<A, E>,
 ) => Effect.Effect<A, E | TaskStoreError>;
 export type SqliteHostDatabaseManager = {
-  readonly dispose: () => Effect.Effect<
-    void,
-    HostOperationError<{ failures: HostOperationErrorAggregate[] }>
-  >;
+  readonly dispose: () => Effect.Effect<void, HostOperationErrorAggregate>;
   readonly withDatabase: SqliteTaskRepositoryContextProvider;
   readonly readWorkspaces: SqliteWorkspacesReadProvider;
   readonly withHostDatabase: SqliteHostDatabaseProvider;
@@ -98,7 +91,6 @@ type AdmissionGate = {
  */
 const validateScopes = (session: HostDatabaseSession, scopes: readonly WorkspaceDatabaseScope[]) =>
   Effect.gen(function* () {
-    if (scopes.length === 0) return;
     const rows = yield* session.execute(
       (db) =>
         db
@@ -192,25 +184,14 @@ export const createSqliteHostDatabaseManager = ({
     withHostDatabase(operation, (session) =>
       session.readTransaction(operation, (transaction) =>
         validateScopes(transaction, scopes).pipe(
-          Effect.andThen(use({ session: transaction, taskWorkflows })),
+          Effect.andThen(use({ session: transaction })),
           Effect.provideService(CurrentSession, transaction),
         ),
       ),
     ).pipe(
       Effect.mapError((cause) => mapSqliteTaskStoreAdapterError(operation, databasePath, cause)),
     );
-  const dispose = () =>
-    Effect.gen(function* () {
-      yield* admission.stop();
-      const result = yield* Effect.result(slot.shutdown());
-      if (result._tag === "Failure")
-        return yield* new HostOperationError({
-          operation: "sqliteTaskRepository.disposeConnections",
-          message: result.failure.message,
-          cause: result.failure,
-          details: { failures: [result.failure] },
-        });
-    });
+  const dispose = () => admission.stop().pipe(Effect.andThen(slot.shutdown()));
   return { withHostDatabase, withDatabase, readWorkspaces, dispose };
 };
 
@@ -218,12 +199,6 @@ const hostIsStoppingError = () =>
   new HostOperationError({
     operation: "sqliteTaskRepository.acquireConnection",
     message: "The host database is stopping and cannot accept a new operation.",
-  });
-
-const invalidAdmissionReleaseError = () =>
-  new HostOperationError({
-    operation: "sqliteTaskRepository.releaseConnection",
-    message: "The host database released an operation without an active admission lease.",
   });
 
 const createAdmissionGate = (): AdmissionGate => {
@@ -240,9 +215,6 @@ const createAdmissionGate = (): AdmissionGate => {
   });
 
   const releaseLease = Effect.suspend(() => {
-    if (activeLeases === 0) {
-      return Effect.die(invalidAdmissionReleaseError());
-    }
     activeLeases -= 1;
     if (activeLeases > 0 || !shutdownWaiter) {
       return Effect.void;

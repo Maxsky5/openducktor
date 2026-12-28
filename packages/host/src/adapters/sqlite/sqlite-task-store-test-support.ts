@@ -7,11 +7,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, Result, Scope } from "effect";
 import { z } from "zod";
 import { toHostOperationError } from "../../effect/host-errors";
 import { openSqliteDrizzleConnection } from "../../infrastructure/sqlite/sqlite-drizzle-client";
-import type { TaskOwnershipReader, TaskStorePort } from "../../ports/task-repository-ports";
+import type {
+  TaskOwnershipReader,
+  TaskStorePort,
+  WorkflowArtifactWrite,
+} from "../../ports/task-repository-ports";
 import { createSqliteTaskRepository } from "./sqlite-task-repository";
 import {
   createSqliteHostDatabaseManager,
@@ -180,6 +184,30 @@ export const openHostDatabaseTestConnection: OpenHostDatabaseConnection = (datab
     );
   });
 
+/** A second host on the config folder of a test. */
+export const createTestHostDatabaseManager = (configDir: string) =>
+  createSqliteHostDatabaseManager({
+    configDir,
+    taskWorkflows: builtinTaskWorkflows,
+    openConnection: openHostDatabaseTestConnection,
+  });
+
+/** Runs one file of the legacy migrations. */
+export const execLegacyMigration = async (database: Database, name: string) =>
+  database.exec(await Bun.file(path.join(legacyMigrationsFolder, name)).text());
+
+/** Saves a workflow artifact as the user. The task keeps its status. */
+export const saveArtifact = (
+  store: TaskStorePort,
+  input: Omit<WorkflowArtifactWrite, "sourceTool" | "updatedBy">,
+) =>
+  store.saveWorkflowArtifact({
+    ...input,
+    decide: ({ status }) => Result.succeed({ status, workflowId: "openducktor-spec-plan-build" }),
+    sourceTool: "workflow_artifact_save",
+    updatedBy: "user",
+  });
+
 const copyEmptyTestDatabase = createCachedSqliteFixture("database.sqlite", async (databasePath) => {
   const connection = await Effect.runPromise(openHostDatabaseTestConnection(databasePath));
   await Effect.runPromise(connection.release);
@@ -294,8 +322,7 @@ export const readWorkflowArtifactCount = (
     "select count(*) as count from task_artifacts where task_id = ? and classification = 'workflow' and code = ?",
     (statement) => statement.get(taskId, code),
   );
-  const parsed = artifactCountRowSchema.safeParse(row);
-  return parsed.success ? parsed.data.count : 0;
+  return artifactCountRowSchema.parse(row).count;
 };
 
 export const readTableNames = (databasePath: string): string[] => {
@@ -305,10 +332,7 @@ export const readTableNames = (databasePath: string): string[] => {
     "select name from sqlite_master where type = 'table'",
     (statement) => statement.all(),
   );
-  return rows.flatMap((row) => {
-    const parsed = tableNameRowSchema.safeParse(row);
-    return parsed.success ? [parsed.data.name] : [];
-  });
+  return rows.map((row) => tableNameRowSchema.parse(row).name);
 };
 
 export const readDrizzleMigrationRows = (databasePath: string): Array<{ hash: string }> => {
@@ -318,10 +342,7 @@ export const readDrizzleMigrationRows = (databasePath: string): Array<{ hash: st
     "select hash from __drizzle_migrations order by id",
     (statement) => statement.all(),
   );
-  return rows.flatMap((row) => {
-    const parsed = migrationRowSchema.safeParse(row);
-    return parsed.success ? [parsed.data] : [];
-  });
+  return rows.map((row) => migrationRowSchema.parse(row));
 };
 
 export const readTaskColumnNullability = (
@@ -330,13 +351,10 @@ export const readTaskColumnNullability = (
 ): boolean | undefined => {
   using database = new Database(databasePath, { readonly: true });
   const rows = useStatement(database, "PRAGMA table_info(tasks)", (statement) => statement.all());
-  for (const row of rows) {
-    const parsed = taskColumnRowSchema.safeParse(row);
-    if (parsed.success && parsed.data.name === columnName) {
-      return parsed.data.notnull === 0;
-    }
-  }
-  return undefined;
+  const column = rows
+    .map((row) => taskColumnRowSchema.parse(row))
+    .find(({ name }) => name === columnName);
+  return column && column.notnull === 0;
 };
 
 export const insertRawTask = ({

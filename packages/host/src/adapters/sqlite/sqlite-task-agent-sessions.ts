@@ -6,7 +6,11 @@ import {
 } from "./sqlite-side-chat-records";
 import { sessionMessageQueues } from "./sqlite-session-message-queue-schema";
 import type { ClearedQueues } from "../../ports/session-message-queue-store-port";
-import { clearMessageQueues } from "./sqlite-session-message-queues";
+import {
+  clearMessageQueues,
+  queueIdentityFilter,
+  taskQueuesFilter,
+} from "./sqlite-session-message-queues";
 import { assertRuntimeOwnershipScope } from "./sqlite-runtime-ownership-scope";
 import { listRuntimeSessionOwners } from "./sqlite-runtime-session-owners";
 import { type AgentSessionRecord, type TaskAgentSessions } from "@openducktor/contracts";
@@ -80,7 +84,7 @@ export const recordAgentSessionActivity = (
       });
     }
     // Live events can spell the same path differently; the shared identity check owns path matching.
-    const candidates = yield* session.execute(
+    const rows = yield* session.execute(
       (database) =>
         database
           .selectDistinct({ id: taskSessions.taskId })
@@ -95,7 +99,6 @@ export const recordAgentSessionActivity = (
           ),
       "sqliteTaskRepository.recordAgentSessionActivity.findOwner",
     );
-    const rows = candidates;
     let owner: {
       taskId: string;
       sessions: AgentSessionRecord[];
@@ -175,8 +178,7 @@ export const clearAgentSessionsByRoles = (
     yield* clearMessageQueues(
       session,
       and(
-        eq(sessionMessageQueues.workspaceId, workspaceId),
-        eq(sessionMessageQueues.taskId, input.taskId),
+        taskQueuesFilter(workspaceId, input.taskId),
         inArray(sessionMessageQueues.taskRole, sqliteValues([...roleSet])),
       ),
       onQueuesCleared,
@@ -232,17 +234,9 @@ const clearQueuesForTaskSessions = (
     : clearMessageQueues(
         session,
         and(
-          eq(sessionMessageQueues.workspaceId, workspaceId),
-          eq(sessionMessageQueues.taskId, taskId),
-          or(
-            ...records.map((record) =>
-              and(
-                eq(sessionMessageQueues.runtimeKind, record.runtimeKind),
-                eq(sessionMessageQueues.externalSessionId, record.externalSessionId),
-                eq(sessionMessageQueues.workingDirectory, record.workingDirectory),
-              ),
-            ),
-          ),
+          // Two tasks can hold the same session, so the queues of the other task must stay.
+          taskQueuesFilter(workspaceId, taskId),
+          or(...records.map((record) => queueIdentityFilter({ workspaceId, ...record }))),
         ),
         onQueuesCleared,
       );
@@ -274,12 +268,6 @@ export const upsertAgentSession = (
       hasSameAgentSessionIdentity(entry, compactSession),
     );
     if (existingIndex < 0) {
-      if (!input.ownershipScope)
-        return yield* new SqliteTaskStoreDataError({
-          field: "ownershipScope",
-          message:
-            "Resolve the current repository ownership scope before linking a new task session.",
-        });
       const workspaceIds = yield* assertRuntimeOwnershipScope(session, input.ownershipScope, {
         workspaceId,
       });
@@ -289,8 +277,6 @@ export const upsertAgentSession = (
         externalSessionIds: [compactSession.externalSessionId],
       })).find(
         (owner) =>
-          owner.runtimeKind === compactSession.runtimeKind &&
-          owner.externalSessionId === compactSession.externalSessionId &&
           !(
             owner.kind === "task" &&
             owner.workspaceId === workspaceId &&

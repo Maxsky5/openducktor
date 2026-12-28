@@ -13,10 +13,7 @@ export type ToolDiscoveryId =
 
 export type ToolDiscoveryDetails = {
   readonly directories?: readonly string[];
-  readonly executablePath?: string;
   readonly requiredSource?: boolean;
-  readonly resolvedOverride?: string;
-  readonly resolvedProvidedPath?: string;
 };
 
 export type ToolDiscoveryError =

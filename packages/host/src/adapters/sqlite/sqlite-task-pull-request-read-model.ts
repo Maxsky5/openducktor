@@ -1,7 +1,11 @@
 import { pullRequestSchema, TASK_CLOSED_STATE } from "@openducktor/contracts";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { Effect } from "effect";
-import { pullRequestFromRow } from "./sqlite-task-delivery-rows";
+import {
+  directMergeOfTask,
+  pullRequestFromRow,
+  pullRequestOfTask,
+} from "./sqlite-task-delivery-rows";
 import { taskTargetBranchFromRow, validateWithSchema } from "./sqlite-task-store-validation";
 import {
   taskDirectMerges,
@@ -29,13 +33,7 @@ export const listPullRequestSyncCandidatesInDatabase = (
             pullRequest: taskPullRequests,
           })
           .from(tasks)
-          .innerJoin(
-            taskPullRequests,
-            and(
-              eq(taskPullRequests.workspaceId, tasks.workspaceId),
-              eq(taskPullRequests.taskId, tasks.id),
-            ),
-          )
+          .innerJoin(taskPullRequests, pullRequestOfTask)
           .where(
             and(
               eq(tasks.workspaceId, workspaceId),
@@ -80,20 +78,8 @@ export const listPullRequestLinkCandidatesInDatabase = (
             targetRemote: tasks.targetRemote,
           })
           .from(tasks)
-          .leftJoin(
-            taskPullRequests,
-            and(
-              eq(taskPullRequests.workspaceId, tasks.workspaceId),
-              eq(taskPullRequests.taskId, tasks.id),
-            ),
-          )
-          .leftJoin(
-            taskDirectMerges,
-            and(
-              eq(taskDirectMerges.workspaceId, tasks.workspaceId),
-              eq(taskDirectMerges.taskId, tasks.id),
-            ),
-          )
+          .leftJoin(taskPullRequests, pullRequestOfTask)
+          .leftJoin(taskDirectMerges, directMergeOfTask)
           .where(
             and(
               eq(tasks.workspaceId, workspaceId),

@@ -11,7 +11,6 @@ import {
 import { and, eq, inArray } from "drizzle-orm";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
-import type { TaskStoreError } from "../../ports/task-repository-ports";
 import type {
   RuntimeSessionMatch,
   WorkspaceSessionStorePort,
@@ -20,7 +19,6 @@ import type {
 } from "../../ports/workspace-session-store-port";
 import {
   readWorkspaceSet,
-  type SqliteTaskRepositoryContext,
   type SqliteTaskRepositoryContextProvider,
   type SqliteWorkspacesReadProvider,
 } from "./sqlite-task-repository-context";
@@ -62,30 +60,16 @@ export const createSqliteWorkspaceSessionStore = ({
   const withDatabase = <A>(
     scope: WorkspaceSessionStoreScope,
     operation: string,
-    use: (
-      session: HostDatabaseSession,
-      context: SqliteTaskRepositoryContext,
-    ) => Effect.Effect<A, unknown>,
-  ) =>
-    contextProvider(scope, operation, (context) => {
-      if (context.workspaceId !== scope.workspaceId)
-        return Effect.fail(
-          new HostValidationError({
-            field: "workspaceId",
-            message:
-              "The Workspace no longer matches this Repository. Reload the Workspace before retrying.",
-          }),
-        );
-      return use(context.session, context);
-    });
+    use: (session: HostDatabaseSession) => Effect.Effect<A, unknown>,
+  ) => contextProvider(scope, operation, ({ session }) => use(session));
 
   const update = (
     ref: WorkspaceSessionStoreRef,
     operation: string,
     change: (current: WorkspaceSession) => WorkspaceSession,
   ) =>
-    withDatabase(ref, operation, (_session, context) =>
-      context.session.transaction(operation, (transaction) =>
+    withDatabase(ref, operation, (session) =>
+      session.transaction(operation, (transaction) =>
         Effect.gen(function* () {
           const current = yield* getRecord(transaction, ref.workspaceId, ref.sessionId);
           const changed = yield* Effect.try({
@@ -168,19 +152,12 @@ export const createSqliteWorkspaceSessionStore = ({
               ownershipScope === undefined
                 ? [scope.workspaceId]
                 : yield* assertRuntimeOwnershipScope(session, ownershipScope, scope);
-            return yield* listRuntimeSessionOwners(session, ids, filter).pipe(
-              Effect.mapError(
-                (cause) => new HostValidationError({ message: cause.message, cause }),
-              ),
-            );
+            return yield* listRuntimeSessionOwners(session, ids, filter);
           }),
       ),
     importSession: (input) =>
-      withDatabase(input, "workspaceSessionStore.import", (_session, context) =>
-        context.session.transaction<
-          { session: WorkspaceSession; created: boolean },
-          TaskStoreError
-        >("workspaceSessionStore.import", (transaction) =>
+      withDatabase(input, "workspaceSessionStore.import", (session) =>
+        session.transaction("workspaceSessionStore.import", (transaction) =>
           Effect.gen(function* () {
             const record = yield* validateRecord(input.session);
             if (record.externalSessionId === null)
@@ -193,20 +170,11 @@ export const createSqliteWorkspaceSessionStore = ({
               input.ownershipScope,
               input,
             );
-            const owners = yield* listRuntimeSessionOwners(transaction, workspaceIds, {
+            const [owner] = yield* listRuntimeSessionOwners(transaction, workspaceIds, {
               runnerId: record.runnerId,
               runtimeKind: record.runtimeKind,
               externalSessionIds: [record.externalSessionId],
-            }).pipe(
-              Effect.mapError(
-                (cause) => new HostValidationError({ message: cause.message, cause }),
-              ),
-            );
-            const owner = owners.find(
-              (owner) =>
-                owner.runtimeKind === record.runtimeKind &&
-                owner.externalSessionId === record.externalSessionId,
-            );
+            });
             if (owner) {
               if (owner.workspaceId !== input.workspaceId)
                 return yield* new HostValidationError({
@@ -311,8 +279,8 @@ export const createSqliteWorkspaceSessionStore = ({
           }),
       ),
     create: (input) =>
-      withDatabase(input, "workspaceSessionStore.create", (_session, context) =>
-        context.session.transaction("workspaceSessionStore.create", (transaction) =>
+      withDatabase(input, "workspaceSessionStore.create", (session) =>
+        session.transaction("workspaceSessionStore.create", (transaction) =>
           Effect.gen(function* () {
             const record = yield* validateRecord(input.session);
             if (record.externalSessionId !== null) {
@@ -321,22 +289,12 @@ export const createSqliteWorkspaceSessionStore = ({
                 input.ownershipScope,
                 input,
               );
-              const owners = yield* listRuntimeSessionOwners(transaction, workspaceIds, {
+              const [owner] = yield* listRuntimeSessionOwners(transaction, workspaceIds, {
                 runnerId: record.runnerId,
                 runtimeKind: record.runtimeKind,
                 externalSessionIds: [record.externalSessionId],
-              }).pipe(
-                Effect.mapError(
-                  (cause) => new HostValidationError({ message: cause.message, cause }),
-                ),
-              );
-              if (
-                owners.some(
-                  (owner) =>
-                    owner.runtimeKind === record.runtimeKind &&
-                    owner.externalSessionId === record.externalSessionId,
-                )
-              )
+              });
+              if (owner)
                 return yield* new HostValidationError({
                   field: "externalSessionId",
                   message: "This runtime conversation already belongs to a session or task.",
@@ -354,8 +312,8 @@ export const createSqliteWorkspaceSessionStore = ({
         ),
       ),
     bindRuntimeSession: (input) =>
-      withDatabase(input, "workspaceSessionStore.bindRuntimeSession", (_session, context) =>
-        context.session.transaction("workspaceSessionStore.bindRuntimeSession", (transaction) =>
+      withDatabase(input, "workspaceSessionStore.bindRuntimeSession", (session) =>
+        session.transaction("workspaceSessionStore.bindRuntimeSession", (transaction) =>
           Effect.gen(function* () {
             const current = yield* getRecord(transaction, input.workspaceId, input.sessionId);
             if (current.externalSessionId === input.externalSessionId) return current;
@@ -370,19 +328,11 @@ export const createSqliteWorkspaceSessionStore = ({
               input.ownershipScope,
               input,
             );
-            const owner = (yield* listRuntimeSessionOwners(transaction, workspaceIds, {
+            const [owner] = yield* listRuntimeSessionOwners(transaction, workspaceIds, {
               runnerId: current.runnerId,
               runtimeKind: current.runtimeKind,
               externalSessionIds: [input.externalSessionId],
-            }).pipe(
-              Effect.mapError(
-                (cause) => new HostValidationError({ message: cause.message, cause }),
-              ),
-            )).find(
-              (owner) =>
-                owner.runtimeKind === current.runtimeKind &&
-                owner.externalSessionId === input.externalSessionId,
-            );
+            });
             if (owner)
               return yield* new HostValidationError({
                 field: "externalSessionId",

@@ -60,21 +60,6 @@ const builtInOverrideCases = [
   variable: string;
 }[];
 
-const discoverBuiltInTool = ({
-  env = {},
-  options = {},
-  systemCommands = createSystemCommands(),
-  toolId,
-}: {
-  env?: NodeJS.ProcessEnv;
-  options?: ToolDiscoveryPathOptions;
-  systemCommands?: SystemCommandPort;
-  toolId: ToolDiscoveryId;
-}) => {
-  const adapter = createToolDiscoveryAdapter({ readEnv: () => env, options, systemCommands });
-  return Effect.runPromise(adapter.resolveToolPath(toolId));
-};
-
 const discoverBuiltInToolResult = ({
   env = {},
   options = {},
@@ -89,6 +74,9 @@ const discoverBuiltInToolResult = ({
   const adapter = createToolDiscoveryAdapter({ readEnv: () => env, options, systemCommands });
   return Effect.runPromise(adapter.resolveTool(toolId));
 };
+
+const discoverBuiltInTool = async (input: Parameters<typeof discoverBuiltInToolResult>[0]) =>
+  (await discoverBuiltInToolResult(input)).path;
 
 describe("discoverToolPath", () => {
   test("uses a descriptor environment override before bundled, standard, and PATH", async () => {

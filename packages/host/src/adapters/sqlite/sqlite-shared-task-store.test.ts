@@ -4,9 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { and, eq } from "drizzle-orm";
 import { Deferred, Effect, Result } from "effect";
-import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
-import { createSqliteHostDatabaseManager } from "./sqlite-task-repository-context";
 import { createSqliteTaskRepository } from "./sqlite-task-repository";
 import { createSqliteIssueImportStore } from "./sqlite-issue-import-store";
 import { createSqliteTaskAssetRegistry } from "./sqlite-task-asset-registry";
@@ -16,7 +14,7 @@ import { hostMetadata, tasks, taskAssets, taskIssueLinks } from "./sqlite-host-d
 import { replaceTaskSessions } from "./sqlite-task-relations";
 import { insertTaskIfAbsent } from "./sqlite-task-writes";
 import { collectTaskStatusChanges } from "../../ports/task-status-changes";
-import { openHostDatabaseTestConnection } from "./sqlite-task-store-test-support";
+import { createTestHostDatabaseManager } from "./sqlite-task-store-test-support";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -28,13 +26,7 @@ const beta = { workspaceId: "sameprefix-beta" };
 const folderOf = ({ workspaceId }: { workspaceId: string }) => `/repos/${workspaceId}`;
 const createHarness = async () => {
   const configDir = await mkdtemp(path.join(tmpdir(), "odt-shared-tasks-"));
-  const managers = [0, 1].map(() =>
-    createSqliteHostDatabaseManager({
-      configDir,
-      taskWorkflows: builtinTaskWorkflows,
-      openConnection: openHostDatabaseTestConnection,
-    }),
-  );
+  const managers = [0, 1].map(() => createTestHostDatabaseManager(configDir));
   const first = managers[0]!;
   const second = managers[1]!;
   cleanups.push(async () => {
@@ -134,7 +126,6 @@ const createHarness = async () => {
   );
   return {
     first,
-    second,
     store: createSqliteTaskRepository({
       contextProvider: first.withDatabase,
     }),

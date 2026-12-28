@@ -28,6 +28,7 @@ import {
   type SnoozeFailureKind,
 } from "./session-snooze-service";
 import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 
 const workspaceId = "fairnest";
 const MINUTE = 60_000;
@@ -68,22 +69,15 @@ const taskChat = (first: AgentSessionRecord, taskId = "task-1"): TaskChat => ({
     externalSessionId: first.externalSessionId,
   },
 });
-const chatSession = (id: string, overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
-  id,
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex",
-  externalSessionId: `${id}-native`,
-  roleSnapshot: null,
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo/worktree" },
-  selectedModel: null,
-  targetBranch: null,
-  manualTitle: null,
-  generatedTitle: "Review the cache",
-  archivedAt: null,
-  createdAt: 1,
-  updatedAt: 2,
-  ...overrides,
-});
+const chatSession = (id: string, overrides: Partial<WorkspaceSession> = {}) =>
+  workspaceSessionRecord(id, {
+    runtimeKind: "codex",
+    externalSessionId: `${id}-native`,
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo/worktree" },
+    generatedTitle: "Review the cache",
+    updatedAt: 2,
+    ...overrides,
+  });
 const workspaceChat = (sessionId: string): WorkspaceChat => ({
   workspaceId,
   kind: "workspace_session",

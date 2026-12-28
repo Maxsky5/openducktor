@@ -17,31 +17,20 @@ import {
 import { HostValidationError } from "../../effect/host-errors";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 
 const repoPath = "/repo";
 const worktree = "/worktrees/shared";
 const ref = { workspaceId: "fairnest", sessionId: "chat-1" };
 
-const session: WorkspaceSession = {
-  id: ref.sessionId,
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "opencode",
-  externalSessionId: null,
+const session = workspaceSessionRecord(ref.sessionId, {
   executionTarget: {
     kind: "local_worktree",
     workingDirectory: worktree,
     branchName: "feature",
     worktreeState: "present",
   },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-};
+});
 
 const setup = (chat: WorkspaceSession = session) => {
   const state = {

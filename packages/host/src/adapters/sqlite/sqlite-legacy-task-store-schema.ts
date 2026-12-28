@@ -1,22 +1,7 @@
-import { taskAssetScopeSchema } from "@openducktor/contracts";
+import type { TaskAssetScope } from "@openducktor/contracts";
 import { blob, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { SqliteDrizzleSession } from "../../infrastructure/sqlite/sqlite-drizzle-client";
 import { workspaceSessions } from "./sqlite-legacy-workspace-session-schema";
-
-const nonEmptyEnumOptions = <T extends string>(
-  options: readonly T[],
-  name: string,
-): readonly [T, ...T[]] => {
-  const first = options[0];
-  if (first === undefined) {
-    throw new Error(`${name} must define at least one value.`);
-  }
-  return [first, ...options.slice(1)];
-};
-
-const TASK_WORKFLOW_ARTIFACT_FORMAT_PLAIN_TEXT = "plain_text";
-const TASK_WORKFLOW_ARTIFACT_FORMATS = [TASK_WORKFLOW_ARTIFACT_FORMAT_PLAIN_TEXT] as const;
-const TASK_ASSET_SCOPES = nonEmptyEnumOptions(taskAssetScopeSchema.options, "taskAssetScopeSchema");
 
 export const tasks = sqliteTable("tasks", {
   id: text("id").primaryKey(),
@@ -54,7 +39,7 @@ export const taskArtifacts = sqliteTable("tasks_artifacts", {
   revision: integer("revision").notNull(),
   name: text("name").notNull(),
   markdown: text("markdown"),
-  format: text("format", { enum: TASK_WORKFLOW_ARTIFACT_FORMATS }),
+  format: text("format", { enum: ["plain_text"] }),
   /** A verdict of the review artifact. The workflow checks it. */
   verdict: text("verdict"),
   sourceTool: text("source_tool"),
@@ -71,7 +56,7 @@ export const taskAssets = sqliteTable("task_assets", {
   taskId: text("task_id")
     .notNull()
     .references(() => tasks.id, { onDelete: "cascade" }),
-  scope: text("scope", { enum: TASK_ASSET_SCOPES }).notNull(),
+  scope: text("scope").$type<TaskAssetScope>().notNull(),
   originalName: text("original_name").notNull(),
   mediaType: text("media_type").notNull(),
   byteSize: integer("byte_size").notNull(),

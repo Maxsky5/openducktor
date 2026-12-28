@@ -35,13 +35,8 @@ const INPUT_ITEMS = new Set([
 ]);
 const RESPONSE_ITEMS = new Set([...MODEL_ITEMS, ...INPUT_ITEMS, "message"]);
 
-export const READ_RECORDS = new Set([
-  "session_meta",
-  "turn_context",
-  "token_usage_record",
-  "compacted",
-]);
-export const READ_EVENTS = new Set([
+const READ_RECORDS = new Set(["session_meta", "turn_context", "token_usage_record", "compacted"]);
+const READ_EVENTS = new Set([
   "thread_settings_applied",
   "token_count",
   "task_started",

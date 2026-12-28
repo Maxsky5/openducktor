@@ -201,6 +201,19 @@ describe("codexUsageUnits", () => {
     expect(units.map((unit) => unit.identity)).toEqual(["resp_1"]);
   });
 
+  test("keeps a turn with a usage record final at the end of a read", () => {
+    const parser = createCodexRolloutParser(initialCodexParserState());
+    for (const entry of [
+      meta("0.169.0"),
+      started("t1"),
+      turn("t1"),
+      answer("21:22"),
+      record("resp_1"),
+    ])
+      parser.line(line(entry));
+    expect(parser.finish()).toEqual({ units: [], provisional: false });
+  });
+
   test("closes a turn without an end when the next turn starts", () => {
     const units = parse([
       meta("0.169.0"),

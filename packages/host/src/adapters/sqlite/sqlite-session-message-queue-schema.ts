@@ -13,7 +13,7 @@ import {
 import { runners, workspaces } from "./sqlite-host-settings-schema";
 import { workspaceSessions } from "./sqlite-workspace-session-schema";
 import { tasks } from "./sqlite-task-schema";
-import { column } from "./sqlite-schema-sql";
+import { column, enumCheck } from "./sqlite-schema-sql";
 
 const queueKeyColumns = () => ({
   runnerId: text("runner_id")
@@ -109,6 +109,8 @@ export const sessionMessageQueues = sqliteTable(
   ],
 );
 
+const QUEUE_ENTRY_STATES = ["queued", "sending", "steering", "acceptance_unknown"] as const;
+
 export const sessionMessageQueueEntries = sqliteTable(
   "session_message_queue_entries",
   {
@@ -116,9 +118,7 @@ export const sessionMessageQueueEntries = sqliteTable(
     ...queueKeyColumns(),
     position: integer("position").notNull(),
     queuedAt: text("queued_at").notNull(),
-    state: text("state", {
-      enum: ["queued", "sending", "steering", "acceptance_unknown"],
-    }).notNull(),
+    state: text("state", { enum: QUEUE_ENTRY_STATES }).notNull(),
     partsJson: text("parts_json").notNull(),
     error: text("error"),
     unknownMessageId: text("unknown_message_id"),
@@ -129,9 +129,6 @@ export const sessionMessageQueueEntries = sqliteTable(
       columns: queueKey(table),
       foreignColumns: queueKey(sessionMessageQueues),
     }).onDelete("cascade"),
-    check(
-      "chk_queue_entry_state",
-      sql`${column(table.state)} in ('queued', 'sending', 'steering', 'acceptance_unknown')`,
-    ),
+    check("chk_queue_entry_state", enumCheck(table.state, QUEUE_ENTRY_STATES)),
   ],
 );

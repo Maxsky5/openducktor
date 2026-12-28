@@ -21,6 +21,7 @@ import {
   insertLegacyTask,
   readDrizzleMigrationRows,
   readTableNames,
+  saveArtifact,
 } from "./sqlite-task-store-test-support";
 
 const cleanups = new Set<() => Promise<void>>();
@@ -63,9 +64,6 @@ const openFixtureDatabase = (databasePath: string) => {
 const KEPT_TASK_COLUMNS =
   "id, title, description, status, issue_type, priority, labels_json, agent_sessions_json, target_branch_json, pull_request_json, source_provider_id, source_scope, source_id, source_number, source_url, direct_merge_json, created_at_ms, updated_at_ms";
 
-const createLegacyStore = (databasePath: string, migrationCount = 7) =>
-  createLegacyTaskStore(databasePath, migrationCount);
-
 const createLegacyDatabasePath = async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "odt-legacy-artifacts-"));
   cleanups.add(() => rm(directory, { recursive: true, force: true }));
@@ -86,7 +84,7 @@ const normalizeLegacyArtifacts = (databasePath: string) =>
 describe("task artifact migration", () => {
   test("preserves every legacy revision, exact Markdown, null fields and provenance without changing tasks", async () => {
     const databasePath = await createLegacyDatabasePath();
-    await createLegacyStore(databasePath);
+    await createLegacyTaskStore(databasePath, 7);
     insertLegacyTask({ databasePath, taskId: "legacy", status: "human_review" });
     const database = openFixtureDatabase(databasePath);
     const rows = [
@@ -185,7 +183,7 @@ describe("task artifact migration", () => {
 
   test("adds unique task-local codes without changing existing artifact bytes, history or provenance", async () => {
     const databasePath = await createLegacyDatabasePath();
-    await createLegacyStore(databasePath, 8);
+    await createLegacyTaskStore(databasePath, 8);
     for (const taskId of ["legacy-a", "legacy-b"]) insertLegacyTask({ databasePath, taskId });
     const columns =
       "artifact_id, task_id, classification, workflow_kind, revision, name, markdown, format, verdict, source_tool, updated_by, updated_at_ms, content, file_name, media_type, byte_size";
@@ -322,7 +320,7 @@ describe("task artifact migration", () => {
 
   test("rolls back a failed copy and keeps the old table and migration ledger", async () => {
     const databasePath = await createLegacyDatabasePath();
-    await createLegacyStore(databasePath);
+    await createLegacyTaskStore(databasePath, 7);
     insertLegacyTask({ databasePath, taskId: "legacy" });
     const database = openFixtureDatabase(databasePath);
     database.exec("PRAGMA ignore_check_constraints = ON");
@@ -346,7 +344,7 @@ describe("task artifact migration", () => {
 
   test("rolls back a failed code migration without changing pre-code rows or the migration ledger", async () => {
     const databasePath = await createLegacyDatabasePath();
-    await createLegacyStore(databasePath, 8);
+    await createLegacyTaskStore(databasePath, 8);
     insertLegacyTask({ databasePath, taskId: "legacy" });
     const database = openFixtureDatabase(databasePath);
     database.exec("PRAGMA ignore_check_constraints = ON");
@@ -373,20 +371,7 @@ describe("task artifact repository", () => {
   test("uses indexed workflow history lookups for cards, metadata, and new revisions", async () => {
     const harness = await createTaskHarness();
     const { store, scope, databasePath } = harness;
-    await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# Spec",
-        code: "spec",
-      }),
-    );
+    await Effect.runPromise(saveArtifact(store, { ...scope, markdown: "# Spec", code: "spec" }));
     const queries: Array<{ sql: string; params: unknown[] }> = [];
     await Effect.runPromise(
       Effect.scoped(
@@ -411,18 +396,7 @@ describe("task artifact repository", () => {
           });
           yield* observedStore.getTask(scope);
           yield* observedStore.getTaskMetadata(scope);
-          yield* observedStore.saveWorkflowArtifact({
-            decide: (current) =>
-              Result.succeed({
-                status: current.status,
-                workflowId: "openducktor-spec-plan-build",
-              }),
-            sourceTool: "workflow_artifact_save",
-            updatedBy: "user",
-            ...scope,
-            markdown: "# Next spec",
-            code: "spec",
-          });
+          yield* saveArtifact(observedStore, { ...scope, markdown: "# Next spec", code: "spec" });
         }),
       ),
     );
@@ -465,58 +439,19 @@ describe("task artifact repository", () => {
     );
     const scope = { ...harness.scope, taskId: task.id };
     const reference = { ...scope, artifactId: workflowArtifactId(task.id, "spec") };
-    await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# First",
-        code: "spec",
-      }),
-    );
+    await Effect.runPromise(saveArtifact(store, { ...scope, markdown: "# First", code: "spec" }));
     const first = await Effect.runPromise(store.readArtifact(reference));
     expect(Buffer.from(first!.content).toString()).toBe("# First");
     expect((await Effect.runPromise(store.readArtifact(reference)))?.content).toEqual(
       first?.content,
     );
     await Effect.runPromise(store.clearTaskArtifacts(scope));
-    await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# Other",
-        code: "spec",
-      }),
-    );
+    await Effect.runPromise(saveArtifact(store, { ...scope, markdown: "# Other", code: "spec" }));
     const changed = await Effect.runPromise(store.readArtifact(reference));
     expect(changed?.artifact).toEqual(first?.artifact);
     expect(Buffer.from(changed!.content).toString()).toBe("# Other");
     await Effect.runPromise(store.clearTaskArtifacts(scope));
-    await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# First",
-        code: "spec",
-      }),
-    );
+    await Effect.runPromise(saveArtifact(store, { ...scope, markdown: "# First", code: "spec" }));
     expect((await Effect.runPromise(store.readArtifact(reference)))?.content).toEqual(
       first?.content,
     );
@@ -537,18 +472,7 @@ describe("task artifact repository", () => {
       store.createArtifact({ ...scope, ...file, name: "Other output" }),
     );
     await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# Workflow",
-        code: "spec",
-      }),
+      saveArtifact(store, { ...scope, markdown: "# Workflow", code: "spec" }),
     );
     const database = openFixtureDatabase(databasePath);
     try {
@@ -767,20 +691,7 @@ describe("task artifact repository", () => {
   test("rejects workflow and other-task mutations, and keeps closed task artifacts readable", async () => {
     const { store, scope } = await createTaskHarness();
     const free = await Effect.runPromise(store.createArtifact({ ...scope, ...file }));
-    await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# Spec",
-        code: "spec",
-      }),
-    );
+    await Effect.runPromise(saveArtifact(store, { ...scope, markdown: "# Spec", code: "spec" }));
     const workflowId = workflowArtifactId(scope.taskId, "spec");
     for (const mutate of [
       store.renameArtifact({ ...scope, artifactId: workflowId, name: "No" }),
@@ -829,52 +740,15 @@ describe("task artifact repository", () => {
         ?.content,
     ).toEqual(Buffer.from(file.content));
     await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# Manual edit",
-        code: "spec",
-      }),
+      saveArtifact(store, { ...scope, markdown: "# Manual edit", code: "spec" }),
     );
     expect((await Effect.runPromise(store.getTask(scope))).status).toBe("closed");
   });
 
   test("clears only QA on implementation reset, all artifacts on task reset, and cascades task deletion", async () => {
     const { store, scope, databasePath } = await createTaskHarness();
-    await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# Spec",
-        code: "spec",
-      }),
-    );
-    await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# Plan",
-        code: "plan",
-      }),
-    );
+    await Effect.runPromise(saveArtifact(store, { ...scope, markdown: "# Spec", code: "spec" }));
+    await Effect.runPromise(saveArtifact(store, { ...scope, markdown: "# Plan", code: "plan" }));
     for (const verdict of ["rejected", "approved"] as const)
       await Effect.runPromise(
         store.saveWorkflowArtifact({

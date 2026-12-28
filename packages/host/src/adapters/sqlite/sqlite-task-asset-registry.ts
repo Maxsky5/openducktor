@@ -11,7 +11,6 @@ import type {
 import type { TaskDescriptionAssetPersistencePort } from "../../ports/task-description-asset-persistence-port";
 import { getTaskRecord } from "./sqlite-task-card-read-model";
 import { insertTaskFromCreateInput } from "./sqlite-task-create";
-import { requireTaskRow } from "./sqlite-task-queries";
 import type { SqliteTaskRepositoryContextProvider } from "./sqlite-task-repository-context";
 import { type HostDatabaseSession, taskAssets, tasks } from "./sqlite-host-database-schema";
 import { commitTaskMutation } from "./sqlite-task-mutation";
@@ -23,15 +22,10 @@ export type CreateSqliteTaskAssetRegistryInput = {
   now?: () => Date;
 };
 
-const toRecord = (row: typeof taskAssets.$inferSelect): TaskAssetRecord => ({
-  id: row.id,
-  taskId: row.taskId,
-  scope: row.scope,
-  originalName: row.originalName,
-  mediaType: row.mediaType,
-  byteSize: row.byteSize,
-  createdAt: row.createdAt,
-});
+const toRecord = ({
+  workspaceId: _workspaceId,
+  ...record
+}: typeof taskAssets.$inferSelect): TaskAssetRecord => record;
 
 const insertAssets = (
   session: HostDatabaseSession,
@@ -45,18 +39,9 @@ const insertAssets = (
   return session
     .execute(
       (database) =>
-        database.insert(taskAssets).values(
-          assets.map((asset) => ({
-            workspaceId,
-            id: asset.id,
-            taskId,
-            scope: asset.scope,
-            originalName: asset.originalName,
-            mediaType: asset.mediaType,
-            byteSize: asset.byteSize,
-            createdAt: asset.createdAt,
-          })),
-        ),
+        database
+          .insert(taskAssets)
+          .values(assets.map((asset) => ({ ...asset, workspaceId, taskId }))),
       "sqliteTaskAssetRegistry.insertAssets",
     )
     .pipe(Effect.asVoid);
@@ -168,17 +153,6 @@ export const createSqliteTaskAssetRegistry = ({
             "sqliteTaskAssetRegistry.listAssets.select",
           )
           .pipe(Effect.map((rows) => rows.map(toRecord))),
-      );
-    },
-    registerAssets(input) {
-      return withDatabase(input, "sqliteTaskAssetRegistry.registerAssets", (context) =>
-        commitTaskMutation(context, "sqliteTaskAssetRegistry.registerAssets", (transaction) =>
-          Effect.gen(function* () {
-            yield* requireTaskRow(transaction, context.workspaceId, input.taskId);
-            yield* insertAssets(transaction, context.workspaceId, input.taskId, input.assets);
-            return { value: undefined, taskId: input.taskId };
-          }),
-        ),
       );
     },
     createTaskWithDescriptionAssets(input) {

@@ -111,6 +111,7 @@ import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { workspaceCheckoutCatalog } from "./test-support/workspace-checkout-catalog";
 import type { MachinePathsPort } from "../../ports/machine-paths-port";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 
 type SeedSessionInput = {
   workspaceId: string;
@@ -1024,10 +1025,7 @@ describe("host-owned Workspace Session lifecycle", () => {
 
   test("archives a detached import after its worktree is removed outside the app", async () => {
     const h = setup();
-    const session: WorkspaceSession = {
-      id: "detached-import",
-      runnerId: TEST_RUNNER_ID,
-      runtimeKind: "opencode",
+    const session = workspaceSessionRecord("detached-import", {
       externalSessionId: "native-detached",
       executionTarget: {
         kind: "local_worktree",
@@ -1035,15 +1033,8 @@ describe("host-owned Workspace Session lifecycle", () => {
         branchName: null,
         worktreeState: "present",
       },
-      roleSnapshot: null,
-      selectedModel: null,
-      generatedTitle: null,
       manualTitle: "Detached import",
-      targetBranch: null,
-      createdAt: 1,
-      updatedAt: 1,
-      archivedAt: null,
-    };
+    });
     await Effect.runPromise(
       h.dependencies.store.create({
         workspaceId: "fairnest",
@@ -3284,22 +3275,12 @@ describe("host-owned Workspace Session lifecycle", () => {
     const h = setup({ sessionMcp });
     const draftStore = createSqliteWorkspaceSessionStore(database);
     const scope = { workspaceId: "fairnest" };
-    const baseSession: WorkspaceSession = {
-      id: "mixed-overrides",
-      runnerId: TEST_RUNNER_ID,
-      runtimeKind: "opencode",
-      externalSessionId: null,
+    const baseSession = workspaceSessionRecord("mixed-overrides", {
       executionTarget: { kind: "local_repo_root", workingDirectory: database.repoPath },
-      targetBranch: null,
-      selectedModel: null,
-      roleSnapshot: null,
-      generatedTitle: null,
-      manualTitle: null,
       mcpServerOverrides: { removedServer: false, github: false },
       createdAt: 100,
       updatedAt: 100,
-      archivedAt: null,
-    };
+    });
 
     // Start reconciles stale saved overrides while keeping fail-mode runtime plan for valid ones.
     await Effect.runPromise(draftStore.create({ ...scope, session: baseSession }));

@@ -1,6 +1,6 @@
 import { BUILTIN_TASK_ASSIGNMENT } from "../../application/tasks/task-workflows";
 import { afterEach, describe, expect, test } from "bun:test";
-import { Cause, Effect, Exit } from "effect";
+import { Effect, Exit } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { TaskAssetError } from "../../effect/task-asset-error";
 import { createSqliteTaskAssetRegistry } from "./sqlite-task-asset-registry";
@@ -69,21 +69,16 @@ describe("SQLite task asset registry", () => {
     const registry = createSqliteTaskAssetRegistry({
       contextProvider: harness.contextProvider,
     });
+    const firstId = "550e8400-e29b-41d4-a716-446655440000";
+    const secondId = "550e8400-e29b-41d4-a716-446655440001";
+
     const task = await Effect.runPromise(
-      harness.store.createTask({
+      registry.createTaskWithDescriptionAssets({
         ...harness.scope,
         status: "open",
         workflow: BUILTIN_TASK_ASSIGNMENT,
         task: { title: "Assets", issueType: "task", priority: 2 },
-      }),
-    );
-    const firstId = "550e8400-e29b-41d4-a716-446655440000";
-    const secondId = "550e8400-e29b-41d4-a716-446655440001";
-
-    await Effect.runPromise(
-      registry.registerAssets({
-        ...harness.scope,
-        taskId: task.id,
+        prepareFiles: () => Effect.void,
         assets: [
           {
             id: firstId,
@@ -171,22 +166,19 @@ describe("SQLite task asset registry", () => {
       }),
     );
 
-    const exit = await Effect.runPromiseExit(
-      registry.updateTaskWithDescriptionAssets({
-        ...harness.scope,
-        taskId: task.id,
-        expectedTask: task,
-        expectedAssetIds: [],
-        patch: { description: "Stale save" },
-        insertAssets: [],
-        removeAssetIds: [],
-      }),
+    const failure = await Effect.runPromise(
+      Effect.flip(
+        registry.updateTaskWithDescriptionAssets({
+          ...harness.scope,
+          taskId: task.id,
+          expectedTask: task,
+          expectedAssetIds: [],
+          patch: { description: "Stale save" },
+          insertAssets: [],
+          removeAssetIds: [],
+        }),
+      ),
     );
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isSuccess(exit)) {
-      throw new Error("Expected a stale update to fail.");
-    }
-    const failure = exit.cause.reasons.filter(Cause.isFailReason).map((reason) => reason.error)[0];
     expect(failure).toBeInstanceOf(TaskAssetError);
     expect(failure).toMatchObject({
       _tag: "TaskAssetError",

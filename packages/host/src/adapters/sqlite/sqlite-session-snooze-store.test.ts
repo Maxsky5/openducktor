@@ -1,9 +1,8 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { AgentChatRef, WorkspaceSession } from "@openducktor/contracts";
+import type { AgentChatRef } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createSqliteSessionSnoozeStore } from "./sqlite-session-snooze-store";
 import {
   createSqliteTaskStoreHarness,
@@ -11,25 +10,18 @@ import {
   type SqliteTaskStoreTestHarness,
 } from "./sqlite-task-store-test-support";
 import { createSqliteWorkspaceSessionStore } from "./sqlite-workspace-session-store";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 
 const run = Effect.runPromise;
 type TaskChat = Extract<AgentChatRef, { kind: "task_session" }>;
 const first = createAgentSessionRecord({ externalSessionId: "build-1", role: "build" });
-const chatSession: WorkspaceSession = {
-  id: "chat-1",
-  runnerId: TEST_RUNNER_ID,
+const chatSession = workspaceSessionRecord("chat-1", {
   runtimeKind: "codex",
   externalSessionId: "chat-native",
-  roleSnapshot: null,
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repos/Fair Nest" },
-  selectedModel: null,
-  targetBranch: null,
-  manualTitle: null,
   generatedTitle: "Review the cache",
-  archivedAt: null,
-  createdAt: 1,
   updatedAt: 2,
-};
+});
 
 describe("saved session snoozes", () => {
   let h: SqliteTaskStoreTestHarness;

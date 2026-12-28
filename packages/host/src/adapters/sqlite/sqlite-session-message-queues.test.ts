@@ -17,14 +17,13 @@ import { BUILTIN_TASK_ASSIGNMENT } from "../../application/tasks/task-workflows"
 import { type HostError, toHostOperationError } from "../../effect/host-errors";
 import { AgentSessionBusyError } from "../../ports/agent-session-send-error";
 import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
-import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { createLocalAttachmentAdapter } from "../attachments/local-attachment-adapter";
 import { createSqliteTaskRepository } from "./sqlite-task-repository";
 import { createSqliteHostDatabaseManager } from "./sqlite-task-repository-context";
 import {
   createSqliteTaskStoreHarness,
-  openHostDatabaseTestConnection,
   insertRawTask,
+  createTestHostDatabaseManager,
 } from "./sqlite-task-store-test-support";
 import type { ClearedQueues } from "../../ports/session-message-queue-store-port";
 import { createSqliteSessionMessageQueueStore } from "./sqlite-session-message-queue-store";
@@ -117,11 +116,7 @@ test.each([false, true])(
       let beforeCommit: Effect.Effect<void, HostError> = Effect.void;
       const dispatch = Effect.runSync(Deferred.make<void>());
       const open = async () => {
-        const manager = createSqliteHostDatabaseManager({
-          configDir: fixture.configDir,
-          taskWorkflows: builtinTaskWorkflows,
-          openConnection: openHostDatabaseTestConnection,
-        });
+        const manager = createTestHostDatabaseManager(fixture.configDir);
         managers.push(manager);
         const tasks = createSqliteTaskRepository({ contextProvider: manager.withDatabase });
         const background: Effect.Effect<void, HostError>[] = [];

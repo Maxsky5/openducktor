@@ -1,11 +1,22 @@
 import type { DirectMergeRecord, PullRequest } from "@openducktor/contracts";
+import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { parseZonedIsoInstant } from "../../domain/iso-instant";
 import { HostValidationError } from "../../effect/host-errors";
-import type { taskDirectMerges, taskPullRequests } from "./sqlite-host-database-schema";
+import { taskDirectMerges, taskPullRequests, tasks } from "./sqlite-host-database-schema";
 
 type PullRequestRow = typeof taskPullRequests.$inferSelect;
 type DirectMergeRow = typeof taskDirectMerges.$inferSelect;
+
+/** The join conditions of the delivery rows of a task. */
+export const pullRequestOfTask = and(
+  eq(taskPullRequests.workspaceId, tasks.workspaceId),
+  eq(taskPullRequests.taskId, tasks.id),
+);
+export const directMergeOfTask = and(
+  eq(taskDirectMerges.workspaceId, tasks.workspaceId),
+  eq(taskDirectMerges.taskId, tasks.id),
+);
 
 /** Delivery dates come from Git providers. Precision below one millisecond has no use here. */
 const deliveryInstant = (

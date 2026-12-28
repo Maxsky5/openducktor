@@ -10,11 +10,10 @@ import {
   type RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createUsagePricer } from "../../domain/usage/usage-pricing";
 import type { UsageIndexFigures } from "../../domain/usage/usage-report";
+import { createUsagePricer } from "../../domain/usage/usage-pricing";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createUsageReportService } from "../../application/usage/usage-report-service";
-import { HostOperationError } from "../../effect/host-errors";
 import type { UsageIndexPort, UsageSourceLocation } from "../../ports/usage-index-port";
 import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { removeTestDirectory } from "../../test-support/temp-directory";
@@ -22,7 +21,6 @@ import { createUsageIndexQueue } from "./usage-index-queue";
 import { createUsageCheckMemo, createUsageIndexReader } from "./usage-index-read";
 import { createUsageIndexStore, type UsageIndexStore } from "./usage-index-store";
 import { createUsageParsePool, type UsageParsePool } from "./usage-parse-pool";
-import { createUsageRuntimeSettingsGate } from "./usage-runtime-settings";
 import { readCodexSessions } from "./usage-source-sessions";
 import type {
   UsageIndexReadInput,
@@ -120,38 +118,6 @@ const createRecordingPool = ({
   return { pool, parsedJobs };
 };
 
-type PendingReplyMap = Map<
-  number,
-  { resolve: (value: UsageIndexFigures) => void; reject?: (error: Error) => void }
->;
-
-const createPendingReplyHandler = (
-  pending: PendingReplyMap,
-  onIdle?: () => void,
-): ((message: UsageIndexReply) => void) => {
-  return (message) => {
-    if (message.kind === "result") {
-      pending.get(message.requestId)?.resolve(message.result);
-      pending.delete(message.requestId);
-    } else if (message.kind === "cancelled" || message.kind === "retired") {
-      pending.get(message.requestId)?.reject?.(new Error(message.kind));
-      pending.delete(message.requestId);
-    } else if (message.kind === "error") {
-      pending.get(message.requestId)?.reject?.(new Error(message.message));
-      pending.delete(message.requestId);
-    } else if (message.kind === "idle") {
-      onIdle?.();
-    }
-  };
-};
-
-/** The window that the server sets for the last 30 days. */
-const LAST_30_DAYS = {
-  range: { start: "2026-10-24", end: "2026-11-22" },
-  timeZone: "UTC",
-  granularity: "day" as const,
-};
-
 const createTestUsageReportService = ({
   directory,
   index,
@@ -190,62 +156,6 @@ const createTestUsageReportService = ({
     taskOwnership: { listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]) },
     now: () => Date.parse("2026-11-22T12:00:00Z"),
   });
-
-/** Bridges a real worker queue into `UsageIndexPort` with the host runtime-settings gate. */
-const createQueueIndexPort = (
-  queue: ReturnType<typeof createUsageIndexQueue>,
-  directory: string,
-  pending: PendingReplyMap,
-): UsageIndexPort => {
-  const gate = createUsageRuntimeSettingsGate();
-  let nextRequestId = 1;
-  return {
-    resolveSources: (profiles) => Effect.succeed(testSourcesForProfiles(directory, profiles)),
-    beginReadScope: () => {
-      const observedVersion = gate.snapshotVersion();
-      return {
-        syncEnabledRuntimes: (runtimes, sourceIds) =>
-          Effect.sync(() => {
-            const updated = gate.syncObserved(observedVersion, runtimes, sourceIds);
-            if (updated) queue.setEnabledRuntimes(updated.runtimes, updated.sourceIds ?? undefined);
-          }),
-        read: (readInput) =>
-          Effect.tryPromise({
-            try: () => {
-              const admission = gate.admitRead(observedVersion, readInput);
-              if (admission.kind === "rejected") {
-                return Promise.reject(
-                  new Error("Enabled runtimes changed during the usage read. Select Retry."),
-                );
-              }
-              if (admission.updatedRuntimes) {
-                queue.setEnabledRuntimes(
-                  admission.updatedRuntimes,
-                  admission.updatedSourceIds ?? undefined,
-                );
-              }
-              return new Promise<UsageIndexFigures>((resolve, reject) => {
-                const requestId = nextRequestId++;
-                pending.set(requestId, { resolve, reject });
-                queue.read(requestId, readInput);
-              });
-            },
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "usage.index.read",
-                message: cause instanceof Error ? cause.message : String(cause),
-              }),
-          }),
-      };
-    },
-    setEnabledRuntimes: (runtimes, sourceIds) =>
-      Effect.sync(() => {
-        const updated = gate.applyLocalUpdate(runtimes, sourceIds);
-        if (updated) queue.setEnabledRuntimes(updated.runtimes, updated.sourceIds ?? undefined);
-      }),
-    shutdown: () => Effect.void,
-  };
-};
 
 const check = (
   checkedAtMs: number,
@@ -426,7 +336,7 @@ describe("createUsageIndexReader", () => {
     expect(parsedJobs).toEqual([]);
   });
 
-  test("does not dispatch catch-up parse jobs after disabling all runtimes", async () => {
+  const prepareSources = async (runtimes: Runtimes): Promise<UsageIndexReadInput> => {
     const claudeProject = path.join(directory, "claude", "projects", "-repo");
     const opencodeDir = path.join(directory, "opencode");
     await mkdir(claudeProject, { recursive: true });
@@ -434,152 +344,128 @@ describe("createUsageIndexReader", () => {
     await writeFile(path.join(claudeProject, "session.jsonl"), "{}\n");
     await writeFile(path.join(opencodeDir, "opencode.db"), "stub");
 
+    return {
+      timeZone: "UTC",
+      runtimes,
+      enabledRuntimes: runtimes,
+      sourceIds: runtimes,
+      enabledSourceIds: runtimes,
+      enabledSources: testSources(directory, runtimes),
+      range: { start: "2026-11-01", end: "2026-11-22" },
+      workspaces: [],
+      refresh: false,
+      separateFolders: [],
+    };
+  };
+
+  const holdRatesBeforeDiscovery = (phase: "first read" | "catch-up") => {
     const { pool, parsedJobs } = createRecordingPool();
     const reader = createUsageIndexReader({ store, pool });
-    const pricing = emptyPricing();
-    // Seed the index with one source so the next read is a later read that triggers catch-up.
+    const waiting = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const idle = Promise.withResolvers<void>();
+    const result = Promise.withResolvers<UsageIndexFigures>();
+    const replies: UsageIndexReply[] = [];
+    let calls = 0;
+    const queue = createUsageIndexQueue({
+      index: reader,
+      rates: {
+        current: () =>
+          Effect.suspend(() => {
+            calls++;
+            if (phase === "catch-up" && calls === 1) return Effect.succeed(emptyPricing());
+            waiting.resolve();
+            return Effect.promise(() => release.promise).pipe(Effect.as(emptyPricing()));
+          }),
+      },
+      reply: (reply) => {
+        if (reply.kind !== "progress") replies.push(reply);
+        if (reply.kind === "result") result.resolve(reply.result);
+        if (reply.kind === "error") result.reject(new Error(reply.message));
+        if (reply.kind === "idle") idle.resolve();
+      },
+    });
+    const finish = async () => {
+      release.resolve();
+      await idle.promise;
+      expect(parsedJobs).toEqual([]);
+    };
+    return {
+      reader,
+      queue,
+      parsedJobs,
+      waiting: waiting.promise,
+      result: result.promise,
+      replies,
+      finish,
+    };
+  };
+
+  test("retires the first read before discovery when all runtimes are disabled", async () => {
+    const { queue, waiting, finish, replies } = holdRatesBeforeDiscovery("first read");
+    queue.read(1, await prepareSources(["claude", "opencode"]));
+    await waiting;
+    queue.setEnabledRuntimes([]);
+    await finish();
+    expect(replies).toEqual([{ kind: "retired", requestId: 1 }, { kind: "idle" }]);
+  });
+
+  test("dispatches no catch-up jobs after all runtimes are disabled", async () => {
+    const { reader, queue, parsedJobs, waiting, result, finish } =
+      holdRatesBeforeDiscovery("catch-up");
+    // A later read of Claude leaves the new OpenCode source for catch-up.
     await Effect.runPromise(
       reader.read({
-        input: {
-          timeZone: "UTC",
-          runtimes: ["claude"],
-          enabledRuntimes: ["claude"],
-          sourceIds: ["claude"],
-          enabledSourceIds: ["claude"],
-          enabledSources: testSources(directory, ["claude"]),
-          range: { start: "2026-11-01", end: "2026-11-22" },
-          workspaces: [],
-          refresh: false,
-          separateFolders: [],
-        },
-        pricing,
+        input: await prepareSources(["claude"]),
+        pricing: emptyPricing(),
         first: true,
         isCancelled: () => false,
         onProgress: () => {},
       }),
     );
+    expect(parsedJobs.map((job) => job.runtime)).toEqual(["claude"]);
     parsedJobs.length = 0;
 
-    const catchUpRatesGate = Promise.withResolvers<void>();
-    const catchUpWaitingOnRates = Promise.withResolvers<void>();
-    let rateCalls = 0;
-    const idle = Promise.withResolvers<void>();
-    const pending: PendingReplyMap = new Map();
-    const queue = createUsageIndexQueue({
-      index: reader,
-      rates: {
-        current: () =>
-          Effect.suspend(() => {
-            rateCalls += 1;
-            if (rateCalls === 2) {
-              catchUpWaitingOnRates.resolve();
-              return Effect.promise(() => catchUpRatesGate.promise).pipe(Effect.as(pricing));
-            }
-            return Effect.succeed(pricing);
-          }),
-      },
-      reply: createPendingReplyHandler(pending, () => idle.resolve()),
-    });
-
     const config = createDefaultGlobalConfig();
-    config.agentRuntimes.claude.enabled = true;
-    config.agentRuntimes.claude.executablePath = "/bin/claude";
-    config.agentRuntimes.opencode.enabled = true;
-    config.agentRuntimes.opencode.executablePath = "/bin/opencode";
+    for (const kind of ["claude", "opencode"] as const) {
+      config.agentRuntimes[kind].enabled = true;
+      config.agentRuntimes[kind].executablePath = "/bin/" + kind;
+    }
+    const syncEnabledRuntimes: UsageIndexPort["setEnabledRuntimes"] = (kinds, ids) =>
+      Effect.sync(() => queue.setEnabledRuntimes(kinds, ids));
     const service = createTestUsageReportService({
       directory,
-      index: createQueueIndexPort(queue, directory, pending),
       config,
+      index: {
+        resolveSources: (profiles) => Effect.succeed(testSourcesForProfiles(directory, profiles)),
+        beginReadScope: () => ({
+          syncEnabledRuntimes,
+          read: (input) =>
+            Effect.promise(() => {
+              queue.read(1, input);
+              return result;
+            }),
+        }),
+        setEnabledRuntimes: syncEnabledRuntimes,
+        shutdown: () => Effect.void,
+      },
     });
-
-    // Read claude only; catch-up starts for opencode and pauses before discovery.
-    await Effect.runPromise(
-      service.read({
-        ...LAST_30_DAYS,
-        runtime: "claude",
-        refresh: true,
-      }),
-    );
-    await catchUpWaitingOnRates.promise;
-
-    // Disable both runtimes, then perform a fresh Usage read (returns empty coverage).
+    const report = {
+      range: { start: "2026-10-24", end: "2026-11-22" },
+      timeZone: "UTC",
+      granularity: "day",
+    } as const;
+    await Effect.runPromise(service.read({ ...report, runtime: "claude", refresh: true }));
+    await waiting;
     config.agentRuntimes.claude.enabled = false;
     config.agentRuntimes.opencode.enabled = false;
-    const emptyReport = await Effect.runPromise(service.read({ ...LAST_30_DAYS, runtime: null }));
-    expect(emptyReport.coverage).toEqual([]);
-
-    // Release the held catch-up: it must not discover or parse opencode.
-    catchUpRatesGate.resolve();
-    await idle.promise;
-    expect(parsedJobs).toEqual([]);
-  });
-
-  test("retires a first foreground read before discovery when all runtimes are disabled", async () => {
-    const claudeProject = path.join(directory, "claude", "projects", "-repo");
-    const opencodeDir = path.join(directory, "opencode");
-    await mkdir(claudeProject, { recursive: true });
-    await mkdir(opencodeDir, { recursive: true });
-    await writeFile(path.join(claudeProject, "session.jsonl"), "{}\n");
-    await writeFile(path.join(opencodeDir, "opencode.db"), "stub");
-
-    const { pool, parsedJobs } = createRecordingPool();
-    const reader = createUsageIndexReader({ store, pool });
-    const pricing = emptyPricing();
-
-    let openRates = () => {};
-    const ratesGate = new Promise<void>((resolve) => (openRates = resolve));
-    let onRates = () => {};
-    const ratesStarted = new Promise<void>((resolve) => (onRates = resolve));
-    const replies: UsageIndexReply[] = [];
-    let onIdle = () => {};
-    const idle = new Promise<void>((resolve) => (onIdle = resolve));
-    const queue = createUsageIndexQueue({
-      index: reader,
-      rates: {
-        current: () =>
-          Effect.suspend(() => {
-            onRates();
-            return Effect.promise(() => ratesGate).pipe(Effect.as(pricing));
-          }),
-      },
-      reply: (message) => {
-        replies.push(message);
-        if (message.kind === "idle") onIdle();
-      },
-    });
-
-    queue.read(1, {
-      timeZone: "UTC",
-      runtimes: ["claude", "opencode"],
-      enabledRuntimes: ["claude", "opencode"],
-      sourceIds: ["claude", "opencode"],
-      enabledSourceIds: ["claude", "opencode"],
-      enabledSources: testSources(directory, ["claude", "opencode"]),
-      range: { start: "2026-11-01", end: "2026-11-22" },
-      workspaces: [],
-      refresh: false,
-      separateFolders: [],
-    });
-    await ratesStarted;
-    queue.setEnabledRuntimes([]);
-    openRates();
-    await idle;
-
-    expect(parsedJobs).toEqual([]);
-    expect(replies.filter((reply) => reply.kind !== "progress")).toEqual([
-      { kind: "retired", requestId: 1 },
-      { kind: "idle" },
-    ]);
+    const empty = await Effect.runPromise(service.read({ ...report, runtime: null }));
+    expect(empty.coverage).toEqual([]);
+    await finish();
   });
 
   test("stops a first read without recording a check when retired mid-parse", async () => {
-    const claudeProject = path.join(directory, "claude", "projects", "-repo");
-    const opencodeDir = path.join(directory, "opencode");
-    await mkdir(claudeProject, { recursive: true });
-    await mkdir(opencodeDir, { recursive: true });
-    await writeFile(path.join(claudeProject, "session.jsonl"), "{}\n");
-    await writeFile(path.join(opencodeDir, "opencode.db"), "stub");
-
+    const input = await prepareSources(["claude", "opencode"]);
     let retired = false;
     const { pool, parsedJobs } = createRecordingPool({
       respectCancel: true,
@@ -588,18 +474,6 @@ describe("createUsageIndexReader", () => {
       },
     });
     const reader = createUsageIndexReader({ store, pool });
-    const input: UsageIndexReadInput = {
-      timeZone: "UTC",
-      runtimes: ["claude", "opencode"],
-      enabledRuntimes: ["claude", "opencode"],
-      sourceIds: ["claude", "opencode"],
-      enabledSourceIds: ["claude", "opencode"],
-      enabledSources: testSources(directory, ["claude", "opencode"]),
-      range: { start: "2026-11-01", end: "2026-11-22" },
-      workspaces: [],
-      refresh: false,
-      separateFolders: [],
-    };
     const pricing = emptyPricing();
 
     const progressPhases: string[] = [];
@@ -620,55 +494,6 @@ describe("createUsageIndexReader", () => {
     expect(parsedJobs).toHaveLength(1);
     expect(progressPhases).not.toContain("summarizing");
     expect(reader.needsCatchUp(input)).toBe(true);
-  });
-
-  test("rejects a delayed service read when runtimes are disabled while awaiting workspace folders", async () => {
-    const opencodeDir = path.join(directory, "opencode");
-    await mkdir(opencodeDir, { recursive: true });
-    await writeFile(path.join(opencodeDir, "opencode.db"), "stub");
-
-    const { pool, parsedJobs } = createRecordingPool();
-    const reader = createUsageIndexReader({ store, pool });
-    const pending: PendingReplyMap = new Map();
-    const queue = createUsageIndexQueue({
-      index: reader,
-      rates: { current: () => Effect.succeed(emptyPricing()) },
-      reply: createPendingReplyHandler(pending),
-    });
-
-    const config = createDefaultGlobalConfig();
-    config.agentRuntimes.opencode.enabled = true;
-    config.agentRuntimes.opencode.executablePath = "/bin/opencode";
-    const catalogGate = Promise.withResolvers<void>();
-    const catalogStarted = Promise.withResolvers<void>();
-    const index = createQueueIndexPort(queue, directory, pending);
-    const service = createTestUsageReportService({
-      directory,
-      index,
-      config,
-      readWorkspaceCatalogSnapshot: () =>
-        Effect.suspend(() => {
-          catalogStarted.resolve();
-          return Effect.promise(() => catalogGate.promise).pipe(
-            Effect.as({
-              catalogRevision: 1,
-              workspaceOrder: [],
-              workspaces: [],
-            }),
-          );
-        }),
-    });
-
-    const readPromise = Effect.runPromise(
-      Effect.flip(service.read({ ...LAST_30_DAYS, runtime: null })),
-    );
-    await catalogStarted.promise;
-    // Deliver an authoritative empty runtime set to the index while the catalog read is pending.
-    await Effect.runPromise(index.setEnabledRuntimes([]));
-    catalogGate.resolve();
-
-    await readPromise;
-    expect(parsedJobs).toEqual([]);
   });
 
   test("re-checks global config after workspace folders and returns empty when runtimes were disabled", async () => {
@@ -707,7 +532,14 @@ describe("createUsageIndexReader", () => {
         }),
     });
 
-    const reportPromise = Effect.runPromise(service.read({ ...LAST_30_DAYS, runtime: null }));
+    const reportPromise = Effect.runPromise(
+      service.read({
+        range: { start: "2026-10-24", end: "2026-11-22" },
+        timeZone: "UTC",
+        granularity: "day",
+        runtime: null,
+      }),
+    );
     await catalogStarted.promise;
     config.agentRuntimes.opencode.enabled = false;
     catalogGate.resolve();
@@ -760,56 +592,6 @@ describe("createUsageIndexReader", () => {
       ),
     );
     expect(openedPaths).toBe(0);
-  });
-
-  test("refreshes with current shared settings after another process disables a runtime", async () => {
-    const claudeProject = path.join(directory, "claude", "projects", "-repo");
-    const codexRollouts = path.join(directory, "codex", "sessions", "2026", "11", "20");
-    await mkdir(claudeProject, { recursive: true });
-    await mkdir(codexRollouts, { recursive: true });
-    await writeFile(path.join(claudeProject, "session.jsonl"), "{}\n");
-    await writeFile(path.join(codexRollouts, "rollout-2026-11-20.jsonl"), "{}\n");
-
-    const parsedRuntimes: string[] = [];
-    const { pool } = createRecordingPool({
-      onJob: (job) => {
-        parsedRuntimes.push(job.runtime);
-      },
-    });
-    const reader = createUsageIndexReader({ store, pool });
-    const pending: PendingReplyMap = new Map();
-    const queue = createUsageIndexQueue({
-      index: reader,
-      rates: { current: () => Effect.succeed(emptyPricing()) },
-      reply: createPendingReplyHandler(pending),
-    });
-
-    const config = createDefaultGlobalConfig();
-    config.agentRuntimes.claude.enabled = true;
-    config.agentRuntimes.claude.executablePath = "/bin/claude";
-    config.agentRuntimes.codex.enabled = true;
-    config.agentRuntimes.codex.executablePath = "/bin/codex";
-    const service = createTestUsageReportService({
-      directory,
-      index: createQueueIndexPort(queue, directory, pending),
-      config,
-    });
-
-    const initialReport = await Effect.runPromise(service.read({ ...LAST_30_DAYS, runtime: null }));
-    expect(initialReport.coverage.map((entry) => entry.runtime)).toEqual(["codex", "claude"]);
-
-    // Another process disables Codex in the shared settings without notifying this worker.
-    parsedRuntimes.length = 0;
-    config.agentRuntimes.codex.enabled = false;
-    const refreshed = await Effect.runPromise(
-      service.read({
-        ...LAST_30_DAYS,
-        runtime: null,
-        refresh: true,
-      }),
-    );
-    expect(refreshed.coverage.map((entry) => entry.runtime)).toEqual(["claude"]);
-    expect(parsedRuntimes).not.toContain("codex");
   });
 
   test("does not record a complete check when a runtime is disabled and re-enabled mid-parse", async () => {

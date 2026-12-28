@@ -23,11 +23,11 @@ import type {
   BrowserTabStorePort,
 } from "../../../ports/browser-tab-store-port";
 import { createBrowserEngineTestDouble } from "../../../test-support/browser-engine-test-double";
-import { workspaceSessionRecord } from "../../terminals/test-support/terminal-service-harness";
 import { createBrowserOwnerAccess } from "../browser-owner-access";
 import { createBrowserService } from "../browser-service";
 import { taskCardFixture } from "../../../test-support/task-card-fixture";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { workspaceSessionRecord } from "../../../test-support/workspace-session-fixture";
 
 export const taskOwner: Extract<BrowserTabOwner, { kind: "task" }> = {
   kind: "task",
@@ -165,13 +165,11 @@ export const createBrowserServiceHarness = (
                   message: `Workspace Session ${sessionId} was not found.`,
                 }),
               )
-            : Effect.succeed({
-                ...workspaceSessionRecord(sessionId, {
-                  kind: "local_repo_root",
-                  workingDirectory: "/repo",
+            : Effect.succeed(
+                workspaceSessionRecord(sessionId, {
+                  archivedAt: archived.has(sessionId) ? 2 : null,
                 }),
-                archivedAt: archived.has(sessionId) ? 2 : null,
-              }),
+              ),
       },
     }),
     stageImage: () => Effect.succeed({ path: "/tmp/annotation.png" }),

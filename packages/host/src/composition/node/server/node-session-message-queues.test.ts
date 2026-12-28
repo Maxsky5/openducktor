@@ -3,11 +3,10 @@ import { expect, test } from "bun:test";
 import { Deferred, Effect } from "effect";
 import { createHostEventBus } from "../../../events/host-event-bus";
 import { createSqliteSessionMessageQueueStore } from "../../../adapters/sqlite/sqlite-session-message-queue-store";
-import { createSqliteHostDatabaseManager } from "../../../adapters/sqlite/sqlite-task-repository-context";
 import {
   createSqliteTaskStoreHarness,
   insertRawTask,
-  openHostDatabaseTestConnection,
+  createTestHostDatabaseManager,
 } from "../../../adapters/sqlite/sqlite-task-store-test-support";
 import {
   foregroundEnd,
@@ -16,18 +15,13 @@ import {
 } from "../../../application/agent-sessions/test-support/agent-message-delivery-harness";
 import { createAgentSessionRecord } from "../../../ports/task-store-port-contract-fixtures";
 import { inMemoryQueuePersistence } from "../../../application/agent-sessions/test-support/in-memory-queue-persistence";
-import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
 import { createNodeSessionMessageQueues } from "./node-session-message-queues";
 
 test.each(["pause", "dispatch"] as const)(
   "logs a failed queue %s write without calling the host shutdown reporter",
   async (operation) => {
     const fixture = await createSqliteTaskStoreHarness({ workspaceId: ref.workspaceId });
-    const databaseManager = createSqliteHostDatabaseManager({
-      configDir: fixture.configDir,
-      taskWorkflows: builtinTaskWorkflows,
-      openConnection: openHostDatabaseTestConnection,
-    });
+    const databaseManager = createTestHostDatabaseManager(fixture.configDir);
     const reported = Deferred.makeUnsafe<{ kind: "log" | "fatal"; message: string }>();
     let sends = 0;
     const ports: Parameters<typeof createNodeSessionMessageQueues>[0] = {

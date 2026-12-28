@@ -78,17 +78,9 @@ export const createNodeTaskAssetFilePort = (
         matches.push(candidate);
       }
     }
-    if (matches.length !== 1) {
-      throw new Error(
-        matches.length === 0
-          ? "Task asset quarantine was not found."
-          : "Task asset quarantine ID exists under more than one owner.",
-      );
-    }
-    const [match] = matches;
-    if (!match) {
-      throw new Error("Task asset quarantine was not found.");
-    }
+    const [match, duplicate] = matches;
+    if (!match) throw new Error("Task asset quarantine was not found.");
+    if (duplicate) throw new Error("Task asset quarantine ID exists under more than one owner.");
     return match;
   };
   const readQuarantineManifest = (quarantineId: string) =>
@@ -126,9 +118,7 @@ export const createNodeTaskAssetFilePort = (
         removeWorkspaceTaskAssetData({
           durableRoot,
           legacyQuarantineFiles,
-          ownedStagingRoot,
           ownerState,
-          quarantineFiles,
           quarantineFilesForRoot,
           workspaceId,
         }),
@@ -271,7 +261,6 @@ export const createNodeTaskAssetFilePort = (
           const to = path.join(root, assetId);
           yield* tryPromise(
             async () => {
-              await files.ensureDirectory(root);
               await files.move(from, to);
               moves.push({ from, to });
             },
@@ -352,18 +341,13 @@ export const createNodeTaskAssetFilePort = (
           promotedAssetIds: [],
         };
         yield* writeQuarantineManifest(manifest);
-        yield* tryPromise(
-          async () => {
-            await files.move(taskRoot, to);
-          },
-          {
-            operation: "delete",
-            code: "quarantine",
-            phase: "quarantine_task_directory",
-            message: `Failed to quarantine task assets for ${input.taskId}.`,
-            taskId: input.taskId,
-          },
-        );
+        yield* tryPromise(() => files.move(taskRoot, to), {
+          operation: "delete",
+          code: "quarantine",
+          phase: "quarantine_task_directory",
+          message: `Failed to quarantine task assets for ${input.taskId}.`,
+          taskId: input.taskId,
+        });
         return quarantineId;
       });
     },

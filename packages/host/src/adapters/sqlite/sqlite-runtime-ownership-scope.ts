@@ -40,8 +40,7 @@ export const assertRuntimeOwnershipScope = (
     const ids = scope.workspaces.map(({ workspaceId }) => workspaceId);
     if (
       metadata[0]?.catalogRevision !== scope.catalogRevision ||
-      !scope.workspaces.some(({ workspaceId }) => workspaceId === target.workspaceId) ||
-      new Set(ids).size !== ids.length
+      !scope.workspaces.some(({ workspaceId }) => workspaceId === target.workspaceId)
     )
       return yield* scopeChanged();
     const rows = yield* session.execute(
@@ -52,12 +51,7 @@ export const assertRuntimeOwnershipScope = (
           .where(inArray(workspaces.workspaceId, sqliteValues(ids))),
       "runtimeOwnership.workspaces",
     );
-    if (
-      rows.length !== ids.length ||
-      scope.workspaces.some(
-        (expected) => !rows.some((row) => row.workspaceId === expected.workspaceId),
-      )
-    )
-      return yield* scopeChanged();
+    // Each row has another ID, so an ID without a row and a repeated ID both give fewer rows.
+    if (rows.length !== ids.length) return yield* scopeChanged();
     return ids;
   });

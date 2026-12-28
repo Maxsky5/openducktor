@@ -1,26 +1,21 @@
 import { BUILTIN_TASK_ASSIGNMENT } from "../../application/tasks/task-workflows";
-import { builtinTaskWorkflows } from "../../test-support/task-workflows";
-import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { mkdir, rm } from "node:fs/promises";
-import path from "node:path";
 import {
   type AgentSessionHistoryMessage,
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   type WorkspaceSession,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import {
-  createSqliteHostDatabaseManager,
-  type WorkspaceDatabaseScope,
-} from "./sqlite-task-repository-context";
+import { type WorkspaceDatabaseScope } from "./sqlite-task-repository-context";
 import {
   createSqliteTaskStoreHarness,
   insertRawTask,
   type SqliteTaskStoreTestHarness,
-  openHostDatabaseTestConnection,
+  createTestHostDatabaseManager,
+  execLegacyMigration,
 } from "./sqlite-task-store-test-support";
 import { createSqliteWorkspaceSessionStore } from "./sqlite-workspace-session-store";
 import { createSqliteRuntimeHandoffStore } from "./sqlite-runtime-handoffs";
@@ -200,9 +195,7 @@ describe("SQLite Workspace Session store", () => {
     ]);
   });
 
-  test("ownership reads include archived history beyond the UI limit after a closed root disappears", async () => {
-    const repoPath = path.join(harness.configDir, "owner-repo");
-    await mkdir(repoPath);
+  test("ownership reads include archived history beyond the UI limit after the workspace closes", async () => {
     const ownerRef = { workspaceId: "closed-owner" };
     const workspaceScope = {
       ...ownerRef,
@@ -238,11 +231,7 @@ describe("SQLite Workspace Session store", () => {
           }),
       },
     });
-    const manager = createSqliteHostDatabaseManager({
-      taskWorkflows: builtinTaskWorkflows,
-      configDir: harness.configDir,
-      openConnection: openHostDatabaseTestConnection,
-    });
+    const manager = createTestHostDatabaseManager(harness.configDir);
     const admit = (scope: WorkspaceDatabaseScope) =>
       admission
         .resolveTaskStoreAccess({ ...scope, access: scope.access ?? "open" })
@@ -295,10 +284,6 @@ describe("SQLite Workspace Session store", () => {
           }),
         ),
       ).rejects.toThrow("Workspace is closed");
-      await rm(repoPath, { recursive: true });
-      await expect(Effect.runPromise(repository.listActive(workspaceScope))).rejects.toThrow(
-        "closed",
-      );
       expect(
         await Effect.runPromise(
           repository.listForWorktreeOwnership({ ...ownershipRead, runnerId: "other-runner" }),
@@ -653,11 +638,7 @@ describe("SQLite Workspace Session store", () => {
       const session = makeSession();
       if (draft) session.externalSessionId = null;
       await Effect.runPromise(store().create({ ...scope(), session }));
-      const reopened = createSqliteHostDatabaseManager({
-        taskWorkflows: builtinTaskWorkflows,
-        configDir: harness.configDir,
-        openConnection: openHostDatabaseTestConnection,
-      });
+      const reopened = createTestHostDatabaseManager(harness.configDir);
       try {
         expect(
           await Effect.runPromise(
@@ -706,18 +687,12 @@ describe("SQLite Workspace Session store", () => {
 
   test("migrates existing workspace sessions without changing rows or indexes", async () => {
     using database = new Database(":memory:");
-    database.exec(
-      await Bun.file(new URL("./drizzle/0002_workspace_sessions.sql", import.meta.url)).text(),
-    );
+    await execLegacyMigration(database, "0002_workspace_sessions.sql");
     database.exec(
       "INSERT INTO workspace_sessions VALUES ('existing', 'codex', 'native-existing', '{}', NULL, NULL, 'Title', 'Manual', 10, 20, 30)",
     );
     const original = database.query("SELECT * FROM workspace_sessions").all();
-    database.exec(
-      await Bun.file(
-        new URL("./drizzle/0003_workspace_session_drafts.sql", import.meta.url),
-      ).text(),
-    );
+    await execLegacyMigration(database, "0003_workspace_session_drafts.sql");
     expect(database.query("SELECT * FROM workspace_sessions").all()).toEqual(original);
     expect(
       database
@@ -1027,16 +1002,12 @@ describe("SQLite Workspace Session store", () => {
         "0003_workspace_session_drafts.sql",
         "0005_session_activity.sql",
       ])
-        database.exec(await Bun.file(new URL(`./drizzle/${migration}`, import.meta.url)).text());
+        await execLegacyMigration(database, migration);
       database.exec(
         "INSERT INTO workspace_sessions VALUES ('old', 'codex', 'native', '{}', NULL, NULL, 'Title', NULL, 10, 20, NULL, 30)",
       );
       const before = database.query("SELECT * FROM workspace_sessions").get();
-      database.exec(
-        await Bun.file(
-          new URL("./drizzle/0006_workspace_session_target_branch.sql", import.meta.url),
-        ).text(),
-      );
+      await execLegacyMigration(database, "0006_workspace_session_target_branch.sql");
       expect(database.prepare("SELECT * FROM workspace_sessions").get()).toEqual({
         ...before!,
         target_branch_json: null,

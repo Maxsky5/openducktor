@@ -36,9 +36,4 @@ export type TaskAssetRegistryPort = {
     taskId: string;
     scope: TaskAssetScope;
   }): Effect.Effect<TaskAssetRecord[], TaskStoreError>;
-  registerAssets(input: {
-    workspaceId: string;
-    taskId: string;
-    assets: NewTaskAssetRecord[];
-  }): Effect.Effect<void, TaskStoreError>;
 };

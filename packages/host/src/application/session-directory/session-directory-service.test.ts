@@ -12,6 +12,7 @@ import {
   createSessionDirectory,
   type SessionDirectoryDependencies,
 } from "./session-directory-service";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 
 const createTestDirectory = (overrides: Partial<SessionDirectoryDependencies> = {}) =>
   createSessionDirectory({
@@ -46,22 +47,13 @@ const record = (
   return value;
 };
 
-const chat = (id: string, overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
-  id,
-  runtimeKind: "codex",
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: `native-${id}`,
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1,
-  updatedAt: Date.parse("2026-12-01T00:00:00Z"),
-  archivedAt: null,
-  ...overrides,
-});
+const chat = (id: string, overrides: Partial<WorkspaceSession> = {}) =>
+  workspaceSessionRecord(id, {
+    runtimeKind: "codex",
+    externalSessionId: `native-${id}`,
+    updatedAt: Date.parse("2026-12-01T00:00:00Z"),
+    ...overrides,
+  });
 
 const native = (externalSessionId: string) => ({
   runtimeKind: "opencode" as const,

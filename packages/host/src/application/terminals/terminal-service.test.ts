@@ -22,11 +22,11 @@ import {
   makeService,
   removeFakeShell,
   waitForPtyOperation,
-  workspaceSessionRecord,
   workspaceTerminalDependencies,
 } from "./test-support/terminal-service-harness";
 
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 
 const plainTerminal = { runnerId: TEST_RUNNER_ID, workingDir: "/repo", context: {} };
 const taskTerminal = (taskId: string) => ({
@@ -42,12 +42,7 @@ const closeInput = (terminalId: string, confirmTerminate: boolean) => ({
 
 /** Saved chats of workspace-1 that work in the repository root. */
 const rootSessions = (...ids: string[]) =>
-  new Map(
-    ids.map((id) => [
-      id,
-      workspaceSessionRecord(id, { kind: "local_repo_root", workingDirectory: "/repo" }),
-    ]),
-  );
+  new Map(ids.map((id) => [id, workspaceSessionRecord(id)]));
 const chatFilter = (sessionId: string): TerminalListFilter => ({
   kind: "workspace_session",
   workspaceId: "workspace-1",
@@ -387,17 +382,16 @@ describe("TerminalService", () => {
 
   test("starts root and worktree chat terminals in their saved directories and keeps owners separate", async () => {
     const records = new Map<string, WorkspaceSession>([
-      [
-        "root",
-        workspaceSessionRecord("root", { kind: "local_repo_root", workingDirectory: "/repo" }),
-      ],
+      ["root", workspaceSessionRecord("root")],
       [
         "worktree",
         workspaceSessionRecord("worktree", {
-          kind: "local_worktree",
-          workingDirectory: "/repo-worktree",
-          branchName: "chat",
-          worktreeState: "present",
+          executionTarget: {
+            kind: "local_worktree",
+            workingDirectory: "/repo-worktree",
+            branchName: "chat",
+            worktreeState: "present",
+          },
         }),
       ],
     ]);
@@ -447,15 +441,14 @@ describe("TerminalService", () => {
   });
 
   test("rejects stale or unsafe chat targets before starting a PTY", async () => {
-    const root = workspaceSessionRecord("root", {
-      kind: "local_repo_root",
-      workingDirectory: "/repo",
-    });
+    const root = workspaceSessionRecord("root");
     const worktree = workspaceSessionRecord("worktree", {
-      kind: "local_worktree",
-      workingDirectory: "/repo-worktree",
-      branchName: "chat",
-      worktreeState: "present",
+      executionTarget: {
+        kind: "local_worktree",
+        workingDirectory: "/repo-worktree",
+        branchName: "chat",
+        worktreeState: "present",
+      },
     });
     const records = new Map([
       ["root", root],
@@ -533,10 +526,12 @@ describe("TerminalService", () => {
 
     // A create request can arrive just after the launch saved the session of the draft.
     const session = workspaceSessionRecord("draft-1", {
-      kind: "local_worktree",
-      workingDirectory: "/repo-worktree",
-      branchName: "feature",
-      worktreeState: "present",
+      executionTarget: {
+        kind: "local_worktree",
+        workingDirectory: "/repo-worktree",
+        branchName: "feature",
+        worktreeState: "present",
+      },
     });
     records.set("draft-1", session);
     await create("/repo");
@@ -1857,10 +1852,12 @@ describe("TerminalService", () => {
       [
         "chat",
         workspaceSessionRecord("chat", {
-          kind: "local_worktree",
-          workingDirectory: "/chat-worktree",
-          branchName: "chat",
-          worktreeState: "present",
+          executionTarget: {
+            kind: "local_worktree",
+            workingDirectory: "/chat-worktree",
+            branchName: "chat",
+            worktreeState: "present",
+          },
         }),
       ],
     ]);

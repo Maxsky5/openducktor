@@ -188,7 +188,6 @@ const requireOpenQueueOwner = (session: HostDatabaseSession, target: AgentMessag
       row.externalSessionId !== null &&
       hasSameAgentSessionIdentity(target, {
         ...row,
-        runtimeKind: runtimeKindSchema.parse(row.runtimeKind),
         externalSessionId: row.externalSessionId,
       });
     if (scope.kind === "workflow") {

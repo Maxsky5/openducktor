@@ -15,7 +15,7 @@ import type {
 import type { HostDatabaseSession } from "./sqlite-host-database-schema";
 import { sqliteValues } from "./sqlite-parameters";
 import { loadRepositoryVersions } from "./sqlite-repository-workflow-versions";
-import { readCustomRoles, storedVersionOf } from "./sqlite-workflow-library-store";
+import { readCustomRoles, storedVersionOf } from "./sqlite-workflow-library-reads";
 import { workflowRoles, workflowVersions } from "./sqlite-workflow-library-schema";
 import { readVersionRows } from "./sqlite-workflow-version-rows";
 
@@ -41,29 +41,6 @@ const compile = (version: StoredWorkflowVersion, roles: ReadonlyMap<string, Stor
       cause instanceof HostValidationError
         ? cause
         : new HostValidationError({ field: "workflow", message: String(cause), cause }),
-  });
-
-/**
- * Compiles the versions that the cache lacks or holds from another stored version, and returns the
- * compiled workflow of each version.
- */
-const compileStoredVersions = (
-  cache: TaskWorkflowVersionCache,
-  versions: readonly StoredWorkflowVersion[],
-  roles: readonly StoredWorkflowRole[],
-) =>
-  Effect.gen(function* () {
-    const byId = rolesById(roles);
-    return yield* Effect.forEach(versions, (version) =>
-      Effect.gen(function* () {
-        const key = { workflowId: version.workflowId, version: version.version };
-        const cached = cache.cached(key);
-        if (cached?.publishedAtMs === version.publishedAtMs) return cached.workflow;
-        const entry = yield* compile(version, byId);
-        cache.put(key, entry);
-        return entry.workflow;
-      }),
-    );
   });
 
 const readVersions = (session: HostDatabaseSession, keys: readonly WorkflowVersionKey[]) =>
@@ -96,7 +73,12 @@ export const loadWorkflowVersions = (
     const host = missing.filter(({ workflowId }) => !isRepositoryScopedId(workflowId));
     if (host.length === 0) return;
     const versions = yield* readVersions(session, host);
-    yield* compileStoredVersions(cache, versions, yield* readCustomRoles(session));
+    const roles = rolesById(yield* readCustomRoles(session));
+    for (const version of versions) {
+      const key = { workflowId: version.workflowId, version: version.version };
+      if (cache.cached(key)?.publishedAtMs === version.publishedAtMs) continue;
+      cache.put(key, yield* compile(version, roles));
+    }
   });
 
 /**

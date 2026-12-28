@@ -92,7 +92,7 @@ export const artifactSummariesByTaskId = (
       "sqliteTaskStore.artifactSummariesByTaskId.selectLatestArtifacts",
     );
     for (const row of rows) {
-      const state: TaskArtifactState = { present: true, updatedAt: toIso(row.updatedAt) };
+      const state: TaskArtifactState = { present: true, updatedAt: row.updatedAt?.toISOString() };
       if (row.verdict !== null && declaresVerdict(workflowsByTaskId.get(row.taskId), row))
         state.verdict = row.verdict;
       summaries.get(row.taskId)![row.code] = state;
@@ -116,10 +116,3 @@ const latestRequestedArtifact = (workspaceId: string) => sql`${taskArtifacts}.ro
     and classification = 'workflow'
   order by revision desc limit 1
 )`;
-
-const toIso = (value: Date | null): string | undefined => {
-  if (value === null) {
-    return undefined;
-  }
-  return value.toISOString();
-};

@@ -195,25 +195,6 @@ export const makeService = async (
   };
 };
 
-export const workspaceSessionRecord = (
-  id: string,
-  executionTarget: WorkspaceSession["executionTarget"],
-): WorkspaceSession => ({
-  id,
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "opencode",
-  externalSessionId: null,
-  executionTarget,
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-});
-
 export const workspaceTerminalDependencies = (records: Map<string, WorkspaceSession>) => ({
   settings: {
     getLocalRepoConfig: () =>

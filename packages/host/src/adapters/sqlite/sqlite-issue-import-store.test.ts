@@ -3,7 +3,10 @@ import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { createSqliteIssueImportStore } from "./sqlite-issue-import-store";
-import { createSqliteTaskStoreHarness } from "./sqlite-task-store-test-support";
+import {
+  createSqliteTaskStoreHarness,
+  execLegacyMigration,
+} from "./sqlite-task-store-test-support";
 
 const cleanups = new Set<() => Promise<void>>();
 afterEach(async () => {
@@ -148,13 +151,11 @@ describe("SQLite Issue imports", () => {
       "0002_workspace_sessions.sql",
       "0003_workspace_session_drafts.sql",
     ])
-      database.exec(await Bun.file(new URL(`./drizzle/${name}`, import.meta.url)).text());
+      await execLegacyMigration(database, name);
     database.exec(
       "INSERT INTO tasks (id,title,description,status,issue_type,priority,parent_id,qa_required,labels_json,agent_sessions_json,target_branch_json,pull_request_json,direct_merge_json,created_at_ms,updated_at_ms) VALUES ('old','Old',NULL,'open','task',2,NULL,1,'[]','[]',NULL,NULL,NULL,1,1)",
     );
-    database.exec(
-      await Bun.file(new URL("./drizzle/0004_puzzling_bedlam.sql", import.meta.url)).text(),
-    );
+    await execLegacyMigration(database, "0004_puzzling_bedlam.sql");
     expect(
       database
         .query(

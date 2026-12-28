@@ -16,7 +16,11 @@ import type {
   ArtifactStoreReference,
   ArtifactStoreScope,
 } from "../../ports/task-repository-ports";
-import { artifactMetadataFromRow, artifactMetadataSelection } from "./sqlite-task-artifact-queries";
+import {
+  artifactMetadataFromRow,
+  artifactMetadataSelection,
+  artifactScope,
+} from "./sqlite-task-artifact-queries";
 import { requireTaskRow } from "./sqlite-task-queries";
 import type { SqliteTaskStoreWriteError } from "./sqlite-task-store-errors";
 import {
@@ -72,16 +76,7 @@ export const renameArtifactInDatabase = (
     const artifact = yield* artifactMetadataFromRow({ ...previous, ...changes });
     yield* session.execute(
       (database) =>
-        database
-          .update(taskArtifacts)
-          .set(changes)
-          .where(
-            and(
-              eq(taskArtifacts.workspaceId, workspaceId),
-              eq(taskArtifacts.taskId, input.taskId),
-              eq(taskArtifacts.artifactId, input.artifactId),
-            ),
-          ),
+        database.update(taskArtifacts).set(changes).where(artifactScope(workspaceId, input)),
       "sqliteTaskRepository.renameArtifact.update",
     );
     return artifact;
@@ -111,13 +106,7 @@ export const replaceArtifactInDatabase = (
         database
           .update(taskArtifacts)
           .set({ ...changes, content: Buffer.from(input.content) })
-          .where(
-            and(
-              eq(taskArtifacts.workspaceId, workspaceId),
-              eq(taskArtifacts.taskId, input.taskId),
-              eq(taskArtifacts.artifactId, input.artifactId),
-            ),
-          ),
+          .where(artifactScope(workspaceId, input)),
       "sqliteTaskRepository.replaceArtifact.update",
     );
     return artifact;
@@ -132,16 +121,7 @@ export const deleteArtifactInDatabase = (
   Effect.gen(function* () {
     yield* requireFreeArtifact(session, workspaceId, input, taskWorkflows);
     yield* session.execute(
-      (database) =>
-        database
-          .delete(taskArtifacts)
-          .where(
-            and(
-              eq(taskArtifacts.workspaceId, workspaceId),
-              eq(taskArtifacts.taskId, input.taskId),
-              eq(taskArtifacts.artifactId, input.artifactId),
-            ),
-          ),
+      (database) => database.delete(taskArtifacts).where(artifactScope(workspaceId, input)),
       "sqliteTaskRepository.deleteArtifact.delete",
     );
     return true;
@@ -263,14 +243,7 @@ const requireFreeArtifact = (
         database
           .select(artifactMetadataSelection)
           .from(taskArtifacts)
-          .where(
-            and(
-              eq(taskArtifacts.workspaceId, workspaceId),
-              eq(taskArtifacts.taskId, input.taskId),
-              eq(taskArtifacts.artifactId, input.artifactId),
-              eq(taskArtifacts.classification, "free"),
-            ),
-          )
+          .where(and(artifactScope(workspaceId, input), eq(taskArtifacts.classification, "free")))
           .limit(1),
       "sqliteTaskRepository.requireFreeArtifact",
     );

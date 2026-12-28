@@ -30,25 +30,17 @@ export const validateWithSchema = <Input, Output>(
   parser: SafeParser<Input, Output>,
   value: Input,
   field: string,
-  details?: Readonly<SqliteTaskStoreDataErrorDetails>,
+  details: Readonly<SqliteTaskStoreDataErrorDetails>,
 ): Effect.Effect<Output, SqliteTaskStoreDataError> => {
   const parsed = parser.safeParse(value);
   if (parsed.success) {
     return Effect.succeed(parsed.data);
   }
-  if (details !== undefined) {
-    return Effect.fail(
-      new SqliteTaskStoreDataError({
-        message: `Invalid SQLite task-store ${field}: ${parsed.error.message}`,
-        field,
-        details,
-      }),
-    );
-  }
   return Effect.fail(
     new SqliteTaskStoreDataError({
       message: `Invalid SQLite task-store ${field}: ${parsed.error.message}`,
       field,
+      details,
     }),
   );
 };

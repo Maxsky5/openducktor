@@ -5,7 +5,10 @@ import { Effect } from "effect";
 import { HostDependencyError, HostValidationError } from "../../effect/host-errors";
 import { createKeyedSharedFlight } from "../../effect/shared-flight";
 import { isExecutableCommandFile } from "../../infrastructure/process/process-command-resolution";
-import type { SystemCommandPort } from "../../ports/system-command-port";
+import type {
+  SystemCommandPort,
+  SystemCommandResolveOptions,
+} from "../../ports/system-command-port";
 import type {
   ResolvedTool,
   ToolDiscoveryDetails,
@@ -40,89 +43,27 @@ const createToolDiscoveryContext = ({
   providedToolPaths: providedToolPaths ?? {},
 });
 
-const resolvePathCommand = (
+const resolveCommand = (
   command: string,
   systemCommands: SystemCommandPort,
-  env: NodeJS.ProcessEnv,
+  options: SystemCommandResolveOptions,
 ) =>
-  Effect.gen(function* () {
-    return yield* systemCommands
-      .resolveCommandPath(command, { env })
-      .pipe(Effect.catchTag("HostPathAccessError", () => Effect.succeed(null)));
-  });
+  systemCommands
+    .resolveCommandPath(command, options)
+    .pipe(Effect.catchTag("HostPathAccessError", () => Effect.succeed(null)));
 
-const resolveDirectoryCommand = (
-  command: string,
-  directories: readonly string[],
-  systemCommands: SystemCommandPort,
-  env: NodeJS.ProcessEnv,
-) =>
-  Effect.gen(function* () {
-    return yield* systemCommands
-      .resolveCommandPath(command, { env, searchPath: directories })
-      .pipe(Effect.catchTag("HostPathAccessError", () => Effect.succeed(null)));
-  });
-
-const invalidOverrideError = (
-  descriptor: ToolDiscoveryDescriptor,
-  variable: string,
-  message: string,
-  details?: ToolDiscoveryDetails,
-) => {
-  if (details === undefined) {
-    return new HostValidationError({
-      field: variable,
-      message: `Configured ${descriptor.displayName} override ${variable} ${message}`,
-    });
-  }
-  return new HostValidationError({
-    field: variable,
-    message: `Configured ${descriptor.displayName} override ${variable} ${message}`,
-    details,
-  });
-};
-
-const invalidProvidedToolPathError = (
+const savedToolPathError = (
   descriptor: ToolDiscoveryDescriptor,
   toolId: ToolDiscoveryId,
-  message: string,
-  details?: ToolDiscoveryDetails,
-) => {
-  if (details === undefined) {
-    return new HostValidationError({
-      field: `providedToolPaths.${toolId}`,
-      message: `Provided ${descriptor.displayName} path for ${toolId} ${message}`,
-    });
-  }
-  return new HostValidationError({
-    field: `providedToolPaths.${toolId}`,
-    message: `Provided ${descriptor.displayName} path for ${toolId} ${message}`,
-    details,
-  });
-};
-
-const invalidSavedToolPathError = (
-  descriptor: ToolDiscoveryDescriptor,
-  toolId: ToolDiscoveryId,
-  message: string,
-  details?: ToolDiscoveryDetails,
-) => {
-  if (details === undefined) {
-    return new HostValidationError({
-      field: `agentRuntimes.${toolId}.executablePath`,
-      message: `Saved ${descriptor.displayName} path ${message}`,
-    });
-  }
-  return new HostValidationError({
+  problem: string,
+) =>
+  new HostValidationError({
     field: `agentRuntimes.${toolId}.executablePath`,
-    message: `Saved ${descriptor.displayName} path ${message}`,
-    details,
+    message: `Saved ${descriptor.displayName} path ${problem}`,
   });
-};
 
 const resolveExplicitToolPathSource = ({
   context,
-  detailKey,
   env,
   displayLabel,
   invalidError,
@@ -131,13 +72,9 @@ const resolveExplicitToolPathSource = ({
   systemCommands,
 }: {
   context: ToolDiscoveryContext;
-  detailKey: "executablePath" | "resolvedOverride" | "resolvedProvidedPath";
   displayLabel: string;
   env: NodeJS.ProcessEnv;
-  invalidError: (
-    message: string,
-    details?: ToolDiscoveryDetails,
-  ) => HostValidationError<ToolDiscoveryDetails>;
+  invalidError: (problem: string) => HostValidationError;
   rawPath: string;
   sourceCategory: ToolDiscoverySourceCategory;
   systemCommands: SystemCommandPort;
@@ -149,21 +86,13 @@ const resolveExplicitToolPathSource = ({
     }
 
     const resolvedPath = resolveUserPathForContext(normalizedPath, context);
-    const resolved = yield* resolvePathCommand(resolvedPath, systemCommands, env);
+    const resolved = yield* resolveCommand(resolvedPath, systemCommands, { env });
     if (resolved !== null) {
       return { displayLabel, path: resolved, sourceCategory } satisfies ResolvedTool;
     }
 
-    let details: ToolDiscoveryDetails;
-    if (detailKey === "resolvedOverride") {
-      details = { resolvedOverride: resolvedPath };
-    } else if (detailKey === "resolvedProvidedPath") {
-      details = { resolvedProvidedPath: resolvedPath };
-    } else {
-      details = { executablePath: resolvedPath };
-    }
     return yield* Effect.fail(
-      invalidError(`points to a missing or non-executable file: ${resolvedPath}`, details),
+      invalidError(`points to a missing or non-executable file: ${resolvedPath}`),
     );
   });
 
@@ -188,20 +117,14 @@ const missingRequiredSourceError = (
     details: { directories, requiredSource: true },
   });
 
-const discoverDescriptorToolPath = ({
-  descriptor,
-  env,
-  options,
-  systemCommands,
-  toolId,
-}: {
-  descriptor: ToolDiscoveryDescriptor;
-  env: NodeJS.ProcessEnv;
-  options: ToolDiscoveryPathOptions;
-  systemCommands: SystemCommandPort;
-  toolId: ToolDiscoveryId;
-}) =>
+const discoverToolPath = (
+  toolId: ToolDiscoveryId,
+  systemCommands: SystemCommandPort,
+  env: NodeJS.ProcessEnv,
+  options: ToolDiscoveryPathOptions,
+) =>
   Effect.gen(function* () {
+    const descriptor: ToolDiscoveryDescriptor = TOOL_DISCOVERY_DESCRIPTORS[toolId];
     const context = createToolDiscoveryContext(options);
     const checked: string[] = [];
     checked.push(descriptor.overrideVariable);
@@ -209,11 +132,13 @@ const discoverDescriptorToolPath = ({
     if (rawOverride !== undefined) {
       return yield* resolveExplicitToolPathSource({
         context,
-        detailKey: "resolvedOverride",
         displayLabel: "Environment override",
         env,
-        invalidError: (message, details) =>
-          invalidOverrideError(descriptor, descriptor.overrideVariable, message, details),
+        invalidError: (problem) =>
+          new HostValidationError({
+            field: descriptor.overrideVariable,
+            message: `Configured ${descriptor.displayName} override ${descriptor.overrideVariable} ${problem}`,
+          }),
         rawPath: rawOverride,
         sourceCategory: "environment_override",
         systemCommands,
@@ -225,11 +150,13 @@ const discoverDescriptorToolPath = ({
       checked.push(`provided ${toolId} path`);
       return yield* resolveExplicitToolPathSource({
         context,
-        detailKey: "resolvedProvidedPath",
         displayLabel: "Provided path",
         env,
-        invalidError: (message, details) =>
-          invalidProvidedToolPathError(descriptor, toolId, message, details),
+        invalidError: (problem) =>
+          new HostValidationError({
+            field: `providedToolPaths.${toolId}`,
+            message: `Provided ${descriptor.displayName} path for ${toolId} ${problem}`,
+          }),
         rawPath: rawProvidedPath,
         sourceCategory: "provided_path",
         systemCommands,
@@ -262,12 +189,10 @@ const discoverDescriptorToolPath = ({
             break;
           }
           checked.push(`${source.label} (${describeLocations(directories)})`);
-          const resolved = yield* resolveDirectoryCommand(
-            descriptor.command,
-            directories,
-            systemCommands,
+          const resolved = yield* resolveCommand(descriptor.command, systemCommands, {
             env,
-          );
+            searchPath: directories,
+          });
           if (resolved !== null) {
             return {
               displayLabel: source.label,
@@ -284,7 +209,7 @@ const discoverDescriptorToolPath = ({
     }
 
     checked.push("PATH");
-    const pathCommand = yield* resolvePathCommand(descriptor.command, systemCommands, env);
+    const pathCommand = yield* resolveCommand(descriptor.command, systemCommands, { env });
     if (pathCommand !== null) {
       return {
         displayLabel: "System PATH",
@@ -294,19 +219,6 @@ const discoverDescriptorToolPath = ({
     }
 
     return yield* Effect.fail(missingToolError(descriptor, checked));
-  });
-const discoverToolPath = (
-  toolId: ToolDiscoveryId,
-  systemCommands: SystemCommandPort,
-  env: NodeJS.ProcessEnv = process.env,
-  options: ToolDiscoveryPathOptions = {},
-) =>
-  discoverDescriptorToolPath({
-    descriptor: TOOL_DISCOVERY_DESCRIPTORS[toolId],
-    env,
-    options,
-    systemCommands,
-    toolId,
   });
 
 export const createToolDiscoveryAdapter = ({
@@ -356,18 +268,14 @@ export const createToolDiscoveryAdapter = ({
       const pathApi = context.platform === "win32" ? win32 : posix;
       if (normalizedPath && !pathApi.isAbsolute(resolvedPath)) {
         return Effect.fail(
-          invalidSavedToolPathError(descriptor, toolId, `"${resolvedPath}" must be absolute`, {
-            executablePath: resolvedPath,
-          }),
+          savedToolPathError(descriptor, toolId, `"${resolvedPath}" must be absolute`),
         );
       }
       return resolveExplicitToolPathSource({
         context,
-        detailKey: "executablePath",
         displayLabel: "Saved path",
         env: readEnv(),
-        invalidError: (message, details) =>
-          invalidSavedToolPathError(descriptor, toolId, message, details),
+        invalidError: (problem) => savedToolPathError(descriptor, toolId, problem),
         rawPath: executablePath,
         sourceCategory: "provided_path",
         systemCommands,

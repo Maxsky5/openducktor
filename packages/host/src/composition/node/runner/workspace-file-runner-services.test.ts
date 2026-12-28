@@ -6,7 +6,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { WorkspaceSession } from "@openducktor/contracts";
 import { Deferred, Effect, Exit, Fiber } from "effect";
 import { createGitCliAdapter } from "../../../adapters/git/git-cli-adapter";
 import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
@@ -21,6 +20,7 @@ import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { removeTestDirectory } from "../../../test-support/temp-directory";
 import { relayRunnerCommands } from "../../../test-support/relay-runner-commands";
+import { workspaceSessionRecord } from "../../../test-support/workspace-session-fixture";
 
 const links: RunnerCoreLink[] = [];
 let repo = "";
@@ -43,21 +43,10 @@ const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
 const chat = { workspaceId: "repo", sessionId: "chat-1" };
 
-const session = (): WorkspaceSession => ({
-  id: chat.sessionId,
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "opencode",
-  externalSessionId: null,
-  executionTarget: { kind: "local_repo_root", workingDirectory: repo },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-});
+const session = () =>
+  workspaceSessionRecord(chat.sessionId, {
+    executionTarget: { kind: "local_repo_root", workingDirectory: repo },
+  });
 
 /**
  * A server router that relays the workspace file commands to a runner core with real files and

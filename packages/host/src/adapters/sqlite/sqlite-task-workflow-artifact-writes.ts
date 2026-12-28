@@ -2,12 +2,8 @@ import { sqliteValues } from "./sqlite-parameters";
 import { type TaskMetadataArtifact, workflowArtifactId } from "@openducktor/contracts";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { z } from "zod";
 import { requireTaskRow } from "./sqlite-task-queries";
-import {
-  SqliteTaskStoreDataError,
-  type SqliteTaskStoreWriteError,
-} from "./sqlite-task-store-errors";
+import { type SqliteTaskStoreWriteError } from "./sqlite-task-store-errors";
 import {
   TASK_WORKFLOW_ARTIFACT_FORMAT_PLAIN_TEXT,
   type TaskArtifactInsert,
@@ -131,17 +127,5 @@ const nextWorkflowArtifactRevision = (
       "sqliteTaskStore.nextWorkflowArtifactRevision.selectRevision",
       { code, taskId },
     );
-    const revision = rows[0]?.revision ?? null;
-    if (revision === null) {
-      return 1;
-    }
-    const parsedRevision = z.number().safeParse(revision);
-    if (!parsedRevision.success) {
-      return yield* new SqliteTaskStoreDataError({
-        message: "SQLite workflow artifact revision must be a number.",
-        field: "revision",
-        details: { code, taskId, value: revision },
-      });
-    }
-    return parsedRevision.data + 1;
+    return (rows[0]?.revision ?? 0) + 1;
   });

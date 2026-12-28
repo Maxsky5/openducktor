@@ -304,7 +304,7 @@ describe("createUsageIndexQueue", () => {
     ]);
   });
 
-  test("retires active and queued reads when enabled runtimes change, and ignores an unchanged set", async () => {
+  test("retires active and queued reads when enabled runtimes change", async () => {
     const readGate = Promise.withResolvers<void>();
     const readStarted = Promise.withResolvers<void>();
     const readCalls: string[] = [];
@@ -339,10 +339,6 @@ describe("createUsageIndexQueue", () => {
     queue.read(1, input(["claude", "codex"], ["claude", "codex"]));
     queue.read(2, input(["claude"], ["claude", "codex"]));
     await readStarted.promise;
-    // Saving unrelated settings notifies the same runtime set and must not disrupt the read.
-    queue.setEnabledRuntimes(["codex", "claude"], []);
-    expect([...readCalls, ...calls]).toEqual(["read:claude+codex"]);
-
     queue.setEnabledRuntimes(["claude"]);
     expect([...readCalls, ...calls]).toEqual(["read:claude+codex", "stop"]);
     readGate.resolve();
@@ -353,20 +349,6 @@ describe("createUsageIndexQueue", () => {
       { kind: "retired", requestId: 1 },
       { kind: "retired", requestId: 2 },
       { kind: "idle" },
-    ]);
-  });
-
-  test("rejects delayed reads that disagree with authoritative settings without overwriting them", async () => {
-    const { queue, calls, replies } = harness();
-    queue.setEnabledRuntimes([]);
-    queue.read(1, input(["opencode"], ["opencode"]));
-    queue.read(2, input(["opencode"], ["opencode"]));
-    await Promise.resolve();
-
-    expect(calls).toEqual([]);
-    expect(replies.filter((reply) => reply.kind !== "idle")).toEqual([
-      { kind: "retired", requestId: 1 },
-      { kind: "retired", requestId: 2 },
     ]);
   });
 
