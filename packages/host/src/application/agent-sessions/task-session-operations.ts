@@ -180,9 +180,7 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
                 overrides: stored.mcpServerOverrides,
               })
             : null;
-          const nextOverrides = resolvedMcp
-            ? resolvedMcp.prunedOverrides
-            : stored.mcpServerOverrides;
+          const nextOverrides = resolvedMcp?.prunedOverrides;
           return yield* resumeAndSaveSession({
             ref: input,
             resume: runtime.resumeSession({

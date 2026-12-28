@@ -2,11 +2,8 @@ import { LOCAL_ATTACHMENT_BASE64_CHARACTER_LIMIT } from "@openducktor/contracts"
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import type { LocalAttachmentEntry, LocalAttachmentPort } from "../../ports/local-attachment-port";
-import { createLocalAttachmentService as createEffectLocalAttachmentService } from "./local-attachment-service";
+import { createLocalAttachmentService } from "./local-attachment-service";
 
-const createLocalAttachmentService = (
-  ...args: Parameters<typeof createEffectLocalAttachmentService>
-) => createEffectLocalAttachmentService(...args);
 type FakeFile = {
   bytes: Uint8Array;
   modifiedTimeMs: number;
@@ -96,34 +93,11 @@ const createFakeLocalAttachmentPort = (options: FakeLocalAttachmentPortOptions =
           }),
       });
     },
-    ensureDirectory(path) {
-      return Effect.tryPromise({
-        try: async () => {
-          if (!directories.has(path)) {
-            directories.set(path, nextModifiedTime());
-          }
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    writeFile(path, bytes) {
-      return Effect.tryPromise({
-        try: async () => {
-          writeFileFixture(path, bytes);
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
+    ensureDirectory: (path) =>
+      Effect.sync(() => {
+        if (!directories.has(path)) directories.set(path, nextModifiedTime());
+      }),
+    writeFile: (path, bytes) => Effect.sync(() => writeFileFixture(path, bytes)),
     readDirectory(path) {
       return Effect.tryPromise({
         try: async () => {

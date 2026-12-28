@@ -19,14 +19,6 @@ const validateExpectedSnapshot = (
   current: FilesystemFileSnapshot,
   input: Pick<ConditionalFileReplaceInput, "inputPath" | "expectedRevision" | "maxCurrentBytes">,
 ): void => {
-  if (!current.isFile) {
-    throw new FilesystemFileOperationError({
-      code: "unavailable_file",
-      operation: "replace",
-      path: input.inputPath,
-      message: "The selected path is not a file.",
-    });
-  }
   if (current.bytes.byteLength > input.maxCurrentBytes) {
     throw new FilesystemFileOperationError({
       code: "too_large",

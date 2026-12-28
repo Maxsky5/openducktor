@@ -3,7 +3,6 @@ import { describe, expect, mock, test } from "bun:test";
 import { type AzureDevOpsRepository } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { AzureDevOpsConnectionPort } from "../../ports/azure-devops-connection-port";
-import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
 import { createAzureDevOpsConnectionService } from "./azure-devops-connection-service";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 
@@ -49,9 +48,7 @@ describe("AzureDevOpsConnectionService", () => {
     });
     const service = createAzureDevOpsConnectionService({
       connection,
-      workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        ...savedRepoSettingsReads(repoConfig),
-      }),
+      workspaceSettingsService: savedRepoSettingsReads(repoConfig),
     });
 
     await expect(

@@ -186,7 +186,6 @@ export const createBrowserService = (input: CreateBrowserServiceInput): BrowserS
   ) => withTab(tabId, operation, call.pipe(Effect.mapError(engineFailure(operation, tabId))));
 
   return {
-    engineKind: engine.kind,
     state: () => engine.state(),
     listTabs: () => afterLoad(Effect.sync(() => registry.list())),
     openTab: (request) =>

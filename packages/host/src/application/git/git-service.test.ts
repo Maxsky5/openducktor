@@ -1,8 +1,12 @@
-import { createFilesystemPortTestDouble } from "../../test-support/service-test-doubles";
+import {
+  createFilesystemPortTestDouble,
+  createGitPortTestDouble,
+  createSettingsConfigTestDouble,
+  createWorktreeFilePortTestDouble,
+} from "../../test-support/service-test-doubles";
 import { createTestWorktreeBases } from "../../test-support/worktree-bases";
 import { createCheckoutReads } from "../runner-steps/git/checkout-reads";
 import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
-import { withSettingsConfigMutationTestMethods } from "../../test-support/settings-config-mutations";
 import type {
   CommitsAheadBehind,
   GitFileDiff,
@@ -20,15 +24,8 @@ import type {
 import { globalConfigSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
-import type {
-  MachineGitPort,
-  GitPushBranchOptions,
-  GitRemote,
-  GitWorktreeStatusData,
-} from "../../ports/git-port";
-import type { ServerConfig, SettingsConfigPort } from "../../ports/settings-config-port";
+import type { MachineGitPort, GitWorktreeStatusData } from "../../ports/git-port";
 import type { MachineWorktreeFilePort } from "../../ports/worktree-file-port";
-import { createRemoteFetchService } from "./remote-fetch-service";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { createCheckoutGitService, gitTestCheckout } from "./test-support/git-service";
 import { createGitWorktreeCreationService } from "./workspace-worktree-creation";
@@ -45,7 +42,6 @@ type FakeGitPortInput = {
   repositoryRoots?: Record<string, string>;
   branches?: Record<string, GitBranch[]>;
   currentBranches?: Record<string, GitCurrentBranch>;
-  remotes?: Record<string, GitRemote[]>;
   statuses?: Record<string, FileStatus[]>;
   diffs?: Record<string, GitFileDiff[]>;
   worktreeStatuses?: Record<string, GitWorktreeStatusData>;
@@ -60,86 +56,41 @@ type FakeGitPortInput = {
   rebaseAbortResults?: Record<string, GitRebaseAbortResult>;
   conflictAbortResults?: Record<string, GitConflictAbortResult>;
   calls?: string[];
-  removeWorktreeErrors?: Record<string, Error>;
-  ancestorResults?: Record<string, boolean>;
   existingRefs?: string[];
 };
+
+/** The answer that a test gives for `key`. A call without an answer fails. */
+const answerFor = <Answer>(answers: Record<string, Answer> | undefined, key: string) => {
+  const answer = answers?.[key];
+  return answer === undefined
+    ? Effect.die(new Error(`Unexpected Git call: ${key}`))
+    : Effect.succeed(answer);
+};
+
 const createFakeGitPort = ({
   canonicalPaths = {},
   gitRepositories = [],
   linkedWorktrees = {},
   unregisteredWorktrees = [],
   repositoryRoots = {},
-  branches = {},
   currentBranches = {},
-  remotes = {},
-  statuses = {},
-  diffs = {},
-  worktreeStatuses = {},
-  switchedBranches = {},
-  aheadBehind = {},
   fetchRemotes = {},
-  pullResults = {},
-  commitResults = {},
-  pushResults = {},
-  rebaseBranchResults = {},
-  rebaseAbortResults = {},
-  conflictAbortResults = {},
   calls = [],
-  removeWorktreeErrors = {},
-  ancestorResults = {},
   existingRefs,
+  ...answers
 }: FakeGitPortInput = {}): MachineGitPort =>
-  ({
-    isBranchIncluded: () => Effect.die(new Error("unexpected branch inclusion")),
-    clone: () => Effect.die(new Error("unexpected clone")),
-    cancelClone: () => Effect.die(new Error("unexpected clone cancel")),
-    isMergeIncluded: () => Effect.die(new Error("unexpected merge inclusion")),
-    renameCheckedOutBranch: () => Effect.die(new Error("unexpected branch rename")),
-    restoreDeletedBranch: () => Effect.die(new Error("unexpected branch restore")),
-    readPublicationTarget: () => Effect.die(new Error("unexpected publication target")),
-    inspectPublication: () => Effect.die(new Error("unexpected publication inspect")),
-    pushBoundPublication: () => Effect.die(new Error("unexpected bound publication")),
-    listRefTips: () => Effect.die(new Error("unexpected ref tip list")),
-    listRefNames: () => Effect.die(new Error("unexpected ref name list")),
-    countCommitsAhead: () => Effect.die(new Error("unexpected ahead count")),
-    mergeTreeOids: () => Effect.die(new Error("unexpected merge tree")),
-    readReflogs: () => Effect.die(new Error("unexpected reflog read")),
-    readBranchRefs: () => Effect.die(new Error("unexpected branch refs read")),
+  createGitPortTestDouble({
     canonicalizePath(path) {
-      return Effect.tryPromise({
-        try: async () => {
-          const canonicalPath =
-            canonicalPaths[path] ??
-            (Object.values(canonicalPaths).includes(path) ? path : undefined);
-          if (!canonicalPath) {
-            throw new Error(`missing path fixture: ${path}`);
-          }
-          return canonicalPath;
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    isGitRepository(path) {
-      return Effect.tryPromise({
-        try: async () => {
-          return gitRepositories.includes(path);
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    getRepositoryRoot(path) {
-      return Effect.succeed(repositoryRoots[path] ?? path);
+      const canonicalPath =
+        canonicalPaths[path] ?? (Object.values(canonicalPaths).includes(path) ? path : undefined);
+      return canonicalPath
+        ? Effect.succeed(canonicalPath)
+        : Effect.fail(
+            new HostOperationError({
+              operation: "test.effect",
+              message: `missing path fixture: ${path}`,
+            }),
+          );
     },
     // A linked worktree shares the Git directory of its repository.
     readCheckout(path) {
@@ -147,20 +98,10 @@ const createFakeGitPort = ({
       const root = repositoryRoots[path] ?? path;
       return Effect.succeed({ root, commonDirectory: `${linkedWorktrees[root] ?? root}/.git` });
     },
-    isRegisteredWorktree(repoPath, worktreePath) {
-      return Effect.succeed(
+    isRegisteredWorktree: (repoPath, worktreePath) =>
+      Effect.succeed(
         linkedWorktrees[worktreePath] === repoPath && !unregisteredWorktrees.includes(worktreePath),
-      );
-    },
-    listWorktrees() {
-      return Effect.die(new Error("unexpected list worktrees"));
-    },
-    confirmWorktree() {
-      return Effect.die(new Error("unexpected worktree confirmation"));
-    },
-    hasGitEntry() {
-      return Effect.die(new Error("unexpected Git entry read"));
-    },
+      ),
     // Without a rebase in progress, a detached HEAD has no upstream, as in the Git adapter.
     getTrackedUpstreamReference(workingDir) {
       const branch = currentBranches[workingDir] ?? { detached: true };
@@ -172,486 +113,81 @@ const createFakeGitPort = ({
         existingRefs === undefined || existingRefs.includes(`${workingDir}:${reference}`),
       );
     },
-    listRemoteNames() {
-      return Effect.succeed([]);
-    },
-    listRemotes(workingDir) {
-      return Effect.tryPromise({
-        try: async () => {
-          return remotes[workingDir] ?? [];
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    listRemoteEndpoints(workingDir) {
-      return Effect.succeed(
-        (remotes[workingDir] ?? []).map((remote) => ({
-          name: remote.name,
-          fetchUrls: [remote.url],
-          pushUrls: [remote.url],
-        })),
-      );
-    },
-    listBranches(workingDir) {
-      return Effect.tryPromise({
-        try: async () => {
-          return branches[workingDir] ?? [];
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    getFileTreeContext() {
-      return Effect.die("Unexpected getFileTreeContext");
-    },
-    releaseReadCaptures() {
-      return Effect.void;
-    },
-    listFileRegions() {
-      return Effect.die("Unexpected listFileRegions");
-    },
-    listTrackedPaths() {
-      return Effect.die("Unexpected listTrackedPaths");
-    },
-    listFiles() {
-      return Effect.succeed([]);
-    },
-    getCurrentBranch(workingDir) {
-      return Effect.tryPromise({
-        try: async () => {
-          return currentBranches[workingDir] ?? { detached: true };
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    getStatus(workingDir) {
-      return Effect.tryPromise({
-        try: async () => {
-          return statuses[workingDir] ?? [];
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    listChangedFiles() {
-      return Effect.succeed([]);
-    },
-    getFilePatch() {
-      return Effect.die(new Error("Unexpected patch read"));
-    },
-    getDiff(workingDir, targetBranch) {
-      return Effect.tryPromise({
-        try: async () => {
-          return diffs[`${workingDir}|${targetBranch ?? ""}`] ?? [];
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    getWorktreeStatusData(workingDir, targetBranch, diffScope) {
-      return Effect.tryPromise({
-        try: async () => {
-          return (
-            worktreeStatuses[`${workingDir}|${targetBranch}|${diffScope}`] ?? {
-              currentBranch: { detached: true },
-              fileStatuses: [],
-              fileDiffs: [],
-              targetAheadBehind: { ahead: 0, behind: 0 },
-              upstreamAheadBehind: { outcome: "untracked", ahead: 0 },
-            }
-          );
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    getWorktreeStatusSummaryData() {
-      return Effect.die(new Error("unexpected worktree status summary"));
-    },
-    switchBranch(workingDir, branch, create) {
-      return Effect.tryPromise({
-        try: async () => {
-          return (
-            switchedBranches[`${workingDir}|${branch}|${String(create)}`] ?? {
-              name: branch,
-              detached: false,
-            }
-          );
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    createWorktree(repoPath, worktreePath, branch, createBranch) {
-      return Effect.tryPromise({
-        try: async () => {
-          calls.push(
-            `createWorktree:${repoPath}|${worktreePath}|${branch}|${String(createBranch)}`,
-          );
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    configureBranchUpstream() {
-      return Effect.succeed(null);
-    },
-    deleteOwnedReference() {
-      return Effect.void;
-    },
-    removeWorktree(repoPath, worktreePath, force) {
-      return Effect.tryPromise({
-        try: async () => {
-          calls.push(`removeWorktree:${repoPath}|${worktreePath}|${String(force)}`);
-          const error = removeWorktreeErrors[`${repoPath}|${worktreePath}|${String(force)}`];
-          if (error) {
-            throw error;
-          }
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    deleteLocalBranch(repoPath, branch, force) {
-      return Effect.tryPromise({
-        try: async () => {
-          calls.push(`deleteLocalBranch:${repoPath}|${branch}|${String(force)}`);
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    isAncestor(workingDir, ancestor, descendant) {
-      return Effect.tryPromise({
-        try: async () => {
-          return ancestorResults[`${workingDir}|${ancestor}|${descendant}`] ?? true;
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    suggestedSquashCommitMessage() {
-      return Effect.tryPromise({
-        try: async () => {
-          return undefined;
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    mergeBranch() {
-      return Effect.tryPromise({
-        try: async () => {
-          throw new Error("unexpected merge branch");
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    restoreWorktreeToReference() {
-      return Effect.succeed(true);
-    },
-    commitsAheadBehind(workingDir, targetBranch) {
-      return Effect.tryPromise({
-        try: async () => {
-          return aheadBehind[`${workingDir}|${targetBranch}`] ?? { ahead: 0, behind: 0 };
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    resolveFetchRemotes(workingDir, targetBranch) {
-      return Effect.succeed(fetchRemotes[`${workingDir}|${targetBranch}`] ?? []);
-    },
-    fetchRemote(repoPath, remote) {
-      calls.push(`fetch:${repoPath}:${remote}`);
-      return Effect.succeed(`Fetched ${remote}`);
-    },
-    pullBranch(workingDir) {
-      return Effect.tryPromise({
-        try: async () => {
-          return (
-            pullResults[workingDir] ?? {
-              outcome: "up_to_date",
-              output: "No upstream commits to pull",
-            }
-          );
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    commitAll(workingDir, message) {
-      return Effect.tryPromise({
-        try: async () => {
-          return (
-            commitResults[`${workingDir}|${message}`] ?? {
-              outcome: "no_changes",
-              output: "No staged changes to commit",
-            }
-          );
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    pushBranch(workingDir, branch, options?: GitPushBranchOptions) {
-      return Effect.tryPromise({
-        try: async () => {
-          const key = `${workingDir}|${branch}|${options?.remote ?? ""}|${String(options?.setUpstream)}|${String(options?.forceWithLease)}`;
-          return (
-            pushResults[key] ?? {
-              outcome: "pushed",
-              remote: options?.remote ?? "origin",
-              branch,
-              output: "Pushed",
-            }
-          );
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    rebaseBranch(workingDir, targetBranch) {
-      return Effect.tryPromise({
-        try: async () => {
-          return (
-            rebaseBranchResults[`${workingDir}|${targetBranch}`] ?? {
-              outcome: "rebased",
-              output: "Successfully rebased",
-            }
-          );
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    rebaseAbort(workingDir) {
-      return Effect.tryPromise({
-        try: async () => {
-          return (
-            rebaseAbortResults[workingDir] ?? {
-              outcome: "aborted",
-              output: "Successfully aborted rebase",
-            }
-          );
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    getLocalChanges() {
-      return Effect.die(new Error("unexpected local changes read"));
-    },
-    changeSelection() {
-      return Effect.die(new Error("unexpected change selection"));
-    },
-    getHistoryPage() {
-      return Effect.die(new Error("unexpected history read"));
-    },
-    commitStaged() {
-      return Effect.die(new Error("unexpected staged commit"));
-    },
-    abortConflict(workingDir, operation) {
-      return Effect.tryPromise({
-        try: async () => {
-          return (
-            conflictAbortResults[`${workingDir}|${operation}`] ?? {
-              output: "Conflict operation aborted",
-            }
-          );
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-  }) satisfies MachineGitPort;
-const createFakeSettingsConfig = (config: ServerConfig): SettingsConfigPort =>
-  withSettingsConfigMutationTestMethods({
-    readConfig() {
-      return Effect.tryPromise({
-        try: async () => {
-          return config;
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    updateConfig(change) {
-      return Effect.tryPromise({
-        try: async () => {
-          config = change(
-            structuredClone(config),
-            Object.values(structuredClone(config).workspaces),
-          );
-          return config;
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
+    getCurrentBranch: (workingDir) => answerFor(currentBranches, workingDir),
+    listBranches: (workingDir) => answerFor(answers.branches, workingDir),
+    getStatus: (workingDir) => answerFor(answers.statuses, workingDir),
+    getDiff: (workingDir, targetBranch) =>
+      answerFor(answers.diffs, `${workingDir}|${targetBranch}`),
+    getWorktreeStatusData: (workingDir, targetBranch, diffScope) =>
+      answerFor(answers.worktreeStatuses, `${workingDir}|${targetBranch}|${diffScope}`),
+    switchBranch: (workingDir, branch, create) =>
+      answerFor(answers.switchedBranches, `${workingDir}|${branch}|${create}`),
+    createWorktree: (repoPath, worktreePath, branch, createBranch) =>
+      Effect.sync(
+        () =>
+          void calls.push(`createWorktree:${repoPath}|${worktreePath}|${branch}|${createBranch}`),
+      ),
+    removeWorktree: (repoPath, worktreePath, force) =>
+      Effect.sync(() => void calls.push(`removeWorktree:${repoPath}|${worktreePath}|${force}`)),
+    commitsAheadBehind: (workingDir, targetBranch) =>
+      answerFor(answers.aheadBehind, `${workingDir}|${targetBranch}`),
+    resolveFetchRemotes: (workingDir, targetBranch) =>
+      Effect.succeed(fetchRemotes[`${workingDir}|${targetBranch}`] ?? []),
+    fetchRemote: (repoPath, remote) =>
+      Effect.sync(() => {
+        calls.push(`fetch:${repoPath}:${remote}`);
+        return `Fetched ${remote}`;
+      }),
+    pullBranch: (workingDir) => answerFor(answers.pullResults, workingDir),
+    commitAll: (workingDir, message) =>
+      answerFor(answers.commitResults, `${workingDir}|${message}`),
+    pushBranch: (workingDir, branch, { remote, setUpstream, forceWithLease } = {}) =>
+      answerFor(
+        answers.pushResults,
+        `${workingDir}|${branch}|${remote}|${setUpstream}|${forceWithLease}`,
+      ),
+    rebaseBranch: (workingDir, targetBranch) =>
+      answerFor(answers.rebaseBranchResults, `${workingDir}|${targetBranch}`),
+    rebaseAbort: (workingDir) => answerFor(answers.rebaseAbortResults, workingDir),
+    abortConflict: (workingDir, operation) =>
+      answerFor(answers.conflictAbortResults, `${workingDir}|${operation}`),
+  } satisfies Partial<MachineGitPort>);
+
+/**
+ * The Git port of `/repo` and its linked `/worktree`. Git reads them at their canonical paths,
+ * so the answers use `/canonical/repo` and `/canonical/worktree`.
+ */
+const createLinkedWorktreeGitPort = (input: FakeGitPortInput) =>
+  createFakeGitPort({
+    canonicalPaths: { "/repo": "/canonical/repo", "/worktree": "/canonical/worktree" },
+    gitRepositories: ["/canonical/repo", "/canonical/worktree"],
+    linkedWorktrees: { "/canonical/worktree": "/canonical/repo" },
+    ...input,
   });
-const createFakeWorktreeFiles = (calls: string[] = []): MachineWorktreeFilePort => ({
-  prepareWorktreeAliasRemoval: () => Effect.die(new Error("Unexpected alias removal")),
-  countLeftoverFiles: () => Effect.succeed(null),
-  resolveWorktreeRemovalPath: () => Effect.die(new Error("Unexpected removal path resolution")),
-  ensureDirectory(path) {
-    return Effect.tryPromise({
-      try: async () => {
-        calls.push(`ensureDirectory:${path}`);
-      },
-      catch: (cause) =>
-        new HostOperationError({
-          operation: "test.effect",
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause: cause,
-        }),
-    });
-  },
-  copyConfiguredPaths(repoPath, worktreePath, relativePaths) {
-    return Effect.tryPromise({
-      try: async () => {
-        calls.push(`copyConfiguredPaths:${repoPath}|${worktreePath}|${relativePaths.join(",")}`);
-      },
-      catch: (cause) =>
-        new HostOperationError({
-          operation: "test.effect",
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause: cause,
-        }),
-    });
-  },
-  removePathIfPresent(path) {
-    return Effect.tryPromise({
-      try: async () => {
-        calls.push(`removePathIfPresent:${path}`);
-      },
-      catch: (cause) =>
-        new HostOperationError({
-          operation: "test.effect",
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause: cause,
-        }),
-    });
-  },
-  resolveWorktreePath(repoPath, worktreePath) {
-    return worktreePath.startsWith("/") ? worktreePath : `${repoPath}/${worktreePath}`;
-  },
-  resolvePathWithinRoot(root, candidate) {
-    return Effect.succeed({
-      canonicalPath: candidate,
-      cleanupPath: candidate,
-      isSymlink: false,
-      kind:
-        candidate !== root && candidate.startsWith(`${root}/`)
-          ? ("descendant" as const)
-          : ("outside" as const),
-    });
-  },
-  pathIsWithinRoot(root, candidate) {
-    return Effect.tryPromise({
-      try: async () => {
-        return candidate === root || candidate.startsWith(`${root}/`);
-      },
-      catch: (cause) =>
-        new HostOperationError({
-          operation: "test.effect",
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause: cause,
-        }),
-    });
-  },
-});
+
+const createFakeWorktreeFiles = (calls: string[]): MachineWorktreeFilePort =>
+  createWorktreeFilePortTestDouble({
+    copyConfiguredPaths: (repoPath, worktreePath, relativePaths) =>
+      Effect.sync(
+        () => void calls.push(`copyConfiguredPaths:${repoPath}|${worktreePath}|${relativePaths}`),
+      ),
+    removePathIfPresent: (path) =>
+      Effect.sync(() => void calls.push(`removePathIfPresent:${path}`)),
+    resolveWorktreePath: (repoPath, worktreePath) =>
+      worktreePath.startsWith("/") ? worktreePath : `${repoPath}/${worktreePath}`,
+    resolvePathWithinRoot: (root, candidate) =>
+      Effect.succeed({
+        canonicalPath: candidate,
+        cleanupPath: candidate,
+        isSymlink: false,
+        kind:
+          candidate !== root && candidate.startsWith(`${root}/`)
+            ? ("descendant" as const)
+            : ("outside" as const),
+      }),
+    pathIsWithinRoot: (root, candidate) =>
+      Effect.succeed(candidate === root || candidate.startsWith(`${root}/`)),
+  } satisfies Partial<MachineWorktreeFilePort>);
 const createConfig = (): GlobalConfig =>
   globalConfigSchema.parse({
     version: 4,
@@ -785,13 +321,7 @@ describe("createGitService", () => {
   });
   test("uses an authorized linked worktree for current branch reads", async () => {
     const service = createCheckoutGitService(
-      createFakeGitPort({
-        canonicalPaths: {
-          "/repo": "/canonical/repo",
-          "/worktree": "/canonical/worktree",
-        },
-        gitRepositories: ["/canonical/repo", "/canonical/worktree"],
-        linkedWorktrees: { "/canonical/worktree": "/canonical/repo" },
+      createLinkedWorktreeGitPort({
         currentBranches: {
           "/canonical/worktree": {
             name: "feature/electron",
@@ -900,13 +430,7 @@ describe("createGitService", () => {
   });
   test("returns commits ahead and behind from an authorized worktree", async () => {
     const service = createCheckoutGitService(
-      createFakeGitPort({
-        canonicalPaths: {
-          "/repo": "/canonical/repo",
-          "/worktree": "/canonical/worktree",
-        },
-        gitRepositories: ["/canonical/repo", "/canonical/worktree"],
-        linkedWorktrees: { "/canonical/worktree": "/canonical/repo" },
+      createLinkedWorktreeGitPort({
         aheadBehind: {
           "/canonical/worktree|origin/main": { ahead: 3, behind: 2 },
         },
@@ -983,19 +507,11 @@ describe("createGitService", () => {
   });
   test("fetches remotes from an authorized worktree once for its repository", async () => {
     const calls: string[] = [];
-    const gitPort = createFakeGitPort({
-      canonicalPaths: {
-        "/repo": "/canonical/repo",
-        "/worktree": "/canonical/worktree",
-      },
-      gitRepositories: ["/canonical/repo", "/canonical/worktree"],
-      linkedWorktrees: { "/canonical/worktree": "/canonical/repo" },
+    const gitPort = createLinkedWorktreeGitPort({
       fetchRemotes: { "/canonical/worktree|origin/main": ["origin"] },
       calls,
     });
-    const service = createCheckoutGitService(gitPort, () => "/repo", {
-      remoteFetch: createRemoteFetchService(gitPort),
-    });
+    const service = createCheckoutGitService(gitPort, () => "/repo");
     const fetch = (force: boolean) =>
       Effect.runPromise(
         service.fetchRemote({
@@ -1023,9 +539,7 @@ describe("createGitService", () => {
       canonicalPaths: { "/repo": "/canonical/repo" },
       gitRepositories: ["/canonical/repo"],
     });
-    const service = createCheckoutGitService(gitPort, () => "/repo", {
-      remoteFetch: createRemoteFetchService(gitPort),
-    });
+    const service = createCheckoutGitService(gitPort, () => "/repo");
     await expect(
       Effect.runPromise(
         service.fetchRemote({ ...gitTestCheckout, targetBranch: "main", force: true }),
@@ -1038,13 +552,7 @@ describe("createGitService", () => {
   });
   test("pulls an authorized worktree branch", async () => {
     const service = createCheckoutGitService(
-      createFakeGitPort({
-        canonicalPaths: {
-          "/repo": "/canonical/repo",
-          "/worktree": "/canonical/worktree",
-        },
-        gitRepositories: ["/canonical/repo", "/canonical/worktree"],
-        linkedWorktrees: { "/canonical/worktree": "/canonical/repo" },
+      createLinkedWorktreeGitPort({
         pullResults: {
           "/canonical/worktree": {
             outcome: "pulled",
@@ -1068,13 +576,7 @@ describe("createGitService", () => {
   });
   test("commits all changes in an authorized worktree", async () => {
     const service = createCheckoutGitService(
-      createFakeGitPort({
-        canonicalPaths: {
-          "/repo": "/canonical/repo",
-          "/worktree": "/canonical/worktree",
-        },
-        gitRepositories: ["/canonical/repo", "/canonical/worktree"],
-        linkedWorktrees: { "/canonical/worktree": "/canonical/repo" },
+      createLinkedWorktreeGitPort({
         commitResults: {
           "/canonical/worktree|Ship Electron host": {
             outcome: "committed",
@@ -1101,13 +603,7 @@ describe("createGitService", () => {
   });
   test("pushes an authorized worktree branch", async () => {
     const service = createCheckoutGitService(
-      createFakeGitPort({
-        canonicalPaths: {
-          "/repo": "/canonical/repo",
-          "/worktree": "/canonical/worktree",
-        },
-        gitRepositories: ["/canonical/repo", "/canonical/worktree"],
-        linkedWorktrees: { "/canonical/worktree": "/canonical/repo" },
+      createLinkedWorktreeGitPort({
         pushResults: {
           "/canonical/worktree|feature/electron|origin|true|false": {
             outcome: "pushed",
@@ -1138,13 +634,7 @@ describe("createGitService", () => {
   });
   test("rebases an authorized worktree branch and preserves conflict results", async () => {
     const service = createCheckoutGitService(
-      createFakeGitPort({
-        canonicalPaths: {
-          "/repo": "/canonical/repo",
-          "/worktree": "/canonical/worktree",
-        },
-        gitRepositories: ["/canonical/repo", "/canonical/worktree"],
-        linkedWorktrees: { "/canonical/worktree": "/canonical/repo" },
+      createLinkedWorktreeGitPort({
         rebaseBranchResults: {
           "/canonical/worktree|origin/main": {
             outcome: "conflicts",
@@ -1171,13 +661,7 @@ describe("createGitService", () => {
   });
   test("aborts rebase and conflict operations from an authorized worktree", async () => {
     const service = createCheckoutGitService(
-      createFakeGitPort({
-        canonicalPaths: {
-          "/repo": "/canonical/repo",
-          "/worktree": "/canonical/worktree",
-        },
-        gitRepositories: ["/canonical/repo", "/canonical/worktree"],
-        linkedWorktrees: { "/canonical/worktree": "/canonical/repo" },
+      createLinkedWorktreeGitPort({
         rebaseAbortResults: {
           "/canonical/worktree": {
             outcome: "aborted",
@@ -1293,13 +777,7 @@ describe("createGitService", () => {
   });
   test("returns file diffs from an authorized worktree", async () => {
     const service = createCheckoutGitService(
-      createFakeGitPort({
-        canonicalPaths: {
-          "/repo": "/canonical/repo",
-          "/worktree": "/canonical/worktree",
-        },
-        gitRepositories: ["/canonical/repo", "/canonical/worktree"],
-        linkedWorktrees: { "/canonical/worktree": "/canonical/repo" },
+      createLinkedWorktreeGitPort({
         diffs: {
           "/canonical/worktree|origin/main": [
             {
@@ -1334,13 +812,7 @@ describe("createGitService", () => {
   });
   test("returns worktree status snapshots from an authorized worktree", async () => {
     const service = createCheckoutGitService(
-      createFakeGitPort({
-        canonicalPaths: {
-          "/repo": "/canonical/repo",
-          "/worktree": "/canonical/worktree",
-        },
-        gitRepositories: ["/canonical/repo", "/canonical/worktree"],
-        linkedWorktrees: { "/canonical/worktree": "/canonical/repo" },
+      createLinkedWorktreeGitPort({
         worktreeStatuses: {
           "/canonical/worktree|origin/main|target": {
             currentBranch: {
@@ -1418,7 +890,9 @@ describe("createGitWorktreeCreationService", () => {
       worktreeFiles: createFakeWorktreeFiles(calls),
       settings: { files: createRepositoryFilesAdapter(), checkouts },
       repoConfigs: {
-        settingsConfig: createFakeSettingsConfig(config),
+        settingsConfig: createSettingsConfigTestDouble({
+          readConfig: () => Effect.succeed(config),
+        }),
         runnerId: TEST_RUNNER_ID,
         checkouts,
       },

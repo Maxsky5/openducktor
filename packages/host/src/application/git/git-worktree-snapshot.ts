@@ -8,7 +8,6 @@ import type {
   GitUpstreamAheadBehind,
   GitWorktreeStatusSnapshot,
 } from "@openducktor/contracts";
-import { HostValidationError } from "../../effect/host-errors";
 import type { GitLocalChangeGroupData } from "../../ports/git-port";
 
 const gitWorktreeHashVersion = 1;
@@ -21,17 +20,11 @@ const stringScratchBuffer = new Uint8Array(4096);
 class WorktreeSnapshotHasher {
   private high = 0xcbf29ce4 | 0;
   private low = 0x84222325 | 0;
+  private readonly byteBuffer = new Uint8Array(1);
 
   updateByte(value: number): void {
-    let high = this.high;
-    let low = this.low ^ (value & 0xff);
-    // FNV prime = 2^40 + 435. Split the low product into 16-bit limbs for its carry.
-    const lowProduct = (low & 0xffff) * 435;
-    const middle = (low >>> 16) * 435 + (lowProduct >>> 16);
-    high = (Math.imul(high, 435) + (low << 8) + (middle >>> 16)) | 0;
-    low = Math.imul(low, 435);
-    this.high = high;
-    this.low = low;
+    this.byteBuffer[0] = value;
+    this.updateBytes(this.byteBuffer);
   }
 
   updateBytes(values: Uint8Array, length = values.length): void {
@@ -199,20 +192,7 @@ export const hashLocalGroupSnapshot = (
   };
 };
 
-const snapshotsEqual = (left: GitResetSnapshot, right: GitResetSnapshot): boolean =>
+export const snapshotsEqual = (left: GitResetSnapshot, right: GitResetSnapshot): boolean =>
   left.hashVersion === right.hashVersion &&
   left.statusHash === right.statusHash &&
   left.diffHash === right.diffHash;
-
-/** Rejects a write that the user reviewed in other content than Git has now. */
-export const validateLocalSnapshotsMatch = (
-  expected: readonly GitResetSnapshot[],
-  actual: readonly GitResetSnapshot[],
-): void => {
-  if (expected.some((snapshot, index) => !snapshotsEqual(snapshot, actual[index] ?? snapshot))) {
-    throw new HostValidationError({
-      field: "snapshots",
-      message: "The displayed changes are out of date. Refresh and review them.",
-    });
-  }
-};

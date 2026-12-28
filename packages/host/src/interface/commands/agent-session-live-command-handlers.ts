@@ -1,5 +1,5 @@
 import { workflowLaunchRequestSchema } from "@openducktor/contracts";
-import type { WorkflowLaunchService } from "../../application/agent-sessions/workflow-launch-service";
+import type { WorkflowLaunchService } from "../../application/agent-sessions/workflow-launch-types";
 import {
   type AgentRepositorySessionStartInput,
   type AgentSessionControlSummary,

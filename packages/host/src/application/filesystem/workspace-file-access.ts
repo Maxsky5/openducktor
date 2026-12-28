@@ -13,11 +13,8 @@ import { isContainedPath, requireRelativePath } from "./workspace-files-paths";
 export const workspaceFileValidationError = <Details extends object>(
   cause: unknown,
   message: string,
-  details?: HostErrorDetails<Details>,
-): HostValidationError<Details> =>
-  details
-    ? new HostValidationError({ message, cause, details })
-    : new HostValidationError({ message, cause });
+  details: HostErrorDetails<Details>,
+): HostValidationError<Details> => new HostValidationError({ message, cause, details });
 
 export class WorkspaceFileAccessError extends Data.TaggedError("WorkspaceFileAccessError")<{
   readonly code: "path_escape" | "unavailable_file";

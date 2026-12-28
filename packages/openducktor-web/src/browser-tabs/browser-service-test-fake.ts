@@ -10,7 +10,6 @@ const unexpected = (operation: string) => () =>
 export const createBrowserServiceFake = (
   overrides: Partial<BrowserService> = {},
 ): BrowserService => ({
-  engineKind: "chrome_for_testing",
   state: () => ({ kind: "ready", engine: "chrome_for_testing" }),
   listTabs: unexpected("listTabs"),
   openTab: unexpected("openTab"),

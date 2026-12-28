@@ -34,7 +34,7 @@ export type WorkflowLaunchPreparationDependencies = LaunchModelDependencies & {
   ) => ReturnType<typeof resolveSessionMessageParts>;
   settings: Pick<WorkspaceSettingsService, "readRepoSettings">;
   settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
-  tasks: Pick<TaskService, "agentSessionsList" | "agentSessionUpdateModel" | "updateTask"> &
+  tasks: Pick<TaskService, "agentSessionsList" | "updateTask"> &
     Pick<EventPublishingTaskService, "applyTaskEvent">;
   taskReader: Pick<TaskStorePort, "getTask">;
   taskWorkflows: TaskWorkflowResolver;

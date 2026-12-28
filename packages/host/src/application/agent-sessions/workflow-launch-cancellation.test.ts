@@ -3,7 +3,12 @@ import { expect, test } from "bun:test";
 import type { WorkflowLaunchRequest } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import { createNodeSessionLaunchControls } from "../../composition/node/server/node-session-launch-controls";
-import { createLaunchHarness, modelFor, requestFor } from "./test-support/workflow-launch-harness";
+import {
+  createLaunchHarness,
+  modelFor,
+  pausePoint,
+  requestFor,
+} from "./test-support/workflow-launch-harness";
 
 const cases = (["fresh", "fork"] as const).flatMap((mode) =>
   (["preparation", "native", "hold"] as const).map((stage) => [mode, stage] as const),
@@ -167,14 +172,3 @@ test.each(["queue", "send"] as const)(
     ).toEqual(stage === "queue" ? ["earlier-message"] : []);
   },
 );
-
-const pausePoint = async () => {
-  const entered = await Effect.runPromise(Deferred.make<void>());
-  const release = await Effect.runPromise(Deferred.make<void>());
-  return {
-    entered,
-    release,
-    pause: Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release))),
-    open: Deferred.succeed(release, undefined),
-  };
-};

@@ -25,7 +25,6 @@ type FilesystemStatOptions = {
 };
 export type FilesystemFileSnapshot = {
   bytes: Uint8Array;
-  isFile: boolean;
   size: number;
   mtimeMs: number | null;
   revision: string;

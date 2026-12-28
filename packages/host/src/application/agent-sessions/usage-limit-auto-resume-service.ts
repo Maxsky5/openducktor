@@ -40,8 +40,6 @@ import {
   type TrackedUsageLimitStop,
 } from "./usage-limit-stops";
 
-export { USAGE_LIMIT_RESUME_GRACE_MS } from "./usage-limit-stops";
-
 /** The longest wait between two clock reads, so a computer that wakes resumes within a minute. */
 const MAX_WAIT_MS = 60_000;
 /** The history reads that a rebuild runs at once. */
@@ -64,7 +62,7 @@ export type UsageLimitAutoResumeServiceDependencies = {
   listWorkspaceScopes: () => Effect.Effect<readonly RunnerWorkspaceRef[], HostError>;
   /** Asks the runtime of the session, just before the resume, if the account works again. */
   readUsageLimitRecovery: (
-    ref: AgentSessionLiveRef & { runtimeProfileId?: RuntimeProfileId | undefined },
+    ref: AgentSessionLiveRef,
   ) => Effect.Effect<UsageLimitRecovery, HostError | RuntimeQueryError>;
   /** Reads the saved setting of the auto-resume after a usage limit. */
   readEnabled: () => Effect.Effect<boolean, HostError>;
@@ -179,10 +177,7 @@ export const createUsageLimitAutoResumeService = (
         stops.startResume(stop, { kind: "active_turn" });
         return;
       }
-      const recovery = yield* deps.readUsageLimitRecovery({
-        ...stop.ref,
-        runtimeProfileId: root.runtimeProfileId,
-      });
+      const recovery = yield* deps.readUsageLimitRecovery(stop.ref);
       const started = stops.startResume(stop, {
         kind: "ready",
         now: yield* Clock.currentTimeMillis,

@@ -409,7 +409,7 @@ test("shutdown completes a launch whose worker has not started", async () => {
   expect(h.sends).toEqual([]);
 });
 
-test("the first instruction waits for native admission", async () => {
+test("the first send gets the launch check and the sent callback", async () => {
   const h = fixture();
   const result = await Effect.runPromise(h.service.launch({ key: "a", sessionId: "a-1" }));
   expect(result.status).toBe("completed");

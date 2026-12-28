@@ -23,17 +23,9 @@ export const isNewTurnWorkEvent = (event: AgentSessionTranscriptEvent): boolean 
         case "reasoning":
         case "step":
           return true;
-        case "tool": {
+        case "tool":
           if (event.part.status !== "pending" && event.part.status !== "running") return false;
-          const { metadata } = event.part;
-          if (
-            !metadata ||
-            (!("backgroundTaskId" in metadata) && !("elapsedTimeSeconds" in metadata))
-          ) {
-            return true;
-          }
-          return !toolProgressMetadataSchema.safeParse(metadata).success;
-        }
+          return !toolProgressMetadataSchema.safeParse(event.part.metadata).success;
         case "subagent":
           return false;
       }

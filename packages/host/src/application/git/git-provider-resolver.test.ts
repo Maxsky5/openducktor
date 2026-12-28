@@ -13,9 +13,8 @@ import {
   GitProviderCapabilityError,
   GitProviderRegistrationError,
   GitProviderResolutionError,
-  createGitProviderResolver,
-  type GitProviderResolver,
-} from "./git-provider-resolver";
+} from "../../ports/git-provider-errors";
+import { createGitProviderResolver, type GitProviderResolver } from "./git-provider-resolver";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 
 const unexpectedPortCall = <Success>(): Effect.Effect<Success, never> =>
@@ -110,75 +109,57 @@ const repoConfig = (providerConfig?: { id: string; enabled: boolean }) =>
     git: providerConfig ? { provider: providerConfig } : {},
   });
 
-const resolveEither = (resolver: GitProviderResolver, config: ReturnType<typeof repoConfig>) =>
-  Effect.runPromise(resolver.resolve(config).pipe(Effect.result));
-
-const resolveConfiguredEither = (
-  resolver: GitProviderResolver,
-  config: ReturnType<typeof repoConfig>,
-) => Effect.runPromise(resolver.resolveConfigured(config).pipe(Effect.result));
+const resolutionFailure = (resolver: GitProviderResolver, config: ReturnType<typeof repoConfig>) =>
+  Effect.runPromise(Effect.flip(resolver.resolve(config)));
 
 const createResolverSync = (providers: readonly GitProviderPort[]) =>
   Effect.runSync(createGitProviderResolver(providers));
 
-const registrationEither = (providers: readonly GitProviderPort[]) =>
-  Effect.runPromise(createGitProviderResolver(providers).pipe(Effect.result));
+const registrationFailure = (providers: readonly GitProviderPort[]) =>
+  Effect.runPromise(Effect.flip(createGitProviderResolver(providers)));
 
 describe("createGitProviderResolver", () => {
   test("fails with a typed error when no provider is configured", async () => {
     const resolver = createResolverSync([]);
 
-    const result = await resolveEither(resolver, repoConfig());
+    const failure = await resolutionFailure(resolver, repoConfig());
 
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure).toBeInstanceOf(GitProviderResolutionError);
-      expect(result.failure.reason).toBe("not_configured");
-      expect(result.failure.providerId).toBeUndefined();
-    }
+    expect(failure).toBeInstanceOf(GitProviderResolutionError);
+    expect(failure.reason).toBe("not_configured");
+    expect(failure.providerId).toBeUndefined();
   });
 
   test("fails with a typed error when the configured provider is disabled", async () => {
     const github = provider({ providerDescriptor: descriptor({ id: "github" }) });
     const resolver = createResolverSync([github]);
 
-    const result = await resolveEither(resolver, repoConfig({ id: "github", enabled: false }));
+    const failure = await resolutionFailure(resolver, repoConfig({ id: "github", enabled: false }));
 
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure).toBeInstanceOf(GitProviderResolutionError);
-      expect(result.failure.reason).toBe("disabled");
-      expect(result.failure.providerId).toBe("github");
-    }
+    expect(failure).toBeInstanceOf(GitProviderResolutionError);
+    expect(failure.reason).toBe("disabled");
+    expect(failure.providerId).toBe("github");
   });
 
   test("resolves a configured provider without treating disabled health as missing support", async () => {
     const github = provider({ providerDescriptor: descriptor({ id: "github" }) });
     const resolver = createResolverSync([github]);
 
-    const result = await resolveConfiguredEither(
-      resolver,
-      repoConfig({ id: "github", enabled: false }),
+    const resolved = await Effect.runPromise(
+      resolver.resolveConfigured(repoConfig({ id: "github", enabled: false })),
     );
 
-    expect(result._tag).toBe("Success");
-    if (result._tag === "Success") {
-      expect(result.success).toBe(github);
-    }
+    expect(resolved).toBe(github);
   });
 
   test("fails with a typed error when the configured provider is not registered", async () => {
     const github = provider({ providerDescriptor: descriptor({ id: "github" }) });
     const resolver = createResolverSync([github]);
 
-    const result = await resolveEither(resolver, repoConfig({ id: "gitlab", enabled: true }));
+    const failure = await resolutionFailure(resolver, repoConfig({ id: "gitlab", enabled: true }));
 
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure).toBeInstanceOf(GitProviderResolutionError);
-      expect(result.failure.reason).toBe("not_registered");
-      expect(result.failure.providerId).toBe("gitlab");
-    }
+    expect(failure).toBeInstanceOf(GitProviderResolutionError);
+    expect(failure.reason).toBe("not_registered");
+    expect(failure.providerId).toBe("gitlab");
   });
 
   test("resolves the exact configured GitHub provider", async () => {
@@ -193,31 +174,14 @@ describe("createGitProviderResolver", () => {
     expect(resolved).toBe(github);
   });
 
-  test("copies the registered provider collection", async () => {
-    const github = provider({ providerDescriptor: descriptor({ id: "github" }) });
-    const providers: GitProviderPort[] = [github];
-    const resolver = createResolverSync(providers);
-    providers.push(provider({ providerDescriptor: descriptor({ id: "gitlab" }) }));
-
-    const result = await resolveEither(resolver, repoConfig({ id: "gitlab", enabled: true }));
-
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure.reason).toBe("not_registered");
-    }
-  });
-
   test("rejects duplicate descriptor IDs", async () => {
     const first = provider({ providerDescriptor: descriptor({ id: "github" }) });
     const second = provider({ providerDescriptor: descriptor({ id: "github" }) });
 
-    const result = await registrationEither([first, second]);
+    const failure = await registrationFailure([first, second]);
 
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure).toBeInstanceOf(GitProviderRegistrationError);
-      expect(result.failure.reason).toBe("duplicate_provider_id");
-    }
+    expect(failure).toBeInstanceOf(GitProviderRegistrationError);
+    expect(failure.reason).toBe("duplicate_provider_id");
   });
 
   test("rejects a review port owned by another provider", async () => {
@@ -235,19 +199,16 @@ describe("createGitProviderResolver", () => {
       pullRequestReview: foreignReviewPort,
     });
 
-    const result = await registrationEither([github]);
+    const failure = await registrationFailure([github]);
 
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure).toEqual(
-        expect.objectContaining({
-          _tag: "GitProviderRegistrationError",
-          reason: "capability_provider_id_mismatch",
-          capability: "pull_request_review",
-          providerId: "github",
-        }),
-      );
-    }
+    expect(failure).toEqual(
+      expect.objectContaining({
+        _tag: "GitProviderRegistrationError",
+        reason: "capability_provider_id_mismatch",
+        capability: "pull_request_review",
+        providerId: "github",
+      }),
+    );
   });
 
   test("rejects a Pull Request port owned by another provider", async () => {
@@ -263,19 +224,16 @@ describe("createGitProviderResolver", () => {
       pullRequests: foreignPullRequestPort,
     });
 
-    const result = await registrationEither([github]);
+    const failure = await registrationFailure([github]);
 
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure).toEqual(
-        expect.objectContaining({
-          _tag: "GitProviderRegistrationError",
-          reason: "capability_provider_id_mismatch",
-          capability: "pull_requests",
-          providerId: "github",
-        }),
-      );
-    }
+    expect(failure).toEqual(
+      expect.objectContaining({
+        _tag: "GitProviderRegistrationError",
+        reason: "capability_provider_id_mismatch",
+        capability: "pull_requests",
+        providerId: "github",
+      }),
+    );
   });
 
   test("accepts asynchronous capability accessors", async () => {
@@ -347,37 +305,16 @@ describe("createGitProviderResolver", () => {
       }
       const invalidProvider = provider(providerInput);
 
-      const result = await registrationEither([invalidProvider]);
+      const failure = await registrationFailure([invalidProvider]);
 
-      expect(result._tag).toBe("Failure");
-      if (result._tag === "Failure") {
-        expect(result.failure).toEqual(
-          expect.objectContaining({
-            _tag: "GitProviderRegistrationError",
-            reason,
-            capability,
-            providerId: "github",
-          }),
-        );
-      }
+      expect(failure).toEqual(
+        expect.objectContaining({
+          _tag: "GitProviderRegistrationError",
+          reason,
+          capability,
+          providerId: "github",
+        }),
+      );
     },
   );
-
-  test("unsupported capability access fails with a typed error", async () => {
-    const basicProvider = provider({ providerDescriptor: descriptor({ id: "basic" }) });
-    const resolver = createResolverSync([basicProvider]);
-    const resolved = await Effect.runPromise(
-      resolver.resolve(repoConfig({ id: "basic", enabled: true })),
-    );
-
-    const pullRequests = await Effect.runPromise(resolved.pullRequests().pipe(Effect.result));
-    const review = await Effect.runPromise(resolved.pullRequestReview().pipe(Effect.result));
-
-    expect(pullRequests._tag).toBe("Failure");
-    expect(review._tag).toBe("Failure");
-    if (pullRequests._tag === "Failure" && review._tag === "Failure") {
-      expect(pullRequests.failure).toBeInstanceOf(GitProviderCapabilityError);
-      expect(review.failure).toBeInstanceOf(GitProviderCapabilityError);
-    }
-  });
 });

@@ -86,6 +86,10 @@ export const createStartTaskWorkflowSession =
             yield* prepared.rollback();
           });
 
+        const startError = {
+          operation: "task-workflow-session.start",
+          details: { workspaceId, taskId: scope.taskId },
+        };
         return yield* Effect.gen(function* () {
           const runtimeProfileId = input.runtimeProfileId ?? input.model.runtimeProfileId;
           const preparationInput: TaskSessionStartPreparationInput = {
@@ -130,10 +134,7 @@ export const createStartTaskWorkflowSession =
               return yield* failAfterRollback(
                 prepared.rollback(),
                 mcpResult.failure,
-                rollbackFailureError(mcpResult.failure, {
-                  operation: "task-workflow-session.start",
-                  details: { workspaceId, taskId: scope.taskId },
-                }),
+                rollbackFailureError(mcpResult.failure, startError),
               );
             }
             resolvedMcp = mcpResult.success;
@@ -169,10 +170,7 @@ export const createStartTaskWorkflowSession =
             return yield* failAfterRollback(
               prepared.rollback(),
               launched.failure,
-              rollbackFailureError(launched.failure, {
-                operation: "task-workflow-session.start",
-                details: { workspaceId, taskId: scope.taskId },
-              }),
+              rollbackFailureError(launched.failure, startError),
             );
           }
           summary = launched.success;
@@ -223,12 +221,7 @@ export const createStartTaskWorkflowSession =
                 failAfterRollback(
                   prepared.rollback(),
                   storeFailure,
-                  (rollbackFailure) =>
-                    new HostOperationError({
-                      ...storeError,
-                      message: `${errorMessage(storeFailure)}\n${rollbackFailure.message}`,
-                      cause: { storeFailure, rollbackFailure },
-                    }),
+                  rollbackFailureError(storeFailure, storeError),
                 ),
               ),
             );

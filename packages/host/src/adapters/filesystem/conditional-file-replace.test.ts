@@ -9,7 +9,6 @@ const encoder = new TextEncoder();
 
 const snapshot = (contents: string, revision: string): FilesystemFileSnapshot => ({
   bytes: encoder.encode(contents),
-  isFile: true,
   size: contents.length,
   mtimeMs: 1,
   revision,

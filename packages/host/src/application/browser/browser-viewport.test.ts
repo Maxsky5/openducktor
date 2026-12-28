@@ -1,6 +1,6 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
-import type { BrowserBox, BrowserTabOwner, BrowserViewport } from "@openducktor/contracts";
+import type { BrowserBox, BrowserViewport } from "@openducktor/contracts";
 import { Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { BrowserEngineError } from "../../ports/browser-engine-port";
@@ -8,26 +8,20 @@ import { createBrowserPageSessionTestDouble } from "../../test-support/browser-p
 import { describePageSize } from "./browser-agent-viewports";
 import { BROWSER_HOST_BINDING, BROWSER_HOST_WORLD } from "./browser-page-scripts";
 import {
+  automationPageDouble,
   createBrowserServiceHarness,
+  openInput,
+  savedTab,
   tabId,
   taskOwner,
   waitUntil,
 } from "./test-support/browser-service-harness";
-
-const openInput = (owner: BrowserTabOwner, index: number) => ({
-  runnerId: TEST_RUNNER_ID,
-  owner,
-  tabId: tabId(index),
-  address: null,
-});
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 const failure = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(Effect.flip(effect));
 
 const DESKTOP: BrowserViewport = { width: 1280, height: null };
 const HOST_WORLD_CONTEXT = 9;
-
-const unused = () => Effect.die(new Error("The test does not use this page call."));
 
 /** Sends a message of the host world script, as the page does through its binding. */
 const reportFromPage = (
@@ -47,16 +41,6 @@ const reportFromPage = (
     payload: JSON.stringify(message),
     executionContextId: HOST_WORLD_CONTEXT,
   });
-};
-
-/** A saved agent tab whose page an agent call starts. */
-const savedAgentTab = {
-  tabId: tabId(1),
-  owner: taskOwner,
-  url: "http://localhost:3000/",
-  title: "App",
-  createdBy: "agent" as const,
-  shared: false,
 };
 
 const summaryOf = async (harness: ReturnType<typeof createBrowserServiceHarness>, id: string) =>
@@ -87,7 +71,7 @@ describe("browser tab viewport", () => {
 
   test("a saved tab starts again by its creator, and the saved file keeps no page size", async () => {
     const harness = createBrowserServiceHarness({
-      savedTabs: [savedAgentTab, { ...savedAgentTab, tabId: tabId(2), createdBy: "user" }],
+      savedTabs: [savedTab(), savedTab({ tabId: tabId(2), createdBy: "user" })],
     });
 
     expect((await summaryOf(harness, tabId(1)))?.viewport).toEqual(DESKTOP);
@@ -161,7 +145,7 @@ describe("browser tab viewport", () => {
     const page = createBrowserPageSessionTestDouble("http://localhost:3000/");
     const harness = createBrowserServiceHarness({
       engine: { openSession: () => Effect.succeed(page.session) },
-      savedTabs: [savedAgentTab],
+      savedTabs: [savedTab()],
     });
     let done = false;
     const call = run(
@@ -242,22 +226,14 @@ describe("browser tab viewport", () => {
       },
       automation: {
         connect: () =>
-          Effect.succeed({
-            snapshot: unused,
-            elementPoint: () => Effect.succeed({ x: 1100, y: 300 }),
-            click: () => Effect.void,
-            hover: unused,
-            fill: unused,
-            press: unused,
-            selectOptions: unused,
-            scrollIntoView: unused,
-            scrollBy: unused,
-            screenshot: unused,
-            waitFor: unused,
-            close: () => Effect.void,
-          }),
+          Effect.succeed(
+            automationPageDouble({
+              elementPoint: () => Effect.succeed({ x: 1100, y: 300 }),
+              click: () => Effect.void,
+            }),
+          ),
       },
-      savedTabs: [savedAgentTab],
+      savedTabs: [savedTab()],
     });
 
     const call = run(

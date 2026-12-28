@@ -47,19 +47,5 @@ export const inRegion = (path: string, regions: ReadonlySet<string>): boolean =>
   return false;
 };
 /** Keep only top paths: reading a parent also reads its children. */
-export const topPaths = (paths: Set<string>): string[] => {
-  const result: string[] = [];
-  for (const path of paths) {
-    let parent = parentPath(path);
-    let covered = false;
-    while (parent) {
-      if (paths.has(parent)) {
-        covered = true;
-        break;
-      }
-      parent = parentPath(parent);
-    }
-    if (!covered) result.push(path);
-  }
-  return result;
-};
+export const topPaths = (paths: ReadonlySet<string>): string[] =>
+  [...paths].filter((path) => !inRegion(parentPath(path), paths));

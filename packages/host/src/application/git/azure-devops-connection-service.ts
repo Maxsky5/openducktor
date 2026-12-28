@@ -1,11 +1,10 @@
-import {
-  azureDevOpsRepositorySchema,
-  type AzureDevOpsConnectionState,
-  type AzureDevOpsDeviceCode,
-  type AzureDevOpsRepository,
-  type WorkspaceRef,
+import type {
+  AzureDevOpsConnectionState,
+  AzureDevOpsDeviceCode,
+  AzureDevOpsRepository,
+  WorkspaceRef,
 } from "@openducktor/contracts";
-import { azureDevOpsRepositoryKey } from "@openducktor/core";
+import { azureDevOpsRepositoryKey, isAzureDevOpsRepository } from "@openducktor/core";
 import { Effect } from "effect";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { AzureDevOpsConnectionPort } from "../../ports/azure-devops-connection-port";
@@ -63,14 +62,12 @@ export const createAzureDevOpsConnectionService = ({
   ) =>
     Effect.gen(function* () {
       const provider = repoConfig.git.provider;
-      const savedRepository = azureDevOpsRepositorySchema.safeParse(provider?.repository);
-      const requestedRepository = azureDevOpsRepositorySchema.safeParse(input.repository);
+      const saved = provider?.repository;
       if (
         provider?.id !== "azure_devops" ||
-        !savedRepository.success ||
-        !requestedRepository.success ||
-        azureDevOpsRepositoryKey(savedRepository.data) !==
-          azureDevOpsRepositoryKey(requestedRepository.data)
+        !saved ||
+        !isAzureDevOpsRepository(saved) ||
+        azureDevOpsRepositoryKey(saved) !== azureDevOpsRepositoryKey(input.repository)
       ) {
         return yield* Effect.fail(
           new HostValidationError({

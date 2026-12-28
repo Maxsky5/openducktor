@@ -2,7 +2,6 @@ import type {
   BrowserAnnotationCapture,
   BrowserAnnotationCaptureRequest,
   BrowserClientMessage,
-  BrowserEngineKind,
   BrowserEngineState,
   BrowserPickerSetRequest,
   BrowserPromptAnswerRequest,
@@ -49,7 +48,6 @@ export type BrowserDevToolsPeer = {
 };
 
 export type BrowserService = {
-  readonly engineKind: BrowserEngineKind;
   state(): BrowserEngineState;
   listTabs(): Effect.Effect<BrowserTabSummary[], BrowserServiceError>;
   openTab(request: BrowserTabOpenRequest): Effect.Effect<BrowserTabSummary, BrowserServiceError>;

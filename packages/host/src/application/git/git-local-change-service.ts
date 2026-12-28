@@ -9,7 +9,7 @@ import {
   gitLocalChangesSchema,
 } from "@openducktor/contracts";
 import { Clock, Effect } from "effect";
-import { HostValidationError } from "../../effect/host-errors";
+import { errorMessage, HostValidationError } from "../../effect/host-errors";
 import type { MachineCheckoutReadPort } from "../../ports/checkout-read-port";
 import type { MachineGitPort } from "../../ports/git-port";
 import type { GitScopeInput } from "./git-service-inputs";
@@ -19,7 +19,7 @@ import {
   hashLocalGroupSnapshot,
   hashWorktreeDiffPayload,
   hashWorktreeStatusPayload,
-  validateLocalSnapshotsMatch,
+  snapshotsEqual,
 } from "./git-worktree-snapshot";
 
 const sameCheckout = (expected: GitCurrentBranch, actual: GitCurrentBranch): boolean =>
@@ -33,13 +33,8 @@ const checkoutChangedError = () =>
     message: "The branch or its latest commit changed. Refresh and review the changes.",
   });
 
-const toValidationError = (cause: unknown) =>
-  cause instanceof HostValidationError
-    ? cause
-    : new HostValidationError({
-        message: cause instanceof Error ? cause.message : String(cause),
-        cause,
-      });
+export const toValidationError = (cause: unknown) =>
+  new HostValidationError({ message: errorMessage(cause), cause });
 
 /** Writes fail before they change content when the checkout moved after the user reviewed it. */
 export const requireCheckout = (
@@ -120,16 +115,16 @@ const readReviewedChanges = (
     if (!sameCheckout(input.expectedBranch, changes.currentBranch)) {
       return yield* Effect.fail(checkoutChangedError());
     }
-    yield* Effect.try({
-      try: () =>
-        validateLocalSnapshotsMatch(
-          reviewed.map(({ snapshot }) => snapshot),
-          reviewed.map(({ group }) =>
-            hashLocalGroupSnapshot(changes.currentBranch, changes[group]),
-          ),
-        ),
-      catch: toValidationError,
-    });
+    if (
+      reviewed.some(
+        ({ group, snapshot }) =>
+          !snapshotsEqual(snapshot, hashLocalGroupSnapshot(changes.currentBranch, changes[group])),
+      )
+    )
+      return yield* new HostValidationError({
+        field: "snapshots",
+        message: "The displayed changes are out of date. Refresh and review them.",
+      });
     return { workingDirectory, changes };
   });
 

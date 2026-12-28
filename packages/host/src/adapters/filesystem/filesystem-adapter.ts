@@ -74,7 +74,6 @@ const snapshotOpenFile = async (
   const bytes = await readBoundedFileBytes(file, maxBytes);
   return {
     bytes,
-    isFile: metadata.isFile(),
     size: Math.max(Number(metadata.size), bytes.byteLength),
     mtimeMs: Number(metadata.mtimeNs) / 1_000_000,
     revision: revisionForFile(bytes, metadata),

@@ -76,15 +76,6 @@ export const createWorkspaceTreeRefresh = (filesystem: FilesystemPort, git: Tree
     history?: History;
   };
   const requests = new Map<string, Operation>();
-  const respond = (
-    operation: Operation,
-    result: WorkspaceFileTreeRefreshResult,
-    input: WorkspaceFileTreeRefreshInput,
-  ): WorkspaceFileTreeRefreshResult => {
-    return input.mode === "incremental" && operation.history
-      ? patchSince(operation.history, input.base)
-      : result;
-  };
   const pruneRequests = () => {
     for (const [key, operation] of requests) {
       if (!operation.settled) continue;
@@ -107,7 +98,12 @@ export const createWorkspaceTreeRefresh = (filesystem: FilesystemPort, git: Tree
       // Full and incremental reads cache different response forms.
       const requestKey = JSON.stringify([key, input.refreshId, input.mode]);
       const existing = requests.get(requestKey);
-      if (existing) return respond(existing, yield* existing.read, input);
+      if (existing) {
+        const result = yield* existing.read;
+        return input.mode === "incremental" && existing.history
+          ? patchSince(existing.history, input.base)
+          : result;
+      }
       const needsFull = input.mode === "full" && views.has(key);
       const run = locks
         .run(

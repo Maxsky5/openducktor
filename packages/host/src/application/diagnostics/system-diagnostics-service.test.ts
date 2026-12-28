@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { RepoStoreHealth } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createToolDiscoveryAdapter } from "../../adapters/system/tool-discovery";
-import { HostOperationError, HostPathAccessError } from "../../effect/host-errors";
+import { HostPathAccessError } from "../../effect/host-errors";
 import { ProcessEnvironmentError } from "../../infrastructure/process/process-environment";
 import { createUserEnvironment } from "../../infrastructure/process/user-environment";
 import type { SystemCommandPort } from "../../ports/system-command-port";
@@ -18,17 +18,19 @@ import {
   createTaskStoreDiagnosticsService,
 } from "./system-diagnostics-service";
 
+type VersionCall = {
+  command: string;
+  args: string[];
+  options: Parameters<SystemCommandPort["versionCommand"]>[2];
+};
+
 const createSystemCommandPort = ({
   missingCommands = [],
   versionCalls = [],
   versionForCommand,
 }: {
   missingCommands?: string[];
-  versionCalls?: Array<{
-    command: string;
-    args: string[];
-    options: Parameters<SystemCommandPort["versionCommand"]>[2];
-  }>;
+  versionCalls?: VersionCall[];
   versionForCommand?: (command: string) => string | null | undefined;
 } = {}): SystemCommandPort => {
   const missing = new Set(missingCommands);
@@ -45,19 +47,8 @@ const createSystemCommandPort = ({
   };
   return port;
 };
-const createToolDiscoveryPort = ({
-  missingCommands = [],
-  versionForCommand,
-}: {
-  missingCommands?: string[];
-  versionForCommand?: (command: string) => string | null;
-} = {}): ToolDiscoveryPort =>
-  createToolDiscoveryAdapter({
-    systemCommands: createSystemCommandPort({
-      missingCommands,
-      versionForCommand: (command) => versionForCommand?.(command) ?? `${command} version 2.41.0`,
-    }),
-  });
+const createToolDiscoveryPort = (missingCommands: string[] = []): ToolDiscoveryPort =>
+  createToolDiscoveryAdapter({ systemCommands: createSystemCommandPort({ missingCommands }) });
 const healthyRepoStoreHealth: RepoStoreHealth = {
   category: "healthy",
   status: "ready",
@@ -66,22 +57,14 @@ const healthyRepoStoreHealth: RepoStoreHealth = {
   databasePath: "/config/task-stores/workspace-1/database.sqlite",
 };
 const createTaskStore = (
-  health: RepoStoreHealth = healthyRepoStoreHealth,
-  calls: Parameters<TaskStorePort["diagnoseRepoStore"]>[0][] = [],
+  health: RepoStoreHealth,
+  calls: Parameters<TaskStorePort["diagnoseRepoStore"]>[0][],
 ): TaskStorePort =>
   createTaskStoreTestDouble({
     diagnoseRepoStore: (input) =>
-      Effect.tryPromise({
-        try: async () => {
-          calls.push(input);
-          return health;
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
+      Effect.sync(() => {
+        calls.push(input);
+        return health;
       }),
   });
 const resolutionOf = (message: string | null): UserEnvironmentResolution => ({
@@ -92,19 +75,16 @@ const resolutionOf = (message: string | null): UserEnvironmentResolution => ({
       : new ProcessEnvironmentError({ message, reason: "timed_out", shell: "/bin/zsh" }),
 });
 /** A user environment whose PATH stays as given. */
-const userEnvironmentWith = (error: string | null = null) =>
-  createUserEnvironment(resolutionOf(error), Effect.succeed(resolutionOf(error)));
-/** A user environment whose refresh applies the next queued PATH error. */
-const createRefreshableUserEnvironment = (
-  initialError: string | null,
-  refreshErrors: (string | null)[],
-) => {
+const healthyUserEnvironment = () =>
+  createUserEnvironment(resolutionOf(null), Effect.succeed(resolutionOf(null)));
+/** A user environment whose refresh clears the PATH error. */
+const createRefreshableUserEnvironment = (initialError: string) => {
   let refreshCount = 0;
   const userEnvironment = createUserEnvironment(
     resolutionOf(initialError),
     Effect.sync(() => {
       refreshCount += 1;
-      return resolutionOf(refreshErrors.shift() ?? null);
+      return resolutionOf(null);
     }),
   );
   return { userEnvironment, refreshCount: () => refreshCount };
@@ -121,15 +101,11 @@ const createSystemDiagnosticsServiceForTest = (
   createSystemDiagnosticsService({
     ...input,
     toolDiscovery: input.toolDiscovery ?? createToolDiscoveryPort(),
-    userEnvironment: input.userEnvironment ?? userEnvironmentWith(),
+    userEnvironment: input.userEnvironment ?? healthyUserEnvironment(),
   });
 describe("createSystemDiagnosticsService", () => {
   test("Git reports the discovered executable and bounded version probe", async () => {
-    const calls: Array<{
-      command: string;
-      args: string[];
-      options: Parameters<SystemCommandPort["versionCommand"]>[2];
-    }> = [];
+    const calls: VersionCall[] = [];
     const service = createSystemDiagnosticsServiceForTest({
       systemCommands: createSystemCommandPort({
         versionCalls: calls,
@@ -164,14 +140,10 @@ describe("createSystemDiagnosticsService", () => {
     });
   });
   test("Git reports discovery failure without running a version probe", async () => {
-    const calls: Array<{
-      command: string;
-      args: string[];
-      options: Parameters<SystemCommandPort["versionCommand"]>[2];
-    }> = [];
+    const calls: VersionCall[] = [];
     const service = createSystemDiagnosticsServiceForTest({
       systemCommands: createSystemCommandPort({ versionCalls: calls }),
-      toolDiscovery: createToolDiscoveryPort({ missingCommands: ["git"] }),
+      toolDiscovery: createToolDiscoveryPort(["git"]),
     });
     const check = await Effect.runPromise(service.gitCheck());
     expect(check).toMatchObject({ ok: false, executablePath: null, version: null });
@@ -232,9 +204,7 @@ describe("createSystemDiagnosticsService", () => {
     });
   });
   test("only a forced PATH check resolves the shell again", async () => {
-    const { userEnvironment, refreshCount } = createRefreshableUserEnvironment("Shell failed.", [
-      null,
-    ]);
+    const { userEnvironment, refreshCount } = createRefreshableUserEnvironment("Shell failed.");
     const service = createSystemDiagnosticsServiceForTest({
       systemCommands: createSystemCommandPort(),
       userEnvironment,

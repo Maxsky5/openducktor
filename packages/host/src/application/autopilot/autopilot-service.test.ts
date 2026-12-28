@@ -450,6 +450,26 @@ const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
 const actionsOf = (h: Harness) => h.launched.map((request) => request.policy.actionId);
 
+const agentEvent = (h: Harness, workspaceId: string, taskId: string, eventId: string) =>
+  h.tasks.applyAgentEvent({ workspaceId, taskId, eventId });
+
+const saveQaReport = (
+  h: Harness,
+  workspaceId: string,
+  taskId: string,
+  verdict: "approved" | "rejected",
+) =>
+  h.tasks.workflowArtifactSave({
+    sourceTool: "workflow_artifact_save",
+    updatedBy: "user",
+    workspaceId,
+    taskId,
+    code: "qaReport",
+    markdown: verdict,
+    verdict,
+    submit: true,
+  });
+
 describe("host Autopilot", () => {
   const plan = (workspaceId: string, taskId: string) => ({
     workspaceId,
@@ -509,12 +529,7 @@ describe("host Autopilot", () => {
       name: "a build completion to AI Review",
       from: "in_progress",
       to: "ai_review",
-      mutate: (h: Harness, taskId: string) =>
-        h.tasks.applyAgentEvent({
-          workspaceId: "alpha",
-          taskId,
-          eventId: "build-completed",
-        }),
+      mutate: (h: Harness, taskId: string) => agentEvent(h, "alpha", taskId, "build-completed"),
       eventId: "taskProgressedToAiReview",
       actionId: "startQa",
       role: "qa",
@@ -523,17 +538,7 @@ describe("host Autopilot", () => {
       name: "a QA rejection from AI Review",
       from: "ai_review",
       to: "in_progress",
-      mutate: (h: Harness, taskId: string) =>
-        h.tasks.workflowArtifactSave({
-          sourceTool: "workflow_artifact_save",
-          updatedBy: "user",
-          workspaceId: "alpha",
-          taskId,
-          markdown: "Rejected",
-          code: "qaReport",
-          verdict: "rejected",
-          submit: true,
-        }),
+      mutate: (h: Harness, taskId: string) => saveQaReport(h, "alpha", taskId, "rejected"),
       eventId: "taskRejectedByQa",
       actionId: "startReviewQaFeedbacks",
       role: "build",
@@ -542,17 +547,7 @@ describe("host Autopilot", () => {
       name: "a QA rejection from Blocked",
       from: "blocked",
       to: "in_progress",
-      mutate: (h: Harness, taskId: string) =>
-        h.tasks.workflowArtifactSave({
-          sourceTool: "workflow_artifact_save",
-          updatedBy: "user",
-          workspaceId: "alpha",
-          taskId,
-          markdown: "Rejected",
-          code: "qaReport",
-          verdict: "rejected",
-          submit: true,
-        }),
+      mutate: (h: Harness, taskId: string) => saveQaReport(h, "alpha", taskId, "rejected"),
       eventId: "taskRejectedByQa",
       actionId: "startReviewQaFeedbacks",
       role: "build",
@@ -561,17 +556,7 @@ describe("host Autopilot", () => {
       name: "a QA approval",
       from: "ai_review",
       to: "human_review",
-      mutate: (h: Harness, taskId: string) =>
-        h.tasks.workflowArtifactSave({
-          sourceTool: "workflow_artifact_save",
-          updatedBy: "user",
-          workspaceId: "alpha",
-          taskId,
-          markdown: "Approved",
-          code: "qaReport",
-          verdict: "approved",
-          submit: true,
-        }),
+      mutate: (h: Harness, taskId: string) => saveQaReport(h, "alpha", taskId, "approved"),
       eventId: "taskProgressedToHumanReview",
       actionId: "startGeneratePullRequest",
       role: "build",
@@ -580,12 +565,7 @@ describe("host Autopilot", () => {
       name: "a build completion to Human Review",
       from: "in_progress",
       to: "human_review",
-      mutate: (h: Harness, taskId: string) =>
-        h.tasks.applyAgentEvent({
-          workspaceId: "alpha",
-          taskId,
-          eventId: "build-completed",
-        }),
+      mutate: (h: Harness, taskId: string) => agentEvent(h, "alpha", taskId, "build-completed"),
       eventId: "taskProgressedToHumanReview",
       actionId: "startGeneratePullRequest",
       role: "build",
@@ -643,13 +623,7 @@ describe("host Autopilot", () => {
         eventId: "human-request-changes",
       }),
     );
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId,
-        taskId: blocked,
-        eventId: "build-resumed",
-      }),
-    );
+    await run(agentEvent(h, workspaceId, blocked, "build-resumed"));
     await run(
       h.tasks.applyTaskEvent({
         workspaceId,
@@ -679,25 +653,13 @@ describe("host Autopilot", () => {
     const alphaTask = await h.createTask("alpha", "in_progress");
     const betaTask = await h.createTask("beta", "in_progress");
 
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId: "alpha",
-        taskId: alphaTask,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, "alpha", alphaTask, "build-completed"));
     await waitUntil(() => h.launched.length === 1, "the alpha launch");
 
     const browsers: HostEventEnvelope[][] = [[], []];
     for (const received of browsers)
       h.eventBus.subscribe("openducktor://run-event", (envelope) => received.push(envelope));
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId: "beta",
-        taskId: betaTask,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, "beta", betaTask, "build-completed"));
     await waitUntil(() => h.outcomes().length === 2, "the beta outcome");
 
     expect(h.launched.map(({ workspaceId, taskId }) => [workspaceId, taskId])).toEqual([
@@ -733,18 +695,7 @@ describe("host Autopilot", () => {
         ),
       ),
     );
-    const mutation = Effect.runFork(
-      h.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        workspaceId: "alpha",
-        taskId,
-        markdown: "Rejected",
-        code: "qaReport",
-        verdict: "rejected",
-        submit: true,
-      }),
-    );
+    const mutation = Effect.runFork(saveQaReport(h, "alpha", taskId, "rejected"));
     await run(Deferred.await(entered));
     await settleFibers();
     expect(h.launched).toEqual([]);
@@ -768,89 +719,14 @@ describe("host Autopilot", () => {
       await waitUntil(() => h.outcomes().length === outcomes, `outcome ${outcomes}`);
     };
 
-    await step(
-      h.tasks.applyAgentEvent({
-        workspaceId,
-        taskId,
-        eventId: "build-completed",
-      }),
-      1,
-    );
-    await step(
-      h.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        workspaceId,
-        taskId,
-        markdown: "Rejected",
-        code: "qaReport",
-        verdict: "rejected",
-        submit: true,
-      }),
-      2,
-    );
-    await step(
-      h.tasks.applyAgentEvent({
-        workspaceId,
-        taskId,
-        eventId: "build-completed",
-      }),
-      3,
-    );
-    await step(
-      h.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        workspaceId,
-        taskId,
-        markdown: "Rejected again",
-        code: "qaReport",
-        verdict: "rejected",
-        submit: true,
-      }),
-      4,
-    );
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId,
-        taskId,
-        eventId: "build-blocked",
-      }),
-    );
-    await step(
-      h.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        workspaceId,
-        taskId,
-        markdown: "Rejected from blocked",
-        code: "qaReport",
-        verdict: "rejected",
-        submit: true,
-      }),
-      5,
-    );
-    await step(
-      h.tasks.applyAgentEvent({
-        workspaceId,
-        taskId,
-        eventId: "build-completed",
-      }),
-      6,
-    );
-    await step(
-      h.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        workspaceId,
-        taskId,
-        markdown: "Approved",
-        code: "qaReport",
-        verdict: "approved",
-        submit: true,
-      }),
-      7,
-    );
+    await step(agentEvent(h, workspaceId, taskId, "build-completed"), 1);
+    await step(saveQaReport(h, workspaceId, taskId, "rejected"), 2);
+    await step(agentEvent(h, workspaceId, taskId, "build-completed"), 3);
+    await step(saveQaReport(h, workspaceId, taskId, "rejected"), 4);
+    await run(agentEvent(h, workspaceId, taskId, "build-blocked"));
+    await step(saveQaReport(h, workspaceId, taskId, "rejected"), 5);
+    await step(agentEvent(h, workspaceId, taskId, "build-completed"), 6);
+    await step(saveQaReport(h, workspaceId, taskId, "approved"), 7);
     // Human Review to In Progress is a QA rejection's status pair, but a human request is not one.
     await run(
       h.tasks.applyTaskEvent({
@@ -890,11 +766,7 @@ describe("host Autopilot", () => {
     // The rule is disabled when the change commits. A save before the mutation ends does not count.
     const first = await pause();
     const firstMutation = Effect.runFork(
-      h.tasks.applyAgentEvent({
-        workspaceId,
-        taskId: disabledAtCommit,
-        eventId: "build-completed",
-      }),
+      agentEvent(h, workspaceId, disabledAtCommit, "build-completed"),
     );
     await run(Deferred.await(first.committed));
     await h.saveConfig(configFor(ALL_RULES));
@@ -906,11 +778,7 @@ describe("host Autopilot", () => {
     // The change counts at its commit, although its caller is interrupted before the end.
     const second = await pause();
     const secondMutation = Effect.runFork(
-      h.tasks.applyAgentEvent({
-        workspaceId,
-        taskId: interrupted,
-        eventId: "build-completed",
-      }),
+      agentEvent(h, workspaceId, interrupted, "build-completed"),
     );
     await run(Deferred.await(second.committed));
     await run(Fiber.interrupt(secondMutation));
@@ -934,22 +802,9 @@ describe("host Autopilot", () => {
           : Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release)));
       }),
     );
-    h.setLaunchGate(Effect.void);
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId: "beta",
-        taskId: betaTask,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, "beta", betaTask, "build-completed"));
     await waitUntil(() => h.outcomes().length === 1, "the first launch");
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId: "alpha",
-        taskId: alphaTask,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, "alpha", alphaTask, "build-completed"));
     await run(Deferred.await(entered));
 
     // Close and reopen alpha while its start check reads the task list.
@@ -973,18 +828,7 @@ describe("host Autopilot", () => {
         Effect.andThen(Deferred.await(removedRelease)),
       ),
     );
-    await run(
-      h.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        workspaceId: "beta",
-        taskId: betaTask,
-        markdown: "No",
-        code: "qaReport",
-        verdict: "rejected",
-        submit: true,
-      }),
-    );
+    await run(saveQaReport(h, "beta", betaTask, "rejected"));
     await run(Deferred.await(removedEntered));
     await h.saveConfig(configFor(ALL_RULES, { beta: { removal: true } }));
     await run(Deferred.succeed(removedRelease, undefined));
@@ -1001,27 +845,9 @@ describe("host Autopilot", () => {
     const release = await run(Deferred.make<void>());
     h.setLaunchGate(Deferred.await(release));
 
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId,
-        taskId,
-        eventId: "build-completed",
-      }),
-    );
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId,
-        taskId,
-        eventId: "build-blocked",
-      }),
-    );
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId,
-        taskId,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, workspaceId, taskId, "build-completed"));
+    await run(agentEvent(h, workspaceId, taskId, "build-blocked"));
+    await run(agentEvent(h, workspaceId, taskId, "build-completed"));
     await run(Deferred.succeed(release, undefined));
     await waitUntil(() => h.outcomes().length === 2, "both outcomes");
 
@@ -1089,13 +915,7 @@ describe("host Autopilot", () => {
       const second = await h.createTask(workspaceId, "in_progress");
       const third = await h.createTask(workspaceId, "in_progress");
 
-      await run(
-        h.tasks.applyAgentEvent({
-          workspaceId,
-          taskId: first,
-          eventId: "build-completed",
-        }),
-      );
+      await run(agentEvent(h, workspaceId, first, "build-completed"));
       await save(configFor(ALL_RULES));
       // A save of the same rules sends nothing new.
       await save(configFor(ALL_RULES));
@@ -1105,13 +925,7 @@ describe("host Autopilot", () => {
         source === "this host" ? [{ type: "autopilot_settings_saved" }] : [],
       );
 
-      await run(
-        h.tasks.applyAgentEvent({
-          workspaceId,
-          taskId: second,
-          eventId: "build-completed",
-        }),
-      );
+      await run(agentEvent(h, workspaceId, second, "build-completed"));
       await waitUntil(() => h.outcomes().length === 1, "the enabled rule");
 
       const entered = await run(Deferred.make<void>());
@@ -1121,13 +935,7 @@ describe("host Autopilot", () => {
           Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release))),
         );
       else h.setLaunchGate(Deferred.await(release));
-      await run(
-        h.tasks.applyAgentEvent({
-          workspaceId,
-          taskId: third,
-          eventId: "build-completed",
-        }),
-      );
+      await run(agentEvent(h, workspaceId, third, "build-completed"));
       if (source === "this host") await run(Deferred.await(entered));
       else await settleFibers();
       await save(configFor([]));
@@ -1152,20 +960,8 @@ describe("host Autopilot", () => {
     const release = await run(Deferred.make<void>());
     h.setLaunchGate(Deferred.await(release));
 
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId: "alpha",
-        taskId: alphaTask,
-        eventId: "build-completed",
-      }),
-    );
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId: "beta",
-        taskId: betaTask,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, "alpha", alphaTask, "build-completed"));
+    await run(agentEvent(h, "beta", betaTask, "build-completed"));
     await settleFibers();
     await h.saveConfig(configFor(ALL_RULES, { alpha: { closed: true }, beta: { removal: true } }));
     await h.saveConfig(configFor(ALL_RULES, { alpha: {}, beta: { removal: true } }));
@@ -1184,18 +980,7 @@ describe("host Autopilot", () => {
     expect(h.service().readState({ workspaceId: "beta" }).outcomes).toEqual([]);
 
     h.setLaunchGate(Effect.void);
-    await run(
-      h.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        workspaceId: "alpha",
-        taskId: alphaTask,
-        markdown: "No",
-        code: "qaReport",
-        verdict: "rejected",
-        submit: true,
-      }),
-    );
+    await run(saveQaReport(h, "alpha", alphaTask, "rejected"));
     await waitUntil(() => h.outcomes().length === 2, "coverage after reopen");
     expect(actionsOf(h)).toEqual(["startReviewQaFeedbacks"]);
   });
@@ -1214,13 +999,7 @@ describe("host Autopilot", () => {
               eventId: "build-resumed",
             })
             .pipe(
-              Effect.andThen(
-                h.tasks.applyAgentEvent({
-                  workspaceId,
-                  taskId,
-                  eventId: "build-completed",
-                }),
-              ),
+              Effect.andThen(agentEvent(h, workspaceId, taskId, "build-completed")),
               Effect.mapError(
                 (cause) => new HostOperationError({ operation: "x", message: String(cause) }),
               ),
@@ -1245,13 +1024,7 @@ describe("host Autopilot", () => {
     h.setRespond((request) =>
       Effect.succeed(launchResult(request, { role: "qa", session, startMode: "fork" })),
     );
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId: "alpha",
-        taskId,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, "alpha", taskId, "build-completed"));
     await waitUntil(() => h.outcomes().length === 1, "the outcome");
 
     expect(actionsOf(h)).toEqual(["startGeneratePullRequest"]);
@@ -1282,20 +1055,8 @@ describe("host Autopilot", () => {
         : Effect.fail(new HostOperationError({ operation: "launch", message: "Runtime is down." })),
     );
 
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId,
-        taskId: unsent,
-        eventId: "build-completed",
-      }),
-    );
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId,
-        taskId: failed,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, workspaceId, unsent, "build-completed"));
+    await run(agentEvent(h, workspaceId, failed, "build-completed"));
     await waitUntil(() => h.outcomes().length === 2, "both failures");
     await settleFibers();
 
@@ -1343,13 +1104,7 @@ describe("host Autopilot", () => {
     const taskId = await h.createTask("alpha", "in_progress");
     h.setNotificationFailure(new HostOperationError({ operation: "notify", message: "Closed" }));
 
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId: "alpha",
-        taskId,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, "alpha", taskId, "build-completed"));
     await waitUntil(() => h.backgroundFailures.length === 1, "the background failure");
     await settleFibers();
 
@@ -1365,24 +1120,12 @@ describe("host Autopilot", () => {
     h.setRespond((request) =>
       Effect.succeed(launchResult(request, { status: "skipped", skipReason: "No worktree." })),
     );
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId,
-        taskId: skipped,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, workspaceId, skipped, "build-completed"));
     await waitUntil(() => h.outcomes().length === 1, "the policy skip");
 
     const release = await run(Deferred.make<void>());
     h.setLaunchGate(Deferred.await(release));
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId,
-        taskId: deleted,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, workspaceId, deleted, "build-completed"));
     await run(h.tasks.deleteTask({ workspaceId, taskId: deleted }));
     await run(Deferred.succeed(release, undefined));
     await waitUntil(() => h.outcomes().length === 2, "the deleted task skip");
@@ -1424,13 +1167,7 @@ describe("host Autopilot", () => {
     const taskId = await h.createTask("alpha", "in_progress");
     h.setRespond(respond);
 
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId: "alpha",
-        taskId,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, "alpha", taskId, "build-completed"));
     await waitUntil(() => h.outcomes().length === 1, "the outcome");
 
     const state = autopilotStateSchema.parse(h.service().readState({ workspaceId: "alpha" }));
@@ -1444,13 +1181,7 @@ describe("host Autopilot", () => {
     first.setRespond(() =>
       Effect.fail(new HostOperationError({ operation: "launch", message: "x" })),
     );
-    await run(
-      first.tasks.applyAgentEvent({
-        workspaceId,
-        taskId,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(first, workspaceId, taskId, "build-completed"));
     await waitUntil(() => first.outcomes().length === 1, "the failure");
     await run(first.service().dispose());
 
@@ -1462,18 +1193,7 @@ describe("host Autopilot", () => {
       failure: null,
     });
 
-    await run(
-      restarted.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        workspaceId,
-        taskId,
-        markdown: "Rejected",
-        code: "qaReport",
-        verdict: "rejected",
-        submit: true,
-      }),
-    );
+    await run(saveQaReport(restarted, workspaceId, taskId, "rejected"));
     await waitUntil(() => restarted.launched.length === 1, "coverage after restart");
     expect(actionsOf(restarted)).toEqual(["startReviewQaFeedbacks"]);
   });
@@ -1483,29 +1203,12 @@ describe("host Autopilot", () => {
     const taskId = await h.createTask("alpha", "in_progress");
     const release = await run(Deferred.make<void>());
     h.setLaunchGate(Deferred.await(release));
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId: "alpha",
-        taskId,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, "alpha", taskId, "build-completed"));
     await settleFibers();
 
     await run(h.service().dispose());
     await run(Deferred.succeed(release, undefined));
-    await run(
-      h.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        workspaceId: "alpha",
-        taskId,
-        markdown: "Rejected",
-        code: "qaReport",
-        verdict: "rejected",
-        submit: true,
-      }),
-    );
+    await run(saveQaReport(h, "alpha", taskId, "rejected"));
     await settleFibers();
 
     expect(h.launched).toEqual([]);
@@ -1517,13 +1220,7 @@ describe("host Autopilot", () => {
     const taskId = await h.createTask("alpha", "in_progress");
     h.setRespond(() => Effect.die(new Error("Launch crashed.")));
 
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId: "alpha",
-        taskId,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, "alpha", taskId, "build-completed"));
     await waitUntil(() => h.backgroundFailures.length === 1, "the attempt failure");
     await settleFibers();
 
@@ -1538,13 +1235,7 @@ describe("host Autopilot", () => {
     const taskId = await h.createTask("alpha", "in_progress");
     const release = await run(Deferred.make<void>());
     h.setLaunchGate(Deferred.await(release));
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId: "alpha",
-        taskId,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, "alpha", taskId, "build-completed"));
     h.setReadFailure(new HostOperationError({ operation: "read", message: "Config is invalid." }));
     await run(Deferred.succeed(release, undefined));
     await waitUntil(() => h.outcomes().length === 1, "the settings failure");
@@ -1577,13 +1268,7 @@ describe("host Autopilot", () => {
     // Another host reopens the workspace. The committed change carries the open state.
     await h.saveExternalConfig(configFor(ALL_RULES));
 
-    await run(
-      h.tasks.applyAgentEvent({
-        workspaceId: "alpha",
-        taskId,
-        eventId: "build-completed",
-      }),
-    );
+    await run(agentEvent(h, "alpha", taskId, "build-completed"));
     await waitUntil(() => h.outcomes().length === 1, "the action of the reopened workspace");
 
     expect(h.outcomes()[0]).toMatchObject({ workspaceId: "alpha", kind: "started" });

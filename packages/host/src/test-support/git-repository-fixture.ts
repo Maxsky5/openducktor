@@ -22,31 +22,27 @@ export const gitFixtureEnv: NodeJS.ProcessEnv = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !repositoryLocalVariables.includes(name)),
 );
 
-const runGit = (cwd: string, args: string[]): void => {
-  execFileSync(gitFixtureCommand, args, {
-    cwd,
-    env: gitFixtureEnv,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-};
+/** Runs one Git command with a fixture identity and returns its trimmed output. */
+export const runFixtureGit = (cwd: string, ...args: string[]): string =>
+  execFileSync(
+    gitFixtureCommand,
+    [
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
+    { cwd, encoding: "utf8", env: gitFixtureEnv, stdio: ["ignore", "pipe", "pipe"] },
+  ).trim();
 
 export const initGitRepository = (path: string, initialBranch?: string): void => {
-  runGit(path, ["init", "-q", ...(initialBranch ? ["-b", initialBranch] : [])]);
-  runGit(path, [
-    "-c",
-    "user.name=Fixture",
-    "-c",
-    "user.email=fixture@example.invalid",
-    "-c",
-    "commit.gpgsign=false",
-    "commit",
-    "-q",
-    "--allow-empty",
-    "-m",
-    "init",
-  ]);
+  runFixtureGit(path, "init", "-q", ...(initialBranch ? ["-b", initialBranch] : []));
+  runFixtureGit(path, "commit", "-q", "--allow-empty", "-m", "init");
 };
 
 export const addGitWorktree = (repoPath: string, worktreePath: string, branch: string): void => {
-  runGit(repoPath, ["worktree", "add", "-q", "-b", branch, worktreePath]);
+  runFixtureGit(repoPath, "worktree", "add", "-q", "-b", branch, worktreePath);
 };

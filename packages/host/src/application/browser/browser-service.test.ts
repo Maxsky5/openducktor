@@ -2,7 +2,7 @@ import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import { BROWSER_TAB_LIMIT, type BrowserTabOwner } from "@openducktor/contracts";
 import { Deferred, Effect, Exit } from "effect";
-import { BrowserEngineError } from "../../ports/browser-engine-port";
+import { BrowserEngineError, type BrowserEngineEvent } from "../../ports/browser-engine-port";
 import {
   backgroundStep,
   createBackgroundOperationProgress,
@@ -12,21 +12,30 @@ import {
 import { closeOwnerBrowserTabs } from "./browser-owner-cleanup";
 import {
   createBrowserServiceHarness,
+  openInput,
+  savedTab,
   waitUntil,
   sessionOwner,
   tabId,
   taskOwner,
 } from "./test-support/browser-service-harness";
 
-const openInput = (owner: BrowserTabOwner, index: number) => ({
-  runnerId: TEST_RUNNER_ID,
-  owner,
-  tabId: tabId(index),
-  address: null,
-});
-
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 const failure = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(Effect.flip(effect));
+
+/** A popup window that the page of tab 1 opens. */
+const popupOpened = (
+  change: Partial<Extract<BrowserEngineEvent, { type: "popup_opened" }>> = {},
+): BrowserEngineEvent => ({
+  type: "popup_opened",
+  openerTabId: tabId(1),
+  tabId: tabId(2),
+  url: "https://example.com/",
+  surface: "popup_window",
+  keepsOpener: true,
+  viewport: null,
+  ...change,
+});
 
 const upserted = (events: ReturnType<typeof createBrowserServiceHarness>["events"]) =>
   events.flatMap((event) => (event.type === "tab_upserted" ? [event.tab] : []));
@@ -35,14 +44,7 @@ describe("browser service tabs", () => {
   test("opens a user tab and turns a local address into an http URL", async () => {
     const { service, engine, events } = createBrowserServiceHarness();
 
-    const tab = await run(
-      service.openTab({
-        runnerId: TEST_RUNNER_ID,
-        owner: taskOwner,
-        tabId: tabId(1),
-        address: "localhost:5173/app",
-      }),
-    );
+    const tab = await run(service.openTab(openInput(taskOwner, 1, "localhost:5173/app")));
 
     expect(tab).toMatchObject({
       tabId: tabId(1),
@@ -64,14 +66,7 @@ describe("browser service tabs", () => {
       },
     });
 
-    const tab = await run(
-      service.openTab({
-        runnerId: TEST_RUNNER_ID,
-        owner: taskOwner,
-        tabId: tabId(1),
-        address: "localhost:5173",
-      }),
-    );
+    const tab = await run(service.openTab(openInput(taskOwner, 1, "localhost:5173")));
     await run(
       service.reportFrameState({
         runnerId: TEST_RUNNER_ID,
@@ -151,22 +146,8 @@ describe("browser service tabs", () => {
   test("refuses other schemes and text that is not an address", async () => {
     const { service, engine } = createBrowserServiceHarness();
 
-    const scheme = await failure(
-      service.openTab({
-        runnerId: TEST_RUNNER_ID,
-        owner: taskOwner,
-        tabId: tabId(1),
-        address: "file:///etc/passwd",
-      }),
-    );
-    const text = await failure(
-      service.openTab({
-        runnerId: TEST_RUNNER_ID,
-        owner: taskOwner,
-        tabId: tabId(2),
-        address: "what is react",
-      }),
-    );
+    const scheme = await failure(service.openTab(openInput(taskOwner, 1, "file:///etc/passwd")));
+    const text = await failure(service.openTab(openInput(taskOwner, 2, "what is react")));
 
     expect(scheme).toMatchObject({ code: "browser_scheme_refused" });
     expect(scheme.message).toContain("file");
@@ -199,14 +180,7 @@ describe("browser service tabs", () => {
   test("refuses a missing task and an archived Workspace Session", async () => {
     const { service } = createBrowserServiceHarness({ archivedSessions: ["session-1"] });
 
-    const task = await failure(
-      service.openTab({
-        runnerId: TEST_RUNNER_ID,
-        owner: { ...taskOwner, taskId: "missing" },
-        tabId: tabId(1),
-        address: null,
-      }),
-    );
+    const task = await failure(service.openTab(openInput({ ...taskOwner, taskId: "missing" }, 1)));
     const session = await failure(service.openTab(openInput(sessionOwner, 2)));
 
     expect(task).toMatchObject({ code: "browser_owner_unavailable" });
@@ -270,12 +244,7 @@ describe("browser service tabs", () => {
 
     const error = await failure(service.openTab(openInput(taskOwner, 99)));
     const otherOwner = await run(
-      service.openTab({
-        runnerId: TEST_RUNNER_ID,
-        owner: { ...taskOwner, taskId: "task-2" },
-        tabId: tabId(100),
-        address: null,
-      }),
+      service.openTab(openInput({ ...taskOwner, taskId: "task-2" }, 100)),
     );
 
     expect(error).toMatchObject({ code: "browser_tab_limit" });
@@ -285,14 +254,7 @@ describe("browser service tabs", () => {
 
   test("saves each tab with its URL, title, creator, and sharing, and forgets it on close", async () => {
     const { service, tabFile } = createBrowserServiceHarness();
-    await run(
-      service.openTab({
-        runnerId: TEST_RUNNER_ID,
-        owner: taskOwner,
-        tabId: tabId(1),
-        address: "localhost:3000/app",
-      }),
-    );
+    await run(service.openTab(openInput(taskOwner, 1, "localhost:3000/app")));
     await run(service.openTab(openInput(taskOwner, 2)));
     await run(service.setShared({ runnerId: TEST_RUNNER_ID, tabId: tabId(1), shared: true }));
 
@@ -318,22 +280,8 @@ describe("browser service tabs", () => {
   test("brings saved tabs back without a page until they start", async () => {
     const { service, engine, tabFile } = createBrowserServiceHarness({
       savedTabs: [
-        {
-          tabId: tabId(1),
-          owner: taskOwner,
-          url: "http://localhost:3000/",
-          title: "App",
-          createdBy: "agent",
-          shared: false,
-        },
-        {
-          tabId: tabId(2),
-          owner: taskOwner,
-          url: "",
-          title: null,
-          createdBy: "user",
-          shared: true,
-        },
+        savedTab(),
+        savedTab({ tabId: tabId(2), url: "", title: null, createdBy: "user", shared: true }),
       ],
     });
 
@@ -365,16 +313,7 @@ describe("browser service tabs", () => {
     const release = Deferred.makeUnsafe<void>();
     const { service, engine } = createBrowserServiceHarness({
       beforeTaskLookup: Deferred.await(release),
-      savedTabs: [
-        {
-          tabId: tabId(1),
-          owner: taskOwner,
-          url: "",
-          title: null,
-          createdBy: "user",
-          shared: false,
-        },
-      ],
+      savedTabs: [savedTab({ url: "", title: null, createdBy: "user" })],
     });
 
     const first = run(service.startTab({ tabId: tabId(1) }));
@@ -388,16 +327,7 @@ describe("browser service tabs", () => {
   test("a start that fails shows the failure in the tab, and the tab does not start", async () => {
     const { service } = createBrowserServiceHarness({
       archivedSessions: ["session-1"],
-      savedTabs: [
-        {
-          tabId: tabId(1),
-          owner: sessionOwner,
-          url: "http://localhost:3000/",
-          title: null,
-          createdBy: "user",
-          shared: false,
-        },
-      ],
+      savedTabs: [savedTab({ owner: sessionOwner, title: null, createdBy: "user" })],
     });
 
     const error = await failure(service.startTab({ tabId: tabId(1) }));
@@ -412,14 +342,9 @@ describe("browser service tabs", () => {
 
   test("saved tabs count toward the tab limit of their owner", async () => {
     const { service } = createBrowserServiceHarness({
-      savedTabs: Array.from({ length: BROWSER_TAB_LIMIT }, (_, index) => ({
-        tabId: tabId(index + 1),
-        owner: taskOwner,
-        url: "",
-        title: null,
-        createdBy: "user" as const,
-        shared: false,
-      })),
+      savedTabs: Array.from({ length: BROWSER_TAB_LIMIT }, (_, index) =>
+        savedTab({ tabId: tabId(index + 1), url: "", title: null, createdBy: "user" }),
+      ),
     });
 
     const error = await failure(service.openTab(openInput(taskOwner, 99)));
@@ -459,15 +384,7 @@ describe("browser service tabs", () => {
   test("closes a tab and its popup windows and publishes the close", async () => {
     const { service, engine, events } = createBrowserServiceHarness();
     await run(service.openTab(openInput(taskOwner, 1)));
-    engine.emit({
-      type: "popup_opened",
-      openerTabId: tabId(1),
-      tabId: tabId(2),
-      url: "https://accounts.example.com/",
-      surface: "popup_window",
-      keepsOpener: true,
-      viewport: null,
-    });
+    engine.emit(popupOpened());
 
     await run(service.closeTab(tabId(1)));
 
@@ -481,15 +398,7 @@ describe("browser service tabs", () => {
   test("removes a tab whose page closed by itself, with its popup windows", async () => {
     const { service, engine, events } = createBrowserServiceHarness();
     await run(service.openTab(openInput(taskOwner, 1)));
-    engine.emit({
-      type: "popup_opened",
-      openerTabId: tabId(1),
-      tabId: tabId(2),
-      url: "https://accounts.example.com/",
-      surface: "popup_window",
-      keepsOpener: true,
-      viewport: null,
-    });
+    engine.emit(popupOpened());
 
     engine.emit({ type: "tab_ended", tabId: tabId(1) });
     await waitUntil(() => events.filter((event) => event.type === "tab_closed").length === 2);
@@ -522,23 +431,23 @@ describe("browser service tabs", () => {
   });
 
   test("shares only user tabs", async () => {
-    const { service, engine } = createBrowserServiceHarness();
-    await run(service.openTab(openInput(taskOwner, 1)));
-    engine.emit({
-      type: "popup_opened",
-      openerTabId: tabId(1),
-      tabId: tabId(2),
-      url: "https://example.com/",
-      surface: "panel",
-      keepsOpener: true,
-      viewport: null,
+    const { service, engine } = createBrowserServiceHarness({
+      savedTabs: [savedTab({ tabId: tabId(3), createdBy: "agent" })],
     });
+    await run(service.openTab(openInput(taskOwner, 1)));
+    engine.emit(popupOpened({ surface: "panel", keepsOpener: true }));
 
     const shared = await run(
       service.setShared({ runnerId: TEST_RUNNER_ID, tabId: tabId(1), shared: true }),
     );
 
     expect(shared.shared).toBe(true);
+    expect(
+      await failure(service.setShared({ runnerId: TEST_RUNNER_ID, tabId: tabId(3), shared: true })),
+    ).toMatchObject({
+      code: "browser_invalid_input",
+      message: "Only user tabs can be shared. Agents can always use their own tabs.",
+    });
     const popup = (await run(service.listTabs())).find((tab) => tab.tabId === tabId(2));
     expect(popup).toMatchObject({ createdBy: "user", shared: false, openerTabId: tabId(1) });
   });
@@ -558,15 +467,7 @@ describe("browser service popups and engine events", () => {
       harness.service.setShared({ runnerId: TEST_RUNNER_ID, tabId: tabId(1), shared: true }),
     );
 
-    harness.engine.emit({
-      type: "popup_opened",
-      openerTabId: tabId(1),
-      tabId: tabId(2),
-      url: "https://example.com/",
-      surface: "panel",
-      keepsOpener: false,
-      viewport: null,
-    });
+    harness.engine.emit(popupOpened({ surface: "panel", keepsOpener: false }));
 
     const popup = (await run(harness.service.listTabs())).find((tab) => tab.tabId === tabId(2));
     expect(popup).toMatchObject({
@@ -582,15 +483,7 @@ describe("browser service popups and engine events", () => {
     const harness = createBrowserServiceHarness();
     await openFullOwner(harness);
 
-    harness.engine.emit({
-      type: "popup_opened",
-      openerTabId: tabId(1),
-      tabId: tabId(50),
-      url: "https://example.com/",
-      surface: "panel",
-      keepsOpener: true,
-      viewport: null,
-    });
+    harness.engine.emit(popupOpened({ tabId: tabId(50), surface: "panel", keepsOpener: true }));
     await waitUntil(() => harness.engine.closed.length > 0);
 
     expect(harness.engine.closed).toEqual([tabId(50)]);
@@ -861,15 +754,7 @@ describe("browser service popups and engine events", () => {
   test("removing a workspace closes an opener with its popup window on the first try", async () => {
     const harness = createBrowserServiceHarness();
     await run(harness.service.openTab(openInput(taskOwner, 1)));
-    harness.engine.emit({
-      type: "popup_opened",
-      openerTabId: tabId(1),
-      tabId: tabId(2),
-      url: "https://accounts.example.com/",
-      surface: "popup_window",
-      keepsOpener: true,
-      viewport: null,
-    });
+    harness.engine.emit(popupOpened());
 
     await run(harness.service.removeWorkspace("workspace-1"));
 
@@ -907,15 +792,7 @@ describe("browser service popups and engine events", () => {
     });
     const { service, engine } = harness;
     await run(service.openTab(openInput(taskOwner, 1)));
-    engine.emit({
-      type: "popup_opened",
-      openerTabId: tabId(1),
-      tabId: tabId(2),
-      url: "https://example.com/",
-      surface: "popup_window",
-      keepsOpener: true,
-      viewport: null,
-    });
+    engine.emit(popupOpened());
     const progress = createBackgroundOperationProgress(
       {
         operationId: crypto.randomUUID(),

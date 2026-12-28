@@ -7,7 +7,10 @@ import {
 import { emptyArtifactSummary } from "@openducktor/workflows/test-support";
 import { Effect } from "effect";
 import { HostOperationError, HostResourceError } from "../../../effect/host-errors";
-import type { BrowserAutomationPort } from "../../../ports/browser-automation-port";
+import type {
+  BrowserAutomationPage,
+  BrowserAutomationPort,
+} from "../../../ports/browser-automation-port";
 import type { BrowserEnginePort } from "../../../ports/browser-engine-port";
 import type { BrowserScreenshotStorePort } from "../../../ports/browser-screenshot-store-port";
 import type {
@@ -217,3 +220,42 @@ export const waitUntil = async (condition: () => boolean, timeoutMs = 1_000): Pr
     await new Promise((resolve) => setImmediate(resolve));
   }
 };
+
+/** A tab of the last run. The default is an agent tab, whose first agent action gives it a page. */
+export const savedTab = (change: Partial<BrowserSavedTab> = {}): BrowserSavedTab => ({
+  tabId: tabId(1),
+  owner: taskOwner,
+  url: "http://localhost:3000/",
+  title: "App",
+  createdBy: "agent",
+  shared: false,
+  ...change,
+});
+
+/** The request that opens the user tab `index`. */
+export const openInput = (
+  owner: BrowserTabOwner,
+  index: number,
+  address: string | null = null,
+) => ({ runnerId: TEST_RUNNER_ID, owner, tabId: tabId(index), address });
+
+const unusedPageCall = () => Effect.die(new Error("The test does not use this page call."));
+
+/** A page of the automation client. A call that the test does not give fails. */
+export const automationPageDouble = (
+  calls: Partial<BrowserAutomationPage> = {},
+): BrowserAutomationPage => ({
+  snapshot: unusedPageCall,
+  elementPoint: unusedPageCall,
+  click: unusedPageCall,
+  hover: unusedPageCall,
+  fill: unusedPageCall,
+  press: unusedPageCall,
+  selectOptions: unusedPageCall,
+  scrollIntoView: unusedPageCall,
+  scrollBy: unusedPageCall,
+  screenshot: unusedPageCall,
+  waitFor: unusedPageCall,
+  close: () => Effect.void,
+  ...calls,
+});

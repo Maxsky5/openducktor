@@ -8,11 +8,9 @@ import {
   type WorkspaceTextFileWriteInput,
   type WorkspaceTextFileWriteResult,
   workspaceTextFileReadResultSchema,
-  workspaceTextFileWriteInputSchema,
   workspaceTextFileWriteResultSchema,
 } from "@openducktor/contracts";
 import { Data, Effect } from "effect";
-import { z } from "zod";
 import { readImageDimensions } from "../attachments/image-dimensions";
 import { HostValidationError, type HostValidationErrorAggregate } from "../../effect/host-errors";
 import type {
@@ -47,29 +45,13 @@ export type WorkspaceTextFileService = {
   ): Effect.Effect<WorkspaceTextFileWriteResult, WorkspaceTextFileWriteError>;
 };
 
-const isBinaryBytes = (bytes: Uint8Array, maxBytes = 8192): boolean => {
-  const sampleLength = Math.min(bytes.byteLength, maxBytes);
-  for (let index = 0; index < sampleLength; index += 1) {
-    if (bytes[index] === 0) {
-      return true;
-    }
-  }
-  return false;
-};
+const isBinaryBytes = (bytes: Uint8Array, maxBytes = 8192): boolean =>
+  bytes.subarray(0, maxBytes).includes(0);
 
 const readSnapshotAsText = (
   snapshot: FilesystemFileSnapshot,
   input: { rootPath: string; relativePath: string },
 ): Effect.Effect<string, HostValidationError<{ rootPath: string; relativePath: string }>> => {
-  if (!snapshot.isFile) {
-    return Effect.fail(
-      new HostValidationError({
-        field: "relativePath",
-        message: `Selected path is not a file: ${input.relativePath}`,
-        details: input,
-      }),
-    );
-  }
   if (isBinaryBytes(snapshot.bytes)) {
     return Effect.fail(
       new HostValidationError({
@@ -106,27 +88,6 @@ const writeFailure = (
     },
     cause,
   });
-
-const invalidWriteInputSchema = z
-  .object({
-    rootPath: z.string().optional(),
-    relativePath: z.string().optional(),
-  })
-  .passthrough();
-const invalidWriteInput = (
-  input: WorkspaceTextFileWriteInput,
-  cause: unknown,
-): WorkspaceTextFileWriteError => {
-  const parsed = invalidWriteInputSchema.safeParse(input);
-  const rootPath = parsed.success ? (parsed.data.rootPath ?? ".") : ".";
-  const relativePath = parsed.success ? (parsed.data.relativePath ?? "unknown") : "unknown";
-  return writeFailure(
-    "invalid_input",
-    "The workspace text file write input is invalid.",
-    { rootPath: rootPath || ".", relativePath: relativePath || "unknown" },
-    cause,
-  );
-};
 
 const mapFileOperationFailure = (
   cause: FilesystemFileOperationError,
@@ -219,12 +180,6 @@ export const createWorkspaceTextFileService = (
           mtimeMs: snapshot.mtimeMs,
         });
       }
-      if (!snapshot.isFile)
-        return yield* new HostValidationError({
-          field: "relativePath",
-          message: `Selected path is not a file: ${relativePath}`,
-          details: input,
-        });
       if (mime && snapshot.bytes.byteLength === 0)
         return yield* new HostValidationError({
           field: "relativePath",
@@ -275,13 +230,8 @@ export const createWorkspaceTextFileService = (
       });
     });
   },
-  writeTextFile(rawInput) {
+  writeTextFile(input) {
     return Effect.gen(function* () {
-      const parsedInput = workspaceTextFileWriteInputSchema.safeParse(rawInput);
-      if (!parsedInput.success) {
-        return yield* Effect.fail(invalidWriteInput(rawInput, parsedInput.error));
-      }
-      const input = parsedInput.data;
       if (mediaPreviewMime(filesystem.extension(input.relativePath)))
         return yield* unsupportedWrite("Audio and video files cannot be saved as text.", input);
       if (imagePreviewMime(filesystem.extension(input.relativePath)))
@@ -383,16 +333,11 @@ export const createWorkspaceTextFileService = (
           maxCurrentBytes: MAX_WORKSPACE_TEXT_FILE_BYTES,
         })
         .pipe(Effect.mapError((cause) => mapFileOperationFailure(cause, canonicalInput)));
-      const contents = yield* readSnapshotAsText(saved, canonicalInput).pipe(
-        Effect.mapError((cause) =>
-          writeFailure("io_failure", cause.message, canonicalInput, cause),
-        ),
-      );
       return workspaceTextFileWriteResultSchema.parse({
         kind: "text",
         rootPath: canonicalRoot,
         relativePath,
-        contents,
+        contents: input.contents,
         size: saved.size,
         mtimeMs: saved.mtimeMs,
         revision: saved.revision,

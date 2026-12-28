@@ -21,7 +21,6 @@ import { createSessionLaunchService } from "./session-launch-service";
 import type { SessionLaunchContext } from "./session-launch-types";
 import type { TaskSessionProgress } from "./task-session-operations";
 import { toControlSessionRef } from "./task-workflow-session-storage";
-import type { TaskWorkflowSessionStartInput } from "./task-workflow-session-start";
 import {
   prepareWorkflowLaunch,
   resolveLaunchWorkspace,
@@ -33,8 +32,6 @@ import type {
   WorkflowLaunchDependencies,
   WorkflowLaunchService,
 } from "./workflow-launch-types";
-
-export type { WorkflowLaunchService } from "./workflow-launch-types";
 
 /** Runs workflow launches one at a time for each task. */
 export const createWorkflowLaunchService = (
@@ -102,57 +99,48 @@ export const createWorkflowLaunchService = (
             ...instructionPlan,
           ]),
         );
-        const startInput: TaskWorkflowSessionStartInput & {
-          mcpServerOverrides?: typeof decision.mcpServerOverrides;
-        } = {
-          repoSettings: workspace.repoSettings,
-          runnerId,
-          workspaceId,
-          runtimeKind: decision.selectedModel.runtimeKind,
-          runtimeProfileId: decision.selectedModel.runtimeProfileId,
-          sessionScope,
-          systemPrompt,
-          model: decision.selectedModel,
-        };
-        if (decision.targetWorkingDirectory)
-          startInput.targetWorkingDirectory = decision.targetWorkingDirectory;
-        if (decision.mcpServerOverrides !== undefined)
-          startInput.mcpServerOverrides = decision.mcpServerOverrides;
-        ({ session, publish } = yield* deps.sessions.start(startInput, progress));
+        ({ session, publish } = yield* deps.sessions.start(
+          {
+            repoSettings: workspace.repoSettings,
+            runnerId,
+            workspaceId,
+            runtimeKind: decision.selectedModel.runtimeKind,
+            runtimeProfileId: decision.selectedModel.runtimeProfileId,
+            sessionScope,
+            systemPrompt,
+            model: decision.selectedModel,
+            targetWorkingDirectory: decision.targetWorkingDirectory,
+            mcpServerOverrides: decision.mcpServerOverrides,
+          },
+          progress,
+        ));
       } else if (decision.startMode === "fork") {
         yield* updateStartup((startup) =>
           startup.plan([
             {
-              id: "checkout",
-              label: "Reuse task worktree",
+              ...existingCheckoutStepMeta(
+                decision.sourceSession.workingDirectory,
+                false,
+                "Reuse task worktree",
+              ),
               state: "completed",
-              details: [decision.sourceSession.workingDirectory],
-              resources: [
-                {
-                  kind: "worktree",
-                  value: decision.sourceSession.workingDirectory,
-                  state: "reused",
-                },
-              ],
             },
             { id: "prepare", label: "Fork session", state: "pending" },
             ...instructionPlan,
           ]),
         );
-        const baseForkInput = {
-          runnerId,
-          workspaceId,
-          ...decision.sourceSession,
-          runtimeProfileId: decision.selectedModel.runtimeProfileId,
-          parentExternalSessionId: decision.sourceSession.externalSessionId,
-          sessionScope,
-          model: decision.selectedModel,
-          systemPrompt,
-        };
         ({ session, publish } = yield* deps.sessions.fork(
-          decision.mcpServerOverrides !== undefined
-            ? { ...baseForkInput, mcpServerOverrides: decision.mcpServerOverrides }
-            : baseForkInput,
+          {
+            runnerId,
+            workspaceId,
+            ...decision.sourceSession,
+            runtimeProfileId: decision.selectedModel.runtimeProfileId,
+            parentExternalSessionId: decision.sourceSession.externalSessionId,
+            sessionScope,
+            model: decision.selectedModel,
+            systemPrompt,
+            mcpServerOverrides: decision.mcpServerOverrides,
+          },
           progress,
         ));
       } else {
@@ -217,6 +205,7 @@ export const createWorkflowLaunchService = (
             workStartGuard: { assertCurrent: attempt.assertCurrent },
           });
       }
+      const sessionRef = toControlSessionRef(workspaceId, session);
       if (publish) {
         yield* startupStep({ id: "publish", label: "Update session list" }, publish);
         const agentSessions = yield* deps.tasks.agentSessionsList({
@@ -225,7 +214,7 @@ export const createWorkflowLaunchService = (
           taskId: request.taskId,
         });
         // Readers bind the saved owner with its live activity before the first instruction.
-        yield* deps.runtime.publishTaskSessionRecords(toControlSessionRef(workspaceId, session), {
+        yield* deps.runtime.publishTaskSessionRecords(sessionRef, {
           workspaceId: request.workspaceId,
           taskId: request.taskId,
           agentSessions,
@@ -233,10 +222,10 @@ export const createWorkflowLaunchService = (
       }
       if (isStartupRepair(request, decision.startMode))
         yield* deps.sessions.completeSavedStart({ sessionScope, session });
-      yield* finalizeStartup(toControlSessionRef(workspaceId, session));
+      yield* finalizeStartup(sessionRef);
       if (parts === undefined) return;
       const input: AgentSessionControlSendInput = {
-        ...toControlSessionRef(workspaceId, session),
+        ...sessionRef,
         sessionScope,
         systemPrompt,
         parts,
@@ -248,13 +237,9 @@ export const createWorkflowLaunchService = (
           // busy check of a composer message.
           return deps.runtime.controlGoal(
             {
-              runnerId: input.runnerId,
-              workspaceId: input.workspaceId,
-              runtimeKind: input.runtimeKind,
-              workingDirectory: input.workingDirectory,
-              externalSessionId: input.externalSessionId,
-              sessionScope: input.sessionScope,
-              systemPrompt: input.systemPrompt,
+              ...sessionRef,
+              sessionScope,
+              systemPrompt,
               command: { kind: "set", objective: request.goal.objective },
             },
             options,
@@ -285,13 +270,9 @@ export const createWorkflowLaunchService = (
         return deps.messageDelivery
           .submit(
             {
-              runnerId: input.runnerId,
-              workspaceId: input.workspaceId,
-              runtimeKind: input.runtimeKind,
-              workingDirectory: input.workingDirectory,
-              externalSessionId: input.externalSessionId,
-              sessionScope: input.sessionScope,
-              parts: input.parts,
+              ...sessionRef,
+              sessionScope,
+              parts,
               submissionId: crypto.randomUUID(),
               mode: "default",
             },

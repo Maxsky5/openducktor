@@ -1,7 +1,6 @@
-import { gitWorktreeSummarySchema, type RepoConfig } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { requireCheckout } from "../../domain/workspace-checkout";
-import { errorMessage, HostOperationError, HostValidationError } from "../../effect/host-errors";
+import { HostOperationError } from "../../effect/host-errors";
 import type { MachineCheckoutReadPort } from "../../ports/checkout-read-port";
 import type { MachineGitPort } from "../../ports/git-port";
 import type { MachineWorktreeFilePort } from "../../ports/worktree-file-port";
@@ -54,64 +53,50 @@ const cleanupFailedCreatedWorktree = (
   });
 
 /**
- * Creates a worktree in the checkout of the saved workspace `saved`, and copies the configured
- * paths into it. A failed copy removes the new worktree.
+ * Runs `git_create_worktree` on the runner of the checkout. It creates the worktree and copies the
+ * configured paths into it. A failed copy removes the new worktree.
  */
-const createWorkspaceWorktree = (
-  { git, checkoutReads, worktreeFiles, settings }: WorkspaceWorktreeCreationPorts,
-  input: {
-    saved: RepoConfig;
-    machine: import("../../ports/workspace-checkouts-port").CheckoutInventory | null;
-    worktreePath: string;
-    branch: string;
-    createBranch: boolean;
-  },
-) =>
-  Effect.gen(function* () {
-    const { saved, worktreePath, branch, createBranch } = input;
-    const canonicalRepoPath = yield* checkoutReads.resolveGitDirectory({
-      repoPath: (yield* requireCheckout(saved)).repoPath,
-    });
-    const repoConfig = yield* requireShared(
-      yield* readRepoSettingsOf(settings, saved, input.machine),
-      ["worktreeCopyPaths"],
-    );
-    yield* git.createWorktree(canonicalRepoPath, worktreePath, branch, createBranch);
-    yield* worktreeFiles
-      .copyConfiguredPaths(canonicalRepoPath, worktreePath, repoConfig.worktreeCopyPaths)
-      .pipe(
-        Effect.catch((error) =>
-          Effect.gen(function* () {
-            const cleanupError = yield* cleanupFailedCreatedWorktree(
-              git,
-              canonicalRepoPath,
-              worktreePath,
-              branch,
-              createBranch,
-            );
-            return yield* Effect.fail(
-              new HostOperationError({
-                operation: "git.create_worktree.copy_configured_paths",
-                message: `Configured worktree copy failed: ${String(error)}${cleanupError}`,
-                cause: error,
-              }),
-            );
-          }),
-        ),
-      );
-  });
-
-/** Runs `git_create_worktree` on the runner of the checkout. */
-export const createGitWorktreeCreationService = (ports: WorkspaceWorktreeCreationPorts) => ({
+export const createGitWorktreeCreationService = ({
+  git,
+  checkoutReads,
+  worktreeFiles,
+  settings,
+  repoConfigs,
+}: WorkspaceWorktreeCreationPorts) => ({
   createWorktree: (input: GitCreateWorktreeInput) =>
     Effect.gen(function* () {
       const { workspaceId, worktreePath, branch, createBranch } = input;
       yield* validateWorktreePathSegments(worktreePath);
-      const { config: saved, machine } = yield* readSavedCheckout(ports.repoConfigs, workspaceId);
-      yield* createWorkspaceWorktree(ports, { saved, machine, worktreePath, branch, createBranch });
-      return yield* Effect.try({
-        try: () => gitWorktreeSummarySchema.parse({ branch, worktreePath }),
-        catch: (cause) => new HostValidationError({ message: errorMessage(cause), cause }),
+      const { config: saved, machine } = yield* readSavedCheckout(repoConfigs, workspaceId);
+      const canonicalRepoPath = yield* checkoutReads.resolveGitDirectory({
+        repoPath: (yield* requireCheckout(saved)).repoPath,
       });
+      const repoConfig = yield* requireShared(yield* readRepoSettingsOf(settings, saved, machine), [
+        "worktreeCopyPaths",
+      ]);
+      yield* git.createWorktree(canonicalRepoPath, worktreePath, branch, createBranch);
+      yield* worktreeFiles
+        .copyConfiguredPaths(canonicalRepoPath, worktreePath, repoConfig.worktreeCopyPaths)
+        .pipe(
+          Effect.catch((error) =>
+            Effect.gen(function* () {
+              const cleanupError = yield* cleanupFailedCreatedWorktree(
+                git,
+                canonicalRepoPath,
+                worktreePath,
+                branch,
+                createBranch,
+              );
+              return yield* Effect.fail(
+                new HostOperationError({
+                  operation: "git.create_worktree.copy_configured_paths",
+                  message: `Configured worktree copy failed: ${String(error)}${cleanupError}`,
+                  cause: error,
+                }),
+              );
+            }),
+          ),
+        );
+      return { branch, worktreePath };
     }),
 });
