@@ -22,7 +22,10 @@ export function usePendingSendContext({
   owner: InlineCommentOwner | null;
   /** The chat whose next message carries the citations, or null for a chat without a session. */
   citationOwner: ChatCitationOwner | null;
-  /** Source paths inside this directory show relative to it. */
+  /**
+   * The folder of the session, or null before it exists. Source paths inside it show relative to it,
+   * and a review comment of another folder names its folder.
+   */
   workingDirectory: string | null;
   onSend: AgentChatComposerModel["onSend"];
   /** The review comments and citations are written when the app hides. */
@@ -37,6 +40,7 @@ export function usePendingSendContext({
   const chatItems = useChatPendingItems({
     commentOwner: owner,
     citationOwner,
+    sessionFolder: workingDirectory,
     onSend: annotations.onSend,
     visibility,
   });

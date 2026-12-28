@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createTextSegment } from "../drafts/agent-chat-composer-draft";
 import { AGENT_CHAT_DRAFT_STORAGE_MAX_BYTES } from "../drafts/agent-chat-draft-storage";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { createFeedbackFake } from "../test-support/feedback-fake";
-import { createTestClientConnection } from "../test-support/test-client-connection";
-import type { ClientConnection } from "./client-connection";
+import { createMemoryClientStorage } from "../platform/client-storage";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "../test-support/test-client-connection";
+import { type ClientConnection, createClientConnection } from "./client-connection";
+import { createClientQueryClient } from "./client-query-client";
 
 const identity = { workspaceId: "workspace", workspaceSessionId: "chat-1" };
 const draftOf = (text: string) => ({
@@ -52,5 +58,53 @@ describe("client connection chat drafts", () => {
     await connection.drafts.chat.flush(identity);
 
     expect(feedback.shown).toEqual([]);
+  });
+});
+
+describe("client connection session drafts", () => {
+  const disposeWithTerminal = async (saveDraftsOnDispose: boolean) => {
+    const released: string[] = [];
+    const connection = createClientConnection({
+      host: createTestHostConnection({
+        client: {
+          workspaceSessionDraftRelease: async ({ sessionId }) => {
+            released.push(sessionId);
+            return true;
+          },
+        },
+      }),
+      queryClient: createClientQueryClient(),
+      storage: createMemoryClientStorage(),
+      feedback: createFeedbackFake(),
+      stageAttachment: async () => "/staged/file",
+      saveDraftsOnDispose,
+      forgetSessionDraftPanels: () => {},
+    });
+    const drafts = connection.drafts.newWorkspaceSessions;
+    const withTerminal = drafts.createDraft("workspace");
+    drafts.createDraft("workspace");
+    drafts.setToolItems(withTerminal.id, "terminal", new Set(["terminal-1"]));
+    const starting = drafts.createDraft("workspace");
+    drafts.setToolItems(starting.id, "terminal", new Set(["terminal-2"]));
+    connection.startupAttempts.begin({
+      origin: {
+        workspaceId: "workspace",
+        runnerId: TEST_RUNNER_ID,
+        scope: { kind: "workspace", draftId: starting.id },
+      },
+      label: "Ship it",
+      presentation: "inline",
+    });
+    await connection.dispose();
+    return { released, ids: [withTerminal.id, starting.id] };
+  };
+
+  test("closes the tools of the drafts that a client does not keep, also of a starting draft", async () => {
+    const { released, ids } = await disposeWithTerminal(false);
+    expect(released).toEqual(ids);
+  });
+
+  test("keeps the tools of the drafts that a client saves", async () => {
+    expect((await disposeWithTerminal(true)).released).toEqual([]);
   });
 });

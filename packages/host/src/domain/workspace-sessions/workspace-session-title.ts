@@ -1,6 +1,8 @@
 import {
   messageContextBodyText,
   parseMessageContextParts,
+  readSentBrowserAnnotations,
+  readSentReviewComments,
   WORKSPACE_SESSION_GENERATED_TITLE_LIMIT,
   type AcceptedAgentUserMessage,
   type AgentSessionUserMessagePart,
@@ -75,11 +77,26 @@ const visiblePartText = (part: VisiblePart): string => {
   }
 };
 
+type MessageItems = { userText: string; itemComments: string[] };
+
+/** Splits the text of the user from the diff comments and browser annotations after it. */
+const splitMessageItems = (text: string): MessageItems => {
+  const annotations = readSentBrowserAnnotations(text);
+  const beforeAnnotations = annotations ? text.slice(0, annotations.textEnd).trimEnd() : text;
+  const reviewComments = readSentReviewComments(beforeAnnotations);
+  return {
+    userText: reviewComments ? beforeAnnotations.slice(0, reviewComments.start) : beforeAnnotations,
+    itemComments: [...(reviewComments?.items ?? []), ...(annotations?.annotations ?? [])].map(
+      ({ comment }) => comment,
+    ),
+  };
+};
+
 /**
  * The visible text of a message, before or after the runtime accepts it: its text and the names
  * of the items that it references. Message Context shows as the label of each chip, without the
- * sender note and the context envelope. The hidden open workflow context of the workflow editor
- * chat stays out.
+ * sender note and the context envelope. The blocks of diff comments and browser annotations and the
+ * hidden open workflow context of the workflow editor chat stay out.
  */
 export const visibleMessageText = (parts: readonly VisiblePart[]): string => {
   const parsed = parseMessageContextParts(
@@ -89,12 +106,18 @@ export const visibleMessageText = (parts: readonly VisiblePart[]): string => {
         : { kind: "opaque" as const, value: part },
     ),
   );
+  const itemComments: string[] = [];
   const text = parsed.parts
-    .map((part) =>
-      part.kind === "text" ? messageContextBodyText(part.body) : visiblePartText(part.value),
-    )
+    .map((part) => {
+      if (part.kind !== "text") return visiblePartText(part.value);
+      const split = splitMessageItems(messageContextBodyText(part.body));
+      itemComments.push(...split.itemComments);
+      return split.userText;
+    })
     .join(" ");
-  return normalizeTitleText(shortenModelMentions(shortenPullRequestReferences(text), "summary"));
+  // A message can hold only diff comments or browser annotations. Their comments then name it.
+  const visible = text.trim() ? text : itemComments.join(" ");
+  return normalizeTitleText(shortenModelMentions(shortenPullRequestReferences(visible), "summary"));
 };
 
 const normalizeTitleText = (text: string): string => text.trim().replace(/\s+/g, " ");

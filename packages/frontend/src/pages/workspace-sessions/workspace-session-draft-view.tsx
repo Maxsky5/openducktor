@@ -1,9 +1,11 @@
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { MessageCirclePlus, RefreshCw, Trash2 } from "lucide-react";
 import { type ReactElement, useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import { workspaceSessionDraftTitle } from "@openducktor/frontend-core/drafts/new-workspace-session-draft-store";
+import { useNewWorkspaceSessionDraft } from "@openducktor/frontend-core/drafts/use-new-workspace-session-drafts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { AgentChatComposer } from "@/components/features/agents/agent-chat/agent-chat-composer";
 import { AgentChatSettingsProvider } from "@/components/features/agents/agent-chat/agent-chat-settings-context";
@@ -12,7 +14,6 @@ import {
   WorkspacePicker,
   type WorkspacePickerWorkspace,
 } from "@/components/features/workspace-picker/workspace-picker";
-import { DiscardWorkspaceSessionDraftDialog } from "@/components/features/workspace-sessions/discard-workspace-session-draft-dialog";
 import { WorkspaceTile, type WorkspaceTileSource } from "@/components/layout/workspace-tile";
 import { Button } from "@/components/ui/button";
 import { InlineStartup } from "@/features/session-startup/inline-session-startup";
@@ -231,7 +232,8 @@ function DraftComposerStage({
       className={
         showingTranscript
           ? "flex min-h-0 flex-1 flex-col overflow-hidden"
-          : "hide-scrollbar flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 pb-16 pt-[clamp(5rem,30vh,22rem)]"
+          : // The stage sizes from its own height, because panels can take most of the window.
+            "hide-scrollbar flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 pb-[min(4rem,8cqh)] pt-[min(22rem,30cqh)]"
       }
     >
       {showingTranscript ? (
@@ -280,8 +282,17 @@ function DraftComposerStage({
   );
 }
 
+/** Reads the draft here, so typing in the composer renders only the draft view and not the panels. */
+export function WorkspaceSessionDraftPane({
+  draftId,
+  ...props
+}: Omit<WorkspaceSessionDraftViewProps, "draft"> & { draftId: string }): ReactElement | null {
+  const draft = useNewWorkspaceSessionDraft(draftId);
+  return draft && <WorkspaceSessionDraftView {...props} draft={draft} />;
+}
+
 export function WorkspaceSessionDraftView(props: WorkspaceSessionDraftViewProps): ReactElement {
-  const { workspace, draft, onDiscard, onSwitchWorkspace } = props;
+  const { workspace, draft, viewControls, headerSlot, onDiscard, onSwitchWorkspace } = props;
   const { workspaces } = useWorkspaceState();
   const controller = useWorkspaceSessionDraftController(props);
   const workspaceTile: WorkspaceTileSource = workspaces.find(
@@ -295,47 +306,52 @@ export function WorkspaceSessionDraftView(props: WorkspaceSessionDraftViewProps)
     ? workspaceSessionDraftTitle(draft, controller.startup.submittedComposer)
     : null;
 
-  return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-chat-background">
-      <SessionPageHeader
-        title={
-          startingTitle ? (
+  const header = (
+    <SessionPageHeader
+      title={
+        startingTitle ? (
+          <h1 className="min-w-0 truncate text-sm font-semibold leading-5 text-foreground">
+            {startingTitle}
+          </h1>
+        ) : (
+          <div className="flex min-w-0 items-center gap-2">
+            <MessageCirclePlus
+              className="size-4 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
             <h1 className="min-w-0 truncate text-sm font-semibold leading-5 text-foreground">
-              {startingTitle}
+              New session
             </h1>
-          ) : (
-            <div className="flex min-w-0 items-center gap-2">
-              <MessageCirclePlus
-                className="size-4 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <h1 className="min-w-0 truncate text-sm font-semibold leading-5 text-foreground">
-                New session
-              </h1>
-              <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-xs text-muted-foreground">
-                <WorkspaceTile workspace={workspaceTile} size="xs" className="size-4 shadow-none" />
-                <span className="truncate">{workspace.workspaceName}</span>
-              </span>
-            </div>
-          )
-        }
-        actions={
-          controller.startup.isStarting ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:bg-destructive-hover hover:text-destructive"
-              onClick={controller.discard.onClick}
-            >
-              <Trash2 className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>Discard</span>
-            </Button>
-          )
-        }
-        openIn={null}
-        viewControls={null}
-      />
+            <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-xs text-muted-foreground">
+              <WorkspaceTile workspace={workspaceTile} size="xs" className="size-4 shadow-none" />
+              <span className="truncate">{workspace.workspaceName}</span>
+            </span>
+          </div>
+        )
+      }
+      actions={
+        controller.startup.isStarting ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:bg-destructive-hover hover:text-destructive"
+            onClick={onDiscard}
+          >
+            <Trash2 className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>Discard</span>
+          </Button>
+        )
+      }
+      openIn={null}
+      viewControls={viewControls}
+    />
+  );
+  return (
+    <div className="@container-size flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-chat-background">
+      {/* The header spans the panels beside this view, so it renders above them. */}
+      {/* oxlint-disable-next-line architecture/require-page-occluder -- The header sits in its page slot. It is not an overlay. */}
+      {headerSlot && createPortal(header, headerSlot)}
 
       <DraftSettingsErrorBanner
         error={controller.chatSettings.error}
@@ -352,12 +368,6 @@ export function WorkspaceSessionDraftView(props: WorkspaceSessionDraftViewProps)
           onSwitchWorkspace={onSwitchWorkspace}
         />
       </AgentChatSettingsProvider>
-
-      <DiscardWorkspaceSessionDraftDialog
-        open={controller.discard.confirmOpen}
-        onOpenChange={controller.discard.setConfirmOpen}
-        onConfirm={onDiscard}
-      />
     </div>
   );
 }

@@ -124,6 +124,11 @@ type NewDraftComposerInput = {
     "support" | "slashCommands" | "skills" | "subagents" | "refreshCatalogIfStale" | "searchFiles"
   >;
   sessionMentionScope: AgentChatComposerModel["sessionMentionScope"];
+  /** The diff comments and the browser annotations that the first message sends. */
+  pendingSend?: Pick<
+    ReturnType<typeof usePendingSendContext>,
+    "pendingSendItems" | "commentOwnerKey"
+  >;
 };
 
 /**
@@ -140,7 +145,11 @@ export function useNewDraftComposerModel({
   picker,
   promptInput,
   sessionMentionScope,
+  pendingSend,
 }: NewDraftComposerInput): AgentChatComposerModel {
+  const pendingSendItems = pendingSend?.pendingSendItems;
+  const commentOwnerKey = pendingSend?.commentOwnerKey ?? null;
+  const carriesPendingItems = pendingSend !== undefined;
   const composerFormRef = useRef<HTMLFormElement | null>(null);
   const composerEditorRef = useRef<HTMLDivElement | null>(null);
   const scrollToBottomOnSendRef = useRef<(() => void) | null>(null);
@@ -171,13 +180,15 @@ export function useNewDraftComposerModel({
       isReadOnly: showingTranscript,
       // A new-session draft has no transcript, so it takes no citations.
       citationOwnerKey: null,
-      commentOwnerKey: null,
+      commentOwnerKey: showingTranscript ? null : commentOwnerKey,
+      ...(pendingSendItems && { pendingSendItems }),
       canSend: !showingTranscript && canSubmit,
       readOnlyReason,
       externalSendBlockedReason: showingTranscript ? null : composerError,
       draftScope: { key: draftPersistence.targetKey, persistence: draftPersistence },
-      // The draft validation and the launch handle a typed `/goal` of a new session.
-      typedGoalIsCommand: false,
+      // Pending items join only a regular message, so a typed `/goal` becomes the command before
+      // them. Without them, the draft validation and the launch handle it.
+      typedGoalIsCommand: carriesPendingItems,
       onSend,
       isSending: isStarting,
       isStarting,
@@ -219,6 +230,8 @@ export function useNewDraftComposerModel({
     [
       agentProfileOptions,
       canSubmit,
+      carriesPendingItems,
+      commentOwnerKey,
       composerError,
       displayedSessionKey,
       draftPersistence,
@@ -228,6 +241,7 @@ export function useNewDraftComposerModel({
       isStarting,
       modelPicker,
       onSend,
+      pendingSendItems,
       pullRequestSource,
       readOnlyReason,
       refreshCatalogIfStale,

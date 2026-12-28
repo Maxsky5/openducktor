@@ -34,7 +34,8 @@ export type TerminalCommandService = {
   ): Effect.Effect<StartedCommandTerminal, TerminalServiceError>;
   /**
    * Starts a command terminal in a target that the caller created and validated. A new chat
-   * worktree has no saved chat record yet, so the owner check of `startCommand` cannot pass.
+   * worktree has no saved chat record yet, so the owner check of `startCommand` cannot pass. The
+   * terminal counts toward the limit of its chat, but the limit does not refuse it.
    */
   startCommandInPreparedTarget(
     request: TerminalCommandRequest,

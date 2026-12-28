@@ -89,6 +89,10 @@ export type TerminalService = {
   acquireTaskCleanup(
     scope: TerminalTaskScope,
   ): Effect.Effect<TerminalCloseByTaskResult, TerminalServiceError, Scope.Scope>;
+  /** The IDs of the terminals of a Workspace Session or its draft that run a command. */
+  listBusyInWorkspaceSession(
+    scope: TerminalWorkspaceSessionScope,
+  ): Effect.Effect<string[], TerminalServiceError>;
   acquireWorkspaceSessionCleanup(
     scope: TerminalWorkspaceSessionScope,
   ): Effect.Effect<TerminalCloseByTaskResult, TerminalServiceError, Scope.Scope>;
@@ -152,9 +156,10 @@ export const createTerminalService = ({
     const withCreationReservation = <A>(
       context: TerminalContext,
       use: (reservation: TerminalAdmissionReservation) => Effect.Effect<A, TerminalServiceError>,
+      options?: Parameters<typeof admission.beginCreation>[1],
     ): Effect.Effect<A, TerminalServiceError> =>
       Effect.acquireUseRelease(
-        admission.beginCreation("taskId" in context ? undefined : context),
+        admission.beginCreation("taskId" in context ? undefined : context, options),
         use,
         (reservation) => Effect.sync(() => reservation.release()),
       );
@@ -250,8 +255,11 @@ export const createTerminalService = ({
           }),
         ),
       startCommandInPreparedTarget: (request) =>
-        withCreationReservation(request.context, (reservation) =>
-          startCommandTerminal(reservation, request),
+        // The draft of a new session can fill the session limit before its worktree actions start.
+        withCreationReservation(
+          request.context,
+          (reservation) => startCommandTerminal(reservation, request),
+          { exceedsSessionLimit: true },
         ),
       readOutputTail: engine.readOutputTail,
       list: (rawFilter) =>
@@ -331,6 +339,7 @@ export const createTerminalService = ({
           const closedTerminalIds = yield* engine.closeByTaskScope(scope);
           return { closedTerminalIds };
         }),
+      listBusyInWorkspaceSession: engine.listBusyInWorkspaceSession,
       acquireWorkspaceSessionCleanup: (scope) =>
         Effect.gen(function* () {
           const lease = yield* Effect.acquireRelease(

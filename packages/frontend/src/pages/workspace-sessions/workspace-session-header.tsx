@@ -207,7 +207,8 @@ export function WorkspaceSessionHeader({
             />
           </div>
         }
-        viewControls={<div className={chromeRevealClass(chromeReveal)}>{viewControls}</div>}
+        // The draft already shows the panel buttons, so they stay while the session starts.
+        viewControls={viewControls}
       />
       {renameMounted && (
         <WorkspaceSessionRenameDialog

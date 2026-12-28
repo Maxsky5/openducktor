@@ -10,8 +10,8 @@ import type { ServerRequestPort } from "../../../ports/server-request-port";
  * broken link, makes the owner unavailable.
  */
 export const createServerBrowserOwnerAccess = (server: ServerRequestPort): BrowserOwnerAccess => ({
-  requireOwner: (owner, operation) =>
-    server.request("owner.read", { subject: "tab_owner", owner, operation }).pipe(
+  requireOwner: (owner, operation, draft) =>
+    server.request("owner.read", { subject: "tab_owner", owner, operation, draft }).pipe(
       Effect.asVoid,
       Effect.mapError(
         keepOr(

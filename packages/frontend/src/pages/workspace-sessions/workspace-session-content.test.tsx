@@ -176,7 +176,8 @@ function renderClosedSession(
           <Tabs value={currentRecord.id}>
             <WorkspaceSessionContent
               workspace={currentWorkspace}
-              record={currentRecord}
+              subject={{ kind: "session", record: currentRecord }}
+              draftMain={null}
               isActive={visible}
               panels={panels}
             />
@@ -664,7 +665,8 @@ test("the tools panel stays beside the chat", () => {
           <Tabs value={record.id}>
             <WorkspaceSessionContent
               workspace={workspace}
-              record={record}
+              subject={{ kind: "session", record }}
+              draftMain={null}
               isActive
               panels={createSessionPanelsFixture()}
             />

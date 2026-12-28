@@ -1,6 +1,6 @@
+import { formatReviewCommentsBlock } from "@openducktor/contracts";
 import { describe, expect, test } from "bun:test";
 import { formatCitationsBlock } from "../../citations/chat-citation-block";
-import { formatReviewCommentsBlock } from "../../drafts/review-comment-message";
 import { readSentMessageBlocks } from "./sent-message-blocks";
 
 const citation = {

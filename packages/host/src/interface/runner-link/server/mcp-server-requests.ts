@@ -111,6 +111,8 @@ export const createMcpServerRequestHandlers = ({
         ? savedOwners
             .resolve({ workspaceId: input.workspaceId, chain: input.caller })
             .pipe(Effect.map((owner) => ({ owner: ownerFields(owner) })))
-        : browserOwners.requireOwner(input.owner, input.operation).pipe(Effect.as({ owner: null })),
+        : browserOwners
+            .requireOwner(input.owner, input.operation, input.draft)
+            .pipe(Effect.as({ owner: null })),
   };
 };

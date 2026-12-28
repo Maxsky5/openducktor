@@ -1,5 +1,6 @@
 import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
+import { DRAFT_OWNER_ISSUE, draftOwnerFlagSchema } from "./draft-owner-flag";
 import { withMaxUtf16Length } from "./string-schemas";
 
 const terminalCommandFailureDetailsSchema = z.record(z.string(), z.json());
@@ -171,7 +172,12 @@ export const terminalFailureSchema = z
   .strict();
 export type TerminalFailure = z.infer<typeof terminalFailureSchema>;
 
-export const terminalCreateRequestSchema = terminalLaunchSpecSchema;
+export const terminalCreateRequestSchema = terminalLaunchSpecSchema
+  .extend({ draft: draftOwnerFlagSchema })
+  .refine(
+    ({ context, draft }) => !draft || ("kind" in context && context.kind === "workspace_session"),
+    DRAFT_OWNER_ISSUE,
+  );
 export type TerminalCreateRequest = z.infer<typeof terminalCreateRequestSchema>;
 
 export const terminalRunActionRequestSchema = terminalOwnedLaunchSpecSchema.extend({

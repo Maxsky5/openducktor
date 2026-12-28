@@ -38,6 +38,7 @@ export {
 } from "./autopilot-schemas";
 export type * from "./autopilot-schemas";
 export * from "./browser-address";
+export * from "./browser-annotation-block";
 export * from "./browser-url-rules";
 export * from "./workspace-id-schemas";
 export * from "./browser-channel-protocol";
@@ -243,6 +244,7 @@ export * from "./session-launch-schemas";
 export * from "./workspace-session-launch-schemas";
 
 export * from "./remote-host-schemas";
+export * from "./review-comment-message";
 export * from "./runner-command-names";
 export * from "./runner-command-input-schemas";
 export * from "./runner-id-schemas";

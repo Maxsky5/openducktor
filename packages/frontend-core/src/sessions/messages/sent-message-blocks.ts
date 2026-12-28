@@ -1,8 +1,5 @@
+import { readSentReviewComments, type SentReviewComment } from "@openducktor/contracts";
 import { readSentCitations, type SentChatCitation } from "../../citations/chat-citation-block";
-import {
-  readSentReviewComments,
-  type SentReviewComment,
-} from "../../drafts/review-comment-message";
 
 /**
  * The blocks that a sent message carries after the user text. The text from `start` to `end` holds

@@ -1,3 +1,4 @@
+import { readSentBrowserAnnotations } from "@openducktor/contracts";
 import { describe, expect, test } from "bun:test";
 import {
   formatCitationsBlock,
@@ -13,7 +14,6 @@ import {
 import {
   buildBrowserAnnotationAttachments,
   formatBrowserAnnotationsMessage,
-  readSentBrowserAnnotations,
   withQueuedMessageCitationsBeforeAnnotations,
 } from "./browser-annotation-message";
 import { buildAnnotation, buildCapture } from "./browser-annotation-test-support";

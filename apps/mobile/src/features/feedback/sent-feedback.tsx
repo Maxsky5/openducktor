@@ -1,12 +1,10 @@
+import type { SentReviewComment } from "@openducktor/contracts";
 import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat-citation-block";
 import {
   citationChipText,
   citationSourceLabel,
 } from "@openducktor/frontend-core/citations/chat-citations";
-import {
-  reviewCommentTarget,
-  type SentReviewComment,
-} from "@openducktor/frontend-core/drafts/review-comment-message";
+import { reviewCommentTarget } from "@openducktor/frontend-core/drafts/review-comment-target";
 import { createContext, type ReactElement, type ReactNode, use, useState } from "react";
 import { type StyleProp, View, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";

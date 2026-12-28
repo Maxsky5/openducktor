@@ -1,5 +1,5 @@
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
-import { UPSTREAM_TARGET_BRANCH } from "@openducktor/contracts";
+import { UPSTREAM_TARGET_BRANCH, type WorkspaceSessionRefInput } from "@openducktor/contracts";
 import { describe, expect, test } from "bun:test";
 import { createMemoryClientStorage, type ClientStorage } from "../platform/client-storage";
 import { createTestClientConnection } from "../test-support/test-client-connection";
@@ -8,6 +8,7 @@ import { createModelMentionSegment, createEmptyComposerDraft } from "./agent-cha
 import { createAgentChatDraftStore } from "./agent-chat-draft-store";
 import {
   createNewWorkspaceSessionDraftStore,
+  DRAFT_TOOL_ITEM_KINDS,
   NEW_WORKSPACE_SESSION_LAST_LOCATION_STORAGE_KEY,
   toNewWorkspaceSessionDraftStorageKey,
   workspaceSessionDraftTitle,
@@ -217,6 +218,11 @@ describe("NewWorkspaceSessionDraftStore", () => {
     expect(store.isStarting(draft.id)).toBe(true);
     expect(store.discard(draft.id)).toBe(false);
 
+    // A failed start gives the text back only while its version stays, so a new item keeps it.
+    const sentVersion = persistence.readVersion();
+    store.setToolItems(draft.id, "terminal", new Set(["terminal-1"]));
+    expect(persistence.readVersion()).toBe(sentVersion);
+
     connection.startupAttempts.fail(attemptId, "Failed to create worktree");
     expect(store.isStarting(draft.id)).toBe(false);
     expect(store.getDraft(draft.id)?.lifecycle).toBe("retained");
@@ -246,6 +252,89 @@ describe("NewWorkspaceSessionDraftStore", () => {
     expect(
       connection.storage.getItem(toNewWorkspaceSessionDraftStorageKey("ws-1", draft.id)),
     ).toBeNull();
+  });
+
+  test("adds an external excerpt to the current text and tells the composer", () => {
+    const { store } = createStores();
+    const draft = store.createDraft("ws-1");
+    const persistence = store.composerPersistence(draft.id);
+    let changes = 0;
+    persistence.subscribeExternalChange?.(() => {
+      changes += 1;
+    });
+    persistence.set(draftWithText("Explain this:"));
+    const append = (text: string) =>
+      persistence.updateExternal?.((current) =>
+        draftWithText(`${draftToSerializedText(current)} ${text}`),
+      );
+    expect(append("npm ERR!")).toBe(true);
+    expect(draftToSerializedText(persistence.hydrate())).toBe("Explain this: npm ERR!");
+    expect(changes).toBe(1);
+    expect(persistence.updateExternal?.((current) => current)).toBe(false);
+  });
+
+  describe("a reload between the save of the session and its first message", () => {
+    const startSavedSession = () => {
+      const connection = createTestClientConnection({ scheduleTask: () => () => {} });
+      const store = connection.drafts.newWorkspaceSessions;
+      const draft = store.createDraft("ws-1");
+      const persistence = store.composerPersistence(draft.id);
+      persistence.set(draftWithText("Ship it"));
+      const attemptId = connection.startupAttempts.begin({
+        origin: {
+          workspaceId: "ws-1",
+          runnerId: TEST_RUNNER_ID,
+          scope: { kind: "workspace", draftId: draft.id },
+        },
+        label: "Ship it",
+        presentation: "inline",
+      });
+      const save = () =>
+        connection.startupAttempts.setSaved(attemptId, {
+          state: "saved",
+          target: {
+            kind: "workspace",
+            record: {
+              id: draft.id,
+              runtimeKind: "codex",
+              runnerId: RUNNER_ID,
+              externalSessionId: null,
+              executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+              roleSnapshot: null,
+              selectedModel: null,
+              generatedTitle: null,
+              manualTitle: null,
+              targetBranch: null,
+              createdAt: 1000,
+              updatedAt: 1000,
+              archivedAt: null,
+            },
+          },
+        });
+      const textAfterReload = async () => {
+        await connection.dispose();
+        const { store: reopened } = createStores({ storage: connection.storage });
+        const saved = reopened.getDraft(draft.id);
+        return saved && draftToSerializedText(saved.composer);
+      };
+      return { connection, store, draft, attemptId, persistence, save, textAfterReload };
+    };
+
+    test("finds the text while the outcome of the message is unknown", async () => {
+      const start = startSavedSession();
+      await start.persistence.flush();
+      start.save();
+      expect(start.store.getSnapshot()).toEqual([]);
+      expect(await start.textAfterReload()).toBe("Ship it");
+    });
+
+    test("finds no draft after the session got the message", async () => {
+      const start = startSavedSession();
+      await start.persistence.flush();
+      start.save();
+      start.connection.startupAttempts.setInstruction(start.attemptId, { state: "accepted" });
+      expect(await start.textAfterReload()).toBeNull();
+    });
   });
 
   test("prunes drafts for removed workspaces while keeping closed-workspace drafts", async () => {
@@ -289,5 +378,208 @@ describe("NewWorkspaceSessionDraftStore", () => {
     releaseThird();
     await Promise.resolve();
     expect(store.getDraft(draft.id)).toBeNull();
+  });
+});
+
+describe("NewWorkspaceSessionDraftStore with session panels", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const NONE: ReadonlySet<string> = new Set();
+  const TERMINAL = new Set(["terminal-1"]);
+
+  const openStores = (options?: {
+    storage?: ClientStorage;
+    releaseExpired?: () => Promise<void>;
+    clock?: { time: number };
+  }) => {
+    const storage = options?.storage ?? createMemoryClientStorage();
+    const clock = options?.clock ?? { time: Date.now() };
+    const chatDrafts = createAgentChatDraftStore({
+      storage,
+      stageAttachment: async () => "/staged/file",
+      scheduleTask: () => () => {},
+    });
+    const released: WorkspaceSessionRefInput[] = [];
+    const refreshed: WorkspaceSessionRefInput[] = [];
+    const forgotten: WorkspaceSessionRefInput[] = [];
+    const store = createNewWorkspaceSessionDraftStore({
+      storage,
+      chatDrafts,
+      now: () => new Date(clock.time),
+      tools: {
+        releaseExpired: async (owner) => {
+          released.push(owner);
+          await options?.releaseExpired?.();
+          return true;
+        },
+        forget: (owner) => forgotten.push(owner),
+        refreshComments: (owner) => refreshed.push(owner),
+      },
+    });
+    return { storage, clock, chatDrafts, store, released, refreshed, forgotten };
+  };
+  const reportAll = (
+    store: ReturnType<typeof openStores>["store"],
+    draftId: string,
+    terminals: ReadonlySet<string> = NONE,
+  ) => {
+    for (const kind of DRAFT_TOOL_ITEM_KINDS)
+      store.setToolItems(draftId, kind, kind === "terminal" ? terminals : NONE);
+  };
+  const isSaved = (storage: ClientStorage, draftId: string) =>
+    storage.getItem(toNewWorkspaceSessionDraftStorageKey("ws-1", draftId)) !== null;
+
+  test("keeps a draft with a terminal and no text after its view closes", async () => {
+    const { storage, store } = openStores();
+    const draft = store.createDraft("ws-1");
+    const closeView = store.attachDraftView(draft.id);
+    store.setToolItems(draft.id, "terminal", TERMINAL);
+    closeView();
+    await Promise.resolve();
+
+    expect(store.getDraft(draft.id)?.lifecycle).toBe("retained");
+    expect(store.isEdited(draft.id)).toBe(false);
+    expect(isSaved(storage, draft.id)).toBe(true);
+    // A new session opens beside the draft with the terminal.
+    expect(store.ensureDraftForNewSession("ws-1", draft.id).id).not.toBe(draft.id);
+  });
+
+  test("removes an unedited draft that lost its last item once no view shows it", async () => {
+    const { storage, store, forgotten } = openStores();
+    const draft = store.createDraft("ws-1");
+    const closeView = store.attachDraftView(draft.id);
+    store.setToolItems(draft.id, "terminal", TERMINAL);
+    store.setToolItems(draft.id, "terminal", NONE);
+    await Promise.resolve();
+    expect(store.getDraft(draft.id)?.lifecycle).toBe("untouched");
+    expect(isSaved(storage, draft.id)).toBe(false);
+
+    expect(forgotten).toEqual([]);
+    closeView();
+    await Promise.resolve();
+    expect(store.getDraft(draft.id)).toBeNull();
+    expect(forgotten).toEqual([{ workspaceId: "ws-1", sessionId: draft.id }]);
+  });
+
+  test("forgets the saved panels and comments of the drafts of a removed workspace", () => {
+    const { store, forgotten } = openStores();
+    const removed = store.createDraft("ws-1");
+    const kept = store.createDraft("ws-2");
+    for (const { id } of [removed, kept]) store.updateComposer(id, draftWithText("Ship it"));
+    store.pruneRemovedWorkspaces(new Set(["ws-2"]));
+    expect(forgotten).toEqual([{ workspaceId: "ws-1", sessionId: removed.id }]);
+  });
+
+  test("keeps the text of a draft that lost its last item", () => {
+    const { store } = openStores();
+    const draft = store.createDraft("ws-1");
+    store.updateComposer(draft.id, draftWithText("Ship it"));
+    store.setToolItems(draft.id, "terminal", TERMINAL);
+    store.setToolItems(draft.id, "terminal", NONE);
+    expect(store.getDraft(draft.id)?.lifecycle).toBe("retained");
+    expect(store.isEdited(draft.id)).toBe(true);
+  });
+
+  test("keeps a loaded draft without text until each kind reported its items", async () => {
+    const first = openStores();
+    const draft = first.store.createDraft("ws-1");
+    first.store.setToolItems(draft.id, "terminal", TERMINAL);
+
+    const { store, storage } = openStores({ storage: first.storage });
+    expect(store.getDraft(draft.id)?.lifecycle).toBe("retained");
+    for (const kind of DRAFT_TOOL_ITEM_KINDS.slice(1)) store.setToolItems(draft.id, kind, NONE);
+    expect(store.getDraft(draft.id)?.lifecycle).toBe("retained");
+
+    // The host lost the terminal of the last run.
+    store.setToolItems(draft.id, "terminal", NONE);
+    await Promise.resolve();
+    expect(store.getDraft(draft.id)).toBeNull();
+    expect(isSaved(storage, draft.id)).toBe(false);
+  });
+
+  test("restarts the expiry for a new item, and not for the items of the last run", () => {
+    const first = openStores();
+    const start = first.clock.time;
+    const draft = first.store.createDraft("ws-1");
+    first.clock.time += DAY_MS;
+    first.store.setToolItems(draft.id, "terminal", TERMINAL);
+    expect(first.store.getDraft(draft.id)?.updatedAt).toBe(start + DAY_MS);
+
+    const clock = { time: start + 2 * DAY_MS };
+    const { store, refreshed } = openStores({ storage: first.storage, clock });
+    reportAll(store, draft.id, TERMINAL);
+    expect(store.getDraft(draft.id)?.updatedAt).toBe(start + DAY_MS);
+    expect(refreshed).toEqual([]);
+
+    store.setToolItems(draft.id, "browser", new Set(["page-1"]));
+    expect(store.getDraft(draft.id)?.updatedAt).toBe(start + 2 * DAY_MS);
+    expect(refreshed).toEqual([{ workspaceId: "ws-1", sessionId: draft.id }]);
+  });
+
+  test("closes the tools of an expired draft before it forgets the draft", async () => {
+    const first = openStores();
+    const draft = first.store.createDraft("ws-1");
+    first.store.setToolItems(draft.id, "terminal", TERMINAL);
+
+    const release = Promise.withResolvers<void>();
+    const { store, storage, released } = openStores({
+      storage: first.storage,
+      clock: { time: first.clock.time + 365 * DAY_MS },
+      releaseExpired: () => release.promise,
+    });
+    expect(store.getSnapshot()).toEqual([]);
+    expect(released).toEqual([{ workspaceId: "ws-1", sessionId: draft.id }]);
+    expect(isSaved(storage, draft.id)).toBe(true);
+    expect(store.hasDraft("ws-1", draft.id)).toBe(true);
+
+    release.resolve();
+    await Bun.sleep(0);
+    expect(isSaved(storage, draft.id)).toBe(false);
+    expect(store.hasDraft("ws-1", draft.id)).toBe(false);
+  });
+
+  test("lists an expired draft again when its tools cannot close", async () => {
+    const first = openStores();
+    const draft = first.store.createDraft("ws-1");
+    first.store.setToolItems(draft.id, "terminal", TERMINAL);
+
+    const { store } = openStores({
+      storage: first.storage,
+      clock: { time: first.clock.time + 365 * DAY_MS },
+      releaseExpired: async () => {
+        throw new Error("The host did not close the terminal.");
+      },
+    });
+    expect(store.getSnapshot()).toEqual([]);
+    await Bun.sleep(0);
+    expect(store.getSnapshot().map(({ id }) => id)).toEqual([draft.id]);
+  });
+
+  test("leaves the items in the first workspace on a workspace switch", () => {
+    const { store } = openStores();
+    const draft = store.createDraft("ws-1");
+    store.updateComposer(draft.id, draftWithText("Ship it"));
+    store.setToolItems(draft.id, "terminal", TERMINAL);
+    store.switchWorkspace(draft.id, "ws-2");
+    expect(store.draftsWithHostTools()).toEqual([]);
+    expect(store.getDraft(draft.id)?.lifecycle).toBe("retained");
+    store.updateComposer(draft.id, draftWithText(""));
+    expect(store.getDraft(draft.id)?.lifecycle).toBe("untouched");
+  });
+
+  test("removes a draft whose session exists, and only in the workspace of the session", () => {
+    const { storage, store, forgotten } = openStores();
+    const started = store.createDraft("ws-1");
+    const other = store.createDraft("ws-1");
+    for (const { id } of [started, other]) store.updateComposer(id, draftWithText("Ship it"));
+
+    store.retireStarted({ workspaceId: "ws-2", sessionId: started.id })();
+    expect(store.getSnapshot()).toHaveLength(2);
+    const removeSaved = store.retireStarted({ workspaceId: "ws-1", sessionId: started.id });
+    expect(store.getSnapshot().map(({ id }) => id)).toEqual([other.id]);
+    expect(isSaved(storage, started.id)).toBe(true);
+    removeSaved();
+    expect(isSaved(storage, started.id)).toBe(false);
+    // The session keeps the panels and the comments.
+    expect(forgotten).toEqual([]);
   });
 });

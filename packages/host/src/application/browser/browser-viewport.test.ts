@@ -100,7 +100,7 @@ describe("browser tab viewport", () => {
     expect(harness.engine.viewports.has(tabId(2))).toBe(false);
     await waitUntil(() => harness.tabFile.current.tabs.length === 2);
     expect(JSON.stringify(harness.tabFile.current)).not.toContain("viewport");
-    await run(harness.service.startTab(tabId(2)));
+    await run(harness.service.startTab({ tabId: tabId(2) }));
     expect(harness.engine.viewports.get(tabId(2))).toEqual(DESKTOP);
   });
 

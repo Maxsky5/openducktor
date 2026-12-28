@@ -1,3 +1,4 @@
+import { formatReviewCommentsBlock } from "@openducktor/contracts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   toInlineCommentDraftStorageKey,
@@ -11,7 +12,6 @@ import {
   createInlineCommentDraftStore,
   type InlineCommentDraftStoreApi,
 } from "./inline-comment-draft-store";
-import { formatReviewCommentsBlock } from "./review-comment-message";
 
 type TestStorage = ClientStorage;
 

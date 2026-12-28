@@ -4,6 +4,7 @@ import {
   type BrowserBox,
   type BrowserTabCreator,
   type BrowserTabOwner,
+  browserTabOwnerKey,
   type BrowserTabPage,
   type BrowserTabSummary,
   type BrowserTabSurface,
@@ -59,6 +60,8 @@ export const createBrowserTabService = ({
   onRevealBox,
 }: BrowserTabServiceInput) => {
   const gate = createSerialGate();
+  /** A tab is not in the registry while its owner check runs, so an owner cleanup waits here. */
+  const ownerAdmissions = createSerialGate();
   const liveTabs = new Map<string, LiveTab>();
 
   /** The web runner shows user tabs in frames of its app. Other pages run on the host. */
@@ -222,6 +225,7 @@ export const createBrowserTabService = ({
     owner: BrowserTabOwner;
     address: string | null;
     createdBy: BrowserTabCreator;
+    draft?: true | undefined;
   }): Effect.Effect<BrowserTabSummary, BrowserServiceError> =>
     gate.run(
       input.tabId,
@@ -244,35 +248,38 @@ export const createBrowserTabService = ({
           yield* requireBrowserEngineReady(engine.state(), operation);
         }
         const { owner } = input;
-        yield* ownerAccess.requireOwner(owner, operation);
-        if (ownerIsFull(owner)) {
-          return yield* new BrowserServiceError({
-            code: "browser_tab_limit",
-            operation,
-            message:
-              input.createdBy === "agent"
-                ? `This task already has ${BROWSER_TAB_LIMIT} browser tabs, which is the limit. Close one of your agent tabs with odt_browser_close, then try again.`
-                : `This task already has ${BROWSER_TAB_LIMIT} browser tabs, which is the limit. Close a browser tab to open another.`,
-          });
-        }
-        const summary = newSummary({
-          tabId: input.tabId,
-          owner,
-          createdBy: input.createdBy,
-          shared: false,
-          openerTabId: null,
-          surface: "panel",
-          url,
-          viewport: browserStartingViewport(input.createdBy),
-        });
-        // A frame page gets its page in the client, so the engine has nothing to open.
-        if (page === "frame") {
-          return registry.add(summary).summary;
-        }
-        // An agent opens a tab inside an agent action, which ends the activity mark when it ends.
-        const record = registry.add(
-          input.createdBy === "agent" ? { ...summary, agentActive: true } : summary,
+        const record = yield* ownerAdmissions.run(
+          browserTabOwnerKey(owner),
+          Effect.gen(function* () {
+            yield* ownerAccess.requireOwner(owner, operation, input.draft);
+            if (ownerIsFull(owner)) {
+              return yield* new BrowserServiceError({
+                code: "browser_tab_limit",
+                operation,
+                message:
+                  input.createdBy === "agent"
+                    ? `This task already has ${BROWSER_TAB_LIMIT} browser tabs, which is the limit. Close one of your agent tabs with odt_browser_close, then try again.`
+                    : `This task already has ${BROWSER_TAB_LIMIT} browser tabs, which is the limit. Close a browser tab to open another.`,
+              });
+            }
+            return registry.add({
+              ...newSummary({
+                tabId: input.tabId,
+                owner,
+                createdBy: input.createdBy,
+                shared: false,
+                openerTabId: null,
+                surface: "panel",
+                url,
+                viewport: browserStartingViewport(input.createdBy),
+              }),
+              // An agent opens a tab inside an agent action, which ends the activity mark.
+              agentActive: input.createdBy === "agent",
+            });
+          }),
         );
+        // A frame page gets its page in the client, so the engine has nothing to open.
+        if (page === "frame") return record.summary;
         yield* createEngineTab(record.summary, operation).pipe(
           Effect.onError(() => Effect.sync(() => registry.remove(input.tabId))),
         );
@@ -308,6 +315,7 @@ export const createBrowserTabService = ({
   const startTab = (
     tabId: string,
     operation: string,
+    draft?: true,
   ): Effect.Effect<BrowserTabSummary, BrowserServiceError> =>
     gate.run(
       tabId,
@@ -325,7 +333,7 @@ export const createBrowserTabService = ({
         if (started) return record.summary;
         yield* Effect.gen(function* () {
           yield* requireBrowserEngineReady(engine.state(), operation);
-          yield* ownerAccess.requireOwner(owner, operation);
+          yield* ownerAccess.requireOwner(owner, operation, draft);
           yield* createEngineTab(record.summary, operation);
         }).pipe(
           Effect.tapError((failure) =>
@@ -472,6 +480,8 @@ export const createBrowserTabService = ({
     detach: (tabId: string) => gate.run(tabId, closeLive(tabId)),
     endTab,
     openTab,
+    awaitOpenings: (owner: BrowserTabOwner) =>
+      ownerAdmissions.run(browserTabOwnerKey(owner), Effect.void),
     addSaved,
     startTab,
     reportFrameState: frameTabs.reportFrameState,

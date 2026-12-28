@@ -29,6 +29,7 @@ import {
   REMOTE_CONNECTION_HEADER,
   REMOTE_SHARED_REPO_FILES_CAPABILITY,
   REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
+  REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
   REMOTE_SUBAGENTS_CAPABILITY,
   REMOTE_MODEL_SELECTION_CAPABILITY,
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
@@ -82,12 +83,12 @@ const fixture = async ({
   barrier,
   cards = [],
   mediaRoot,
-  runnerFeatures = { subagents: true, modelSelection: true },
+  runnerFeatures = { subagents: true, modelSelection: true, sessionDraftTools: true },
 }: {
   barrier?: MutationBarrier;
   cards?: TaskCard[];
   mediaRoot?: string;
-  runnerFeatures?: { subagents: boolean; modelSelection: boolean };
+  runnerFeatures?: { subagents: boolean; modelSelection: boolean; sessionDraftTools: boolean };
 } = {}) => {
   const gitPort = {
     readCheckout: (root) => Effect.succeed({ root, commonDirectory: root }),
@@ -506,8 +507,8 @@ test("accepts a hello at the byte limit and refuses one extra UTF-8 byte", async
 });
 
 test.each([
-  { subagents: false, modelSelection: true },
-  { subagents: true, modelSelection: false },
+  { subagents: false, modelSelection: true, sessionDraftTools: true },
+  { subagents: true, modelSelection: false, sessionDraftTools: false },
 ])("negotiates only the supported runner features %o", async (features) => {
   const f = await fixture({ runnerFeatures: features });
   try {
@@ -522,6 +523,9 @@ test.each([
     expect(result.host.protocols[0].capabilities).toContain(supported);
     expect(result.host.protocols[0].capabilities).not.toContain(missing);
     expect(result.missingOptionalCapabilities).toEqual([missing]);
+    expect(
+      result.host.protocols[0].capabilities.includes(REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY),
+    ).toBe(features.sessionDraftTools);
     const required = await f.negotiate({
       ...hello,
       requiredCapabilities: [...hello.requiredCapabilities, missing],

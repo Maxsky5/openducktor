@@ -17,7 +17,8 @@ import {
 import { VISIBLE_APP } from "../../test-support/app-visibility-fake";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import type { ActiveWorkspace } from "../../types/session-slices";
-import { useWorkspaceSessionGit } from "./use-workspace-session-git";
+import { sessionWorkFolder } from "../../workspace-sessions/session-work-folder";
+import { useSessionTarget, useWorkspaceSessionGit } from "./use-workspace-session-git";
 
 const workspace: ActiveWorkspace = {
   workspaceId: "workspace-1",
@@ -58,14 +59,18 @@ const renderGit = (record: WorkspaceSession, client: Partial<HostClient>) => {
     <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
   );
   const view = renderHook(
-    ({ session }) =>
-      useWorkspaceSessionGit({
+    ({ session }) => {
+      const target = useSessionTarget(workspace.workspaceId, { kind: "session", record: session });
+      const git = useWorkspaceSessionGit({
         workspace,
-        record: session,
+        folder: sessionWorkFolder({ kind: "session", record: session }, "/repo"),
+        target,
         activeBranch: { name: "feature/local", detached: false },
         isSwitchingBranch: false,
         visibility: VISIBLE_APP,
-      }),
+      });
+      return { ...git, applyTarget: target.applyTarget };
+    },
     { wrapper, initialProps: { session: record } },
   );
   return { ...view, queryClient: connection.queryClient };

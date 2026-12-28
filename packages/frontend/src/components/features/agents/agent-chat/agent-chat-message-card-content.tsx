@@ -1,4 +1,9 @@
-import type { RunnerId, RuntimeKind } from "@openducktor/contracts";
+import type {
+  RunnerId,
+  RuntimeKind,
+  SentBrowserAnnotation,
+  SentReviewComment,
+} from "@openducktor/contracts";
 import { AgentChatAssistantMessage } from "./agent-chat-assistant-message";
 import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat-citation-block";
 import { SentFeedbackRow } from "@/features/feedback/sent-feedback-row";
@@ -7,8 +12,6 @@ import type { AgentModelCatalog } from "@openducktor/core";
 import { Brain, FileX, Hammer } from "lucide-react";
 import { Fragment, type ReactElement, type ReactNode, use, useState } from "react";
 import { SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
-import type { SentBrowserAnnotation } from "@/features/browser-annotations/browser-annotation-message";
-import type { SentReviewComment } from "@openducktor/frontend-core/drafts/review-comment-message";
 import { AgentChatTerminalExcerptChip } from "./agent-chat-terminal-excerpt-chip";
 import { cn } from "@/lib/utils";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";

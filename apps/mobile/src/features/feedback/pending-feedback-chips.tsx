@@ -1,6 +1,6 @@
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
-import { reviewCommentTarget } from "@openducktor/frontend-core/drafts/review-comment-message";
+import { reviewCommentTarget } from "@openducktor/frontend-core/drafts/review-comment-target";
 import { useInlineCommentDraftStore } from "@openducktor/frontend-core/drafts/use-inline-comment-draft-store";
 import { type ReactElement, useState } from "react";
 import { ScrollView } from "react-native";

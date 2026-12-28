@@ -196,9 +196,11 @@ export const createBrowserService = (input: CreateBrowserServiceInput): BrowserS
           owner: request.owner,
           address: request.address,
           createdBy: "user",
+          draft: request.draft,
         }),
       ),
-    startTab: (tabId) => afterLoad(tabs.startTab(tabId, "browser.tab.start")),
+    startTab: (request) =>
+      afterLoad(tabs.startTab(request.tabId, "browser.tab.start", request.draft)),
     reportFrameState: (request) => tabs.reportFrameState(request),
     closeTab: (tabId) => tabs.closeTab(tabId),
     navigate: (request) => tabs.navigate(request.tabId, request.navigation),
@@ -294,7 +296,11 @@ export const createBrowserService = (input: CreateBrowserServiceInput): BrowserS
     runAgentTool: (owner, name, toolInput) =>
       afterLoad(Effect.suspend(() => agentTools.run(owner, name, toolInput))),
     closeOwnerTabs: (owner, onClosed) =>
-      afterLoad(closeEach(() => registry.ownerTabs(owner), onClosed)),
+      afterLoad(
+        tabs
+          .awaitOpenings(owner)
+          .pipe(Effect.andThen(closeEach(() => registry.ownerTabs(owner), onClosed))),
+      ),
     removeWorkspace: (workspaceId) =>
       Effect.gen(function* () {
         yield* savedTabsLoaded;

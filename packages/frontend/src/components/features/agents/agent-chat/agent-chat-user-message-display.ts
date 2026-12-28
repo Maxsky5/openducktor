@@ -1,13 +1,10 @@
+import { readSentBrowserAnnotations, type SentBrowserAnnotation } from "@openducktor/contracts";
 import {
   buildUserMessageContent,
   readUserMessageText,
   type UserMessageContent,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
-import {
-  readSentBrowserAnnotations,
-  type SentBrowserAnnotation,
-} from "@/features/browser-annotations/browser-annotation-message";
 
 export type UserMessageDisplayContentResult = UserMessageContent & {
   annotations: SentBrowserAnnotation[] | null;
