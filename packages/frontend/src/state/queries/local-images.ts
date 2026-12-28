@@ -55,8 +55,9 @@ export const localImageQueryOptions = (runnerId: RunnerId | null, path: string) 
   // A plain key type lets a view swap these options for the skipped options.
   return queryOptions<LocalImageReadResult, Error, LocalImageReadResult, QueryKey>({
     queryKey,
-    queryFn: async ({ client }) => {
-      const result = await connectionHost(client).localImageRead({ runnerId, path });
+    // The signal aborts when the last user of the image leaves, so a closed chat cancels its reads.
+    queryFn: async ({ client, signal }) => {
+      const result = await connectionHost(client).localImageRead({ runnerId, path }, { signal });
       const existing = client.getQueryData<LocalImageReadResult>(queryKey);
       if (
         existing &&

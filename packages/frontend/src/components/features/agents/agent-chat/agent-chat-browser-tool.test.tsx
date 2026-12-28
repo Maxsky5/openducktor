@@ -43,10 +43,10 @@ describe("BrowserToolMessage", () => {
     try {
       const thumbnail = await screen.findByAltText("Browser screenshot 1");
       expect(localImageRead).toHaveBeenCalledTimes(1);
-      expect(localImageRead).toHaveBeenCalledWith({
-        runnerId: TEST_RUNNER_ID,
-        path: "/tmp/shot.png",
-      });
+      expect(localImageRead).toHaveBeenCalledWith(
+        { runnerId: TEST_RUNNER_ID, path: "/tmp/shot.png" },
+        { signal: expect.any(AbortSignal) },
+      );
       expect(thumbnail.getAttribute("src")).toMatch(/^blob:/);
 
       fireEvent.click(screen.getByRole("button", { name: "Open Browser screenshot 1" }));

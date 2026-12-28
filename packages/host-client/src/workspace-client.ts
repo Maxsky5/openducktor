@@ -536,8 +536,11 @@ export class HostWorkspaceClient {
   }
 
   /** Reads an image file of the host, such as an agent screenshot that a reply shows. */
-  async localImageRead(input: LocalImageReadInput): Promise<LocalImageReadResult> {
-    return this.invokeFn("local_image_read", localImageReadInputSchema.parse(input));
+  async localImageRead(
+    input: LocalImageReadInput,
+    options?: InvokeOptions,
+  ): Promise<LocalImageReadResult> {
+    return this.invokeFn("local_image_read", localImageReadInputSchema.parse(input), options);
   }
 
   async setTheme(theme: string): Promise<void> {

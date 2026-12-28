@@ -1,4 +1,5 @@
 import type { RunnerId, RunnersListResult } from "@openducktor/contracts";
+import { settleWithLimit } from "@openducktor/frontend-core/lib/settle-with-limit";
 import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
 import {
   browserToolScreenshotPaths,
@@ -7,8 +8,8 @@ import {
 import { extractToolCallImages } from "@openducktor/frontend-core/sessions/messages/tool-images";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { type QueryClient, QueryClientContext } from "@tanstack/react-query";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { type QueryClient, QueryClientContext, QueryObserver } from "@tanstack/react-query";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { localImageQueryKeys, localImageQueryOptions } from "@/state/queries/local-images";
 import { AGENT_CHAT_ROW_WINDOW_SIZE } from "./agent-chat-row-windows";
 import type { ToolRunWindowRows } from "./agent-chat-tool-run-layout";
@@ -19,6 +20,8 @@ const INITIAL_IMAGE_GATE_TIMEOUT_MS = 600;
 const MAX_GATED_TAIL_IMAGES = 24;
 /** Cap on total unique local images background-prefetched for an open session. */
 const MAX_SESSION_PREFETCH_IMAGES = 48;
+/** Earlier images read at once. More reads would hold back other replies on a slow link. */
+const BACKGROUND_IMAGE_READS = 2;
 
 const EMPTY_PATHS: readonly string[] = [];
 const MARKDOWN_IMAGE_DESTINATION = /!\[[^\]]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))/g;
@@ -66,6 +69,7 @@ const extractMessageLocalImagePaths = (
   return result;
 };
 
+/** Collects image paths from the newest row to the oldest, because a chat opens at its end. */
 const collectUniquePaths = (
   windowRows: ToolRunWindowRows,
   startIndex: number,
@@ -87,12 +91,12 @@ const collectUniquePaths = (
     return false;
   };
 
-  for (let index = startIndex; index < endExclusive; index += 1) {
+  for (let index = endExclusive - 1; index >= startIndex; index -= 1) {
     const row = windowRows.rows[index];
     if (!row) continue;
     const run = windowRows.runs.get(row.key);
     if (run) {
-      for (const runRow of run.rows) {
+      for (const runRow of run.rows.toReversed()) {
         if (visitRow(runRow)) return collected;
       }
     } else if (visitRow(row)) {
@@ -102,15 +106,38 @@ const collectUniquePaths = (
   return collected;
 };
 
-const hasUncachedImage = (
+const isImageSettled = (queryClient: QueryClient, runnerId: RunnerId, path: string): boolean => {
+  const state = queryClient.getQueryState(localImageQueryKeys.image(runnerId, path));
+  return state?.status === "success" || state?.status === "error";
+};
+
+const uncachedImages = (
   queryClient: QueryClient,
   runnerId: RunnerId,
   paths: readonly string[],
-): boolean =>
-  paths.some((path) => {
-    const state = queryClient.getQueryState(localImageQueryKeys.image(runnerId, path));
-    return state?.status !== "success" && state?.status !== "error";
+): string[] => paths.filter((path) => !isImageSettled(queryClient, runnerId, path));
+
+type ImageRead = { readonly settled: Promise<void>; readonly leave: () => void };
+
+/**
+ * Reads an image as one of its users until the read settles. TanStack Query cancels the read when
+ * its last user leaves, so another pane or a mounted image keeps a read that this chat gives up.
+ */
+const startImageRead = (queryClient: QueryClient, runnerId: RunnerId, path: string): ImageRead => {
+  const { promise: settled, resolve } = Promise.withResolvers<void>();
+  const observer = new QueryObserver(queryClient, localImageQueryOptions(runnerId, path));
+  let unsubscribe = () => {};
+  const leave = () => {
+    unsubscribe();
+    resolve();
+  };
+  unsubscribe = observer.subscribe(({ fetchStatus }) => {
+    if (fetchStatus === "idle") leave();
   });
+  // An observer that starts no fetch gets no notification.
+  if (observer.getCurrentQuery().state.fetchStatus === "idle") leave();
+  return { settled, leave };
+};
 
 export type TranscriptLocalImagesPrefetch = {
   readonly waiting: boolean;
@@ -177,7 +204,7 @@ export function useTranscriptLocalImagesPrefetch({
     effectiveRunnerId !== null &&
     queryClient !== undefined &&
     tailPaths.length > 0 &&
-    hasUncachedImage(queryClient, effectiveRunnerId, tailPaths);
+    uncachedImages(queryClient, effectiveRunnerId, tailPaths).length > 0;
 
   // Latch the gate closed once a load key renders rows without waiting, so later streamed images
   // prefetch in the background instead of hiding the visible transcript.
@@ -197,43 +224,46 @@ export function useTranscriptLocalImagesPrefetch({
     };
   }, [loadKey, uncachedTail]);
 
+  // Rows that stream in rebuild the path lists, so the reads stay until the chat closes.
+  const readsRef = useRef(new Map<string, ImageRead>());
   useEffect(() => {
     if (!queryClient || !effectiveRunnerId || loadKey === null) return;
-    if (tailPaths.length === 0) return;
+    const reads = readsRef.current;
+    return () => {
+      for (const read of reads.values()) read.leave();
+      reads.clear();
+    };
+  }, [effectiveRunnerId, loadKey, queryClient]);
 
-    const pending = tailPaths.filter((path) => {
-      const state = queryClient.getQueryState(localImageQueryKeys.image(effectiveRunnerId, path));
-      return state?.status !== "success" && state?.status !== "error";
-    });
-    if (pending.length === 0) return;
-
-    let cancelled = false;
-    void Promise.allSettled(
-      pending.map((path) =>
-        queryClient.prefetchQuery(localImageQueryOptions(effectiveRunnerId, path)),
-      ),
-    ).then(() => {
-      if (!cancelled) setSettledLoadKey(loadKey);
-    });
+  useEffect(() => {
+    if (!queryClient || !effectiveRunnerId || loadKey === null) return;
+    let stopped = false;
+    const read = async (path: string): Promise<void> => {
+      // A mounted image can settle a path while it waits for its turn here.
+      if (stopped || isImageSettled(queryClient, effectiveRunnerId, path)) return;
+      const reads = readsRef.current;
+      const running = reads.get(path) ?? startImageRead(queryClient, effectiveRunnerId, path);
+      reads.set(path, running);
+      await running.settled;
+      if (reads.get(path) === running) reads.delete(path);
+    };
+    const prefetch = async (): Promise<void> => {
+      const tail = uncachedImages(queryClient, effectiveRunnerId, tailPaths);
+      if (tail.length > 0) {
+        await Promise.all(tail.map(read));
+        if (stopped) return;
+        setSettledLoadKey(loadKey);
+      }
+      // Warm earlier turns after the last rows, so scrolling up has 0 skeletons.
+      const earlier = uncachedImages(queryClient, effectiveRunnerId, earlierPaths);
+      await settleWithLimit(earlier, BACKGROUND_IMAGE_READS, read);
+    };
+    void prefetch();
 
     return () => {
-      cancelled = true;
+      stopped = true;
     };
-  }, [effectiveRunnerId, loadKey, queryClient, tailPaths]);
-
-  // Warm earlier turns right after the initial tail window settles so scrolling up has 0 skeletons.
-  useEffect(() => {
-    if (uncachedTail || !queryClient || !effectiveRunnerId || earlierPaths.length === 0) return;
-    const pending = earlierPaths.filter((path) => {
-      const state = queryClient.getQueryState(localImageQueryKeys.image(effectiveRunnerId, path));
-      return state?.status !== "success" && state?.status !== "error";
-    });
-    if (pending.length === 0) return;
-
-    for (const path of pending) {
-      void queryClient.prefetchQuery(localImageQueryOptions(effectiveRunnerId, path));
-    }
-  }, [earlierPaths, effectiveRunnerId, queryClient, uncachedTail]);
+  }, [earlierPaths, effectiveRunnerId, loadKey, queryClient, tailPaths]);
 
   return { waiting: uncachedTail };
 }
