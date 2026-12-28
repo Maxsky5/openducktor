@@ -40,8 +40,6 @@ test.each([
   const consumer = createAgentSessionTranscriptEventConsumer(
     {
       readSession: store.getSessionSnapshot,
-      ensureSession: (identity, createSession) =>
-        store.getSessionSnapshot(identity) ?? createSession(),
       updateSession: store.updateSession,
       updateSessionTodos: () => {},
       sessionTurnState: createSessionTurnState(),
@@ -162,8 +160,6 @@ test.each([
     const consumer = createAgentSessionTranscriptEventConsumer(
       {
         readSession: store.getSessionSnapshot,
-        ensureSession: (identity, createSession) =>
-          store.getSessionSnapshot(identity) ?? createSession(),
         updateSession: store.updateSession,
         updateSessionTodos: () => {},
         sessionTurnState: createSessionTurnState(),

@@ -1,9 +1,5 @@
 import type { AgentSessionForkPoint } from "@openducktor/contracts";
-import type {
-  AgentChatMessage,
-  AgentSessionContextUsage,
-  AgentSessionState,
-} from "../../../types/agent-orchestrator";
+import type { AgentChatMessage, AgentSessionState } from "../../../types/agent-orchestrator";
 import { mergeModelSelection } from "./models";
 
 type AssistantMessageMetaInput = {
@@ -16,32 +12,6 @@ type AssistantMessageMetaInput = {
   totalTokens?: number | undefined;
   contextWindow?: number | undefined;
   outputLimit?: number | undefined;
-};
-
-export const toSessionContextUsage = (
-  session: AgentSessionState,
-  totalTokens: number | undefined,
-  model?: AgentSessionState["selectedModel"],
-): AgentSessionContextUsage | null => {
-  if (totalTokens === undefined || totalTokens <= 0) {
-    return null;
-  }
-
-  const effectiveModel = mergeModelSelection(session.selectedModel, model ?? undefined);
-  const contextUsage: AgentSessionContextUsage = { totalTokens };
-  if (effectiveModel?.providerId) {
-    contextUsage.providerId = effectiveModel.providerId;
-  }
-  if (effectiveModel?.modelId) {
-    contextUsage.modelId = effectiveModel.modelId;
-  }
-  if (effectiveModel?.variant) {
-    contextUsage.variant = effectiveModel.variant;
-  }
-  if (effectiveModel?.profileId) {
-    contextUsage.profileId = effectiveModel.profileId;
-  }
-  return contextUsage;
 };
 
 export const createAssistantMessageMeta = ({

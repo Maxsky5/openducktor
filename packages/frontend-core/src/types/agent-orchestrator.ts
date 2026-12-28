@@ -70,7 +70,6 @@ export type AgentChatMessageMeta =
       sourceSession?: AgentSessionIdentity & { runtimeProfileId?: RuntimeProfileId | undefined };
       observedStartedAtMs?: number;
       observedEndedAtMs?: number;
-      inputReadyAtMs?: number;
     }
   | {
       kind: "assistant";
@@ -155,7 +154,6 @@ export type AgentChatMessageMeta =
       tone: "error";
       reason: "session_error";
       title: string;
-      attentionId?: string;
       unresolvedSubmissionId?: string;
       usageLimit?: AgentSessionUsageLimit;
     }
@@ -205,9 +203,8 @@ export type AgentMessageSendOptions = {
   /** `steer` sends the message to the running turn. The default queues it while the agent works. */
   mode?: import("@openducktor/contracts").AgentMessageSubmitMode;
   preserveTextWhitespace?: boolean;
-  errorAttentionId?: string;
   sessionScope?: AgentSessionScope;
-  /** Checks the recipient before preparation and again before transport. */
+  /** Checks the recipient before transport. */
   assertCanSubmit?: (session: AgentSessionState) => void;
 };
 

@@ -2,7 +2,6 @@ import {
   type AgentSessionCollection,
   createAgentSessionCollection,
   listAgentSessions,
-  replaceAgentSession,
 } from "../agent-session-collection";
 import { createTaskCardFixture as createSharedTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import type { AgentSessionState } from "../../types/agent-orchestrator";
@@ -43,8 +42,3 @@ export const getAgentSessionFixture = (
   }
   return session;
 };
-
-export const replaceAgentSessionFixture = (
-  collection: AgentSessionCollection,
-  session: AgentSessionState,
-): AgentSessionCollection => replaceAgentSession(collection, session);

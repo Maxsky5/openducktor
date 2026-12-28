@@ -432,7 +432,7 @@ const harness = () => {
       subscribeClicks: () => stopClicks,
     }),
     publishAction,
-    subscribeStream: (_input, onFrame, onFailure) => {
+    subscribeStream: (onFrame, onFailure) => {
       receive = onFrame;
       failure = onFailure;
       return attachment.promise;

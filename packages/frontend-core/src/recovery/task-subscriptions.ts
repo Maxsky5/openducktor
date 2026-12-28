@@ -21,7 +21,7 @@ export const createRemoteTaskSubscriptions = (
   const open = (owner: TaskOwner): Promise<RemoteTaskSubscription> => {
     if (owner.handle) return Promise.resolve(owner.handle);
     if (owner.opening) return owner.opening;
-    const opening = remote
+    owner.opening = remote
       .subscribeTaskStream({ cursor: owner.cursor }, owner.onFrame, owner.abort.signal)
       .then(async (handle) => {
         if (!owner.active) {
@@ -30,14 +30,11 @@ export const createRemoteTaskSubscriptions = (
         }
         owner.handle = handle;
         return handle;
-      });
-    owner.opening = opening;
-    void opening
-      .finally(() => {
-        if (owner.opening === opening) owner.opening = null;
       })
-      .catch(() => {});
-    return opening;
+      .finally(() => {
+        owner.opening = null;
+      });
+    return owner.opening;
   };
   const restore = async (owner: TaskOwner) => {
     try {
@@ -50,7 +47,7 @@ export const createRemoteTaskSubscriptions = (
   };
   return {
     synchronize: async () => {
-      await Promise.all([...tasks].filter((owner) => owner.active).map(restore));
+      await Promise.all([...tasks].map(restore));
     },
     invalidate: () => {
       for (const owner of tasks) owner.handle = null;

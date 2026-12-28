@@ -3,172 +3,14 @@ import { createFeedbackFake } from "../../../test-support/feedback-fake";
 import {
   buildSession,
   createSessionsRef,
-  createSessionUpdater,
   getSession,
   getSessionMessages,
-  listenToAgentSessionEvents,
-  type SessionEvent,
-  type SessionEventAdapter,
+  observeSession,
 } from "./session-events-test-harness";
 
 describe("agent-orchestrator session transcript events", () => {
-  test("records inputReadyAtMs when tool input first becomes meaningful", async () => {
-    const originalDateNow = Date.now;
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "planner",
-        },
-      }),
-    ]);
-
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    try {
-      await listenToAgentSessionEvents({
-        adapter,
-        workspaceId: "workspace-1",
-        externalSessionId: "session-1",
-        sessionsRef,
-        updateSession,
-        resolveTurnDurationMs: () => undefined,
-        clearTurnDuration: () => {},
-      });
-
-      const handleEvent = handlers[0];
-      if (!handleEvent) {
-        throw new Error("Expected session event handler to be registered");
-      }
-
-      Date.now = () => Date.parse("2026-02-22T08:00:05.000Z");
-      handleEvent({
-        type: "assistant_part",
-        externalSessionId: "session-1",
-        timestamp: "2026-02-22T08:00:05.000Z",
-        part: {
-          kind: "tool",
-          messageId: "tool-msg-1",
-          partId: "part-1",
-          callId: "call-1",
-          tool: "odt_set_spec",
-          toolType: "generic" as const,
-          status: "pending",
-          input: {},
-          output: "",
-          error: "",
-        },
-      });
-
-      const queuedMessage = getSessionMessages(sessionsRef).find(
-        (message) => message.meta?.kind === "tool" && message.meta.callId === "call-1",
-      );
-      if (queuedMessage?.meta?.kind !== "tool") {
-        throw new Error("Expected queued tool message");
-      }
-      expect(queuedMessage.meta.inputReadyAtMs).toBeUndefined();
-
-      Date.now = () => Date.parse("2026-02-22T08:00:10.000Z");
-      handleEvent({
-        type: "assistant_part",
-        externalSessionId: "session-1",
-        timestamp: "2026-02-22T08:00:10.000Z",
-        part: {
-          kind: "tool",
-          messageId: "tool-msg-1",
-          partId: "part-1",
-          callId: "call-1",
-          tool: "odt_set_spec",
-          toolType: "generic" as const,
-          status: "pending",
-          input: {
-            taskId: "fairnest-123",
-            markdown: "# Plan",
-          },
-          output: "",
-          error: "",
-        },
-      });
-
-      const inputReadyMessage = getSessionMessages(sessionsRef).find(
-        (message) => message.meta?.kind === "tool" && message.meta.callId === "call-1",
-      );
-      if (inputReadyMessage?.meta?.kind !== "tool") {
-        throw new Error("Expected input-ready tool message");
-      }
-      expect(inputReadyMessage.meta.inputReadyAtMs).toBe(Date.parse("2026-02-22T08:00:10.000Z"));
-
-      Date.now = () => Date.parse("2026-02-22T08:00:20.000Z");
-      handleEvent({
-        type: "assistant_part",
-        externalSessionId: "session-1",
-        timestamp: "2026-02-22T08:00:20.000Z",
-        part: {
-          kind: "tool",
-          messageId: "tool-msg-1",
-          partId: "part-1",
-          callId: "call-1",
-          tool: "odt_set_spec",
-          toolType: "generic" as const,
-          status: "completed",
-          input: {
-            taskId: "fairnest-123",
-            markdown: "# Plan",
-          },
-          output: "ok",
-          error: "",
-        },
-      });
-
-      const completedMessage = getSessionMessages(sessionsRef).find(
-        (message) => message.meta?.kind === "tool" && message.meta.callId === "call-1",
-      );
-      if (completedMessage?.meta?.kind !== "tool") {
-        throw new Error("Expected completed tool message");
-      }
-      expect(completedMessage.meta.inputReadyAtMs).toBe(Date.parse("2026-02-22T08:00:10.000Z"));
-    } finally {
-      Date.now = originalDateNow;
-    }
-  });
-
   test("preserves file edit diffs across later tool updates for the same call", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-    const sessionsRef = createSessionsRef([buildSession({ status: "running" })]);
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent, sessionsRef } = await observeSession();
 
     const fileDiffs = [
       {
@@ -226,31 +68,7 @@ describe("agent-orchestrator session transcript events", () => {
   });
 
   test("preserves computer use screenshots across later tool updates for the same call", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-    const sessionsRef = createSessionsRef([buildSession({ status: "running" })]);
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent, sessionsRef } = await observeSession();
 
     const computerUse = {
       action: "Click the button",
@@ -301,27 +119,7 @@ describe("agent-orchestrator session transcript events", () => {
   });
 
   test("removes a superseded tool error when the same call resumes or completes", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-    const sessionsRef = createSessionsRef([buildSession({ status: "running" })]);
-    const unsubscribe = await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      eventBatchWindowMs: 0,
-      sessionsRef,
-      updateSession: createSessionUpdater(sessionsRef),
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-    const handleEvent = handlers[0];
-    if (!handleEvent) throw new Error("Expected session event handler to be registered");
+    const { handleEvent, sessionsRef, unsubscribe } = await observeSession();
     let eventOrdinal = 0;
     const sendToolPart = (
       status: "error" | "running" | "completed",
@@ -373,14 +171,6 @@ describe("agent-orchestrator session transcript events", () => {
   });
 
   test("keeps the cut-details flag only while values from compact history stay", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
     const sessionsRef = createSessionsRef([
       buildSession({
         messages: [
@@ -404,18 +194,8 @@ describe("agent-orchestrator session transcript events", () => {
         ],
       }),
     ]);
-    const unsubscribe = await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      eventBatchWindowMs: 0,
-      sessionsRef,
-      updateSession: createSessionUpdater(sessionsRef),
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-    const handleEvent = handlers[0];
-    if (!handleEvent) throw new Error("Expected session event handler to be registered");
+    const { handleEvent, unsubscribe } = await observeSession(sessionsRef);
+
     const sendToolPart = (
       fields: { input?: { command: string }; output?: string },
       ordinal: number,
@@ -448,31 +228,8 @@ describe("agent-orchestrator session transcript events", () => {
   });
 
   test("does not revive an idle session from a terminal tool update", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-    const sessionsRef = createSessionsRef([buildSession({ status: "running" })]);
-    const updateSession = createSessionUpdater(sessionsRef);
+    const { handleEvent, sessionsRef } = await observeSession();
 
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
     handleEvent({
       type: "session_idle",
       externalSessionId: "session-1",
@@ -508,32 +265,7 @@ describe("agent-orchestrator session transcript events", () => {
   });
 
   test("inserts delayed live tool rows by transcript timestamp instead of arrival order", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-    const sessionsRef = createSessionsRef([buildSession({ status: "running" })]);
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      eventBatchWindowMs: 0,
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent, sessionsRef } = await observeSession();
 
     handleEvent({
       type: "assistant_message",
@@ -587,40 +319,12 @@ describe("agent-orchestrator session transcript events", () => {
 
   test("shows a toast when OpenDucktor starts MCP reconnect recovery", async () => {
     const feedback = createFeedbackFake();
-    const handlers: Array<(event: SessionEvent) => void> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
+    const sessionsRef = createSessionsRef([buildSession()]);
 
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
+    const { handleEvent } = await observeSession(sessionsRef, {
       updateSession: () => null,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
       feedback,
     });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
 
     handleEvent({
       type: "mcp_reconnect_started",

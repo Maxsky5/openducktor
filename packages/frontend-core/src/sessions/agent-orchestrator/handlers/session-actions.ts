@@ -14,7 +14,6 @@ import { createSendAgentMessage } from "./send-agent-message";
 import { createSessionModelActions } from "./session-model-actions";
 import { createStopAgentSession } from "./stop-session";
 import { createRefreshStoppedWorkflowSession } from "./workflow-session-operation-policy";
-import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
 type SessionActionsDependencies = {
   feedback: ClientFeedback;
@@ -22,15 +21,9 @@ type SessionActionsDependencies = {
   adapter: AgentEnginePort;
   messageQueues: AgentMessageQueuesStore;
   readSessionSnapshot: (identity: AgentSessionIdentity) => AgentSessionState | null;
-  taskRef: { current: TaskCard[] };
-  repoEpochRef: { current: number };
-  currentWorkspaceIdRef: { current: string | null };
   sessionTurnState: SessionTurnState;
   updateSession: UpdateSession;
   closeBackgroundQuestions: PendingInputActionDependencies["closeBackgroundQuestions"];
-  loadPromptSettings: (
-    workspaceId: string,
-  ) => Promise<import("@openducktor/workflows").PromptSettings>;
   liveSessionHost: PendingInputActionDependencies["liveSessionHost"];
   refreshTaskData: (scope: WorkspaceRef, taskIdOrIds?: string | string[]) => Promise<void>;
   invalidateSessionStopQueries: (input: { workspaceId: string; taskId: string }) => Promise<void>;
@@ -42,8 +35,6 @@ export const createAgentSessionActions = ({
   adapter,
   messageQueues,
   readSessionSnapshot,
-  repoEpochRef,
-  currentWorkspaceIdRef,
   sessionTurnState,
   updateSession,
   closeBackgroundQuestions,
@@ -61,8 +52,6 @@ export const createAgentSessionActions = ({
   const sendAgentMessage = createSendAgentMessage({
     feedback,
     workspaceId,
-    repoEpochRef,
-    currentWorkspaceIdRef,
     adapter,
     messageQueues,
     readSessionSnapshot,
@@ -75,8 +64,6 @@ export const createAgentSessionActions = ({
 
   const manageAgentMessageQueue = createManageAgentMessageQueue({
     workspaceId,
-    repoEpochRef,
-    currentWorkspaceIdRef,
     adapter,
     messageQueues,
     readSessionSnapshot,

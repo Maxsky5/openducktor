@@ -3,38 +3,9 @@ import type { AgentEvent } from "@openducktor/core";
 import {
   buildSession,
   createSessionsRef,
-  createSessionUpdater,
   getSession,
-  listenToAgentSessionEvents,
-  type SessionEventAdapter,
+  observeSession,
 } from "./session-events-test-harness";
-const observeSession = async (session = buildSession()) => {
-  let handleEvent: Parameters<SessionEventAdapter["subscribeEvents"]>[1] | undefined;
-  const adapter: SessionEventAdapter = {
-    subscribeEvents: async (_externalSessionId, handler) => {
-      handleEvent = handler;
-      return () => {};
-    },
-    replyApproval: async () => {},
-  };
-  const sessionsRef = createSessionsRef([session]);
-
-  await listenToAgentSessionEvents({
-    adapter,
-    workspaceId: "workspace-1",
-    externalSessionId: session.externalSessionId,
-    sessionsRef,
-    updateSession: createSessionUpdater(sessionsRef),
-    recordTurnActivityTimestamp: () => {},
-    resolveTurnDurationMs: () => undefined,
-    clearTurnDuration: () => {},
-  });
-
-  if (!handleEvent) {
-    throw new Error("Expected session event handler to be registered");
-  }
-  return { handleEvent, sessionsRef };
-};
 
 const safetyBufferingStatus = {
   type: "session_status",
@@ -60,8 +31,9 @@ describe("agent-orchestrator session status", () => {
 
     for (const status of runtimeStatuses) {
       const { handleEvent, sessionsRef } = await observeSession(
-        buildSession({ status: "running", pendingUserMessageStartedAt: 123 }),
+        createSessionsRef([buildSession({ status: "running", pendingUserMessageStartedAt: 123 })]),
       );
+
       handleEvent({
         type: "session_status",
         externalSessionId: "session-1",
@@ -129,6 +101,7 @@ describe("agent-orchestrator session status", () => {
 
     for (const terminalEvent of terminalEvents) {
       const { handleEvent, sessionsRef } = await observeSession();
+
       handleEvent(safetyBufferingStatus);
       handleEvent(terminalEvent);
       expect(getSession(sessionsRef).runtimeStatusMessage).toBeNull();

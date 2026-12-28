@@ -487,7 +487,6 @@ describe("NativeTranscriptTab", () => {
           childIdentity,
           expect.objectContaining({ requestId: "permission-1" }),
           "approve_once",
-          undefined,
         );
         fireEvent.click(screen.getByText("Frontend"));
         fireEvent.click(screen.getByText("Confirm Answers"));

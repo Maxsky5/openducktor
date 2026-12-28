@@ -2,21 +2,13 @@ import { expect, test } from "bun:test";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import type { AgentChatMessage } from "../../../types/agent-orchestrator";
 import { historyToChatMessages } from "../support/session-history-chat-messages";
-import {
-  buildSession,
-  createSessionsRef,
-  createSessionUpdater,
-  getSessionMessages,
-  listenToAgentSessionEvents,
-  type SessionEvent,
-} from "./session-events-test-harness";
+import { getSessionMessages, observeSession } from "./session-events-test-harness";
 
 const comparableMessage = (message: AgentChatMessage) => {
   if (message.meta?.kind !== "tool") return message;
   const {
     observedStartedAtMs: _observedStartedAtMs,
     observedEndedAtMs: _observedEndedAtMs,
-    inputReadyAtMs: _inputReadyAtMs,
     ...meta
   } = message.meta;
   return { ...message, meta };
@@ -56,21 +48,7 @@ test("keeps failed native output out of successful turn footers after hydration"
 });
 
 test("keeps a multi-step V2 transcript identical before and after hydration", async () => {
-  let handleEvent: ((event: SessionEvent) => void) | undefined;
-  const sessionsRef = createSessionsRef([buildSession()]);
-  const unsubscribe = await listenToAgentSessionEvents({
-    adapter: {
-      subscribeEvents: async (_session, handler) => {
-        handleEvent = handler;
-        return () => {};
-      },
-      replyApproval: async () => {},
-    },
-    sessionsRef,
-    updateSession: createSessionUpdater(sessionsRef),
-    resolveTurnDurationMs: () => undefined,
-    clearTurnDuration: () => {},
-  });
+  const { handleEvent, sessionsRef, unsubscribe } = await observeSession();
   let history: AgentSessionHistoryMessage[] = [
     {
       messageId: "msg-read",

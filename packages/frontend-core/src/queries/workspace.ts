@@ -60,7 +60,7 @@ export const toRepoSettingsInput = (config: RepoConfig): RepoSettingsInput => ({
   defaultTargetBranch: normalizeTargetBranch(config.defaultTargetBranch),
   beforeWorktreeRemovalHooks: config.hooks.beforeWorktreeRemoval,
   actions: config.actions,
-  worktreeCopyPaths: config.worktreeCopyPaths ?? [],
+  worktreeCopyPaths: config.worktreeCopyPaths,
   agentDefaults: {
     spec: toRepoAgentDefaultInput(config.agentDefaults.spec),
     planner: toRepoAgentDefaultInput(config.agentDefaults.planner),
@@ -195,23 +195,18 @@ export const invalidateWorkspaceCaches = async (queryClient: QueryClient): Promi
   await invalidateWorkspaceSettingsSnapshot(queryClient);
 };
 
-const queryKeyHasIdentity = (queryKey: readonly unknown[], identity: string): boolean =>
-  JSON.stringify(queryKey).includes(JSON.stringify(identity));
-
 const sharedWorkspaceQueryKeys = new Set([
   JSON.stringify(workspaceQueryKeys.list()),
   JSON.stringify(workspaceQueryKeys.catalog()),
 ]);
 
 export const dropWorkspaceQueries = (queryClient: QueryClient, workspaceId: string): void => {
-  dropWorkspaceConfigQueries(queryClient, workspaceId);
-  const matchesRemovedWorkspace = (query: { queryKey: readonly unknown[] }): boolean => {
-    const serializedKey = JSON.stringify(query.queryKey);
-    if (sharedWorkspaceQueryKeys.has(serializedKey)) {
-      return false;
-    }
-
-    return queryKeyHasIdentity(query.queryKey, workspaceId);
+  const matchesRemovedWorkspace = ({ queryKey }: { queryKey: readonly unknown[] }): boolean => {
+    const serializedKey = JSON.stringify(queryKey);
+    return (
+      !sharedWorkspaceQueryKeys.has(serializedKey) &&
+      serializedKey.includes(JSON.stringify(workspaceId))
+    );
   };
   void queryClient.cancelQueries({ predicate: matchesRemovedWorkspace }, { revert: false });
   queryClient.removeQueries({ predicate: matchesRemovedWorkspace });

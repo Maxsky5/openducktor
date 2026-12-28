@@ -46,7 +46,6 @@ export const createNotificationRuntime = ({
   bridge: NotificationBridge;
   publishAction(occurrence: NotificationOccurrence): Promise<SelectedNotification>;
   subscribeStream(
-    input: { cursor: NotificationCursor | null },
     onFrame: (frame: NotificationStreamFrame) => void,
     onFailure: (cause: unknown) => void,
   ): Promise<() => void>;
@@ -264,45 +263,41 @@ export const createNotificationRuntime = ({
       let cursor: NotificationCursor | null = null;
       const reportStreamFailure = (cause: unknown) =>
         reportCoordinationFailure("stream", testOccurrence, cause);
-      void subscribeStream(
-        { cursor },
-        (frame) => {
-          if (disposed) return;
-          if (frame.type === "attached") {
-            cursor = frame.cursor;
-            if (frame.reason === "gap" || frame.reason === "epoch_changed")
-              reportStreamFailure(
-                new Error(
-                  "Notification replay is unavailable. Earlier alerts were not restored. Live notification delivery continues.",
-                ),
-              );
-            else recoverCoordinationFailure("stream");
-            const currentHealth = new Set(frame.health.map(healthKey));
-            // Attachment replaces host health, including clears missed while disconnected.
-            for (const [key, health] of activeHealth)
-              if (!currentHealth.has(key)) reportHealth({ ...health, message: null });
-            for (const health of frame.health) reportHealth(health);
-            return;
-          }
-          if (
-            cursor &&
-            cursor.epoch === frame.cursor.epoch &&
-            frame.cursor.sequence <= cursor.sequence
-          )
-            return;
+      void subscribeStream((frame) => {
+        if (disposed) return;
+        if (frame.type === "attached") {
           cursor = frame.cursor;
-          if (frame.type === "health") {
-            reportHealth(frame.health);
-            return;
-          }
-          const { occurrence, settings } = frame.selected;
-          if (!localPublications.has(occurrence.occurrenceId))
-            void dispatchHostOccurrence(occurrence, settings).catch((cause) =>
-              reportCoordinationFailure("publication", occurrence, cause),
+          if (frame.reason === "gap" || frame.reason === "epoch_changed")
+            reportStreamFailure(
+              new Error(
+                "Notification replay is unavailable. Earlier alerts were not restored. Live notification delivery continues.",
+              ),
             );
-        },
-        reportStreamFailure,
-      )
+          else recoverCoordinationFailure("stream");
+          const currentHealth = new Set(frame.health.map(healthKey));
+          // Attachment replaces host health, including clears missed while disconnected.
+          for (const [key, health] of activeHealth)
+            if (!currentHealth.has(key)) reportHealth({ ...health, message: null });
+          for (const health of frame.health) reportHealth(health);
+          return;
+        }
+        if (
+          cursor &&
+          cursor.epoch === frame.cursor.epoch &&
+          frame.cursor.sequence <= cursor.sequence
+        )
+          return;
+        cursor = frame.cursor;
+        if (frame.type === "health") {
+          reportHealth(frame.health);
+          return;
+        }
+        const { occurrence, settings } = frame.selected;
+        if (!localPublications.has(occurrence.occurrenceId))
+          void dispatchHostOccurrence(occurrence, settings).catch((cause) =>
+            reportCoordinationFailure("publication", occurrence, cause),
+          );
+      }, reportStreamFailure)
         .then((stop) => {
           if (disposed) stop();
           else stopStream = stop;

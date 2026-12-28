@@ -15,19 +15,11 @@ import {
 } from "../test-support/remote-channel-transport";
 import { createRemoteTaskSubscriptions, type RemoteTaskSubscriptions } from "./task-subscriptions";
 
-const latch = <T>() => {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((yes) => {
-    resolve = yes;
-  });
-  return { promise, resolve };
-};
-
 test("restores task delivery after disconnect during acknowledgement and after inactivity", async () => {
   const cursor = { epoch: crypto.randomUUID(), sequence: 0 };
-  const ackSeen = latch<void>();
-  const lost = latch<void>();
-  const updateApplied = latch<void>();
+  const ackSeen = Promise.withResolvers<void>();
+  const lost = Promise.withResolvers<void>();
+  const updateApplied = Promise.withResolvers<void>();
   let creates = 0;
   let acknowledgements = 0;
   const leases: { socket: FakeHostChannelSocket; subscriptionId: string }[] = [];

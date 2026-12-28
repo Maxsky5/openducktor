@@ -84,7 +84,6 @@ describe("useAgentSessionApprovalActions", () => {
         sessionIdentity(),
         expect.objectContaining({ requestId: "req-1" }),
         "approve_once",
-        undefined,
       );
 
       await harness.run(async () => {
@@ -138,7 +137,6 @@ describe("useAgentSessionApprovalActions", () => {
           responseSession: childSession,
         }),
         "approve_once",
-        undefined,
       );
     } finally {
       await harness.unmount();
@@ -179,7 +177,6 @@ describe("useAgentSessionApprovalActions", () => {
         sessionIdentity(),
         expect.objectContaining({ requestId: "req-1" }),
         "reject",
-        undefined,
       );
       expect(harness.getLatest().approvalReplyErrorByRequestId["req-1"]).toBe("approval denied");
       expect(harness.getLatest().isSubmittingApprovalByRequestId["req-1"]).toBeUndefined();

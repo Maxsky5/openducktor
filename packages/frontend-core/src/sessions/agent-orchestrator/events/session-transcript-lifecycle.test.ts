@@ -11,16 +11,13 @@ import {
   createSessionUpdater,
   getSession,
   getSessionMessages,
-  listenToAgentSessionEvents,
   type SessionEvent,
-  type SessionEventAdapter,
-  type SessionUpdateFn,
+  observeSession,
 } from "./session-events-test-harness";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 describe("agent-orchestrator session transcript events", () => {
   test("updates a limit notice with a late reset time and offers Resume only for the current turn", async () => {
-    let handleEvent: ((event: SessionEvent) => void) | undefined;
     const sessionsRef = createSessionsRef([
       buildSession({
         runtimeKind: "claude",
@@ -36,23 +33,8 @@ describe("agent-orchestrator session transcript events", () => {
         ],
       }),
     ]);
-    const unsubscribe = await listenToAgentSessionEvents({
-      adapter: {
-        subscribeEvents: async (_id, handler) => {
-          handleEvent = handler;
-          return () => {};
-        },
-        replyApproval: async () => {},
-      },
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession: createSessionUpdater(sessionsRef),
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
+    const { handleEvent, unsubscribe } = await observeSession(sessionsRef);
     try {
-      if (!handleEvent) throw new Error("Expected session event handler");
       const error: SessionEvent = {
         type: "turn_error",
         externalSessionId: "session-1",
@@ -102,31 +84,10 @@ describe("agent-orchestrator session transcript events", () => {
   });
 
   test("preserves explicit history load state when live transcript changes", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
     const sessionsRef = createSessionsRef([buildSession({ historyLoadState: "loaded" })]);
-    const updateSession = createSessionUpdater(sessionsRef);
 
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
+    const { handleEvent } = await observeSession(sessionsRef);
 
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
     handleEvent({
       type: "assistant_message",
       externalSessionId: "session-1",
@@ -139,34 +100,17 @@ describe("agent-orchestrator session transcript events", () => {
   });
 
   test("keeps consecutive live Codex turn durations scoped to their current turn", async () => {
-    const handlers: Array<(event: SessionEvent) => void> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_sessionRef, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
     const sessionsRef = createSessionsRef([
       buildSession({ runtimeKind: "codex", status: "running" }),
     ]);
     const turnTiming = createSessionTurnTiming();
 
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession: createSessionUpdater(sessionsRef),
+    const { handleEvent } = await observeSession(sessionsRef, {
       recordTurnActivityTimestamp: turnTiming.recordTurnActivityTimestamp,
       resolveTurnDurationMs: turnTiming.resolveTurnDurationMs,
       clearTurnDuration: turnTiming.clearTurnDuration,
     });
 
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
     handleEvent({
       type: "session_status",
       externalSessionId: "session-1",
@@ -201,14 +145,6 @@ describe("agent-orchestrator session transcript events", () => {
   });
 
   test("removes assistant, reasoning, and tool rows when a transcript message is retracted", async () => {
-    const handlers: Array<(event: SessionEvent) => void> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
     const sessionsRef = createSessionsRef([
       buildSession({
         messages: [
@@ -254,23 +190,9 @@ describe("agent-orchestrator session transcript events", () => {
         ],
       }),
     ]);
-    const updateSession = createSessionUpdater(sessionsRef);
 
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      eventBatchWindowMs: 0,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
+    const { handleEvent } = await observeSession(sessionsRef);
 
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
     handleEvent({
       type: "transcript_retracted",
       externalSessionId: "session-1",
@@ -282,47 +204,28 @@ describe("agent-orchestrator session transcript events", () => {
   });
 
   test("ignores observed session events after the mounted identity changes", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_sessionRef, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
     const sessionsRef = createSessionsRef([
       buildSession({ workingDirectory: "/tmp/other-worktree" }),
     ]);
     let updateCount = 0;
     const applySessionUpdate = createSessionUpdater(sessionsRef);
-    const updateSession: SessionUpdateFn = (identity, updater) => {
+    const updateSession: ReturnType<typeof createSessionUpdater> = (identity, updater) => {
       updateCount += 1;
       return applySessionUpdate(identity, updater);
     };
 
-    await listenToAgentSessionEvents({
-      adapter,
+    const { handleEvent } = await observeSession(sessionsRef, { updateSession });
+
+    handleEvent({
+      type: "assistant_message",
+      externalSessionId: "session-1",
       sessionRef: {
         externalSessionId: "session-1",
         runnerId: TEST_RUNNER_ID,
         workspaceId: "workspace-1",
         runtimeKind: "opencode",
         workingDirectory: "/tmp/repo",
-        runtimePolicy: { kind: "opencode" },
       },
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
-    handleEvent({
-      type: "assistant_message",
-      externalSessionId: "session-1",
       messageId: "assistant-1",
       timestamp: "2026-02-22T08:00:03.000Z",
       message: "Wrong worktree event",

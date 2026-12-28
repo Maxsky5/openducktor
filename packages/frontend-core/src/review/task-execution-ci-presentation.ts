@@ -18,21 +18,16 @@ export const REVIEW_OUTCOME_PRESENTATION = {
   dismissed: { label: "Review dismissed", variant: "outline" },
 } satisfies Record<PullRequestReviewOutcome, ReviewOutcomePresentation>;
 
-export const aggregateLabel = (status: PullRequestReviewAggregateStatus): string => {
-  if (status === "success") {
-    return "Passing";
-  }
-  if (status === "failure") {
-    return "Failing";
-  }
-  if (status === "pending") {
-    return "Pending";
-  }
-  if (status === "neutral") {
-    return "Neutral";
-  }
-  return "Unknown";
-};
+const AGGREGATE_LABELS = {
+  success: "Passing",
+  failure: "Failing",
+  pending: "Pending",
+  neutral: "Neutral",
+  unknown: "Unknown",
+} as const satisfies Record<PullRequestReviewAggregateStatus, string>;
+
+export const aggregateLabel = (status: PullRequestReviewAggregateStatus): string =>
+  AGGREGATE_LABELS[status];
 
 export const checkBadgeVariant = (
   check: PullRequestReviewCheck,
@@ -89,9 +84,6 @@ const isPassingCheck = (check: PullRequestReviewCheck): boolean =>
 const isWarningCheck = (check: PullRequestReviewCheck): boolean =>
   check.status === "completed" && check.conclusion === "warning";
 
-const pluralize = (count: number, singular: string, plural = `${singular}s`): string =>
-  `${count} ${count === 1 ? singular : plural}`;
-
 export const checksSummaryLabel = (checks: readonly PullRequestReviewCheck[]): string => {
   if (checks.length === 0) {
     return "No checks";
@@ -112,7 +104,7 @@ export const checksSummaryLabel = (checks: readonly PullRequestReviewCheck[]): s
     return `${passing} passing`;
   }
 
-  return pluralize(checks.length, "check");
+  return `${checks.length} ${checks.length === 1 ? "check" : "checks"}`;
 };
 
 export type CiChecksIndicatorStatus = "failure" | "pending" | "success";
@@ -132,10 +124,8 @@ export const ciChecksIndicatorStatus = (
   return null;
 };
 
-const BOT_LOGIN_SUFFIX = "[bot]";
 const AUTOMATION_LOGIN_PATTERNS = [
   /bot$/i,
-  /-bot$/i,
   /\bbot\b/i,
   /automation/i,
   /actions/i,
@@ -149,10 +139,8 @@ const AUTOMATION_LOGIN_PATTERNS = [
 
 // Some AI/code-review services use regular GitHub users instead of GitHub Apps.
 const KNOWN_AUTOMATION_LOGIN_SUBSTRINGS = [
-  "chatgpt-codex-connector",
   "code-assist",
   "codex",
-  "codex-connector",
   "copilot",
   "qodo",
   "coderabbit",
@@ -174,9 +162,6 @@ export const isBotCommentAuthor = (author: string | null): boolean => {
   const trimmedAuthor = author?.trim() ?? "";
   const normalized = trimmedAuthor.toLowerCase();
 
-  if (normalized.endsWith(BOT_LOGIN_SUFFIX)) {
-    return true;
-  }
   if (KNOWN_AUTOMATION_LOGIN_SUBSTRINGS.some((needle) => normalized.includes(needle))) {
     return true;
   }

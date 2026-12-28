@@ -11,7 +11,6 @@ import { loadSessionHistoryIntoStore } from "../history/session-history-loader";
 import { createSessionHistoryReadGeneration } from "../history/session-history-read-generation";
 import { createSessionTurnState } from "../support/session-turn-state";
 import { historyToChatMessages } from "../support/session-history-chat-messages";
-import type { UpdateSession } from "./session-event-types";
 import {
   buildSession,
   createRecordingSessionTodosUpdater,
@@ -38,19 +37,13 @@ const createConsumerHarness = (
 ) => {
   const sessionsRef = createSessionsRef([session]);
   const updateSession = createSessionUpdater(sessionsRef);
-  const guardedUpdateSession: UpdateSession = (identity, updater) =>
-    updateSession(identity, updater);
   const { updateSessionTodos, getTodos } = createRecordingSessionTodosUpdater();
   const sessionTurnState = createSessionTurnState();
   const consumer = createAgentSessionTranscriptEventConsumer(
     {
       feedback: createFeedbackFake(),
       readSession: (identity) => getAgentSession(sessionsRef.current, identity),
-      ensureSession: (identity, createSession) => {
-        const current = getAgentSession(sessionsRef.current, identity);
-        return current ?? createSession();
-      },
-      updateSession: guardedUpdateSession,
+      updateSession,
       updateSessionTodos,
       sessionTurnState,
     },

@@ -1,7 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createFeedbackFake } from "../../../test-support/feedback-fake";
-import type { AgentSessionState } from "../../../types/agent-orchestrator";
-import { createSessionMessagesState } from "../support/messages";
 import { createOrchestratorPublicOperations } from "./public-operations";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
@@ -26,7 +24,6 @@ const codexRuntimePolicy = {
 };
 
 type SessionActions = Parameters<typeof createOrchestratorPublicOperations>[0]["sessionActions"];
-type QuestionSessionScope = Parameters<SessionActions["answerAgentQuestion"]>[3];
 type PublicAgentEngine = Parameters<typeof createOrchestratorPublicOperations>[0]["agentEngine"];
 
 const createSessionActions = (overrides: Partial<SessionActions> = {}): SessionActions => {
@@ -92,45 +89,20 @@ describe("agent-orchestrator-public-operations", () => {
     });
     const operations = createPublicOperations({
       feedback,
-      agentEngine: createAgentEngine(),
       sessionActions: createSessionActions({ sendAgentMessage }),
     });
 
     await expect(
       operations.sendAgentMessage(SESSION_IDENTITY, [{ kind: "text", text: "hello" }], {
-        errorAttentionId: "launch-post-error",
+        mode: "steer",
       }),
     ).rejects.toThrow("send failed");
     expect(sendAgentMessage).toHaveBeenCalledWith(
       SESSION_IDENTITY,
       [{ kind: "text", text: "hello" }],
-      { errorAttentionId: "launch-post-error" },
+      { mode: "steer" },
     );
     expect(feedback.shownOf("error")).toEqual([]);
-  });
-
-  test("forwards the question session scope to the session action", async () => {
-    const answerAgentQuestion = mock(async () => {});
-    const operations = createPublicOperations({
-      sessionActions: createSessionActions({ answerAgentQuestion }),
-    });
-    const request = {
-      requestId: "question-1",
-      questions: [{ header: "", question: "Continue?", options: [] }],
-    };
-    const sessionScope: QuestionSessionScope = {
-      kind: "repository",
-      workspaceId: "workspace-1",
-    };
-
-    await operations.answerAgentQuestion(SESSION_IDENTITY, request, [["yes"]], sessionScope);
-
-    expect(answerAgentQuestion).toHaveBeenCalledWith(
-      SESSION_IDENTITY,
-      request,
-      [["yes"]],
-      sessionScope,
-    );
   });
 
   test("shows toast and rethrows stop errors", async () => {
@@ -138,12 +110,10 @@ describe("agent-orchestrator-public-operations", () => {
 
     const operations = createPublicOperations({
       feedback,
-      agentEngine: createAgentEngine(),
       sessionActions: createSessionActions({
         stopAgentSession: async () => {
           throw new Error("stop failed");
         },
-        continueInterruptedTurn: async () => undefined,
       }),
     });
 
@@ -163,7 +133,6 @@ describe("agent-orchestrator-public-operations", () => {
       agentEngine: createAgentEngine({
         loadSessionTodos,
       }),
-      sessionActions: createSessionActions(),
     });
     const sessionRef = {
       runnerId: TEST_RUNNER_ID,
@@ -185,7 +154,6 @@ describe("agent-orchestrator-public-operations", () => {
       agentEngine: createAgentEngine({
         loadSessionHistory: readSessionHistory,
       }),
-      sessionActions: createSessionActions(),
     });
 
     await operations.readSessionHistory({
@@ -215,39 +183,5 @@ describe("agent-orchestrator-public-operations", () => {
       },
       limit: 50,
     });
-  });
-
-  test("exposes store-backed session history loading as a command", async () => {
-    const loadedSession: AgentSessionState = {
-      runnerId: TEST_RUNNER_ID,
-      externalSessionId: SESSION_IDENTITY.externalSessionId,
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
-      status: "idle",
-      runtimeStatusMessage: null,
-      startedAt: "2026-06-12T08:00:00.000Z",
-      runtimeKind: SESSION_IDENTITY.runtimeKind,
-      workingDirectory: SESSION_IDENTITY.workingDirectory,
-      livePresence: "unobserved",
-      historyLoadState: "loaded",
-      messages: createSessionMessagesState(SESSION_IDENTITY.externalSessionId),
-      contextUsage: null,
-      pendingApprovals: [],
-      pendingQuestions: [],
-      selectedModel: null,
-    };
-    const loadAgentSessionHistory = mock(async () => loadedSession);
-    const operations = createPublicOperations({
-      loadAgentSessionHistory,
-    });
-
-    const result = await operations.loadAgentSessionHistory(SESSION_IDENTITY);
-
-    expect(loadAgentSessionHistory).toHaveBeenCalledWith(SESSION_IDENTITY);
-    expect(result).toBe(loadedSession);
   });
 });

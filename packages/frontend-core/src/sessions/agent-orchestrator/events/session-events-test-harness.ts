@@ -1,22 +1,22 @@
-import { CLAUDE_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
+import { agentSessionTranscriptEventSchema } from "@openducktor/contracts";
 import {
+  type AgentEvent,
   type AgentSessionTodoItem,
+  type EventUnsubscribe,
   type PolicyBoundSessionRef,
   workflowAgentSessionScope,
 } from "@openducktor/core";
-import {
-  resolveCodexRolePolicy,
-  buildReadOnlyPermissionRejectionMessage,
-  EMPTY_PROMPT_SETTINGS,
-} from "@openducktor/workflows";
+import { resolveCodexRolePolicy } from "@openducktor/workflows";
 import { BUILTIN_ROLE_IDS } from "@openducktor/workflows/test-support";
-import { agentSessionIdentityKey } from "../../../lib/agent-session-identity";
+import {
+  agentSessionIdentityKey,
+  toAgentSessionIdentity,
+} from "../../../lib/agent-session-identity";
 import {
   type AgentSessionCollection,
   createAgentSessionCollection,
   getAgentSession,
   listAgentSessions,
-  replaceAgentSession,
   replaceAgentSessionByIdentity,
 } from "../../agent-session-collection";
 import type { ClientFeedback } from "../../../platform/client-feedback";
@@ -32,40 +32,27 @@ import {
   createSettingsSnapshotFixture,
 } from "../../../test-support/shared-test-fixtures";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
-import { createSessionTurnMetadata } from "../support/session-turn-metadata";
+import { projectSessionTranscriptActivity } from "../session-read-model/agent-session-live-activity";
+import {
+  createSessionTurnMetadata,
+  type SessionTurnMetadata,
+} from "../support/session-turn-metadata";
+import { createSessionTurnState } from "../support/session-turn-state";
 import {
   createAgentSessionCollectionRefFixture,
   findAgentSessionFixture,
   getAgentSessionFixture,
-  replaceAgentSessionFixture,
 } from "../test-utils";
-import {
-  createSessionEventBatcher,
-  isImmediateSessionEvent,
-  shouldFlushQueuedSessionEventImmediately,
-} from "./session-event-batching";
-import { createSessionEventRouter } from "./session-event-router.test-harness";
-import type { ObserveAgentSessionParams, SessionEventAdapter } from "./session-event-test-types";
 import type {
+  ReadSession,
   SessionEvent,
   SessionEventContext,
-  SessionPartEventContext,
+  SessionTurnContext,
+  UpdateSession,
+  UpdateSessionTodos,
 } from "./session-event-types";
-import {
-  handleAssistantMessage,
-  handleSessionCompacted,
-  handleSessionCompactionStarted,
-  handleSessionError,
-  handleSessionFinished,
-  handleSessionIdle,
-  handleSessionStatus,
-  handleSessionTodosUpdated,
-  handleTranscriptRetracted,
-  handleTurnError,
-  handleUserMessage,
-} from "./session-lifecycle";
-import { handleAssistantDelta, handleAssistantPart } from "./session-parts";
-import { projectSessionTranscriptActivity } from "../session-read-model/agent-session-live-activity";
+import { handleAssistantPart } from "./session-parts";
+import { createAgentSessionTranscriptEventConsumer } from "./session-transcript-events";
 
 const builtinRoleId = (role: string): (typeof BUILTIN_ROLE_IDS)[number] => {
   const id = BUILTIN_ROLE_IDS.find((candidate) => candidate === role);
@@ -73,154 +60,18 @@ const builtinRoleId = (role: string): (typeof BUILTIN_ROLE_IDS)[number] => {
   return id;
 };
 
-const SESSION_EVENT_BATCH_WINDOW_MS = 0;
-
-const handleMcpReconnectStarted = (
-  feedback: ClientFeedback,
-  event: Extract<SessionEvent, { type: "mcp_reconnect_started" }>,
-): void => {
-  const details = event.errorDetails ? ` ${event.errorDetails}.` : "";
-  feedback.show("info", "Reconnecting OpenDucktor MCP", {
-    description: `OpenDucktor MCP is ${event.status} for ${event.workingDirectory}.${details}`,
-  });
-};
-
-const handleSessionEvent = (
-  feedback: ClientFeedback,
-  context: SessionEventContext,
-  event: SessionEvent,
-): void => {
-  context.store.updateSession(context.session.identity, (current) =>
-    projectSessionTranscriptActivity(current, {
-      ...event,
-      sessionRef: { ...context.session.identity, workspaceId: context.session.workspaceId },
-    }),
-  );
-  switch (event.type) {
-    case "session_started":
-      return;
-    case "assistant_delta":
-      handleAssistantDelta(context, event);
-      return;
-    case "assistant_part":
-      handleAssistantPart(context, event);
-      return;
-    case "assistant_message":
-      handleAssistantMessage(context, event);
-      return;
-    case "transcript_retracted":
-      handleTranscriptRetracted(context, event);
-      return;
-    case "user_message":
-      handleUserMessage(context, event);
-      return;
-    case "session_status":
-      handleSessionStatus(context, event);
-      return;
-    case "mcp_reconnect_started":
-      handleMcpReconnectStarted(feedback, event);
-      return;
-    case "session_todos_updated":
-      handleSessionTodosUpdated(context, event);
-      return;
-    case "session_compaction_started":
-      handleSessionCompactionStarted(context, event);
-      return;
-    case "session_compacted":
-      handleSessionCompacted(context, event);
-      return;
-    case "turn_error":
-      handleTurnError(context, event);
-      return;
-    case "session_error":
-      handleSessionError(context, event);
-      return;
-    case "session_idle":
-      handleSessionIdle(context, event);
-      return;
-    case "session_finished":
-      handleSessionFinished(context, event);
-      return;
-  }
-};
-
-const listenToAgentSessionEventsImpl = async (
-  context: ObserveAgentSessionParams,
-  feedback: ClientFeedback,
-): Promise<() => void> => {
-  const batchWindowMs = context.eventBatchWindowMs ?? SESSION_EVENT_BATCH_WINDOW_MS;
-  const router = createSessionEventRouter({
-    createBatcher: createSessionEventBatcher,
-    context,
-    handleEvent: (eventContext, event) => handleSessionEvent(feedback, eventContext, event),
-  });
-  let batchTimeoutId: ReturnType<typeof setTimeout> | null = null;
-
-  const cancelQueuedFlush = (): void => {
-    if (batchTimeoutId !== null) {
-      clearTimeout(batchTimeoutId);
-      batchTimeoutId = null;
-    }
-  };
-  const flushQueuedEvents = (): void => {
-    cancelQueuedFlush();
-    if (!router.hasQueuedEvents()) {
-      return;
-    }
-    const nextDelayMs = router.flushReady();
-    if (router.hasQueuedEvents()) {
-      scheduleQueuedFlush(nextDelayMs ?? batchWindowMs);
-    }
-  };
-  const scheduleQueuedFlush = (delayMs = batchWindowMs): void => {
-    if (delayMs <= 0) {
-      flushQueuedEvents();
-      return;
-    }
-    if (batchTimeoutId !== null) {
-      return;
-    }
-    batchTimeoutId = setTimeout(() => {
-      batchTimeoutId = null;
-      flushQueuedEvents();
-    }, delayMs);
-  };
-
-  const unsubscribe = await context.adapter.subscribeEvents(context.sessionRef, (event) => {
-    if (isImmediateSessionEvent(event)) {
-      router.handleImmediate(event);
-      return;
-    }
-    if (router.enqueue(event)) {
-      if (shouldFlushQueuedSessionEventImmediately(event)) {
-        flushQueuedEvents();
-        return;
-      }
-      scheduleQueuedFlush();
-    }
-  });
-  return () => {
-    cancelQueuedFlush();
-    try {
-      router.flushAll();
-    } finally {
-      unsubscribe();
-    }
-  };
-};
-
 export const createRecordingSessionTodosUpdater = () => {
   const todosBySessionKey = new Map<string, AgentSessionTodoItem[]>();
   return {
     updateSessionTodos: (
-      session: Parameters<ObserveAgentSessionParams["updateSessionTodos"]>[0],
-      updater: Parameters<ObserveAgentSessionParams["updateSessionTodos"]>[1],
+      session: Parameters<UpdateSessionTodos>[0],
+      updater: Parameters<UpdateSessionTodos>[1],
     ) => {
       const sessionKey = agentSessionIdentityKey(session);
       const currentTodos = todosBySessionKey.get(sessionKey) ?? [];
       todosBySessionKey.set(sessionKey, updater(currentTodos));
     },
-    getTodos: (session?: Parameters<ObserveAgentSessionParams["updateSessionTodos"]>[0]) => {
+    getTodos: (session?: Parameters<UpdateSessionTodos>[0]) => {
       if (session) {
         return todosBySessionKey.get(agentSessionIdentityKey(session)) ?? [];
       }
@@ -271,11 +122,6 @@ export const findSession = (
   sessionsRef: { current: AgentSessionCollection },
   externalSessionId = "session-1",
 ): AgentSessionState | undefined => findAgentSessionFixture(sessionsRef, externalSessionId);
-
-export const replaceSessionForTest = (
-  collection: AgentSessionCollection,
-  session: AgentSessionState,
-): AgentSessionCollection => replaceAgentSessionFixture(collection, session);
 
 export const createSessionsRef = createAgentSessionCollectionRefFixture;
 
@@ -356,113 +202,120 @@ export const getSessionMessages = (
   externalSessionId = "session-1",
 ) => sessionMessagesToArray(getSession(sessionsRef, externalSessionId));
 
-type ObserveAgentSessionEventsTestParams = Omit<
-  ObserveAgentSessionParams,
-  | "sessionRef"
-  | "turnMetadata"
-  | "readSession"
-  | "ensureSession"
-  | "updateSessionTodos"
-  | "recordTurnActivityTimestamp"
-  | "recordTurnUserMessageTimestamp"
-  | "buildReadOnlyApprovalRejectionMessage"
-  | "readOnlyApprovalAutoRejectSafe"
-  | "isSessionObserved"
-> &
-  Partial<
-    Pick<
-      ObserveAgentSessionParams,
-      | "sessionRef"
-      | "turnMetadata"
-      | "readSession"
-      | "ensureSession"
-      | "updateSessionTodos"
-      | "recordTurnActivityTimestamp"
-      | "recordTurnUserMessageTimestamp"
-      | "buildReadOnlyApprovalRejectionMessage"
-      | "readOnlyApprovalAutoRejectSafe"
-      | "isSessionObserved"
-    >
-  > & {
-    sessionsRef: { current: AgentSessionCollection };
-    externalSessionId?: string;
-    workspaceId?: string;
-    feedback?: ClientFeedback;
-  };
+export type SessionEventAdapter = {
+  subscribeEvents: (
+    session: PolicyBoundSessionRef,
+    listener: (event: AgentEvent) => void,
+  ) => Promise<EventUnsubscribe>;
+};
 
-export const listenToAgentSessionEvents = (
-  params: ObserveAgentSessionEventsTestParams,
-): Promise<() => void> => {
-  const {
-    externalSessionId,
-    workspaceId,
-    sessionsRef,
-    sessionRef: providedSessionRef,
-    turnMetadata,
-    readSession,
-    ensureSession,
-    updateSessionTodos,
-    recordTurnActivityTimestamp,
-    recordTurnUserMessageTimestamp,
-    buildReadOnlyApprovalRejectionMessage,
-    readOnlyApprovalAutoRejectSafe,
-    isSessionObserved,
-    feedback = createFeedbackFake(),
-    ...eventParams
-  } = params;
-  const targetExternalSessionId =
-    providedSessionRef?.externalSessionId ?? externalSessionId ?? "session-1";
+type ObserveSessionOptions = Partial<Omit<SessionTurnContext, "turnMetadata">> & {
+  turnMetadata?: SessionTurnMetadata;
+  updateSession?: UpdateSession;
+  updateSessionTodos?: UpdateSessionTodos;
+  eventBatchWindowMs?: number;
+  feedback?: ClientFeedback;
+};
+
+/** Sends the events of an adapter to the production transcript consumer, as the live stream does. */
+export const listenToAgentSessionEvents = async ({
+  adapter,
+  sessionsRef,
+  externalSessionId = "session-1",
+  workspaceId = "workspace-1",
+  sessionRef: providedSessionRef,
+  readSession = (identity) => getAgentSession(sessionsRef.current, identity),
+  updateSession = createSessionUpdater(sessionsRef),
+  updateSessionTodos = () => {},
+  eventBatchWindowMs = 0,
+  feedback = createFeedbackFake(),
+  turnMetadata = createSessionTurnMetadata(),
+  recordTurnActivityTimestamp = () => {},
+  recordTurnUserMessageTimestamp = () => {},
+  resolveTurnDurationMs = () => undefined,
+  clearTurnDuration = () => {},
+}: ObserveSessionOptions & {
+  adapter: SessionEventAdapter;
+  sessionsRef: { current: AgentSessionCollection };
+  externalSessionId?: string;
+  workspaceId?: string;
+  sessionRef?: PolicyBoundSessionRef;
+  readSession?: ReadSession;
+}): Promise<() => void> => {
   sessionsRef.current = createAgentSessionCollection(listAgentSessions(sessionsRef.current));
-  const session = getSession(sessionsRef, targetExternalSessionId);
   const sessionRef =
     providedSessionRef ??
     runtimeRefForSession({
-      externalSessionId: targetExternalSessionId,
-      workspaceId: workspaceId ?? "workspace-1",
-      session,
+      externalSessionId,
+      workspaceId,
+      session: getSession(sessionsRef, externalSessionId),
     });
-  const runtimeDefinition =
-    session.runtimeKind === "claude" ? CLAUDE_RUNTIME_DESCRIPTOR : OPENCODE_RUNTIME_DESCRIPTOR;
-
-  return listenToAgentSessionEventsImpl(
+  const turnState = createSessionTurnState();
+  const consumer = createAgentSessionTranscriptEventConsumer(
     {
-      ...eventParams,
-      turnMetadata: turnMetadata ?? createSessionTurnMetadata(),
-      recordTurnActivityTimestamp: recordTurnActivityTimestamp ?? (() => {}),
-      recordTurnUserMessageTimestamp: recordTurnUserMessageTimestamp ?? (() => {}),
-      buildReadOnlyApprovalRejectionMessage:
-        buildReadOnlyApprovalRejectionMessage ??
-        ((role) =>
-          Promise.resolve(
-            buildReadOnlyPermissionRejectionMessage({
-              role: builtinRoleId(role),
-              settings: EMPTY_PROMPT_SETTINGS,
-            }),
-          )),
-      readOnlyApprovalAutoRejectSafe:
-        readOnlyApprovalAutoRejectSafe ??
-        runtimeDefinition.capabilities.approvals.readOnlyAutoRejectSafe,
-      isSessionObserved:
-        isSessionObserved ??
-        ((candidateSession) =>
-          agentSessionIdentityKey(candidateSession) === agentSessionIdentityKey(sessionRef)),
-      ensureSession:
-        ensureSession ??
-        ((identity, createSession) => {
-          const current = getAgentSession(sessionsRef.current, identity);
-          if (current) {
-            return current;
-          }
-          const nextSession = createSession();
-          sessionsRef.current = replaceAgentSession(sessionsRef.current, nextSession);
-          return nextSession;
-        }),
-      updateSessionTodos: updateSessionTodos ?? (() => {}),
-      readSession: readSession ?? ((identity) => getAgentSession(sessionsRef.current, identity)),
-      sessionRef,
+      feedback,
+      readSession,
+      updateSession,
+      updateSessionTodos,
+      sessionTurnState: {
+        ...turnState,
+        metadata: turnMetadata,
+        timing: {
+          ...turnState.timing,
+          recordTurnActivityTimestamp,
+          recordTurnUserMessageTimestamp: (sessionKey, timestamp) => {
+            recordTurnUserMessageTimestamp(sessionKey, timestamp);
+            return undefined;
+          },
+          resolveTurnDurationMs,
+          clearTurnDuration,
+        },
+      },
     },
-    feedback,
+    { batchWindowMs: eventBatchWindowMs },
   );
+  const unsubscribe = await adapter.subscribeEvents(sessionRef, (rawEvent) => {
+    const event = agentSessionTranscriptEventSchema.parse({
+      ...rawEvent,
+      sessionRef: rawEvent.sessionRef ?? {
+        ...toAgentSessionIdentity(sessionRef),
+        workspaceId: sessionRef.workspaceId,
+      },
+    });
+    if (readSession(event.sessionRef)) {
+      updateSession(toAgentSessionIdentity(event.sessionRef), (current) =>
+        projectSessionTranscriptActivity(current, event),
+      );
+    }
+    consumer.handle(event);
+  });
+  return () => {
+    try {
+      consumer.close();
+    } finally {
+      unsubscribe();
+    }
+  };
+};
+
+/** Observes the one session of the ref and returns the function that sends it an event. */
+export const observeSession = async (
+  sessionsRef = createSessionsRef([buildSession()]),
+  options: ObserveSessionOptions = {},
+) => {
+  let handleEvent: ((event: SessionEvent) => void) | undefined;
+  const unsubscribe = await listenToAgentSessionEvents({
+    adapter: {
+      subscribeEvents: async (_sessionRef, handler) => {
+        handleEvent = handler;
+        return () => {};
+      },
+    },
+    sessionsRef,
+    ...options,
+  });
+  if (!handleEvent) throw new Error("Expected session event handler to be registered");
+  return { handleEvent, sessionsRef, unsubscribe };
 };
 
 export const getLastSessionMessage = (
@@ -470,11 +323,5 @@ export const getLastSessionMessage = (
   externalSessionId = "session-1",
 ) => lastSessionMessageForTest(getSession(sessionsRef, externalSessionId));
 
-export type { AgentSessionState, SessionEvent, SessionEventAdapter, SessionPartEventContext };
-export type SessionUpdateFn = ObserveAgentSessionParams["updateSession"];
-export {
-  createSessionTurnMetadata,
-  handleAssistantPart,
-  OPENCODE_RUNTIME_DESCRIPTOR,
-  sessionMessageAt,
-};
+export type { AgentSessionState, SessionEvent, SessionEventContext };
+export { createSessionTurnMetadata, handleAssistantPart, sessionMessageAt };

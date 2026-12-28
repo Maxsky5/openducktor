@@ -72,7 +72,6 @@ export function useWorkspaceCreationModels({
       deriveActiveRuntimeProfileTargets(
         hostProfiles,
         runtime.availableRuntimeDefinitions.map((definition) => definition.kind),
-        { includeExecutablePath: true },
       ),
     [hostProfiles, runtime.availableRuntimeDefinitions],
   );

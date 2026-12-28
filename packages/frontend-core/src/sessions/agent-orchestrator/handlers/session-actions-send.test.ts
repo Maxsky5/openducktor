@@ -14,11 +14,9 @@ import {
 } from "../../../test-support/session-message-test-helpers";
 import type { AgentQuestionRequest, AgentSessionState } from "../../../types/agent-orchestrator";
 import {
-  createSessionUpdater as createEventSessionUpdater,
   listenToAgentSessionEvents,
+  type SessionEventAdapter,
 } from "../events/session-events-test-harness";
-import type { SessionEventAdapter } from "../events/session-event-test-types";
-import { createTaskCardFixture } from "../test-utils";
 import {
   buildSession,
   createSessionActions,
@@ -36,6 +34,21 @@ const SESSION_REF = {
   runtimeKind: "opencode" as const,
   workingDirectory: "/tmp/repo/worktree",
   externalSessionId: "session-1",
+};
+
+/** Sends the runtime events of the adapter to an idle session with loaded history. */
+const listenToLiveSession = async (adapter: AgentRuntimeTestAdapter) => {
+  const handlers: Parameters<typeof adapter.subscribeEvents>[1][] = [];
+  adapter.subscribeEvents = async (_sessionRef, handler) => {
+    handlers.push(handler);
+    return () => {};
+  };
+  const sessionsRef = createSessionsRef([
+    buildSession({ status: "idle", historyLoadState: "loaded" }),
+  ]);
+  const unsubscribe = await listenToAgentSessionEvents({ adapter, sessionsRef });
+  const actions = createSessionActions({ adapter, sessionsRef });
+  return { handlers, sessionsRef, actions, unsubscribe };
 };
 
 describe("agent-orchestrator/handlers/session-actions send", () => {
@@ -248,7 +261,6 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
 
   test("routes a normalized workflow control without loading runtime policy settings", async () => {
     const adapter = createOpenCodeAgentEngineTestAdapter(new AgentRuntimeTestAdapter());
-    const originalSubmitUserMessage = adapter.submitUserMessage;
     let sendInput: unknown;
     adapter.submitUserMessage = async (input) => {
       sendInput = input;
@@ -279,31 +291,26 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       sessionsRef,
     });
 
-    try {
-      await actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]);
+    await actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]);
 
-      expect(sendInput).toMatchObject({
-        runnerId: TEST_RUNNER_ID,
+    expect(sendInput).toMatchObject({
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
+      runtimeKind: "opencode",
+      workingDirectory: "/tmp/repo/worktree",
+      externalSessionId: "session-1",
+      sessionScope: {
+        kind: "workflow",
         workspaceId: "workspace-1",
-        runtimeKind: "opencode",
-        workingDirectory: "/tmp/repo/worktree",
-        externalSessionId: "session-1",
-        sessionScope: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      });
-      expect(sendInput).not.toHaveProperty("runtimePolicy");
-    } finally {
-      adapter.submitUserMessage = originalSubmitUserMessage;
-    }
+        taskId: "task-1",
+        role: "build",
+      },
+    });
+    expect(sendInput).not.toHaveProperty("runtimePolicy");
   });
 
   test("does not store the Codex compaction send result as a user message", async () => {
     const adapter = createOpenCodeAgentEngineTestAdapter(new AgentRuntimeTestAdapter());
-    const originalSubmitUserMessage = adapter.submitUserMessage;
     adapter.submitUserMessage = async (input) => ({
       kind: "accepted",
       acceptedMessage: {
@@ -333,26 +340,20 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       sessionsRef,
     });
 
-    try {
-      await actions.sendAgentMessage(getSession(sessionsRef), [
-        { kind: "slash_command", command: MANUAL_SESSION_COMPACTION_SLASH_COMMAND },
-      ]);
+    await actions.sendAgentMessage(getSession(sessionsRef), [
+      { kind: "slash_command", command: MANUAL_SESSION_COMPACTION_SLASH_COMMAND },
+    ]);
 
-      expect(
-        sessionMessagesToArray(getSession(sessionsRef)).some((message) => message.role === "user"),
-      ).toBe(false);
-    } finally {
-      adapter.submitUserMessage = originalSubmitUserMessage;
-    }
+    expect(
+      sessionMessagesToArray(getSession(sessionsRef)).some((message) => message.role === "user"),
+    ).toBe(false);
   });
 
   test("stores accepted user messages from the runtime send result", async () => {
     const adapter = new AgentRuntimeTestAdapter();
-    const originalSendUserMessage = adapter.sendUserMessage;
     let sendCalls = 0;
     adapter.sendUserMessage = async (input) => {
       sendCalls += 1;
-      expect(input).not.toHaveProperty("systemPrompt");
       return acceptedUserMessage(input);
     };
 
@@ -374,31 +375,22 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       sessionsRef,
     });
 
-    try {
-      await actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]);
-      expect(sendCalls).toBe(1);
-      expect(getSession(sessionsRef)?.status).toBe("running");
-      expect(sessionMessagesToArray(getSession(sessionsRef))).toEqual([
-        expect.objectContaining({
-          id: "accepted-user-message",
-          role: "user",
-          content: "hello",
-        }),
-      ]);
-    } finally {
-      adapter.sendUserMessage = originalSendUserMessage;
-    }
+    await actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]);
+    expect(sendCalls).toBe(1);
+    expect(getSession(sessionsRef)?.status).toBe("running");
+    expect(getSession(sessionsRef)?.historyLoadState).toBe("not_requested");
+    expect(sessionMessagesToArray(getSession(sessionsRef))).toEqual([
+      expect.objectContaining({
+        id: "accepted-user-message",
+        role: "user",
+        content: "hello",
+      }),
+    ]);
   });
 
   test("stores a live accepted user message only once when send returns the same event", async () => {
     const adapter = new AgentRuntimeTestAdapter();
-    const originalSendUserMessage = adapter.sendUserMessage;
-    const originalSubscribeEvents = adapter.subscribeEvents;
-    const handlers: Parameters<typeof adapter.subscribeEvents>[1][] = [];
-    adapter.subscribeEvents = async (_sessionRef, handler) => {
-      handlers.push(handler);
-      return () => {};
-    };
+    const { handlers, sessionsRef, actions, unsubscribe } = await listenToLiveSession(adapter);
     adapter.sendUserMessage = async (input) => {
       const event = acceptedUserMessage(input);
       for (const handler of handlers) {
@@ -406,27 +398,6 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       }
       return event;
     };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        status: "idle",
-        historyLoadState: "loaded",
-      }),
-    ]);
-
-    const unsubscribe = await listenToAgentSessionEvents({
-      adapter,
-      sessionsRef,
-      updateSession: createEventSessionUpdater(sessionsRef),
-      externalSessionId: "session-1",
-      workspaceId: "workspace-1",
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-    const actions = createSessionActions({
-      adapter,
-      sessionsRef,
-    });
 
     try {
       await actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]);
@@ -444,20 +415,12 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       );
     } finally {
       unsubscribe();
-      adapter.sendUserMessage = originalSendUserMessage;
-      adapter.subscribeEvents = originalSubscribeEvents;
     }
   });
 
   test("stores a live accepted user message only once when send returns an equivalent event", async () => {
     const adapter = new AgentRuntimeTestAdapter();
-    const originalSendUserMessage = adapter.sendUserMessage;
-    const originalSubscribeEvents = adapter.subscribeEvents;
-    const handlers: Parameters<typeof adapter.subscribeEvents>[1][] = [];
-    adapter.subscribeEvents = async (_sessionRef, handler) => {
-      handlers.push(handler);
-      return () => {};
-    };
+    const { handlers, sessionsRef, actions, unsubscribe } = await listenToLiveSession(adapter);
     adapter.sendUserMessage = async (input) => {
       const event = acceptedUserMessage(input);
       for (const handler of handlers) {
@@ -469,27 +432,6 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       return event;
     };
 
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        status: "idle",
-        historyLoadState: "loaded",
-      }),
-    ]);
-
-    const unsubscribe = await listenToAgentSessionEvents({
-      adapter,
-      sessionsRef,
-      updateSession: createEventSessionUpdater(sessionsRef),
-      externalSessionId: "session-1",
-      workspaceId: "workspace-1",
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-    const actions = createSessionActions({
-      adapter,
-      sessionsRef,
-    });
-
     try {
       await actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]);
 
@@ -506,21 +448,13 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       );
     } finally {
       unsubscribe();
-      adapter.sendUserMessage = originalSendUserMessage;
-      adapter.subscribeEvents = originalSubscribeEvents;
     }
   });
 
   test("stores a Codex accepted user message only once when runtime confirmation has a nearby timestamp", async () => {
     const adapter = new AgentRuntimeTestAdapter();
-    const originalSendUserMessage = adapter.sendUserMessage;
-    const originalSubscribeEvents = adapter.subscribeEvents;
-    const handlers: Parameters<typeof adapter.subscribeEvents>[1][] = [];
+    const { handlers, sessionsRef, actions, unsubscribe } = await listenToLiveSession(adapter);
     const acceptedCodexEvents: AcceptedAgentUserMessage[] = [];
-    adapter.subscribeEvents = async (_sessionRef, handler) => {
-      handlers.push(handler);
-      return () => {};
-    };
     adapter.sendUserMessage = async (input) => {
       const event = {
         ...acceptedUserMessage(input, "codex-user-1772355601000-1"),
@@ -532,27 +466,6 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       }
       return event;
     };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        status: "idle",
-        historyLoadState: "loaded",
-      }),
-    ]);
-
-    const unsubscribe = await listenToAgentSessionEvents({
-      adapter,
-      sessionsRef,
-      updateSession: createEventSessionUpdater(sessionsRef),
-      externalSessionId: "session-1",
-      workspaceId: "workspace-1",
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-    const actions = createSessionActions({
-      adapter,
-      sessionsRef,
-    });
 
     try {
       await actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]);
@@ -570,9 +483,6 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
           state: confirmedEvent.state,
           timestamp: "2026-02-22T08:00:06.000Z",
         };
-        if (confirmedEvent.model) {
-          runtimeEvent.model = confirmedEvent.model;
-        }
         handler(runtimeEvent);
       }
 
@@ -590,14 +500,11 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       );
     } finally {
       unsubscribe();
-      adapter.sendUserMessage = originalSendUserMessage;
-      adapter.subscribeEvents = originalSubscribeEvents;
     }
   });
 
   test("releases held starting sessions to running when sending starts", async () => {
     const adapter = new AgentRuntimeTestAdapter();
-    const originalSendUserMessage = adapter.sendUserMessage;
     let sendCalls = 0;
     const committedStatuses: AgentSessionState["status"][] = [];
     adapter.sendUserMessage = async (input) => {
@@ -625,20 +532,15 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       },
     });
 
-    try {
-      await actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]);
+    await actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]);
 
-      expect(sendCalls).toBe(1);
-      expect(committedStatuses).not.toContain("idle");
-      expect(getSession(sessionsRef)?.status).toBe("running");
-    } finally {
-      adapter.sendUserMessage = originalSendUserMessage;
-    }
+    expect(sendCalls).toBe(1);
+    expect(committedStatuses).not.toContain("idle");
+    expect(getSession(sessionsRef)?.status).toBe("running");
   });
 
   test("releases held starting sessions to idle when pending input prevents sending", async () => {
     const adapter = new AgentRuntimeTestAdapter();
-    const originalSendUserMessage = adapter.sendUserMessage;
     let sendCalls = 0;
     adapter.sendUserMessage = async (input) => {
       sendCalls += 1;
@@ -660,67 +562,18 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
     const actions = createSessionActions({
       adapter,
       sessionsRef,
-      loadPromptSettings: async () => {
-        throw new Error("runtime unavailable");
-      },
     });
 
-    try {
-      await expect(
-        actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]),
-      ).rejects.toThrow("Answer or reject the blocking request first");
+    await expect(
+      actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]),
+    ).rejects.toThrow("Answer or reject the blocking request first");
 
-      expect(sendCalls).toBe(0);
-      expect(getSession(sessionsRef)?.status).toBe("idle");
-    } finally {
-      adapter.sendUserMessage = originalSendUserMessage;
-    }
-  });
-
-  test("does not load requested history before sending to a runtime session", async () => {
-    const adapter = new AgentRuntimeTestAdapter();
-    const originalSendUserMessage = adapter.sendUserMessage;
-    const callOrder: string[] = [];
-    let sentInput: Parameters<typeof adapter.sendUserMessage>[0] | null = null;
-    adapter.sendUserMessage = async (input) => {
-      callOrder.push("send");
-      sentInput = input;
-      return acceptedUserMessage(input);
-    };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        status: "idle",
-        historyLoadState: "not_requested",
-        messages: [],
-      }),
-    ]);
-
-    const actions = createSessionActions({
-      adapter,
-      sessionsRef,
-    });
-
-    try {
-      await actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]);
-
-      expect(callOrder).toEqual(["send"]);
-      expect(sentInput).not.toHaveProperty("resolvedQuestionRequestIds");
-      expect(sessionMessagesToArray(getSession(sessionsRef))).toEqual([
-        expect.objectContaining({
-          role: "user",
-          content: "hello",
-        }),
-      ]);
-      expect(getSession(sessionsRef)?.historyLoadState).toBe("not_requested");
-    } finally {
-      adapter.sendUserMessage = originalSendUserMessage;
-    }
+    expect(sendCalls).toBe(0);
+    expect(getSession(sessionsRef)?.status).toBe("idle");
   });
 
   test("uses host acknowledgement to close the answered background questions", async () => {
     const adapter = createOpenCodeAgentEngineTestAdapter(new AgentRuntimeTestAdapter());
-    const originalSubmitUserMessage = adapter.submitUserMessage;
     const inputs: Parameters<typeof adapter.submitUserMessage>[0][] = [];
     adapter.submitUserMessage = async (input) => {
       inputs.push(input);
@@ -768,16 +621,12 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       sessionsRef,
     });
 
-    try {
-      await actions.sendAgentMessage(getSession(sessionsRef), [
-        { kind: "text", text: "Use the safest option" },
-      ]);
+    await actions.sendAgentMessage(getSession(sessionsRef), [
+      { kind: "text", text: "Use the safest option" },
+    ]);
 
-      expect(inputs[0]).not.toHaveProperty("resolvedQuestionRequestIds");
-      expect(getSession(sessionsRef)?.pendingQuestions).toEqual([childRequest]);
-    } finally {
-      adapter.submitUserMessage = originalSubmitUserMessage;
-    }
+    expect(inputs[0]).not.toHaveProperty("resolvedQuestionRequestIds");
+    expect(getSession(sessionsRef)?.pendingQuestions).toEqual([childRequest]);
   });
 
   test.each([
@@ -802,17 +651,14 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
           handlers.push(handler);
           return () => {};
         },
-        replyApproval: async () => {},
       };
       const entered = Promise.withResolvers<Parameters<typeof adapter.submitUserMessage>[0]>();
       const admit = Promise.withResolvers<void>();
-      const emittedEvents: AcceptedAgentUserMessage[] = [];
       adapter.submitUserMessage = async (input) => {
         entered.resolve(input);
         await admit.promise;
         const emittedEvent = acceptedUserMessage(input);
         emittedEvent.resolvedQuestionRequestIds = beforeSend.map((question) => question.requestId);
-        emittedEvents.push(emittedEvent);
         for (const handler of handlers) {
           handler(emittedEvent);
         }
@@ -833,11 +679,6 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       const unsubscribe = await listenToAgentSessionEvents({
         adapter,
         sessionsRef,
-        updateSession: createEventSessionUpdater(sessionsRef),
-        externalSessionId: "session-1",
-        workspaceId: "workspace-1",
-        resolveTurnDurationMs: () => undefined,
-        clearTurnDuration: () => {},
       });
       const actions = createSessionActions({
         adapter,
@@ -857,9 +698,7 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
         admit.resolve();
         await sending;
 
-        const capturedIds = beforeSend.map((question) => question.requestId);
         expect(input).not.toHaveProperty("resolvedQuestionRequestIds");
-        expect(emittedEvents[0]?.resolvedQuestionRequestIds).toEqual(capturedIds);
         expect(getSession(sessionsRef)?.pendingQuestions).toEqual([duringSend]);
       } finally {
         unsubscribe();
@@ -904,7 +743,6 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
     "rejects a send while waiting for a blocking $label",
     async ({ pendingInput }) => {
       const adapter = new AgentRuntimeTestAdapter();
-      const originalSendUserMessage = adapter.sendUserMessage;
       let sendCalls = 0;
       adapter.sendUserMessage = async (input) => {
         sendCalls += 1;
@@ -940,81 +778,21 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
         sessionsRef,
       });
 
-      try {
-        await expect(
-          actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "Staging" }]),
-        ).rejects.toThrow("Answer or reject the blocking request first");
-        expect(sendCalls).toBe(0);
-        expect(sessionMessagesToArray(getSession(sessionsRef))).toHaveLength(0);
-        expect(
-          getSession(sessionsRef)?.pendingQuestions.some(
-            (question) => question.requestId === "background-question-1",
-          ),
-        ).toBe(true);
-      } finally {
-        adapter.sendUserMessage = originalSendUserMessage;
-      }
+      await expect(
+        actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "Staging" }]),
+      ).rejects.toThrow("Answer or reject the blocking request first");
+      expect(sendCalls).toBe(0);
+      expect(sessionMessagesToArray(getSession(sessionsRef))).toHaveLength(0);
+      expect(
+        getSession(sessionsRef)?.pendingQuestions.some(
+          (question) => question.requestId === "background-question-1",
+        ),
+      ).toBe(true);
     },
   );
 
-  test("sends to an existing QA session after the task status changes", async () => {
-    const adapter = new AgentRuntimeTestAdapter();
-    const originalSendUserMessage = adapter.sendUserMessage;
-    let sendCalls = 0;
-    adapter.sendUserMessage = async (input) => {
-      sendCalls += 1;
-      return acceptedUserMessage(input);
-    };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        status: "idle",
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "qa",
-        },
-      }),
-    ]);
-
-    const actions = createSessionActions({
-      adapter,
-      sessionsRef,
-      taskRef: {
-        current: [
-          createTaskCardFixture({
-            id: "task-1",
-            status: "in_progress",
-            agentWorkflows: {
-              spec: { required: false, canSkip: true, available: true, completed: false },
-              planner: { required: false, canSkip: true, available: true, completed: false },
-              build: { required: true, canSkip: false, available: true, completed: false },
-              qa: { required: true, canSkip: false, available: false, completed: false },
-            },
-          }),
-        ],
-      },
-    });
-
-    try {
-      await actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]);
-
-      expect(sendCalls).toBe(1);
-      expect(sessionMessagesToArray(getSession(sessionsRef))).toEqual([
-        expect.objectContaining({
-          role: "user",
-          content: "hello",
-        }),
-      ]);
-    } finally {
-      adapter.sendUserMessage = originalSendUserMessage;
-    }
-  });
-
   test("reports a send failure without assigning a runtime error", async () => {
     const adapter = new AgentRuntimeTestAdapter();
-    const originalSendUserMessage = adapter.sendUserMessage;
     adapter.sendUserMessage = async () => {
       throw new HostInvokeError("send failed", { kind: "workflow_intent_rejected" });
     };
@@ -1030,33 +808,28 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       sessionTurnState: sessionTurnState.sessionTurnState,
     });
 
-    try {
-      await expect(
-        actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]),
-      ).rejects.toThrow("send failed");
-      expect(getSession(sessionsRef)?.status).toBe("idle");
-      const failureMessage = findSessionMessageForTest(getSession(sessionsRef), (message) =>
-        message.content.includes("Failed to send message:"),
-      );
-      expect(failureMessage?.content).toContain("Failed to send message:");
-      expect(failureMessage?.meta).toEqual({
-        kind: "session_notice",
-        tone: "error",
-        reason: "session_error",
-        title: "Error",
-      });
-      expect(
-        sessionTurnState.assistantTurnTiming.readTurnUserMessageStartedAtMs(sessionKey),
-      ).toBeUndefined();
-      expect(sessionTurnState.turnMetadata.readModel(sessionKey)).toBeUndefined();
-    } finally {
-      adapter.sendUserMessage = originalSendUserMessage;
-    }
+    await expect(
+      actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]),
+    ).rejects.toThrow("send failed");
+    expect(getSession(sessionsRef)?.status).toBe("idle");
+    const failureMessage = findSessionMessageForTest(getSession(sessionsRef), (message) =>
+      message.content.includes("Failed to send message:"),
+    );
+    expect(failureMessage?.content).toContain("Failed to send message:");
+    expect(failureMessage?.meta).toEqual({
+      kind: "session_notice",
+      tone: "error",
+      reason: "session_error",
+      title: "Error",
+    });
+    expect(
+      sessionTurnState.assistantTurnTiming.readTurnUserMessageStartedAtMs(sessionKey),
+    ).toBeUndefined();
+    expect(sessionTurnState.turnMetadata.readModel(sessionKey)).toBeUndefined();
   });
 
   test("preserves active turn transcript and timing for busy queued sends", async () => {
     const adapter = new AgentRuntimeTestAdapter();
-    const originalSendUserMessage = adapter.sendUserMessage;
     const sendCalls: Array<{
       externalSessionId: string;
       parts: { kind: string; text?: string }[];
@@ -1089,7 +862,6 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
     const actions = createSessionActions({
       adapter,
       sessionsRef,
-      taskRef: { current: [] },
       sessionTurnState: {
         ...sessionTurnState.sessionTurnState,
         timing: {
@@ -1101,36 +873,28 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
           readTurnUserMessageStartedAtMs: () => 1234,
         },
       },
-      loadPromptSettings: async () => {
-        throw new Error("running sessions must send without preparation");
-      },
     });
 
-    try {
-      await actions.sendAgentMessage(getSession(sessionsRef), [
-        { kind: "text", text: "queued follow-up" },
-      ]);
+    await actions.sendAgentMessage(getSession(sessionsRef), [
+      { kind: "text", text: "queued follow-up" },
+    ]);
 
-      expect(sendCalls).toEqual([
-        { externalSessionId: "session-1", parts: [{ kind: "text", text: "queued follow-up" }] },
-      ]);
-      expect(sessionMessagesToArray(getSession(sessionsRef))).toEqual([
-        ...sessionMessagesToArray({ externalSessionId: "session-1", messages: messagesBeforeSend }),
-        expect.objectContaining({
-          role: "user",
-          content: "queued follow-up",
-        }),
-      ]);
-      expect(recordUserAnchorCalls).toBe(0);
-      expect(sessionTurnState.turnMetadata.readModel(sessionKey)?.modelId).toBe("gpt-5");
-    } finally {
-      adapter.sendUserMessage = originalSendUserMessage;
-    }
+    expect(sendCalls).toEqual([
+      { externalSessionId: "session-1", parts: [{ kind: "text", text: "queued follow-up" }] },
+    ]);
+    expect(sessionMessagesToArray(getSession(sessionsRef))).toEqual([
+      ...sessionMessagesToArray({ externalSessionId: "session-1", messages: messagesBeforeSend }),
+      expect.objectContaining({
+        role: "user",
+        content: "queued follow-up",
+      }),
+    ]);
+    expect(recordUserAnchorCalls).toBe(0);
+    expect(sessionTurnState.turnMetadata.readModel(sessionKey)?.modelId).toBe("gpt-5");
   });
 
   test("keeps the active turn running when a busy queued send fails", async () => {
     const adapter = new AgentRuntimeTestAdapter();
-    const originalSendUserMessage = adapter.sendUserMessage;
     adapter.sendUserMessage = async () => {
       throw new HostInvokeError("queued send failed", { kind: "workflow_intent_rejected" });
     };
@@ -1153,7 +917,6 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
     const actions = createSessionActions({
       adapter,
       sessionsRef,
-      taskRef: { current: [] },
       sessionTurnState: {
         ...sessionTurnState.sessionTurnState,
         timing: {
@@ -1165,39 +928,32 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
           readTurnUserMessageStartedAtMs: () => 1234,
         },
       },
-      loadPromptSettings: async () => {
-        throw new Error("running sessions must send without preparation");
-      },
     });
 
-    try {
-      await expect(
-        actions.sendAgentMessage(getSession(sessionsRef), [
-          { kind: "text", text: "queued follow-up" },
-        ]),
-      ).rejects.toThrow("send failed");
+    await expect(
+      actions.sendAgentMessage(getSession(sessionsRef), [
+        { kind: "text", text: "queued follow-up" },
+      ]),
+    ).rejects.toThrow("send failed");
 
-      expect(getSession(sessionsRef)?.status).toBe("running");
-      expect(sessionMessagesToArray(getSession(sessionsRef))).toEqual([
-        ...sessionMessagesToArray({ externalSessionId: "session-1", messages: messagesBeforeSend }),
-        expect.objectContaining({
-          content: expect.stringContaining("Failed to send message:"),
-        }),
-      ]);
-      const failureMessage = findSessionMessageForTest(getSession(sessionsRef), (message) =>
-        message.content.includes("Failed to send message:"),
-      );
-      expect(failureMessage?.content).toContain("Failed to send message:");
-      expect(failureMessage?.meta).toEqual({
-        kind: "session_notice",
-        tone: "error",
-        reason: "session_error",
-        title: "Error",
-      });
-      expect(recordUserAnchorCalls).toBe(0);
-      expect(sessionTurnState.turnMetadata.readModel(sessionKey)?.modelId).toBe("gpt-5");
-    } finally {
-      adapter.sendUserMessage = originalSendUserMessage;
-    }
+    expect(getSession(sessionsRef)?.status).toBe("running");
+    expect(sessionMessagesToArray(getSession(sessionsRef))).toEqual([
+      ...sessionMessagesToArray({ externalSessionId: "session-1", messages: messagesBeforeSend }),
+      expect.objectContaining({
+        content: expect.stringContaining("Failed to send message:"),
+      }),
+    ]);
+    const failureMessage = findSessionMessageForTest(getSession(sessionsRef), (message) =>
+      message.content.includes("Failed to send message:"),
+    );
+    expect(failureMessage?.content).toContain("Failed to send message:");
+    expect(failureMessage?.meta).toEqual({
+      kind: "session_notice",
+      tone: "error",
+      reason: "session_error",
+      title: "Error",
+    });
+    expect(recordUserAnchorCalls).toBe(0);
+    expect(sessionTurnState.turnMetadata.readModel(sessionKey)?.modelId).toBe("gpt-5");
   });
 });

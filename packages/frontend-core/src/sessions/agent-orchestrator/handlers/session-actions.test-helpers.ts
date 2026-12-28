@@ -1,4 +1,3 @@
-import { EMPTY_PROMPT_SETTINGS } from "@openducktor/workflows";
 import { AgentRuntimeTestAdapter } from "../../../test-support/agent-runtime-test-adapter";
 import type { AgentEnginePort } from "@openducktor/core";
 import { createAgentMessageQueuesStore } from "../../agent-message-queues-store";
@@ -18,7 +17,6 @@ import {
 import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import { closeProjectedBackgroundQuestions } from "../session-read-model/agent-session-live-projection";
 import { createSessionTurnState } from "../support/session-turn-state";
-import { createTaskCardFixture } from "../test-utils";
 import { createOpenCodeAgentEngineTestAdapter } from "./opencode-agent-engine.test-support";
 import { createAgentSessionActions } from "./session-actions";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
@@ -108,10 +106,6 @@ export const createSessionActions = (overrides: SessionActionTestOverrides = {})
     adapter,
     messageQueues: createAgentMessageQueuesStore(),
     readSessionSnapshot: (identity) => getAgentSession(sessionsRef.current, identity),
-    taskRef: { current: [createTaskCardFixture({ id: "task-1" })] },
-    repoEpochRef: { current: 1 },
-    currentWorkspaceIdRef: { current: "workspace-1" },
-
     sessionTurnState: sessionTurnState.sessionTurnState,
     updateSession: (identity, updater) => {
       const current = getAgentSession(sessionsRef.current, identity);
@@ -133,8 +127,6 @@ export const createSessionActions = (overrides: SessionActionTestOverrides = {})
         requestIds,
       );
     },
-
-    loadPromptSettings: async () => EMPTY_PROMPT_SETTINGS,
 
     liveSessionHost: {
       agentSessionLiveReplyApproval: async () => {},

@@ -1330,7 +1330,6 @@ describe("useAgentStudioSessionActions", () => {
       localSessionIdentity("session-approval"),
       approvalRequest,
       "approve_once",
-      undefined,
     );
 
     await harness.unmount();

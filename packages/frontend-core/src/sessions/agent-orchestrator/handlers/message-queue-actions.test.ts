@@ -46,18 +46,7 @@ const createHarness = (
   const calls: string[] = [];
   const sessionsRef = createSessionsRef([buildSession({ status })]);
   const messageQueues = createAgentMessageQueuesStore();
-  const adapter: Pick<AgentEnginePort, "manageMessageQueue" | "resumeSession"> = {
-    resumeSession: async (input) => {
-      calls.push("resume");
-      return {
-        runnerId: TEST_RUNNER_ID,
-        externalSessionId: input.externalSessionId,
-        runtimeKind: input.runtimeKind,
-        workingDirectory: input.workingDirectory,
-        startedAt: "2026-02-22T08:00:00.000Z",
-        status: "idle",
-      };
-    },
+  const adapter: Pick<AgentEnginePort, "manageMessageQueue"> = {
     manageMessageQueue: async (input) => {
       calls.push(`manage:${input.action.kind}`);
       return manage(input);
@@ -65,8 +54,6 @@ const createHarness = (
   };
   const manageAgentMessageQueue = createManageAgentMessageQueue({
     workspaceId,
-    repoEpochRef: { current: 1 },
-    currentWorkspaceIdRef: { current: workspaceId },
     adapter,
     messageQueues,
     readSessionSnapshot: (identity) => getAgentSession(sessionsRef.current, identity),
@@ -124,20 +111,6 @@ describe("createManageAgentMessageQueue", () => {
     },
   );
 
-  test("keeps a stopped session stopped for an edit", async () => {
-    const harness = createHarness("stopped", async () => ({
-      queue: createAgentMessageQueueSnapshot({ target, revision: 2, texts: ["first"] }),
-    }));
-
-    await harness.manageAgentMessageQueue(harness.identity, {
-      kind: "remove",
-      submissionId: "submission-first",
-    });
-
-    expect(harness.calls).toEqual(["manage:remove"]);
-    expect(harness.session()?.status).toBe("stopped");
-  });
-
   test("shows a message that the agent received before a later failure", async () => {
     const harness = createHarness("running", async (input) => {
       throw new HostInvokeError(
@@ -182,13 +155,11 @@ describe("createManageAgentMessageQueue", () => {
       throw new Error("Delivery of this message already started.");
     });
 
-    const failure = await harness
-      .manageAgentMessageQueue(harness.identity, { kind: "remove", submissionId: "submission-a" })
-      .then(
-        () => null,
-        (error: Error) => error,
-      );
-
-    expect(failure?.message).toBe("Delivery of this message already started.");
+    await expect(
+      harness.manageAgentMessageQueue(harness.identity, {
+        kind: "remove",
+        submissionId: "submission-a",
+      }),
+    ).rejects.toThrow("Delivery of this message already started.");
   });
 });

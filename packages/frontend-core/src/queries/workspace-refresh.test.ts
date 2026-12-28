@@ -47,13 +47,6 @@ const snapshot: WorkspaceFileTreeRefreshResult = {
   cursor: { viewId: "view", revision: 0 },
   entries: [entry("file.txt"), entry("other.txt")],
 };
-const deferred = <A>() => {
-  let resolve!: (value: A) => void;
-  const promise = new Promise<A>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-};
 const client = () =>
   new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
 /** A query client whose host connection reads the tree and the selected file through the fakes. */
@@ -225,8 +218,8 @@ describe("workspace file refresh Query ownership", () => {
   test("groups trailing signals and reports Git failures after the pending batch completes", async () => {
     const queryClient = client();
     const consumer = {},
-      started = deferred<void>(),
-      release = deferred<void>();
+      started = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
     let files = 0,
       git = 0;
     const refreshFiles = async () => {
@@ -265,8 +258,8 @@ describe("workspace file refresh Query ownership", () => {
 
   test("runs a refresh requested as the last file read completes", async () => {
     const queryClient = client();
-    const started = deferred<void>(),
-      release = deferred<void>();
+    const started = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
     let reads = 0;
     const signal = () =>
       scheduleWorkspaceRefresh(queryClient, TEST_RUNNER_ID, "/repo", "incremental", () => {
@@ -291,8 +284,8 @@ describe("workspace file refresh Query ownership", () => {
 
   test("waits for a scheduled fetch before reading the new target", async () => {
     const queryClient = client();
-    const started = deferred<void>(),
-      release = deferred<void>();
+    const started = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
     let target = "old";
     const seen: string[] = [];
     const sweep = scheduleWorkspaceRefresh(
@@ -362,10 +355,10 @@ describe("workspace file refresh Query ownership", () => {
   });
 
   test("a queued full refresh cancels old tree and selected-content reads before Git completes", async () => {
-    const oldTree = deferred<WorkspaceFileTreeRefreshResult>(),
-      oldText = deferred<string>(),
-      gitStarted = deferred<void>(),
-      releaseGit = deferred<void>();
+    const oldTree = Promise.withResolvers<WorkspaceFileTreeRefreshResult>(),
+      oldText = Promise.withResolvers<string>(),
+      gitStarted = Promise.withResolvers<void>(),
+      releaseGit = Promise.withResolvers<void>();
     const queryClient = connect(
       () => oldTree.promise,
       () => oldText.promise,
@@ -400,8 +393,8 @@ describe("workspace file refresh Query ownership", () => {
   });
 
   test("a full refresh supersedes an active incremental read without reporting cancellation as a failure", async () => {
-    const started = deferred<void>(),
-      oldRead = deferred<WorkspaceFileTreeRefreshResult>();
+    const started = Promise.withResolvers<void>(),
+      oldRead = Promise.withResolvers<WorkspaceFileTreeRefreshResult>();
     const inputs: WorkspaceFileTreeRefreshInput[] = [];
     const queryClient = connect(async (input) => {
       inputs.push(input);
@@ -530,8 +523,8 @@ describe("workspace file refresh Query ownership", () => {
   });
 
   test("queues later signals and refreshes selected content when the tree is unchanged", async () => {
-    const started = deferred<void>(),
-      release = deferred<void>();
+    const started = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
     const inputs: WorkspaceFileTreeRefreshInput[] = [];
     let reads = 0,
       disk = "before",
@@ -635,8 +628,8 @@ describe("workspace file refresh Query ownership", () => {
   });
 
   test("marks inactive views stale and rejects superseded selected-content reads", async () => {
-    const old = deferred<string>(),
-      started = deferred<void>();
+    const old = Promise.withResolvers<string>(),
+      started = Promise.withResolvers<void>();
     let reads = 0;
     const queryClient = connect(
       async () => snapshot,

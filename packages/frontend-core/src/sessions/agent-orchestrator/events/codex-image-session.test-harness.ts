@@ -59,7 +59,6 @@ export const createCodexImageSessionHarness = async (runtimeIds = ["runtime-live
     {
       feedback: createFeedbackFake(),
       readSession: (identity) => getAgentSession(sessionsRef.current, identity),
-      ensureSession: (_identity, create) => create(),
       updateSession,
       updateSessionTodos: () => {},
       sessionTurnState: createSessionTurnState(),

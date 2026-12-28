@@ -105,7 +105,6 @@ describe("useRuntimeTranscriptInteractions", () => {
         createTarget(),
         pendingApproval,
         "approve_once",
-        undefined,
       );
     } finally {
       await harness.unmount();

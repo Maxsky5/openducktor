@@ -962,7 +962,6 @@ describe("agent-chat-message-card-model", () => {
         getToolDuration(
           createToolMeta({
             status: "completed",
-            inputReadyAtMs: 130,
             observedEndedAtMs: 260,
             startedAtMs: 100,
             endedAtMs: 150,
@@ -975,7 +974,6 @@ describe("agent-chat-message-card-model", () => {
         getToolDuration(
           createToolMeta({
             status: "completed",
-            inputReadyAtMs: 10,
           }),
           "1970-01-01T00:00:00.040Z",
         ),
@@ -999,7 +997,6 @@ describe("agent-chat-message-card-model", () => {
         getToolDuration(
           createToolMeta({
             status: "completed",
-            inputReadyAtMs: 500,
             observedStartedAtMs: 100,
             observedEndedAtMs: 300,
           }),

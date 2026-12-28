@@ -588,7 +588,7 @@ describe("useSessionRuntimeData", () => {
           ? { runnerId: TEST_RUNNER_ID, workspaceId: args.workspaceId, repoPath: "/repo" }
           : null,
         runtimeKinds: ["opencode"] as const,
-        enabledRuntimeKinds: [] as const,
+        enabledProfileIds: [],
         loadRuntimeCatalog: args.loadRuntimeCatalog,
       }).resources,
     });

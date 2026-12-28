@@ -5,7 +5,6 @@ import {
 } from "@openducktor/contracts";
 import { HostInvokeError } from "@openducktor/host-client";
 import { remoteError } from "@openducktor/host-client/remote";
-import { AgentMessageSendError } from "../../lib/agent-message-send-error";
 import { describeComposerFailure } from "./composer-failure";
 
 const options = { title: "Could not send message", attachmentNames: ["photo.jpg"] };
@@ -18,9 +17,7 @@ describe("describeComposerFailure", () => {
       "Read current host state to check the outcome. Do not resend the operation automatically.",
     );
 
-    expect(
-      describeComposerFailure(new AgentMessageSendError(lost, "attention-1"), options),
-    ).toEqual({
+    expect(describeComposerFailure(new Error("Send failed", { cause: lost }), options)).toEqual({
       kind: "result_unknown",
       title: "Result not confirmed",
       message:

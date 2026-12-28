@@ -6,7 +6,6 @@ import {
   type HostChannelRequest,
   type HostEventChannel,
   type HostEventEnvelope,
-  type NotificationCursor,
   type NotificationStreamFrame,
   type RemoteAccessState,
   type TaskEventCursor,
@@ -63,10 +62,9 @@ export type LocalHostChannel = {
   addListener(registration: LocalHostChannelRegistration): () => void;
   /**
    * Delivers notification frames. A subscriber that joins an open channel gets an `attached` frame
-   * and the retained frames after its cursor. A lost channel reports `onFailure` once.
+   * first. A lost channel reports `onFailure` once.
    */
   subscribeNotifications(
-    input: { cursor: NotificationCursor | null },
     onFrame: (frame: NotificationStreamFrame) => void,
     onFailure: (cause: unknown) => void,
   ): () => void;
@@ -110,7 +108,6 @@ export type LocalHostChannelDependencies = {
     onFrame: (frame: Uint8Array) => void,
     onClose: () => void,
   ): Promise<RemoteSocketConnection>;
-  notificationCursor: NotificationCursor | null;
   /** Runs when the channel closes because nothing uses it. */
   onDispose(): void;
   /** Receives each change between a connected channel and a lost one. */
@@ -151,7 +148,6 @@ const defaultSchedule = (callback: () => void, delayMs: number): (() => void) =>
 export const createLocalHostChannel = ({
   prepare,
   openSocket,
-  notificationCursor: initialNotificationCursor,
   onDispose,
   onConnectionChange,
   schedule = defaultSchedule,
@@ -173,7 +169,7 @@ export const createLocalHostChannel = ({
   let attempts = 0;
   const cursors: HostChannelCursors = {
     hostEvents: null,
-    notifications: initialNotificationCursor,
+    notifications: null,
   };
   let hasOpened = false;
   let hasReportedFailure = false;
@@ -473,8 +469,8 @@ export const createLocalHostChannel = ({
         releaseIfUnused();
       };
     },
-    subscribeNotifications(input, onFrame, onFailure) {
-      const stop = notifications.subscribe(input, onFrame, onFailure);
+    subscribeNotifications(onFrame, onFailure) {
+      const stop = notifications.subscribe(onFrame, onFailure);
       void connect().catch(() => {});
       return () => {
         stop();

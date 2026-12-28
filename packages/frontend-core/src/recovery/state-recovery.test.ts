@@ -5,17 +5,20 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { createHostConnectionStore } from "../connection/host-connection-state";
 import { refetchHostQueriesOnRecovery, synchronizeConnectionState } from "./state-recovery";
 
-test("host recovery refetches active host reads and skips reads marked to skip it", async () => {
-  const queryClient = new QueryClient();
-  const reads = { host: 0, device: 0 };
-  const observe = (key: "host" | "device") =>
+const observeReads = (queryClient: QueryClient, reads: { host: number; device: number }) =>
+  (["host", "device"] as const).map((key) =>
     new QueryObserver(queryClient, {
       queryKey: [key],
       queryFn: async () => ++reads[key],
       staleTime: Infinity,
       ...(key === "device" && { meta: { skipHostRecovery: true as const } }),
-    }).subscribe(() => {});
-  const stops = [observe("host"), observe("device")];
+    }).subscribe(() => {}),
+  );
+
+test("host recovery refetches active host reads and skips reads marked to skip it", async () => {
+  const queryClient = new QueryClient();
+  const reads = { host: 0, device: 0 };
+  const stops = observeReads(queryClient, reads);
   try {
     await queryClient.refetchQueries();
     expect(reads).toEqual({ host: 1, device: 1 });
@@ -87,26 +90,12 @@ const observeFailing = (queryClient: QueryClient, error: Error) =>
     staleTime: Infinity,
   }).subscribe(() => {});
 
-test("a host error of one read leaves the recovery to that read's view", async () => {
+test.each([
+  ["a host error of one read", new HostInvokeError("The runtime is starting.", null)],
+  ["a reply that is too large", new RemoteReplyTooLargeError(32 * 1024 * 1024)],
+])("%s leaves the recovery to that read's view", async (_name, error) => {
   const queryClient = new QueryClient();
-  const stop = observeFailing(queryClient, new HostInvokeError("The runtime is starting.", null));
-  try {
-    await expect(
-      synchronizeConnectionState(queryClient, [], true, {
-        hostChanged: false,
-        missedEventNames: [],
-      }),
-    ).resolves.toBeUndefined();
-    expect(queryClient.getQueryState(["failing"])?.status).toBe("error");
-  } finally {
-    stop();
-    queryClient.clear();
-  }
-});
-
-test("a reply that is too large leaves the recovery to that read's view", async () => {
-  const queryClient = new QueryClient();
-  const stop = observeFailing(queryClient, new RemoteReplyTooLargeError(32 * 1024 * 1024));
+  const stop = observeFailing(queryClient, error);
   try {
     await expect(
       synchronizeConnectionState(queryClient, [], true, {
@@ -142,14 +131,7 @@ test("a return to connected refetches active host reads until the watch stops", 
   const queryClient = new QueryClient();
   const connection = createHostConnectionStore();
   const reads = { host: 0, device: 0 };
-  const observe = (key: "host" | "device") =>
-    new QueryObserver(queryClient, {
-      queryKey: [key],
-      queryFn: async () => ++reads[key],
-      staleTime: Infinity,
-      ...(key === "device" && { meta: { skipHostRecovery: true as const } }),
-    }).subscribe(() => {});
-  const stops = [observe("host"), observe("device")];
+  const stops = observeReads(queryClient, reads);
   const stopRecovery = refetchHostQueriesOnRecovery(connection, queryClient);
   try {
     await queryClient.refetchQueries();

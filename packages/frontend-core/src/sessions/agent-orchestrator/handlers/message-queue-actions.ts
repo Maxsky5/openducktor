@@ -12,16 +12,10 @@ import {
   requireWorkspaceId,
 } from "../support/session-invariants";
 import { toBoundRuntimeSessionRef } from "../support/session-runtime-ref";
-import {
-  appendSendFailureNotice,
-  type SendAgentMessageDependencies,
-  upsertAcceptedUserMessage,
-} from "./send-agent-message";
+import { appendSendFailureNotice, upsertAcceptedUserMessage } from "./send-agent-message";
 
-type MessageQueueActionDependencies = Pick<
-  SendAgentMessageDependencies,
-  "currentWorkspaceIdRef" | "repoEpochRef" | "workspaceId"
-> & {
+type MessageQueueActionDependencies = {
+  workspaceId: string | null;
   adapter: Pick<AgentEnginePort, "manageMessageQueue">;
   messageQueues: Pick<AgentMessageQueuesStore, "apply" | "getQueue">;
   readSessionSnapshot: ReadSessionSnapshot;
@@ -46,19 +40,14 @@ export const createManageAgentMessageQueue =
       const result = await dependencies.adapter.manageMessageQueue({ ...target, action });
       dependencies.messageQueues.apply(result.queue);
       if (result.acceptedMessage && session) {
-        upsertAcceptedUserMessage(
-          session,
-          result.acceptedMessage,
-          undefined,
-          dependencies.updateSession,
-        );
+        upsertAcceptedUserMessage(session, result.acceptedMessage, dependencies.updateSession);
       }
     } catch (error) {
       const acceptedMessage =
         error instanceof HostInvokeError ? getAcceptedMessageAfterSendFailure(error, target) : null;
       if (!acceptedMessage || !session) throw error;
       // The agent received the message, so it shows once and the later failure becomes a notice.
-      upsertAcceptedUserMessage(session, acceptedMessage, undefined, dependencies.updateSession);
+      upsertAcceptedUserMessage(session, acceptedMessage, dependencies.updateSession);
       appendSendFailureNotice(session, errorMessage(error), dependencies.updateSession, false);
     }
   };

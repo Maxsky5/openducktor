@@ -25,16 +25,8 @@ export const synchronizeConnectionState = async (
       query.state.data === undefined &&
       query.state.fetchStatus === "fetching",
   });
-  const recoveries: Promise<void>[] = [];
   const event = connectionReconnectedEvent(missedEvents, coverage);
-  for (const listener of listeners) {
-    try {
-      recoveries.push(Promise.resolve(listener(event)));
-    } catch (cause) {
-      recoveries.push(Promise.reject(cause));
-    }
-  }
-  await Promise.all(recoveries);
+  await Promise.all(Array.from(listeners, async (listener) => listener(event)));
   await queryClient.invalidateQueries({ ...hostQueries, refetchType: "none" });
   const started = Date.now();
   await queryClient.refetchQueries({ ...hostQueries, type: "active" });

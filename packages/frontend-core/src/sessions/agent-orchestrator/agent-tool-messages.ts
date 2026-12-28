@@ -3,7 +3,6 @@ import type { AgentStreamPart } from "@openducktor/core";
 import { type SessionMessageOwner, updateSessionMessagesByRole } from "./support/messages";
 
 type ToolStatus = "pending" | "running" | "completed" | "error";
-type ToolCompletionOutcome = "completed" | "error";
 
 export const isRunningToolStatus = (status: ToolStatus): boolean =>
   status === "pending" || status === "running";
@@ -27,18 +26,13 @@ export const formatToolContent = (part: ToolContentPart): string => {
   return `Tool ${part.tool}${title} queued...`;
 };
 
-type SettleOptions = {
-  outcome?: ToolCompletionOutcome;
-  errorMessage?: string;
-};
-
 const settleRunningToolMessages = (
   session: SessionMessageOwner,
   timestamp: string,
   todoOnly: boolean,
-  options?: SettleOptions,
+  errorMessage?: string,
 ): AgentSessionMessages => {
-  const outcome = options?.outcome ?? "completed";
+  const updatedStatus: ToolStatus = errorMessage === undefined ? "completed" : "error";
   const parsedEndedAt = Date.parse(timestamp);
   const endedAtMs = Number.isNaN(parsedEndedAt) ? undefined : parsedEndedAt;
 
@@ -52,34 +46,18 @@ const settleRunningToolMessages = (
       return message;
     }
 
-    const errorText = options?.errorMessage?.trim() || meta.error || "Tool failed";
-    const updatedStatus: ToolStatus = outcome === "error" ? "error" : "completed";
     const updatedMeta = { ...meta, status: updatedStatus };
     if (meta.endedAtMs === undefined && endedAtMs !== undefined) {
       updatedMeta.endedAtMs = endedAtMs;
     }
     if (updatedStatus === "error") {
-      updatedMeta.error = errorText;
-    }
-
-    const contentInput: Parameters<typeof formatToolContent>[0] = {
-      tool: meta.tool,
-      status: updatedStatus,
-    };
-    if (meta.title) {
-      contentInput.title = meta.title;
-    }
-    if (meta.output) {
-      contentInput.output = meta.output;
-    }
-    if (updatedStatus === "error") {
-      contentInput.error = errorText;
+      updatedMeta.error = errorMessage?.trim() || meta.error || "Tool failed";
     }
 
     return {
       ...message,
       timestamp,
-      content: formatToolContent(contentInput),
+      content: formatToolContent(updatedMeta),
       meta: updatedMeta,
     };
   });
@@ -89,8 +67,8 @@ const settleRunningToolMessages = (
 export const settleDanglingTodoToolMessages = (
   session: SessionMessageOwner,
   timestamp: string,
-  options?: SettleOptions,
-): AgentSessionMessages => settleRunningToolMessages(session, timestamp, true, options);
+  errorMessage?: string,
+): AgentSessionMessages => settleRunningToolMessages(session, timestamp, true, errorMessage);
 
 /**
  * Ends every tool call that still runs when the user stops the session. The stop ends the turn, so
@@ -101,8 +79,4 @@ export const settleStoppedToolMessages = (
   session: SessionMessageOwner,
   timestamp: string,
   stopReason: string,
-): AgentSessionMessages =>
-  settleRunningToolMessages(session, timestamp, false, {
-    outcome: "error",
-    errorMessage: stopReason,
-  });
+): AgentSessionMessages => settleRunningToolMessages(session, timestamp, false, stopReason);

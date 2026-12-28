@@ -1,9 +1,4 @@
-import {
-  notificationStreamSubscribeSchema,
-  type HostEventChannel,
-  type NotificationCursor,
-  type RemoteAccessState,
-} from "@openducktor/contracts";
+import { type HostEventChannel, type RemoteAccessState } from "@openducktor/contracts";
 import {
   BROWSER_EVENT_STREAM_NAME,
   createAgentSessionLiveAttachment,
@@ -81,12 +76,11 @@ export const createLocalHostConnection = ({
 }: LocalHostConnectionOptions): LocalHostConnection => {
   const connectionState = createHostConnectionStore();
   let channel: LocalHostChannel | null = null;
-  const current = (notificationCursor: NotificationCursor | null = null): LocalHostChannel => {
+  const current = (): LocalHostChannel => {
     if (channel) return channel;
     const created = createLocalHostChannel({
       prepare,
       openSocket,
-      notificationCursor,
       onDispose: () => {
         if (channel === created) channel = null;
       },
@@ -348,10 +342,8 @@ export const createLocalHostConnection = ({
         unsubscribe: () => subscription.unsubscribe(),
       };
     },
-    subscribeNotificationStream: async (input, onFrame, onFailure) => {
-      const parsed = notificationStreamSubscribeSchema.parse(input);
-      return current(parsed.cursor).subscribeNotifications(parsed, onFrame, onFailure);
-    },
+    subscribeNotificationStream: async (onFrame, onFailure) =>
+      current().subscribeNotifications(onFrame, onFailure),
     observeRemoteAccess: async (listener) => {
       return current().observeRemoteAccess(listener);
     },

@@ -25,15 +25,8 @@ export const createCancelUsageLimitAutoResume = ({
         `Session '${identity.externalSessionId}' is no longer loaded. Reload the session, then cancel again.`,
       );
     }
-    const { runnerId, runtimeKind, workingDirectory, externalSessionId, sessionScope } =
-      toBoundRuntimeSessionRef(requireWorkspaceId(workspaceId), session, "cancel auto-resume");
     await adapter.cancelUsageLimitAutoResume({
-      runnerId,
-      workspaceId: requireWorkspaceId(workspaceId),
-      runtimeKind,
-      workingDirectory,
-      externalSessionId,
-      sessionScope,
+      ...toBoundRuntimeSessionRef(requireWorkspaceId(workspaceId), session, "cancel auto-resume"),
       stopId,
     });
   };

@@ -16,12 +16,12 @@ const healthFrame = (sequence: number, message: string | null = null): Notificat
 test("an early consumer receives the host attachment and late consumers seed silently", () => {
   const relay = createNotificationFrameRelay();
   const early = mock((_frame: NotificationStreamFrame) => {});
-  const stop = relay.subscribe({ cursor: null }, early, () => {});
+  const stop = relay.subscribe(early, () => {});
   expect(early).not.toHaveBeenCalled();
   relay.accept(attached());
   relay.accept(healthFrame(1, "Runtime unavailable"));
   const late = mock((_frame: NotificationStreamFrame) => {});
-  const stopLate = relay.subscribe({ cursor: null }, late, () => {});
+  const stopLate = relay.subscribe(late, () => {});
   expect(late.mock.calls).toEqual([
     [
       {
@@ -39,31 +39,7 @@ test("an early consumer receives the host attachment and late consumers seed sil
   stopLate();
   expect(relay.hasListeners()).toBe(false);
 });
-test("late consumers can replay a bounded cursor range and gaps remain explicit", () => {
-  const relay = createNotificationFrameRelay();
-  relay.accept(attached());
-  for (let sequence = 1; sequence <= 300; sequence++) relay.accept(healthFrame(sequence));
-  const frames: NotificationStreamFrame[] = [];
-  relay.subscribe(
-    { cursor: { epoch, sequence: 44 } },
-    (frame) => frames.push(frame),
-    () => {},
-  );
-  expect(frames).toHaveLength(257);
-  expect(frames[0]).toMatchObject({
-    type: "attached",
-    reason: "replay",
-    cursor: { epoch, sequence: 44 },
-  });
-  expect(frames.at(-1)?.cursor.sequence).toBe(300);
-  const gap = mock((_frame: NotificationStreamFrame) => {});
-  relay.subscribe({ cursor: { epoch, sequence: 43 } }, gap, () => {});
-  expect(gap).toHaveBeenCalledTimes(1);
-  expect(gap.mock.calls[0]).toEqual([
-    { type: "attached", reason: "gap", cursor: { epoch, sequence: 300 }, health: [] },
-  ]);
-});
-test("reconnect replaces health and retained frames with the new host epoch", () => {
+test("reconnect replaces health with the new host epoch", () => {
   const relay = createNotificationFrameRelay();
   relay.accept(attached());
   relay.accept(healthFrame(1, "Old failure"));
@@ -76,14 +52,13 @@ test("reconnect replaces health and retained frames with the new host epoch", ()
   });
   const frames: NotificationStreamFrame[] = [];
   relay.subscribe(
-    { cursor: { epoch, sequence: 1 } },
     (frame) => frames.push(frame),
     () => {},
   );
   expect(frames).toEqual([
     {
       type: "attached",
-      reason: "epoch_changed",
+      reason: "new",
       cursor: { epoch: newEpoch, sequence: 0 },
       health: [],
     },
@@ -93,14 +68,10 @@ test("a throwing consumer is detached without affecting another consumer", () =>
   const relay = createNotificationFrameRelay();
   const failure = mock(() => {});
   const healthy = mock(() => {});
-  relay.subscribe(
-    { cursor: null },
-    () => {
-      throw new Error("Consumer failed");
-    },
-    failure,
-  );
-  relay.subscribe({ cursor: null }, healthy, () => {});
+  relay.subscribe(() => {
+    throw new Error("Consumer failed");
+  }, failure);
+  relay.subscribe(healthy, () => {});
   relay.accept(attached());
   relay.accept(healthFrame(1));
   expect(failure).toHaveBeenCalledTimes(1);

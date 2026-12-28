@@ -3,10 +3,8 @@ import type { AgentSessionHistoryMessage } from "@openducktor/contracts";
 import {
   buildSession,
   createSessionsRef,
-  createSessionUpdater,
   getSessionMessages,
-  listenToAgentSessionEvents,
-  type SessionEvent,
+  observeSession,
 } from "../events/session-events-test-harness";
 import { createSessionMessagesState } from "./messages";
 import { applyLoadedSessionHistory, historyToChatMessages } from "./session-history-chat-messages";
@@ -63,25 +61,8 @@ test.each(["opencode", "claude", "codex"] as const)(
   "%s adds a late completed target and keeps it through final-event replay",
   async (runtimeKind) => {
     const sessionsRef = createSessionsRef([buildSession({ runtimeKind, status: "running" })]);
-    let publish: ((event: SessionEvent) => void) | undefined;
-    const unsubscribe = await listenToAgentSessionEvents({
-      adapter: {
-        subscribeEvents: async (_externalSessionId, handler) => {
-          publish = handler;
-          return () => {};
-        },
-        replyApproval: async () => {},
-      },
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession: createSessionUpdater(sessionsRef),
-      eventBatchWindowMs: 0,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
+    const { handleEvent: publish, unsubscribe } = await observeSession(sessionsRef);
     try {
-      if (!publish) throw new Error("Expected a session event subscription.");
       for (const part of historyReply().parts) {
         publish({
           type: "assistant_part",

@@ -664,24 +664,20 @@ describe("local host task and status streams", () => {
     stop();
   });
 
-  test("shares the channel with notification subscribers and replays their retained frames", async () => {
-    const cursor = { epoch: "11111111-1111-4111-8111-111111111111", sequence: 42 };
+  test("shares the channel with notification subscribers", async () => {
     const setup = setupHost();
     const { localHostConnection: host } = await loadLocalHostTransport();
     const frames = mock(() => {});
     const failures = mock(() => {});
 
-    const stopNotifications = await host.subscribeNotificationStream({ cursor }, frames, failures);
+    const stopNotifications = await host.subscribeNotificationStream(frames, failures);
     await waitFor(() => frames.mock.calls.length === 1, "the attached frame");
-    expect(setup.host().requests[0]).toMatchObject({
-      method: "events.open",
-      notificationCursor: cursor,
-    });
+    expect(setup.host().requests[0]).toMatchObject({ method: "events.open" });
     const stopRun = await host.subscribeRunEvents(() => {});
     expect(setup.socketUrls).toHaveLength(1);
 
     const late = mock(() => {});
-    const stopLate = await host.subscribeNotificationStream({ cursor: null }, late, () => {});
+    const stopLate = await host.subscribeNotificationStream(late, () => {});
     expect(late).toHaveBeenCalledWith(expect.objectContaining({ type: "attached" }));
     setup.host().closeAll();
     await waitFor(() => failures.mock.calls.length === 1, "the notification failure");

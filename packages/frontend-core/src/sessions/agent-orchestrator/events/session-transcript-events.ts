@@ -20,9 +20,8 @@ import {
   TEXT_STREAM_INTERVAL_MS,
 } from "./session-event-batching";
 import type {
-  EnsureSession,
   ReadSession,
-  SessionTranscriptEventContext,
+  SessionEventContext,
   SessionTranscriptEventProvenance,
   UpdateSession,
   UpdateSessionTodos,
@@ -51,7 +50,6 @@ const TRANSCRIPT_EVENT_BATCH_WINDOW_MS =
 type TranscriptEventDependencies = {
   feedback: ClientFeedback;
   readSession: ReadSession;
-  ensureSession: EnsureSession;
   updateSession: UpdateSession;
   updateSessionTodos: UpdateSessionTodos;
   sessionTurnState: SessionTurnState;
@@ -64,7 +62,7 @@ type QueuedTranscriptEvent = QueuedSessionEventBatchItem<
 const transcriptEventContext = (
   dependencies: TranscriptEventDependencies,
   event: AgentSessionTranscriptEvent,
-): SessionTranscriptEventContext => {
+): SessionEventContext => {
   const identity = toAgentSessionIdentity(event.sessionRef);
   return {
     session: {
@@ -74,9 +72,7 @@ const transcriptEventContext = (
     },
     store: {
       readSession: dependencies.readSession,
-      ensureSession: dependencies.ensureSession,
       updateSession: dependencies.updateSession,
-      isSessionObserved: (candidate) => dependencies.readSession(candidate) !== null,
     },
     turn: {
       turnMetadata: dependencies.sessionTurnState.metadata,

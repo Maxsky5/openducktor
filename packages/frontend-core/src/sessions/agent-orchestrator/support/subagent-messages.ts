@@ -1,3 +1,4 @@
+import type { AgentStreamPart } from "@openducktor/core";
 import type { AgentChatMessage, AgentChatMessageMeta } from "../../../types/agent-orchestrator";
 import {
   applyPreferredMessageTimestamp,
@@ -16,6 +17,31 @@ export type SubagentMeta = Extract<AgentChatMessageMeta, { kind: "subagent" }>;
 export type SubagentMessage = AgentChatMessage & {
   role: "system";
   meta: SubagentMeta;
+};
+
+/** The message meta of a subagent part from history or a live event. */
+export const toSubagentMeta = (
+  part: Extract<AgentStreamPart, { kind: "subagent" }>,
+  sourceMessageId: string,
+): SubagentMeta => {
+  const meta: SubagentMeta = {
+    kind: "subagent",
+    partId: part.partId,
+    correlationKey: part.correlationKey,
+    sourceMessageId,
+    status: part.status,
+  };
+  if (part.agent) meta.agent = part.agent;
+  if (part.prompt) meta.prompt = part.prompt;
+  if (part.description) meta.description = part.description;
+  if (part.responsePreview) meta.responsePreview = part.responsePreview;
+  if (part.error) meta.error = part.error;
+  if (part.externalSessionId) meta.externalSessionId = part.externalSessionId;
+  if (part.executionMode) meta.executionMode = part.executionMode;
+  if (part.metadata) meta.metadata = part.metadata;
+  if (part.startedAtMs !== undefined) meta.startedAtMs = part.startedAtMs;
+  if (part.endedAtMs !== undefined) meta.endedAtMs = part.endedAtMs;
+  return meta;
 };
 
 const toSubagentMessageId = (correlationKey: string): string => `subagent:${correlationKey}`;

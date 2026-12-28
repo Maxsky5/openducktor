@@ -16,7 +16,6 @@ import {
 } from "../events/session-events-test-harness";
 import { historyToChatMessages } from "../support/session-history-chat-messages";
 import { createSessionTurnMetadata } from "../support/session-turn-metadata";
-import { createTaskCardFixture } from "../test-utils";
 import {
   buildSession,
   createSessionActions,
@@ -301,7 +300,6 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     const actions = createSessionActions({
       adapter,
       sessionsRef,
-      taskRef: { current: [] },
       sessionTurnState: sessionTurnState.sessionTurnState,
     });
 
@@ -367,7 +365,6 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     const actions = createSessionActions({
       adapter,
       sessionsRef,
-      taskRef: { current: [] },
     });
 
     const stopPromise = actions.stopAgentSession(getSession(sessionsRef));
@@ -458,24 +455,12 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
       },
       turnMetadata: createSessionTurnMetadata(),
       readSession: sessionsStore.getSessionSnapshot,
-      ensureSession: (identity, createSession) => {
-        const current = sessionsStore.getSessionSnapshot(identity);
-        if (current) {
-          return current;
-        }
-        const nextSession = createSession();
-        sessionsStore.replaceSession(nextSession);
-        return nextSession;
-      },
       updateSession,
       updateSessionTodos: () => {},
-      isSessionObserved: (identity) => identity.externalSessionId === "session-1",
-      buildReadOnlyApprovalRejectionMessage: async () => "Rejected by read-only policy.",
       recordTurnActivityTimestamp: () => {},
       recordTurnUserMessageTimestamp: () => {},
       resolveTurnDurationMs: () => undefined,
       clearTurnDuration: () => {},
-      readOnlyApprovalAutoRejectSafe: false,
     });
 
     adapter.stopSession = async (sessionRef) => {
@@ -490,7 +475,6 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     const actions = createSessionActions({
       adapter,
       sessionsRef,
-      taskRef: { current: [] },
       readSessionSnapshot: sessionsStore.getSessionSnapshot,
       updateSession,
     });
@@ -570,7 +554,6 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     const actions = createSessionActions({
       adapter,
       sessionsRef,
-      taskRef: { current: [] },
     });
 
     try {
@@ -619,7 +602,6 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     const actions = createSessionActions({
       adapter,
       sessionsRef,
-      taskRef: { current: [] },
       sessionTurnState: sessionTurnState.sessionTurnState,
     });
 
@@ -678,7 +660,6 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     const actions = createSessionActions({
       adapter,
       sessionsRef,
-      taskRef: { current: [] },
       refreshTaskData: async () => {
         callOrder.push("refresh-task-data");
       },
@@ -726,7 +707,6 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     const actions = createSessionActions({
       adapter,
       sessionsRef,
-      taskRef: { current: [] },
       refreshTaskData: async (workspace, taskIdOrIds) => {
         refreshTaskDataCalls.push([workspace, taskIdOrIds]);
       },
@@ -884,47 +864,5 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
       "Select a workspace before changing a session.",
     );
     expect(stopTargets).toEqual([]);
-  });
-
-  test("allows stopping a running session even when role is unavailable", async () => {
-    const adapter = new AgentRuntimeTestAdapter();
-    let stopCalls = 0;
-    adapter.stopSession = async () => {
-      stopCalls += 1;
-    };
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        status: "running",
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
-
-    const actions = createSessionActions({
-      adapter,
-      sessionsRef,
-      taskRef: {
-        current: [
-          createTaskCardFixture({
-            id: "task-1",
-            status: "open",
-            agentWorkflows: {
-              spec: { required: true, canSkip: false, available: true, completed: false },
-              planner: { required: true, canSkip: false, available: false, completed: false },
-              build: { required: true, canSkip: false, available: false, completed: false },
-              qa: { required: true, canSkip: false, available: false, completed: false },
-            },
-          }),
-        ],
-      },
-    });
-
-    await actions.stopAgentSession(getSession(sessionsRef));
-    expect(stopCalls).toBe(1);
-    expect(getSession(sessionsRef)?.status).toBe("stopped");
   });
 });

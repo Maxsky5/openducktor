@@ -1,11 +1,8 @@
 import type { AgentRuntimeTestAdapter } from "../../../test-support/agent-runtime-test-adapter";
 import type {
   AgentEnginePort,
-  ContinueInterruptedAgentTurnInput,
-  ForkAgentSessionInput,
   ResumeAgentSessionInput,
   SendAgentUserMessageInput,
-  StartAgentSessionInput,
 } from "@openducktor/core";
 
 const requireOpenCodeRuntime = (runtimeKind: string): void => {
@@ -19,24 +16,6 @@ const openCodeRuntimePolicy = {
   runtimePolicy: { kind: "opencode" },
 } as const;
 
-const bindStartInput = (
-  input: Parameters<AgentEnginePort["startSession"]>[0],
-): StartAgentSessionInput => {
-  requireOpenCodeRuntime(input.runtimeKind);
-  const boundInput: StartAgentSessionInput = {
-    runnerId: input.runnerId,
-    workspaceId: input.workspaceId,
-    workingDirectory: input.workingDirectory,
-    sessionScope: input.sessionScope,
-    systemPrompt: input.systemPrompt,
-    ...openCodeRuntimePolicy,
-  };
-  if (input.model !== undefined) {
-    boundInput.model = input.model;
-  }
-  return boundInput;
-};
-
 const bindResumeInput = (
   input: Parameters<AgentEnginePort["resumeSession"]>[0],
 ): ResumeAgentSessionInput => {
@@ -49,43 +28,6 @@ const bindResumeInput = (
     sessionScope: input.sessionScope,
     ...openCodeRuntimePolicy,
   };
-  return boundInput;
-};
-
-const bindContinueInterruptedTurnInput = (
-  input: Parameters<AgentEnginePort["continueInterruptedTurn"]>[0],
-): ContinueInterruptedAgentTurnInput => {
-  requireOpenCodeRuntime(input.runtimeKind);
-  const boundInput: ContinueInterruptedAgentTurnInput = {
-    runnerId: input.runnerId,
-    workspaceId: input.workspaceId,
-    workingDirectory: input.workingDirectory,
-    externalSessionId: input.externalSessionId,
-    sessionScope: input.sessionScope,
-    ...openCodeRuntimePolicy,
-  };
-  return boundInput;
-};
-
-const bindForkInput = (
-  input: Parameters<AgentEnginePort["forkSession"]>[0],
-): ForkAgentSessionInput => {
-  requireOpenCodeRuntime(input.runtimeKind);
-  const boundInput: ForkAgentSessionInput = {
-    runnerId: input.runnerId,
-    workspaceId: input.workspaceId,
-    workingDirectory: input.workingDirectory,
-    sessionScope: input.sessionScope,
-    systemPrompt: input.systemPrompt,
-    parentExternalSessionId: input.parentExternalSessionId,
-    ...openCodeRuntimePolicy,
-  };
-  if (input.model !== undefined) {
-    boundInput.model = input.model;
-  }
-  if (input.runtimeHistoryAnchor !== undefined) {
-    boundInput.runtimeHistoryAnchor = input.runtimeHistoryAnchor;
-  }
   return boundInput;
 };
 
@@ -159,23 +101,20 @@ export const createOpenCodeAgentEngineTestAdapter = (
   listRuntimeDefinitions: () => adapter.listRuntimeDefinitions(),
   loadRuntimeCatalog: (input) => adapter.loadRuntimeCatalog(validateOpenCodeInput(input)),
   searchFiles: (input) => adapter.searchFiles(validateOpenCodeInput(input)),
-  startSession: async (input) => ({
-    ...(await adapter.startSession(bindStartInput(input))),
-    runnerId: input.runnerId,
-  }),
+  startSession: async () => {
+    throw new Error("Unexpected startSession");
+  },
   resumeSession: async (input) => ({
     ...(await adapter.resumeSession(bindResumeInput(input))),
     runnerId: input.runnerId,
   }),
-  continueInterruptedTurn: async (input) => ({
-    ...(await adapter.continueInterruptedTurn(bindContinueInterruptedTurnInput(input))),
-    runnerId: input.runnerId,
-  }),
+  continueInterruptedTurn: async () => {
+    throw new Error("Unexpected continueInterruptedTurn");
+  },
   releaseSession: (input) => adapter.releaseSession(input),
-  forkSession: async (input) => ({
-    ...(await adapter.forkSession(bindForkInput(input))),
-    runnerId: input.runnerId,
-  }),
+  forkSession: async () => {
+    throw new Error("Unexpected forkSession");
+  },
   updateSessionModel: (input) =>
     adapter.updateSessionModel({
       runnerId: input.runnerId,

@@ -7,7 +7,7 @@ import type {
   AgentSessionState,
 } from "../../../types/agent-orchestrator";
 import { settleDanglingTodoToolMessages, settleStoppedToolMessages } from "../agent-tool-messages";
-import { toAssistantMessageMeta, toSessionContextUsage } from "../support/assistant-meta";
+import { toAssistantMessageMeta } from "../support/assistant-meta";
 import { closeBackgroundQuestions } from "../support/background-questions";
 import {
   appendSessionMessage,
@@ -40,78 +40,46 @@ import {
 import { toUserChatMessage } from "../support/user-message-event";
 import type {
   SessionEvent,
-  SessionLifecycleEventContext,
+  SessionEventContext,
   SessionTranscriptEventProvenance,
 } from "./session-event-types";
 import { settleSessionToIdle } from "./session-helpers";
 
 const clearTurnTracking = (
-  context: Pick<SessionLifecycleEventContext, "session" | "turn" | "store">,
+  context: Pick<SessionEventContext, "session" | "turn" | "store">,
 ): void => {
   context.turn.turnMetadata.clearSession(context.session.key);
 };
 
-const nextContextUsageWasEstablishedForMessage = (
-  context: Pick<SessionLifecycleEventContext, "session" | "turn" | "store">,
-  messageId: string,
-): boolean => {
-  return context.turn.turnMetadata.hasContextUsageMessageId(context.session.key, messageId);
-};
-
 type AssistantMessageEvent = Extract<SessionEvent, { type: "assistant_message" }>;
 
-const resolveFinalAssistantSnapshot = ({
-  current,
-  durationMs,
-  event,
-  model,
-  shouldPreserveContextUsage,
-}: {
-  current: AgentSessionState;
-  durationMs: number | undefined;
-  event: AssistantMessageEvent;
-  model: AgentSessionState["selectedModel"] | null;
-  shouldPreserveContextUsage: boolean;
-}) => {
-  const baseContextUsage = toSessionContextUsage(current, event.totalTokens, model ?? undefined);
-  const nextContextUsage =
-    baseContextUsage && event.contextWindow !== undefined
-      ? { ...baseContextUsage, contextWindow: event.contextWindow }
-      : baseContextUsage;
-  const resolvedContextUsage = shouldPreserveContextUsage
-    ? (current.contextUsage ?? null)
-    : nextContextUsage;
-
-  const assistantMeta = {
-    ...toAssistantMessageMeta(
-      current,
-      durationMs,
-      event.totalTokens ?? resolvedContextUsage?.totalTokens,
-      model ?? undefined,
-      event.forkPoint,
-    ),
-  };
-  if (resolvedContextUsage?.contextWindow !== undefined) {
-    assistantMeta.contextWindow = resolvedContextUsage.contextWindow;
+const resolveFinalAssistantMessage = (
+  current: AgentSessionState,
+  durationMs: number | undefined,
+  event: AssistantMessageEvent,
+  model: AgentSessionState["selectedModel"],
+) => {
+  const meta = toAssistantMessageMeta(
+    current,
+    durationMs,
+    event.totalTokens,
+    model,
+    event.forkPoint,
+  );
+  if (event.contextWindow !== undefined && (event.totalTokens ?? 0) > 0) {
+    meta.contextWindow = event.contextWindow;
   }
-  if (resolvedContextUsage?.outputLimit !== undefined) {
-    assistantMeta.outputLimit = resolvedContextUsage.outputLimit;
-  }
-
   return {
-    contextUsage: resolvedContextUsage,
-    assistantMessage: {
-      id: event.messageId,
-      role: "assistant" as const,
-      content: event.message,
-      timestamp: event.timestamp,
-      meta: assistantMeta,
-    },
+    id: event.messageId,
+    role: "assistant" as const,
+    content: event.message,
+    timestamp: event.timestamp,
+    meta,
   };
 };
 
 export const handleAssistantMessage = (
-  context: Pick<SessionLifecycleEventContext, "session" | "store" | "turn">,
+  context: Pick<SessionEventContext, "session" | "store" | "turn">,
   event: AssistantMessageEvent,
   provenance?: SessionTranscriptEventProvenance,
 ): void => {
@@ -133,21 +101,10 @@ export const handleAssistantMessage = (
         settledMessages,
       );
     }
-    const shouldPreserveContextUsage =
-      !baseline &&
-      nextContextUsageWasEstablishedForMessage(context, event.messageId) &&
-      current.contextUsage !== null;
     const trackedModel = baseline
       ? undefined
       : context.turn.turnMetadata.readModel(context.session.key);
     const model = event.model ?? trackedModel ?? null;
-    const nextSnapshot = resolveFinalAssistantSnapshot({
-      current,
-      durationMs,
-      event,
-      model,
-      shouldPreserveContextUsage,
-    });
     const sourceTextMessage =
       current.runtimeKind === "claude" || current.runtimeKind === "opencode"
         ? findLastSessionMessageByRole(
@@ -158,7 +115,7 @@ export const handleAssistantMessage = (
               message.meta.sourceMessageId === event.messageId,
           )
         : undefined;
-    let assistantMessage = nextSnapshot.assistantMessage;
+    let assistantMessage = resolveFinalAssistantMessage(current, durationMs, event, model);
     const previousAssistantMessage =
       sourceTextMessage ?? findSessionMessageById(settledOwner, event.messageId);
     const previousMeta = previousAssistantMessage?.meta;
@@ -178,14 +135,14 @@ export const handleAssistantMessage = (
     }
     if (sourceTextMessage?.meta?.kind === "assistant") {
       const assistantMeta: Extract<AgentChatMessageMeta, { kind: "assistant" }> = {
-        ...nextSnapshot.assistantMessage.meta,
+        ...assistantMessage.meta,
         sourceMessageId: event.messageId,
       };
       if (sourceTextMessage.meta.partId) {
         assistantMeta.partId = sourceTextMessage.meta.partId;
       }
       assistantMessage = {
-        ...nextSnapshot.assistantMessage,
+        ...assistantMessage,
         id: sourceTextMessage.id,
         meta: assistantMeta,
       };
@@ -218,7 +175,7 @@ export const handleAssistantMessage = (
 };
 
 export const handleTranscriptRetracted = (
-  context: Pick<SessionLifecycleEventContext, "session" | "store">,
+  context: Pick<SessionEventContext, "session" | "store">,
   event: Extract<SessionEvent, { type: "transcript_retracted" }>,
 ): void => {
   const retractedMessageIds = new Set(event.messageIds);
@@ -241,7 +198,7 @@ export const handleTranscriptRetracted = (
 };
 
 export const handleUserMessage = (
-  context: Pick<SessionLifecycleEventContext, "session" | "store" | "turn">,
+  context: Pick<SessionEventContext, "session" | "store" | "turn">,
   event: Extract<SessionEvent, { type: "user_message" }>,
   provenance?: SessionTranscriptEventProvenance,
 ): void => {
@@ -272,7 +229,7 @@ export const handleUserMessage = (
 };
 
 export const handleSessionStatus = (
-  context: SessionLifecycleEventContext,
+  context: SessionEventContext,
   event: Extract<SessionEvent, { type: "session_status" }>,
 ): void => {
   const status = event.status;
@@ -303,14 +260,9 @@ export const handleSessionStatus = (
 };
 
 export const handleSessionTodosUpdated = (
-  context: Pick<SessionLifecycleEventContext, "session" | "store" | "todos">,
+  context: Pick<SessionEventContext, "session" | "store" | "todos">,
   event: Extract<SessionEvent, { type: "session_todos_updated" }>,
 ): void => {
-  const current = context.store.readSession(context.session.identity);
-  if (!current) {
-    return;
-  }
-
   context.store.updateSession(context.session.identity, (current) => ({
     ...current,
     messages: settleDanglingTodoToolMessages(current, event.timestamp),
@@ -323,7 +275,7 @@ export const handleSessionTodosUpdated = (
 };
 
 export const handleSessionCompacted = (
-  context: Pick<SessionLifecycleEventContext, "session" | "store">,
+  context: Pick<SessionEventContext, "session" | "store">,
   event: Extract<SessionEvent, { type: "session_compacted" }>,
 ): void => {
   const messageId = event.messageId ?? `session-compaction:${event.externalSessionId}`;
@@ -337,7 +289,7 @@ export const handleSessionCompacted = (
 };
 
 export const handleSessionCompactionStarted = (
-  context: Pick<SessionLifecycleEventContext, "session" | "store">,
+  context: Pick<SessionEventContext, "session" | "store">,
   event: Extract<SessionEvent, { type: "session_compaction_started" }>,
 ): void => {
   const messageId = event.messageId ?? `session-compaction:${event.externalSessionId}`;
@@ -365,7 +317,7 @@ const settleUserStopMessages = (
   );
 
 export const handleSessionError = (
-  context: SessionLifecycleEventContext,
+  context: SessionEventContext,
   event: Extract<SessionEvent, { type: "session_error" }>,
 ): void => {
   const sessionErrorMessage = normalizeSessionErrorMessage(event.message);
@@ -386,10 +338,7 @@ export const handleSessionError = (
             {
               externalSessionId: current.externalSessionId,
               messages: removeRunningSessionCompactionNotices(
-                settleDanglingTodoToolMessages(current, event.timestamp, {
-                  outcome: "error",
-                  errorMessage: sessionErrorMessage,
-                }),
+                settleDanglingTodoToolMessages(current, event.timestamp, sessionErrorMessage),
               ),
             },
             buildSessionErrorNoticeMessage(event.timestamp, sessionErrorMessage),
@@ -401,7 +350,7 @@ export const handleSessionError = (
 };
 
 export const handleTurnError = (
-  context: Pick<SessionLifecycleEventContext, "session" | "store" | "turn">,
+  context: Pick<SessionEventContext, "session" | "store" | "turn">,
   event: Extract<SessionEvent, { type: "turn_error" }>,
 ): void => {
   const message = normalizeSessionErrorMessage(event.message);
@@ -413,10 +362,7 @@ export const handleTurnError = (
         {
           externalSessionId: current.externalSessionId,
           messages: removeRunningSessionCompactionNotices(
-            settleDanglingTodoToolMessages(current, event.timestamp, {
-              outcome: "error",
-              errorMessage: message,
-            }),
+            settleDanglingTodoToolMessages(current, event.timestamp, message),
           ),
         },
         buildSessionErrorNoticeMessage(event.timestamp, message, event.messageId, event.usageLimit),
@@ -430,7 +376,7 @@ export const handleTurnError = (
 };
 
 export const handleSessionIdle = (
-  context: SessionLifecycleEventContext,
+  context: SessionEventContext,
   event: Extract<SessionEvent, { type: "session_idle" }>,
   provenance?: SessionTranscriptEventProvenance,
 ): void => {
@@ -461,7 +407,7 @@ export const handleSessionIdle = (
 };
 
 export const handleSessionTurnFinished = (
-  context: SessionLifecycleEventContext,
+  context: SessionEventContext,
   event: Extract<SessionEvent, { type: "session_turn_finished" }>,
   provenance?: SessionTranscriptEventProvenance,
 ): void => {
@@ -484,7 +430,7 @@ export const handleSessionTurnFinished = (
 };
 
 export const handleSessionFinished = (
-  context: SessionLifecycleEventContext,
+  context: SessionEventContext,
   event: Extract<SessionEvent, { type: "session_finished" }>,
 ): void => {
   context.store.updateSession(context.session.identity, (previous) => {
@@ -503,7 +449,7 @@ export const handleSessionFinished = (
 };
 
 export const handleSessionPolicyNotice = (
-  context: Pick<SessionLifecycleEventContext, "session" | "store">,
+  context: Pick<SessionEventContext, "session" | "store">,
   event: Extract<SessionEvent, { type: "session_policy_notice" }>,
 ): void => {
   context.store.updateSession(context.session.identity, (current) => ({

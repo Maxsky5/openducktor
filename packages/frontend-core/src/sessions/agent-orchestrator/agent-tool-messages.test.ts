@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  sessionMessageAt,
-  sessionMessagesToArray,
-} from "../../test-support/session-message-test-helpers";
+import { sessionMessageAt } from "../../test-support/session-message-test-helpers";
 import type { AgentChatMessage, SessionMessagesState } from "../../types/agent-orchestrator";
 import { settleDanglingTodoToolMessages } from "./agent-tool-messages";
 import { createSessionMessagesState } from "./support/messages";
@@ -44,9 +41,6 @@ describe("settleDanglingTodoToolMessages", () => {
       "2026-02-19T00:00:02.000Z",
     );
     expect(next).toBe(messages);
-    expect(sessionMessagesToArray(createSession(next))).toEqual(
-      sessionMessagesToArray(createSession(messages)),
-    );
   });
 
   test("marks dangling todowrite rows as completed and sets endedAt", () => {
@@ -71,10 +65,7 @@ describe("settleDanglingTodoToolMessages", () => {
     const next = settleDanglingTodoToolMessages(
       createSession(messages),
       "2026-02-19T00:00:03.000Z",
-      {
-        outcome: "error",
-        errorMessage: "Session failed",
-      },
+      "Session failed",
     );
     const toolMessage = sessionMessageAt(createSession(next), 0);
     expect(toolMessage?.meta?.kind).toBe("tool");
@@ -108,8 +99,5 @@ describe("settleDanglingTodoToolMessages", () => {
       "2026-02-19T00:00:04.000Z",
     );
     expect(next).toBe(messages);
-    expect(sessionMessagesToArray(createSession(next))).toEqual(
-      sessionMessagesToArray(createSession(messages)),
-    );
   });
 });

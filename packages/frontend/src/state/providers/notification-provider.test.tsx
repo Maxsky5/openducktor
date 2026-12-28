@@ -41,7 +41,7 @@ test("startup feedback suppresses only its in-app Started toast through publicat
   const showOsNotification = mock(async (_request: NotificationOsDeliveryRequest) => ({
     status: "shown" as const,
   }));
-  let onFrame: Parameters<HostConnection["subscribeNotificationStream"]>[1] = () => {};
+  let onFrame: Parameters<HostConnection["subscribeNotificationStream"]>[0] = () => {};
   let onOccurrence: Parameters<NotificationBridge["subscribeOccurrences"]>[0] = () => {};
   let sequence = 0;
   const shellPlatform = {
@@ -60,7 +60,7 @@ test("startup feedback suppresses only its in-app Started toast through publicat
   };
   const connection = createTestClientConnection({
     host: createTestHostConnection({
-      subscribeNotificationStream: async (_input, listener) => {
+      subscribeNotificationStream: async (listener) => {
         onFrame = listener;
         return () => {};
       },
@@ -235,8 +235,8 @@ const createHarness = (
       : { status, message: "OS delivery is blocked." },
   );
   let onOccurrence: Parameters<NotificationBridge["subscribeOccurrences"]>[0] | undefined;
-  let onFrame: Parameters<HostConnection["subscribeNotificationStream"]>[1] | undefined;
-  let onStreamFailure: Parameters<HostConnection["subscribeNotificationStream"]>[2] | undefined;
+  let onFrame: Parameters<HostConnection["subscribeNotificationStream"]>[0] | undefined;
+  let onStreamFailure: Parameters<HostConnection["subscribeNotificationStream"]>[1] | undefined;
   const shellPlatform = {
     ...createUnavailableShellBridge(),
     notifications: createBridge({
@@ -259,7 +259,7 @@ const createHarness = (
   };
   const connection = createTestClientConnection({
     host: createTestHostConnection({
-      subscribeNotificationStream: async (_input, listener, onFailure) => {
+      subscribeNotificationStream: async (listener, onFailure) => {
         onFrame = listener;
         onStreamFailure = onFailure;
         return () => {};

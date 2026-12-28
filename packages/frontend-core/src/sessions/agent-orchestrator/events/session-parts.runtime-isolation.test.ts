@@ -10,13 +10,13 @@ import {
   getSession,
   getSessionMessages,
   handleAssistantPart,
-  type SessionPartEventContext,
+  type SessionEventContext,
 } from "./session-events-test-harness";
 
 const createPartContext = (
   session: AgentSessionState,
   sessionsRef: ReturnType<typeof createSessionsRef>,
-): SessionPartEventContext => ({
+): SessionEventContext => ({
   session: {
     identity: session,
     key: agentSessionIdentityKey(session),
@@ -25,8 +25,6 @@ const createPartContext = (
   store: {
     updateSession: createSessionUpdater(sessionsRef),
     readSession: (identity) => findSession(sessionsRef, identity.externalSessionId) ?? null,
-    ensureSession: (_identity, createSession) => createSession(),
-    isSessionObserved: (identity) => identity.externalSessionId === session.externalSessionId,
   },
   turn: {
     turnMetadata: createSessionTurnMetadata(),

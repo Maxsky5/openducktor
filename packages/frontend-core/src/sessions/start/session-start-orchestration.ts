@@ -63,7 +63,6 @@ export type SessionStartNotificationInput = {
   role: SessionStartFlowRequest["role"];
   roleLabel: string;
   session?: AgentSessionIdentity;
-  errorAttentionId?: string;
   inAppFeedbackHandled?: boolean;
 };
 

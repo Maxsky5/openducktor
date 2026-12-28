@@ -79,27 +79,21 @@ export const createPendingInputActions = (dependencies: PendingInputActionDepend
     identity: AgentSessionIdentity,
     request: AgentApprovalRequest,
     outcome: RuntimeApprovalReplyOutcome,
-    message?: string,
   ): Promise<void> => {
     const { responseSession } = preparePendingInputReply({
       dependencies,
       currentSession: identity,
       request,
     });
-    const input: Parameters<typeof dependencies.liveSessionHost.agentSessionLiveReplyApproval>[0] =
-      {
-        runnerId: responseSession.runnerId,
-        workspaceId: requireWorkspaceId(dependencies.workspaceId),
-        externalSessionId: responseSession.externalSessionId,
-        runtimeKind: responseSession.runtimeKind,
-        workingDirectory: responseSession.workingDirectory,
-        requestId: request.requestId,
-        outcome,
-      };
-    if (message) {
-      input.message = message;
-    }
-    await dependencies.liveSessionHost.agentSessionLiveReplyApproval(input);
+    await dependencies.liveSessionHost.agentSessionLiveReplyApproval({
+      runnerId: responseSession.runnerId,
+      workspaceId: requireWorkspaceId(dependencies.workspaceId),
+      externalSessionId: responseSession.externalSessionId,
+      runtimeKind: responseSession.runtimeKind,
+      workingDirectory: responseSession.workingDirectory,
+      requestId: request.requestId,
+      outcome,
+    });
   };
 
   const answerAgentQuestion = async (
@@ -145,8 +139,8 @@ export const createPendingInputActions = (dependencies: PendingInputActionDepend
       upsertAcceptedUserMessage(
         responseSession,
         acceptedMessage,
-        handledRequestIds,
         dependencies.updateSession,
+        handledRequestIds,
       );
       appendSendFailureNotice(
         responseSession,

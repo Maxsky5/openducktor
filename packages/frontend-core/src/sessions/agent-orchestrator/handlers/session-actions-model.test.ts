@@ -37,7 +37,6 @@ describe("agent-orchestrator/handlers/session-actions model", () => {
 
   test.each([false, true])("syncs live models (delegated %s)", async (delegated) => {
     const adapter = new AgentRuntimeTestAdapter();
-    const originalUpdateSessionModel = adapter.updateSessionModel;
     const modelCalls: Array<Parameters<AgentRuntimeTestAdapter["updateSessionModel"]>[0]> = [];
     adapter.updateSessionModel = async (input) => {
       modelCalls.push(input);
@@ -49,41 +48,34 @@ describe("agent-orchestrator/handlers/session-actions model", () => {
       sessionsRef,
     });
 
-    try {
-      await actions.updateAgentSessionModel(getSession(sessionsRef), {
-        runtimeKind: "opencode",
+    await actions.updateAgentSessionModel(getSession(sessionsRef), {
+      runtimeKind: "opencode",
+      providerId: "openai",
+      modelId: "gpt-5",
+      variant: "high",
+      profileId: "build",
+    });
+
+    expect(modelCalls).toHaveLength(1);
+    expect(modelCalls[0]).toEqual({
+      externalSessionId: "session-1",
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
+      runtimeKind: "opencode",
+      workingDirectory: "/tmp/repo/worktree",
+      model: {
         providerId: "openai",
         modelId: "gpt-5",
         variant: "high",
-        profileId: "build",
-      });
-
-      expect(modelCalls).toHaveLength(1);
-      expect(modelCalls[0]).toEqual({
-        externalSessionId: "session-1",
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "workspace-1",
-        runtimeKind: "opencode",
-        workingDirectory: "/tmp/repo/worktree",
-        model: {
-          providerId: "openai",
-          modelId: "gpt-5",
-          variant: "high",
-          ...(!delegated && { profileId: "build" }),
-        },
-      });
-      expect(getSession(sessionsRef)?.selectedModel?.modelId).toBe("gpt-5");
-      expect(getSession(sessionsRef)?.selectedModel?.profileId).toBe(
-        delegated ? undefined : "build",
-      );
-    } finally {
-      adapter.updateSessionModel = originalUpdateSessionModel;
-    }
+        ...(!delegated && { profileId: "build" }),
+      },
+    });
+    expect(getSession(sessionsRef)?.selectedModel?.modelId).toBe("gpt-5");
+    expect(getSession(sessionsRef)?.selectedModel?.profileId).toBe(delegated ? undefined : "build");
   });
 
   test("keeps the durable model unchanged when host runtime sync fails", async () => {
     const adapter = new AgentRuntimeTestAdapter();
-    const originalUpdateSessionModel = adapter.updateSessionModel;
     adapter.updateSessionModel = async () => {
       throw new Error("Unknown session: session-1");
     };
@@ -94,18 +86,14 @@ describe("agent-orchestrator/handlers/session-actions model", () => {
       sessionsRef,
     });
 
-    try {
-      await expect(
-        actions.updateAgentSessionModel(getSession(sessionsRef), {
-          runtimeKind: "opencode",
-          providerId: "openai",
-          modelId: "gpt-5",
-        }),
-      ).rejects.toThrow("Unknown session: session-1");
-      expect(getSession(sessionsRef)?.selectedModel).toBeNull();
-    } finally {
-      adapter.updateSessionModel = originalUpdateSessionModel;
-    }
+    await expect(
+      actions.updateAgentSessionModel(getSession(sessionsRef), {
+        runtimeKind: "opencode",
+        providerId: "openai",
+        modelId: "gpt-5",
+      }),
+    ).rejects.toThrow("Unknown session: session-1");
+    expect(getSession(sessionsRef)?.selectedModel).toBeNull();
   });
 
   test("changes a repository session model without task persistence", async () => {
@@ -277,7 +265,6 @@ describe("agent-orchestrator/handlers/session-actions model", () => {
 
   test("fails instead of silently ignoring model changes for an unloaded session", async () => {
     const adapter = new AgentRuntimeTestAdapter();
-    const originalUpdateSessionModel = adapter.updateSessionModel;
     const modelCalls: Array<Parameters<AgentRuntimeTestAdapter["updateSessionModel"]>[0]> = [];
     adapter.updateSessionModel = async (input) => {
       modelCalls.push(input);
@@ -288,25 +275,21 @@ describe("agent-orchestrator/handlers/session-actions model", () => {
       sessionsRef: createSessionsRef([]),
     });
 
-    try {
-      await expect(
-        actions.updateAgentSessionModel(
-          {
-            runnerId: TEST_RUNNER_ID,
-            externalSessionId: "missing-session",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo/worktree",
-          },
-          {
-            runtimeKind: "opencode",
-            providerId: "openai",
-            modelId: "gpt-5",
-          },
-        ),
-      ).rejects.toThrow("Session 'missing-session' is not loaded.");
-      expect(modelCalls).toHaveLength(0);
-    } finally {
-      adapter.updateSessionModel = originalUpdateSessionModel;
-    }
+    await expect(
+      actions.updateAgentSessionModel(
+        {
+          runnerId: TEST_RUNNER_ID,
+          externalSessionId: "missing-session",
+          runtimeKind: "opencode",
+          workingDirectory: "/repo/worktree",
+        },
+        {
+          runtimeKind: "opencode",
+          providerId: "openai",
+          modelId: "gpt-5",
+        },
+      ),
+    ).rejects.toThrow("Session 'missing-session' is not loaded.");
+    expect(modelCalls).toHaveLength(0);
   });
 });

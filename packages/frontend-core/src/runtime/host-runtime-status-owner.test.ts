@@ -21,6 +21,10 @@ import {
 import { workspaceQueryKeys } from "../queries/workspace";
 import { agentSessionTodosQueryKeys } from "../queries/agent-session-todos";
 import { runtimeCatalogQueryKeys, runtimeCatalogQueryOptions } from "../queries/runtime-catalog";
+import {
+  connectionReconnectedEvent,
+  connectionStreamWarningEvent,
+} from "../recovery/connection-control-events";
 import { createHostRuntimeStatusOwner } from "./host-runtime-status-owner";
 
 const snapshot = (
@@ -28,6 +32,17 @@ const snapshot = (
   runtimes: HostRuntimeStatus[],
   mcpBridge = createHostMcpBridgeStatusFixture(),
 ): HostRuntimeSnapshot => ({ hostInstanceId, runtimes, mcpBridge });
+
+const reconnected = connectionReconnectedEvent(true, { hostChanged: false, missedEventNames: [] });
+
+const teamProfile = {
+  id: "team",
+  runtimeKind: "codex",
+  name: "Team",
+  removed: false,
+  status: createHostRuntimeStatusFixture({ kind: "codex", state: "ready" }),
+  revision: 1,
+} as const;
 
 const createDeadlineClock = () => {
   const callbacks = new Set<() => void>();
@@ -129,21 +144,13 @@ describe("createHostRuntimeStatusOwner", () => {
     const unsubscribe = observer.subscribe(() => {});
     h.owner.start();
     await waitForExpectation(() => expect(h.events).toContain("baseline"));
-    const profile = {
-      id: "team",
-      runtimeKind: "codex",
-      name: "Team",
-      removed: false,
-      status: createHostRuntimeStatusFixture({ kind: "codex", state: "ready" }),
-      revision: 1,
-    } as const;
-    h.lastBaseline().resolve({ ...snapshot("host", []), runtimeProfiles: [profile] });
+    h.lastBaseline().resolve({ ...snapshot("host", []), runtimeProfiles: [teamProfile] });
     await waitForExpectation(() => expect(h.owner.getConnection().hasBaseline).toBe(true));
     expect(readSettings).not.toHaveBeenCalled();
     const update = {
       type: "runtime_profile_changed",
       hostInstanceId: "host",
-      profile: { ...profile, revision: 2 },
+      profile: { ...teamProfile, revision: 2 },
     } as const;
     h.emit(update);
     h.emit(update);
@@ -181,22 +188,14 @@ describe("createHostRuntimeStatusOwner", () => {
       const release = observer.subscribe(() => {});
       h.owner.start();
       await waitForExpectation(() => expect(h.events).toContain("baseline"));
-      const profile = {
-        id: "team",
-        runtimeKind: "codex",
-        name: "Team",
-        removed: false,
-        status: createHostRuntimeStatusFixture({ kind: "codex", state: "ready" }),
-        revision: 1,
-      } as const;
       const change = () =>
         h.emit({
           type: "runtime_profile_changed",
           hostInstanceId: "host",
-          profile: { ...profile, revision: 2 },
+          profile: { ...teamProfile, revision: 2 },
         });
       if (timing === "before") change();
-      h.lastBaseline().resolve({ ...snapshot("host", []), runtimeProfiles: [profile] });
+      h.lastBaseline().resolve({ ...snapshot("host", []), runtimeProfiles: [teamProfile] });
       await waitForExpectation(() => expect(h.owner.getConnection().hasBaseline).toBe(true));
       if (timing === "after") change();
       expect(h.queryClient.getQueryData(key)).not.toBe("cached");
@@ -206,7 +205,7 @@ describe("createHostRuntimeStatusOwner", () => {
         type: "runtime_profile_changed",
         hostInstanceId: "host",
         profile: {
-          ...profile,
+          ...teamProfile,
           revision: 3,
           status: createHostRuntimeStatusFixture({
             kind: "codex",
@@ -456,24 +455,14 @@ describe("createHostRuntimeStatusOwner", () => {
     harness.lastBaseline().resolve(snapshot("host-1", []));
     await waitForExpectation(() => expect(harness.owner.getConnection().hasBaseline).toBe(true));
 
-    harness.emit({
-      __openducktorConnectionControl: true,
-      kind: "stream-warning",
-      message: "Connection lost.",
-    });
+    harness.emit(connectionStreamWarningEvent("Connection lost."));
     // The host connection state shows a lost connection. It is not a stream failure.
     expect(harness.owner.getConnection()).toMatchObject({
       streamError: null,
       hasBaseline: false,
     });
 
-    harness.emit({
-      __openducktorConnectionControl: true,
-      kind: "reconnected",
-      hostChanged: false,
-      missedEventNames: [],
-      missedEvents: true,
-    });
+    harness.emit(reconnected);
     expect(harness.owner.getConnection().streamError).toBeNull();
     await waitForExpectation(() => expect(harness.runtimeStatus).toHaveBeenCalledTimes(2));
     harness.lastBaseline().resolve(snapshot("host-1", []));
@@ -529,18 +518,8 @@ describe("createHostRuntimeStatusOwner", () => {
 
     const refresh = harness.owner.refresh();
     await waitForExpectation(() => expect(harness.runtimeStatus).toHaveBeenCalledTimes(2));
-    harness.emit({
-      __openducktorConnectionControl: true,
-      kind: "stream-warning",
-      message: "Connection lost.",
-    });
-    harness.emit({
-      __openducktorConnectionControl: true,
-      kind: "reconnected",
-      hostChanged: false,
-      missedEventNames: [],
-      missedEvents: true,
-    });
+    harness.emit(connectionStreamWarningEvent("Connection lost."));
+    harness.emit(reconnected);
     await waitForExpectation(() => expect(harness.runtimeStatus).toHaveBeenCalledTimes(3));
     await refresh;
 
@@ -577,18 +556,8 @@ describe("createHostRuntimeStatusOwner", () => {
       queryClient,
       ports: {
         subscribeRuntimeChanges: async (listener) => {
-          listener({
-            __openducktorConnectionControl: true,
-            kind: "stream-warning",
-            message: "Lost.",
-          });
-          listener({
-            __openducktorConnectionControl: true,
-            kind: "reconnected",
-            hostChanged: false,
-            missedEventNames: [],
-            missedEvents: true,
-          });
+          listener(connectionStreamWarningEvent("Lost."));
+          listener(reconnected);
           return () => {};
         },
         runtimeStatus: async () => snapshot("host-1", []),
@@ -793,11 +762,7 @@ describe("createHostRuntimeStatusOwner", () => {
         await recovered;
         if (when === "after recovery") registered.resolve(stopLateSubscription);
         await waitForExpectation(() => expect(stopLateSubscription).toHaveBeenCalledTimes(1));
-        staleListener?.({
-          __openducktorConnectionControl: true,
-          kind: "stream-warning",
-          message: "Stale failure.",
-        });
+        staleListener?.(connectionStreamWarningEvent("Stale failure."));
         expect(harness.owner.getConnection()).toEqual({
           streamError: null,
           readError: null,
@@ -925,18 +890,8 @@ describe("createHostRuntimeStatusOwner", () => {
       hostInstanceId: "host-1",
       status: createHostRuntimeStatusFixture({ kind: "opencode", revision: 2 }),
     });
-    harness.emit({
-      __openducktorConnectionControl: true,
-      kind: "stream-warning",
-      message: "Lost.",
-    });
-    harness.emit({
-      __openducktorConnectionControl: true,
-      kind: "reconnected",
-      hostChanged: false,
-      missedEventNames: [],
-      missedEvents: true,
-    });
+    harness.emit(connectionStreamWarningEvent("Lost."));
+    harness.emit(reconnected);
     unsubscribe();
     harness.emit({ type: "runtime_impact_changed", runtimeKinds: ["opencode"] });
 

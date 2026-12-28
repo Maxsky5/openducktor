@@ -101,9 +101,7 @@ const remoteClientHello = (version: string) => ({
   appVersion: version,
   supportedProtocolVersions: [REMOTE_PROTOCOL_VERSION],
   requiredCapabilities: [...REMOTE_BASELINE_CAPABILITIES],
-  // Without compact history, the client reads full history, as an older host rejects the request.
-  // Without shared files, the client hides team sharing. Without composer predictions, it hides
-  // their setting.
+  // Without composer predictions, the client hides their setting.
   optionalCapabilities: [
     ...REMOTE_RUNNER_CAPABILITIES,
     REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
@@ -190,20 +188,17 @@ export const createRemoteHostConnection = ({
     if (owner.restoring) return owner.restoring;
     if (gap) owner.attachment.restart();
     owner.attached = false;
-    const restoring = waitForAdmission()
+    owner.restoring = waitForAdmission()
       .then(() => remote.client.agentSessionLiveAttach(owner.input))
       .then((snapshot) => {
         if (!live.has(owner)) return;
         owner.attached = true;
         owner.attachment.install(snapshot, remote.readState().host?.hostInstanceId);
-      });
-    owner.restoring = restoring;
-    void restoring
-      .finally(() => {
-        if (owner.restoring === restoring) owner.restoring = null;
       })
-      .catch(() => {});
-    return restoring;
+      .finally(() => {
+        owner.restoring = null;
+      });
+    return owner.restoring;
   };
   /**
    * Attaches the owners that an offline runner refused. A runner that outlives a host restart keeps
@@ -431,8 +426,8 @@ export const createRemoteHostConnection = ({
         live.delete(owner);
       };
     },
-    subscribeNotificationStream: async (input, onFrame, onFailure) =>
-      notifications.subscribe(input, onFrame, onFailure),
+    subscribeNotificationStream: async (onFrame, onFailure) =>
+      notifications.subscribe(onFrame, onFailure),
     subscribeTaskStream: taskOwners.subscribeTaskStream,
   };
 };

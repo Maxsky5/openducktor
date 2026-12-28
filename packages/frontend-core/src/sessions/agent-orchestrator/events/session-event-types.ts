@@ -1,14 +1,7 @@
-import type {
-  AgentEvent,
-  AgentSessionTodoItem,
-  ReplyApprovalInput,
-  SessionRef,
-} from "@openducktor/core";
+import type { AgentEvent, AgentSessionTodoItem, SessionRef } from "@openducktor/core";
 import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
-import type { LoadSettingsSnapshotForRuntimePolicy } from "../support/session-runtime-policy";
 import type { SessionTurnMetadata } from "../support/session-turn-metadata";
-import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 
 export type UpdateSession = (
   identity: AgentSessionIdentity,
@@ -16,10 +9,6 @@ export type UpdateSession = (
 ) => AgentSessionState | null;
 
 export type ReadSession = (identity: AgentSessionIdentity) => AgentSessionState | null;
-export type EnsureSession = (
-  identity: AgentSessionIdentity,
-  createSession: () => AgentSessionState,
-) => AgentSessionState;
 
 export type ResolveTurnDuration = (
   sessionKey: string,
@@ -29,7 +18,6 @@ export type ResolveTurnDuration = (
 ) => number | undefined;
 
 export type RecordTurnTimestamp = (sessionKey: string, timestamp: string | number) => void;
-export type BuildReadOnlyApprovalRejectionMessage = (role: AgentRole) => Promise<string>;
 export type UpdateSessionTodos = (
   session: SessionRef,
   updater: (current: AgentSessionTodoItem[]) => AgentSessionTodoItem[],
@@ -51,9 +39,7 @@ export type SessionEventSessionContext = {
 
 export type SessionStoreContext = {
   updateSession: UpdateSession;
-  isSessionObserved: (sessionIdentity: AgentSessionIdentity) => boolean;
   readSession: ReadSession;
-  ensureSession: EnsureSession;
 };
 
 type SessionTodosContext = { updateSessionTodos: UpdateSessionTodos };
@@ -66,37 +52,11 @@ export type SessionTurnContext = {
   clearTurnDuration: (sessionKey: string, completedTimestamp?: string) => void;
 };
 
-type SessionApprovalContext = {
-  replyApproval: (input: ReplyApprovalInput) => Promise<void>;
-  readOnlyApprovalAutoRejectSafe: boolean;
-  buildReadOnlyApprovalRejectionMessage: BuildReadOnlyApprovalRejectionMessage;
-  loadSettingsSnapshot?: LoadSettingsSnapshotForRuntimePolicy;
-};
-
 export type SessionEventContext = {
   session: SessionEventSessionContext;
   store: SessionStoreContext;
   turn: SessionTurnContext;
-  approvals: SessionApprovalContext;
   todos: SessionTodosContext;
 };
 
-export type SessionLifecycleEventContext = Pick<
-  SessionEventContext,
-  "session" | "store" | "turn" | "todos"
->;
-
-export type SessionTranscriptEventContext = Pick<
-  SessionEventContext,
-  "session" | "store" | "turn" | "todos"
->;
-
-export type SessionPartEventContext = Pick<
-  SessionEventContext,
-  "session" | "store" | "turn" | "todos"
->;
-
-export type SessionToolPartEventContext = Pick<
-  SessionPartEventContext,
-  "session" | "store" | "todos"
->;
+export type SessionToolPartEventContext = Pick<SessionEventContext, "session" | "store" | "todos">;

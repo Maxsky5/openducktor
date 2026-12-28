@@ -17,7 +17,6 @@ type UseAgentSessionApprovalActionsParams = {
     session: AgentSessionIdentity,
     request: AgentApprovalRequest,
     outcome: RuntimeApprovalReplyOutcome,
-    message?: string,
   ) => Promise<void>;
 };
 
@@ -104,7 +103,7 @@ export function useAgentSessionApprovalActions({
       );
 
       try {
-        await replyAgentApproval(sessionActionTarget, request, outcome, undefined);
+        await replyAgentApproval(sessionActionTarget, request, outcome);
       } catch (error) {
         const message =
           error instanceof Error && error.message.trim().length > 0

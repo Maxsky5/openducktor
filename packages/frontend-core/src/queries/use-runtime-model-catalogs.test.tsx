@@ -65,6 +65,14 @@ const wrapper = ({ children }: PropsWithChildren): ReactElement => (
   </IsolatedQueryWrapper>
 );
 
+const clientWrapper =
+  (client: QueryClient) =>
+  ({ children }: PropsWithChildren): ReactElement => (
+    <QueryClientProvider client={client}>
+      <HostRuntimeStatusContext value={readyRuntimeStatus}>{children}</HostRuntimeStatusContext>
+    </QueryClientProvider>
+  );
+
 afterEach(() => {
   runtimeStatusRef.current = readyRuntimeStatus;
 });
@@ -76,20 +84,14 @@ describe("useRuntimeModelCatalogs", () => {
     const loadCatalog = mock(async (runtimeRef: RuntimeWorkingDirectoryRef) =>
       runtimeCatalogFor(runtimeRef.runtimeKind),
     );
-    const skippedWrapper = ({ children }: PropsWithChildren): ReactElement => (
-      <QueryClientProvider client={client}>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>{children}</HostRuntimeStatusContext>
-      </QueryClientProvider>
-    );
     const harness = createHookHarness(
       useRuntimeModelCatalogs,
       {
         checkout: null,
         runtimeKinds,
-        enabledRuntimeKinds: runtimeKinds,
         loadRuntimeCatalog: loadCatalog,
       },
-      { wrapper: skippedWrapper },
+      { wrapper: clientWrapper(client) },
     );
     const warn = spyOn(console, "warn").mockImplementation(() => undefined);
 
@@ -143,7 +145,6 @@ describe("useRuntimeModelCatalogs", () => {
       {
         checkout: CHECKOUT,
         runtimeKinds: ["opencode"] as const,
-        enabledRuntimeKinds: ["opencode"] as const,
         loadRuntimeCatalog: loadCatalog,
       },
       { wrapper },
@@ -175,7 +176,6 @@ describe("useRuntimeModelCatalogs", () => {
     const props = {
       checkout: CHECKOUT,
       runtimeKinds: ["opencode"] as const,
-      enabledRuntimeKinds: ["opencode"] as const,
       loadRuntimeCatalog: loadCatalog,
     };
     runtimeStatusRef.current = createHostRuntimeStatusContextValue({
@@ -212,7 +212,6 @@ describe("useRuntimeModelCatalogs", () => {
       {
         checkout: CHECKOUT,
         runtimeKinds: ["opencode", "codex"] as const,
-        enabledRuntimeKinds: ["opencode", "codex"] as const,
         loadRuntimeCatalog: loadCatalog,
       },
       { wrapper },
@@ -256,7 +255,7 @@ describe("useRuntimeModelCatalogs", () => {
       {
         checkout: CHECKOUT,
         runtimeKinds: ["opencode", "codex"] as const,
-        enabledRuntimeKinds: ["codex"] as const,
+        enabledProfileIds: ["codex"],
         loadRuntimeCatalog: loadCatalog,
       },
       { wrapper },
@@ -293,7 +292,6 @@ describe("useRuntimeModelCatalogs", () => {
       {
         checkout: CHECKOUT,
         runtimeKinds: ["opencode"] as const,
-        enabledRuntimeKinds: ["opencode"] as const,
         loadRuntimeCatalog: loadCatalog,
       },
       { wrapper },
@@ -337,7 +335,6 @@ describe("useRuntimeModelCatalogs", () => {
       {
         checkout: CHECKOUT,
         runtimeKinds: ["opencode"] as const,
-        enabledRuntimeKinds: ["opencode"] as const,
         loadRuntimeCatalog: loadCatalog,
       },
       { wrapper },
@@ -364,7 +361,6 @@ describe("useRuntimeModelCatalogs", () => {
     const props = {
       checkout: CHECKOUT,
       runtimeKinds: ["opencode"] as const,
-      enabledRuntimeKinds: ["opencode"] as const,
       loadRuntimeCatalog: loadCatalog,
     };
     const harness = createHookHarness(useRuntimeModelCatalogs, props, { wrapper });
@@ -425,7 +421,6 @@ describe("useRuntimeModelCatalogs", () => {
       {
         checkout: CHECKOUT,
         runtimeKinds: ["opencode"] as const,
-        enabledRuntimeKinds: ["opencode"] as const,
         loadRuntimeCatalog: loadCatalog,
       },
       { wrapper },
@@ -453,11 +448,6 @@ describe("useRuntimeModelCatalogs", () => {
 
   test("shows the workspace models in a new folder while its own catalog loads", async () => {
     const client = createClientQueryClient();
-    const sharedWrapper = ({ children }: PropsWithChildren): ReactElement => (
-      <QueryClientProvider client={client}>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>{children}</HostRuntimeStatusContext>
-      </QueryClientProvider>
-    );
     const rootCatalog = { ...catalogFor("opencode"), defaultModelsByProvider: { root: "model" } };
     const worktreeCatalog = {
       ...catalogFor("opencode"),
@@ -474,10 +464,9 @@ describe("useRuntimeModelCatalogs", () => {
       {
         checkout: CHECKOUT,
         runtimeKinds: ["opencode"] as const,
-        enabledRuntimeKinds: ["opencode"] as const,
         loadRuntimeCatalog: loadCatalog,
       },
-      { wrapper: sharedWrapper },
+      { wrapper: clientWrapper(client) },
     );
     await workspace.mount();
     await workspace.waitFor((state) => state.resources[0]?.catalog !== null, 2000);
@@ -493,7 +482,7 @@ describe("useRuntimeModelCatalogs", () => {
         },
         loadRuntimeCatalog: loadCatalog,
       },
-      { wrapper: sharedWrapper },
+      { wrapper: clientWrapper(client) },
     );
     await session.mount();
     expect(session.getLatest()).toEqual(
@@ -508,11 +497,6 @@ describe("useRuntimeModelCatalogs", () => {
 
   test("shows the models of the same profile from another workspace on the same runner", async () => {
     const client = createClientQueryClient();
-    const sharedWrapper = ({ children }: PropsWithChildren): ReactElement => (
-      <QueryClientProvider client={client}>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>{children}</HostRuntimeStatusContext>
-      </QueryClientProvider>
-    );
     const pending = Promise.withResolvers<AgentRuntimeCatalog>();
     const models = catalogFor("opencode");
     const otherWorkspace = {
@@ -531,7 +515,7 @@ describe("useRuntimeModelCatalogs", () => {
           runtimeRef: { ...otherWorkspace, runnerId, workspaceId: "workspace-2" },
           loadRuntimeCatalog: () => pending.promise,
         },
-        { wrapper: sharedWrapper },
+        { wrapper: clientWrapper(client) },
       );
 
     const sameRunner = read(TEST_RUNNER_ID);
@@ -632,13 +616,7 @@ describe("useRuntimeModelCatalogs", () => {
           describedModel: model,
         },
         {
-          wrapper: ({ children }: PropsWithChildren): ReactElement => (
-            <QueryClientProvider client={client}>
-              <HostRuntimeStatusContext value={readyRuntimeStatus}>
-                {children}
-              </HostRuntimeStatusContext>
-            </QueryClientProvider>
-          ),
+          wrapper: clientWrapper(client),
         },
       );
       await harness.mount();
@@ -793,7 +771,9 @@ describe("deriveActiveRuntimeProfileTargets", () => {
       profiles.map(({ kind, id, enabled, state }) => ({
         id: id ?? kind,
         runtimeKind: kind,
+        name: kind,
         removed: false,
+        revision: 0,
         status: createHostRuntimeStatusFixture({ kind, enabled, state }),
       })),
       allowedKinds,
@@ -808,7 +788,7 @@ describe("deriveActiveRuntimeProfileTargets", () => {
         ],
         ["opencode", "codex"],
       ),
-    ).toEqual([{ runtimeKind: "opencode", runtimeProfileId: "opencode" }]);
+    ).toEqual([{ runtimeKind: "opencode", runtimeProfileId: "opencode", executablePath: "" }]);
   });
 
   test("keeps an enabled profile while its lifecycle state is disabled", () => {
@@ -817,7 +797,7 @@ describe("deriveActiveRuntimeProfileTargets", () => {
         [{ kind: "codex", id: "codex-work", enabled: true, state: "disabled" }],
         ["codex"],
       ),
-    ).toEqual([{ runtimeKind: "codex", runtimeProfileId: "codex-work" }]);
+    ).toEqual([{ runtimeKind: "codex", runtimeProfileId: "codex-work", executablePath: "" }]);
   });
 
   test("lists no targets when every matching profile is disabled", () => {
@@ -843,8 +823,22 @@ describe("deriveActiveRuntimeProfileTargets", () => {
     expect(
       deriveActiveRuntimeProfileTargets(
         [
-          { id: "opencode", runtimeKind: "opencode", status: null },
-          { id: "antigravity", runtimeKind: "antigravity", status: null },
+          {
+            id: "opencode",
+            runtimeKind: "opencode",
+            name: "opencode",
+            removed: false,
+            revision: 0,
+            status: null,
+          },
+          {
+            id: "antigravity",
+            runtimeKind: "antigravity",
+            name: "antigravity",
+            removed: false,
+            revision: 0,
+            status: null,
+          },
         ],
         ["opencode", "codex"],
       ),

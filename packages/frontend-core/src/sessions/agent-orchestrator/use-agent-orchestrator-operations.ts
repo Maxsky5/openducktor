@@ -25,7 +25,7 @@ import type {
   AgentSessionHistoryLoadContextValue,
   AgentSessionReadModelStateContextValue,
 } from "../../types/session-slices";
-import type { EnsureSession, UpdateSession } from "./events/session-event-types";
+import type { UpdateSession } from "./events/session-event-types";
 import { createAgentSessionTranscriptEventConsumer } from "./events/session-transcript-events";
 import { createOrchestratorPublicOperations } from "./handlers/public-operations";
 import { createAgentSessionActions } from "./handlers/session-actions";
@@ -120,19 +120,6 @@ export function useAgentOrchestratorOperations({
       ),
     [sessionStore],
   );
-  const ensureSession = useCallback<EnsureSession>(
-    (identity, createSession) => {
-      const current = sessionStore.getSessionSnapshot(identity);
-      if (current) {
-        return current;
-      }
-
-      const nextSession = createSession();
-      sessionStore.replaceSession(nextSession);
-      return nextSession;
-    },
-    [sessionStore],
-  );
   const queryBackedPromptSettings = useCallback(
     (workspaceId: string, runnerId?: string) =>
       loadPromptSettings(workspaceId, queryClient, runnerId),
@@ -143,20 +130,12 @@ export function useAgentOrchestratorOperations({
       createAgentSessionTranscriptEventConsumer({
         feedback: connection.feedback,
         readSession: sessionStore.getSessionSnapshot,
-        ensureSession,
         updateSession,
         updateSessionTodos: (session, updater) =>
           updateSessionTodosQueryData(queryClient, session, updater),
         sessionTurnState,
       }),
-    [
-      connection.feedback,
-      ensureSession,
-      queryClient,
-      sessionStore,
-      sessionTurnState,
-      updateSession,
-    ],
+    [connection.feedback, queryClient, sessionStore, sessionTurnState, updateSession],
   );
   const resolveHistoryPaging = useCallback(
     ({ runtimeKind }: AgentSessionIdentity): SessionHistoryPagingOptions | null => {
@@ -242,13 +221,9 @@ export function useAgentOrchestratorOperations({
         adapter: agentEngine,
         messageQueues,
         readSessionSnapshot: sessionStore.getSessionSnapshot,
-        taskRef,
-        repoEpochRef,
-        currentWorkspaceIdRef,
         sessionTurnState,
         updateSession,
         closeBackgroundQuestions,
-        loadPromptSettings: queryBackedPromptSettings,
         liveSessionHost: liveSessionHostPort,
         refreshTaskData,
         invalidateSessionStopQueries,
@@ -256,17 +231,13 @@ export function useAgentOrchestratorOperations({
     [
       agentEngine,
       connection.feedback,
-      currentWorkspaceIdRef,
       closeBackgroundQuestions,
       messageQueues,
       invalidateSessionStopQueries,
-      queryBackedPromptSettings,
-      repoEpochRef,
       refreshTaskData,
       liveSessionHostPort,
       sessionStore,
       sessionTurnState,
-      taskRef,
       updateSession,
       workspaceId,
     ],

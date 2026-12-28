@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { AgentRuntimeTestAdapter } from "../../../test-support/agent-runtime-test-adapter";
 import { MANUAL_SESSION_COMPACTION_SLASH_COMMAND } from "@openducktor/contracts";
-import type { AgentEnginePort, AgentUserMessagePart } from "@openducktor/core";
+import type { AgentUserMessagePart } from "@openducktor/core";
 import { createOpenCodeAgentEngineTestAdapter } from "./opencode-agent-engine.test-support";
 import { acceptedSubmitResult, acceptedUserMessage } from "./session-actions-send.test-support";
 import {
@@ -49,17 +49,6 @@ describe("agent-orchestrator/handlers/session-actions send scope", () => {
         adapter,
         sessionsRef,
         workspaceId: "active-workspace",
-        currentWorkspaceIdRef: { current: "active-workspace" },
-        taskRef: { current: [] },
-        loadPromptSettings: async () => {
-          throw new Error("repository sends must not load workflow prompts");
-        },
-        refreshTaskData: async () => {
-          throw new Error("repository sends must not refresh task data");
-        },
-        invalidateSessionStopQueries: async () => {
-          throw new Error("repository sends must not invalidate task queries");
-        },
       });
 
       await actions.sendAgentMessage(getSession(sessionsRef), parts);
@@ -187,37 +176,4 @@ describe("agent-orchestrator/handlers/session-actions send scope", () => {
     );
     expect(sendCalls).toBe(0);
   });
-
-  test.each(["opencode", "codex", "claude"] as const)(
-    "uses the same repository send handler for %s",
-    async (runtimeKind) => {
-      const baseAdapter = createOpenCodeAgentEngineTestAdapter(new AgentRuntimeTestAdapter());
-      const sendInputs: Parameters<AgentEnginePort["submitUserMessage"]>[0][] = [];
-      const adapter: AgentEnginePort = {
-        ...baseAdapter,
-        submitUserMessage: async (input) => {
-          sendInputs.push(input);
-          return acceptedSubmitResult(input);
-        },
-      };
-      const sessionsRef = createSessionsRef([
-        buildSession({
-          runtimeKind,
-          sessionAssociation: { kind: "repository", workspaceId: "workspace-1" },
-          status: "idle",
-        }),
-      ]);
-      const actions = createSessionActions({ adapter, sessionsRef, taskRef: { current: [] } });
-
-      await actions.sendAgentMessage(getSession(sessionsRef), [
-        { kind: "text", text: "runtime-neutral send" },
-      ]);
-
-      expect(sendInputs).toHaveLength(1);
-      expect(sendInputs[0]).toMatchObject({
-        runtimeKind,
-        sessionScope: { kind: "repository", workspaceId: "workspace-1" },
-      });
-    },
-  );
 });

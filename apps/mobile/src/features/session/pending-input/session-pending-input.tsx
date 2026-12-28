@@ -78,11 +78,10 @@ function PendingInputList({ focus, scrollRef }: PendingInputProps): ReactElement
       session: AgentSessionIdentity,
       request: AgentApprovalRequest,
       outcome: RuntimeApprovalReplyOutcome,
-      message?: string,
     ): Promise<void> => {
       clear(request.requestId);
       try {
-        await replyAgentApproval(session, request, outcome, message);
+        await replyAgentApproval(session, request, outcome);
       } catch (cause) {
         record(request.requestId, cause, "Reply not sent");
         throw cause;

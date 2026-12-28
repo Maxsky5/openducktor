@@ -252,7 +252,6 @@ describe("WorkflowToolMessage", () => {
             output: "ok",
             startedAtMs: 1_000,
             endedAtMs: 2_500,
-            inputReadyAtMs: Date.parse("2026-02-20T19:00:30.000Z"),
             observedStartedAtMs: Date.parse("2026-02-20T19:00:00.000Z"),
             observedEndedAtMs: Date.parse("2026-02-20T19:01:00.000Z"),
           },
@@ -261,7 +260,6 @@ describe("WorkflowToolMessage", () => {
     );
 
     expect(html).toContain("1.5s");
-    expect(html).not.toContain("30s");
   });
 
   test("falls back to part timing when observed timing is absent", () => {

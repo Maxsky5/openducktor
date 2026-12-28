@@ -40,7 +40,6 @@ describe("agent-orchestrator/handlers/session-actions send acceptance", () => {
       {
         feedback: createFeedbackFake(),
         readSession: sessions.getSessionSnapshot,
-        ensureSession: (identity, create) => sessions.getSessionSnapshot(identity) ?? create(),
         updateSession: sessions.updateSession,
         updateSessionTodos: () => {},
         sessionTurnState,

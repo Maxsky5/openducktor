@@ -229,7 +229,6 @@ export const useModelCatalogs = (form: SectionProps["form"]) => {
   const { resources } = useRuntimeModelCatalogs({
     checkout,
     runtimeKinds: catalogRuntimes,
-    enabledRuntimeKinds: catalogRuntimes,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
   });
   return (runtimeKind: RuntimeKind): RuntimeModelCatalogResource | null =>

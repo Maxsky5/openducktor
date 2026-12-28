@@ -6,50 +6,33 @@ import {
   buildSession,
   createRecordingSessionTodosUpdater,
   createSessionsRef,
-  createSessionUpdater,
   findSession,
   getLastSessionMessage,
   getSessionMessages,
-  listenToAgentSessionEvents,
-  type SessionEventAdapter,
-  type SessionUpdateFn,
+  observeSession,
 } from "./session-events-test-harness";
+
+const READ_APPROVAL = {
+  requestId: "perm-1",
+  requestType: "permission_grant" as const,
+  title: "Approve permission: read",
+  summary: "Approval request for read.",
+  affectedPaths: ["*.md"],
+  action: { name: "read" },
+  mutation: "read_only" as const,
+  supportedReplyOutcomes: ["approve_once" as const, "approve_session" as const, "reject" as const],
+};
+const CONFIRM_QUESTION = {
+  requestId: "question-1",
+  questions: [
+    { header: "Confirm", question: "Confirm", options: [], multiple: false, custom: false },
+  ],
+};
 
 describe("agent-orchestrator session errors and terminal state", () => {
   test("shows a recoverable turn error and accepts the following idle event", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
+    const { handleEvent, sessionsRef } = await observeSession();
 
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession: createSessionUpdater(sessionsRef),
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
     handleEvent({
       type: "turn_error",
       externalSessionId: "session-1",
@@ -79,24 +62,7 @@ describe("agent-orchestrator session errors and terminal state", () => {
   });
 
   test("starts queued turn timing after a recoverable turn error", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
+    const sessionsRef = createSessionsRef([buildSession()]);
     const session = findSession(sessionsRef, "session-1");
     if (!session) {
       throw new Error("Expected session");
@@ -111,22 +77,13 @@ describe("agent-orchestrator session errors and terminal state", () => {
     });
     turnTiming.recordTurnUserMessageTimestamp(sessionKey, "2026-02-22T08:00:00.000Z");
 
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession: createSessionUpdater(sessionsRef),
+    const { handleEvent } = await observeSession(sessionsRef, {
       turnMetadata,
       recordTurnUserMessageTimestamp: turnTiming.recordTurnUserMessageTimestamp,
       resolveTurnDurationMs: turnTiming.resolveTurnDurationMs,
       clearTurnDuration: turnTiming.clearTurnDuration,
     });
 
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
     handleEvent({
       type: "turn_error",
       externalSessionId: "session-1",
@@ -162,39 +119,8 @@ describe("agent-orchestrator session errors and terminal state", () => {
   });
 
   test("removes a running compaction notice when the compact turn fails", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
+    const { handleEvent, sessionsRef } = await observeSession();
 
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession: createSessionUpdater(sessionsRef),
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
     handleEvent({
       type: "session_compaction_started",
       externalSessionId: "session-1",
@@ -235,52 +161,11 @@ describe("agent-orchestrator session errors and terminal state", () => {
   });
 
   test("records session_error, clears blocking input, and keeps background questions", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
     const sessionsRef = createSessionsRef([
       buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-        pendingApprovals: [
-          {
-            requestId: "perm-1",
-            requestType: "permission_grant" as const,
-            title: `Approve permission: ${"read"}`,
-            summary: `Approval request for ${"read"}.`,
-            affectedPaths: ["*.md"],
-            action: { name: "read" },
-            mutation: "read_only" as const,
-            supportedReplyOutcomes: [
-              "approve_once" as const,
-              "approve_session" as const,
-              "reject" as const,
-            ],
-          },
-        ],
+        pendingApprovals: [READ_APPROVAL],
         pendingQuestions: [
-          {
-            requestId: "question-1",
-            questions: [
-              {
-                header: "Confirm",
-                question: "Confirm",
-                options: [],
-                multiple: false,
-                custom: false,
-              },
-            ],
-          },
+          CONFIRM_QUESTION,
           {
             requestId: "background-question",
             blocking: false,
@@ -298,27 +183,12 @@ describe("agent-orchestrator session errors and terminal state", () => {
       }),
     ]);
 
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent } = await observeSession(sessionsRef);
 
     handleEvent({
       type: "session_error",
       externalSessionId: "session-1",
-      message: "Aborted",
+      message: '{"message":"Aborted"}',
       timestamp: "2026-02-22T08:00:10.000Z",
     });
 
@@ -338,39 +208,8 @@ describe("agent-orchestrator session errors and terminal state", () => {
   });
 
   test("keeps a terminal session error after the following finished event", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
+    const { handleEvent, sessionsRef } = await observeSession();
 
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession: createSessionUpdater(sessionsRef),
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
     handleEvent({
       type: "session_error",
       externalSessionId: "session-1",
@@ -396,81 +235,9 @@ describe("agent-orchestrator session errors and terminal state", () => {
     });
   });
 
-  test("normalizes JSON-wrapped session_error payloads before rendering the error notice", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
-
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
-
-    handleEvent({
-      type: "session_error",
-      externalSessionId: "session-1",
-      message: '{"message":"Our servers are currently overloaded. Please try again later."}',
-      timestamp: "2026-02-22T08:00:10.000Z",
-    });
-
-    const lastMessage = getLastSessionMessage(sessionsRef);
-    expect(lastMessage?.content).toBe(
-      "Our servers are currently overloaded. Please try again later.",
-    );
-    expect(lastMessage?.meta).toEqual({
-      kind: "session_notice",
-      tone: "error",
-      reason: "session_error",
-      title: "Error",
-    });
-  });
-
   test("renders a cancelled session notice when a user-requested stop aborts", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
     const sessionsRef = createSessionsRef([
       buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
         stopRequestedAt: "2026-02-22T08:00:09.000Z",
         messages: [
           {
@@ -501,43 +268,11 @@ describe("agent-orchestrator session errors and terminal state", () => {
             },
           },
         ],
-        pendingApprovals: [
-          {
-            requestId: "perm-1",
-            requestType: "permission_grant" as const,
-            title: `Approve permission: ${"read"}`,
-            summary: `Approval request for ${"read"}.`,
-            affectedPaths: ["*.md"],
-            action: { name: "read" },
-            mutation: "read_only" as const,
-            supportedReplyOutcomes: [
-              "approve_once" as const,
-              "approve_session" as const,
-              "reject" as const,
-            ],
-          },
-        ],
+        pendingApprovals: [READ_APPROVAL],
       }),
     ]);
 
-    const applySessionUpdate = createSessionUpdater(sessionsRef);
-    const updateSession: SessionUpdateFn = (identity, updater) =>
-      applySessionUpdate(identity, updater);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent } = await observeSession(sessionsRef);
 
     handleEvent({
       type: "session_error",
@@ -566,9 +301,6 @@ describe("agent-orchestrator session errors and terminal state", () => {
     expect(findSession(sessionsRef, "session-1")?.status).toBe("stopped");
     expect(findSession(sessionsRef, "session-1")?.stopRequestedAt).toBeNull();
     expect(
-      getSessionMessages(sessionsRef).some((message) => message.content.includes("Session error:")),
-    ).toBe(false);
-    expect(
       getSessionMessages(sessionsRef).some(
         (message) =>
           message.meta?.kind === "session_notice" &&
@@ -579,46 +311,12 @@ describe("agent-orchestrator session errors and terminal state", () => {
   });
 
   test("handles todo updates and terminal finish", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
     const todosRecorder = createRecordingSessionTodosUpdater();
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
+    const sessionsRef = createSessionsRef([buildSession()]);
 
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
-
-    const applySessionUpdate = createSessionUpdater(sessionsRef);
-    const updateSession: SessionUpdateFn = (identity, updater) =>
-      applySessionUpdate(identity, updater);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
+    const { handleEvent } = await observeSession(sessionsRef, {
       updateSessionTodos: todosRecorder.updateSessionTodos,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
     });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
 
     handleEvent({
       type: "session_todos_updated",
@@ -638,45 +336,13 @@ describe("agent-orchestrator session errors and terminal state", () => {
   });
 
   test("does not update runtime todos when the observed session is gone", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
     const todosRecorder = createRecordingSessionTodosUpdater();
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
+    const sessionsRef = createSessionsRef([buildSession()]);
 
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
+    const { handleEvent } = await observeSession(sessionsRef, {
       updateSessionTodos: todosRecorder.updateSessionTodos,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
     });
-
     sessionsRef.current = createSessionsRef([]).current;
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
 
     handleEvent({
       type: "session_todos_updated",
@@ -689,23 +355,8 @@ describe("agent-orchestrator session errors and terminal state", () => {
   });
 
   test("renders a cancelled session notice when a user-requested stop finishes normally", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
     const sessionsRef = createSessionsRef([
       buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
         stopRequestedAt: "2026-02-22T08:00:09.000Z",
         messages: [
           {
@@ -723,55 +374,12 @@ describe("agent-orchestrator session errors and terminal state", () => {
             },
           },
         ],
-        pendingApprovals: [
-          {
-            requestId: "perm-1",
-            requestType: "permission_grant" as const,
-            title: `Approve permission: ${"read"}`,
-            summary: `Approval request for ${"read"}.`,
-            affectedPaths: ["*.md"],
-            action: { name: "read" },
-            mutation: "read_only" as const,
-            supportedReplyOutcomes: [
-              "approve_once" as const,
-              "approve_session" as const,
-              "reject" as const,
-            ],
-          },
-        ],
-        pendingQuestions: [
-          {
-            requestId: "question-1",
-            questions: [
-              {
-                header: "Confirm",
-                question: "Confirm",
-                options: [],
-                multiple: false,
-                custom: false,
-              },
-            ],
-          },
-        ],
+        pendingApprovals: [READ_APPROVAL],
+        pendingQuestions: [CONFIRM_QUESTION],
       }),
     ]);
 
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent } = await observeSession(sessionsRef);
 
     handleEvent({
       type: "session_finished",
@@ -804,43 +412,13 @@ describe("agent-orchestrator session errors and terminal state", () => {
   });
 
   test("keeps real failures on the error path even when stop intent was set", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
     const sessionsRef = createSessionsRef([
       buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
         stopRequestedAt: "2026-02-22T08:00:09.000Z",
       }),
     ]);
 
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent } = await observeSession(sessionsRef);
 
     handleEvent({
       type: "session_error",

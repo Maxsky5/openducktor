@@ -156,7 +156,6 @@ export type AgentOperationsContextValue = {
     session: AgentSessionIdentity,
     request: AgentApprovalRequest,
     outcome: RuntimeApprovalReplyOutcome,
-    message?: string,
   ) => Promise<void>;
   answerAgentQuestion: (
     session: AgentSessionIdentity,

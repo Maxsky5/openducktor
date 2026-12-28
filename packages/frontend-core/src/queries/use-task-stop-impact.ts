@@ -41,35 +41,17 @@ export function useTaskStopImpact({
   const retry = () => {
     void query.refetch();
   };
-  if (!shouldRead) {
-    // A closing confirmation keeps its last count, so its exit shows no change.
-    return {
-      stoppableSessionCount: query.data?.stoppableSessionCount ?? null,
-      removedWorktreeCount: query.data?.removedWorktreeCount ?? null,
-      leftoverFileCount: query.data?.leftoverFileCount ?? 0,
-      isLoading: false,
-      error: null,
-      retry,
-    };
-  }
-  if (query.isError) {
-    return {
-      stoppableSessionCount: null,
-      removedWorktreeCount: null,
-      leftoverFileCount: 0,
-      // A retry of a failed read runs while the error stays.
-      isLoading: query.isFetching,
-      error: errorMessage(query.error),
-      retry,
-    };
-  }
+  // A failed read shows no count.
+  const failed = shouldRead && query.isError;
+  // A closing confirmation keeps its last count, so its exit shows no change.
+  const data = failed ? undefined : query.data;
   return {
-    stoppableSessionCount: query.data?.stoppableSessionCount ?? null,
-    removedWorktreeCount: query.data?.removedWorktreeCount ?? null,
-    leftoverFileCount: query.data?.leftoverFileCount ?? 0,
-    // Cached data can stay on screen during a new read. Block Confirm until it ends.
-    isLoading: query.isPending || query.isFetching,
-    error: null,
+    stoppableSessionCount: data?.stoppableSessionCount ?? null,
+    removedWorktreeCount: data?.removedWorktreeCount ?? null,
+    leftoverFileCount: data?.leftoverFileCount ?? 0,
+    // Cached data or an error can stay on screen during a new read. Block Confirm until it ends.
+    isLoading: shouldRead && (query.isPending || query.isFetching),
+    error: failed ? errorMessage(query.error) : null,
     retry,
   };
 }

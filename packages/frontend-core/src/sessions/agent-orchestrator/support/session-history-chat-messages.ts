@@ -25,6 +25,7 @@ import {
   appendHistorySubagentMessage,
   createSubagentMessage,
   isSubagentMessage,
+  toSubagentMeta,
 } from "./subagent-messages";
 import { toToolMessageMeta } from "./tool-messages";
 import { projectBackgroundQuestions } from "./background-questions";
@@ -125,50 +126,14 @@ const historyPartToChatMessage = (
         message,
       );
     }
-    case "subagent": {
-      const meta: Parameters<typeof createSubagentMessage>[0]["meta"] = {
-        kind: "subagent",
-        partId: part.partId,
-        correlationKey: part.correlationKey,
-        sourceMessageId: message.messageId,
-        status: part.status,
-      };
-      if (part.agent) {
-        meta.agent = part.agent;
-      }
-      if (part.prompt) {
-        meta.prompt = part.prompt;
-      }
-      if (part.description) {
-        meta.description = part.description;
-      }
-      if (part.responsePreview) meta.responsePreview = part.responsePreview;
-      if (part.error) {
-        meta.error = part.error;
-      }
-      if (part.externalSessionId) {
-        meta.externalSessionId = part.externalSessionId;
-      }
-      if (part.executionMode) {
-        meta.executionMode = part.executionMode;
-      }
-      if (part.metadata) {
-        meta.metadata = part.metadata;
-      }
-      if (part.startedAtMs !== undefined) {
-        meta.startedAtMs = part.startedAtMs;
-      }
-      if (part.endedAtMs !== undefined) {
-        meta.endedAtMs = part.endedAtMs;
-      }
+    case "subagent":
       return inheritTimestampAccuracy(
         createSubagentMessage({
           timestamp: message.timestamp,
-          meta,
+          meta: toSubagentMeta(part, message.messageId),
         }),
         message,
       );
-    }
     case "subtask": {
       const correlationKey = `legacy:${message.messageId}:${part.partId}`;
       return inheritTimestampAccuracy(

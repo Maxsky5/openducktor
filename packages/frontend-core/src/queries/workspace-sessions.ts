@@ -94,14 +94,10 @@ export const updateWorkspaceSessionQueries = (
     );
   }
   for (const archived of [false, true]) {
-    const queryKey = workspaceSessionQueryKeys.list(workspaceId, archived);
-    if (queryClient.getQueryData(queryKey) === undefined) {
-      continue;
-    }
-    queryClient.setQueryData<WorkspaceSession[]>(queryKey, (current) => {
-      if (!current) return undefined;
-      return applyRecord(current, session, archived);
-    });
+    queryClient.setQueryData<WorkspaceSession[]>(
+      workspaceSessionQueryKeys.list(workspaceId, archived),
+      (current) => current && applyRecord(current, session, archived),
+    );
   }
   return previous;
 };

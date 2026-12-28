@@ -11,14 +11,8 @@ import {
   type SessionMcpServerOverrides,
 } from "@openducktor/contracts";
 import type { AgentSessionStartMode, SessionRef } from "@openducktor/core";
-import {
-  keepPreviousData,
-  queryOptions,
-  skipToken,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { keepPreviousData, queryOptions, skipToken, useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { agentAssetMcpConnectionsQueryOptions } from "../agent-assets/agent-asset-queries";
 import { agentAssetQueryKeys } from "../agent-assets/agent-asset-query-keys";
 import { connectionHost } from "../connection/client-connection";
@@ -98,10 +92,6 @@ const indexConnections = (
   if (!data || data.servers.length === 0) return EMPTY_CONNECTIONS_MAP;
   return new Map(data.servers.map((connection) => [connection.name, connection]));
 };
-
-const supportsRuntimeMcpStatus = (runtimeKind: RuntimeKind | null): boolean =>
-  runtimeKind !== null &&
-  RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].capabilities.optionalSurfaces.supportsMcpStatus;
 
 /** Daemon-backed runtimes answer MCP connection status via RPC without spawning a throwaway CLI. */
 const supportsFastPreSessionMcpStatus = (runtimeKind: RuntimeKind | null): boolean =>
@@ -193,27 +183,7 @@ export const useSessionMcpOptions = ({
     enabled: canQuery && loadConnections,
   });
 
-  return { supported, optionsQuery, ...connections };
-};
-
-export const useSessionLiveMcpServers = ({
-  session,
-  enabled,
-}: {
-  session: SessionRef | null;
-  enabled: boolean;
-}) => {
-  const supported = useSessionMcpCapability();
-  const supportsMcpStatus = session !== null && supportsRuntimeMcpStatus(session.runtimeKind);
-  const query = useQuery(
-    session !== null && supportsMcpStatus
-      ? { ...sessionLiveMcpServersQueryOptions(session), enabled: supported && enabled }
-      : {
-          queryKey: ["session-mcp", "live-disabled"] as const,
-          queryFn: skipToken,
-        },
-  );
-  return { supported, supportsMcpStatus, query };
+  return { optionsQuery, connectionsByName: connections.connectionsByName };
 };
 
 /**
@@ -227,8 +197,13 @@ export const useReadOnlySessionMcp = ({
   session: SessionRef;
   enabled: boolean;
 }) => {
-  const queryClient = useQueryClient();
-  const live = useSessionLiveMcpServers({ session, enabled });
+  const supported = useSessionMcpCapability();
+  const { supportsMcpStatus } =
+    RUNTIME_DESCRIPTORS_BY_KIND[session.runtimeKind].capabilities.optionalSurfaces;
+  const liveQuery = useQuery({
+    ...sessionLiveMcpServersQueryOptions(session),
+    enabled: supported && enabled && supportsMcpStatus,
+  });
   const { runnerId, workspaceId, runtimeKind, runtimeProfileId, workingDirectory } = session;
   const staticOptionsQueryOptions = useMemo(
     () =>
@@ -243,23 +218,9 @@ export const useReadOnlySessionMcp = ({
   );
   const staticQuery = useQuery({
     ...staticOptionsQueryOptions,
-    enabled: live.supported && enabled && !live.supportsMcpStatus,
+    enabled: supported && enabled && !supportsMcpStatus,
   });
-  const prefetch = useCallback(() => {
-    if (!live.supported) return;
-    if (live.supportsMcpStatus) {
-      void queryClient.prefetchQuery(sessionLiveMcpServersQueryOptions(session));
-    } else {
-      void queryClient.prefetchQuery(staticOptionsQueryOptions);
-    }
-  }, [live.supported, live.supportsMcpStatus, queryClient, session, staticOptionsQueryOptions]);
-  return {
-    supported: live.supported,
-    supportsMcpStatus: live.supportsMcpStatus,
-    liveQuery: live.query,
-    staticQuery,
-    prefetch,
-  };
+  return { supportsMcpStatus, liveQuery, staticQuery };
 };
 
 /** Resolves the pre-start MCP options target for Task Start (`fresh` or `fork`) flows. */
