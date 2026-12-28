@@ -136,8 +136,7 @@ jobs:
       !cancelled() && needs.resolve.result == 'success'
       && (needs.verify.result == 'success' || needs.resolve.outputs.tag_exists == 'true')
     permissions:
-      actions: write
-      contents: write
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -148,11 +147,7 @@ jobs:
           ref: ${{ needs.resolve.outputs.commit }}
           persist-credentials: false
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
 
       - name: Apply version bump
         if: needs.resolve.outputs.tag_exists != 'true'
@@ -192,7 +187,6 @@ jobs:
       - name: Push release commit and tags
         if: needs.resolve.outputs.tag_exists != 'true'
         env:
-          DEFAULT_BRANCH: ${{ env.DEFAULT_BRANCH }}
           RELEASE_AUTOMATION_TOKEN: ${{ secrets.RELEASE_AUTOMATION_TOKEN }}
         run: |
           set -euo pipefail
@@ -235,54 +229,29 @@ jobs:
           gh release create "$TAG" "${RELEASE_ARGS[@]}"
           echo "status=created" >> "$GITHUB_OUTPUT"
 
-      - name: Resolve npm dist-tag
-        id: npm_dist_tag
-        env:
-          RELEASE_CHANNEL: ${{ inputs.release_channel }}
-        run: |
-          set -euo pipefail
-          case "$RELEASE_CHANNEL" in
-            stable)
-              echo "value=latest" >> "$GITHUB_OUTPUT"
-              ;;
-            beta)
-              echo "value=beta" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "Unsupported release channel: $RELEASE_CHANNEL" >&2
-              exit 1
-              ;;
-          esac
-
       - name: Dispatch Electron desktop publish workflow
         env:
-          DEFAULT_BRANCH: ${{ env.DEFAULT_BRANCH }}
           GH_TOKEN: ${{ secrets.RELEASE_AUTOMATION_TOKEN }}
           VERSION: ${{ inputs.version }}
         run: gh workflow run release-desktop-electron.yml --ref "$DEFAULT_BRANCH" -f tag="v$VERSION"
 
       - name: Dispatch mobile release workflow
         env:
-          DEFAULT_BRANCH: ${{ env.DEFAULT_BRANCH }}
           GH_TOKEN: ${{ secrets.RELEASE_AUTOMATION_TOKEN }}
           VERSION: ${{ inputs.version }}
         run: gh workflow run release-mobile.yml --ref "$DEFAULT_BRANCH" -f tag="v$VERSION"
 
       - name: Dispatch MCP publish workflow
         env:
-          DEFAULT_BRANCH: ${{ env.DEFAULT_BRANCH }}
           GH_TOKEN: ${{ secrets.RELEASE_AUTOMATION_TOKEN }}
           VERSION: ${{ inputs.version }}
-          NPM_DIST_TAG: ${{ steps.npm_dist_tag.outputs.value }}
-        run: gh workflow run publish-mcp.yml --ref "$DEFAULT_BRANCH" -f tag="v$VERSION" -f npm_dist_tag="$NPM_DIST_TAG"
+        run: gh workflow run publish-mcp.yml --ref "$DEFAULT_BRANCH" -f tag="v$VERSION"
 
       - name: Dispatch web publish workflow
         env:
-          DEFAULT_BRANCH: ${{ env.DEFAULT_BRANCH }}
           GH_TOKEN: ${{ secrets.RELEASE_AUTOMATION_TOKEN }}
           VERSION: ${{ inputs.version }}
-          NPM_DIST_TAG: ${{ steps.npm_dist_tag.outputs.value }}
-        run: gh workflow run publish-web.yml --ref "$DEFAULT_BRANCH" -f tag="v$VERSION" -f npm_dist_tag="$NPM_DIST_TAG"
+        run: gh workflow run publish-web.yml --ref "$DEFAULT_BRANCH" -f tag="v$VERSION"
 
       - name: Publish workflow summary
         env:
@@ -295,7 +264,7 @@ jobs:
             echo "- Release commit created on default branch"
             echo "- Release tag pushed: v$VERSION"
             echo "- Release channel: ${{ inputs.release_channel }}"
-            echo "- npm dist-tag: ${{ steps.npm_dist_tag.outputs.value }}"
+            echo "- npm dist-tag: ${{ inputs.release_channel == 'beta' && 'beta' || 'latest' }}"
             echo "- Draft GitHub release ${DRAFT_RELEASE_STATUS:-verified} with generated notes"
             echo "- Dispatched workflows: Release Desktop Electron, Release Mobile, Publish MCP Package, Publish Web Package"
           } >> "$GITHUB_STEP_SUMMARY"

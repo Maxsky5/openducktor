@@ -85,14 +85,7 @@
     {
       "files": ["packages/host/src/**/*.ts"],
       "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 500,
-            "skipBlankLines": false,
-            "skipComments": false
-          }
-        ],
+        "max-lines": ["error", 500],
         "architecture/restricted-file-paths": [
           "error",
           {
@@ -117,19 +110,11 @@
     {
       "files": ["packages/host/src/**/use-cases/**/*.ts", "packages/host/src/**/*use-case*.ts"],
       "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 200,
-            "skipBlankLines": false,
-            "skipComments": false
-          }
-        ]
+        "max-lines": ["error", 200]
       }
     },
     {
       "files": [
-        "packages/host/src/application/**/*.ts",
         "packages/host/src/domain/**/*.ts",
         "packages/host/src/interface/**/*.ts",
         "packages/host/src/ports/**/*.ts"
@@ -146,10 +131,6 @@
               {
                 "group": ["**/adapters/**", "**/infrastructure/**"],
                 "message": "Host inner-layer files must not import adapters or infrastructure. Use a port."
-              },
-              {
-                "group": ["@openducktor/node-support"],
-                "message": "Host inner-layer files must not import Node-only support packages. Use a port."
               }
             ]
           }
@@ -170,10 +151,6 @@
               {
                 "group": ["**/adapters/**", "**/infrastructure/**"],
                 "message": "Host inner-layer files must not import adapters or infrastructure. Use a port."
-              },
-              {
-                "group": ["@openducktor/node-support"],
-                "message": "Host inner-layer files must not import Node-only support packages. Use a port."
               },
               {
                 "group": ["**/runner-steps", "**/runner-steps/**"],
@@ -204,10 +181,6 @@
                 "message": "Runner link handlers must not import adapters or infrastructure. Use a port."
               },
               {
-                "group": ["@openducktor/node-support"],
-                "message": "Host inner-layer files must not import Node-only support packages. Use a port."
-              },
-              {
                 "group": ["../server", "../server/**", "**/runner-link/server/**"],
                 "message": "The runner handlers of the runner link must not import the server handlers. Reach the server through the server request port."
               }
@@ -234,10 +207,6 @@
               {
                 "group": ["**/adapters/**", "**/infrastructure/**"],
                 "message": "Runner link handlers must not import adapters or infrastructure. Use a port."
-              },
-              {
-                "group": ["@openducktor/node-support"],
-                "message": "Host inner-layer files must not import Node-only support packages. Use a port."
               },
               {
                 "group": ["../runner", "../runner/**", "**/runner-link/runner/**"],
@@ -438,11 +407,7 @@
       }
     },
     {
-      "files": [
-        "packages/host/src/**/*.test.ts",
-        "packages/host/src/**/*.spec.ts",
-        "packages/host/src/**/test-support/**"
-      ],
+      "files": ["packages/host/src/**/*.test.ts", "packages/host/src/**/test-support/**"],
       "rules": {
         "max-lines": "off",
         "no-restricted-imports": "off",
@@ -452,14 +417,7 @@
     {
       "files": ["packages/runtime-orchestration/src/**/*.ts"],
       "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 500,
-            "skipBlankLines": false,
-            "skipComments": false
-          }
-        ],
+        "max-lines": ["error", 500],
         "no-restricted-imports": [
           "error",
           {
@@ -474,7 +432,6 @@
                   "@openducktor/host/*",
                   "@openducktor/frontend",
                   "@openducktor/frontend/*",
-                  "@openducktor/node-support",
                   "**/adapters/**",
                   "**/infrastructure/**"
                 ],
@@ -494,14 +451,7 @@
     {
       "files": ["packages/product-scenes/**/*.ts", "packages/product-scenes/**/*.tsx"],
       "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 400,
-            "skipBlankLines": false,
-            "skipComments": false
-          }
-        ]
+        "max-lines": ["error", 400]
       }
     },
     {

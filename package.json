@@ -43,7 +43,6 @@
     "lint:rust": "bun run --filter @openducktor/process-native lint:rust",
     "deps:unused:deps": "knip --workspace='@openducktor/*' --include dependencies",
     "deps:unused:exports": "knip --workspace='@openducktor/*' --include exports",
-    "deps:unused:exports:report": "knip --workspace='@openducktor/*' --include exports --no-exit-code",
     "deps:unused": "knip --include files,dependencies,exports,types,nsExports,nsTypes,enumMembers,namespaceMembers",
     "deps:audit": "bun run scripts/audit-check.ts",
     "deps:audit:high": "bun run scripts/audit-high-severity-guard.ts",

@@ -21,7 +21,7 @@ The workflow is `.github/workflows/dependency-hygiene.yml`.
 
 `bun run deps:unused:deps` runs Knip for dependencies in all `@openducktor/*` workspaces.
 
-`bun run deps:unused:exports` runs Knip for exports in those workspaces. Use `bun run deps:unused:exports:report` only when a workflow must publish a report despite findings. Do not use the report command as a blocking gate.
+`bun run deps:unused:exports` runs Knip for exports in those workspaces.
 
 - Add a short reason beside each intentional Knip exclusion.
 - Do not export production code only for a test. Test it through public behavior or keep the helper in test code.
@@ -41,7 +41,7 @@ The Node host and standalone runner use `ws` for the [authenticated runner link]
 
 Dependabot reads `.github/dependabot.yml`. It checks the Bun workspace and GitHub Actions each week. It groups patch and minor updates.
 
-`bun run deps:outdated` lists packages that can be updated. `.github/workflows/dependency-hygiene-report.yml` publishes this list and the unused-export report each week.
+`bun run deps:outdated` lists packages that can be updated. `.github/workflows/dependency-hygiene-report.yml` publishes this list each week.
 
 ## Update rules
 

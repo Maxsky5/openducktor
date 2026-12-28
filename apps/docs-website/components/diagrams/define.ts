@@ -14,15 +14,12 @@ import {
   type EdgeLabel,
   type EdgeOptions,
   type FlowLayout,
-  ITEM_TONES,
-  type NodeKind,
   type NodeSpec,
   type PortedData,
   type PortHandle,
   POSITIONS,
   type Side,
   type UsedPort,
-  ZONE_TONES,
 } from "./spec";
 
 /** The side of a side port: `t`, `r`, `b`, or `l`, at the middle of the side. */
@@ -40,11 +37,6 @@ function sidePort(portId: string): Side | undefined {
       return undefined;
   }
 }
-
-const TONES = new Map<NodeKind, readonly string[]>([
-  ["item", ITEM_TONES],
-  ["zone", ZONE_TONES],
-]);
 
 type Point = { x: number; y: number };
 
@@ -90,12 +82,6 @@ function resolveLayout<N extends Record<string, NodeSpec>>(
       throw problem(`has no box for the node "${id}". Give it a box, or null.`);
     if (!box) continue;
     const data = { ...node.data, ...layout.data?.[id] };
-    const tones = TONES.get(node.type) ?? [];
-    if ("tone" in data && data.tone !== undefined && !tones.includes(data.tone)) {
-      throw problem(
-        `gives the node "${id}" the tone "${data.tone}". Use one of: ${tones.join(", ")}.`,
-      );
-    }
     const parent = box.in === undefined ? undefined : placed.get(box.in);
     if (box.in !== undefined && !parent) {
       throw problem(`puts the node "${id}" in "${box.in}", which is not a node before it.`);
@@ -288,12 +274,11 @@ function flowEdge(
 
 /**
  * A diagram with a wide and a phone layout. It throws when a layout misses a box, puts a node
- * outside the canvas or outside its parent, gives an unknown tone, or has an edge to an unknown
- * node or port. React Flow drops such an edge without an error in production.
+ * outside the canvas or outside its parent, or has an edge to an unknown node or port. React Flow
+ * drops such an edge without an error in production.
  */
 export function defineDiagram<N extends Record<string, NodeSpec>>(spec: DiagramSpec<N>): Diagram {
   return {
-    name: spec.name,
     label: spec.label,
     wide: resolveLayout(spec, "wide"),
     narrow: resolveLayout(spec, "narrow"),

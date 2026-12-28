@@ -11,10 +11,6 @@ on:
         required: true
         type: string
 
-env:
-  DEFAULT_HOMEBREW_TAP_BRANCH: main
-  DEFAULT_HOMEBREW_TAP_REPOSITORY: ${{ format('{0}/homebrew-openducktor', github.repository_owner) }}
-
 jobs:
   publish-homebrew-tap:
     name: Update Homebrew tap cask
@@ -24,8 +20,8 @@ jobs:
     timeout-minutes: 15
     env:
       HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-      HOMEBREW_TAP_REPOSITORY: ${{ vars.HOMEBREW_TAP_REPOSITORY }}
-      HOMEBREW_TAP_BRANCH: ${{ vars.HOMEBREW_TAP_BRANCH }}
+      HOMEBREW_TAP_REPOSITORY: ${{ vars.HOMEBREW_TAP_REPOSITORY || format('{0}/homebrew-openducktor', github.repository_owner) }}
+      HOMEBREW_TAP_BRANCH: ${{ vars.HOMEBREW_TAP_BRANCH || 'main' }}
     steps:
       - name: Resolve release tag
         id: release_meta
@@ -49,17 +45,11 @@ jobs:
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Validate Homebrew tap configuration
-        env:
-          TAP_REPOSITORY: ${{ env.HOMEBREW_TAP_REPOSITORY }}
         run: |
           set -euo pipefail
           if [[ -z "${HOMEBREW_TAP_TOKEN:-}" ]]; then
             echo "Missing HOMEBREW_TAP_TOKEN. Create a token that can push to the Homebrew tap repository." >&2
             exit 1
-          fi
-
-          if [[ -z "${TAP_REPOSITORY:-}" ]]; then
-            echo "Using default Homebrew tap repository: $DEFAULT_HOMEBREW_TAP_REPOSITORY"
           fi
 
       - name: Verify published stable release exists
@@ -145,8 +135,8 @@ jobs:
       - name: Checkout Homebrew tap repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ env.HOMEBREW_TAP_REPOSITORY || env.DEFAULT_HOMEBREW_TAP_REPOSITORY }}
-          ref: ${{ env.HOMEBREW_TAP_BRANCH || env.DEFAULT_HOMEBREW_TAP_BRANCH }}
+          repository: ${{ env.HOMEBREW_TAP_REPOSITORY }}
+          ref: ${{ env.HOMEBREW_TAP_BRANCH }}
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           path: homebrew-tap
 
@@ -171,7 +161,6 @@ jobs:
       - name: Commit and push tap update
         id: tap_commit
         env:
-          TAP_BRANCH: ${{ env.HOMEBREW_TAP_BRANCH || env.DEFAULT_HOMEBREW_TAP_BRANCH }}
           VERSION: ${{ steps.release_meta.outputs.version }}
         run: |
           set -euo pipefail
@@ -185,22 +174,20 @@ jobs:
           fi
 
           git -C homebrew-tap commit -m "openducktor ${VERSION}"
-          git -C homebrew-tap push origin HEAD:"$TAP_BRANCH"
+          git -C homebrew-tap push origin HEAD:"$HOMEBREW_TAP_BRANCH"
           echo "created_commit=true" >> "$GITHUB_OUTPUT"
 
       - name: Publish workflow summary
         env:
           TAG: ${{ steps.release_meta.outputs.tag }}
-          TAP_BRANCH: ${{ env.HOMEBREW_TAP_BRANCH || env.DEFAULT_HOMEBREW_TAP_BRANCH }}
-          TAP_REPOSITORY: ${{ env.HOMEBREW_TAP_REPOSITORY || env.DEFAULT_HOMEBREW_TAP_REPOSITORY }}
           CREATED_COMMIT: ${{ steps.tap_commit.outputs.created_commit }}
         run: |
           {
             echo "## Homebrew tap updated"
             echo
             echo "- Release tag: $TAG"
-            echo "- Tap repository: $TAP_REPOSITORY"
-            echo "- Tap branch: $TAP_BRANCH"
+            echo "- Tap repository: $HOMEBREW_TAP_REPOSITORY"
+            echo "- Tap branch: $HOMEBREW_TAP_BRANCH"
             echo "- Cask path: Casks/openducktor.rb"
             echo "- Commit created: ${CREATED_COMMIT:-false}"
           } >> "$GITHUB_STEP_SUMMARY"

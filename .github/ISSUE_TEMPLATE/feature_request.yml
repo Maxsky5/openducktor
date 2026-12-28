@@ -9,11 +9,7 @@ body:
       value: |
         Thanks for the suggestion.
 
-        OpenDucktor is still early and intentionally focused. Please frame requests in terms of a concrete problem and the current product constraints:
-        - macOS first
-        - OpenCode only today
-        - Codex planned next
-        - Claude Code is currently not planned due to Anthropic lack of clarity on Claude Claude terms of use. As soon as it's clear Claude Code can be used within tools like OpenDucktor, we will support it.
+        OpenDucktor is still early and intentionally focused. Please frame requests in terms of a concrete problem.
   - type: textarea
     id: problem
     attributes:

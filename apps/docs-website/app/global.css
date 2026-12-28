@@ -123,15 +123,12 @@ html > body[data-scroll-locked] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
   height: 2.25rem;
   min-width: 2.25rem;
   border: 1px solid var(--color-fd-border);
   border-radius: 0.5rem;
   background: var(--color-fd-background);
   color: var(--color-fd-foreground);
-  font-size: 0.8125rem;
-  font-weight: 600;
 }
 
 .docs-icon-button:hover {
