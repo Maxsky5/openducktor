@@ -77,6 +77,7 @@ test("revokes a registration token if the CLI has disconnected before issuance",
               revoked.resolve(request.tokenId);
               return { type: "done" } as const;
             }
+            if (request.type === "stop-pairing") return { type: "done" } as const;
             started.resolve();
             yield* Effect.promise(() => finish.promise);
             return {
@@ -95,11 +96,9 @@ test("revokes a registration token if the CLI has disconnected before issuance",
     try {
       client.write(JSON.stringify({ type: "token-create" }) + "\n");
       await started.promise;
-      await new Promise<void>((resolve) => {
-        client.once("close", resolve);
-        client.resume();
-        client.end();
-      });
+      client.destroy();
+      // The server handles the disconnect before a command of a later connection.
+      await Effect.runPromise(runServerOwnerCommand(root, { type: "stop-pairing" }, id));
       finish.resolve();
       expect(await revoked.promise).toBe(tokenId);
     } finally {

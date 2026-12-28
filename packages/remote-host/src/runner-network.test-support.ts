@@ -73,6 +73,8 @@ export const createRunnerFixture = async () => {
     configDirScope: "test" as const,
     processEnv: {
       PATH: process.env.PATH,
+      // A terminal on Windows starts the shell of ComSpec.
+      ComSpec: process.env.ComSpec,
       HOME: root,
       CODEX_HOME: join(root, directory, ".codex"),
       CLAUDE_CONFIG_DIR: join(root, directory, ".claude"),
