@@ -4,7 +4,7 @@ import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import type { RemoteConnectionState } from "@openducktor/host-client/remote";
 import type { RemoteAccessBridge, RemoteAccessState } from "@openducktor/contracts";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { ShellStateProvider } from "@/state/app-state-provider";
+import { RemoteAccessProvider } from "@/state/remote-access-provider";
 import { SettingsRemoteAccessSection } from "../features/settings/settings-remote-access-section";
 import { HostConnectionProvider, HostSwitcher } from "./host-connection";
 
@@ -54,7 +54,7 @@ test("the rail, host modal, and Settings share live client counts and host addre
   };
   const content = (settings: boolean, remote: boolean) => (
     <QueryProvider>
-      <ShellStateProvider remoteAccess={bridge}>
+      <RemoteAccessProvider bridge={bridge}>
         <HostConnectionProvider
           selection={
             remote
@@ -66,7 +66,7 @@ test("the rail, host modal, and Settings share live client counts and host addre
           <HostSwitcher />
           {settings ? <SettingsRemoteAccessSection /> : null}
         </HostConnectionProvider>
-      </ShellStateProvider>
+      </RemoteAccessProvider>
     </QueryProvider>
   );
   const view = render(content(false, false));
@@ -227,7 +227,7 @@ test("opens remote control settings without changing the selected host", async (
   };
   const view = render(
     <QueryProvider>
-      <ShellStateProvider remoteAccess={bridge}>
+      <RemoteAccessProvider bridge={bridge}>
         <HostConnectionProvider
           selection={{
             target: { kind: "local" },
@@ -240,7 +240,7 @@ test("opens remote control settings without changing the selected host", async (
         >
           <HostSwitcher onOpenSettings={openSettings} />
         </HostConnectionProvider>
-      </ShellStateProvider>
+      </RemoteAccessProvider>
     </QueryProvider>,
   );
   const control = view.getByRole("button", { name: "Host connection: Desktop app host" });

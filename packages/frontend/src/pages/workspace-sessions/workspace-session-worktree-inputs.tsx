@@ -99,10 +99,8 @@ export function NewWorktreeBranchFields({
           placeholder={defaultBranch || "feature/my-feature"}
           autoComplete="off"
           disabled={disabled}
-          aria-invalid={branchError || error?.field === "worktree.branchName"}
-          aria-describedby={
-            error?.field === "worktree.branchName" ? "workspace-session-branch-error" : undefined
-          }
+          aria-invalid={branchError || branchFailure !== null}
+          aria-describedby={branchFailure ? "workspace-session-branch-error" : undefined}
         />
         {branchError && <p className="text-xs text-destructive">{INVALID_BRANCH_NAME}</p>}
       </div>

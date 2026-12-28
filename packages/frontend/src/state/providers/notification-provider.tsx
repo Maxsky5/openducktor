@@ -4,8 +4,8 @@ import {
   type ReactElement,
   useEffect,
   useMemo,
-  useReducer,
   useRef,
+  useState,
 } from "react";
 import { toast } from "sonner";
 import { buildSessionStartedOccurrence, buildSessionStartErrorOccurrence } from "@openducktor/core";
@@ -15,7 +15,6 @@ import {
   installCuelumeGestureUnlock,
 } from "@/features/notifications/notification-delivery";
 import { createNotificationRuntime } from "@openducktor/frontend-core/notifications/notification-runtime";
-import type { NotificationDispatchFailure } from "@openducktor/frontend-core/notifications/notification-policy";
 import {
   clearCoordinationNotificationFailure,
   clearOsNotificationFailure,
@@ -43,11 +42,7 @@ export function NotificationProvider({ children }: PropsWithChildren): ReactElem
   const { workspaces } = useWorkspaceStateContext();
   const shellNotifications = useShellPlatform().notifications;
   const host = useHostConnection();
-  const [failureState, updateFailureState] = useReducer(
-    reduceNotificationFailureState,
-    undefined,
-    createNotificationFailureState,
-  );
+  const [failureState, setFailureState] = useState(createNotificationFailureState);
   const workspacesRef = useRef(workspaces);
   const navigatorRef = useRef<NotificationNavigator>(unavailableNotificationNavigator);
   useEffect(() => {
@@ -90,20 +85,15 @@ export function NotificationProvider({ children }: PropsWithChildren): ReactElem
             description: failure.message,
           });
         }
-        if (
-          failure.channel === "os" ||
-          failure.channel === "coordination" ||
-          failure.channel === "settings" ||
-          failure.channel === "sound"
-        ) {
-          updateFailureState({ type: "reported", failure });
-        }
+        // The function only returns the next state.
+        // react-doctor-disable-next-line react-doctor/no-side-effect-in-state-updater-function
+        setFailureState((state) => recordNotificationFailure(state, failure));
       },
-      onCoordinationRecovered: () => updateFailureState({ type: "coordination-recovered" }),
-      onPermissionGranted: () => updateFailureState({ type: "os-permission-granted" }),
-      onOsShown: () => updateFailureState({ type: "os-shown" }),
-      onSettingsRecovered: () => updateFailureState({ type: "settings-recovered" }),
-      onSoundPlayed: () => updateFailureState({ type: "sound-played" }),
+      onCoordinationRecovered: () => setFailureState(clearCoordinationNotificationFailure),
+      onPermissionGranted: () => setFailureState(clearDeniedOsNotificationFailure),
+      onOsShown: () => setFailureState(clearOsNotificationFailure),
+      onSettingsRecovered: () => setFailureState(clearSettingsNotificationFailure),
+      onSoundPlayed: () => setFailureState(clearSoundNotificationFailure),
     });
   }, [host, shellNotifications]);
 
@@ -124,20 +114,13 @@ export function NotificationProvider({ children }: PropsWithChildren): ReactElem
     return {
       publishSessionStarted(input) {
         runtime.publish(
-          buildSessionStartedOccurrence(resolveWorkspace(input), {
-            ...input,
-            roleLabel: input.roleLabel,
-          }),
+          buildSessionStartedOccurrence(resolveWorkspace(input), input),
           input.inAppFeedbackHandled,
         );
       },
       async publishSessionError(input, localErrorMessage) {
         return await runtime.publishAndWait(
-          buildSessionStartErrorOccurrence(
-            resolveWorkspace(input),
-            { ...input, roleLabel: input.roleLabel },
-            localErrorMessage,
-          ),
+          buildSessionStartErrorOccurrence(resolveWorkspace(input), input, localErrorMessage),
           localErrorMessage,
           input.inAppFeedbackHandled,
         );
@@ -145,8 +128,9 @@ export function NotificationProvider({ children }: PropsWithChildren): ReactElem
       markInAppFeedbackHandled(errorId) {
         runtime.markInAppFeedbackHandled(errorId);
       },
-      reportFailure(_cause, input) {
+      reportFailure(cause, input) {
         console.error("Session start notification failed.", {
+          cause,
           launchAttemptId: input.launchAttemptId,
           taskId: input.taskId,
           workspaceId: input.workspaceId,
@@ -191,28 +175,8 @@ const unavailableNotificationNavigator: NotificationNavigator = async () => {
   });
 };
 
-type NotificationFailureAction =
-  | { type: "reported"; failure: NotificationDispatchFailure }
-  | { type: "os-shown" }
-  | { type: "os-permission-granted" }
-  | { type: "settings-recovered" }
-  | { type: "sound-played" }
-  | { type: "coordination-recovered" };
-
-const reduceNotificationFailureState = (
+/** A granted permission ends a denial. It does not end another OS delivery failure. */
+const clearDeniedOsNotificationFailure = (
   state: NotificationFailureState,
-  action: NotificationFailureAction,
-): NotificationFailureState => {
-  if (action.type === "reported") {
-    return recordNotificationFailure(state, action.failure);
-  }
-  if (action.type === "settings-recovered") return clearSettingsNotificationFailure(state);
-  if (action.type === "sound-played") return clearSoundNotificationFailure(state);
-  if (action.type === "os-permission-granted") {
-    return state.os?.osStatus === "denied" ? clearOsNotificationFailure(state) : state;
-  }
-  if (action.type === "os-shown") {
-    return clearOsNotificationFailure(state);
-  }
-  return clearCoordinationNotificationFailure(state);
-};
+): NotificationFailureState =>
+  state.os?.osStatus === "denied" ? clearOsNotificationFailure(state) : state;

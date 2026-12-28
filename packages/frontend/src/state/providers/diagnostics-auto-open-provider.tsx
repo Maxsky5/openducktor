@@ -1,4 +1,5 @@
-import { createContext, type PropsWithChildren, type ReactElement, use, useState } from "react";
+import { createContext, type PropsWithChildren, type ReactElement, useState } from "react";
+import { useRequiredContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import {
   createDiagnosticsAutoOpenOwner,
   type DiagnosticsAutoOpenOwner,
@@ -16,10 +17,5 @@ export function DiagnosticsAutoOpenProvider({ children }: PropsWithChildren): Re
   );
 }
 
-export const useDiagnosticsAutoOpenOwner = (): DiagnosticsAutoOpenOwner => {
-  const owner = use(DiagnosticsAutoOpenContext);
-  if (!owner) {
-    throw new Error("useDiagnosticsAutoOpenOwner must be used inside AppStateProvider");
-  }
-  return owner;
-};
+export const useDiagnosticsAutoOpenOwner = (): DiagnosticsAutoOpenOwner =>
+  useRequiredContext(DiagnosticsAutoOpenContext, "useDiagnosticsAutoOpenOwner");

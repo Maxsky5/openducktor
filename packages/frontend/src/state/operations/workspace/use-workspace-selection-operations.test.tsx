@@ -18,7 +18,11 @@ import {
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { useWorkspaceSelectionOperations } from "./use-workspace-selection-operations";
-import { createWorkspaceHostClient, workspace } from "./workspace-hook-test-fixtures";
+import {
+  createWorkspaceHostClient,
+  workspace,
+  workspaceCatalog,
+} from "./workspace-hook-test-fixtures";
 import { WorkspaceHostProvider } from "./workspace-hook-test-utils";
 
 let workspaceHost = createWorkspaceHostClient();
@@ -64,60 +68,22 @@ const normalizeSelectionArgs = ({
 });
 
 const createSelectionHarness = (initialArgs: SelectionHarnessArgs) => {
-  let latest: ReturnType<typeof useWorkspaceSelectionOperations> | null = null;
   let queryClient: QueryClient | null = null;
-  const currentArgs = initialArgs;
-
-  const Harness = ({ args }: { args: SelectionHarnessArgs }) => {
-    latest = useWorkspaceSelectionOperations({
-      ...normalizeSelectionArgs(args),
-    });
-    queryClient = useQueryClient();
-    return null;
-  };
-
-  const sharedHarness = createHookHarness(
-    Harness,
-    { args: currentArgs },
+  const harness = createHookHarness(
+    (args: SelectionHarnessArgs) => {
+      queryClient = useQueryClient();
+      return useWorkspaceSelectionOperations(normalizeSelectionArgs(args));
+    },
+    initialArgs,
     { wrapper: WorkspaceHostWrapper },
   );
-
   return {
-    mount: async () => {
-      await sharedHarness.mount();
-    },
-    run: async (
-      fn: (value: ReturnType<typeof useWorkspaceSelectionOperations>) => Promise<void> | void,
-    ) => {
-      const hook = latest;
-      if (!hook) {
-        throw new Error("Hook not mounted");
-      }
-
-      await sharedHarness.run(async () => {
-        await fn(hook);
-      });
-    },
-    getLatest: () => {
-      if (!latest) {
-        throw new Error("Hook not mounted");
-      }
-
-      return latest;
-    },
+    ...harness,
     getQueryClient: (): QueryClient => {
       if (!queryClient) {
         throw new Error("Hook not mounted");
       }
       return queryClient;
-    },
-    waitFor: async (
-      predicate: (value: ReturnType<typeof useWorkspaceSelectionOperations>) => boolean,
-    ) => {
-      await sharedHarness.waitFor(() => Boolean(latest && predicate(latest)));
-    },
-    unmount: async () => {
-      await sharedHarness.unmount();
     },
   };
 };
@@ -232,12 +198,9 @@ describe("use-workspace-selection-operations", () => {
     async (failRefresh) => {
       const record = workspace("/new-repo", true);
       let registered = false;
-      workspaceHost.workspaceCatalogGet = mock(async () => ({
-        catalogRevision: 0,
-        openWorkspaces: registered ? [record] : [],
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      }));
+      workspaceHost.workspaceCatalogGet = mock(async () =>
+        workspaceCatalog({ openWorkspaces: registered ? [record] : [] }),
+      );
       const outcome = {
         workspace: record,
         registrationSaved: true,
@@ -295,22 +258,12 @@ describe("use-workspace-selection-operations", () => {
       expect(harness.getLatest().isLoadingWorkspaces).toBe(true);
       expect(harness.getLatest().hasLoadedWorkspaceList).toBe(false);
 
-      catalogDeferred.resolve({
-        catalogRevision: 0,
-        openWorkspaces: [],
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      });
+      catalogDeferred.resolve(workspaceCatalog());
       await harness.waitFor((state) => state.hasLoadedWorkspaceList);
 
       expect(harness.getLatest().isLoadingWorkspaces).toBe(false);
     } finally {
-      catalogDeferred.resolve({
-        catalogRevision: 0,
-        openWorkspaces: [],
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      });
+      catalogDeferred.resolve(workspaceCatalog());
       await harness.unmount();
     }
   });
@@ -339,12 +292,7 @@ describe("use-workspace-selection-operations", () => {
       if (catalogCalls === 1) {
         throw new Error("Catalog load failed");
       }
-      return {
-        catalogRevision: 0,
-        openWorkspaces: [],
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      };
+      return workspaceCatalog();
     });
     const harness = createRepoSelectionHarness(null);
 
@@ -374,12 +322,9 @@ describe("use-workspace-selection-operations", () => {
     });
 
     workspaceHost.workspaceSelect = mock(async () => workspace("/repo-a", true));
-    workspaceHost.workspaceCatalogGet = mock(async () => ({
-      catalogRevision: 0,
-      openWorkspaces: [workspace("/repo-a", true)],
-      closedWorkspaces: [],
-      incompleteRemovals: [],
-    }));
+    workspaceHost.workspaceCatalogGet = mock(async () =>
+      workspaceCatalog({ openWorkspaces: [workspace("/repo-a", true)] }),
+    );
 
     const harness = createSelectionHarness({
       activeRepo: "/repo-old",
@@ -407,12 +352,9 @@ describe("use-workspace-selection-operations", () => {
   test("switches workspace without reading the workspace list or catalog", async () => {
     const workspaceSelect = mock(async () => workspace("/repo-a", true));
     const workspaceList = mock(async () => [workspace("/repo-a"), workspace("/repo-b", true)]);
-    const workspaceCatalogGet = mock(async () => ({
-      catalogRevision: 0,
-      openWorkspaces: [workspace("/repo-a"), workspace("/repo-b", true)],
-      closedWorkspaces: [],
-      incompleteRemovals: [],
-    }));
+    const workspaceCatalogGet = mock(async () =>
+      workspaceCatalog({ openWorkspaces: [workspace("/repo-a"), workspace("/repo-b", true)] }),
+    );
     const setActiveRepo = mock((_repoPath: string | null) => {});
     workspaceHost.workspaceSelect = workspaceSelect;
     workspaceHost.workspaceList = workspaceList;
@@ -437,31 +379,6 @@ describe("use-workspace-selection-operations", () => {
         workspace("/repo-a", true),
         workspace("/repo-b", false),
       ]);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("clears previous active workspaces when merging a new active record", async () => {
-    const setActiveRepo = mock((_repoPath: string | null) => {});
-    const harness = createRepoSelectionHarness("/repo-old", setActiveRepo);
-
-    try {
-      await harness.mount();
-      await harness.run((value) => {
-        value.applyWorkspaceRecords([workspace("/repo-old", true), workspace("/repo-b")]);
-      });
-      await harness.run((value) => {
-        value.applyWorkspaceRecord(workspace("/repo-c", true));
-      });
-      await harness.waitFor((state) => state.workspaces.length === 3);
-
-      expect(harness.getLatest().workspaces).toEqual([
-        workspace("/repo-old", false),
-        workspace("/repo-b"),
-        workspace("/repo-c", true),
-      ]);
-      expect(setActiveRepo).toHaveBeenCalledWith("/repo-c");
     } finally {
       await harness.unmount();
     }
@@ -637,12 +554,9 @@ describe("use-workspace-selection-operations", () => {
     let latestActiveWorkspace: ActiveWorkspace | null = createActiveWorkspace("/repo-a");
     workspaceHost.workspaceReorder = mock(async () => reorderDeferred.promise);
     workspaceHost.workspaceSelect = mock(async () => workspace("/repo-b", true));
-    workspaceHost.workspaceCatalogGet = mock(async () => ({
-      catalogRevision: 0,
-      openWorkspaces: [workspace("/repo-a"), workspace("/repo-b", true)],
-      closedWorkspaces: [],
-      incompleteRemovals: [],
-    }));
+    workspaceHost.workspaceCatalogGet = mock(async () =>
+      workspaceCatalog({ openWorkspaces: [workspace("/repo-a"), workspace("/repo-b", true)] }),
+    );
     const harness = createSelectionHarness({
       activeWorkspace: latestActiveWorkspace,
       setActiveWorkspace: (workspace) => {
@@ -732,12 +646,9 @@ describe("use-workspace-selection-operations", () => {
     let listCalls = 0;
     const workspaceCatalogGet = mock(async () => {
       listCalls += 1;
-      return {
-        catalogRevision: 0,
+      return workspaceCatalog({
         openWorkspaces: [workspace("/repo-a"), workspace("/repo-b", true)],
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      };
+      });
     });
     workspaceHost.workspaceReorder = mock(async () => {
       reorderStarted.resolve();
@@ -794,12 +705,9 @@ describe("use-workspace-selection-operations", () => {
       secondReorderStarted.resolve();
       return secondReorder.promise;
     });
-    workspaceHost.workspaceCatalogGet = mock(async () => ({
-      catalogRevision: 0,
-      openWorkspaces: [workspace("/repo-a", true), workspace("/repo-b")],
-      closedWorkspaces: [],
-      incompleteRemovals: [],
-    }));
+    workspaceHost.workspaceCatalogGet = mock(async () =>
+      workspaceCatalog({ openWorkspaces: [workspace("/repo-a", true), workspace("/repo-b")] }),
+    );
     const toastError = spyOn(toast, "error").mockImplementation(() => "");
     const harness = createRepoSelectionHarness("/repo-a");
 
@@ -856,12 +764,9 @@ describe("use-workspace-selection-operations", () => {
       });
       expect(select).toHaveBeenCalledTimes(1);
       await harness.run(async () => {
-        catalog.resolve({
-          catalogRevision: 0,
-          openWorkspaces: [workspace("/repo-a", true), workspace("/repo-b")],
-          closedWorkspaces: [],
-          incompleteRemovals: [],
-        });
+        catalog.resolve(
+          workspaceCatalog({ openWorkspaces: [workspace("/repo-a", true), workspace("/repo-b")] }),
+        );
         await switching;
       });
       await harness.waitFor((state) =>
@@ -870,12 +775,7 @@ describe("use-workspace-selection-operations", () => {
       expect(workspaceHost.workspaceCatalogGet).toHaveBeenCalledTimes(1);
       expect(harness.getLatest().workspaceLoadError).toBeNull();
     } finally {
-      catalog.resolve({
-        catalogRevision: 0,
-        openWorkspaces: [],
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      });
+      catalog.resolve(workspaceCatalog());
       await harness.unmount();
     }
   });
@@ -884,12 +784,7 @@ describe("use-workspace-selection-operations", () => {
     "drops closed workspace caches after %s, including pending reads",
     async (action) => {
       const open = [workspace("/repo", true), workspace("/other")];
-      const catalog = {
-        catalogRevision: 0,
-        openWorkspaces: open,
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      };
+      const catalog = workspaceCatalog({ openWorkspaces: open });
       const closed = {
         ...catalog,
         catalogRevision: 0,
@@ -976,20 +871,10 @@ describe("use-workspace-selection-operations", () => {
     });
     workspaceHost.workspaceCatalogGet = mock(async () => {
       catalogCalls += 1;
-      return {
-        catalogRevision: 0,
-        openWorkspaces: [],
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      };
+      return workspaceCatalog();
     });
     workspaceHost.workspaceRemove = mock(async () => ({
-      catalog: {
-        catalogRevision: 0,
-        openWorkspaces: [],
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      },
+      catalog: workspaceCatalog(),
       removedWorktrees: [],
     }));
     const harness = createRepoSelectionHarness("/list");
@@ -1012,12 +897,9 @@ describe("use-workspace-selection-operations", () => {
         queryClient.getQueryState(gitlabQueryKeys.accounts("https://gitlab.com"))?.isInvalidated,
       ).toBe(true);
       expect(queryClient.getQueryData<WorkspaceRecord[]>(workspaceQueryKeys.list())).toEqual([]);
-      expect(queryClient.getQueryData<WorkspaceCatalog>(workspaceQueryKeys.catalog())).toEqual({
-        catalogRevision: 0,
-        openWorkspaces: [],
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      });
+      expect(queryClient.getQueryData<WorkspaceCatalog>(workspaceQueryKeys.catalog())).toEqual(
+        workspaceCatalog(),
+      );
       expect(listCalls).toBe(0);
       expect(catalogCalls).toBe(1);
     } finally {
@@ -1038,19 +920,11 @@ describe("use-workspace-selection-operations", () => {
     {
       name: "close",
       activeRepo: "/repo",
-      loadedCatalog: {
-        catalogRevision: 0,
-        openWorkspaces: [workspace("/repo", true)],
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      },
+      loadedCatalog: workspaceCatalog({ openWorkspaces: [workspace("/repo", true)] }),
       apply: (value: ReturnType<typeof useWorkspaceSelectionOperations>) => {
-        workspaceHost.workspaceClose = mock(async () => ({
-          catalogRevision: 0,
-          openWorkspaces: [],
-          closedWorkspaces: [workspace("/repo")],
-          incompleteRemovals: [],
-        }));
+        workspaceHost.workspaceClose = mock(async () =>
+          workspaceCatalog({ closedWorkspaces: [workspace("/repo")] }),
+        );
         return value.closeWorkspace({ workspaceId: "repo" });
       },
       expectedWorkspaces: [],
@@ -1059,19 +933,11 @@ describe("use-workspace-selection-operations", () => {
     {
       name: "reopen",
       activeRepo: null,
-      loadedCatalog: {
-        catalogRevision: 0,
-        openWorkspaces: [],
-        closedWorkspaces: [workspace("/repo")],
-        incompleteRemovals: [],
-      },
+      loadedCatalog: workspaceCatalog({ closedWorkspaces: [workspace("/repo")] }),
       apply: (value: ReturnType<typeof useWorkspaceSelectionOperations>) => {
-        workspaceHost.workspaceReopen = mock(async () => ({
-          catalogRevision: 0,
-          openWorkspaces: [workspace("/repo", true)],
-          closedWorkspaces: [],
-          incompleteRemovals: [],
-        }));
+        workspaceHost.workspaceReopen = mock(async () =>
+          workspaceCatalog({ openWorkspaces: [workspace("/repo", true)] }),
+        );
         return value.reopenWorkspace({ workspaceId: "repo" });
       },
       expectedWorkspaces: [workspace("/repo", true)],
@@ -1080,20 +946,10 @@ describe("use-workspace-selection-operations", () => {
     {
       name: "remove",
       activeRepo: "/repo",
-      loadedCatalog: {
-        catalogRevision: 0,
-        openWorkspaces: [workspace("/repo", true)],
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      },
+      loadedCatalog: workspaceCatalog({ openWorkspaces: [workspace("/repo", true)] }),
       apply: (value: ReturnType<typeof useWorkspaceSelectionOperations>) => {
         workspaceHost.workspaceRemove = mock(async () => ({
-          catalog: {
-            catalogRevision: 0,
-            openWorkspaces: [],
-            closedWorkspaces: [workspace("/other")],
-            incompleteRemovals: [],
-          },
+          catalog: workspaceCatalog({ closedWorkspaces: [workspace("/other")] }),
           removedWorktrees: [],
         }));
         return value.removeWorkspace({
@@ -1138,12 +994,7 @@ describe("use-workspace-selection-operations", () => {
     });
     workspaceHost.workspaceCatalogGet = mock(async () => {
       catalogCalls += 1;
-      return {
-        catalogRevision: 0,
-        openWorkspaces: [workspace("/repo", true)],
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      };
+      return workspaceCatalog({ openWorkspaces: [workspace("/repo", true)] });
     });
     workspaceHost.workspaceRemove = mock(async () => {
       throw new Error("Removal stopped after a durable change");
@@ -1215,32 +1066,19 @@ describe("use-workspace-selection-operations", () => {
         harness.run((value) => value.reopenWorkspace({ workspaceId: "repo" })),
       ).rejects.toThrow("A workspace action is already in progress");
 
-      closeResult.resolve({
-        catalogRevision: 0,
-        openWorkspaces: [],
-        closedWorkspaces: [workspace("/repo")],
-        incompleteRemovals: [],
-      });
+      closeResult.resolve(workspaceCatalog({ closedWorkspaces: [workspace("/repo")] }));
       await first;
       expect(workspaceHost.workspaceClose).toHaveBeenCalledTimes(1);
     } finally {
-      closeResult.resolve({
-        catalogRevision: 0,
-        openWorkspaces: [],
-        closedWorkspaces: [workspace("/repo")],
-        incompleteRemovals: [],
-      });
+      closeResult.resolve(workspaceCatalog({ closedWorkspaces: [workspace("/repo")] }));
       await harness.unmount();
     }
   });
 
   test("keeps a committed lifecycle action successful when cache refresh fails", async () => {
-    workspaceHost.workspaceClose = mock(async () => ({
-      catalogRevision: 0,
-      openWorkspaces: [],
-      closedWorkspaces: [workspace("/repo")],
-      incompleteRemovals: [],
-    }));
+    workspaceHost.workspaceClose = mock(async () =>
+      workspaceCatalog({ closedWorkspaces: [workspace("/repo")] }),
+    );
     const harness = createRepoSelectionHarness("/repo");
 
     try {

@@ -244,7 +244,6 @@ function renderHandoffApp({
                               isSwitchingBranch: false,
                               isLoadingBranches: false,
                               branchesError: null,
-                              refreshBranches: async () => {},
                               switchBranch: async () => {},
                             } as never
                           }

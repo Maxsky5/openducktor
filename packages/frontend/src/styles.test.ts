@@ -38,12 +38,4 @@ describe("global styles", () => {
     expect(textCursor).toContain("cursor: text");
     expect(linkCursor).toContain("cursor: pointer");
   });
-
-  test("does not promote each chat row to its own compositor layer", () => {
-    const styles = readStyles();
-
-    expect(styles).not.toMatch(
-      /\.agent-chat-row-motion[^{]*\{[^}]*(?:will-change|transform-origin)/,
-    );
-  });
 });

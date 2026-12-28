@@ -1,10 +1,6 @@
 import { type PropsWithChildren, type ReactElement, useMemo } from "react";
 import { SessionHistoryPreloadProvider } from "./providers/session-history-preload-provider";
-import type { RemoteAccessBridge } from "@openducktor/contracts";
-import type {
-  DocumentStateContextValue,
-  TasksStateContextValue,
-} from "@openducktor/frontend-core/types/state-slices";
+import type { TasksStateContextValue } from "@openducktor/frontend-core/types/state-slices";
 import type {
   ActiveWorkspace,
   AgentOperationsContextValue,
@@ -15,7 +11,6 @@ import type {
 } from "@/types/state-slices";
 import { createAgentRuntimeServices } from "@openducktor/frontend-core/sessions/agent-runtime-services";
 import {
-  DocumentStateContext,
   TasksStateContext,
   useActiveWorkspaceContext,
   useRequiredContext,
@@ -24,9 +19,9 @@ import {
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import {
   ChecksStateContext,
-  useWorkspaceBranchStateContext,
-  useWorkspacePresenceContext,
   useWorkspaceStateContext,
+  WorkspaceBranchStateContext,
+  WorkspacePresenceContext,
 } from "./app-state-contexts";
 import {
   useAgentOperationsContext,
@@ -49,15 +44,7 @@ import { WorkspaceActivityProvider } from "@openducktor/frontend-core/app-state/
 import { TerminalActivityProvider } from "./providers/terminal-activity-provider";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { RemoteAccessProvider } from "./remote-access-provider";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
-
-export function ShellStateProvider({
-  children,
-  remoteAccess,
-}: PropsWithChildren<{ remoteAccess: RemoteAccessBridge | undefined }>): ReactElement {
-  return <RemoteAccessProvider bridge={remoteAccess}>{children}</RemoteAccessProvider>;
-}
 
 export function AppStateProvider({ children }: PropsWithChildren): ReactElement {
   const queryClient = useQueryClient();
@@ -108,10 +95,10 @@ export function AppStateProvider({ children }: PropsWithChildren): ReactElement 
 export const useWorkspaceState = (): WorkspaceStateContextValue => useWorkspaceStateContext();
 
 export const useWorkspaceBranchState = (): WorkspaceBranchStateContextValue =>
-  useWorkspaceBranchStateContext();
+  useRequiredContext(WorkspaceBranchStateContext, "useWorkspaceBranchState");
 
 export const useWorkspacePresence = (): WorkspacePresenceContextValue =>
-  useWorkspacePresenceContext();
+  useRequiredContext(WorkspacePresenceContext, "useWorkspacePresence");
 
 /**
  * The open workspaces and the selected one, without the branch and loading state of
@@ -128,9 +115,6 @@ export const useChecksState = (): ChecksStateContextValue =>
 
 export const useTasksState = (): TasksStateContextValue =>
   useRequiredContext(TasksStateContext, "useTasksState");
-
-export const useDocumentState = (): DocumentStateContextValue =>
-  useRequiredContext(DocumentStateContext, "useDocumentState");
 
 export const useAgentOperations = (): AgentOperationsContextValue => useAgentOperationsContext();
 

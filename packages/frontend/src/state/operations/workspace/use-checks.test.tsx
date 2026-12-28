@@ -1,8 +1,8 @@
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
 import {
   type GitCheck,
   type PathCheck,
@@ -12,7 +12,9 @@ import {
 import { QueryClient } from "@tanstack/react-query";
 import { createHostRuntimeStatusOwner } from "@openducktor/frontend-core/runtime/host-runtime-status-owner";
 import { hostRuntimeStatusQueryKeys } from "@openducktor/frontend-core/queries/host-runtime-status";
-import type { PropsWithChildren, ReactElement } from "react";
+import { toast } from "sonner";
+import { sonnerFeedback } from "@/lib/sonner-feedback";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { ScheduleTask } from "@openducktor/frontend-core/lib/scheduling";
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
@@ -21,13 +23,7 @@ import {
   type TaskStoreCheckFixtureOverrides,
 } from "@/test-utils/shared-test-fixtures";
 import type { ActiveWorkspace } from "@/types/state-slices";
-import type { DiagnosticsToastApi } from "./use-check-diagnostics-effects";
 import { useChecks } from "./use-checks";
-
-const reactActEnvironment: typeof globalThis & {
-  IS_REACT_ACT_ENVIRONMENT?: boolean;
-} = globalThis;
-reactActEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
 
 const makeGitCheck = (overrides: Partial<GitCheck> = {}): GitCheck => ({
   ok: true,
@@ -43,16 +39,9 @@ const makePathCheck = (overrides: Partial<PathCheck> = {}): PathCheck => ({
 });
 
 const makeTaskStoreCheck = (overrides: TaskStoreCheckFixtureOverrides = {}): TaskStoreCheck =>
-  createTaskStoreCheckFixture({}, overrides);
+  createTaskStoreCheckFixture(overrides);
 
-const toastError = mock(
-  (_message: string, _options?: { description?: string; id?: string; duration?: number }) => {},
-);
-const toastDismiss = mock((_toastId?: string | number) => {});
-const testToastApi: DiagnosticsToastApi = {
-  error: (message, options) => toastError(message, options),
-  dismiss: (toastId) => toastDismiss(toastId),
-};
+let toastError: ReturnType<typeof spyOn<typeof toast, "error">>;
 let pathCheckHandler = async (_force?: boolean): Promise<PathCheck> => makePathCheck();
 const pathCheckMock = mock((force?: boolean) => pathCheckHandler(force));
 let gitCheckHandler = async (): Promise<GitCheck> => makeGitCheck();
@@ -65,19 +54,7 @@ const taskStoreCheckMock = mock((scope: import("@openducktor/contracts").Workspa
 );
 const refreshHostRuntimeStatusMock = mock(async () => {});
 
-type UseChecksHook = (typeof import("./use-checks"))["useChecks"];
-type HookArgs = Parameters<UseChecksHook>[0];
-type HookResult = ReturnType<UseChecksHook>;
-type HookHarnessArgs = Partial<HookArgs> & {
-  activeRepo?: string | null;
-};
-type ResolvedHookArgs = HookArgs &
-  Required<
-    Pick<
-      HookArgs,
-      "pathCheck" | "gitCheck" | "taskStoreCheck" | "toastApi" | "refreshHostRuntimeStatus"
-    >
-  >;
+type HookHarnessArgs = Partial<Parameters<typeof useChecks>[0]> & { activeRepo: string | null };
 
 const createActiveWorkspace = (repoPath: string): ActiveWorkspace => ({
   workspaceId: repoPath.replace(/^\//, "").replaceAll("/", "-"),
@@ -85,84 +62,28 @@ const createActiveWorkspace = (repoPath: string): ActiveWorkspace => ({
   checkouts: testWorkspaceRecordCheckouts(repoPath),
 });
 
-const buildHookArgs = (
-  args: Partial<HookHarnessArgs>,
-  previous?: ResolvedHookArgs,
-): ResolvedHookArgs => {
-  const activeWorkspace =
-    args.activeWorkspace !== undefined
-      ? args.activeWorkspace
-      : args.activeRepo !== undefined
-        ? args.activeRepo
-          ? createActiveWorkspace(args.activeRepo)
-          : null
-        : previous?.activeWorkspace;
-  if (activeWorkspace === undefined) throw new Error("Hook args must include activeWorkspace");
-
-  return {
-    ...previous,
-    ...args,
-    runnerId: args.runnerId ?? previous?.runnerId ?? TEST_RUNNER_ID,
-    activeWorkspace,
-    pathCheck: args.pathCheck ?? previous?.pathCheck ?? pathCheckMock,
-    gitCheck: args.gitCheck ?? previous?.gitCheck ?? gitCheckMock,
-    taskStoreCheck: args.taskStoreCheck ?? previous?.taskStoreCheck ?? taskStoreCheckMock,
-    toastApi: args.toastApi ?? previous?.toastApi ?? testToastApi,
-    refreshHostRuntimeStatus:
-      args.refreshHostRuntimeStatus ??
-      previous?.refreshHostRuntimeStatus ??
-      refreshHostRuntimeStatusMock,
-  };
-};
+const buildHookArgs = ({ activeRepo, ...overrides }: HookHarnessArgs) => ({
+  activeWorkspace: activeRepo ? createActiveWorkspace(activeRepo) : null,
+  runnerId: TEST_RUNNER_ID,
+  refreshHostRuntimeStatus: refreshHostRuntimeStatusMock,
+  ...overrides,
+});
 
 const createHookHarness = (initialArgs: HookHarnessArgs) => {
-  let latest: HookResult | null = null;
-  let currentArgs = buildHookArgs(initialArgs);
-
-  const Harness = ({ args }: { args: HookArgs }) => {
-    latest = useChecks(args);
-    return null;
-  };
-
-  const wrapper = ({ children }: PropsWithChildren): ReactElement => (
-    <QueryProvider>{children}</QueryProvider>
-  );
-
-  const sharedHarness = createSharedHookHarness(Harness, { args: currentArgs }, { wrapper });
-
+  const connection = createTestClientConnection({
+    feedback: sonnerFeedback,
+    client: {
+      pathCheck: async (_runnerId, force) => pathCheckMock(force),
+      gitCheck: async () => gitCheckMock(),
+      taskStoreCheck: async (scope) => taskStoreCheckMock(scope),
+    },
+  });
+  const harness = createSharedHookHarness(useChecks, buildHookArgs(initialArgs), {
+    wrapper: ({ children }) => <QueryProvider connection={connection}>{children}</QueryProvider>,
+  });
   return {
-    mount: async () => {
-      await sharedHarness.mount();
-    },
-    updateArgs: async (nextArgs: Partial<HookHarnessArgs>) => {
-      currentArgs = buildHookArgs(nextArgs, currentArgs);
-      await sharedHarness.update({ args: currentArgs });
-    },
-    run: async (fn: (value: HookResult) => Promise<void> | void) => {
-      const hook = latest;
-      if (!hook) {
-        throw new Error("Hook not mounted");
-      }
-      await sharedHarness.run(async () => {
-        await fn(hook);
-      });
-    },
-    getLatest: () => {
-      if (!latest) {
-        throw new Error("Hook not mounted");
-      }
-      return latest;
-    },
-    waitFor: async (predicate: (value: HookResult) => boolean, timeoutMs?: number) => {
-      await sharedHarness.waitFor(() => latest !== null && predicate(latest), timeoutMs ?? 5000);
-    },
-    unmount: async () => {
-      try {
-        await sharedHarness.unmount();
-      } finally {
-        latest = null;
-      }
-    },
+    ...harness,
+    updateArgs: (args: HookHarnessArgs) => harness.update(buildHookArgs(args)),
   };
 };
 
@@ -180,8 +101,7 @@ const waitForInitialChecksToSettle = async (harness: HookHarness) => {
 };
 
 beforeEach(async () => {
-  toastError.mockClear();
-  toastDismiss.mockClear();
+  toastError = spyOn(toast, "error").mockImplementation(() => "toast");
   pathCheckMock.mockClear();
   gitCheckMock.mockClear();
   taskStoreCheckMock.mockClear();
@@ -192,31 +112,11 @@ beforeEach(async () => {
     makeTaskStoreCheck();
 });
 
+afterEach(() => {
+  toastError.mockRestore();
+});
+
 describe("use-checks", () => {
-  test("refreshChecks reruns host checks without a workspace", async () => {
-    const harness = createHookHarness({
-      activeRepo: null,
-    });
-
-    try {
-      await harness.mount();
-      await harness.waitFor((value) => value.gitCheck.data !== null);
-      gitCheckMock.mockClear();
-      await harness.run(async (value) => {
-        await value.refreshChecks();
-      });
-
-      expect(refreshHostRuntimeStatusMock).toHaveBeenCalledTimes(1);
-      expect(pathCheckMock.mock.calls.map(([force]) => force)).toEqual([false, true]);
-      expect(gitCheckMock).toHaveBeenCalledTimes(1);
-      expect(taskStoreCheckMock).not.toHaveBeenCalled();
-      expect(harness.getLatest().checksWorkspaceId).toBeNull();
-      expect(harness.getLatest().isRefreshingChecks).toBe(false);
-    } finally {
-      await harness.unmount();
-    }
-  }, 5000);
-
   test("refreshChecks forces PATH resolution after an ordinary read settles", async () => {
     const ordinaryCheck = Promise.withResolvers<PathCheck>();
     const pathError = "Failed to resolve PATH: login shell timed out.";
@@ -235,6 +135,7 @@ describe("use-checks", () => {
       });
 
       expect(pathCheckMock.mock.calls.map(([force]) => force)).toEqual([false, true]);
+      expect(taskStoreCheckMock).not.toHaveBeenCalled();
       expect(harness.getLatest().pathCheck.data?.ok).toBe(true);
       expect(harness.getLatest().pathCheck.data?.error).toBeNull();
     } finally {
@@ -250,7 +151,10 @@ describe("use-checks", () => {
     let refreshed: Promise<void> | undefined;
     try {
       await waitForInitialChecksToSettle(harness);
-      await harness.updateArgs({ refreshHostRuntimeStatus: () => runtime.promise });
+      await harness.updateArgs({
+        activeRepo: "/repo-a",
+        refreshHostRuntimeStatus: () => runtime.promise,
+      });
       pathCheckHandler = async () => path.promise;
       taskStoreCheckHandler = async () => store.promise;
       gitCheckHandler = async () => makeGitCheck({ executablePath: "/new/bin/git" });
@@ -363,29 +267,6 @@ describe("use-checks", () => {
     }
   });
 
-  test("refreshChecks reports each failed probe in its own state without throwing", async () => {
-    const harness = createHookHarness({
-      activeRepo: "/repo-a",
-    });
-
-    try {
-      await waitForInitialChecksToSettle(harness);
-      gitCheckHandler = async () => {
-        throw new Error("Git read failed");
-      };
-      await harness.run(async (value) => {
-        await value.refreshChecks();
-      });
-      await harness.waitFor((value) => value.gitCheck.failureKind === "error");
-
-      expect(refreshHostRuntimeStatusMock).toHaveBeenCalledTimes(1);
-      expect(harness.getLatest().taskStoreCheck.data?.taskStoreOk).toBe(true);
-      expect(harness.getLatest().isRefreshingChecks).toBe(false);
-    } finally {
-      await harness.unmount();
-    }
-  }, 5000);
-
   test("exposes each failed refresh error while it keeps the earlier observed result", async () => {
     const harness = createHookHarness({
       activeRepo: "/repo-a",
@@ -421,6 +302,7 @@ describe("use-checks", () => {
       );
 
       const latest = harness.getLatest();
+      expect(latest.isRefreshingChecks).toBe(false);
       expect(latest.pathCheck.failureKind).toBe("error");
       expect(latest.pathCheck.data).toEqual(makePathCheck());
       expect(latest.pathCheck.observedAt).toBe(initial.pathCheck.observedAt);

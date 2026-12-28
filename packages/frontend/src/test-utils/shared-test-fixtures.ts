@@ -136,15 +136,7 @@ export const createWorkspaceStateFixture = (
     },
     selectWorkspace: async () => {},
     reorderWorkspaces: async () => {},
-    refreshBranches: async () => {},
     switchBranch: async () => {},
-    loadRepoSettings: async () => {
-      throw new Error("loadRepoSettings is not configured for this test.");
-    },
-    detectGithubRepository: async () => null,
-    previewSettingsSnapshotRuntime: async () => {
-      throw new Error("previewSettingsSnapshotRuntime is not configured for this test.");
-    },
     saveSettingsSnapshot: async () => savedSettingsResult(),
     ...overrides,
   };

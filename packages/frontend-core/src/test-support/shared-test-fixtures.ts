@@ -449,22 +449,10 @@ const toAgentSessionFixtureMessages = (
   return structuredClone(createSessionMessagesFixture(externalSessionId, messages));
 };
 
-const assertCanonicalAgentSessionFixtureInput = (input: AgentSessionFixtureOverrides): void => {
-  for (const legacyField of ["taskId", "role"] as const) {
-    if (Object.hasOwn(input, legacyField)) {
-      throw new Error(
-        `Agent session fixture overrides must declare sessionAssociation instead of ${legacyField}.`,
-      );
-    }
-  }
-};
-
 export const createAgentSessionFixture = (
   defaults: AgentSessionFixtureOverrides = {},
   overrides: AgentSessionFixtureOverrides = {},
 ): AgentSessionState => {
-  assertCanonicalAgentSessionFixtureInput(defaults);
-  assertCanonicalAgentSessionFixtureInput(overrides);
   const { messages: defaultMessages, ...defaultSession } = defaults;
   const { messages: overrideMessages, ...overrideSession } = overrides;
   const externalSessionId =

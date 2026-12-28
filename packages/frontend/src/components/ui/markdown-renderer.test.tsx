@@ -1,5 +1,5 @@
 import { withShellPlatform } from "@/test-utils/focused-fixture";
-import { IsolatedMarkdownWrapper } from "@/test-utils/isolated-markdown-wrapper";
+import { QueryProvider } from "@/test-utils/query-provider";
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { fireEvent, render as renderView, waitFor, within } from "@testing-library/react";
 import { StrictMode, type ReactNode } from "react";
@@ -13,7 +13,7 @@ import { closeLinkMenu, linkMenuRequest, type ViewportBox } from "@/lib/link-ope
 
 await loadMarkdownModules();
 
-const render = (element: ReactNode) => renderView(element, { wrapper: IsolatedMarkdownWrapper });
+const render = (element: ReactNode) => renderView(element, { wrapper: QueryProvider });
 
 const TASK_ASSET_CONTEXT = {
   workspaceId: "9f66372b-e956-47f4-af2f-77e0df2ad4e1",

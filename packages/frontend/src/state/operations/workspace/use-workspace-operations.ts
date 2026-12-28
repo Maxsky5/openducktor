@@ -1,16 +1,24 @@
 import { useCallback, useState } from "react";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import type { ActiveWorkspace } from "@/types/state-slices";
-import { useWorkspaceBranchOperations } from "./use-workspace-branch-operations";
+import {
+  type UseWorkspaceBranchOperationsResult,
+  useWorkspaceBranchOperations,
+} from "./use-workspace-branch-operations";
 import { useWorkspaceBranchProbe } from "./use-workspace-branch-probe";
-import { useWorkspaceSelectionOperations } from "./use-workspace-selection-operations";
-import type { UseWorkspaceOperationsResult } from "./workspace-operations-types";
+import {
+  type UseWorkspaceSelectionOperationsResult,
+  useWorkspaceSelectionOperations,
+} from "./use-workspace-selection-operations";
 
 type UseWorkspaceOperationsArgs = {
   activeWorkspace: ActiveWorkspace | null;
   setActiveWorkspace: (workspace: ActiveWorkspace | null) => void;
   clearTaskData: () => void;
 };
+
+type UseWorkspaceOperationsResult = UseWorkspaceSelectionOperationsResult &
+  UseWorkspaceBranchOperationsResult & { branchSyncDegraded: boolean };
 
 export function useWorkspaceOperations({
   activeWorkspace,
@@ -38,42 +46,16 @@ export function useWorkspaceOperations({
     [],
   );
 
-  const {
-    branches,
-    activeBranch,
-    isLoadingBranches,
-    isSwitchingBranch,
-    refreshBranches,
-    switchBranch,
-    clearBranchData,
-  } = useWorkspaceBranchOperations({
+  const branchOperations = useWorkspaceBranchOperations({
     activeWorkspace,
     updateBranchSyncDegradedForWorkspace,
   });
 
-  const {
-    workspaces,
-    closedWorkspaces,
-    incompleteRemovals,
-    hasLoadedWorkspaceList,
-    workspaceRecordsAreCurrent,
-    isLoadingWorkspaces,
-    workspaceLoadError,
-    isSwitchingWorkspace,
-    refreshWorkspaces,
-    commitWorkspaceProviderSetup,
-    selectWorkspace,
-    closeWorkspace,
-    removeWorkspace,
-    reopenWorkspace,
-    resolveWorkspacePath,
-    reorderWorkspaces,
-    applyWorkspaceRecords,
-  } = useWorkspaceSelectionOperations({
+  const selectionOperations = useWorkspaceSelectionOperations({
     activeWorkspace,
     setActiveWorkspace,
     clearTaskData,
-    clearBranchData,
+    clearBranchData: branchOperations.clearBranchData,
   });
 
   const branchSyncDegraded =
@@ -83,37 +65,11 @@ export function useWorkspaceOperations({
 
   useWorkspaceBranchProbe({
     activeCheckout,
-    isSwitchingWorkspace,
-    isLoadingBranches,
-    isSwitchingBranch,
+    isSwitchingWorkspace: selectionOperations.isSwitchingWorkspace,
+    isLoadingBranches: branchOperations.isLoadingBranches,
+    isSwitchingBranch: branchOperations.isSwitchingBranch,
     setBranchSyncDegraded: updateBranchSyncDegradedForWorkspace,
   });
 
-  return {
-    workspaces,
-    closedWorkspaces,
-    incompleteRemovals,
-    hasLoadedWorkspaceList,
-    workspaceRecordsAreCurrent,
-    isLoadingWorkspaces,
-    workspaceLoadError,
-    branches,
-    activeBranch,
-    isSwitchingWorkspace,
-    isLoadingBranches,
-    isSwitchingBranch,
-    branchSyncDegraded,
-    refreshWorkspaces,
-    commitWorkspaceProviderSetup,
-    selectWorkspace,
-    closeWorkspace,
-    removeWorkspace,
-    reopenWorkspace,
-    resolveWorkspacePath,
-    reorderWorkspaces,
-    refreshBranches,
-    switchBranch,
-    clearBranchData,
-    applyWorkspaceRecords,
-  };
+  return { ...selectionOperations, ...branchOperations, branchSyncDegraded };
 }

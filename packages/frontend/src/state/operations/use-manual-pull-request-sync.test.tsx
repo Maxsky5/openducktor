@@ -31,9 +31,6 @@ describe("manual pull request sync", () => {
       });
       expect(harness.getLatest().pendingScope).toEqual(scope);
       expect(latestToast("captured scope")).toMatchObject({ type: "loading", dismissible: false });
-      scope.label = "changed scope";
-      scope.targets[1]!.workspaceId = "Changed";
-      scope.targets[1]!.workspaceName = "Renamed";
       await harness.update({});
       await harness.run((operation) =>
         operation.sync({ kind: "all", label: "after navigation", targets: [target("Other")] }),

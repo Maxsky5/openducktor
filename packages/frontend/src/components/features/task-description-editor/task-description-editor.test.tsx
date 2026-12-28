@@ -1,4 +1,4 @@
-import { IsolatedMarkdownWrapper } from "@/test-utils/isolated-markdown-wrapper";
+import { QueryProvider } from "@/test-utils/query-provider";
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import {
@@ -14,7 +14,7 @@ import { createIntersectionObserverTestDriver } from "@/test-utils/intersection-
 import TaskDescriptionEditor from "./task-description-editor";
 import { preloadVisualEditor } from "./task-description-visual-editor-loader";
 
-const render = (element: ReactNode) => renderView(element, { wrapper: IsolatedMarkdownWrapper });
+const render = (element: ReactNode) => renderView(element, { wrapper: QueryProvider });
 const intersectionObserver = createIntersectionObserverTestDriver();
 
 const EDITOR_WAIT_TIMEOUT_MS = 3_000;

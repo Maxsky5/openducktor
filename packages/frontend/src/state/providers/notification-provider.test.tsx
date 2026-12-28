@@ -24,12 +24,14 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
-import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { WorkspaceStateContext } from "../app-state-contexts";
 import { useNotificationContext } from "../notifications/notification-context";
 import { NotificationProvider } from "./notification-provider";
 import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/test-support";
-import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
+import {
+  createWorkspaceRecordFixture,
+  createWorkspaceStateFixture,
+} from "@/test-utils/shared-test-fixtures";
 
 test("startup feedback suppresses only its in-app Started toast through publication echoes", async () => {
   const settings = createSpecPlanBuildNotificationSettings();
@@ -77,9 +79,8 @@ test("startup feedback suppresses only its in-app Started toast through publicat
       },
     }),
   });
-  const workspace = createWorkspaceState();
   const record = createWorkspaceRecordFixture();
-  workspace.workspaces = [record];
+  const workspace = createWorkspaceStateFixture({ workspaces: [record] });
   const wrapper = ({ children }: PropsWithChildren) => (
     <ShellPlatformContext value={shellPlatform}>
       <ClientConnectionProvider connection={connection}>
@@ -266,7 +267,7 @@ const createHarness = (
       },
     }),
   });
-  const workspace = createWorkspaceState();
+  const workspace = createWorkspaceStateFixture({ workspaces: [], activeWorkspace: null });
   const wrapper = ({ children }: PropsWithChildren) => (
     <ShellPlatformContext value={shellPlatform}>
       <ClientConnectionProvider connection={connection}>
@@ -319,33 +320,3 @@ const createHarness = (
     },
   };
 };
-
-const unused = async (): Promise<never> => {
-  throw new Error("Unexpected workspace operation.");
-};
-
-const createWorkspaceState = (): WorkspaceStateContextValue => ({
-  isSwitchingWorkspace: false,
-  isLoadingBranches: false,
-  isSwitchingBranch: false,
-  branchSyncDegraded: false,
-  workspaces: [],
-  closedWorkspaces: [],
-  incompleteRemovals: [],
-  activeWorkspace: null,
-  branches: [],
-  activeBranch: null,
-  commitWorkspaceProviderSetup: unused,
-  selectWorkspace: unused,
-  closeWorkspace: unused,
-  removeWorkspace: unused,
-  reopenWorkspace: unused,
-  resolveWorkspacePath: unused,
-  reorderWorkspaces: unused,
-  refreshBranches: unused,
-  switchBranch: unused,
-  loadRepoSettings: unused,
-  detectGithubRepository: unused,
-  saveSettingsSnapshot: unused,
-  previewSettingsSnapshotRuntime: unused,
-});

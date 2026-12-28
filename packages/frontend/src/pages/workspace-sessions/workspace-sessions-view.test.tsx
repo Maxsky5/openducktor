@@ -107,6 +107,7 @@ import * as draftView from "./workspace-session-draft-view";
 import { useActiveWorkspace } from "@/state/app-state-provider";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { SessionsPage } from "@/pages/sessions/sessions-page";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import * as terminalMount from "@/features/terminals/terminal-viewport-mount";
 import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
@@ -139,21 +140,13 @@ afterEach(() => {
   viewportStub.mockRestore();
 });
 
-const sessionRecord = (id: string): WorkspaceSession => ({
-  id,
-  runtimeKind: "opencode",
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: `native-${id}`,
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: id,
-  targetBranch: null,
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: null,
-});
+const sessionRecord = (id: string): WorkspaceSession =>
+  workspaceSessionRecord(id, {
+    runtimeKind: "opencode",
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    generatedTitle: null,
+    manualTitle: id,
+  });
 
 const worktreeRecord = (id: string): WorkspaceSession => ({
   ...sessionRecord(id),
@@ -331,33 +324,16 @@ test("a failed chat-list refresh keeps the selected chat and its draft mounted",
     workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
   };
   const workspaceId = crypto.randomUUID();
-  function RefetchChats() {
-    const client = useQueryClient();
-    return (
-      <button
-        type="button"
-        onClick={() =>
-          void client.refetchQueries({
-            queryKey: workspaceSessionQueryKeys.list(workspaceId, false),
-          })
-        }
-      >
-        Refetch chats
-      </button>
-    );
-  }
-  const view = renderSessions(
-    hostClient,
-    undefined,
-    "/chats?session=First",
-    workspaceId,
-    <RefetchChats />,
-  );
+  const view = renderSessions(hostClient, undefined, "/chats?session=First", workspaceId);
   try {
     const draft = await view.findByLabelText("Draft for First", {}, { timeout: 3_000 });
     fireEvent.change(draft, { target: { value: "Unsaved draft" } });
     failReads = true;
-    fireEvent.click(view.getByRole("button", { name: "Refetch chats" }));
+    await act(async () => {
+      void view.queryClient.refetchQueries({
+        queryKey: workspaceSessionQueryKeys.list(workspaceId, false),
+      });
+    });
 
     await view.findByText(
       "Could not refresh sessions: Workspace database unavailable",
@@ -448,68 +424,22 @@ function RouteControls() {
   );
 }
 
-function SessionMetadataControls({ workspaceId }: { workspaceId: string }) {
-  const client = useQueryClient();
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() =>
-          updateWorkspaceSessionQueries(client, workspaceId, {
-            ...sessionRecord("Draft"),
-            externalSessionId: null,
-            createdAt: 2000,
-            updatedAt: 2000,
-          })
-        }
-      >
-        Add draft fixture
-      </button>
-      <button
-        type="button"
-        onClick={() =>
-          updateWorkspaceSessionQueries(client, workspaceId, {
-            ...sessionRecord("First"),
-            updatedAt: 3000,
-          })
-        }
-      >
-        Update first fixture
-      </button>
-      <button
-        type="button"
-        onClick={() =>
-          updateWorkspaceSessionQueries(client, workspaceId, {
-            ...sessionRecord("Draft"),
-            createdAt: 2000,
-            updatedAt: 4000,
-          })
-        }
-      >
-        Start draft fixture
-      </button>
-    </>
-  );
-}
-
 test("metadata updates and new drafts keep the selected conversation", async () => {
   const workspaceId = crypto.randomUUID();
   const hostClient: Partial<HostClient> = {
     workspaceSessionListActive: async () => [sessionRecord("First"), sessionRecord("Second")],
     workspaceGetSettingsSnapshot: () => new Promise(() => {}),
   };
-  const view = renderSessions(
-    hostClient,
-    undefined,
-    "/chats?session=Second",
-    workspaceId,
-    <SessionMetadataControls workspaceId={workspaceId} />,
-  );
+  const view = renderSessions(hostClient, undefined, "/chats?session=Second", workspaceId);
   try {
     await view.findByRole("heading", { name: "Second", level: 2 });
-    for (const action of ["Add draft fixture", "Update first fixture", "Start draft fixture"]) {
-      fireEvent.click(view.getByRole("button", { name: action }));
-      await act(async () => {});
+    const draft = { ...sessionRecord("Draft"), createdAt: 2000 };
+    for (const record of [
+      { ...draft, externalSessionId: null, updatedAt: 2000 },
+      { ...sessionRecord("First"), updatedAt: 3000 },
+      { ...draft, updatedAt: 4000 },
+    ]) {
+      await act(async () => updateWorkspaceSessionQueries(view.queryClient, workspaceId, record));
       expect(view.getByRole("heading", { name: "Second", level: 2 })).toBeTruthy();
       expect(view.getByTestId("session-url").textContent).toBe("/chats?session=Second");
     }
@@ -665,10 +595,9 @@ async function clickAndSettle(
 
 async function renderLoadedSessionRoute(
   reads: Pick<HostClient, "workspaceSessionListActive" | "workspaceGetSettingsSnapshot">,
-  url = "/chats",
-  workspaceId?: string,
+  url: string,
 ) {
-  const view = renderSessions(reads, undefined, url, workspaceId);
+  const view = renderSessions(reads, undefined, url);
   await act(async () => {
     await Promise.all([
       view.queryClient.ensureQueryData(workspaceSessionListQueryOptions(view.workspaceId)),
@@ -736,7 +665,7 @@ function TestWorkspaceScope({
 
 function ActiveWorkspaceSessions() {
   const workspace = useActiveWorkspace();
-  return workspace ? <WorkspaceSessionsPage workspace={workspace} isWorkspaceReady /> : null;
+  return workspace ? <WorkspaceSessionsPage workspace={workspace} /> : null;
 }
 
 function createChatTerminalClient(
@@ -769,11 +698,11 @@ test.each(["Archive session", "Rename session", "Session actions"] as const)(
     }));
     const first = workspaces[0]!;
     const other = workspaces[1]!;
-    const records = [sessionRecord("First")];
     const chatList = Promise.withResolvers<WorkspaceSession[]>();
     const archives: WorkspaceSessionArchiveInput[] = [];
     const hostClient = createChatTerminalClient(
-      async (workspaceId) => (workspaceId === other.workspaceId ? chatList.promise : records),
+      async (workspaceId) =>
+        workspaceId === other.workspaceId ? chatList.promise : [sessionRecord("First")],
       {
         workspaceSessionArchive: async (input) => {
           archives.push(input);
@@ -782,7 +711,7 @@ test.each(["Archive session", "Rename session", "Session actions"] as const)(
         terminalList: async () => ({ hostInstanceId: "host", revision: 1, terminals: [] }),
       },
     );
-    const firstUrl = `/sessions?workspace=${first.workspaceId}&kind=workspace${records.length ? "&session=First" : ""}`;
+    const firstUrl = `/sessions?workspace=${first.workspaceId}&kind=workspace&session=First`;
     const otherUrl = `/sessions?workspace=${other.workspaceId}&kind=workspace&session=Other`;
     const view = renderSessions(
       hostClient,
@@ -800,9 +729,8 @@ test.each(["Archive session", "Rename session", "Session actions"] as const)(
     frames.install();
     try {
       await settleReads(view.queryClient);
-      const heading = records.length ? "First" : "Workspace session";
-      await view.findByRole("heading", { name: heading });
-      const draft = records.length ? await view.findByLabelText("Chat draft") : null;
+      await view.findByRole("heading", { name: "First" });
+      const draft = await view.findByLabelText("Chat draft");
       const back = view.getByRole("button", { name: "Back" });
       const forward = view.getByRole("button", { name: "Forward" });
       const openDialog = async () => {
@@ -823,15 +751,15 @@ test.each(["Archive session", "Rename session", "Session actions"] as const)(
       expect(view.getByTestId("session-url").textContent).toBe(otherUrl);
       expect(dialog.isConnected).toBe(false);
       expect(view.queryAllByRole("dialog").length).toBe(0);
-      if (draft) expect(draft.isConnected).toBe(true);
+      expect(draft.isConnected).toBe(true);
       expect(archives).toHaveLength(0);
 
       await frames.flushFrames();
       await act(async () => fireEvent.click(forward));
       await frames.flushFrames();
       expect(view.queryAllByRole("dialog").length).toBe(0);
-      await view.findByRole("heading", { name: heading });
-      if (draft) expect(view.getByLabelText("Chat draft") === draft).toBe(true);
+      await view.findByRole("heading", { name: "First" });
+      expect(view.getByLabelText("Chat draft") === draft).toBe(true);
 
       if (dialogName === "Archive session") {
         // The archive target belongs to the kept Workspace view. It also clears before paint.
@@ -841,7 +769,7 @@ test.each(["Archive session", "Rename session", "Session actions"] as const)(
         await act(async () => fireEvent.click(forward));
         await frames.flushFrames();
         expect(view.queryAllByRole("dialog").length).toBe(0);
-        await view.findByRole("heading", { name: heading });
+        await view.findByRole("heading", { name: "First" });
         expect(archives).toHaveLength(0);
       }
     } finally {
@@ -870,11 +798,6 @@ test("returning after background archive and toast dismissal leaves the archived
   const requests: WorkspaceSessionArchiveInput[] = [];
   let publishProgress: ((event: BackgroundOperationProgressEvent) => void) | undefined;
   let firstActive = [sessionRecord("First")];
-  let cache: QueryClient | null = null;
-  function CaptureCache() {
-    cache = useQueryClient();
-    return null;
-  }
   const hostClient = createChatTerminalClient(
     async (workspaceId) => (workspaceId === other.workspaceId ? chatList.promise : firstActive),
     {
@@ -890,7 +813,7 @@ test("returning after background archive and toast dismissal leaves the archived
     undefined,
     [otherUrl, `/sessions?workspace=${first.workspaceId}&kind=workspace&session=First`],
     first.workspaceId,
-    <CaptureCache />,
+    null,
     null,
     {
       workspaces,
@@ -936,7 +859,7 @@ test("returning after background archive and toast dismissal leaves the archived
     });
     await waitFor(() =>
       expect(
-        cache?.getQueryData<WorkspaceSession[]>(
+        view.queryClient.getQueryData<WorkspaceSession[]>(
           workspaceSessionQueryKeys.list(first.workspaceId, false),
         ),
       ).toEqual([]),
@@ -1169,12 +1092,7 @@ test("a removed chat loses its terminal viewport and pane", async () => {
       undefined,
       `/sessions?workspace=${workspaceId}&kind=workspace`,
       workspaceId,
-      <RemoveChat
-        workspaceId={workspaceId}
-        onRemove={() => {
-          records = [sessionRecord("Second")];
-        }}
-      />,
+      null,
       null,
       { viaSessionsPage: true },
     ),
@@ -1185,7 +1103,10 @@ test("a removed chat loses its terminal viewport and pane", async () => {
     );
     const first = view.container.querySelector("[data-terminal-viewport]");
     const draft = view.getByTestId("First draft");
-    await act(async () => fireEvent.click(view.getByRole("button", { name: "Remove first chat" })));
+    await act(async () => {
+      records = [sessionRecord("Second")];
+      view.queryClient.setQueryData(workspaceSessionQueryKeys.list(workspaceId, false), records);
+    });
     await act(async () => fireEvent.click(view.getByRole("link", { name: "Open second chat" })));
     await waitFor(() =>
       expect(view.getByRole("heading", { name: "Second", level: 2 })).toBeTruthy(),
@@ -1199,22 +1120,6 @@ test("a removed chat loses its terminal viewport and pane", async () => {
     view.unmount();
   }
 }, 5_000);
-
-function RemoveChat({ workspaceId, onRemove }: { workspaceId: string; onRemove: () => void }) {
-  const client = useQueryClient();
-  return (
-    <button
-      onClick={() => {
-        onRemove();
-        client.setQueryData(workspaceSessionQueryKeys.list(workspaceId, false), [
-          sessionRecord("Second"),
-        ]);
-      }}
-    >
-      Remove first chat
-    </button>
-  );
-}
 
 function SeedChatLists({
   workspaces,
@@ -1351,20 +1256,6 @@ test("the right panel uses the saved state of the chat", async () => {
 
 test("an externally removed chat keeps its draft until the user leaves", async () => {
   const workspaceId = crypto.randomUUID();
-  function RemoveFirst() {
-    const queryClient = useQueryClient();
-    return (
-      <button
-        onClick={() =>
-          queryClient.setQueryData(workspaceSessionListQueryOptions(workspaceId).queryKey, [
-            sessionRecord("Second"),
-          ])
-        }
-      >
-        Remove first chat
-      </button>
-    );
-  }
   const content = spyOn(sessionContent, "WorkspaceSessionContent").mockImplementation(
     function SessionContent({ subject }) {
       const record = { id: sessionSubjectId(subject) };
@@ -1381,14 +1272,18 @@ test("an externally removed chat keeps its draft until the user leaves", async (
     workspaceGetSettingsSnapshot: () => new Promise(() => {}),
   };
   const view = await act(async () =>
-    renderSessions(hostClient, undefined, "/chats?session=First", workspaceId, <RemoveFirst />),
+    renderSessions(hostClient, undefined, "/chats?session=First", workspaceId),
   );
   try {
     const draft = await view.findByTestId("visible-draft");
     expect(draft.textContent).toContain("First:none");
     await act(async () => fireEvent.click(view.getByRole("button", { name: "Edit draft" })));
     expect(draft.textContent).toContain("First:draft.ts");
-    await act(async () => fireEvent.click(view.getByRole("button", { name: "Remove first chat" })));
+    await act(async () =>
+      view.queryClient.setQueryData(workspaceSessionQueryKeys.list(workspaceId, false), [
+        sessionRecord("Second"),
+      ]),
+    );
     expect(view.getByTestId("visible-draft").textContent).toContain("First:draft.ts");
     await view.findByRole("button", { name: "Keep editing" });
     expect(view.getByTestId("visible-draft")).toBe(draft);
@@ -1412,18 +1307,6 @@ test.each(["clean", "close"])(
   "the last removed chat shows as unavailable after its draft is %s",
   async (finish) => {
     const workspaceId = crypto.randomUUID();
-    function RemoveLast() {
-      const queryClient = useQueryClient();
-      return (
-        <button
-          onClick={() =>
-            queryClient.setQueryData(workspaceSessionListQueryOptions(workspaceId).queryKey, [])
-          }
-        >
-          Remove last chat
-        </button>
-      );
-    }
     const content = spyOn(sessionContent, "WorkspaceSessionContent").mockImplementation(
       function SessionContent({ subject }) {
         const record = { id: sessionSubjectId(subject) };
@@ -1439,17 +1322,13 @@ test.each(["clean", "close"])(
       workspaceSessionListActive: async () => [sessionRecord("First")],
       workspaceGetSettingsSnapshot: () => new Promise(() => {}),
     };
-    const view = renderSessions(
-      hostClient,
-      undefined,
-      "/chats?session=First",
-      workspaceId,
-      <RemoveLast />,
-    );
+    const view = renderSessions(hostClient, undefined, "/chats?session=First", workspaceId);
     try {
       await view.findByTestId("visible-draft");
       fireEvent.click(view.getByRole("button", { name: "Edit draft" }));
-      fireEvent.click(view.getByRole("button", { name: "Remove last chat" }));
+      await act(async () =>
+        view.queryClient.setQueryData(workspaceSessionQueryKeys.list(workspaceId, false), []),
+      );
       await view.findByRole("button", { name: "Keep editing" });
       fireEvent.click(view.getByRole("button", { name: "Keep editing" }));
       expect(view.getByTestId("visible-draft").textContent).toContain("First:draft.ts");

@@ -10,15 +10,13 @@ import { useSessionViewActive } from "@openducktor/frontend-core/sessions/naviga
 
 function WorkspaceSessionsLoadFallback({
   isPending,
-  hasData,
   error,
   onRetry,
 }: {
   isPending: boolean;
-  hasData: boolean;
   error: Error | null;
   onRetry: () => void;
-}): ReactElement | null {
+}): ReactElement {
   if (isPending) {
     return (
       <p role="status" className="p-6 text-muted-foreground">
@@ -26,7 +24,6 @@ function WorkspaceSessionsLoadFallback({
       </p>
     );
   }
-  if (hasData) return null;
   return (
     <div role="alert" className="space-y-3 p-6">
       <p className="text-destructive">Could not load sessions: {errorMessage(error)}</p>
@@ -39,25 +36,20 @@ function WorkspaceSessionsLoadFallback({
 
 type WorkspaceSessionsPageProps = {
   workspace: ActiveWorkspace;
-  isWorkspaceReady: boolean;
 };
 
 const WorkspaceSessionsPage = memo(function WorkspaceSessionsPage({
   workspace,
-  isWorkspaceReady,
 }: WorkspaceSessionsPageProps): ReactElement {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const navigationType = useNavigationType();
   const isActive = useSessionViewActive();
-  const records = useQuery({
-    ...workspaceSessionListQueryOptions(workspace.workspaceId),
-    enabled: isWorkspaceReady,
-  });
+  const records = useQuery(workspaceSessionListQueryOptions(workspace.workspaceId));
   const hasDraftParam = searchParams.has("draft");
   const current = useMemo<WorkspaceSessionsViewState | null>(
     () =>
-      isWorkspaceReady && (records.data !== undefined || hasDraftParam)
+      records.data !== undefined || hasDraftParam
         ? {
             workspace,
             sessions: records.data ?? [],
@@ -69,7 +61,6 @@ const WorkspaceSessionsPage = memo(function WorkspaceSessionsPage({
         : null,
     [
       hasDraftParam,
-      isWorkspaceReady,
       location.key,
       navigationType,
       records.data,
@@ -89,12 +80,11 @@ const WorkspaceSessionsPage = memo(function WorkspaceSessionsPage({
 
   return (
     <>
-      {isWorkspaceReady && !hasDraftParam && !isShownVisible ? (
+      {!isShownVisible ? (
         <WorkspaceSessionsLoadFallback
           isPending={records.isPending}
-          hasData={records.data !== undefined}
           error={records.error}
-          onRetry={() => void records.refetch()}
+          onRetry={retryRecords}
         />
       ) : null}
       {/* The session view hides and blocks a view that is not shown. This hides chats that load. */}

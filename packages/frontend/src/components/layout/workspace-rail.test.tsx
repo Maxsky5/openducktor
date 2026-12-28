@@ -88,13 +88,7 @@ describe("WorkspaceRail", () => {
       },
       selectWorkspace: selectWorkspaceMock,
       reorderWorkspaces: reorderWorkspacesMock,
-      refreshBranches: async () => {},
       switchBranch: async () => {},
-      loadRepoSettings: async () => {
-        throw new Error("loadRepoSettings is not used in this test");
-      },
-      detectGithubRepository: async () => null,
-      previewSettingsSnapshotRuntime: async () => ({ impact: null }),
       saveSettingsSnapshot: async () => ({
         type: "saved" as const,
         shared: "saved" as const,

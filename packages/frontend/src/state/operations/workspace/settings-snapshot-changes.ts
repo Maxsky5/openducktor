@@ -1,7 +1,4 @@
-import {
-  workspaceScopeKey,
-  workspaceScopeValue,
-} from "@openducktor/frontend-core/queries/workspace-scope";
+import { workspaceScopeValue } from "@openducktor/frontend-core/queries/workspace-scope";
 import {
   configuredEnabledRuntimeKinds,
   jsonValuesEqual,
@@ -47,22 +44,15 @@ const changedGitProviderWorkspaces = (
     return Object.values(next).map(workspaceScopeValue);
   }
 
-  const scopes = new Map<string, WorkspaceRef>();
-  const add = (workspace: WorkspaceRef) =>
-    scopes.set(workspaceScopeKey(workspace), workspaceScopeValue(workspace));
-  for (const [workspaceId, nextWorkspace] of Object.entries(next)) {
-    const previousWorkspace = previous[workspaceId];
-    if (previousWorkspace === undefined) {
-      add(nextWorkspace);
-      continue;
-    }
-    if (!jsonValuesEqual(previousWorkspace.git, nextWorkspace.git)) {
-      add(nextWorkspace);
-    }
-    // The provider of a workspace comes from the remotes of its repository folder.
-    if (!jsonValuesEqual(previousWorkspace.checkouts, nextWorkspace.checkouts)) {
-      add(nextWorkspace);
-    }
-  }
-  return [...scopes.values()];
+  return Object.entries(next)
+    .filter(([workspaceId, nextWorkspace]) => {
+      const previousWorkspace = previous[workspaceId];
+      return (
+        previousWorkspace === undefined ||
+        !jsonValuesEqual(previousWorkspace.git, nextWorkspace.git) ||
+        // The provider of a workspace comes from the remotes of its repository folder.
+        !jsonValuesEqual(previousWorkspace.checkouts, nextWorkspace.checkouts)
+      );
+    })
+    .map(([, workspace]) => workspaceScopeValue(workspace));
 };

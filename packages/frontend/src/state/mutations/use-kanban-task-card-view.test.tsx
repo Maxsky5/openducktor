@@ -25,11 +25,12 @@ const createKanbanTaskCardViewHarness = (client: Partial<HostClient>) => {
   );
 };
 
+const initialSnapshot = createSettingsSnapshotFixture({
+  kanban: { doneVisibleDays: 1, emptyColumnDisplay: "show", taskCardView: "normal" },
+});
+
 describe("useKanbanTaskCardView", () => {
   test("keeps the optimistic view out of the saved settings cache", async () => {
-    const initialSnapshot = createSettingsSnapshotFixture({
-      kanban: { doneVisibleDays: 1, emptyColumnDisplay: "show", taskCardView: "normal" },
-    });
     const write = Promise.withResolvers<never>();
     const workspaceGetSettingsSnapshot = mock(async () => initialSnapshot);
     const workspaceUpdateKanbanTaskCardView = mock(async () => write.promise);
@@ -83,13 +84,6 @@ describe("useKanbanTaskCardView", () => {
   });
 
   test("saves the view without replacing other settings", async () => {
-    const initialSnapshot = createSettingsSnapshotFixture({
-      kanban: { doneVisibleDays: 1, emptyColumnDisplay: "show", taskCardView: "normal" },
-    });
-    const savedSnapshot = createSettingsSnapshotFixture({
-      theme: "dark",
-      kanban: { doneVisibleDays: 1, emptyColumnDisplay: "show", taskCardView: "compact" },
-    });
     const write = Promise.withResolvers<KanbanTaskCardView>();
     const workspaceGetSettingsSnapshot = mock(async () => initialSnapshot);
     const workspaceUpdateKanbanTaskCardView = mock(async () => write.promise);
@@ -117,7 +111,7 @@ describe("useKanbanTaskCardView", () => {
         });
       });
 
-      write.resolve(savedSnapshot.kanban.taskCardView);
+      write.resolve("compact");
       await harness.waitFor((state) => state.taskCardView === "compact" && !state.isPending, 2000);
       expect(
         harness
@@ -131,12 +125,6 @@ describe("useKanbanTaskCardView", () => {
   });
 
   test("allows a card view write after a refetch error retains cached settings", async () => {
-    const initialSnapshot = createSettingsSnapshotFixture({
-      kanban: { doneVisibleDays: 1, emptyColumnDisplay: "show", taskCardView: "normal" },
-    });
-    const savedSnapshot = createSettingsSnapshotFixture({
-      kanban: { doneVisibleDays: 1, emptyColumnDisplay: "show", taskCardView: "compact" },
-    });
     const write = Promise.withResolvers<KanbanTaskCardView>();
     let shouldFailSettingsRead = false;
     const workspaceGetSettingsSnapshot = mock(async () => {
@@ -172,7 +160,7 @@ describe("useKanbanTaskCardView", () => {
       await harness.waitFor((state) => state.taskCardView === "compact" && state.isPending, 2000);
       expect(workspaceUpdateKanbanTaskCardView).toHaveBeenCalledWith("compact");
 
-      write.resolve(savedSnapshot.kanban.taskCardView);
+      write.resolve("compact");
       await harness.waitFor((state) => !state.isPending, 2000);
     } finally {
       await harness.unmount();

@@ -60,13 +60,7 @@ const renderRegistrar = (
     },
     selectWorkspace,
     reorderWorkspaces: async () => {},
-    refreshBranches: async () => {},
     switchBranch: async () => {},
-    loadRepoSettings: async () => {
-      throw new Error("Not used in this test");
-    },
-    detectGithubRepository: async () => null,
-    previewSettingsSnapshotRuntime: async () => ({ impact: null }),
     saveSettingsSnapshot: async () => ({
       type: "saved" as const,
       shared: "saved" as const,

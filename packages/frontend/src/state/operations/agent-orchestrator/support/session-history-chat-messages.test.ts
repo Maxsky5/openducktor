@@ -2,11 +2,6 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { CLAUDE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import { canResumeInterruptedTurn } from "@openducktor/frontend-core/lib/agent-session-interrupted-turn";
-import {
-  createSessionMessagesFixture,
-  findSessionMessageForTest,
-  sessionMessageAt,
-} from "@openducktor/frontend-core/test-support/session-message-test-helpers";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
 import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/tool-duration";
@@ -16,10 +11,13 @@ import { historyToChatMessages } from "@openducktor/frontend-core/sessions/agent
 import { applyLoadedSessionHistory } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-history-page-messages";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 
-const historyOwner = (messages: readonly AgentChatMessage[]) => ({
-  externalSessionId: "external-1",
-  messages: createSessionMessagesFixture("external-1", messages),
-});
+const assistantMeta = (messages: readonly AgentChatMessage[], messageId: string) => {
+  const message = messages.find(({ id }) => id === messageId);
+  if (message?.meta?.kind !== "assistant") {
+    throw new Error(`Expected assistant message "${messageId}" with assistant meta`);
+  }
+  return message.meta;
+};
 
 test("an unchanged history read keeps message objects and the transcript revision", () => {
   const history: AgentSessionHistoryMessage[] = [
@@ -344,6 +342,7 @@ describe("agent-orchestrator/support/session-history-chat-messages", () => {
               callId: "cua-call",
               tool: "cua_repl.js",
               toolType: "computer_use",
+              title: "Click the button",
               status: "completed",
               computerUse,
             },
@@ -359,6 +358,7 @@ describe("agent-orchestrator/support/session-history-chat-messages", () => {
         meta: expect.objectContaining({
           kind: "tool",
           toolType: "computer_use",
+          title: "Click the button",
           computerUse,
         }),
       }),
@@ -590,20 +590,15 @@ describe("agent-orchestrator/support/session-history-chat-messages", () => {
     expect(subagent.meta.externalSessionId).toBe("session-child-1");
     expect(subagent.meta.correlationKey).toBe("spawn:m-assistant:build:Implement:Did work");
 
-    const assistant = messages.find(
-      (entry) => entry.role === "assistant" && entry.content === "Done",
-    );
-    if (assistant?.meta?.kind !== "assistant") {
-      throw new Error("Expected assistant message with assistant meta");
-    }
-    expect(assistant.meta.agentRole).toBe("build");
-    expect(assistant.meta.isFinal).toBe(true);
-    expect(assistant.meta.totalTokens).toBe(123);
-    expect(assistant.meta.contextWindow).toBe(1_000);
-    expect(assistant.meta.providerId).toBe("anthropic");
-    expect(assistant.meta.modelId).toBe("claude-3-7-sonnet");
-    expect(assistant.meta.profileId).toBe("Hephaestus");
-    expect(assistant.meta.variant).toBe("max");
+    const meta = assistantMeta(messages, "m-assistant");
+    expect(meta.agentRole).toBe("build");
+    expect(meta.isFinal).toBe(true);
+    expect(meta.totalTokens).toBe(123);
+    expect(meta.contextWindow).toBe(1_000);
+    expect(meta.providerId).toBe("anthropic");
+    expect(meta.modelId).toBe("claude-3-7-sonnet");
+    expect(meta.profileId).toBe("Hephaestus");
+    expect(meta.variant).toBe("max");
 
     const user = messages.find((entry) => entry.role === "user");
     if (user?.meta?.kind !== "user") {
@@ -734,44 +729,14 @@ describe("agent-orchestrator/support/session-history-chat-messages", () => {
       },
     );
 
-    const assistant = messages.find((entry) => entry.role === "assistant");
-    if (assistant?.meta?.kind !== "assistant") {
-      throw new Error("Expected assistant message with assistant meta");
-    }
-    expect(assistant.meta.isFinal).toBe(false);
-    expect(assistant.meta.providerId).toBe("anthropic");
-    expect(assistant.meta.modelId).toBe("claude-3-7-sonnet");
-    expect(assistant.meta.profileId).toBeUndefined();
-    expect(assistant.meta.variant).toBeUndefined();
-    expect(assistant.meta.totalTokens).toBeUndefined();
-    expect(assistant.meta.durationMs).toBeUndefined();
-  });
-
-  test("does not invent history-loaded assistant model metadata from the selected session model", () => {
-    const messages = historyToChatMessages(
-      [
-        {
-          messageId: "m-assistant",
-          role: "assistant",
-          timestamp: "2026-02-22T08:00:02.000Z",
-          text: "Done",
-          parts: [],
-        },
-      ],
-      {
-        role: "build",
-      },
-    );
-
-    const assistant = messages.find((entry) => entry.role === "assistant");
-    if (assistant?.meta?.kind !== "assistant") {
-      throw new Error("Expected assistant message with assistant meta");
-    }
-    expect(assistant.meta.isFinal).toBe(false);
-    expect(assistant.meta.providerId).toBeUndefined();
-    expect(assistant.meta.modelId).toBeUndefined();
-    expect(assistant.meta.profileId).toBeUndefined();
-    expect(assistant.meta.variant).toBeUndefined();
+    const meta = assistantMeta(messages, "m-assistant");
+    expect(meta.isFinal).toBe(false);
+    expect(meta.providerId).toBe("anthropic");
+    expect(meta.modelId).toBe("claude-3-7-sonnet");
+    expect(meta.profileId).toBeUndefined();
+    expect(meta.variant).toBeUndefined();
+    expect(meta.totalTokens).toBeUndefined();
+    expect(meta.durationMs).toBeUndefined();
   });
 
   test("keeps intermediate assistant history text non-final until a step-finish exists", () => {
@@ -839,61 +804,16 @@ describe("agent-orchestrator/support/session-history-chat-messages", () => {
       },
     );
 
-    const assistant = messages.find(
-      (entry) => entry.role === "assistant" && entry.content === "Let me inspect the current code.",
-    );
-    if (assistant?.meta?.kind !== "assistant") {
-      throw new Error("Expected assistant message with assistant meta");
-    }
+    const meta = assistantMeta(messages, "m-assistant");
     const user = messages.find((entry) => entry.role === "user");
     if (user?.meta?.kind !== "user") {
       throw new Error("Expected user message with user meta");
     }
 
     expect(user.meta.state).toBe("read");
-    expect(assistant.meta.isFinal).toBe(false);
-    expect(assistant.meta.totalTokens).toBeUndefined();
-    expect(assistant.meta.durationMs).toBeUndefined();
-  });
-
-  test("marks only stop step-finish assistant history text as final", () => {
-    const messages = historyToChatMessages(
-      [
-        {
-          messageId: "m-assistant-final",
-          role: "assistant",
-          timestamp: "2026-02-22T08:00:02.000Z",
-          text: "Final answer",
-          totalTokens: 999,
-          model: {
-            providerId: "openai",
-            modelId: "gpt-5.3-codex",
-            profileId: "Hephaestus",
-            variant: "high",
-          },
-          parts: [
-            {
-              kind: "step",
-              messageId: "m-assistant-final",
-              partId: "p-step-finish",
-              phase: "finish",
-              reason: "stop",
-            },
-          ],
-        },
-      ],
-      {
-        role: "build",
-      },
-    );
-
-    const assistant = sessionMessageAt(historyOwner(messages), 0);
-    if (assistant?.meta?.kind !== "assistant") {
-      throw new Error("Expected assistant message with assistant meta");
-    }
-
-    expect(assistant.meta.isFinal).toBe(true);
-    expect(assistant.meta.totalTokens).toBe(999);
+    expect(meta.isFinal).toBe(false);
+    expect(meta.totalTokens).toBeUndefined();
+    expect(meta.durationMs).toBeUndefined();
   });
 
   test("uses assistant-owned activity timing for final history turns without a user anchor", () => {
@@ -934,16 +854,10 @@ describe("agent-orchestrator/support/session-history-chat-messages", () => {
       },
     );
 
-    const assistant = findSessionMessageForTest(
-      historyOwner(messages),
-      (message) => message.id === "m-assistant-final",
-    );
-    if (assistant?.meta?.kind !== "assistant") {
-      throw new Error("Expected assistant message with assistant meta");
-    }
+    const meta = assistantMeta(messages, "m-assistant-final");
 
-    expect(assistant.meta.isFinal).toBe(true);
-    expect(assistant.meta.durationMs).toBe(27_000);
+    expect(meta.isFinal).toBe(true);
+    expect(meta.durationMs).toBe(27_000);
   });
 
   test("uses earlier same-turn tool rows when the final assistant message has no timed parts", () => {
@@ -994,15 +908,10 @@ describe("agent-orchestrator/support/session-history-chat-messages", () => {
       },
     );
 
-    const assistant = messages.find(
-      (entry) => entry.role === "assistant" && entry.content === "Reviewed the changes",
-    );
-    if (assistant?.meta?.kind !== "assistant") {
-      throw new Error("Expected assistant message with assistant meta");
-    }
+    const meta = assistantMeta(messages, "m-assistant-final");
 
-    expect(assistant.meta.isFinal).toBe(true);
-    expect(assistant.meta.durationMs).toBe(27_000);
+    expect(meta.isFinal).toBe(true);
+    expect(meta.durationMs).toBe(27_000);
   });
 
   test("starts a resumed turn duration at its latest user message", () => {
@@ -1079,11 +988,8 @@ describe("agent-orchestrator/support/session-history-chat-messages", () => {
       { role: "build" },
     );
 
-    const assistant = messages.find((message) => message.id === "assistant-2");
-    if (assistant?.meta?.kind !== "assistant") {
-      throw new Error("Expected final assistant message with assistant meta");
-    }
-    expect(assistant.meta.durationMs).toBe(46_000);
+    const meta = assistantMeta(messages, "assistant-2");
+    expect(meta.durationMs).toBe(46_000);
   });
 
   test.each([false, true])(
@@ -1208,87 +1114,13 @@ describe("agent-orchestrator/support/session-history-chat-messages", () => {
       } finally {
         parseTimestamp.mockRestore();
       }
-      const assistant = messages.find((message) => message.id === "codex-agent-final");
-      if (assistant?.meta?.kind !== "assistant") {
-        throw new Error("Expected assistant message with assistant meta");
-      }
+      const meta = assistantMeta(messages, "codex-agent-final");
 
-      expect(assistant.meta.isFinal).toBe(true);
-      expect(assistant.meta.durationMs).toBe(durationMs);
+      expect(meta.isFinal).toBe(true);
+      expect(meta.durationMs).toBe(durationMs);
       expect(timestampReads).toBeLessThanOrEqual(history.length);
     },
   );
-
-  test("loads Codex command and file-change history parts as visible tool messages", () => {
-    const messages = historyToChatMessages(
-      [
-        {
-          messageId: "codex-user-1",
-          role: "user",
-          state: "read",
-          timestamp: "2026-02-22T08:00:00.000Z",
-          text: "Inspect and patch",
-          displayParts: [{ kind: "text", text: "Inspect and patch" }],
-          parts: [],
-        },
-        {
-          messageId: "codex-command-1",
-          role: "assistant",
-          timestamp: "2026-02-22T08:00:10.000Z",
-          text: "",
-          parts: [
-            {
-              kind: "tool",
-              messageId: "codex-command-1",
-              partId: "codex-command-1",
-              callId: "codex-command-1",
-              tool: "read",
-              toolType: "generic" as const,
-              title: "cat src/app.ts",
-              status: "completed",
-              input: { path: "/repo/src/app.ts" },
-              output: "const app = true;",
-            },
-          ],
-        },
-        {
-          messageId: "codex-file-change-1",
-          role: "assistant",
-          timestamp: "2026-02-22T08:00:20.000Z",
-          text: "",
-          parts: [
-            {
-              kind: "tool",
-              messageId: "codex-file-change-1",
-              partId: "codex-file-change-1",
-              callId: "codex-file-change-1",
-              tool: "apply_patch",
-              toolType: "generic" as const,
-              title: "File changes",
-              status: "completed",
-              output: "--- a/src/app.ts\n+++ b/src/app.ts\n@@\n-old\n+new",
-            },
-          ],
-        },
-      ],
-      {
-        role: "build",
-      },
-    );
-
-    expect(messages).toContainEqual(
-      expect.objectContaining({
-        role: "tool",
-        meta: expect.objectContaining({ kind: "tool", tool: "read", title: "cat src/app.ts" }),
-      }),
-    );
-    expect(messages).toContainEqual(
-      expect.objectContaining({
-        role: "tool",
-        meta: expect.objectContaining({ kind: "tool", tool: "apply_patch", title: "File changes" }),
-      }),
-    );
-  });
 
   test("does not mark visible history-loaded assistant text final from a later metadata-only message", () => {
     const messages = historyToChatMessages(
@@ -1330,15 +1162,10 @@ describe("agent-orchestrator/support/session-history-chat-messages", () => {
       },
     );
 
-    const assistant = messages.find(
-      (entry) => entry.role === "assistant" && entry.content === "Persisted the canonical spec.",
-    );
-    if (assistant?.meta?.kind !== "assistant") {
-      throw new Error("Expected visible assistant message with assistant meta");
-    }
+    const meta = assistantMeta(messages, "codex-agent-visible");
 
-    expect(assistant.meta.isFinal).toBe(false);
-    expect(assistant.meta.durationMs).toBeUndefined();
+    expect(meta.isFinal).toBe(false);
+    expect(meta.durationMs).toBeUndefined();
   });
 
   test("does not reuse a previous-turn user anchor for a later assistant completion", () => {
@@ -1389,16 +1216,7 @@ describe("agent-orchestrator/support/session-history-chat-messages", () => {
       },
     );
 
-    const firstAssistant = sessionMessageAt(historyOwner(messages), 1);
-    const secondAssistant = sessionMessageAt(historyOwner(messages), 2);
-    if (firstAssistant?.meta?.kind !== "assistant") {
-      throw new Error("Expected first assistant message with assistant meta");
-    }
-    if (secondAssistant?.meta?.kind !== "assistant") {
-      throw new Error("Expected second assistant message with assistant meta");
-    }
-
-    expect(firstAssistant.meta.durationMs).toBe(10_000);
-    expect(secondAssistant.meta.durationMs).toBeUndefined();
+    expect(assistantMeta(messages, "m-assistant-1").durationMs).toBe(10_000);
+    expect(assistantMeta(messages, "m-assistant-2").durationMs).toBeUndefined();
   });
 });

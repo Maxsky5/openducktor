@@ -82,13 +82,7 @@ const createWorkspaceStateValue = (): WorkspaceStateContextValue => ({
   },
   selectWorkspace: async () => {},
   reorderWorkspaces: async () => {},
-  refreshBranches: async () => {},
   switchBranch: async () => {},
-  loadRepoSettings: async () => {
-    throw new Error("loadRepoSettings not configured");
-  },
-  detectGithubRepository: async () => null,
-  previewSettingsSnapshotRuntime: async () => ({ impact: null }),
   saveSettingsSnapshot: async () => ({
     type: "saved" as const,
     shared: "saved" as const,

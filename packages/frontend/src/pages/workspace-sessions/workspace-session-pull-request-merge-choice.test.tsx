@@ -8,32 +8,20 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  workspaceSessionRecord,
+  worktreeExecutionTarget,
+} from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { describe, expect, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { WorkspaceSessionPullRequestMergeChoice } from "./workspace-session-pull-request-merge-choice";
 
-const worktreeSession = (): WorkspaceSession => ({
-  runnerId: TEST_RUNNER_ID,
-  id: "chat-1",
-  runtimeKind: "codex",
-  externalSessionId: "native-1",
-  executionTarget: {
-    kind: "local_worktree",
-    workingDirectory: "/repo/worktrees/chat-1",
-    branchName: "feature/chat-1",
-    worktreeState: "present",
-  },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: "Chat",
-  targetBranch: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-});
+const worktreeSession = (): WorkspaceSession =>
+  workspaceSessionRecord("chat-1", {
+    executionTarget: worktreeExecutionTarget(),
+    manualTitle: "Chat",
+  });
 
 const renderChoice = (
   record: WorkspaceSession,

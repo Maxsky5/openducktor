@@ -1,5 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import type { AgentImageGenerationPart, AgentSessionLiveRef } from "@openducktor/contracts";
+import type {
+  AgentGeneratedImageReadInput,
+  AgentImageGenerationPart,
+  AgentSessionLiveRef,
+} from "@openducktor/contracts";
 import type { AgentImageGenerationMessageMeta } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { ChevronDown, ImageIcon, LoaderCircle, TextAlignStart, TriangleAlert } from "lucide-react";
 import { type ReactElement, type ReactNode, useContext, useEffect, useRef, useState } from "react";
@@ -18,7 +22,6 @@ import {
   generatedImageMetadataQueryOptions,
   type GeneratedImageMetadataInput,
 } from "@openducktor/frontend-core/queries/agent-generated-image-metadata";
-import { type AgentGeneratedImageQueryInput } from "@/state/queries/agent-generated-images";
 import { AgentChatImageSessionContext } from "./agent-chat-image-session-context";
 import { AgentChatGeneratedImageActions } from "./agent-chat-generated-image-actions";
 import { useAgentGeneratedImagePreview } from "./use-agent-generated-image-preview";
@@ -377,7 +380,7 @@ function LoadedImagePreview({
   open,
   onOpenChange,
 }: ImagePreviewProps & {
-  input: AgentGeneratedImageQueryInput;
+  input: AgentGeneratedImageReadInput;
   enabled: boolean;
 }): ReactElement {
   const operations = useAgentOperationsContext();

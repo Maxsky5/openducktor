@@ -2,11 +2,8 @@ import { describe, expect, mock, test } from "bun:test";
 import type { TaskStoreCheck } from "@openducktor/contracts";
 import { CancelledError } from "@tanstack/react-query";
 import { createTaskStoreCheckFixture } from "@/test-utils/shared-test-fixtures";
-import {
-  type LifecycleNotificationPort,
-  type LifecycleTimerPort,
-  startRepositoryLoad,
-} from "./app-lifecycle-coordinator";
+import type { ScheduleTask } from "@openducktor/frontend-core/lib/scheduling";
+import { type LifecycleNotificationPort, startRepositoryLoad } from "./app-lifecycle-coordinator";
 
 const flush = async (): Promise<void> => {
   await Promise.resolve();
@@ -14,27 +11,21 @@ const flush = async (): Promise<void> => {
   await Promise.resolve();
 };
 
-type TestTimerHandle = { callback: () => void };
-
-const createTimers = (): LifecycleTimerPort<TestTimerHandle> & {
-  runAll: () => void;
-  pending: () => number;
-} => {
-  const timers = new Set<TestTimerHandle>();
+const createTimers = () => {
+  const callbacks = new Set<() => void>();
+  const scheduleTask: ScheduleTask = (callback) => {
+    callbacks.add(callback);
+    return () => callbacks.delete(callback);
+  };
   return {
-    setTimeout: (callback) => {
-      const timer = { callback };
-      timers.add(timer);
-      return timer;
-    },
-    clearTimeout: (timer) => timers.delete(timer),
+    scheduleTask,
     runAll: () => {
-      for (const timer of timers) {
-        timers.delete(timer);
-        timer.callback();
+      for (const callback of callbacks) {
+        callbacks.delete(callback);
+        callback();
       }
     },
-    pending: () => timers.size,
+    pending: () => callbacks.size,
   };
 };
 
@@ -64,7 +55,7 @@ const blockingCheck = (): TaskStoreCheck =>
   );
 
 type StartOverrides = Partial<
-  Omit<Parameters<typeof startRepositoryLoad>[0], "notifications" | "timers">
+  Omit<Parameters<typeof startRepositoryLoad>[0], "notifications" | "scheduleTask">
 >;
 
 const start = (overrides: StartOverrides = {}) => {
@@ -80,11 +71,11 @@ const start = (overrides: StartOverrides = {}) => {
     refreshTaskStoreCheckForRepo,
     loadWorkspaceTasks,
     notifications,
-    timers,
+    scheduleTask: timers.scheduleTask,
     ...overrides,
   };
   const stop = startRepositoryLoad(input);
-  return { ...input, stop };
+  return { ...input, timers, stop };
 };
 
 describe("useAppLifecycle repository-load coordination", () => {
@@ -111,6 +102,19 @@ describe("useAppLifecycle repository-load coordination", () => {
     );
     expect(lifecycle.loadWorkspaceTasks).toHaveBeenCalledWith({ workspaceId: "workspace-1" });
     branches.resolve();
+  });
+
+  test("reports a failed branch read of the current repository", async () => {
+    const lifecycle = start({
+      refreshBranches: async () => {
+        throw new Error("branch failure");
+      },
+    });
+    await flush();
+    expect(lifecycle.notifications.error).toHaveBeenCalledWith(
+      "Repository branches unavailable",
+      "branch failure",
+    );
   });
 
   test("suppresses late branch and task-load toasts after the repository is deselected", async () => {

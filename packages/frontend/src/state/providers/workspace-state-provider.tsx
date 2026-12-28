@@ -1,6 +1,5 @@
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { type PropsWithChildren, type ReactElement, useEffect, useMemo, useRef } from "react";
-import { buildWorkspaceStateValue } from "../app-state-context-values";
 import {
   useActiveWorkspaceContext,
   useTaskControlContext,
@@ -14,6 +13,7 @@ import {
   WorkspacePresenceContext,
   WorkspaceStateContext,
 } from "../app-state-contexts";
+import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { useRepoSettingsOperations } from "../operations/workspace/use-repo-settings-operations";
 import { useWorkspaceOperations } from "../operations/workspace/use-workspace-operations";
 
@@ -92,43 +92,30 @@ export function WorkspaceStateProvider({ children }: PropsWithChildren): ReactEl
     }
   }, [activeWorkspace, matchedActiveWorkspace]);
 
-  const {
-    loadRepoSettings,
-    detectGithubRepository,
-    previewSettingsSnapshotRuntime,
-    saveSettingsSnapshot,
-  } = useRepoSettingsOperations({
-    activeWorkspace: resolvedActiveWorkspace,
-    applyWorkspaceRecords,
-  });
+  const { saveSettingsSnapshot } = useRepoSettingsOperations({ applyWorkspaceRecords });
 
-  const workspaceStateValue = useMemo(
-    () =>
-      buildWorkspaceStateValue({
-        isSwitchingWorkspace,
-        isLoadingBranches,
-        isSwitchingBranch,
-        branchSyncDegraded,
-        workspaces,
-        closedWorkspaces,
-        incompleteRemovals,
-        activeWorkspace: resolvedActiveWorkspace,
-        branches,
-        activeBranch,
-        commitWorkspaceProviderSetup,
-        selectWorkspace,
-        closeWorkspace,
-        removeWorkspace,
-        reopenWorkspace,
-        resolveWorkspacePath,
-        reorderWorkspaces,
-        refreshBranches,
-        switchBranch,
-        loadRepoSettings,
-        detectGithubRepository,
-        previewSettingsSnapshotRuntime,
-        saveSettingsSnapshot,
-      }),
+  const workspaceStateValue = useMemo<WorkspaceStateContextValue>(
+    () => ({
+      isSwitchingWorkspace,
+      isLoadingBranches,
+      isSwitchingBranch,
+      branchSyncDegraded,
+      workspaces,
+      closedWorkspaces,
+      incompleteRemovals,
+      activeWorkspace: resolvedActiveWorkspace,
+      branches,
+      activeBranch,
+      commitWorkspaceProviderSetup,
+      selectWorkspace,
+      closeWorkspace,
+      removeWorkspace,
+      reopenWorkspace,
+      resolveWorkspacePath,
+      reorderWorkspaces,
+      switchBranch,
+      saveSettingsSnapshot,
+    }),
     [
       activeBranch,
       resolvedActiveWorkspace,
@@ -141,14 +128,10 @@ export function WorkspaceStateProvider({ children }: PropsWithChildren): ReactEl
       isSwitchingBranch,
       isSwitchingWorkspace,
       branchSyncDegraded,
-      loadRepoSettings,
-      detectGithubRepository,
       removeWorkspace,
       reopenWorkspace,
       resolveWorkspacePath,
       reorderWorkspaces,
-      refreshBranches,
-      previewSettingsSnapshotRuntime,
       saveSettingsSnapshot,
       selectWorkspace,
       switchBranch,
@@ -204,12 +187,8 @@ export function WorkspaceStateProvider({ children }: PropsWithChildren): ReactEl
   );
 
   const workspaceOperationsValue = useMemo<WorkspaceOperationsContextValue>(
-    () => ({
-      refreshWorkspaces,
-      refreshBranches,
-      clearBranchData,
-    }),
-    [clearBranchData, refreshBranches, refreshWorkspaces],
+    () => ({ refreshBranches, clearBranchData }),
+    [clearBranchData, refreshBranches],
   );
 
   return (

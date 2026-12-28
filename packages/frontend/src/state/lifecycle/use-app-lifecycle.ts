@@ -7,6 +7,7 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { scheduleTask } from "@openducktor/frontend-core/lib/scheduling";
 import { taskQueryKeys } from "@openducktor/frontend-core/queries/tasks";
 import {
   type TaskStreamControllerFactory,
@@ -14,7 +15,7 @@ import {
   useHostTaskStream,
 } from "@openducktor/frontend-core/tasks/use-host-task-stream";
 import type { ActiveWorkspace } from "@/types/state-slices";
-import { type LifecycleTimerPort, startRepositoryLoad } from "./app-lifecycle-coordinator";
+import { startRepositoryLoad } from "./app-lifecycle-coordinator";
 import { lifecycleNotifications } from "./lifecycle-notifications";
 
 type UseAppLifecycleArgs = {
@@ -23,16 +24,11 @@ type UseAppLifecycleArgs = {
     WorkspaceRecord,
     "workspaceId" | "workspaceName" | "checkouts" | "isActive"
   >[];
-  refreshBranches: (force?: boolean) => Promise<void>;
+  refreshBranches: () => Promise<void>;
   refreshTaskStoreCheckForRepo: (scope: WorkspaceRef, force?: boolean) => Promise<TaskStoreCheck>;
   loadWorkspaceTasks: (scope: WorkspaceRef) => Promise<void>;
   clearBranchData: () => void;
   taskStreamControllerFactory: TaskStreamControllerFactory;
-};
-
-const lifecycleTimers: LifecycleTimerPort<ReturnType<typeof setTimeout>> = {
-  setTimeout: (callback, delayMs) => setTimeout(callback, delayMs),
-  clearTimeout: (timer) => clearTimeout(timer),
 };
 
 export function useAppLifecycle({
@@ -153,7 +149,7 @@ export function useAppLifecycle({
       refreshTaskStoreCheckForRepo,
       loadWorkspaceTasks: () => loadUnlessStreamOwnsRepo(activeScope, streamStart, isCurrent),
       notifications: lifecycleNotifications,
-      timers: lifecycleTimers,
+      scheduleTask,
     });
   }, [
     activeScope,

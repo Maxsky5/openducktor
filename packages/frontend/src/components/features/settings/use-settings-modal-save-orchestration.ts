@@ -49,6 +49,7 @@ type UseSettingsModalSaveOrchestrationArgs = {
   sharedFiles: { dirty: boolean; save: () => Promise<void> };
   validation: SettingsSaveValidation;
   onRuntimeAvailabilityError: (runtimeKind: RuntimeKind) => void;
+  /** Validates a save and returns the live sessions it would stop. It writes nothing. */
   previewSettingsSnapshotRuntime: (
     snapshot: SettingsSnapshotSaveInput,
   ) => Promise<SettingsSnapshotRuntimePreview>;

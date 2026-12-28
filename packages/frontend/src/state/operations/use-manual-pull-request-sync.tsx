@@ -12,30 +12,21 @@ export function useManualPullRequestSync(client: Pick<HostClient, "repoPullReque
   const sync = useCallback(
     async (scope: WorkspaceScope): Promise<void> => {
       if (pendingRef.current || scope.targets.length === 0) return;
-      const captured = {
-        kind: scope.kind,
-        label: scope.label,
-        targets: scope.targets.map(({ workspaceId, workspaceName, checkouts }) => ({
-          workspaceId,
-          workspaceName,
-          checkouts,
-        })),
-      };
       pendingRef.current = true;
-      setPendingScope(captured);
-      const toastId = toast.loading(`Syncing pull requests: ${captured.label}`, {
+      setPendingScope(scope);
+      const toastId = toast.loading(`Syncing pull requests: ${scope.label}`, {
         duration: Infinity,
         dismissible: false,
       });
       const results: WorkspaceResult[] = [];
       try {
-        for (const target of captured.targets) {
+        for (const target of scope.targets) {
           try {
             // Check each workspace at its turn; it may close while an earlier sync runs.
             // react-doctor-disable-next-line react-doctor/async-await-in-loop
             const result = await client.repoPullRequestSync({ workspaceId: target.workspaceId });
             if (
-              captured.kind === "all" &&
+              scope.kind === "all" &&
               !result.ok &&
               (result.reason === "not_configured" || result.reason === "disabled")
             ) {
@@ -52,7 +43,7 @@ export function useManualPullRequestSync(client: Pick<HostClient, "repoPullReque
           }
         }
         if (results.length === 0) {
-          toast.info(`No workspaces to sync: ${captured.label}`, {
+          toast.info(`No workspaces to sync: ${scope.label}`, {
             id: toastId,
             description:
               "No open workspace has an enabled Git provider. Configure one in Git provider settings to sync pull requests.",
@@ -64,13 +55,13 @@ export function useManualPullRequestSync(client: Pick<HostClient, "repoPullReque
         }
         const syncedCount = results.filter((result) => result.status === "synced").length;
         const unconfirmed = results.some((result) => result.status === "unconfirmed");
-        let title = `Pull request sync partially completed: ${captured.label}`;
+        let title = `Pull request sync partially completed: ${scope.label}`;
         if (syncedCount === results.length) {
-          title = `Pull request sync completed: ${captured.label}`;
+          title = `Pull request sync completed: ${scope.label}`;
         } else if (syncedCount === 0) {
           title = unconfirmed
-            ? `Pull request sync failed or is unconfirmed: ${captured.label}`
-            : `Pull request sync skipped: ${captured.label}`;
+            ? `Pull request sync failed or is unconfirmed: ${scope.label}`
+            : `Pull request sync skipped: ${scope.label}`;
         }
         const description = (
           <div className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap">

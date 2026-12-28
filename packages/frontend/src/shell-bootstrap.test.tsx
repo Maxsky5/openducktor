@@ -6,7 +6,6 @@ import { HostUnreachableError } from "@openducktor/host-client";
 import { act, fireEvent, screen } from "@testing-library/react";
 import * as appModule from "./App";
 import * as frontend from "./index";
-import { resolveRootElement } from "./shell-bootstrap-workflow";
 import { createShellBridgeFixture } from "@/test-utils/focused-fixture";
 
 const noRemoteHost = () => {
@@ -27,6 +26,7 @@ const bootLocalHost = async (
   runnersList: () => Promise<RunnersListResult> = async () => testRunnersList(),
 ): Promise<void> => {
   const rootElement = document.createElement("div");
+  rootElement.id = "root";
   document.body.append(rootElement);
   await act(async () => {
     const options: frontend.OpenDucktorShellBootstrapOptions = {
@@ -45,7 +45,6 @@ const bootLocalHost = async (
         createRemoteBridge: noRemoteHost,
         confirmRemoteAccess: noRemoteHost,
       },
-      rootElement,
     };
     if (routerMode) options.routerMode = routerMode;
     await frontend.bootstrapOpenDucktorShell(options);
@@ -165,46 +164,23 @@ describe("bootstrapOpenDucktorShell", () => {
           createRemoteBridge: noRemoteHost,
           confirmRemoteAccess: noRemoteHost,
         },
-        rootElement: null,
       }),
     ).rejects.toThrow(prepareError);
     expect(createShellBridge).not.toHaveBeenCalled();
   });
-});
 
-describe("resolveRootElement", () => {
-  const resolveRoot = (overrides: Partial<Parameters<typeof resolveRootElement>[0]> = {}) =>
-    resolveRootElement(
-      {
+  test("fails with an actionable error when the shell HTML has no root element", async () => {
+    await expect(
+      frontend.bootstrapOpenDucktorShell({
         createShellBridge: () => createShellBridgeFixture(),
         hosts: {
-          localHost: null,
+          localHost: "web",
           createRemoteBridge: noRemoteHost,
           confirmRemoteAccess: noRemoteHost,
         },
-        ...overrides,
-      },
-      (rootId) => document.getElementById(rootId),
-    );
-
-  test("fails with an actionable error when the default root is missing", () => {
-    expect(() => resolveRoot()).toThrow(
+      }),
+    ).rejects.toThrow(
       'OpenDucktor bootstrap root element "#root" was not found. Ensure the shell HTML contains the root element.',
     );
-  });
-
-  test("fails with an actionable error when an explicit root is null", () => {
-    expect(() => resolveRoot({ rootElement: null })).toThrow(
-      "OpenDucktor bootstrap rootElement was explicitly set to null. Omit rootElement to use the shell root lookup, or pass an HTMLElement.",
-    );
-  });
-
-  test("looks up the root id, also when the root element is explicitly undefined", () => {
-    const rootElement = document.createElement("div");
-    rootElement.id = "app-root";
-    document.body.append(rootElement);
-
-    expect(resolveRoot({ rootId: "app-root" })).toBe(rootElement);
-    expect(resolveRoot({ rootElement: undefined, rootId: "app-root" })).toBe(rootElement);
   });
 });

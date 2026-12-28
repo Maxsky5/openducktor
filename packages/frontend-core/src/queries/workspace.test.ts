@@ -11,7 +11,7 @@ import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { createWorkspaceRecordFixture } from "../test-support/shared-test-fixtures";
 
 describe("toRepoSettingsInput", () => {
-  test("preserves runtimeProfileId on defaultModel and role agentDefaults", () => {
+  test("preserves runtimeProfileId and gives an empty text for a missing variant or profile", () => {
     const config = repoConfigSchema.parse({
       workspaceId: "repo-1",
       workspaceName: "Repo",
@@ -39,6 +39,8 @@ describe("toRepoSettingsInput", () => {
 
     expect(result.defaultModel?.runtimeProfileId).toBe("claude-work");
     expect(result.agentDefaults.build?.runtimeProfileId).toBe("claude-work");
+    expect(result.defaultModel?.variant).toBe("");
+    expect(result.agentDefaults.build?.profileId).toBe("");
     expect(result.agentDefaults.spec).toBeNull();
   });
 });

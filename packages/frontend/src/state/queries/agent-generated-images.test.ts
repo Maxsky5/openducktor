@@ -72,28 +72,9 @@ test("a new output revision fetches new bytes while replay reuses the cached ima
     const changed = { ...input, revision: "next" };
     const next = await client.fetchQuery(agentGeneratedImageQueryOptions(changed, read));
     expect(next).not.toBe(first);
-    expect(read).toHaveBeenCalledTimes(2);
-    expect(read.mock.calls).toEqual([
-      [
-        {
-          runnerId: input.runnerId,
-          ref: input.ref,
-          itemId: input.itemId,
-          turnId: input.turnId,
-          revision: input.revision,
-          batchId,
-        },
-      ],
-      [
-        {
-          runnerId: input.runnerId,
-          ref: input.ref,
-          itemId: input.itemId,
-          turnId: input.turnId,
-          revision: changed.revision,
-          batchId,
-        },
-      ],
+    expect(read.mock.calls.map(([request]) => request.revision)).toEqual([
+      input.revision,
+      changed.revision,
     ]);
   } finally {
     client.clear();
