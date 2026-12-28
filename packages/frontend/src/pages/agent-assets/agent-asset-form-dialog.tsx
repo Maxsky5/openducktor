@@ -55,20 +55,21 @@ function GeneralPage({ form }: SectionProps): ReactElement {
 }
 
 function PageContent({ form, page }: SectionProps & { page: FormPage }): ReactElement {
-  const modelOf = useModelCatalogs(form);
+  const modelResourceOf = useModelCatalogs(form);
   if (page === "general") return <GeneralPage form={form} />;
   if (page === "instructions") return <InstructionsField form={form} />;
   const section = form.meta.sections.find((item) => item.runtimes.includes(page));
   if (!section) return <GeneralPage form={form} />;
+  const modelResource = modelResourceOf(page);
   return (
     <RuntimePage
       form={form}
       section={section}
       runtimeKind={page}
-      catalog={modelOf(page).catalog}
+      modelResource={modelResource}
       model={
         form.state.kind === "subagent" ? (
-          <RuntimeModelFields form={form} runtimeKind={page} {...modelOf(page)} />
+          <RuntimeModelFields form={form} runtimeKind={page} modelResource={modelResource} />
         ) : undefined
       }
     />

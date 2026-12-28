@@ -94,7 +94,7 @@ function Editor(): ReactElement {
   return (
     <>
       <FormSidebar form={form} page={page} onPageChange={setPage} />
-      {runtime ? <RuntimePage form={form} catalog={null} {...runtime} /> : null}
+      {runtime ? <RuntimePage form={form} modelResource={null} {...runtime} /> : null}
       <output aria-label="Options">{JSON.stringify(form.state.nativeOptions.codex ?? {})}</output>
     </>
   );
