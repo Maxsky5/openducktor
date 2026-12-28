@@ -114,12 +114,20 @@ export function mountChapters(
   const stopMotion = whileMotionAllowed(() => {
     const playback = createPlayback((cover, done) => fadeOut(cover, STEP_FADE, done));
     let near = false;
+    // The chapter that plays. Its scene changes the markup of its stage.
+    let played: Chapter | undefined;
+    /** Puts back the markup of the stage that played, and of the stage that gave its frame. */
+    const restore = (emptied?: HTMLElement): void => {
+      for (const item of chapters)
+        if (item === played || item.stage === emptied) item.stage.innerHTML = item.markup;
+      played = undefined;
+    };
     // The open chapter has no timeline yet: the player is far from the screen, or the visitor
     // paused motion. The chapter shows its static frame until then.
     let waiting = true;
     start = (chapter, frame) => {
       const last = frame ? showFrame(frame, chapter.stage) : undefined;
-      for (const item of chapters) item.stage.innerHTML = item.markup;
+      restore(frame?.stage);
       waiting = !near || isPausedByVisitor();
       if (waiting) {
         playback.stop();
@@ -129,6 +137,7 @@ export function mountChapters(
         paused: true,
         onUpdate: () => chapter.tab.style.setProperty("--progress", timeline.progress().toFixed(4)),
       });
+      played = chapter;
       chapter.build(createScene(chapter.panel, chapter.stage, timeline));
       timeline.to({}, { duration: HOLD });
       const built = timeline.duration();
@@ -171,8 +180,8 @@ export function mountChapters(
       stopWatch();
       playback.stop();
       start = undefined;
+      restore();
       for (const chapter of chapters) {
-        chapter.stage.innerHTML = chapter.markup;
         chapter.tab.style.removeProperty("--progress");
         // A tab click starts the fade of the chapter text out of the media context.
         const copy = must(chapter.panel, "[data-chapter-copy]");

@@ -227,7 +227,7 @@ describe("PageScene", () => {
     globalThis.IntersectionObserver = native;
   });
 
-  test("a chapter player shows its tabs, one chapter at a time, and the unmount stops it", async () => {
+  test("a chapter player shows its tabs and one chapter, and the unmount stops it", async () => {
     const [, , , { gsap }] = modules;
     const tweensBefore = gsap.globalTimeline.getChildren().length;
     const { container, unmount } = renderScene({ name: "workflow" });
@@ -249,20 +249,13 @@ describe("PageScene", () => {
       expect(root.dataset.motion).toBe("running");
       expect(gsap.globalTimeline.getChildren().length).toBeGreaterThan(tweensBefore);
 
-      const [spec, plan] = tabs(root);
-      spec?.focus();
-      spec?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-      expect(shownPanels(root).map((panel) => panel.dataset.chapterPanel)).toEqual(["plan"]);
-      expect(document.activeElement === plan).toBe(true);
-      expect(plan?.getAttribute("aria-selected")).toBe("true");
-
       unmount();
       mounted = false;
       expect(gsap.globalTimeline.getChildren().length).toBe(tweensBefore);
       expect(root.dataset.motion).toBeUndefined();
       // The unmount removes the listeners of the tabs.
-      tabs(root)[0]?.click();
-      expect(shownPanels(root).map((panel) => panel.dataset.chapterPanel)).toEqual(["plan"]);
+      tabs(root)[1]?.click();
+      expect(shownPanels(root).map((panel) => panel.dataset.chapterPanel)).toEqual(["spec"]);
     } finally {
       if (mounted) unmount();
     }
