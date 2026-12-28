@@ -1,5 +1,17 @@
 import type { WorkspaceRef } from "@openducktor/contracts";
-import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  jest,
+  mock,
+  onTestFinished,
+  spyOn,
+  test,
+} from "bun:test";
+import { act, fireEvent, render } from "@testing-library/react";
+import { createElement } from "react";
 import type {
   AgentSessionUserMessagePart,
   AutopilotOutcome,
@@ -12,6 +24,7 @@ import type {
   AgentMessageSendReceipt,
   AgentSessionIdentity,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { Toaster } from "@/components/ui/sonner";
 import {
   type AutopilotOutcomePresenterPorts,
   createAutopilotOutcomePresenter,
@@ -89,8 +102,8 @@ const clickAction = (call: ToastCall | undefined): void => {
   const action = call?.[1]?.action;
   if (!(action instanceof Object) || !("onClick" in action))
     throw new Error("The toast has no action.");
-  // SAFETY: The presenter's toast actions ignore their click event.
-  action.onClick({} as Parameters<typeof action.onClick>[0]);
+  // SAFETY: The presenter's toast actions only prevent the default of their click event.
+  action.onClick({ preventDefault: () => {} } as Parameters<typeof action.onClick>[0]);
 };
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -294,6 +307,83 @@ describe("Autopilot outcome presenter", () => {
     expect(error.mock.calls[1]?.[1]).toMatchObject({
       description: "Select the workspace of task-1, then send the message again.",
       action: { label: "Send again" },
+    });
+  });
+
+  describe("Send again in the app toasts", () => {
+    /** Clicks Send again in the real toast, and waits until Sonner removed what it removes. */
+    const sendAgain = async (ports: AutopilotOutcomePresenterPorts, workspaceId = "alpha") => {
+      for (const spy of [warning, info, error, dismiss]) spy.mockRestore();
+      jest.useFakeTimers();
+      onTestFinished(() => jest.useRealTimers());
+      const view = render(createElement(Toaster));
+      onTestFinished(view.unmount);
+      const passTime = (ms: number) => act(async () => jest.advanceTimersByTime(ms));
+
+      createAutopilotOutcomePresenter(ports).present({
+        ...failed(launch({ session, unsentInstruction: [{ kind: "text", text: "Kickoff" }] })),
+        workspaceId,
+      });
+      await passTime(100);
+      fireEvent.click(view.getByRole("button", { name: "Send again" }));
+      // The result comes before the 200 ms after which Sonner removes a clicked toast.
+      await passTime(100);
+      await passTime(1_000);
+      return { view, passTime };
+    };
+
+    test("asks for the workspace when another one is selected", async () => {
+      const { view } = await sendAgain(createPorts().ports, "beta");
+
+      expect(
+        view.queryByText("Select the workspace of task-1, then send the message again."),
+      ).not.toBeNull();
+      expect(view.queryByRole("button", { name: "Send again" })).not.toBeNull();
+    });
+
+    test("shows why the send failed", async () => {
+      const { ports } = createPorts();
+      ports.sendMessage.mockImplementationOnce(async () => {
+        throw new Error("Runtime is busy.");
+      });
+      const { view } = await sendAgain(ports);
+
+      expect(view.queryByText("Runtime is busy.")).not.toBeNull();
+      expect(view.queryByRole("button", { name: "Send again" })).not.toBeNull();
+    });
+
+    test("shows for a short time that another client claimed the recovery", async () => {
+      const { ports } = createPorts();
+      ports.claimRecovery.mockImplementationOnce(async () => ({ claimed: false }));
+      const { view, passTime } = await sendAgain(ports);
+
+      const title = "Autopilot did not send the message for task-1 again.";
+      expect(view.queryByText(title)).not.toBeNull();
+      expect(view.queryByRole("button", { name: "Send again" })).toBeNull();
+      await passTime(4_000);
+      await passTime(1_000);
+      expect(view.queryByText(title)).toBeNull();
+    });
+
+    test("offers no other send when the result is lost", async () => {
+      const { ports } = createPorts();
+      ports.sendMessage.mockImplementationOnce(async (recipient) => ({
+        outcome: "uncertain",
+        recipient,
+        submissionId: "submission-1",
+      }));
+      const { view } = await sendAgain(ports);
+
+      expect(view.queryByText("Result not confirmed")).not.toBeNull();
+      expect(view.queryByRole("button", { name: "Send again" })).toBeNull();
+    });
+
+    test("closes the toast when the message is sent", async () => {
+      const { view, passTime } = await sendAgain(createPorts().ports);
+      // The dismissal has its own exit time.
+      await passTime(1_000);
+
+      expect(view.container.ownerDocument.querySelector("[data-sonner-toast]")).toBeNull();
     });
   });
 

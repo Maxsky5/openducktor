@@ -59,7 +59,9 @@ export const createAutopilotOutcomePresenter = (ports: AutopilotOutcomePresenter
       classNames: notificationClassNames,
       action: {
         label: AUTOPILOT_RETRY_MESSAGE_LABEL,
-        onClick: () => {
+        onClick: (event) => {
+          // Else Sonner removes the toast after the click, also when the result already updated it.
+          event.preventDefault();
           void retry(recovery);
         },
       },
@@ -69,6 +71,10 @@ export const createAutopilotOutcomePresenter = (ports: AutopilotOutcomePresenter
   // A retry does nothing while a claim or send runs, or after the recovery ended.
   const retry = async (recovery: AutopilotRecovery): Promise<void> => {
     const result = await retryAutopilotRecovery(recovery, ports);
+    if (result === "sent") {
+      toast.dismiss(toastId(recovery.outcome));
+      return;
+    }
     if (result === "workspace_not_selected" || result === "failed") {
       showRecovery(recovery);
       return;
@@ -78,6 +84,8 @@ export const createAutopilotOutcomePresenter = (ports: AutopilotOutcomePresenter
         id: toastId(recovery.outcome),
         description: recovery.message,
         duration: Infinity,
+        // An update in place keeps the options that it does not name.
+        action: undefined,
       });
       return;
     }
@@ -86,6 +94,8 @@ export const createAutopilotOutcomePresenter = (ports: AutopilotOutcomePresenter
       toast.info(autopilotNotClaimedTitle(outcome), {
         id: toastId(outcome),
         description: AUTOPILOT_NOT_CLAIMED_DESCRIPTION,
+        duration: 4_000,
+        action: undefined,
       });
     }
   };
