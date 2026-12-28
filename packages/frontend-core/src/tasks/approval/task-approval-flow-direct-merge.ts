@@ -59,7 +59,7 @@ export async function submitDirectMergeApproval({
   const directMergeResult = await runTaskMutationWithChatDraftCleanup({
     agentSessionReadPort: host,
     queryClient,
-    workspaceId,
+    workspaceId: scope.workspaceId,
     taskIds: [approval.taskId],
     mutation: async () => {
       const result = await host.taskDirectMerge(scope, approval.taskId, {
@@ -136,7 +136,7 @@ export async function completeDirectMergeApproval({
   const committed = await runTaskMutationWithChatDraftCleanup({
     agentSessionReadPort: host,
     queryClient,
-    workspaceId,
+    workspaceId: scope.workspaceId,
     taskIds: [approval.taskId],
     mutation: async () => {
       let publicationConsent: Parameters<HostClient["taskDirectMergeComplete"]>[3];

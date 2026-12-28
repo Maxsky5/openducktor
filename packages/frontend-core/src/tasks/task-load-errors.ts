@@ -10,19 +10,8 @@ export type TaskLoadFailureContext = {
   repoStoreHealth?: RepoStoreHealth | null;
 };
 
-export const getBlockingRepoStoreHealth = (
-  input: TaskStoreCheck | RepoStoreHealth | null,
-): RepoStoreHealth | null => {
-  if (!input) {
-    return null;
-  }
-
-  if ("taskStoreOk" in input) {
-    return input.repoStoreHealth.isReady ? null : input.repoStoreHealth;
-  }
-
-  return input.isReady ? null : input;
-};
+export const getBlockingRepoStoreHealth = (check: TaskStoreCheck): RepoStoreHealth | null =>
+  check.repoStoreHealth.isReady ? null : check.repoStoreHealth;
 
 export const summarizeTaskLoadError = ({
   error,

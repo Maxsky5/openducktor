@@ -132,7 +132,7 @@ function RequestedTaskConfirm({
   // Keep the confirmed impact while the command changes task data. A failed command shows the
   // current impact.
   const [confirmed, setConfirmed] = useState<typeof dialog.impact | null>(null);
-  const { error, errorOutcomeUnknown } = dialog.operation;
+  const { error } = dialog.operation;
   const impact = confirmed && error === null ? confirmed : dialog.impact;
   const subject = { id: request.taskId, title: task?.title ?? null };
   const copy =
@@ -146,8 +146,8 @@ function RequestedTaskConfirm({
       copy={copy}
       confirm={confirm}
       isPending={dialog.operation.isPending}
-      loading={impact.isLoading || impact.isLoadingStopImpact}
-      failure={error ? toFlowFailure(error, errorOutcomeUnknown, FAILURE_TITLES[action]) : null}
+      loading={impact.isLoading}
+      failure={error ? toFlowFailure(error, false, FAILURE_TITLES[action]) : null}
       icon={CONFIRM_ICONS[action]}
       onCancel={dialog.onCancel}
       onDismiss={() => onClosed(request.id)}

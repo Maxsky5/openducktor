@@ -46,7 +46,6 @@ import {
   AGENT_SESSION_BACKGROUND_ICON,
   AGENT_SESSION_BACKGROUND_TEXT_CLASS,
 } from "@/lib/agent-session-background-styles";
-import { toDisplayTaskLabels } from "@openducktor/frontend-core/tasks/presentation/task-labels";
 import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 import { cn } from "@/lib/utils";
 import { getPriorityStyle, taskIssueTypeStyle } from "./kanban-task-badge-model";
@@ -335,13 +334,11 @@ function TaskMeta({
   task: TaskCard;
   mergedTarget: string | undefined;
 }): ReactElement {
-  const displayLabels = toDisplayTaskLabels(task.labels);
-
   return (
     <div className="flex flex-col gap-1.5">
       <TaskPrimaryMeta task={task} />
       <TaskStatus task={task} mergedTarget={mergedTarget} />
-      {displayLabels.length > 0 ? <TaskLabelRow labels={displayLabels} /> : null}
+      {task.labels.length > 0 ? <TaskLabelRow labels={task.labels} /> : null}
     </div>
   );
 }

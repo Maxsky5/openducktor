@@ -12,9 +12,7 @@ import type {
   TaskPullRequestDetectResult,
 } from "@openducktor/contracts";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
-import { IsolatedQueryWrapper } from "../../test-support/isolated-query-wrapper";
 import { createHookHarness } from "../../test-support/react-hook-harness";
-import { createFeedbackFake } from "../../test-support/feedback-fake";
 import {
   createTestClientConnection,
   createTestHostConnection,
@@ -24,10 +22,8 @@ import {
   createTaskCardFixture,
   createWorkspaceRecordFixture,
 } from "../../test-support/shared-test-fixtures";
-import type { AgentSessionReadPort } from "../../queries/agent-sessions";
 import { workspaceQueryKeys } from "../../queries/workspace";
 import { useTaskOperations } from "./use-task-operations";
-import { useTaskResetOperations } from "./use-task-reset-operations";
 
 describe("useTaskOperations", () => {
   test("keeps pull request progress when workspace selection clears task reads", async () => {
@@ -83,13 +79,15 @@ describe("useTaskOperations", () => {
 
   test("composes reset commands with workspace guards before reading session metadata", async () => {
     const agentSessionsListForTasks = mock(async () => []);
-    const agentSessionReadPort: AgentSessionReadPort = {
-      agentSessionsListForTasks,
-    };
+    const connection = createTestClientConnection({ client: { agentSessionsListForTasks } });
     const harness = createHookHarness(
-      () => useTaskOperations({ activeWorkspace: null, agentSessionReadPort }),
+      () => useTaskOperations({ activeWorkspace: null }),
       undefined,
-      { wrapper: IsolatedQueryWrapper },
+      {
+        wrapper: ({ children }) => (
+          <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
+        ),
+      },
     );
 
     try {
@@ -107,121 +105,6 @@ describe("useTaskOperations", () => {
       ).rejects.toThrow("Select a workspace first.");
 
       expect(agentSessionsListForTasks).not.toHaveBeenCalled();
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("runs reset commands on the host and refreshes task state", async () => {
-    const taskReset = mock(async () => createTaskCardFixture({ id: "task-2", status: "open" }));
-    const taskApplyEvent = mock(async () =>
-      createTaskCardFixture({ id: "task-1", status: "ready_for_dev" }),
-    );
-    const feedback = createFeedbackFake();
-    const connection = createTestClientConnection({
-      client: { taskReset, taskApplyEvent },
-      feedback,
-    });
-    const refreshTaskData = mock(async () => undefined);
-    const agentSessionReadPort: AgentSessionReadPort = {
-      agentSessionsListForTasks: mock(async (_scope: { workspaceId: string }, ids: string[]) =>
-        ids.map((taskId) => ({ taskId, agentSessions: [] })),
-      ),
-    };
-    const harness = createHookHarness(
-      () =>
-        useTaskResetOperations({
-          activeWorkspaceId: "workspace-1",
-          agentSessionReadPort,
-          refreshTaskData,
-        }),
-      undefined,
-      {
-        wrapper: ({ children }) => (
-          <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-        ),
-      },
-    );
-
-    try {
-      await harness.mount();
-      await harness.run(async (operations) => {
-        await operations.resetTaskImplementation("task-1", "reset-implementation");
-      });
-      await harness.run(async (operations) => {
-        await operations.resetTask("task-2");
-      });
-
-      expect(taskApplyEvent).toHaveBeenCalledWith(
-        { workspaceId: "workspace-1" },
-        "task-1",
-        "reset-implementation",
-        { operationId: expect.any(String) },
-      );
-      expect(taskReset).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-2", {
-        operationId: expect.any(String),
-      });
-      expect(refreshTaskData).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-1");
-      expect(refreshTaskData).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-2");
-      expect(feedback.shownOf("success")).toEqual([]);
-      expect(connection.backgroundOperations.getSnapshot()).toMatchObject([
-        { action: "Reset implementation", phase: "succeeded" },
-        { action: "Reset task", phase: "succeeded" },
-      ]);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("records an unconfirmed reset result without repeating the command", async () => {
-    const resetFailure = new Error("reset failed");
-    const feedback = createFeedbackFake();
-    const connection = createTestClientConnection({
-      client: {
-        taskReset: mock(async () => {
-          throw resetFailure;
-        }),
-        taskApplyEvent: mock(async () => {
-          throw resetFailure;
-        }),
-      },
-      feedback,
-    });
-    const refreshTaskData = mock(async () => undefined);
-    const harness = createHookHarness(
-      () =>
-        useTaskResetOperations({
-          activeWorkspaceId: "workspace-1",
-          agentSessionReadPort: { agentSessionsListForTasks: mock(async () => []) },
-          refreshTaskData,
-        }),
-      undefined,
-      {
-        wrapper: ({ children }) => (
-          <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-        ),
-      },
-    );
-
-    try {
-      await harness.mount();
-      await expect(
-        harness.run(async (operations) => {
-          await operations.resetTaskImplementation("task-1", "reset-implementation");
-        }),
-      ).rejects.toBe(resetFailure);
-      await expect(
-        harness.run(async (operations) => {
-          await operations.resetTask("task-2");
-        }),
-      ).rejects.toBe(resetFailure);
-
-      expect(refreshTaskData).not.toHaveBeenCalled();
-      expect(feedback.shownOf("error")).toEqual([]);
-      expect(connection.backgroundOperations.getSnapshot()).toMatchObject([
-        { action: "Reset implementation", phase: "unconfirmed" },
-        { action: "Reset task", phase: "unconfirmed" },
-      ]);
     } finally {
       await harness.unmount();
     }

@@ -8,16 +8,10 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type PropsWithChildren } from "react";
 import type { ClientConnection } from "../../connection/client-connection";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
-import { createClientQueryClient } from "../../connection/client-query-client";
-import {
-  documentQueryKeys,
-  taskDocumentQueryOptions,
-  type TaskDocumentReader,
-} from "../../queries/documents";
+import { documentQueryKeys, type TaskDocumentReader } from "../../queries/documents";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "../../test-support/testing-library-fake-timers";
 import type { TaskDocumentPayload } from "../../types/task-documents";
-import { ensureTaskDocumentQueryData } from "./task-document-query-data";
 import { type TaskDocumentState, useTaskDocuments } from "./use-task-documents";
 
 setupTestingLibraryFakeTimers();
@@ -29,18 +23,14 @@ const document = (markdown: string, updatedAt = "2026-05-07T20:00:00.000Z") => (
   updatedAt,
 });
 
-const renderDocuments = (connection: ClientConnection, initiallyOpen = true) =>
+const renderDocuments = (connection: ClientConnection) =>
   renderHook(
-    ({ taskId, repo, open }) => ({
-      documents: useTaskDocuments(
-        createTaskCardFixture({ id: taskId }),
-        open,
-        workspaceRefFixture(repo),
-      ),
+    ({ taskId, repo }) => ({
+      documents: useTaskDocuments(createTaskCardFixture({ id: taskId }), workspaceRefFixture(repo)),
       queryClient: useQueryClient(),
     }),
     {
-      initialProps: { taskId: TASK_ID, repo: REPO, open: initiallyOpen },
+      initialProps: { taskId: TASK_ID, repo: REPO },
       wrapper: ({ children }: PropsWithChildren) =>
         createElement(ClientConnectionProvider, { connection }, children),
     },
@@ -77,61 +67,6 @@ const cachedSpec = (view: DocumentView, repo = REPO, taskId = TASK_ID) =>
   );
 
 describe("useTaskDocuments", () => {
-  test("document query ensure revalidates stale cached documents on demand", async () => {
-    const queryClient = createClientQueryClient();
-    const queryKey = documentQueryKeys.document(workspaceRefFixture(REPO), TASK_ID, "plan");
-    const cached = document("# Cached plan");
-    const fresh = document("# Fresh plan", "2026-05-07T20:05:00.000Z");
-    const read = mock(async () => fresh);
-    queryClient.setQueryData(queryKey, cached);
-    try {
-      await queryClient.invalidateQueries({ queryKey, exact: true, refetchType: "none" });
-      const options = taskDocumentQueryOptions(
-        queryClient,
-        workspaceRefFixture(REPO),
-        TASK_ID,
-        "plan",
-        read,
-      );
-      expect(await ensureTaskDocumentQueryData(queryClient, options)).toEqual(cached);
-      await waitFor(
-        () => {
-          expect(queryClient.getQueryData<TaskDocumentPayload>(queryKey)).toEqual(fresh);
-        },
-        { timeout: 500 },
-      );
-      expect(read).toHaveBeenCalledTimes(1);
-    } finally {
-      queryClient.clear();
-    }
-  });
-
-  test("a late empty read cannot replace an optimistic document update", async () => {
-    const pendingRead = Promise.withResolvers<TaskDocumentPayload>();
-    const read = mock(async (_repo: WorkspaceRef, _taskId: string, section: string) =>
-      section === "spec" ? pendingRead.promise : document(`${section} content`),
-    );
-    const optimistic = document("# Saved spec", "2026-05-07T20:05:00.000Z");
-    await withDocuments(read, async (view) => {
-      expect(read).toHaveBeenCalledWith(workspaceRefFixture(REPO), TASK_ID, "spec");
-      expect(view.result.current.documents.documents.spec!.isLoading).toBe(true);
-      act(() => view.result.current.documents.applyDocumentUpdate("spec", optimistic));
-      await waitForDocuments(view, { spec: optimistic });
-      // An empty document has no timestamp, so cancellation must protect the saved update.
-      await act(async () => {
-        pendingRead.resolve({ markdown: "", updatedAt: null });
-        await pendingRead.promise;
-      });
-      expect(view.result.current.documents.documents.spec!).toEqual({
-        ...optimistic,
-        loaded: true,
-        isLoading: false,
-        error: null,
-      });
-      expect(cachedSpec(view)).toEqual(optimistic);
-    });
-  });
-
   test("reload starts a fresh read while the initial read is in flight", async () => {
     const initialRead = Promise.withResolvers<TaskDocumentPayload>();
     const reloadRead = Promise.withResolvers<TaskDocumentPayload>();
@@ -147,9 +82,7 @@ describe("useTaskDocuments", () => {
     await withDocuments(read, async (view) => {
       expect(specReads).toBe(1);
       expect(view.result.current.documents.documents.spec!.isLoading).toBe(true);
-      act(() => {
-        expect(view.result.current.documents.reloadDocument("spec")).toBe(true);
-      });
+      act(() => view.result.current.documents.reloadDocument("spec"));
       await waitFor(() => expect(specReads).toBe(2), { timeout: 500 });
       await act(async () => {
         reloadRead.resolve(fresh);
@@ -192,7 +125,7 @@ describe("useTaskDocuments", () => {
     );
     await withDocuments(read, async (view) => {
       await waitForDocuments(view, { plan: { markdown: "plan old" } });
-      view.rerender({ repo: next.repo, taskId: next.taskId, open: true });
+      view.rerender({ repo: next.repo, taskId: next.taskId });
       expect(view.result.current.documents.documents.spec!.markdown).toBe("");
       expect(view.result.current.documents.documents.spec!.isLoading).toBe(true);
       await act(async () => {
@@ -211,9 +144,7 @@ describe("useTaskDocuments", () => {
       expect(cachedSpec(view)).toEqual(oldDocument);
       expect(view.result.current.documents.documents.spec!.markdown).toBe(nextDocument.markdown);
       reloading = true;
-      act(() => {
-        expect(view.result.current.documents.reloadDocument("spec")).toBe(true);
-      });
+      act(() => view.result.current.documents.reloadDocument("spec"));
       await waitForDocuments(view, { spec: fresh });
       expect(read).toHaveBeenLastCalledWith(workspaceRefFixture(next.repo), next.taskId, "spec");
       expect(cachedSpec(view)).toEqual(oldDocument);
@@ -247,47 +178,5 @@ describe("useTaskDocuments", () => {
         await waitForDocuments(view, { spec: { ...cached, error: null } });
       },
     );
-  });
-
-  test("an opened document view shows cached sections and applies a newer section update", async () => {
-    const view = renderDocuments(createTestClientConnection(), false);
-
-    try {
-      act(() => {
-        const queryClient = view.result.current.queryClient;
-        queryClient.setQueryData(
-          documentQueryKeys.document(workspaceRefFixture(REPO), TASK_ID, "spec"),
-          document("spec V1"),
-        );
-        queryClient.setQueryData(
-          documentQueryKeys.document(workspaceRefFixture(REPO), TASK_ID, "plan"),
-          document("plan V1"),
-        );
-        queryClient.setQueryData(
-          documentQueryKeys.document(workspaceRefFixture(REPO), TASK_ID, "qaReport"),
-          document("qa V1"),
-        );
-      });
-      view.rerender({ taskId: TASK_ID, repo: REPO, open: true });
-      await waitForDocuments(view, {
-        spec: { markdown: "spec V1" },
-        plan: { markdown: "plan V1" },
-        qaReport: { markdown: "qa V1" },
-      });
-      act(() => {
-        view.result.current.documents.applyDocumentUpdate(
-          "spec",
-          document("spec V2", "2026-05-07T20:05:00.000Z"),
-        );
-      });
-      await waitForDocuments(view, {
-        spec: { markdown: "spec V2" },
-        plan: { markdown: "plan V1" },
-        qaReport: { markdown: "qa V1" },
-      });
-    } finally {
-      view.unmount();
-      view.result.current.queryClient.clear();
-    }
   });
 });

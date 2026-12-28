@@ -182,10 +182,8 @@ describe("useChatComposerSkills", () => {
         },
       ],
     };
-    let rejectRefresh: ((reason: Error) => void) | undefined;
-    const refresh = new Promise<AgentRuntimeCatalog>((_resolve, reject) => {
-      rejectRefresh = reject;
-    });
+    const { promise: refresh, reject: rejectRefresh } =
+      Promise.withResolvers<AgentRuntimeCatalog>();
     const catalogRequests = [
       Promise.resolve(createRuntimeCatalogFixture({ skills: catalog })),
       refresh,
@@ -220,15 +218,12 @@ describe("useChatComposerSkills", () => {
       await harness.waitFor((state) => state.liveQuery.isFetching);
       expect(harness.getLatest().composer.skills).toEqual(catalog.skills);
 
-      rejectRefresh?.(new Error("catalog offline"));
+      rejectRefresh(new Error("catalog offline"));
       await harness.waitFor((state) => state.composer.skillsError === "catalog offline");
 
       expect(harness.getLatest().composer.skills).toEqual([]);
 
-      let rejectRetry: ((reason: Error) => void) | undefined;
-      const retry = new Promise<AgentRuntimeCatalog>((_resolve, reject) => {
-        rejectRetry = reject;
-      });
+      const { promise: retry, reject: rejectRetry } = Promise.withResolvers<AgentRuntimeCatalog>();
       catalogRequests.push(retry);
       await harness.run((state) => {
         state.composer.retrySkills?.();
@@ -238,7 +233,7 @@ describe("useChatComposerSkills", () => {
       expect(harness.getLatest().composer.skills).toEqual([]);
       expect(harness.getLatest().composer.skillsError).toBe("catalog offline");
 
-      rejectRetry?.(new Error("catalog offline"));
+      rejectRetry(new Error("catalog offline"));
       await harness.waitFor((state) => !state.liveQuery.isFetching);
       expect(harness.getLatest().composer.skills).toEqual([]);
     } finally {

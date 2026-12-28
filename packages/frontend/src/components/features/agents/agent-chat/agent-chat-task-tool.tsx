@@ -11,7 +11,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MarkdownRenderer } from "@/components/ui/markdown-renderer";
 import { TaskLabelChip } from "@/components/ui/task-label-chip";
 import { statusBadgeClassName } from "@/lib/task-status-presentation";
-import { statusLabel } from "@openducktor/frontend-core/tasks/presentation/task-status-presentation";
 import { cn } from "@/lib/utils";
 import { buildTaskDescriptionPreviewMarkdown } from "./agent-chat-task-description-preview";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
@@ -67,7 +66,7 @@ const TaskResultCard = ({ task }: { task: TranscriptTaskToolTask }) => {
               variant="outline"
               className={displayState ? statusBadgeClassName(displayState) : ""}
             >
-              {displayState ? statusLabel(displayState) : task.status}
+              {displayState?.label ?? task.status}
             </Badge>
           </div>
           {workflow.error ? (

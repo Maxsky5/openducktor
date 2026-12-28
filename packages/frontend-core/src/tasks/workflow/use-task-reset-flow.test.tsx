@@ -57,7 +57,6 @@ describe("useTaskResetFlow", () => {
     impactSpies.push(
       spyOn(cleanupImpactModule, "useTaskCleanupImpact").mockImplementation(() => ({
         hasCanonicalWorktree: false,
-        hasManagedSessionCleanup: false,
         managedWorktreeCount: 0,
         legacyWorktreeCount: 0,
         impactError: null,

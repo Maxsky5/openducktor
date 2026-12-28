@@ -89,7 +89,6 @@ export function IssueImportDialog({
     selectedItems,
     reviews,
     workspaceId,
-    providerId: provider.config.id,
     providerScope: provider.config,
     onComplete: (createdCount) => {
       onOpenChange(false);

@@ -94,7 +94,6 @@ const controllerMock: ReturnType<
   onDialogOpenChange: (_open: boolean) => {},
   isBusy: false,
   isFormDisabled: false,
-  isRecoveryBlocked: false,
   isSaveOrRecoveryLocked: false,
   step: "details",
   setStep: (_step: "type" | "workflow" | "details") => {},
@@ -135,7 +134,6 @@ const controllerMock: ReturnType<
     description: "",
     labels: [],
   },
-  priorityOptions: [],
   knownLabels: [],
   labelsError: null,
   updateState: (_patch: Partial<ComposerState>) => {},
@@ -732,7 +730,6 @@ describe("TaskCreateModal", () => {
 
   test("keeps the description save lock clear during an image upload", async () => {
     controllerMock.isSavingDocument = null;
-    controllerMock.isRecoveryBlocked = false;
     controllerMock.isSaveOrRecoveryLocked = false;
     controllerMock.isFormDisabled = true;
     controllerMock.isEditingDocument = false;
@@ -772,7 +769,6 @@ describe("TaskCreateModal", () => {
   });
 
   test("locks mutation controls but keeps Close available after partial state", async () => {
-    controllerMock.isRecoveryBlocked = true;
     controllerMock.isSaveOrRecoveryLocked = true;
     controllerMock.isFormDisabled = true;
     controllerMock.isEditingDocument = false;
@@ -808,7 +804,6 @@ describe("TaskCreateModal", () => {
       expect(formSpy.mock.calls[0]?.[0].disabled).toBe(true);
       await act(async () => rendered.unmount());
     } finally {
-      controllerMock.isRecoveryBlocked = false;
       controllerMock.isSaveOrRecoveryLocked = false;
       controllerMock.isFormDisabled = false;
       controllerMock.isEditingDocument = true;

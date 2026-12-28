@@ -55,14 +55,6 @@ const createHarness = (initialProps: HarnessProps) => {
 
 type BatchResult = { taskId: string; agentSessions: AgentSessionRecord[] }[];
 
-const deferred = <Value,>() => {
-  let resolve!: (value: Value) => void;
-  const promise = new Promise<Value>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-};
-
 test("deferred session lists show only the current host's records after a host switch", async () => {
   const firstHost = createTestClientConnection();
   const secondHost = createTestClientConnection();
@@ -103,7 +95,7 @@ test("deferred session lists show only the current host's records after a host s
 test("keeps cached and unread session lists in order within their own workspaces", async () => {
   const warm = { workspaceId: "warm" };
   const cold = { workspaceId: "cold" };
-  const read = deferred<BatchResult>();
+  const read = Promise.withResolvers<BatchResult>();
   const batchList = mock((_scope: WorkspaceRef, _ids: string[]) => read.promise);
   const connection = createTestClientConnection({
     client: { agentSessionsListForTasks: batchList },
@@ -162,7 +154,7 @@ describe("useAgentSessionLists", () => {
       const sorted = taskIds.toSorted();
       const scope = workspaceRefFixture();
       const targets = taskIds.map((taskId) => ({ ...scope, taskId }));
-      const read = deferred<BatchResult>();
+      const read = Promise.withResolvers<BatchResult>();
       const batchList = mock((_scope: WorkspaceRef, _ids: string[]) => read.promise);
       const connection = createTestClientConnection({
         client: { agentSessionsListForTasks: batchList },
@@ -467,7 +459,7 @@ describe("useAgentSessionLists", () => {
 
   test("reads a task again when it is refreshed during the initial read", async () => {
     const refreshedSession = { ...sessionFixture, externalSessionId: "external-2" };
-    const initialRead = deferred<BatchResult>();
+    const initialRead = Promise.withResolvers<BatchResult>();
     const batchList = mock(
       async (_workspace: WorkspaceRef, taskIds: string[]): Promise<BatchResult> =>
         batchList.mock.calls.length === 1
@@ -510,7 +502,7 @@ describe("useAgentSessionLists", () => {
   });
 
   test("does not retry a failed exact refresh after the initial read completes", async () => {
-    const initialRead = deferred<BatchResult>();
+    const initialRead = Promise.withResolvers<BatchResult>();
     const batchList = mock(async (): Promise<BatchResult> => {
       if (batchList.mock.calls.length === 1) return initialRead.promise;
       throw new Error("exact refresh failed");

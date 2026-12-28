@@ -1,5 +1,4 @@
 import type { SharedBoardState } from "@openducktor/contracts";
-import { statusLabel } from "@openducktor/frontend-core/tasks/presentation/task-status-presentation";
 import { memo, type ReactElement } from "react";
 import { TaskChip } from "./task-chip";
 import { statusChipPaint } from "./task-chip-paint";
@@ -13,7 +12,7 @@ export const TaskStatusBadge = memo(function TaskStatusBadge({
 }: {
   status: SharedBoardState;
 }): ReactElement {
-  const label = statusLabel(status);
+  const label = status.label;
   return (
     <TaskChip
       label={label}

@@ -8,7 +8,6 @@ import type { TaskCleanupImpact } from "./use-task-cleanup-impact";
 // The session of an approved task still names the worktree that Approve removed.
 const sessionCleanup = (): TaskCleanupImpact => ({
   hasCanonicalWorktree: false,
-  hasManagedSessionCleanup: true,
   managedWorktreeCount: 1,
   legacyWorktreeCount: 1,
   impactError: null,
@@ -32,7 +31,7 @@ describe("buildTaskConfirmImpact", () => {
   test("counts the worktrees that the host still finds", () => {
     const impact = buildTaskConfirmImpact(sessionCleanup(), stopImpact(), worktreeOwnersRead());
 
-    expect(impact).toMatchObject({ hasManagedSessionCleanup: false, managedWorktreeCount: 0 });
+    expect(impact).toMatchObject({ managedWorktreeCount: 0 });
     const lines = buildTaskDeleteConfirmCopy(subject, impact).changes;
     expect(lines.some((text) => text.includes("worktree"))).toBe(false);
   });
@@ -44,7 +43,7 @@ describe("buildTaskConfirmImpact", () => {
       worktreeOwnersRead(),
     );
 
-    expect(impact).toMatchObject({ hasManagedSessionCleanup: true, managedWorktreeCount: 2 });
+    expect(impact).toMatchObject({ managedWorktreeCount: 2 });
   });
 
   test("keeps the session count when the host omits the worktree count", () => {
@@ -54,7 +53,7 @@ describe("buildTaskConfirmImpact", () => {
       worktreeOwnersRead(),
     );
 
-    expect(impact).toMatchObject({ hasManagedSessionCleanup: true, managedWorktreeCount: 1 });
+    expect(impact).toMatchObject({ managedWorktreeCount: 1 });
   });
 
   test("checks the cleanup until the host returns the worktree count", () => {
@@ -64,6 +63,6 @@ describe("buildTaskConfirmImpact", () => {
       worktreeOwnersRead(),
     );
 
-    expect(impact).toMatchObject({ isLoading: true, isLoadingStopImpact: true });
+    expect(impact).toMatchObject({ isLoading: true });
   });
 });

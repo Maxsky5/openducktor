@@ -41,7 +41,7 @@ import {
   type TaskDescriptionImageFile,
   useTaskDescriptionAssetOperations,
 } from "../operations/use-task-description-asset-operations";
-import { toComposerState, toPrioritySelectOptions } from "./task-composer-options";
+import { toComposerState } from "./task-composer-options";
 import type {
   ComposerMode,
   ComposerState,
@@ -52,7 +52,6 @@ import type {
 import {
   diffTaskUpdatePatch,
   documentWorkflowBlocker,
-  hasUnsavedDocumentChanges,
   isDocumentSection,
   saveTaskEditorDocument,
   submitBlocker,
@@ -306,7 +305,8 @@ function selectTaskCreateModalView({
   );
   const activeDocument = activeDocumentSection ? documents[activeDocumentSection] : null;
   const activeDraft = activeDocument?.draftMarkdown ?? "";
-  const hasUnsavedActiveDocument = hasUnsavedDocumentChanges(activeDocumentSection, dirtyDocuments);
+  const hasUnsavedActiveDocument =
+    activeDocumentSection !== null && dirtyDocuments[activeDocumentSection] === true;
   const isSaving = modalState.isSavingDocument !== null;
   const isBusy = isSaving || isUploading;
   const isRecoveryBlocked = taskAssetFailureRequiresLock(
@@ -320,7 +320,6 @@ function selectTaskCreateModalView({
   const footerError = isEditingDocument
     ? modalState.documentError
     : (modalState.saveFailure?.error ?? modalState.error);
-  const isActiveDocumentDirty = hasUnsavedActiveDocument;
   return {
     dirtyDocuments,
     activeDocument,
@@ -334,7 +333,6 @@ function selectTaskCreateModalView({
     isWorkflowStepVisible,
     isEditingDocument,
     footerError,
-    isActiveDocumentDirty,
   };
 }
 
@@ -362,16 +360,8 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
   const connection = useClientConnection();
   const { feedback } = connection;
   const retainedDrafts = connection.drafts.taskEditors;
-  const [modalState, dispatch] = useReducer(
-    taskCreateModalReducer,
-    { task, initialTitle, initialEditSection, initialWorkflowId },
-    (initial) =>
-      initialTaskCreateModalState(
-        initial.task,
-        initial.initialTitle,
-        initial.initialEditSection,
-        initial.initialWorkflowId,
-      ),
+  const [modalState, dispatch] = useReducer(taskCreateModalReducer, undefined, () =>
+    initialTaskCreateModalState(task, initialTitle, initialEditSection, initialWorkflowId),
   );
   const {
     workspaces,
@@ -577,7 +567,6 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     tasks,
     workspaceScope,
   });
-  const priorityOptions = useMemo(() => toPrioritySelectOptions(), []);
 
   const {
     dirtyDocuments,
@@ -592,7 +581,6 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     isWorkflowStepVisible,
     isEditingDocument,
     footerError,
-    isActiveDocumentDirty,
   } = selectTaskCreateModalView({
     activeDocumentSection,
     documents,
@@ -833,7 +821,6 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     pendingDiscardIntent,
     knownLabels,
     labelsError,
-    priorityOptions,
     isTaskDraftDirty,
     dirtyDocuments,
     isSavingDocument,
@@ -851,7 +838,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     /** The workspace picker of New task. It is null in Edit task. */
     workspacePicker,
     destinationError,
-    isActiveDocumentDirty,
+    isActiveDocumentDirty: hasUnsavedActiveDocument,
     updateState,
     stageDescriptionImage: descriptionAssetDraft.stage,
     descriptionAssetUploads: descriptionAssetDraft.uploads,

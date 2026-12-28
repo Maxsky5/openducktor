@@ -2,7 +2,6 @@ export type TaskReadLoadingState = {
   tasksAreCurrent: boolean;
   isForegroundLoadingTasks: boolean;
   isRefreshingTasksInBackground: boolean;
-  isLoadingTasks: boolean;
 };
 
 type TaskReadLoadingStateInput = {
@@ -38,6 +37,5 @@ export const getTaskReadLoadingState = ({
     tasksAreCurrent,
     isForegroundLoadingTasks,
     isRefreshingTasksInBackground,
-    isLoadingTasks: isForegroundLoadingTasks,
   };
 };

@@ -293,10 +293,8 @@ describe("runtime catalog queries", () => {
     const queryClient = new QueryClient();
     const queryKey = runtimeCatalogQueryKeys.catalog(workingDirectoryRefFixture);
     queryClient.setQueryData(queryKey, runtimeCatalogFixture);
-    let rejectRetry: ((reason: Error) => void) | undefined;
-    const pendingRetry = new Promise<AgentRuntimeCatalog>((_resolve, reject) => {
-      rejectRetry = reject;
-    });
+    const { promise: pendingRetry, reject: rejectRetry } =
+      Promise.withResolvers<AgentRuntimeCatalog>();
     const requests = [Promise.reject(new Error("Runtime is unavailable.")), pendingRetry];
     const loadCatalog = mock(() => {
       const request = requests.shift();
@@ -334,7 +332,7 @@ describe("runtime catalog queries", () => {
       ),
     ).toEqual({ catalog: null, error: "Runtime is unavailable." });
 
-    rejectRetry?.(new Error("Runtime is unavailable."));
+    rejectRetry(new Error("Runtime is unavailable."));
     await retryPromise;
   });
 });

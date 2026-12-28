@@ -1,126 +1,29 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
-import {
-  getManagedTaskCleanupImpact,
-  getManagedTaskCleanupImpactFromTasks,
-  getTaskCleanupImpactFromSessionQueries,
-} from "./use-task-cleanup-impact";
+import { getTaskCleanupImpactFromSessionQueries } from "./use-task-cleanup-impact";
 import { agentSessionRecordFixture } from "../../test-support/agent-session-record-fixture";
 
 const makeSession = (overrides: Partial<AgentSessionRecord> = {}) =>
   agentSessionRecordFixture("session-1", { workingDirectory: "/repo", ...overrides });
 
-describe("getManagedTaskCleanupImpact", () => {
-  test("counts unique workflow worktrees outside the repo root", () => {
-    const impact = getManagedTaskCleanupImpact("/repo", [
-      makeSession({
-        runtimeKind: "opencode",
-        externalSessionId: "build-1",
-        role: "build",
-        workingDirectory: "/repo/worktrees/task-1",
-      }),
-      makeSession({
-        runtimeKind: "opencode",
-        externalSessionId: "qa-1",
-        role: "qa",
-        workingDirectory: "/repo/worktrees/task-1",
-      }),
-      makeSession({
-        runtimeKind: "opencode",
-        externalSessionId: "build-2",
-        role: "build",
-        workingDirectory: "/repo/worktrees/task-2",
-      }),
-      makeSession({
-        runtimeKind: "opencode",
-        externalSessionId: "planner-1",
-        role: "planner",
-        workingDirectory: "/repo/worktrees/task-3",
-      }),
-      makeSession({
-        runtimeKind: "opencode",
-        externalSessionId: "spec-1",
-        role: "spec",
-        workingDirectory: "/repo/worktrees/task-4",
-      }),
-      makeSession({ externalSessionId: "build-root", role: "build", workingDirectory: "/repo" }),
-    ]);
-
-    expect(impact).toEqual({
-      hasCanonicalWorktree: false,
-      hasManagedSessionCleanup: true,
-      managedWorktreeCount: 4,
-      legacyWorktreeCount: 4,
-      impactError: null,
-      isLoadingImpact: false,
-      terminalCount: 0,
+describe("getTaskCleanupImpactFromSessionQueries", () => {
+  test("counts each worktree of the task sessions once and leaves out the repository folder", () => {
+    const sessionsIn = (workingDirectories: string[]) => ({
+      data: workingDirectories.map((workingDirectory) => makeSession({ workingDirectory })),
+      error: null,
+      isLoading: false,
+      isFetching: false,
     });
-  });
+    const impact = getTaskCleanupImpactFromSessionQueries(
+      "/repo/",
+      ["task-1", "task-2"],
+      [
+        sessionsIn(["/repo", "/repo///", "/repo/worktrees/./task-1", "/repo//worktrees/task-1/"]),
+        sessionsIn(["/repo/worktrees/task-2"]),
+      ],
+    );
 
-  test("normalizes trailing separators when comparing against the repo root", () => {
-    const impact = getManagedTaskCleanupImpact("/repo/", [
-      makeSession({ externalSessionId: "build-root", workingDirectory: "/repo" }),
-      makeSession({
-        runtimeKind: "opencode",
-        externalSessionId: "qa-root",
-        role: "qa",
-        workingDirectory: "/repo///",
-      }),
-    ]);
-
-    expect(impact).toEqual({
-      hasCanonicalWorktree: false,
-      hasManagedSessionCleanup: false,
-      managedWorktreeCount: 0,
-      legacyWorktreeCount: 0,
-      impactError: null,
-      isLoadingImpact: false,
-      terminalCount: 0,
-    });
-  });
-
-  test("uses shared path comparison semantics when deduplicating managed worktrees", () => {
-    const impact = getManagedTaskCleanupImpact("/repo", [
-      makeSession({
-        runtimeKind: "opencode",
-        externalSessionId: "build-1",
-        role: "build",
-        workingDirectory: "/repo/worktrees/./task-1",
-      }),
-      makeSession({
-        runtimeKind: "opencode",
-        externalSessionId: "qa-1",
-        role: "qa",
-        workingDirectory: "/repo//worktrees/task-1/",
-      }),
-    ]);
-
-    expect(impact).toEqual({
-      hasCanonicalWorktree: false,
-      hasManagedSessionCleanup: true,
-      managedWorktreeCount: 1,
-      legacyWorktreeCount: 1,
-      impactError: null,
-      isLoadingImpact: false,
-      terminalCount: 0,
-    });
-  });
-
-  test("aggregates managed worktrees across multiple task session lists", () => {
-    const impact = getManagedTaskCleanupImpactFromTasks("/repo", [
-      [makeSession({ externalSessionId: "parent", workingDirectory: "/repo" })],
-      [makeSession({ externalSessionId: "child", workingDirectory: "/repo/worktrees/task-2" })],
-    ]);
-
-    expect(impact).toEqual({
-      hasCanonicalWorktree: false,
-      hasManagedSessionCleanup: true,
-      managedWorktreeCount: 1,
-      legacyWorktreeCount: 1,
-      impactError: null,
-      isLoadingImpact: false,
-      terminalCount: 0,
-    });
+    expect(impact).toMatchObject({ managedWorktreeCount: 2, legacyWorktreeCount: 2 });
   });
 
   test("keeps impact loading while cached session queries refetch", () => {
@@ -144,7 +47,6 @@ describe("getManagedTaskCleanupImpact", () => {
 
     expect(impact).toEqual({
       hasCanonicalWorktree: false,
-      hasManagedSessionCleanup: false,
       managedWorktreeCount: 0,
       legacyWorktreeCount: 0,
       impactError: null,
@@ -192,14 +94,12 @@ describe("getManagedTaskCleanupImpact", () => {
 
     expect(impact).toEqual({
       hasCanonicalWorktree: true,
-      hasManagedSessionCleanup: true,
       managedWorktreeCount: 3,
       legacyWorktreeCount: 2,
       impactError: null,
       isLoadingImpact: false,
       terminalCount: 0,
     });
-    expect(impact).toMatchObject({ hasCanonicalWorktree: true });
   });
 
   test("reports when only legacy worktrees exist", () => {

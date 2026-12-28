@@ -139,12 +139,7 @@ describe("createTerminalTransportController", () => {
   });
 
   test("waits for attach before sending resize or input", async () => {
-    let releaseAttach = (): void => {
-      throw new Error("The attach frame was not sent.");
-    };
-    const attachBlocked = new Promise<void>((resolve) => {
-      releaseAttach = resolve;
-    });
+    const { promise: attachBlocked, resolve: releaseAttach } = Promise.withResolvers<void>();
     const operations: string[] = [];
     const bridge: TerminalBridge = {
       connect: async () => ({
@@ -172,12 +167,8 @@ describe("createTerminalTransportController", () => {
 
   test("chunks oversized input without reordering its bytes", async () => {
     const sent: Uint8Array[] = [];
-    let releaseFirstChunk = (): void => {
-      throw new Error("The first terminal input chunk was not sent.");
-    };
-    const firstChunkBlocked = new Promise<void>((resolve) => {
-      releaseFirstChunk = resolve;
-    });
+    const { promise: firstChunkBlocked, resolve: releaseFirstChunk } =
+      Promise.withResolvers<void>();
     const bridge: TerminalBridge = {
       connect: async () => ({
         send: async (frame) => {
@@ -701,12 +692,7 @@ describe("createTerminalTransportController", () => {
   });
 
   test("serializes ACK sends so an earlier consumed sequence cannot arrive after a later one", async () => {
-    let releaseFirstAck = (): void => {
-      throw new Error("The first ACK was not sent.");
-    };
-    const firstAckBlocked = new Promise<void>((resolve) => {
-      releaseFirstAck = resolve;
-    });
+    const { promise: firstAckBlocked, resolve: releaseFirstAck } = Promise.withResolvers<void>();
     const processedSequences: number[] = [];
     let acknowledgedSequence = 0;
     const bridge: TerminalBridge = {
@@ -767,12 +753,7 @@ describe("createTerminalTransportController", () => {
   });
 
   test("keeps detach and reattach behind an in-flight ACK for the same terminal", async () => {
-    let releaseAck = (): void => {
-      throw new Error("The ACK was not sent.");
-    };
-    const ackBlocked = new Promise<void>((resolve) => {
-      releaseAck = resolve;
-    });
+    const { promise: ackBlocked, resolve: releaseAck } = Promise.withResolvers<void>();
     let attachCount = 0;
     type AttachmentState = { acknowledged: number; delivered: number };
     let attachment: AttachmentState | null = null;
@@ -829,18 +810,8 @@ describe("createTerminalTransportController", () => {
   });
 
   test("preempts pending attachment work and skips detach when the host terminal is closing", async () => {
-    let releaseAck = (): void => {
-      throw new Error("The ACK was not sent.");
-    };
-    const ackBlocked = new Promise<void>((resolve) => {
-      releaseAck = resolve;
-    });
-    let markAckStarted = (): void => {
-      throw new Error("The ACK start signal was not initialized.");
-    };
-    const ackStarted = new Promise<void>((resolve) => {
-      markAckStarted = resolve;
-    });
+    const { promise: ackBlocked, resolve: releaseAck } = Promise.withResolvers<void>();
+    const { promise: ackStarted, resolve: markAckStarted } = Promise.withResolvers<void>();
     const operations: string[] = [];
     const bridge: TerminalBridge = {
       connect: async () => ({
@@ -885,18 +856,8 @@ describe("createTerminalTransportController", () => {
   });
 
   test("keeps queued attachment work when close requires confirmation", async () => {
-    let releaseAck = (): void => {
-      throw new Error("The ACK was not sent.");
-    };
-    const ackBlocked = new Promise<void>((resolve) => {
-      releaseAck = resolve;
-    });
-    let markAckStarted = (): void => {
-      throw new Error("The ACK start signal was not initialized.");
-    };
-    const ackStarted = new Promise<void>((resolve) => {
-      markAckStarted = resolve;
-    });
+    const { promise: ackBlocked, resolve: releaseAck } = Promise.withResolvers<void>();
+    const { promise: ackStarted, resolve: markAckStarted } = Promise.withResolvers<void>();
     const operations: string[] = [];
     const bridge: TerminalBridge = {
       connect: async () => ({
@@ -947,12 +908,10 @@ describe("createTerminalTransportController", () => {
   });
 
   test("detaches after an unmounted terminal close requires confirmation", async () => {
-    let resolveClose = (_result: { closed: false; confirmationRequired: true }): void => {
-      throw new Error("Terminal close was not started.");
-    };
-    const closeResult = new Promise<{ closed: false; confirmationRequired: true }>((resolve) => {
-      resolveClose = resolve;
-    });
+    const { promise: closeResult, resolve: resolveClose } = Promise.withResolvers<{
+      closed: false;
+      confirmationRequired: true;
+    }>();
     const operations: string[] = [];
     const bridge: TerminalBridge = {
       connect: async () => ({

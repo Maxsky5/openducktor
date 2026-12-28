@@ -18,7 +18,6 @@ const makeModel = (legacyWorktreeCount: number): TaskResetImplementationModalMod
   worktreeOwners: worktreeOwnersRead(),
   isLoadingImpact: false,
   hasCanonicalWorktree: true,
-  hasManagedSessionCleanup: true,
   managedWorktreeCount: legacyWorktreeCount + 1,
   legacyWorktreeCount,
   terminalCount: 0,

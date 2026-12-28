@@ -1,11 +1,10 @@
-import type { WorkflowIcon } from "@openducktor/contracts";
-import type { SharedBoardState } from "@openducktor/contracts";
-import type { PullRequest } from "@openducktor/contracts";
+import type {
+  PullRequest,
+  SharedBoardState,
+  WorkflowIcon,
+  WorkflowTone,
+} from "@openducktor/contracts";
 import { toPriorityLevel } from "@openducktor/frontend-core/tasks/board/kanban-task-badge-model";
-import {
-  statusTone,
-  type TaskStatusTone,
-} from "@openducktor/frontend-core/tasks/presentation/task-status-presentation";
 import { withAlpha } from "@/theme/color-alpha";
 import type { AppTheme } from "@/theme/tokens";
 
@@ -33,7 +32,7 @@ export type ChipPaint =
   | "card"
   | "task-type"
   | "priority-low"
-  | `status-${TaskStatusTone}`;
+  | `status-${WorkflowTone}`;
 
 /**
  * The Tailwind shades of a desktop badge family. Light: `bg-*-50 border-*-200 text-*-700`, icon
@@ -161,8 +160,7 @@ export const priorityChipPaint = (priority: number): ChipPaint =>
   PRIORITY_FAMILIES[toPriorityLevel(priority)] ?? "priority-low";
 
 /** The desktop status badge paint, from the semantic status families of the desktop theme. */
-export const statusChipPaint = (status: SharedBoardState): ChipPaint =>
-  `status-${statusTone(status)}`;
+export const statusChipPaint = (status: SharedBoardState): ChipPaint => `status-${status.tone}`;
 
 /** The desktop pull request state icon colors: green, zinc, violet, and rose. */
 export const pullRequestIconColor = (theme: AppTheme, state: PullRequest["state"]): string => {

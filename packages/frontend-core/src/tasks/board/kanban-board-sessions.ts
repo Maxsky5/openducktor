@@ -11,13 +11,6 @@ import {
 import { compareActiveSessionForPrimary } from "./session-target-resolution";
 import type { AgentSessionSummary } from "../../sessions/agent-sessions-store";
 
-const comparePrimaryTaskSession = (
-  left: AgentSessionSummary,
-  right: AgentSessionSummary,
-): number => {
-  return compareActiveSessionForPrimary(toKanbanTaskSession(left), toKanbanTaskSession(right));
-};
-
 /** Derives context from groups sorted by compareActiveSessionForPrimary. */
 export const deriveActiveTaskSessionContextByTaskId = (
   taskSessionsByTaskId: Map<string, KanbanTaskSession[]>,
@@ -29,7 +22,7 @@ export const deriveActiveTaskSessionContextByTaskId = (
       primary &&
       isAgentSessionActivityActive(primary.activityState, primary.statusUnavailableReason)
     ) {
-      contexts.set(taskId, { role: primary.role, activityState: primary.activityState });
+      contexts.set(taskId, { role: primary.role });
     }
   }
   return contexts;
@@ -57,8 +50,7 @@ export const getRequiredTaskActivityState = (
 
 /**
  * Partitions tasks so that waiting-input tasks appear first, followed by other active tasks,
- * followed by tasks without active sessions. Uses O(N) single-pass partitioning instead of
- * O(N log N) sorting. Relative order within each partition is preserved.
+ * followed by tasks without active sessions. Relative order within each partition is preserved.
  */
 export const sortTasksByActivityState = (
   tasks: TaskCard[],
@@ -88,28 +80,24 @@ export const sortTasksByActivityState = (
 export const buildTaskSessionsByTaskId = (
   sessions: AgentSessionSummary[],
 ): Map<string, KanbanTaskSession[]> => {
-  const sessionsByTaskId = new Map<string, AgentSessionSummary[]>();
+  const sessionsByTaskId = new Map<string, KanbanTaskSession[]>();
   for (const session of sessions) {
     if (!isKanbanActiveTaskSession(session) && !session.statusUnavailableReason) {
       continue;
     }
 
+    const taskSession = toKanbanTaskSession(session);
     const existing = sessionsByTaskId.get(session.taskId);
     if (existing) {
-      existing.push(session);
+      existing.push(taskSession);
     } else {
-      sessionsByTaskId.set(session.taskId, [session]);
+      sessionsByTaskId.set(session.taskId, [taskSession]);
     }
   }
 
   for (const taskSessions of sessionsByTaskId.values()) {
-    taskSessions.sort(comparePrimaryTaskSession);
+    taskSessions.sort(compareActiveSessionForPrimary);
   }
 
-  return new Map(
-    Array.from(sessionsByTaskId.entries()).map(([taskId, taskSessions]) => [
-      taskId,
-      taskSessions.map(toKanbanTaskSession),
-    ]),
-  );
+  return sessionsByTaskId;
 };

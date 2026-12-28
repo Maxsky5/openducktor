@@ -43,10 +43,7 @@ export const issueImportUnavailableReason = (provider: IssueImportProvider): str
     return "Choose an Azure DevOps area path in repository settings before importing work items.";
   }
   const issueConnectionReady =
-    provider.config.enabled &&
-    provider.config.repository &&
-    provider.health.authenticated &&
-    provider.health.repositoryMappingValid === false;
+    provider.health.authenticated && provider.health.repositoryMappingValid === false;
   if (!provider.health.available && !issueConnectionReady) {
     return (
       provider.health.reason ?? "Connect the Git provider in repository settings before importing."

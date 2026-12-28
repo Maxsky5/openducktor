@@ -38,7 +38,7 @@ const renderDialog = (props: Partial<Parameters<typeof TaskCloseConfirmDialog>[0
         onOpenChange={() => {}}
         onCancel={() => {}}
         onConfirm={() => {}}
-        operation={{ isPending: false, error: null, errorOutcomeUnknown: false }}
+        operation={{ isPending: false, error: null }}
         impact={buildImpact()}
         isPreparing={false}
         removeWorktree
@@ -190,7 +190,7 @@ describe("TaskCloseConfirmDialog", () => {
 
   test("shows the close in progress and its error", () => {
     const { unmount } = renderDialog({
-      operation: { isPending: true, error: "Cleanup failed", errorOutcomeUnknown: false },
+      operation: { isPending: true, error: "Cleanup failed" },
       confirmDisabled: true,
     });
 
@@ -216,7 +216,7 @@ describe("TaskCloseConfirmDialog", () => {
           onOpenChange={() => {}}
           onCancel={() => {}}
           onConfirm={() => {}}
-          operation={{ isPending: false, error: null, errorOutcomeUnknown: false }}
+          operation={{ isPending: false, error: null }}
           impact={buildImpact()}
           isPreparing={false}
           removeWorktree={null}

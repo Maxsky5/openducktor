@@ -6,24 +6,13 @@ export const taskAssetFailureFromError = (cause: unknown): TaskAssetFailure | nu
   if (cause instanceof HostInvokeError && cause.failure?.kind === "task_asset") {
     return cause.failure.taskAssetFailure;
   }
-  if (cause instanceof AggregateError) {
-    for (const nested of cause.errors) {
-      const failure = taskAssetFailureFromError(nested);
-      if (failure) {
-        return failure;
-      }
-    }
-  }
   return null;
 };
 
 export const taskAssetFailureRequiresLock = (failure: TaskAssetFailure | null): boolean =>
   failure !== null && (!failure.retryAllowed || failure.durableState !== "unchanged");
 
-export const formatTaskAssetFailure = (failure: TaskAssetFailure | null): string => {
-  if (!failure) {
-    return "Task asset recovery failed.";
-  }
+const formatTaskAssetFailure = (failure: TaskAssetFailure): string => {
   const details = [
     failure.taskId ? `Task: ${failure.taskId}` : null,
     failure.assetIds.length > 0 ? `Assets: ${failure.assetIds.join(", ")}` : null,

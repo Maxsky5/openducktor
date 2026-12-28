@@ -4,11 +4,13 @@ import type {
 } from "@openducktor/workflows";
 import { toComposerState } from "./task-composer-options";
 import type { ComposerState, ComposerStep, EditTaskSection } from "./task-composer-types";
-import type {
-  RetainedCreateChoice,
-  RetainedTaskWorkspace,
-  TaskCreateModalError,
-  TaskSaveFailure,
+import {
+  COMPOSER_STATE_FIELDS,
+  isSameComposerField,
+  type RetainedCreateChoice,
+  type RetainedTaskWorkspace,
+  type TaskCreateModalError,
+  type TaskSaveFailure,
 } from "./task-editor-drafts";
 import type { TaskDocumentSection } from "./use-task-document-editor-state";
 
@@ -47,7 +49,7 @@ export type TaskCreateModalAction =
       initialTitle: string;
       initialEditSection: EditTaskSection;
       initialWorkflowId: string | null;
-      composer?: ComposerState;
+      composer: ComposerState;
       workspacePick: RetainedTaskWorkspace | null;
       /** The failure of the last background save of the retained draft. */
       failure: TaskSaveFailure | null;
@@ -95,9 +97,9 @@ export const startComposer = (task: TaskCard | null, initialTitle: string): Comp
 
 export const initialTaskCreateModalState = (
   task: TaskCard | null,
-  initialTitle = "",
-  initialEditSection: EditTaskSection = "details",
-  initialWorkflowId: string | null = null,
+  initialTitle: string,
+  initialEditSection: EditTaskSection,
+  initialWorkflowId: string | null,
 ): TaskCreateModalState => ({
   step: task ? "details" : "type",
   editSection: task ? initialEditSection : "details",
@@ -114,13 +116,7 @@ export const initialTaskCreateModalState = (
 });
 
 export const areComposerStatesEqual = (left: ComposerState, right: ComposerState): boolean =>
-  left.issueType === right.issueType &&
-  left.removeWorktreeOnClose === right.removeWorktreeOnClose &&
-  left.title === right.title &&
-  left.priority === right.priority &&
-  left.description === right.description &&
-  left.labels.length === right.labels.length &&
-  left.labels.every((label, index) => label === right.labels[index]);
+  COMPOSER_STATE_FIELDS.every((field) => isSameComposerField(left, right, field));
 
 export const EXTERNAL_DOCUMENT_CONFLICT_MESSAGE =
   "This document changed on the host while you were editing. Your edits are kept. Copy what you need, then close and reopen the task to load the latest version.";
@@ -139,7 +135,7 @@ export const taskCreateModalReducer = (
       );
       const next: TaskCreateModalState = {
         ...initial,
-        composer: action.composer ?? startComposer(action.task, action.initialTitle),
+        composer: action.composer,
         workspacePick: action.workspacePick,
         saveFailure: action.failure,
       };

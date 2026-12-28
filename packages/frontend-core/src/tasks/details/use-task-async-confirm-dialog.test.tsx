@@ -72,7 +72,7 @@ describe("useTaskAsyncConfirmDialog", () => {
     expect(onSucceeded).toHaveBeenCalledTimes(1);
     expect(hook.getLatest().dialog).toMatchObject({
       open: false,
-      operation: { isPending: false, error: null, errorOutcomeUnknown: false },
+      operation: { isPending: false, error: null },
     });
   });
 
@@ -181,7 +181,7 @@ describe("useTaskAsyncConfirmDialog", () => {
     expect(onSucceeded).not.toHaveBeenCalled();
     expect(hook.getLatest().dialog).toMatchObject({
       open: true,
-      operation: { isPending: false, error: null, errorOutcomeUnknown: false },
+      operation: { isPending: false, error: null },
     });
   });
 
@@ -199,7 +199,7 @@ describe("useTaskAsyncConfirmDialog", () => {
     await hook.update({ ...props, scopeKey: "ODT-8", run: nextRun });
     expect(hook.getLatest().dialog).toMatchObject({
       open: false,
-      operation: { isPending: false, error: null, errorOutcomeUnknown: false },
+      operation: { isPending: false, error: null },
     });
 
     await act(async () => {

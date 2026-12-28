@@ -26,8 +26,6 @@ export type IssueTypeChoice = {
   description: string;
   icon?: WorkflowIcon | undefined;
   guidance?: string | undefined;
-  disabled?: boolean;
-  disabledText?: string;
 };
 
 /** How the details form changes the issue type, or null when the type is fixed. */

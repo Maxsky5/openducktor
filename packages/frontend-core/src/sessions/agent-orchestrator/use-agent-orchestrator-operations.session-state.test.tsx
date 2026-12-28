@@ -1134,10 +1134,8 @@ describe("use-agent-orchestrator-operations session state", () => {
       };
       const receivedContextInput: ReceivedContextInputRefContract = { current: null };
       let contextReadCount = 0;
-      let releaseContextRead: (() => void) | undefined;
-      const contextReadGate = new Promise<void>((resolve) => {
-        releaseContextRead = resolve;
-      });
+      const { promise: contextReadGate, resolve: releaseContextRead } =
+        Promise.withResolvers<void>();
 
       const liveStream = createLiveSessionStreamFixture();
       const dependencies = createTestDependencies(
@@ -1203,7 +1201,7 @@ describe("use-agent-orchestrator-operations session state", () => {
               contextUsage: { totalTokens: streamedTokens ?? 6_086, contextWindow: 258_400 },
             }),
           });
-          releaseContextRead?.();
+          releaseContextRead();
           await Promise.all([firstLoad, secondLoad]);
         });
 

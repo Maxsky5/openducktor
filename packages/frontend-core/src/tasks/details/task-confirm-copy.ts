@@ -15,7 +15,6 @@ export type TaskConfirmCopy = {
   title: string;
   description: string;
   subject: TaskConfirmSubject;
-  tone: "warning" | "destructive";
   changes: readonly string[];
   kept: readonly string[];
   warning: string;
@@ -49,7 +48,6 @@ export function buildTaskResetConfirmCopy(
     title: "Reset task",
     description: "Move this task back to the start of its workflow.",
     subject,
-    tone: "destructive",
     changes: [
       "Delete all task artifacts",
       "Remove all task sessions",
@@ -78,7 +76,6 @@ export function buildTaskDeleteConfirmCopy(
     title: "Delete task",
     description: "Delete this task and its saved history.",
     subject,
-    tone: "destructive",
     changes: [
       "Delete the task and all its artifacts",
       "Remove linked sessions and task history",
@@ -101,7 +98,7 @@ export function buildTaskDeleteConfirmCopy(
 /** The warning of a removal, with the files that its worktree cleanup loses. */
 const lossWarning = (warning: string, impact: TaskConfirmImpact): string => {
   const parts = [warning];
-  if (impact.hasManagedSessionCleanup || impact.error)
+  if (impact.managedWorktreeCount > 0 || impact.error)
     parts.push("Uncommitted work in deleted worktrees will be lost.");
   if (impact.leftoverFileCount > 0)
     parts.push(leftoverFilesLine("task", impact.leftoverFileCount, true));
@@ -158,7 +155,6 @@ export function buildTaskResetImplementationConfirmCopy(
     title: input.actionLabel,
     description: `Move this task back to ${input.targetStatusLabel} and clear the implementation.`,
     subject: { id: input.taskId, title: input.taskTitle },
-    tone: "destructive",
     changes,
     kept: [
       "Other task artifacts",
@@ -210,11 +206,9 @@ function stoppedWork(impact: {
 
 function cleanupChanges(impact: TaskConfirmImpact): string[] {
   if (impact.error) return ["Remove linked worktrees and local branches, if present"];
-  if (!impact.hasManagedSessionCleanup) return [];
+  if (impact.managedWorktreeCount === 0) return [];
   return [
-    impact.managedWorktreeCount > 0
-      ? `Delete ${plural(impact.managedWorktreeCount, "linked worktree")} and related local branches`
-      : "Delete linked worktrees and related local branches, if present",
+    `Delete ${plural(impact.managedWorktreeCount, "linked worktree")} and related local branches`,
   ];
 }
 

@@ -13,7 +13,6 @@ import { TasksStateContext, useRequiredContext } from "../../app-state/app-state
 import { useAgentSessionLists } from "../../queries/use-agent-session-lists";
 import { settingsSnapshotQueryOptions } from "../../queries/workspace";
 import { workflowListLabel } from "../presentation/workflow-version-label";
-import { isKanbanForegroundLoading } from "./kanban-board-loading";
 import { useKanbanBoardFilterModel } from "./use-kanban-board-filter-model";
 
 const NO_TASKS: TaskCard[] = [];
@@ -86,15 +85,12 @@ export function useKanbanBoardTasks({ workspaceId }: { workspaceId: string | nul
     kanbanTasks,
     issueTypeOptions,
   );
+  // The board shows its loading state during a task refresh that the user started, and during the
+  // first settings and workflow reads of a workspace. A background read does not count.
   const isLoadingTasks =
     !workflowError &&
-    isKanbanForegroundLoading({
-      hasActiveWorkspace: workspaceId !== null,
-      isForegroundLoadingTasks,
-      isSettingsPending: settingsQuery.isPending || workflowQuery.isPending,
-      doneVisibleDays: settingsQuery.data?.kanban.doneVisibleDays,
-      isKanbanPending: false,
-    });
+    (isForegroundLoadingTasks ||
+      (workspaceId !== null && (settingsQuery.isPending || workflowQuery.isPending)));
   return {
     workflowQuery,
     workflowError,

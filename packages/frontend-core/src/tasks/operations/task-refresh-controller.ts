@@ -3,7 +3,8 @@ import type { TaskRefreshOptions } from "../../app-state/app-state-contexts";
 import type { ClientFeedback } from "../../platform/client-feedback";
 import { summarizeTaskLoadError } from "../task-load-errors";
 
-type TaskToastDedupeRef = {
+/** The last task toast, so the same failure does not show again. */
+export type TaskToastDedupeRef = {
   current: { workspaceId: string; description: string } | null;
 };
 
@@ -43,10 +44,7 @@ export const createTaskRefreshController = ({
     refreshTaskData: (scope: WorkspaceRef) => Promise<void>,
   ) => {
     if (inFlightRefresh?.scope.workspaceId === scope.workspaceId) {
-      return { promise: inFlightRefresh.promise, joinedExisting: true } satisfies {
-        promise: Promise<void>;
-        joinedExisting: boolean;
-      };
+      return { promise: inFlightRefresh.promise, joinedExisting: true };
     }
 
     const promise = refreshTaskData(scope).finally(() => {
@@ -55,10 +53,7 @@ export const createTaskRefreshController = ({
       }
     });
     inFlightRefresh = { scope, promise };
-    return { promise, joinedExisting: false } satisfies {
-      promise: Promise<void>;
-      joinedExisting: boolean;
-    };
+    return { promise, joinedExisting: false };
   };
 
   return {

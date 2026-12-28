@@ -14,8 +14,6 @@ describe("TaskResetConfirmDialog", () => {
         task={{ id: "TASK-123", title: "Fix login" }}
         impact={{
           isLoading: false,
-          isLoadingStopImpact: false,
-          hasManagedSessionCleanup: true,
           managedWorktreeCount: 2,
           leftoverFileCount: 0,
           terminalCount: 2,
@@ -24,7 +22,7 @@ describe("TaskResetConfirmDialog", () => {
           activeSessionCountError: null,
           error: null,
         }}
-        operation={{ isPending: false, error: null, errorOutcomeUnknown: false }}
+        operation={{ isPending: false, error: null }}
       />,
     );
 
@@ -48,8 +46,6 @@ describe("TaskResetConfirmDialog", () => {
         task={{ id: "TASK-123", title: "Fix login" }}
         impact={{
           isLoading: true,
-          isLoadingStopImpact: false,
-          hasManagedSessionCleanup: false,
           managedWorktreeCount: 0,
           leftoverFileCount: 0,
           terminalCount: 0,
@@ -58,7 +54,7 @@ describe("TaskResetConfirmDialog", () => {
           activeSessionCountError: null,
           error: null,
         }}
-        operation={{ isPending: false, error: null, errorOutcomeUnknown: false }}
+        operation={{ isPending: false, error: null }}
       />,
     );
 
@@ -76,8 +72,6 @@ describe("TaskResetConfirmDialog", () => {
         task={{ id: "TASK-123", title: "Fix login" }}
         impact={{
           isLoading: false,
-          isLoadingStopImpact: false,
-          hasManagedSessionCleanup: false,
           managedWorktreeCount: 0,
           leftoverFileCount: 0,
           terminalCount: 0,
@@ -86,7 +80,7 @@ describe("TaskResetConfirmDialog", () => {
           activeSessionCountError: "host unavailable",
           error: null,
         }}
-        operation={{ isPending: false, error: null, errorOutcomeUnknown: false }}
+        operation={{ isPending: false, error: null }}
       />,
     );
 

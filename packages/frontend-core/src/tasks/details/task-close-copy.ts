@@ -11,7 +11,6 @@ export const TASK_CLOSE_COPY = {
   removeWorktreeLabel: "Remove worktree and branch",
   noCleanupTargets: "No task worktree or local branch remains.",
   noUncommittedChanges: "No uncommitted changes.",
-  changesLabel: "Changes",
   checkAgain: "Check again",
   retry: "Retry",
   /** What a close does not do, and what it keeps. */

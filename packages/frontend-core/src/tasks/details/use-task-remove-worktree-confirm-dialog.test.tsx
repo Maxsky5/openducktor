@@ -65,7 +65,7 @@ describe("useTaskRemoveWorktreeConfirmDialog", () => {
       await harness.run(() => held.release());
 
       await waitFor(() => expect(harness.getLatest().dialog.impact.uncommittedFileCount).toBe(4));
-      // The loader also waits for the owner read, and it shows at least 500 ms.
+      // Confirm also waits for the owner read.
       await waitFor(() => expect(harness.getLatest().dialog.confirmDisabled).toBe(false));
       expect(harness.getLatest().isAvailable).toBe(true);
       expect(impactGet).toHaveBeenCalledTimes(2);

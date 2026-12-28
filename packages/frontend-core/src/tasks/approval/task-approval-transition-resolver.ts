@@ -39,15 +39,7 @@ export const resolveTaskApprovalOpenMode = (args: {
 
   const supportsPullRequests =
     args.gitProviderContext?.descriptor.capabilities.supportsPullRequests === true;
-  if (!supportsPullRequests) {
-    return "direct_merge";
-  }
-
-  if (args.requestedMode === "pull_request") {
-    return args.requestedMode;
-  }
-
-  return "pull_request";
+  return supportsPullRequests ? "pull_request" : "direct_merge";
 };
 
 export const resolveCurrentTaskApprovalMode = (
@@ -62,7 +54,6 @@ export const resolveCurrentTaskApprovalMode = (
 
 export const resolveTaskApprovalSubmissionRoute = (
   state: TaskApprovalFlowState,
-  workspaceId: string | null,
 ): TaskApprovalSubmissionRoute => {
   if (isMissingWorktreeApprovalState(state)) {
     return {
@@ -76,11 +67,11 @@ export const resolveTaskApprovalSubmissionRoute = (
   }
 
   // A close needs no approval context, so it works when that read failed.
-  if (workspaceId && isTaskApprovalInteractive(state) && state.mode === "close_task") {
+  if (isTaskApprovalInteractive(state) && state.mode === "close_task") {
     return { kind: "close_task", approval: state };
   }
 
-  if (!workspaceId || !isTaskApprovalReady(state)) {
+  if (!isTaskApprovalReady(state)) {
     return { kind: "ignore" };
   }
 

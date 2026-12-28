@@ -3,7 +3,6 @@ import type {
   WorkflowIssueTypeId as IssueType,
   ResolvedTaskCard as TaskCard,
   TaskWorkflow,
-  WorkflowDocumentCode,
 } from "@openducktor/workflows";
 import type { Dispatch } from "react";
 import { isOutcomeUnknown } from "../../lib/command-outcome";
@@ -61,11 +60,6 @@ export const diffTaskUpdatePatch = (
   }
   return patch;
 };
-
-export const hasUnsavedDocumentChanges = (
-  section: WorkflowDocumentCode | null,
-  dirtyDocuments: Record<WorkflowDocumentCode, boolean>,
-): boolean => (section === null ? false : dirtyDocuments[section] === true);
 
 /**
  * True when the live task card reports a newer document than the one the editor loaded. A card

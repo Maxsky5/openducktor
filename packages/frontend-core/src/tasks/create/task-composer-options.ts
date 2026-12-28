@@ -83,12 +83,11 @@ export const collectKnownLabels = (tasks: TaskCard[]): string[] => {
   return Array.from(labels).sort((left, right) => left.localeCompare(right));
 };
 
-export const toPrioritySelectOptions = (): SelectOption[] =>
-  PRIORITY_OPTIONS.map((option) => ({
-    value: String(option.value),
-    label: `${option.label} · ${option.hint}`,
-    searchKeywords: [option.hint.toLowerCase(), `priority-${option.value}`],
-  }));
+export const PRIORITY_SELECT_OPTIONS: SelectOption[] = PRIORITY_OPTIONS.map((option) => ({
+  value: String(option.value),
+  label: `${option.label} · ${option.hint}`,
+  searchKeywords: [option.hint.toLowerCase(), `priority-${option.value}`],
+}));
 
 export const REMOVE_WORKTREE_ON_CLOSE_LABEL = "Remove worktree on close";
 

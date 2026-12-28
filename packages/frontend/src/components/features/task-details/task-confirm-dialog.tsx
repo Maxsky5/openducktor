@@ -42,7 +42,7 @@ export function TaskConfirmDialog({
       subject={<TaskIdentity title={copy.subject.title ?? ""} taskId={copy.subject.id} />}
       impact={null}
       confirmLabel={confirm.label}
-      variant={copy.tone}
+      variant="destructive"
       pending={pending}
       error={error}
       onConfirm={onConfirm}

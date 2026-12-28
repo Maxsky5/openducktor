@@ -173,7 +173,7 @@ export function useTaskApprovalGitConflictFlow({
     })();
   }, [closeGitConflict, feedback, gitConflictState, onResolveGitConflict, reset]);
 
-  const taskGitConflictDialog = gitConflictState.conflict
+  const taskGitConflictDialog: TaskGitConflictDialogModel | null = gitConflictState.conflict
     ? {
         open: gitConflictState.open,
         conflict: gitConflictState.conflict,
@@ -192,12 +192,5 @@ export function useTaskApprovalGitConflictFlow({
   return {
     taskGitConflictDialog,
     openGitConflictDialog,
-  } satisfies {
-    taskGitConflictDialog: TaskGitConflictDialogModel | null;
-    openGitConflictDialog: (
-      taskId: string,
-      conflict: GitConflict,
-      onCommitted?: OnTaskCommitted,
-    ) => void;
   };
 }

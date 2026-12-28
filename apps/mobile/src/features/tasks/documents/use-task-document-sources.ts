@@ -62,7 +62,7 @@ export function useTaskDocumentSources({
   task: TaskCard;
   workspaceId: string;
 }): TaskDocumentSources {
-  const { documents, reloadDocument } = useTaskDocuments(task, true, { workspaceId });
+  const { documents, reloadDocument } = useTaskDocuments(task, { workspaceId });
   const sources = useMemo<ReadonlyMap<string, WorkflowDocumentSource>>(
     () =>
       new Map(

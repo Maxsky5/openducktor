@@ -233,7 +233,7 @@ function renderHandoffApp({
                       workspaces: [WORKSPACE],
                     })}
                   >
-                    <TaskSnapshotContext value={tasksState}>
+                    <TaskSnapshotContext value={{ tasks: [], isLoadingTasks: false }}>
                       <TasksStateContext value={tasksState}>
                         <WorkspaceBranchStateContext
                           // SAFETY: test double stubs only the branch context fields read by SessionsPage.

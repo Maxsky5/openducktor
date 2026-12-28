@@ -1,5 +1,4 @@
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import { useMemo } from "react";
 import { useTaskStopImpact } from "../../queries/use-task-stop-impact";
 import { useTaskWorktreeOwners } from "../../queries/use-task-worktree-owners";
 import type { TaskConfirmAction } from "../workflow/task-confirm-actions";
@@ -19,9 +18,6 @@ type UseTaskConfirmDialogOptions<Result> = {
   run: ((taskId: string) => Promise<Result>) | undefined;
   onSucceeded: () => void;
   onCommitted?: ((result: Result) => Promise<void>) | undefined;
-  taskCleanupImpactHook?: typeof useTaskCleanupImpact;
-  taskStopImpactHook?: typeof useTaskStopImpact;
-  taskWorktreeOwnersHook?: typeof useTaskWorktreeOwners;
 };
 
 export type TaskConfirmDialog<Result = unknown> = {
@@ -38,13 +34,10 @@ export function useTaskConfirmDialog<Result>({
   run,
   onSucceeded,
   onCommitted,
-  taskCleanupImpactHook = useTaskCleanupImpact,
-  taskStopImpactHook = useTaskStopImpact,
-  taskWorktreeOwnersHook = useTaskWorktreeOwners,
 }: UseTaskConfirmDialogOptions<Result>): TaskConfirmDialog<Result> {
   const taskId = task?.id ?? null;
-  const impactTasks = useMemo(() => (task ? [task] : []), [task]);
-  const impactTaskIds = useMemo(() => impactTasks.map(({ id }) => id), [impactTasks]);
+  const impactTasks = task ? [task] : [];
+  const impactTaskIds = taskId ? [taskId] : [];
   const { openDialog, dialog } = useTaskAsyncConfirmDialog({
     enabled,
     initiallyOpen,
@@ -54,13 +47,13 @@ export function useTaskConfirmDialog<Result>({
     onCommitted,
   });
   const loadImpact = dialog.open && run !== undefined;
-  const cleanup = taskCleanupImpactHook(impactTasks, loadImpact);
-  const stop = taskStopImpactHook({
+  const cleanup = useTaskCleanupImpact(impactTasks, loadImpact);
+  const stop = useTaskStopImpact({
     taskIds: impactTaskIds,
     preview: { operation: action },
     enabled: loadImpact,
   });
-  const owners = taskWorktreeOwnersHook({
+  const owners = useTaskWorktreeOwners({
     taskIds: impactTaskIds,
     preview: { operation: action },
     enabled: loadImpact,

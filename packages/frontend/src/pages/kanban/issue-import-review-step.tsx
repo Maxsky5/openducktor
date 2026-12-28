@@ -6,7 +6,7 @@ import { issueTypeSchema, type IssueType, type SourceIssue } from "@openducktor/
 import { useTaskFormWorkflow } from "@openducktor/frontend-core/queries/use-task-form-workflow";
 import { ChevronDown, CircleAlert, CircleCheck, Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
-import { toPrioritySelectOptions } from "@openducktor/frontend-core/tasks/create/task-composer-options";
+import { PRIORITY_SELECT_OPTIONS } from "@openducktor/frontend-core/tasks/create/task-composer-options";
 import { Button } from "@/components/ui/button";
 import { Collapsible } from "@/components/ui/collapsible-root";
 import { CollapsibleContent } from "@/components/ui/collapsible-content";
@@ -27,7 +27,6 @@ import {
   type IssueReview,
 } from "@openducktor/frontend-core/tasks/issue-import/issue-import-state";
 
-const PRIORITY_COMBOBOX_OPTIONS = toPrioritySelectOptions();
 const LABEL_COMMIT_KEYS = ["Enter"] as const;
 
 type IssueReviewStepProps = {
@@ -193,7 +192,7 @@ function IssueReviewCard({
           <Combobox
             disabled={fieldsDisabled}
             value={String(review.priority)}
-            options={PRIORITY_COMBOBOX_OPTIONS}
+            options={PRIORITY_SELECT_OPTIONS}
             searchable={false}
             triggerAriaLabelledBy={`priority-label-${item.sourceId}`}
             onValueChange={(value) => onChange({ priority: Number(value) })}

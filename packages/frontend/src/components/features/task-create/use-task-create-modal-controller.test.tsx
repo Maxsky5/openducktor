@@ -74,7 +74,6 @@ const createTasksState = (
   tasksAreCurrent: true,
   isForegroundLoadingTasks: false,
   isRefreshingTasksInBackground: false,
-  isLoadingTasks: false,
   detectingPullRequestTaskIds: new Set<string>(),
   linkingMergedPullRequestTaskId: null,
   unlinkingPullRequestTaskIds: new Set<string>(),

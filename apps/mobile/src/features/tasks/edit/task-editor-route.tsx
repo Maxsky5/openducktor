@@ -57,12 +57,15 @@ function EditTaskContent({
   workspace: WorkspaceRecord;
   taskId: string;
 }): ReactElement {
-  const { tasks, isLoadingTasks } = useRequiredContext(TasksStateContext, "EditTaskContent");
+  const { tasks, isForegroundLoadingTasks } = useRequiredContext(
+    TasksStateContext,
+    "EditTaskContent",
+  );
   const task = useEditedTask(tasks.find((entry) => entry.id === taskId) ?? null);
   if (!task) {
     return (
       <GroupedSheet title="Edit task">
-        {isLoadingTasks ? (
+        {isForegroundLoadingTasks ? (
           <LoadingState label="Loading the task" />
         ) : (
           <EmptyState

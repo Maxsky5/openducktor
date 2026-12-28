@@ -1,4 +1,3 @@
-import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { workspaceRefFixture } from "../test-support/workspace-ref-fixture";
@@ -37,7 +36,10 @@ import { agentSessionRecordFixture } from "../test-support/agent-session-record-
 
 const epoch = "11111111-1111-4111-8111-111111111111";
 const cursor = (sequence: number): TaskEventCursor => ({ epoch, sequence });
-const event = (taskId: string, workspaceId = "workspace-1"): ExternalTaskSyncEvent => ({
+const event = (
+  taskId: string,
+  workspaceId = "workspace-1",
+): Extract<ExternalTaskSyncEvent, { kind: "tasks_updated" }> => ({
   kind: "tasks_updated",
   workspaceId,
   boardChanges: null,
@@ -57,16 +59,6 @@ const snapshotOf = (taskIds: string[]): TaskSnapshotResult => ({
   failures: new Map(),
 });
 
-const deferred = <Value>() => {
-  let resolve!: (value: Value) => void;
-  let reject!: (cause: unknown) => void;
-  const promise = new Promise<Value>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, reject, resolve };
-};
-
 const flush = async (): Promise<void> => {
   await Promise.resolve();
   await Promise.resolve();
@@ -81,6 +73,16 @@ type SubscriptionRecord = {
   onTerminalFailure: (cause: unknown) => void;
   unsubscribe: ReturnType<typeof mock<() => Promise<void>>>;
 };
+
+/** The subscription that a stream gives for `record`. No code reads its ID. */
+const subscriptionOf = ({
+  acknowledge,
+  unsubscribe,
+}: SubscriptionRecord): TaskStreamSubscription => ({
+  subscriptionId: "subscription",
+  acknowledge,
+  unsubscribe,
+});
 
 /** A session view sync for one open, active workspace. A test replaces what it checks. */
 const createSessionSync = (
@@ -158,11 +160,7 @@ const createHarness = ({
       };
       records.push(record);
       if (onSubscribe) return onSubscribe(record, records.length - 1);
-      return {
-        subscriptionId: `subscription-${records.length}`,
-        acknowledge: record.acknowledge,
-        unsubscribe: record.unsubscribe,
-      };
+      return subscriptionOf(record);
     }),
   };
   const onDegraded = mock((cause: unknown) => {
@@ -198,8 +196,8 @@ const createHarness = ({
 };
 
 describe("task stream controller recovery", () => {
-  test("claims the open repositories before applying a snapshot", async () => {
-    const snapshotRefresh = deferred<void>();
+  test("claims the open repositories before a snapshot and acknowledges it after its refresh", async () => {
+    const snapshotRefresh = Promise.withResolvers<void>();
     const harness = createHarness({
       taskViewSync: {
         reconcileStreamSnapshot: async () => {
@@ -215,10 +213,12 @@ describe("task stream controller recovery", () => {
 
     expect(harness.onSnapshotStarted).toHaveBeenCalledWith(workspaceRefFixture());
     expect(harness.onSnapshotFinished).not.toHaveBeenCalled();
+    expect(harness.records[0]?.acknowledge).not.toHaveBeenCalled();
     snapshotRefresh.resolve();
     await flush();
 
     expect(harness.onSnapshotFinished).toHaveBeenCalledWith(workspaceRefFixture(), true);
+    expect(harness.records[0]?.acknowledge).toHaveBeenCalledWith(cursor(7));
   });
 
   test("reconciles every open repository and reports the failures of each", async () => {
@@ -318,8 +318,8 @@ describe("task stream controller recovery", () => {
   test("acknowledges a snapshot without waiting for the read of a workspace that closed", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
-    const pendingRead = deferred<TaskCard[]>();
-    const readStarted = deferred<void>();
+    const pendingRead = Promise.withResolvers<TaskCard[]>();
+    const readStarted = Promise.withResolvers<void>();
     const taskViewSync = createTaskViewSync({
       queryClient,
       ports: {
@@ -381,7 +381,7 @@ describe("task stream controller recovery", () => {
   });
 
   test("applies task and session views before acknowledging a change", async () => {
-    const sessionRefresh = deferred<void>();
+    const sessionRefresh = Promise.withResolvers<void>();
     const harness = createHarness();
     harness.agentSessionViewSync.completeExternalEvents = mock(async () => sessionRefresh.promise);
 
@@ -415,8 +415,8 @@ describe("task stream controller recovery", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
     const listKey = agentSessionQueryKeys.list(workspaceRefFixture(), "task-1");
-    const olderRead = deferred<TaskAgentSessions[]>();
-    const snapshotPrepared = deferred<string[]>();
+    const olderRead = Promise.withResolvers<TaskAgentSessions[]>();
+    const snapshotPrepared = Promise.withResolvers<string[]>();
     const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
       loadSessionBatch.mock.calls.length === 1
         ? olderRead.promise
@@ -441,20 +441,7 @@ describe("task stream controller recovery", () => {
 
       harness.emit(0, { type: "snapshot_required", cursor: cursor(5), reason: "buffer_gap" });
       olderRead.resolve([
-        {
-          taskId: "task-1",
-          agentSessions: [
-            {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "superseded-old",
-              role: "build",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo",
-              startedAt: "2026-04-10T13:10:00.000Z",
-              selectedModel: null,
-            },
-          ],
-        },
+        { taskId: "task-1", agentSessions: [agentSessionRecordFixture("superseded-old")] },
       ]);
       await flush();
 
@@ -477,7 +464,7 @@ describe("task stream controller recovery", () => {
   test("changes that arrive while a request is in progress share the next request", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
-    const busyRead = deferred<TaskAgentSessions[]>();
+    const busyRead = Promise.withResolvers<TaskAgentSessions[]>();
     const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
       taskIds.includes("busy")
         ? busyRead.promise
@@ -521,7 +508,7 @@ describe("task stream controller recovery", () => {
   test("a newer snapshot supersedes an older snapshot during task preparation", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
-    const olderPreparation = deferred<string[]>();
+    const olderPreparation = Promise.withResolvers<string[]>();
     const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
       taskIds.map((taskId) => ({ taskId, agentSessions: [] })),
     );
@@ -559,7 +546,7 @@ describe("task stream controller recovery", () => {
   test("a change batch starts no live refresh for a workspace that closed while it waited", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
-    const pendingRead = deferred<TaskAgentSessions[]>();
+    const pendingRead = Promise.withResolvers<TaskAgentSessions[]>();
     const readPort = {
       agentSessionsListForTasks: mock(async ({ workspaceId }: WorkspaceRef, taskIds: string[]) =>
         workspaceId === "workspace-a"
@@ -623,8 +610,8 @@ describe("task stream controller recovery", () => {
       const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       createTestClientConnection({ queryClient });
       const listKey = agentSessionQueryKeys.list(workspaceRefFixture(), "task-1");
-      const olderRead = deferred<TaskAgentSessions[]>();
-      const snapshotPrepared = deferred<string[]>();
+      const olderRead = Promise.withResolvers<TaskAgentSessions[]>();
+      const snapshotPrepared = Promise.withResolvers<string[]>();
       const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
         loadSessionBatch.mock.calls.length === 1
           ? olderRead.promise
@@ -682,8 +669,8 @@ describe("task stream controller recovery", () => {
     test(`a change ${microtasks} microtasks after an unobserved response waits for current records`, async () => {
       const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       createTestClientConnection({ queryClient });
-      const olderRead = deferred<TaskAgentSessions[]>();
-      const currentRead = deferred<TaskAgentSessions[]>();
+      const olderRead = Promise.withResolvers<TaskAgentSessions[]>();
+      const currentRead = Promise.withResolvers<TaskAgentSessions[]>();
       const loadSessionBatch = mock(async (_workspace: WorkspaceRef, _taskIds: string[]) =>
         loadSessionBatch.mock.calls.length === 1 ? olderRead.promise : currentRead.promise,
       );
@@ -727,7 +714,7 @@ describe("task stream controller recovery", () => {
   test("a confirmed deletion completes a pending unobserved load and its change", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
-    const heldRead = deferred<TaskAgentSessions[]>();
+    const heldRead = Promise.withResolvers<TaskAgentSessions[]>();
     const loadSessionBatch = mock(async () => heldRead.promise);
     const readPort = { agentSessionsListForTasks: loadSessionBatch, taskIdsList: async () => [] };
     const harness = createHarness({
@@ -743,17 +730,7 @@ describe("task stream controller recovery", () => {
       harness.emit(0, {
         type: "change",
         cursor: cursor(1),
-        event: {
-          kind: "tasks_updated",
-          workspaceId: "workspace-1",
-          boardChanges: null,
-          eventId: "event-delete",
-          taskIds: ["task-1"],
-          removedTaskIds: ["task-1"],
-          statusChanges: [],
-          taskSnapshots: [],
-          emittedAt: "2026-04-10T13:11:00.000Z",
-        },
+        event: { ...event("task-1"), removedTaskIds: ["task-1"], taskSnapshots: [] },
       });
       await flush();
       heldRead.resolve([
@@ -773,7 +750,7 @@ describe("task stream controller recovery", () => {
   test("changes whose records share a request share one live refresh across drains", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
-    const busyRead = deferred<TaskAgentSessions[]>();
+    const busyRead = Promise.withResolvers<TaskAgentSessions[]>();
     const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
       taskIds.includes("unrelated")
         ? busyRead.promise
@@ -835,7 +812,7 @@ describe("task stream controller recovery", () => {
   test("a stopped stream starts no live refresh for its snapshot", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
-    const heldRead = deferred<TaskAgentSessions[]>();
+    const heldRead = Promise.withResolvers<TaskAgentSessions[]>();
     const loadSessionBatch = mock(async () => heldRead.promise);
     const refreshLiveSessions = mock(async (_workspace: WorkspaceRef) => {});
     const harness = createHarness({
@@ -871,8 +848,8 @@ describe("task stream controller recovery", () => {
       const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       createTestClientConnection({ queryClient });
       const listKey = agentSessionQueryKeys.list(workspaceRefFixture(), "task-1");
-      const olderRead = deferred<TaskAgentSessions[]>();
-      const snapshotPrepared = deferred<string[]>();
+      const olderRead = Promise.withResolvers<TaskAgentSessions[]>();
+      const snapshotPrepared = Promise.withResolvers<string[]>();
       const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
         loadSessionBatch.mock.calls.length === 2
           ? olderRead.promise
@@ -927,7 +904,7 @@ describe("task stream controller recovery", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
     const listKey = agentSessionQueryKeys.list(workspaceRefFixture(), "task-1");
-    const heldRead = deferred<TaskAgentSessions[]>();
+    const heldRead = Promise.withResolvers<TaskAgentSessions[]>();
     const loadSessionBatch = mock(async () => heldRead.promise);
     const refreshLiveSessions = mock(async (_workspace: WorkspaceRef) => {});
     const readPort = { agentSessionsListForTasks: loadSessionBatch, taskIdsList: async () => [] };
@@ -968,8 +945,8 @@ describe("task stream controller recovery", () => {
       const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       createTestClientConnection({ queryClient });
       const listKey = agentSessionQueryKeys.list(workspaceRefFixture(), "task-1");
-      const olderRead = deferred<TaskAgentSessions[]>();
-      const snapshotPrepared = deferred<string[]>();
+      const olderRead = Promise.withResolvers<TaskAgentSessions[]>();
+      const snapshotPrepared = Promise.withResolvers<string[]>();
       const loadSessionBatch = mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
         loadSessionBatch.mock.calls.length === 1
           ? olderRead.promise
@@ -1001,20 +978,7 @@ describe("task stream controller recovery", () => {
         harness.emit(0, { type: "change", cursor: cursor(0), event: event("task-1") });
         await flush();
         olderRead.resolve([
-          {
-            taskId: "task-1",
-            agentSessions: [
-              {
-                runnerId: TEST_RUNNER_ID,
-                externalSessionId: "superseded-old",
-                role: "build",
-                runtimeKind: "opencode",
-                workingDirectory: "/repo",
-                startedAt: "2026-04-10T13:10:00.000Z",
-                selectedModel: null,
-              },
-            ],
-          },
+          { taskId: "task-1", agentSessions: [agentSessionRecordFixture("superseded-old")] },
         ]);
         for (let tick = 0; tick < microtasks; tick += 1) await Promise.resolve();
         snapshotArrived = true;
@@ -1037,7 +1001,7 @@ describe("task stream controller recovery", () => {
   }
 
   test("changes received during a reconciliation share one session reconciliation", async () => {
-    const firstRefresh = deferred<void>();
+    const firstRefresh = Promise.withResolvers<void>();
     const harness = createHarness();
     const completeSessions = mock(async (changes: AdmittedSessionChange[]) => {
       await Promise.all(changes);
@@ -1068,7 +1032,7 @@ describe("task stream controller recovery", () => {
   });
 
   test("an acknowledgement failure inside a run recovers without reapplying the run", async () => {
-    const firstRefresh = deferred<void>();
+    const firstRefresh = Promise.withResolvers<void>();
     const harness = createHarness({
       onSubscribe: async (record, index) => {
         if (index === 0) {
@@ -1076,11 +1040,7 @@ describe("task stream controller recovery", () => {
             if (nextCursor.sequence === 2) throw new Error("ack unavailable");
           });
         }
-        return {
-          subscriptionId: `subscription-${index}`,
-          acknowledge: record.acknowledge,
-          unsubscribe: record.unsubscribe,
-        };
+        return subscriptionOf(record);
       },
     });
     const completeSessions = mock(async (changes: AdmittedSessionChange[]) => {
@@ -1111,17 +1071,13 @@ describe("task stream controller recovery", () => {
   });
 
   test("applies a burst while one acknowledgement is held and coalesces its progress", async () => {
-    const heldAck = deferred<void>();
+    const heldAck = Promise.withResolvers<void>();
     const harness = createHarness({
-      onSubscribe: async (record, index) => {
+      onSubscribe: async (record) => {
         record.acknowledge.mockImplementation(async (next) => {
           if (next.sequence === 0) await heldAck.promise;
         });
-        return {
-          subscriptionId: `subscription-${index}`,
-          acknowledge: record.acknowledge,
-          unsubscribe: record.unsubscribe,
-        };
+        return subscriptionOf(record);
       },
     });
     await harness.controller.start();
@@ -1185,11 +1141,7 @@ describe("task stream controller recovery", () => {
             if (nextCursor.sequence === 1) throw new Error("ack unavailable");
           });
         }
-        return {
-          subscriptionId: `subscription-${index}`,
-          acknowledge: record.acknowledge,
-          unsubscribe: record.unsubscribe,
-        };
+        return subscriptionOf(record);
       },
     });
 
@@ -1219,11 +1171,7 @@ describe("task stream controller recovery", () => {
     const harness = createHarness({
       onSubscribe: async (record, index) => {
         if (index === 1) throw recoveryFailure;
-        return {
-          subscriptionId: "initial",
-          acknowledge: record.acknowledge,
-          unsubscribe: record.unsubscribe,
-        };
+        return subscriptionOf(record);
       },
       taskViewSync: {
         reconcileExternalEvent: async () => {
@@ -1285,9 +1233,9 @@ describe("task stream controller recovery", () => {
   test("terminal recovery completes a queued live refresh before acknowledging its replay", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     createTestClientConnection({ queryClient });
-    const firstRefresh = deferred<void>();
-    const firstRefreshStarted = deferred<void>();
-    const secondRefresh = deferred<void>();
+    const firstRefresh = Promise.withResolvers<void>();
+    const firstRefreshStarted = Promise.withResolvers<void>();
+    const secondRefresh = Promise.withResolvers<void>();
     const readPort = {
       agentSessionsListForTasks: async (_workspace: WorkspaceRef, taskIds: string[]) =>
         taskIds.map((taskId) => ({ taskId, agentSessions: [agentSessionRecordFixture(taskId)] })),
@@ -1367,11 +1315,7 @@ describe("task stream controller recovery", () => {
     const harness = createHarness({
       onSubscribe: async (record, index) => {
         if (index === 1) throw recoveryFailure;
-        return {
-          subscriptionId: "initial",
-          acknowledge: record.acknowledge,
-          unsubscribe: record.unsubscribe,
-        };
+        return subscriptionOf(record);
       },
     });
 
@@ -1393,11 +1337,7 @@ describe("task stream controller recovery", () => {
         if (index === 1) {
           record.listener({ type: "change", cursor: cursor(1), event: event("replayed") });
         }
-        return {
-          subscriptionId: `subscription-${index}`,
-          acknowledge: record.acknowledge,
-          unsubscribe: record.unsubscribe,
-        };
+        return subscriptionOf(record);
       },
     });
 
@@ -1424,28 +1364,6 @@ describe("task stream controller recovery", () => {
 
     expect(harness.records).toHaveLength(2);
     expect(harness.records[1]?.input).toEqual({ cursor: cursor(0) });
-  });
-
-  test("does not acknowledge a snapshot until its refresh completes", async () => {
-    const snapshotRefresh = deferred<void>();
-    const harness = createHarness({
-      taskViewSync: {
-        reconcileStreamSnapshot: async () => {
-          await snapshotRefresh.promise;
-          return snapshotOf([]);
-        },
-      },
-    });
-
-    await harness.controller.start();
-    harness.emit(0, { type: "snapshot_required", cursor: cursor(7), reason: "buffer_gap" });
-    await flush();
-
-    expect(harness.records[0]?.acknowledge).not.toHaveBeenCalled();
-    snapshotRefresh.resolve();
-    await flush();
-
-    expect(harness.records[0]?.acknowledge).toHaveBeenCalledWith(cursor(7));
   });
 
   test("a recovery snapshot application failure closes the recovery stream without looping", async () => {
@@ -1480,19 +1398,15 @@ describe("task stream controller recovery", () => {
   test.each(["acquisition", "acknowledgement-success", "acknowledgement-failure"] as const)(
     "concurrent starts share acquisition and stop waits for teardown during %s",
     async (pending) => {
-      const acquired = deferred<void>();
-      const acknowledgement = deferred<void>();
-      const teardown = deferred<void>();
+      const acquired = Promise.withResolvers<void>();
+      const acknowledgement = Promise.withResolvers<void>();
+      const teardown = Promise.withResolvers<void>();
       const harness = createHarness({
         onSubscribe: async (record) => {
           record.acknowledge.mockImplementation(async () => acknowledgement.promise);
           record.unsubscribe.mockImplementation(async () => teardown.promise);
           await acquired.promise;
-          return {
-            subscriptionId: "pending",
-            acknowledge: record.acknowledge,
-            unsubscribe: record.unsubscribe,
-          };
+          return subscriptionOf(record);
         },
       });
       const firstStart = harness.controller.start();

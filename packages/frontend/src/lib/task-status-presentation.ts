@@ -1,8 +1,4 @@
 import type { SharedBoardState, WorkflowTone } from "@openducktor/contracts";
-import {
-  statusTone,
-  type TaskStatusTone,
-} from "@openducktor/frontend-core/tasks/presentation/task-status-presentation";
 
 /**
  * The surfaces of a board lane. A light lane takes a wash and an edge of its hue. A dark lane has no fill
@@ -126,7 +122,10 @@ const TASK_STATUS_PRESENTATION = {
   },
 } satisfies Record<WorkflowTone, { laneTheme: KanbanLaneTheme }>;
 
-/** The one style of a task status badge, from the badge tokens of its status family. */
+/**
+ * The one style of a task status badge, from the badge tokens of its status family. `review` and
+ * `approval` have no semantic theme token, so each client picks its own color for them.
+ */
 const STATUS_TONE_BADGE_CLASS_NAMES = {
   neutral:
     "font-semibold border-neutral-badge-border bg-neutral-badge text-neutral-badge-foreground",
@@ -142,13 +141,13 @@ const STATUS_TONE_BADGE_CLASS_NAMES = {
     "font-semibold border-approval-badge-border bg-approval-badge text-approval-badge-foreground",
   success:
     "font-semibold border-success-badge-border bg-success-badge text-success-badge-foreground",
-} satisfies Record<TaskStatusTone, string>;
+} satisfies Record<WorkflowTone, string>;
 
-export const toneBadgeClassName = (tone: TaskStatusTone): string =>
+export const toneBadgeClassName = (tone: WorkflowTone): string =>
   STATUS_TONE_BADGE_CLASS_NAMES[tone];
 
 export const statusBadgeClassName = (status: SharedBoardState): string =>
-  toneBadgeClassName(statusTone(status));
+  toneBadgeClassName(status.tone);
 
 export const laneTheme = (tone: WorkflowTone): KanbanLaneTheme =>
   TASK_STATUS_PRESENTATION[tone].laneTheme;

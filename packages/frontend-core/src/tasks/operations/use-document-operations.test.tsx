@@ -12,11 +12,7 @@ import { createTaskCardFixture, toWireTaskCard } from "../../test-support/shared
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { createTaskViewSync } from "../../queries/task-view-sync";
 import { taskQueryKeys, type RepoTaskData } from "../../queries/tasks";
-import {
-  createDocumentOperations,
-  type CreateDocumentOperationsArgs,
-  type DocumentOperationsHost,
-} from "./use-document-operations";
+import { createDocumentOperations, type DocumentOperationsHost } from "./use-document-operations";
 
 const specMarkdown = "# Purpose\n\nShip the saved specification.\n";
 
@@ -36,12 +32,10 @@ const createOperations = ({
   activeWorkspaceId = "workspace-1",
   queryClient = createQueryClient(),
   host: hostOverrides = {},
-  loadDocument = mock(async () => ({ markdown: "", updatedAt: null })),
 }: {
   activeWorkspaceId?: string | null;
   queryClient?: QueryClient;
   host?: Partial<DocumentOperationsHost>;
-  loadDocument?: CreateDocumentOperationsArgs["loadDocument"];
 } = {}) => {
   const host: DocumentOperationsHost = {
     workflowArtifactSave: mock(async () => saveResult("2026-02-22T10:03:00.000Z")),
@@ -53,7 +47,6 @@ const createOperations = ({
       activeWorkspaceId,
       host,
       queryClient,
-      loadDocument,
     }),
     host,
     queryClient,
@@ -61,15 +54,15 @@ const createOperations = ({
 };
 
 describe("createDocumentOperations", () => {
-  for (const section of ["spec", "plan"] as const) {
-    const method = `saveDocument(${section})`;
-    test(`${method} updates the shared workflow body without a content read`, async () => {
+  describe("saveDocument", () => {
+    const section = "spec";
+    test("updates the shared workflow body without a content read", async () => {
       let revision = 1;
       const updatedAt = "2026-04-10T13:10:00.000Z";
       const artifact = (): WorkflowTaskArtifact => ({
         artifactId: workflowArtifactId("task-1", section),
         taskId: "task-1",
-        name: section === "spec" ? "Specification" : "Implementation Plan",
+        name: "Specification",
         classification: "workflow",
         code: section,
         mediaType: "text/markdown",
@@ -129,13 +122,10 @@ describe("createDocumentOperations", () => {
       "own event after reply",
       "newer save before reply",
       "unrelated change after reply",
-    ] as const)(`${method} orders equal-timestamp commits across %s`, async (change) => {
+    ] as const)("orders equal-timestamp commits across %s", async (change) => {
       const timestamp = "2026-04-10T13:10:00.000Z";
       const receipt = { updatedAt: timestamp, cursor: eventCursor(10) };
-      let finish!: (result: TaskArtifactSaveResult) => void;
-      const pending = new Promise<TaskArtifactSaveResult>((resolve) => {
-        finish = resolve;
-      });
+      const { promise: pending, resolve: finish } = Promise.withResolvers<TaskArtifactSaveResult>();
       const { operations, queryClient } = createOperations({
         host: { workflowArtifactSave: () => pending },
       });
@@ -217,19 +207,13 @@ describe("createDocumentOperations", () => {
       }
     });
 
-    test(`${method} keeps a later save while queued snapshot recovery cancels an older read`, async () => {
-      let finishRead!: (value: TaskDocumentPayload) => void;
-      const pendingRead = new Promise<TaskDocumentPayload>((resolve) => {
-        finishRead = resolve;
-      });
-      let finishBoard!: (value: TaskCard[]) => void;
-      let boardResponse = new Promise<TaskCard[]>((resolve) => {
-        finishBoard = resolve;
-      });
-      let boardReadStarted!: () => void;
-      const boardStarted = new Promise<void>((resolve) => {
-        boardReadStarted = resolve;
-      });
+    test("keeps a later save while queued snapshot recovery cancels an older read", async () => {
+      const { promise: pendingRead, resolve: finishRead } =
+        Promise.withResolvers<TaskDocumentPayload>();
+      const { promise: firstBoardResponse, resolve: finishBoard } =
+        Promise.withResolvers<TaskCard[]>();
+      let boardResponse = firstBoardResponse;
+      const { promise: boardStarted, resolve: boardReadStarted } = Promise.withResolvers<void>();
       const saved = {
         markdown: specMarkdown,
         updatedAt: "2026-04-10T13:12:00.000Z",
@@ -293,11 +277,10 @@ describe("createDocumentOperations", () => {
       "active task omitted from the board",
       "inactive task omitted from the board",
       "workspace without observers",
-    ] as const)(`${method} rejects pre-snapshot saves across %s`, async (change) => {
-      let finishSave!: (value: TaskArtifactSaveResult) => void;
-      let saveResponse = new Promise<TaskArtifactSaveResult>((resolve) => {
-        finishSave = resolve;
-      });
+    ] as const)("rejects pre-snapshot saves across %s", async (change) => {
+      const { promise: firstSaveResponse, resolve: finishSave } =
+        Promise.withResolvers<TaskArtifactSaveResult>();
+      let saveResponse = firstSaveResponse;
       const { operations, queryClient } = createOperations({
         host: { workflowArtifactSave: () => saveResponse },
       });
@@ -419,11 +402,9 @@ describe("createDocumentOperations", () => {
       "snapshot",
       "snapshot-start",
       "earlier-reset",
-    ] as const)(`${method} preserves committed document state across %s`, async (change) => {
-      let finishSave!: (value: TaskArtifactSaveResult) => void;
-      const pendingSave = new Promise<TaskArtifactSaveResult>((resolve) => {
-        finishSave = resolve;
-      });
+    ] as const)("preserves committed document state across %s", async (change) => {
+      const { promise: pendingSave, resolve: finishSave } =
+        Promise.withResolvers<TaskArtifactSaveResult>();
       const { operations, queryClient } = createOperations({
         host: { workflowArtifactSave: () => pendingSave },
       });
@@ -545,19 +526,17 @@ describe("createDocumentOperations", () => {
         queryClient.clear();
       }
     });
-  }
+  });
 
   test.each(["spec", "plan"] as const)(
     "a completed %s save owns cache acceptance and joined imperative reads",
     async (section) => {
-      let finishRead!: (value: { markdown: string; updatedAt: string }) => void;
-      let finishSave!: (value: TaskArtifactSaveResult) => void;
-      const pendingRead = new Promise<{ markdown: string; updatedAt: string }>((resolve) => {
-        finishRead = resolve;
-      });
-      const pendingSave = new Promise<TaskArtifactSaveResult>((resolve) => {
-        finishSave = resolve;
-      });
+      const { promise: pendingRead, resolve: finishRead } = Promise.withResolvers<{
+        markdown: string;
+        updatedAt: string;
+      }>();
+      const { promise: pendingSave, resolve: finishSave } =
+        Promise.withResolvers<TaskArtifactSaveResult>();
       const { operations, queryClient } = createOperations({
         host: { workflowArtifactSave: () => pendingSave },
       });
@@ -603,17 +582,22 @@ describe("createDocumentOperations", () => {
   });
 
   test("loads a document of the active workspace by its code", async () => {
-    const loadDocument = mock(async () => ({
+    const workflowArtifactGet = mock(async () => ({
       markdown: "# QA",
       updatedAt: "2026-02-22T10:02:00.000Z",
     }));
-    const { operations } = createOperations({ loadDocument });
+    const { queryClient } = createTestClientConnection({ client: { workflowArtifactGet } });
+    const { operations } = createOperations({ queryClient });
 
     await expect(operations.loadDocument("task-1", "qaReport")).resolves.toEqual({
       markdown: "# QA",
       updatedAt: "2026-02-22T10:02:00.000Z",
     });
-    expect(loadDocument).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-1", "qaReport");
+    expect(workflowArtifactGet).toHaveBeenCalledWith(
+      { workspaceId: "workspace-1" },
+      "task-1",
+      "qaReport",
+    );
   });
 
   test("saves a draft without a workflow event and updates its cache entry", async () => {

@@ -3,7 +3,6 @@ import { AGENT_SESSION_BACKGROUND_DESCRIPTION } from "../../lib/agent-session-ac
 import { isSessionEntryWaitingOnBackground } from "./session-entry-presentation";
 import { sessionSnoozeText, sessionSnoozeTimeLeft } from "./session-snooze";
 import { formatElapsedAgo, formatElapsedShort } from "../../lib/relative-time";
-import { statusLabel } from "../../tasks/presentation/task-status-presentation";
 import { taskNeedsInput, workflowRoleLabel } from "@openducktor/workflows";
 import type {
   SessionNavigationAttentionReason,
@@ -124,7 +123,7 @@ export const sessionEntryAccessibleName = (entry: SessionNavigationEntry, now: n
   ];
   const runtime = sessionEntryRuntimeLabel(entry);
   if (entry.context.kind === "task")
-    parts.push(`Task status: ${statusLabel(entry.context.task.sharedState)}`);
+    parts.push(`Task status: ${entry.context.task.sharedState.label}`);
   if (runtime) parts.push(`${runtime} runtime`);
   if (entry.fault) parts.push(`Warning: ${entry.fault}`);
   if (entry.snooze) parts.push(sessionSnoozeText(entry.snooze, now));

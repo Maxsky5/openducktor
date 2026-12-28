@@ -7,7 +7,7 @@ const renderDialog = (
   terminalCount: number,
   activeSessionCount: number | null,
   activeSessionCountError: string | null = null,
-  isLoadingStopImpact = false,
+  isLoading = false,
 ) =>
   render(
     <TaskDeleteConfirmDialog
@@ -17,9 +17,7 @@ const renderDialog = (
       onConfirm={() => {}}
       task={{ id: "task-1", title: "Fix login" }}
       impact={{
-        isLoading: false,
-        isLoadingStopImpact,
-        hasManagedSessionCleanup: false,
+        isLoading,
         managedWorktreeCount: 0,
         leftoverFileCount: 0,
         terminalCount,
@@ -28,7 +26,7 @@ const renderDialog = (
         worktreeOwners: worktreeOwnersRead(),
         error: null,
       }}
-      operation={{ isPending: false, error: null, errorOutcomeUnknown: false }}
+      operation={{ isPending: false, error: null }}
     />,
   );
 

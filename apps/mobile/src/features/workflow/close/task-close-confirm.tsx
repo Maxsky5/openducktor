@@ -50,11 +50,7 @@ export function TaskCloseConfirm({
       }}
       isPending={operation.isPending}
       loading={dialog.isPreparing}
-      failure={
-        operation.error
-          ? toFlowFailure(operation.error, operation.errorOutcomeUnknown, COPY.failureTitle)
-          : null
-      }
+      failure={operation.error ? toFlowFailure(operation.error, false, COPY.failureTitle) : null}
       icon="circle-check-big"
       onCancel={dialog.onCancel}
       onDismiss={onDismiss}

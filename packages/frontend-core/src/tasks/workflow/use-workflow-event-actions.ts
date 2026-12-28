@@ -6,9 +6,8 @@ import { type ResolvedTaskCard } from "@openducktor/workflows";
 import { useClientConnection } from "../../connection/client-connection-react";
 import {
   createProductionTaskChatDraftCleanup,
-  runTaskStateMutation,
+  runClosingTaskMutation,
 } from "../operations/task-chat-draft-cleanup";
-import { taskStopImpactQueryKeys } from "../../queries/task-stop-impact";
 
 /**
  * Plain events use the event command. Host effects keep their existing operation owners. The task
@@ -52,18 +51,17 @@ export function useWorkflowEventActions(
         const event = previous.taskWorkflow.definition.events.find(({ id }) => id === eventId);
         if (!event) throw new Error(`Task workflow has no event "${eventId}". Reload the task.`);
         const finishes = event.outcomes.some(({ to }) => to === TASK_CLOSED_STATE);
-        const mutation = runTaskStateMutation({
-          canFinish: finishes,
-          cleanup: createProductionTaskChatDraftCleanup(host.client, feedback),
-          invalidateStopImpact: () =>
-            queryClient.invalidateQueries({ queryKey: taskStopImpactQueryKeys.repo(scope) }),
-          queryClient,
-          workspaceId: scope.workspaceId,
-          taskIds: [taskId],
-          mutation: () => host.client.taskApplyEvent(scope, taskId, eventId),
-          shouldCleanup: (task) => task.status === TASK_CLOSED_STATE,
-        });
-        const committed = await mutation;
+        const applyEvent = () => host.client.taskApplyEvent(scope, taskId, eventId);
+        const committed = await (finishes
+          ? runClosingTaskMutation({
+              cleanup: createProductionTaskChatDraftCleanup(host.client, feedback),
+              queryClient,
+              workspaceId: scope.workspaceId,
+              taskIds: [taskId],
+              mutation: applyEvent,
+              shouldCleanup: (task) => task.status === TASK_CLOSED_STATE,
+            })
+          : applyEvent());
         await continueTaskWorkflow(committed, { workflow: previous.workflow, launchActionIds });
       }),
     [run, tasks, host, feedback, queryClient, continueTaskWorkflow, scope],

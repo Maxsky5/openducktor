@@ -158,10 +158,7 @@ describe("workflow library changes", () => {
       await h.emit({ scope: "draft", ...saved });
       expect(h.stale(workflowLibraryQueryKeys.list)).toBe(false);
 
-      let finish = (_result: typeof saved): void => {};
-      const running = new Promise<typeof saved>((resolve) => {
-        finish = resolve;
-      });
+      const { promise: running, resolve: finish } = Promise.withResolvers<typeof saved>();
       void recordOwnWorkflowDraftSave(h.queryClient, "alpha", running, { createsDraft: false });
       const echo = h.emit({ scope: "draft", workflowId: "alpha", draftUpdatedAtMs: 30 });
       finish({ workflowId: "alpha", draftUpdatedAtMs: 30 });

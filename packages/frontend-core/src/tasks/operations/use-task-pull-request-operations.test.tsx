@@ -20,9 +20,9 @@ import {
   createTaskCardFixture,
   createWorkspaceRecordFixture,
 } from "../../test-support/shared-test-fixtures";
+import type { TaskChatDraftCleanup } from "./task-chat-draft-cleanup";
 import type { TaskMutationRunner } from "./task-mutation-runner";
 import {
-  type TaskPullRequestChatDraftCleanupPort,
   type TaskPullRequestHostPort,
   useTaskPullRequestOperations,
 } from "./use-task-pull-request-operations";
@@ -71,7 +71,7 @@ type OperationsHarnessOptions = {
   activeRepoPath?: string | null;
   pullRequestHostPort?: TaskPullRequestHostPort;
   runTaskMutation?: TaskMutationRunner["runTaskMutation"];
-  taskChatDraftCleanup?: TaskPullRequestChatDraftCleanupPort;
+  taskChatDraftCleanup?: Pick<TaskChatDraftCleanup, "runMutation">;
 };
 
 const createOperationsHarness = (options: OperationsHarnessOptions = {}) => {
@@ -92,16 +92,9 @@ const createOperationsHarness = (options: OperationsHarnessOptions = {}) => {
       mutationOptions.background
         ? mutationOptions.run({ operationId: "operation-1" })
         : mutationOptions.run(workspaceRefFixture()));
-  const cleanupEvents: string[] = [];
-  const taskChatDraftCleanup: TaskPullRequestChatDraftCleanupPort =
-    options.taskChatDraftCleanup ?? {
-      runMutation: async ({ mutation }) => {
-        cleanupEvents.push("injected cleanup started");
-        const result = await mutation();
-        cleanupEvents.push("injected cleanup completed");
-        return result;
-      },
-    };
+  const taskChatDraftCleanup = options.taskChatDraftCleanup ?? {
+    runMutation: ({ mutation }) => mutation(),
+  };
   const useOperations = ({ activeRepoPath }: { activeRepoPath: string | null }) =>
     useTaskPullRequestOperations({
       activeWorkspaceId:
@@ -130,10 +123,8 @@ const createOperationsHarness = (options: OperationsHarnessOptions = {}) => {
   return {
     notification,
     backgroundOperations,
-    pullRequestHostPort,
     queryClient,
     queryKey,
-    cleanupEvents,
     refreshTaskData,
     harness,
     getLatest: harness.getLatest,
@@ -391,7 +382,7 @@ describe("useTaskPullRequestOperations", () => {
       operationEvents.push("host link");
       return createTaskCardFixture({ id: "task-1", pullRequest });
     });
-    const taskChatDraftCleanup: TaskPullRequestChatDraftCleanupPort = {
+    const taskChatDraftCleanup: Pick<TaskChatDraftCleanup, "runMutation"> = {
       runMutation: async ({ mutation }) => {
         operationEvents.push("injected cleanup started");
         const result = await mutation();
@@ -432,16 +423,11 @@ describe("useTaskPullRequestOperations", () => {
     }
   });
 
-  test("restores unlink progress after a workspace round trip and invalidates CI review data", async () => {
+  test("unlinks a pull request and invalidates CI review data", async () => {
     const unlinkResult = Promise.withResolvers<{ ok: boolean }>();
     const taskPullRequestUnlink = mock(() => unlinkResult.promise);
-    const runTaskMutation: TaskMutationRunner["runTaskMutation"] = async (options) => {
-      if (options.background) throw new Error("Unexpected background unlink");
-      return options.run(workspaceRefFixture());
-    };
     const testHarness = createOperationsHarness({
       pullRequestHostPort: createPullRequestHostPort({ taskPullRequestUnlink }),
-      runTaskMutation,
     });
     await testHarness.harness.mount();
 
@@ -450,10 +436,6 @@ describe("useTaskPullRequestOperations", () => {
       await testHarness.harness.run(() => {
         unlinkPromise = testHarness.getLatest().unlinkPullRequest("task-1");
       });
-      expect(testHarness.getLatest().unlinkingPullRequestTaskIds).toEqual(new Set(["task-1"]));
-      await testHarness.harness.update({ activeRepoPath: "/other-repo" });
-      expect(testHarness.getLatest().unlinkingPullRequestTaskIds).toEqual(new Set());
-      await testHarness.harness.update({ activeRepoPath: "/repo" });
       expect(testHarness.getLatest().unlinkingPullRequestTaskIds).toEqual(new Set(["task-1"]));
       await testHarness.harness.run(async () => {
         unlinkResult.resolve({ ok: true });

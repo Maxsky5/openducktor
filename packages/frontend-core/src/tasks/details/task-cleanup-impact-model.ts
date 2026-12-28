@@ -21,23 +21,17 @@ export const buildTaskConfirmImpact = (
   cleanup: TaskCleanupImpact,
   stop: TaskStopImpactState,
   owners: TaskWorktreeOwnersRead,
-): TaskConfirmImpact => {
-  const removedWorktreeCount = stop.removedWorktreeCount;
-  return {
-    // The worktree count comes with the stop impact, so the cleanup line waits for it too.
-    isLoading: cleanup.isLoadingImpact || stop.isLoading || owners.isLoading,
-    isLoadingStopImpact: stop.isLoading,
-    hasManagedSessionCleanup:
-      removedWorktreeCount === null ? cleanup.hasManagedSessionCleanup : removedWorktreeCount > 0,
-    managedWorktreeCount: removedWorktreeCount ?? cleanup.managedWorktreeCount,
-    leftoverFileCount: stop.leftoverFileCount,
-    terminalCount: cleanup.terminalCount,
-    activeSessionCount: stop.stoppableSessionCount,
-    activeSessionCountError: stop.error,
-    worktreeOwners: owners,
-    error: cleanup.impactError,
-  };
-};
+): TaskConfirmImpact => ({
+  // The worktree count comes with the stop impact, so the cleanup line waits for it too.
+  isLoading: cleanup.isLoadingImpact || stop.isLoading || owners.isLoading,
+  managedWorktreeCount: stop.removedWorktreeCount ?? cleanup.managedWorktreeCount,
+  leftoverFileCount: stop.leftoverFileCount,
+  terminalCount: cleanup.terminalCount,
+  activeSessionCount: stop.stoppableSessionCount,
+  activeSessionCountError: stop.error,
+  worktreeOwners: owners,
+  error: cleanup.impactError,
+});
 
 type ConfirmButtonState = { isBusy: boolean; disabled: boolean; label: string };
 
@@ -47,7 +41,7 @@ export const confirmButtonState = (
   operation: TaskConfirmDialogState["operation"],
   labels: { idle: string; pending: string; checking: string },
 ): ConfirmButtonState => {
-  const isBusy = operation.isPending || impact.isLoading || impact.isLoadingStopImpact;
+  const isBusy = operation.isPending || impact.isLoading;
   let label = labels.idle;
   if (operation.isPending) label = labels.pending;
   else if (isBusy) label = labels.checking;

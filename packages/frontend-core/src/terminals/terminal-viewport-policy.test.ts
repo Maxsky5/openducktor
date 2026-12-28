@@ -125,10 +125,7 @@ describe("InteractiveTerminal policies", () => {
   test("drops prepared input when its terminal becomes inactive", async () => {
     const inputWrites: number[][] = [];
     let active = true;
-    let releaseInput: (data: Uint8Array) => void = () => undefined;
-    const preparedInput = new Promise<Uint8Array>((resolve) => {
-      releaseInput = resolve;
-    });
+    const { promise: preparedInput, resolve: releaseInput } = Promise.withResolvers<Uint8Array>();
     const sequenceInput = createTerminalInputSequencer({
       isActive: () => active,
       writeInput: async (data) => {

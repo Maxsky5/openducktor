@@ -37,11 +37,7 @@ export function TaskRemoveWorktreeConfirm({
           {taskRemoveWorktreeDescription(dialog.taskId)}
         </Text>
       }
-      failure={
-        operation.error
-          ? toFlowFailure(operation.error, operation.errorOutcomeUnknown, COPY.failureTitle)
-          : null
-      }
+      failure={operation.error ? toFlowFailure(operation.error, false, COPY.failureTitle) : null}
       icon="folder-x"
       onCancel={dialog.onCancel}
       onConfirm={dialog.onConfirm}

@@ -115,13 +115,6 @@ export function useTaskAsyncConfirmDialog<Result>({
     dispatch({ type: "opened" });
   }, []);
 
-  const closeDialog = useCallback((): void => {
-    if (requestInFlightRef.current) {
-      return;
-    }
-    dispatch({ type: "openChanged", open: false });
-  }, []);
-
   const handleDialogOpenChange = useCallback((nextOpen: boolean): void => {
     if (requestInFlightRef.current) {
       return;
@@ -175,12 +168,11 @@ export function useTaskAsyncConfirmDialog<Result>({
     dialog: {
       open: enabled && state.isOpen,
       onOpenChange: handleDialogOpenChange,
-      onCancel: closeDialog,
+      onCancel: () => handleDialogOpenChange(false),
       onConfirm: confirm,
       operation: {
         isPending: state.isPending || requestInFlightRef.current,
         error: state.error,
-        errorOutcomeUnknown: false,
       },
     },
   };

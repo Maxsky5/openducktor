@@ -12,7 +12,6 @@ import { Badge } from "@/components/ui/badge";
 import { CommandItem } from "@/components/ui/command";
 import { useSessionUnread } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import { statusBadgeClassName } from "@/lib/task-status-presentation";
-import { statusLabel } from "@openducktor/frontend-core/tasks/presentation/task-status-presentation";
 import { cn } from "@/lib/utils";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { MatchedText } from "./command-palette-match";
@@ -70,7 +69,7 @@ export function TaskRow({
           statusBadgeClassName(task.sharedState),
         )}
       >
-        {statusLabel(task.sharedState)}
+        {task.sharedState.label}
       </Badge>
       <ShowActionsButton title={task.title} onShowActions={onShowActions} />
     </PaletteOption>

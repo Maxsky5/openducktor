@@ -30,7 +30,6 @@ export type TaskResetImplementationModalModel = {
   activeSessionCountError: string | null;
   isLoadingImpact: boolean;
   hasCanonicalWorktree: boolean;
-  hasManagedSessionCleanup: boolean;
   managedWorktreeCount: number;
   legacyWorktreeCount: number;
   terminalCount: number;
@@ -139,7 +138,6 @@ export function useTaskResetFlow({
   });
   const {
     hasCanonicalWorktree,
-    hasManagedSessionCleanup,
     managedWorktreeCount,
     legacyWorktreeCount,
     terminalCount,
@@ -234,7 +232,6 @@ export function useTaskResetFlow({
       activeSessionCountError: stopImpactError,
       isLoadingImpact: isLoadingImpact || isLoadingStopImpact || worktreeOwners.isLoading,
       hasCanonicalWorktree,
-      hasManagedSessionCleanup,
       managedWorktreeCount,
       legacyWorktreeCount,
       terminalCount,

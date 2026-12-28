@@ -17,7 +17,6 @@ import {
   TASK_PULL_REQUEST_ACTION_LABELS,
 } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
 import { statusBadgeClassName } from "@/lib/task-status-presentation";
-import { statusLabel } from "@openducktor/frontend-core/tasks/presentation/task-status-presentation";
 import { formatElapsedAgo, useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
 import { humanDate } from "@openducktor/frontend-core/tasks/presentation/task-display";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
@@ -189,7 +188,7 @@ export function TaskDetailsSheetHeader({
           </div>
         </div>
         <Badge variant="outline" className={statusBadgeClassName(task.sharedState)}>
-          {statusLabel(task.sharedState)}
+          {task.sharedState.label}
         </Badge>
       </div>
 

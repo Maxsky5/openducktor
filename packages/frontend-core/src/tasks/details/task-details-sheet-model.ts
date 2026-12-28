@@ -1,8 +1,5 @@
 import { actionShowsOn } from "@openducktor/workflows";
 import type { ResolvedTaskCard as TaskCard, TaskWorkflowAction } from "@openducktor/workflows";
-import { toDisplayTaskLabels } from "../presentation/task-labels";
-
-export const toTaskLabels = toDisplayTaskLabels;
 
 /** The workflow actions that the task details show. */
 export const taskDetailsWorkflowActions = (task: TaskCard): readonly TaskWorkflowAction[] =>

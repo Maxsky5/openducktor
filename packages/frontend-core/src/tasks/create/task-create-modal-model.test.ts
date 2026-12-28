@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import type { ComposerState } from "./task-composer-types";
 import {
   diffTaskUpdatePatch,
-  hasUnsavedDocumentChanges,
   isDocumentNewerOnHost,
   isDocumentSection,
   toTaskCreateInput,
@@ -79,12 +78,6 @@ describe("task-create-modal-model", () => {
     },
   ])("diffTaskUpdatePatch $name", ({ next, canEditIssueType, expected }) => {
     expect(diffTaskUpdatePatch(next, baseState, canEditIssueType)).toEqual(expected);
-  });
-
-  test("reports unsaved document changes by active section", () => {
-    expect(hasUnsavedDocumentChanges("spec", { spec: true, plan: false })).toBe(true);
-    expect(hasUnsavedDocumentChanges("plan", { spec: true, plan: false })).toBe(false);
-    expect(hasUnsavedDocumentChanges(null, { spec: true, plan: true })).toBe(false);
   });
 
   test("treats only a newer host document as a conflict", () => {

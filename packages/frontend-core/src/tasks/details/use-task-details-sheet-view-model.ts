@@ -3,14 +3,9 @@ import {
   type ResolvedTaskCard as TaskCard,
   type TaskWorkflowAction,
 } from "@openducktor/workflows";
-import { useCallback, useMemo } from "react";
-import { useTaskStopImpact } from "../../queries/use-task-stop-impact";
-import { useTaskWorktreeOwners } from "../../queries/use-task-worktree-owners";
 import type { SessionTargetOptions } from "../board/session-target-resolution";
 import type { CoreTaskAction } from "../workflow/core-task-actions";
 import type { TaskWorkflowActions } from "../workflow/task-workflow-actions-context";
-import { toTaskLabels } from "./task-details-sheet-model";
-import { useTaskCleanupImpact } from "./use-task-cleanup-impact";
 import {
   type UseTaskCloseConfirmDialogResult,
   useTaskCloseConfirmDialog,
@@ -22,12 +17,10 @@ import {
 } from "./use-task-remove-worktree-confirm-dialog";
 
 export type TaskDetailsSheetViewModel = {
-  taskId: string;
   deleteConfirm: TaskConfirmDialog;
   resetConfirm: TaskConfirmDialog;
   closeConfirm: UseTaskCloseConfirmDialogResult;
   removeWorktreeConfirm: UseTaskRemoveWorktreeConfirmDialogResult;
-  taskLabels: string[];
   runWorkflowAction: (action: TaskWorkflowAction) => void;
   /** Opens the confirmation of a core task action inside the sheet. */
   runCoreTaskAction: (action: CoreTaskAction) => void;
@@ -45,9 +38,6 @@ export type UseTaskDetailsSheetViewModelOptions = {
   onCloseTask?: TaskWorkflowActions["onCloseTask"] | undefined;
   onRemoveTaskWorktree?: TaskWorkflowActions["onRemoveTaskWorktree"] | undefined;
   onDelete?: TaskWorkflowActions["onDelete"] | undefined;
-  taskCleanupImpactHook?: typeof useTaskCleanupImpact;
-  taskStopImpactHook?: typeof useTaskStopImpact;
-  taskWorktreeOwnersHook?: typeof useTaskWorktreeOwners;
 };
 
 export function useTaskDetailsSheetViewModel({
@@ -60,20 +50,11 @@ export function useTaskDetailsSheetViewModel({
   onCloseTask,
   onRemoveTaskWorktree,
   onDelete,
-  taskCleanupImpactHook = useTaskCleanupImpact,
-  taskStopImpactHook = useTaskStopImpact,
-  taskWorktreeOwnersHook = useTaskWorktreeOwners,
 }: UseTaskDetailsSheetViewModelOptions): TaskDetailsSheetViewModel {
-  const taskId = task.id;
-  const taskLabels = useMemo(() => toTaskLabels(task.labels), [task.labels]);
-
   const confirmOptions = {
     task,
     enabled: open,
     onSucceeded: () => onOpenChange(false),
-    taskCleanupImpactHook,
-    taskStopImpactHook,
-    taskWorktreeOwnersHook,
   };
   const deleteConfirm = useTaskConfirmDialog({
     ...confirmOptions,
@@ -96,34 +77,24 @@ export function useTaskDetailsSheetViewModel({
     enabled: open,
     run: onRemoveTaskWorktree,
   });
-  const { openDialog: openResetDialog } = resetConfirm;
-  const { openDialog: openCloseDialog } = closeConfirm;
-  const runWorkflowAction = useCallback(
-    (action: TaskWorkflowAction): void => {
-      if (!runAction)
-        throw new Error("Task details need the task workflow actions to run a workflow action.");
-      runAction(task, action, { sessionOptionsOf: resolveSessionOptionsByRole });
-      // The session opens in place of the current view, so the sheet must not stay over it.
-      if (task.taskWorkflow.viewActionRole(action)) onOpenChange(false);
-    },
-    [runAction, task, resolveSessionOptionsByRole, onOpenChange],
-  );
+  const runWorkflowAction = (action: TaskWorkflowAction): void => {
+    if (!runAction)
+      throw new Error("Task details need the task workflow actions to run a workflow action.");
+    runAction(task, action, { sessionOptionsOf: resolveSessionOptionsByRole });
+    // The session opens in place of the current view, so the sheet must not stay over it.
+    if (task.taskWorkflow.viewActionRole(action)) onOpenChange(false);
+  };
   // The sheet is not modal, so its confirmations stay inside it to keep focus.
-  const runCoreTaskAction = useCallback(
-    (action: CoreTaskAction): void => {
-      if (action.confirmation === "close") openCloseDialog();
-      else openResetDialog();
-    },
-    [openCloseDialog, openResetDialog],
-  );
+  const runCoreTaskAction = (action: CoreTaskAction): void => {
+    if (action.confirmation === "close") closeConfirm.openDialog();
+    else resetConfirm.openDialog();
+  };
 
   return {
-    taskId,
     deleteConfirm,
     resetConfirm,
     closeConfirm,
     removeWorktreeConfirm,
-    taskLabels,
     runWorkflowAction,
     runCoreTaskAction,
   };

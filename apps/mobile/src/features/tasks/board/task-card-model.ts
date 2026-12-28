@@ -28,7 +28,6 @@ import {
   taskActionTone,
   taskSessionStatusLabel,
 } from "@openducktor/frontend-core/tasks/board/task-action-presentation";
-import { toDisplayTaskLabels } from "@openducktor/frontend-core/tasks/presentation/task-labels";
 import { AGENT_SESSION_BACKGROUND_DESCRIPTION } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 import type { IconName } from "@/ui/icon-names";
 import type { CoreTaskAction } from "@openducktor/frontend-core/tasks/workflow/core-task-actions";
@@ -250,7 +249,7 @@ export const buildTaskCardModel = ({
     if (entry.options) sessionOptionsByRole[entry.role] = entry.options;
   }
   const priority = getPriorityLabel(task.priority);
-  const labels = toDisplayTaskLabels(task.labels);
+  const { labels } = task;
   const reviewRejected = isReviewRejectedTask(task);
   const summary = [
     task.title,

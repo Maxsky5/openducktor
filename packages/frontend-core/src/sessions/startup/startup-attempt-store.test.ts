@@ -67,10 +67,7 @@ const harness = (
   presentation: StartupPresentation = "dialog",
 ) => {
   let listener: StartupProgressListener | null = null;
-  let admit!: () => void;
-  const admission = new Promise<void>((resolve) => {
-    admit = resolve;
-  });
+  const { promise: admission, resolve: admit } = Promise.withResolvers<void>();
   const store = createStartupAttemptStore(
     createTestHostConnection({
       subscribeStartupProgress: async (next) => {

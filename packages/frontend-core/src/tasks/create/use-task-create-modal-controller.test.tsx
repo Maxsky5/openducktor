@@ -47,24 +47,13 @@ import {
   activeWorkspace,
   createDocumentState,
   otherWorkspace,
+  readStagedAssetIds,
   renderController,
   specSavedAt,
+  stagedAssetId,
+  stagedImageHost,
 } from "./use-task-create-modal-controller.test-harness";
 
-const stagedAssetId = "550e8400-e29b-41d4-a716-446655440000";
-/** A host client that stages one image, and a reader of the asset IDs of a description. */
-const stagedImageHost = () => ({
-  taskAssetStage: mock(async () => ({
-    assetId: stagedAssetId,
-    scope: "description" as const,
-    originalName: "diagram.png",
-    verifiedMediaType: "image/png" as const,
-    byteSize: 3,
-  })),
-  taskAssetDiscardStaged: mock(async () => {}),
-});
-const readStagedAssetIds = (markdown: string) =>
-  new Set(markdown.includes(stagedAssetId) ? [stagedAssetId] : []);
 /** Stages the image and references it in the description. */
 const stageReferencedImage = async (
   harness: ReturnType<typeof renderController>,
@@ -675,10 +664,7 @@ describe("useTaskCreateModalController", () => {
   test.each(["create", "edit"])(
     "closes at once for a held %s request and restores the draft after failure",
     async (mode) => {
-      let rejectRequest: ((reason: Error) => void) | undefined;
-      const pendingRequest = new Promise<void>((_resolve, reject) => {
-        rejectRequest = reject;
-      });
+      const { promise: pendingRequest, reject: rejectRequest } = Promise.withResolvers<void>();
       const createTask = mock(async () => pendingRequest);
       const updateTask = mock(async () => pendingRequest);
       const task = mode === "edit" ? createTaskCardFixture({ id: "task-1" }) : null;
@@ -695,7 +681,7 @@ describe("useTaskCreateModalController", () => {
         expect(mode === "create" ? createTask : updateTask).toHaveBeenCalledTimes(1);
 
         await act(async () => {
-          rejectRequest?.(new Error("Save failed"));
+          rejectRequest(new Error("Save failed"));
           await submission;
         });
         act(() => harness.setOpen(true));
@@ -1114,7 +1100,7 @@ describe("useTaskCreateModalController", () => {
   test.each(["save", "discard", "connection disposal"] as const)(
     "retains a staged description image through unmount until %s",
     async (finish) => {
-      const assetId = "550e8400-e29b-41d4-a716-446655440000";
+      const assetId = stagedAssetId;
       const bytes = new Set<string>();
       const releasePreview = mock((_url: string) => {});
       const taskAssetStage = mock(async () => {
@@ -1136,8 +1122,6 @@ describe("useTaskCreateModalController", () => {
         client: { taskAssetStage, taskAssetDiscardStaged },
       });
       const task = createTaskCardFixture({ id: "task-1" });
-      const readAssetIds = (markdown: string) =>
-        new Set(markdown.includes(assetId) ? [assetId] : []);
       const updateTask = mock(
         async (
           _taskId: string,
@@ -1151,17 +1135,10 @@ describe("useTaskCreateModalController", () => {
       const original = renderController({
         task,
         connection,
-        collectAssetIds: readAssetIds,
+        collectAssetIds: readStagedAssetIds,
         revokePreviewUrl: releasePreview,
       });
-      await act(async () => {
-        await original
-          .getController()
-          .stageDescriptionImage({ name: "diagram.png", type: "image/png", size: 3 });
-      });
-      act(() =>
-        original.getController().updateState({ description: `![Diagram](odt-asset://${assetId})` }),
-      );
+      await stageReferencedImage(original);
       original.unmount();
       expect(bytes.has(assetId)).toBe(true);
       expect(taskAssetDiscardStaged).not.toHaveBeenCalled();
@@ -1170,7 +1147,7 @@ describe("useTaskCreateModalController", () => {
         task,
         connection,
         updateTask,
-        collectAssetIds: readAssetIds,
+        collectAssetIds: readStagedAssetIds,
         revokePreviewUrl: releasePreview,
       });
       let restoredMounted = true;
@@ -1350,13 +1327,7 @@ describe("useTaskCreateModalController", () => {
   });
 
   test("shows a failed image discard on a document section and clears the discard request", async () => {
-    const taskAssetStage = mock(async () => ({
-      assetId: "550e8400-e29b-41d4-a716-446655440000",
-      scope: "description" as const,
-      originalName: "diagram.png",
-      verifiedMediaType: "image/png" as const,
-      byteSize: 3,
-    }));
+    const { taskAssetStage } = stagedImageHost();
     const taskAssetDiscardStaged = mock(async () => {
       throw new Error("The host is offline.");
     });
@@ -1656,7 +1627,7 @@ describe("useTaskCreateModalController", () => {
         await harness.getController().submit();
       });
       act(() => harness.setOpen(true));
-      expect(harness.getController().isRecoveryBlocked).toBe(true);
+      expect(harness.getController().isSaveOrRecoveryLocked).toBe(true);
       expect(harness.getController().footerError).toContain("Could not commit description images.");
 
       await act(async () => {
@@ -1670,7 +1641,7 @@ describe("useTaskCreateModalController", () => {
       });
       expect(harness.getController().state.issueType).toBe("task");
       expect(harness.getController().state.title).toBe("Changed on host");
-      expect(harness.getController().isRecoveryBlocked).toBe(true);
+      expect(harness.getController().isSaveOrRecoveryLocked).toBe(true);
       expect(harness.getController().footerError).toContain("Could not commit description images.");
     } finally {
       harness.unmount();

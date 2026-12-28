@@ -56,7 +56,7 @@ type UseTaskApprovalFlowArgs = {
   closeTask: (taskId: string, options: CloseTaskOptions) => Promise<WireTaskCard>;
   /** Opens the confirmation of an event whose `worktree.reset` effect resets the implementation. */
   openResetImplementation: (taskId: string, eventId: string) => boolean;
-  onResolveGitConflict?: (
+  onResolveGitConflict: (
     conflict: GitConflict,
     taskId: string,
   ) => Promise<GitConflictAssistanceResult>;
@@ -84,11 +84,7 @@ export function useTaskApprovalFlow({
   requestPullRequestGeneration,
   closeTask,
   openResetImplementation,
-  onResolveGitConflict = async (): Promise<GitConflictAssistanceResult> => {
-    throw new Error(
-      "onResolveGitConflict handler is required to use the Ask Builder conflict-resolution path.",
-    );
-  },
+  onResolveGitConflict,
   showPullRequestCreated,
   showGitProviderContextLoadFailure,
 }: UseTaskApprovalFlowArgs): UseTaskApprovalFlowResult {
@@ -159,10 +155,14 @@ export function useTaskApprovalFlow({
       const requestWorkspace = workspaceIdentity;
       const task = tasks.find((entry) => entry.id === taskId);
       const requestVersion = ++approvalRequestVersionRef.current;
-      const title = task?.title ?? "";
-      const body = task?.description ?? "";
-      const pullRequestDraftMode = options?.pullRequestDraftMode ?? "generate_ai";
-      const openErrorMessage = options?.errorMessage ?? null;
+      const openPayload = {
+        taskId,
+        pullRequestDraftMode: options?.pullRequestDraftMode ?? "generate_ai",
+        title: task?.title ?? "",
+        body: task?.description ?? "",
+        errorMessage: options?.errorMessage ?? null,
+        workspaceIdentity: requestWorkspace,
+      };
       const initialMode =
         options?.mode ??
         (gitProviderContext
@@ -176,13 +176,8 @@ export function useTaskApprovalFlow({
       resetCloseChoice();
       dispatch({
         type: "open_loading",
-        taskId,
+        ...openPayload,
         mode: initialMode,
-        pullRequestDraftMode,
-        title,
-        body,
-        errorMessage: openErrorMessage,
-        workspaceIdentity: requestWorkspace,
       });
 
       void (async () => {
@@ -240,26 +235,15 @@ export function useTaskApprovalFlow({
             if (approvalContextResult.outcome === "missing_worktree") {
               dispatch({
                 type: "load_missing_worktree",
-                taskId,
+                ...openPayload,
                 mode: effectiveMode,
-                pullRequestDraftMode,
-                title,
-                body,
-                errorMessage: openErrorMessage,
-                workspaceIdentity: requestWorkspace,
               });
             } else {
-              const approvalContext = approvalContextResult.approvalContext;
               dispatch({
                 type: "load_succeeded",
-                taskId,
+                ...openPayload,
                 mode: effectiveMode,
-                pullRequestDraftMode,
-                title,
-                body,
-                errorMessage: openErrorMessage,
-                approvalContext,
-                workspaceIdentity: requestWorkspace,
+                approvalContext: approvalContextResult.approvalContext,
               });
             }
           }
@@ -268,14 +252,9 @@ export function useTaskApprovalFlow({
           if (isApprovalRequestCurrent(requestVersion, requestWorkspace)) {
             dispatch({
               type: "load_failed",
-              taskId,
+              ...openPayload,
               mode: "close_task",
-              pullRequestDraftMode,
-              title,
-              body,
-              errorMessage: openErrorMessage,
               approvalContextError: errorMessage(error),
-              workspaceIdentity: requestWorkspace,
             });
           }
         }
@@ -313,10 +292,7 @@ export function useTaskApprovalFlow({
     const submissionVersion = approvalRequestVersionRef.current;
     const mode = resolveCurrentTaskApprovalMode(state.mode, gitProviderContext);
     const submissionState = mode === state.mode ? state : { ...state, mode };
-    const submissionRoute = resolveTaskApprovalSubmissionRoute(
-      submissionState,
-      submissionWorkspace.workspaceId,
-    );
+    const submissionRoute = resolveTaskApprovalSubmissionRoute(submissionState);
     if (submissionRoute.kind === "ignore") {
       return;
     }

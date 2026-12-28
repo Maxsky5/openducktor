@@ -6,7 +6,7 @@ import {
   defaultIssueType,
   issueTypeChoices,
   toComposerState,
-  toPrioritySelectOptions,
+  PRIORITY_SELECT_OPTIONS,
 } from "./task-composer-options";
 
 describe("task composer options", () => {
@@ -61,7 +61,7 @@ describe("task composer options", () => {
   });
 
   test("labels each priority with its hint", () => {
-    expect(toPrioritySelectOptions()[0]).toEqual({
+    expect(PRIORITY_SELECT_OPTIONS[0]).toEqual({
       value: "0",
       label: "P0 · Critical",
       searchKeywords: ["critical", "priority-0"],

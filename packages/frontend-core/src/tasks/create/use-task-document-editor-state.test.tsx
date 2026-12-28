@@ -1,6 +1,6 @@
 import type { RetainedTaskDocument } from "./task-editor-drafts";
 import "../../test-support/dom-environment";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { renderHook, waitFor } from "@testing-library/react";
 import { createElement, type PropsWithChildren } from "react";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
@@ -12,13 +12,6 @@ import {
 } from "../../queries/documents";
 import { createHookHarness as createSharedHookHarness } from "../../test-support/react-hook-harness";
 import { useTaskDocumentEditorState } from "./use-task-document-editor-state";
-
-const reactActEnvironment: typeof globalThis & {
-  IS_REACT_ACT_ENVIRONMENT?: boolean;
-} = globalThis;
-reactActEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
-
-const originalConsoleError = console.error;
 
 type HookArgs = Parameters<typeof useTaskDocumentEditorState>[0];
 
@@ -54,7 +47,6 @@ describe("useTaskDocumentEditorState", () => {
     });
     const props = {
       ...createBaseProps(),
-      repoPath: "/repo",
       loadDocument: (taskId: string, code: string) =>
         loadTaskDocumentFromQuery(connection.queryClient, workspace, taskId, code),
     };
@@ -116,15 +108,6 @@ describe("useTaskDocumentEditorState", () => {
       view.unmount();
       await connection.dispose();
     }
-  });
-  beforeEach(() => {
-    console.error = (...args: unknown[]): void => {
-      originalConsoleError(...args);
-    };
-  });
-
-  afterEach(() => {
-    console.error = originalConsoleError;
   });
 
   test("loads first active section successfully", async () => {
@@ -260,108 +243,38 @@ describe("useTaskDocumentEditorState", () => {
     await harness.unmount();
   });
 
-  test("ignores stale response after task context changes", async () => {
-    const first = Promise.withResolvers<{ markdown: string; updatedAt: string | null }>();
-    const second = Promise.withResolvers<{ markdown: string; updatedAt: string | null }>();
+  test.each(["response", "rejection"] as const)(
+    "ignores a stale %s after task context changes",
+    async (settlement) => {
+      const first = Promise.withResolvers<{ markdown: string; updatedAt: string | null }>();
+      const second = Promise.withResolvers<{ markdown: string; updatedAt: string | null }>();
+      const loadDocument = async (taskId: string) =>
+        taskId === "task-1" ? first.promise : second.promise;
+      const harness = createHookHarness(createBaseProps({ taskId: "task-1", loadDocument }));
 
-    const harness = createHookHarness(
-      createBaseProps({
-        taskId: "task-1",
-        loadDocument: async (taskId: string) => {
-          if (taskId === "task-1") {
-            return first.promise;
-          }
-          if (taskId === "task-2") {
-            return second.promise;
-          }
-          throw new Error(`Unexpected taskId ${taskId}`);
-        },
-      }),
-    );
+      await harness.mount();
+      await harness.update(createBaseProps({ taskId: "task-2", loadDocument }));
+      await harness.run(async () => {
+        if (settlement === "response")
+          first.resolve({ markdown: "# Task 1", updatedAt: "2026-02-20T10:00:00Z" });
+        else first.reject(new Error("stale task failed"));
+      });
 
-    await harness.mount();
-    await harness.update(
-      createBaseProps({
-        taskId: "task-2",
-        loadDocument: async (taskId: string) => {
-          if (taskId === "task-1") {
-            return first.promise;
-          }
-          if (taskId === "task-2") {
-            return second.promise;
-          }
-          throw new Error(`Unexpected taskId ${taskId}`);
-        },
-      }),
-    );
+      expect(harness.getLatest().documents.spec!.serverMarkdown).toBe("");
+      expect(harness.getLatest().documents.spec!.error).toBeNull();
+      expect(harness.getLatest().documents.spec!.isLoading).toBe(true);
 
-    await harness.run(async () => {
-      first.resolve({ markdown: "# Task 1", updatedAt: "2026-02-20T10:00:00Z" });
-    });
+      await harness.run(async () => {
+        second.resolve({ markdown: "# Task 2", updatedAt: "2026-02-20T11:00:00Z" });
+      });
+      await harness.waitFor((state) => state.documents.spec!.serverMarkdown === "# Task 2");
 
-    expect(harness.getLatest().documents.spec!.serverMarkdown).toBe("");
-    expect(harness.getLatest().documents.spec!.isLoading).toBe(true);
+      expect(harness.getLatest().documents.spec!.error).toBeNull();
+      expect(harness.getLatest().documents.spec!.isLoading).toBe(false);
 
-    await harness.run(async () => {
-      second.resolve({ markdown: "# Task 2", updatedAt: "2026-02-20T11:00:00Z" });
-    });
-    await harness.waitFor((state) => state.documents.spec!.serverMarkdown === "# Task 2");
-
-    expect(harness.getLatest().documents.spec!.serverMarkdown).toBe("# Task 2");
-    expect(harness.getLatest().documents.spec!.isLoading).toBe(false);
-
-    await harness.unmount();
-  });
-
-  test("ignores stale rejection after task context changes", async () => {
-    const first = Promise.withResolvers<{ markdown: string; updatedAt: string | null }>();
-    const second = Promise.withResolvers<{ markdown: string; updatedAt: string | null }>();
-
-    const loadDocument = async (taskId: string) => {
-      if (taskId === "task-1") {
-        return first.promise;
-      }
-      if (taskId === "task-2") {
-        return second.promise;
-      }
-      throw new Error(`Unexpected taskId ${taskId}`);
-    };
-
-    const harness = createHookHarness(
-      createBaseProps({
-        taskId: "task-1",
-        loadDocument,
-      }),
-    );
-
-    await harness.mount();
-    await harness.update(
-      createBaseProps({
-        taskId: "task-2",
-        loadDocument,
-      }),
-    );
-
-    await harness.run(async () => {
-      first.reject(new Error("stale task failed"));
-    });
-
-    expect(harness.getLatest().documents.spec!.serverMarkdown).toBe("");
-    expect(harness.getLatest().documents.spec!.error).toBeNull();
-    expect(harness.getLatest().documents.spec!.isLoading).toBe(true);
-
-    await harness.run(async () => {
-      second.resolve({ markdown: "# Task 2", updatedAt: "2026-02-20T11:00:00Z" });
-    });
-    await harness.waitFor((state) => state.documents.spec!.serverMarkdown === "# Task 2");
-
-    const state = harness.getLatest();
-    expect(state.documents.spec!.serverMarkdown).toBe("# Task 2");
-    expect(state.documents.spec!.error).toBeNull();
-    expect(state.documents.spec!.isLoading).toBe(false);
-
-    await harness.unmount();
-  });
+      await harness.unmount();
+    },
+  );
 
   test("ignores stale loadSection callbacks after task context changes", async () => {
     const first = Promise.withResolvers<{ markdown: string; updatedAt: string | null }>();

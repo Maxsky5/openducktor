@@ -13,7 +13,7 @@ export type TaskBoardReads = {
   taskReadError: unknown;
   /** The tasks of the board, before the search and filters. */
   taskCount: number;
-  /** True during a foreground task read or the first settings read, as `isKanbanForegroundLoading` tells. */
+  /** True during a foreground task read or the first settings read of a workspace. */
   isLoadingTasks: boolean;
 };
 

@@ -136,7 +136,7 @@ export function TaskDetailsSheetContent(
         <TaskDetailsSheetHeader
           task={task}
           workspaceId={activeWorkspace?.workspaceId ?? null}
-          taskLabels={viewModel.taskLabels}
+          taskLabels={task.labels}
           gitProviderContext={workflowActions?.gitProviderContext}
           gitProviderReadError={workflowActions?.gitProviderReadError ?? null}
           {...pullRequestHeaderProps}

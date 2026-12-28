@@ -9,6 +9,7 @@ import { workflowQueryKeys, type WorkspaceWorkflows } from "../../queries/workfl
 import { builtinWorkspaceWorkflowsFixture } from "../../test-support/workflow-fixtures";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import "../../test-support/dom-environment";
+import { mock } from "bun:test";
 import type { HostClient } from "@openducktor/host-client";
 import { render } from "@testing-library/react";
 import type { WorkspaceRecord } from "@openducktor/contracts";
@@ -71,6 +72,22 @@ export const specSavedAt = (updatedAt: string): TaskCard["artifactSummary"] => (
   plan: { present: false },
   qaReport: { present: false },
 });
+
+export const stagedAssetId = "550e8400-e29b-41d4-a716-446655440000";
+/** A host client that stages one image. */
+export const stagedImageHost = () => ({
+  taskAssetStage: mock(async () => ({
+    assetId: stagedAssetId,
+    scope: "description" as const,
+    originalName: "diagram.png",
+    verifiedMediaType: "image/png" as const,
+    byteSize: 3,
+  })),
+  taskAssetDiscardStaged: mock(async () => {}),
+});
+/** Reads the staged asset ID from a description. */
+export const readStagedAssetIds = (markdown: string) =>
+  new Set(markdown.includes(stagedAssetId) ? [stagedAssetId] : []);
 
 type Controller = ReturnType<typeof useTaskCreateModalController<TestImage>>;
 

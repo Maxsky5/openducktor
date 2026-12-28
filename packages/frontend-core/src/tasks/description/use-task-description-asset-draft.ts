@@ -110,24 +110,6 @@ export const useTaskDescriptionAssetDraft = <F extends TaskDescriptionAssetDraft
   const uploadSequence = useRef(0);
   const pendingUploads = useRef(new Map<number, number>());
 
-  const clearAssetRefs = useCallback((): void => {
-    for (const asset of assets.current.values()) {
-      asset.revokePreviewUrl(asset.previewUrl);
-    }
-    assets.current.clear();
-  }, []);
-
-  const clearLocalAssets = useCallback((): void => {
-    clearAssetRefs();
-    setDraftState((current) => emptyDraftState(current.contextKey));
-  }, [clearAssetRefs]);
-
-  const discardAssetSnapshot = useCallback(
-    (snapshot: Array<[string, DraftAsset]>): Promise<void> =>
-      discardStagedDescriptionAssets(snapshot, discardStaged),
-    [discardStaged],
-  );
-
   const releaseAssets = useCallback(
     (ownerKey: string | undefined): void => {
       const snapshot = Array.from(assets.current.entries());
@@ -140,9 +122,10 @@ export const useTaskDescriptionAssetDraft = <F extends TaskDescriptionAssetDraft
       }
       for (const [, asset] of discarded) asset.revokePreviewUrl(asset.previewUrl);
       assets.current = new Map();
-      if (discarded.length) void discardAssetSnapshot(discarded).catch(onDiscardError);
+      if (discarded.length)
+        void discardStagedDescriptionAssets(discarded, discardStaged).catch(onDiscardError);
     },
-    [discardAssetSnapshot, onDiscardError, retention],
+    [discardStaged, onDiscardError, retention],
   );
 
   useEffect(() => {
@@ -192,6 +175,14 @@ export const useTaskDescriptionAssetDraft = <F extends TaskDescriptionAssetDraft
       }
       uploadSequence.current += 1;
       const uploadId = `${uploadContext.generation}:${uploadSequence.current}`;
+      const addUpload = (upload: TaskDescriptionAssetUpload): void =>
+        setDraftState((current) => {
+          const next =
+            current.contextKey === uploadContext.stateKey
+              ? current
+              : emptyDraftState(uploadContext.stateKey);
+          return { ...next, uploads: [...next.uploads, upload] };
+        });
       const referencedAssetIds = readReferencedAssetIds();
       let knownAssetCount = referencedAssetIds.size;
       for (const assetId of assets.current.keys()) {
@@ -202,42 +193,15 @@ export const useTaskDescriptionAssetDraft = <F extends TaskDescriptionAssetDraft
       const pendingUploadCount = pendingUploads.current.get(uploadContext.generation) ?? 0;
       if (knownAssetCount + pendingUploadCount >= TASK_ASSET_MAX_DESCRIPTION_ASSETS) {
         const message = `A task description may reference at most ${TASK_ASSET_MAX_DESCRIPTION_ASSETS} distinct task assets.`;
-        setDraftState((current) => {
-          const next =
-            current.contextKey === uploadContext.stateKey
-              ? current
-              : emptyDraftState(uploadContext.stateKey);
-          return {
-            ...next,
-            uploads: [
-              ...next.uploads,
-              { id: uploadId, fileName: file.name, status: "error", error: message },
-            ],
-          };
-        });
+        addUpload({ id: uploadId, fileName: file.name, status: "error", error: message });
         throw new Error(message);
       }
       pendingUploads.current.set(uploadContext.generation, pendingUploadCount + 1);
-      setDraftState((current) => {
-        const next =
-          current.contextKey === uploadContext.stateKey
-            ? current
-            : emptyDraftState(uploadContext.stateKey);
-        return {
-          ...next,
-          uploads: [...next.uploads, { id: uploadId, fileName: file.name, status: "uploading" }],
-        };
-      });
+      addUpload({ id: uploadId, fileName: file.name, status: "uploading" });
 
       try {
         const staged = await stageImage(file);
-        const currentContext = context.current;
-        if (
-          !currentContext ||
-          currentContext.generation !== uploadContext.generation ||
-          currentContext.key !== uploadContext.key ||
-          currentContext.workspaceId !== uploadContext.workspaceId
-        ) {
+        if (context.current !== uploadContext) {
           await discardStaged(uploadContext.workspaceId, [staged.assetId]);
           throw new Error("The task description draft changed before the image upload finished.");
         }
@@ -289,11 +253,13 @@ export const useTaskDescriptionAssetDraft = <F extends TaskDescriptionAssetDraft
   );
 
   const discardAll = useCallback(async (): Promise<void> => {
-    const snapshot = Array.from(assets.current.entries());
-    await discardAssetSnapshot(snapshot);
-    clearLocalAssets();
+    // A failed discard keeps the images in the draft.
+    await discardStagedDescriptionAssets(Array.from(assets.current), discardStaged);
+    for (const asset of assets.current.values()) asset.revokePreviewUrl(asset.previewUrl);
+    assets.current.clear();
+    setDraftState((current) => emptyDraftState(current.contextKey));
     retention?.drafts.delete(draftKey);
-  }, [clearLocalAssets, discardAssetSnapshot, retention, draftKey]);
+  }, [discardStaged, retention, draftKey]);
 
   const handOff = useCallback((): DraftDescriptionAssets => {
     const handedOff = assets.current;

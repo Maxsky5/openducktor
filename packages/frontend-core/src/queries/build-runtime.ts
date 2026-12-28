@@ -2,7 +2,8 @@ import { workspaceScopeValue } from "./workspace-scope";
 import type { WorkspaceRef } from "@openducktor/contracts";
 import type { TaskWorktreeSummary } from "@openducktor/contracts";
 import { queryOptions } from "@tanstack/react-query";
-import { scheduleTask, type ScheduleTask } from "../lib/scheduling";
+import type { ScheduleTask } from "../lib/scheduling";
+import { withTimeout } from "../lib/with-timeout";
 import { connectionHost } from "../connection/client-connection";
 
 type TaskWorktreeQueryInput = WorkspaceRef & {
@@ -15,24 +16,6 @@ type TaskWorktreeQueryOptionsInput = TaskWorktreeQueryInput & {
 
 const TASK_WORKTREE_STALE_TIME_MS = 30_000;
 export const TASK_WORKTREE_TIMEOUT_MS = 5_000;
-
-const withTimeout = async <T>(
-  promise: Promise<T>,
-  timeoutMs: number,
-  timeoutMessage: string,
-  scheduler: ScheduleTask,
-): Promise<T> => {
-  const { promise: timeoutPromise, reject: rejectTimeout } = Promise.withResolvers<never>();
-  const cancelTimeout = scheduler(() => {
-    rejectTimeout(new Error(timeoutMessage));
-  }, timeoutMs);
-
-  try {
-    return await Promise.race([promise, timeoutPromise]);
-  } finally {
-    cancelTimeout();
-  }
-};
 
 export const taskWorktreeQueryKeys = {
   all: ["task-worktree"] as const,
@@ -50,7 +33,7 @@ export const taskWorktreeQueryKeys = {
 export const taskWorktreeQueryOptions = ({
   workspaceId,
   taskId,
-  scheduleTask: scheduler = scheduleTask,
+  scheduleTask: scheduler,
   taskVersion = null,
 }: TaskWorktreeQueryOptionsInput) =>
   queryOptions({

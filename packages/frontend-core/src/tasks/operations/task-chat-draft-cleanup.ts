@@ -8,14 +8,11 @@ import {
   type AgentSessionReadPort,
   loadAgentSessionListsFromQuery,
 } from "../../queries/agent-sessions";
-
-export type TaskChatDraftCleanupPlan = {
-  targets: AgentChatDraftCleanupTarget[];
-};
+import { invalidateTaskStopImpact } from "../../queries/task-stop-impact";
 
 type TaskChatDraftCleanupInput = {
   queryClient: QueryClient;
-  workspaceId: string | null;
+  workspaceId: string;
   taskIds: string[];
 };
 
@@ -29,7 +26,6 @@ export type TaskChatDraftClearPort = {
 };
 
 export type TaskChatDraftCleanup = {
-  prepareTargets: (input: TaskChatDraftCleanupInput) => Promise<TaskChatDraftCleanupPlan>;
   runMutation: <TResult>(
     input: RunTaskMutationWithChatDraftCleanupInput<TResult>,
   ) => Promise<TResult>;
@@ -54,11 +50,7 @@ export const createTaskChatDraftCleanup = ({
     queryClient,
     workspaceId,
     taskIds,
-  }: TaskChatDraftCleanupInput): Promise<TaskChatDraftCleanupPlan> => {
-    if (!workspaceId) {
-      throw new Error("Cannot clean message drafts without an active workspace id.");
-    }
-
+  }: TaskChatDraftCleanupInput): Promise<AgentChatDraftCleanupTarget[]> => {
     const sessionListsByTaskId = await loadAgentSessionListsFromQuery(
       queryClient,
       { workspaceId },
@@ -81,7 +73,7 @@ export const createTaskChatDraftCleanup = ({
       }
     }
 
-    return { targets: Array.from(targets.values()) };
+    return Array.from(targets.values());
   };
 
   const runMutation = async <TResult>({
@@ -89,7 +81,7 @@ export const createTaskChatDraftCleanup = ({
     shouldCleanup = () => true,
     ...input
   }: RunTaskMutationWithChatDraftCleanupInput<TResult>): Promise<TResult> => {
-    let cleanupTargets: TaskChatDraftCleanupPlan | null = null;
+    let cleanupTargets: AgentChatDraftCleanupTarget[] = [];
     let cleanupPreparationError: unknown;
     try {
       cleanupTargets = await prepareTargets(input);
@@ -105,19 +97,19 @@ export const createTaskChatDraftCleanup = ({
       reportFailure(cleanupPreparationError);
       return result;
     }
-    if (cleanupTargets === null || cleanupTargets.targets.length === 0) {
+    if (cleanupTargets.length === 0) {
       return result;
     }
 
     try {
-      draftClearPort.clearDraftsForTargets(cleanupTargets.targets, input.queryClient);
+      draftClearPort.clearDraftsForTargets(cleanupTargets, input.queryClient);
     } catch (error) {
       reportFailure(error);
     }
     return result;
   };
 
-  return { prepareTargets, runMutation };
+  return { runMutation };
 };
 
 export const createProductionTaskChatDraftCleanup = (
@@ -146,26 +138,24 @@ export const runTaskMutationWithChatDraftCleanup = <TResult>(
   ).runMutation(cleanupInput);
 };
 
-/** Capture drafts before a terminal transition can change session ownership. */
-export const runTaskStateMutation = <TResult>({
-  canFinish,
+/**
+ * Runs a mutation that closes or removes a task. It captures the drafts first, because the mutation
+ * can change session ownership, and it reads the stop impact again after a success or a failure.
+ */
+export const runClosingTaskMutation = <TResult>({
   cleanup,
-  invalidateStopImpact,
   mutation,
   ...input
 }: RunTaskMutationWithChatDraftCleanupInput<TResult> & {
-  canFinish: boolean;
   cleanup: Pick<TaskChatDraftCleanup, "runMutation">;
-  invalidateStopImpact: () => Promise<void>;
 }): Promise<TResult> => {
-  if (!canFinish) return mutation();
   return cleanup.runMutation({
     ...input,
     mutation: async () => {
       try {
         return await mutation();
       } finally {
-        await invalidateStopImpact();
+        await invalidateTaskStopImpact(input.queryClient, { workspaceId: input.workspaceId });
       }
     },
   });

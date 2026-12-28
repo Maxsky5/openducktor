@@ -12,6 +12,7 @@ import {
   TaskCreateWorkspaceHint,
   TaskCreateWorkspacePicker,
 } from "@/components/features/task-create/task-create-workspace-picker";
+import { PRIORITY_SELECT_OPTIONS } from "@openducktor/frontend-core/tasks/create/task-composer-options";
 import type { TaskCreateWorkspacePicker as TaskCreateWorkspacePickerModel } from "@openducktor/frontend-core/tasks/create/use-task-create-workspace";
 import { WorkflowPicker } from "@/components/features/task-create/workflow-picker";
 import { WorkflowSourceTabs } from "@/components/features/task-create/workflow-source-tabs";
@@ -288,7 +289,7 @@ function TaskCreateModalSectionContent({
       issueTypeAction={controller.issueTypeAction}
       disabled={controller.isSaveOrRecoveryLocked}
       state={controller.state}
-      priorityOptions={controller.priorityOptions}
+      priorityOptions={PRIORITY_SELECT_OPTIONS}
       knownLabels={controller.knownLabels}
       labelsError={controller.labelsError}
       onStateChange={controller.updateState}
