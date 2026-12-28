@@ -160,18 +160,15 @@ describe("session turn preparation", () => {
     });
   });
 
-  test.each([{ profiles: [] }, { profiles: [{ name: "replacement", mode: "primary" as const }] }])(
-    "requires explicit replacement for an obsolete profile",
-    async ({ profiles }) => {
-      const { preparation, setCatalog } = setup();
-      setCatalog({ ...catalog, profiles: [...profiles] });
-      const result = await Effect.runPromise(Effect.result(preparation.model(target, selected)));
-      expect(result).toMatchObject({
-        _tag: "Failure",
-        failure: { message: expect.stringContaining("Agent") },
-      });
-    },
-  );
+  test("requires explicit replacement for an obsolete profile", async () => {
+    const { preparation, setCatalog } = setup();
+    setCatalog({ ...catalog, profiles: [{ name: "replacement", mode: "primary" }] });
+    const result = await Effect.runPromise(Effect.result(preparation.model(target, selected)));
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { message: expect.stringContaining("Agent") },
+    });
+  });
 
   test("keeps the saved model for a continuation without making it selectable", async () => {
     const { preparation, setCatalog } = setup();

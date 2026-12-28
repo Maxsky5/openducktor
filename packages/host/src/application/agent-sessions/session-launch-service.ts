@@ -5,7 +5,7 @@ import type {
   AgentSessionUserMessagePart,
   SessionLaunchResult,
 } from "@openducktor/contracts";
-import { sessionLaunchFailureMessage } from "@openducktor/core";
+import { agentSessionRefsEqual, sessionLaunchFailureMessage } from "@openducktor/core";
 import { Cause, Deferred, Effect, Exit, Fiber, Result } from "effect";
 import { errorMessage, type HostError, HostValidationError } from "../../effect/host-errors";
 import { createSerialGate } from "../../effect/serial-gate";
@@ -362,13 +362,7 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
     cancelSessionLaunches: (ref) => {
       for (const attempt of active) {
         const target = attempt.session?.ref ?? attempt.target;
-        if (
-          target?.runnerId === ref.runnerId &&
-          target.workspaceId === ref.workspaceId &&
-          target.runtimeKind === ref.runtimeKind &&
-          target.workingDirectory === ref.workingDirectory &&
-          target.externalSessionId === ref.externalSessionId
-        ) {
+        if (target && agentSessionRefsEqual(target, ref)) {
           attempt.canceled = true;
           // The Stop command stops the native session.
           attempt.stopRequested = true;

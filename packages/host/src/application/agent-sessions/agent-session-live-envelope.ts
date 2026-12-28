@@ -24,16 +24,15 @@ export const createAgentSessionLiveEnvelopePublisher = (
     provenance?: "baseline" | "live",
   ): Effect.Effect<HostError | null, HostError> =>
     Effect.gen(function* () {
+      const published = Effect.try({
+        try: () => publish(envelope),
+        catch: (cause) => toAgentSessionLiveEnvelopePublishError(cause, envelope.type),
+      });
       if (envelope.type === "fault") {
         const faultLogResult = yield* Effect.result(
           faultLog(formatAgentSessionLiveFaultLog(envelope)),
         );
-        const publishResult = yield* Effect.result(
-          Effect.try({
-            try: () => publish(envelope),
-            catch: (cause) => toAgentSessionLiveEnvelopePublishError(cause, envelope.type),
-          }),
-        );
+        const publishResult = yield* Effect.result(published);
         if (faultLogResult._tag === "Failure" && publishResult._tag === "Failure") {
           return yield* Effect.fail(
             new HostOperationError({
@@ -89,17 +88,6 @@ export const createAgentSessionLiveEnvelopePublisher = (
 };
 
 type AgentSessionLiveFaultEnvelope = Extract<AgentSessionLiveEnvelope, { type: "fault" }>;
-type AgentSessionLiveFaultRef = NonNullable<AgentSessionLiveFaultEnvelope["ref"]>;
-
-type AgentSessionLiveFaultLogPayload = {
-  runnerId: string;
-  workspaceId: string;
-  message: string;
-  operation?: string;
-  runtimeKind?: AgentSessionLiveFaultRef["runtimeKind"];
-  workingDirectory?: AgentSessionLiveFaultRef["workingDirectory"];
-  externalSessionId?: AgentSessionLiveFaultRef["externalSessionId"];
-};
 
 export const toAgentSessionLiveEnvelope = (
   change: AgentSessionLivePublishedChange,
@@ -114,23 +102,13 @@ export const toAgentSessionLiveEnvelope = (
         ? { type: "transcript_event", event: change.event, provenance: "baseline" }
         : { type: "transcript_event", event: change.event };
     case "catalog_invalidated":
-      if (!change.workingDirectory) {
-        return {
-          type: "catalog_invalidated",
-          scope: {
-            runnerId: change.runnerId,
-            workspaceId: change.workspaceId,
-            runtimeKind: change.runtimeKind,
-          },
-        };
-      }
       return {
         type: "catalog_invalidated",
         scope: {
           runnerId: change.runnerId,
           workspaceId: change.workspaceId,
           runtimeKind: change.runtimeKind,
-          workingDirectory: change.workingDirectory,
+          ...(change.workingDirectory && { workingDirectory: change.workingDirectory }),
         },
       };
     case "slash_command_catalog_updated":
@@ -176,22 +154,16 @@ export const toAgentSessionLiveEnvelope = (
   }
 };
 
-const formatAgentSessionLiveFaultLog = (envelope: AgentSessionLiveFaultEnvelope): string => {
-  const payload: AgentSessionLiveFaultLogPayload = {
+const formatAgentSessionLiveFaultLog = (envelope: AgentSessionLiveFaultEnvelope): string =>
+  `agent-session-live.fault ${JSON.stringify({
     runnerId: envelope.runnerId,
     workspaceId: envelope.workspaceId,
     message: envelope.message,
-  };
-  if (envelope.operation) {
-    payload.operation = envelope.operation;
-  }
-  if (envelope.ref) {
-    payload.runtimeKind = envelope.ref.runtimeKind;
-    payload.workingDirectory = envelope.ref.workingDirectory;
-    payload.externalSessionId = envelope.ref.externalSessionId;
-  }
-  return `agent-session-live.fault ${JSON.stringify(payload)}`;
-};
+    operation: envelope.operation,
+    runtimeKind: envelope.ref?.runtimeKind,
+    workingDirectory: envelope.ref?.workingDirectory,
+    externalSessionId: envelope.ref?.externalSessionId,
+  })}`;
 
 const toAgentSessionLiveEnvelopePublishError = (
   cause: unknown,

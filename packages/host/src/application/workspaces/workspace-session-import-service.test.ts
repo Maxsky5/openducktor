@@ -1,3 +1,7 @@
+import {
+  workspaceCheckoutFixture,
+  workspaceRecordFixture,
+} from "../../test-support/workspace-record-fixture";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -644,25 +648,13 @@ describe("import admission from the live catalog", () => {
       await expectNothingImported(h);
     },
   );
-  const otherWorkspace = (): WorkspaceRecord => ({
-    workspaceId: "other",
-    workspaceName: "Other",
-    abbreviation: null,
-    tileColor: null,
-    isActive: false,
-    checkouts: [
-      {
-        runnerId: TEST_RUNNER_ID,
-        checkout: {
-          repoPath: "/tree",
-          hasConfig: true,
-          configuredWorktreeBasePath: null,
-          defaultWorktreeBasePath: null,
-          effectiveWorktreeBasePath: null,
-        },
-      },
-    ],
-  });
+  const otherWorkspace = () =>
+    workspaceRecordFixture({
+      workspaceId: "other",
+      workspaceName: "Other",
+      isActive: false,
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: workspaceCheckoutFixture("/tree") }],
+    });
   const ownedByOther: RuntimeSessionOwner = {
     runtimeKind: "opencode",
     runtimeProfileId: "opencode",

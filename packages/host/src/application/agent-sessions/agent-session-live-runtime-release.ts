@@ -15,7 +15,7 @@ import type {
   AgentSessionLiveAdapterPort,
   AgentSessionLiveAdapterRegistryPort,
 } from "../../ports/agent-session-live-adapter-port";
-import type { LiveStateCoordinator } from "./live-state-coordinator";
+import type { SerialLane } from "../../effect/serial-gate";
 import { runnerWorkspaceScopeOf } from "./runner-workspace-scope";
 
 type Refs = ReadonlyArray<AgentSessionLiveRef>;
@@ -55,7 +55,7 @@ export const createLiveRuntimeRelease = ({
   markDetached,
 }: {
   readonly adapterRegistry: AgentSessionLiveAdapterRegistryPort;
-  readonly coordinator: LiveStateCoordinator;
+  readonly coordinator: SerialLane;
   readonly publishChanges: (
     changes: ReadonlyArray<AgentSessionLiveAdapterChange>,
   ) => Effect.Effect<void, HostError>;

@@ -93,56 +93,29 @@ describe("live runtime registration lifecycle", () => {
       ).toEqual([]);
       expect(native.releaseCalls).toHaveLength(1);
       const eventCount = events.length;
-      await Effect.runPromise(
-        prepared.adapter.binding.runMutation(
-          Effect.succeed({
-            value: undefined,
-            changes: [
-              {
-                type: "fault",
-                runnerId: ref.runnerId,
-                workspaceId: ref.workspaceId,
-                message: "late native event",
-              },
-            ],
-          }),
-        ),
-      );
-      expect(events).toHaveLength(eventCount);
-      const copiedLease = { ...prepared.adapter.binding };
-      await Effect.runPromise(
-        copiedLease.runMutation(
-          Effect.succeed({
-            value: undefined,
-            changes: [
-              {
-                type: "fault",
-                runnerId: ref.runnerId,
-                workspaceId: ref.workspaceId,
-                message: "copied late callback",
-              },
-            ],
-          }),
-        ),
-      );
-      expect(events).toHaveLength(eventCount);
-      const preparedLease = service.createRuntimeRegistration(prepared.adapter.binding);
-      await Effect.runPromise(
-        preparedLease.runMutation(
-          Effect.succeed({
-            value: undefined,
-            changes: [
-              {
-                type: "fault",
-                runnerId: ref.runnerId,
-                workspaceId: ref.workspaceId,
-                message: "not registered",
-              },
-            ],
-          }),
-        ),
-      );
-      expect(events).toHaveLength(eventCount);
+      const lateLeases = [
+        prepared.adapter.binding,
+        { ...prepared.adapter.binding },
+        service.createRuntimeRegistration(prepared.adapter.binding),
+      ];
+      for (const lease of lateLeases) {
+        await Effect.runPromise(
+          lease.runMutation(
+            Effect.succeed({
+              value: undefined,
+              changes: [
+                {
+                  type: "fault",
+                  runnerId: ref.runnerId,
+                  workspaceId: ref.workspaceId,
+                  message: "late native event",
+                },
+              ],
+            }),
+          ),
+        );
+        expect(events).toHaveLength(eventCount);
+      }
     },
     1000,
   );

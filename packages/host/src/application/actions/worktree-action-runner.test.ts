@@ -106,9 +106,8 @@ const makeTerminals = () => {
     failOutputTail: () => {
       failOutputTail = true;
     },
-    failClose: (terminalId: string, failure: TerminalServiceError | null) => {
-      if (failure) closeFailures.set(terminalId, failure);
-      else closeFailures.delete(terminalId);
+    failClose: (terminalId: string, failure: TerminalServiceError) => {
+      closeFailures.set(terminalId, failure);
     },
   };
 };

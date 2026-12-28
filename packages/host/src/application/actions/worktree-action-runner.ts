@@ -176,28 +176,19 @@ export const createWorktreeActionRunner = (
                 ...(environment && { environment }),
                 startedBy: "host",
                 onResult: (result) => {
-                  const succeeded =
-                    result.type === "exited" && result.exitCode === 0 && result.signal === null;
-                  const outcome: StartupStep = {
+                  const reason = failureReason(result);
+                  progress?.step({
                     ...step,
-                    state: succeeded ? "completed" : "failed",
+                    state: reason === null ? "completed" : "failed",
                     details: result.outputTail.slice(),
                     action: { ...step.action, result },
-                  };
-                  if (!succeeded) {
-                    let reason: string;
-                    if (result.type === "failed")
-                      reason = `stopped because its terminal failed. ${result.message}`;
-                    else if (result.type === "closed")
-                      reason = "stopped because its terminal closed.";
-                    else
-                      reason = `stopped with exit code ${result.exitCode ?? "unknown"}${result.signal ? ` and signal ${result.signal}` : ""}.`;
-                    outcome.failure = startupFailure(
-                      step.id,
-                      actionMessage(action.name, reason, result.outputTail),
-                    );
-                  }
-                  progress?.step(outcome);
+                    ...(reason !== null && {
+                      failure: startupFailure(
+                        step.id,
+                        actionMessage(action.name, reason, result.outputTail),
+                      ),
+                    }),
+                  });
                   counts.received += 1;
                   checkResults();
                 },
@@ -276,7 +267,7 @@ export const createWorktreeActionRunner = (
           counts.running = true;
           const progress = yield* CurrentStartupSteps;
           const configured = actions.items.filter((action) => action.runOnWorktreeCreate);
-          progress?.plan(configured.map(pendingActionStep));
+          progress?.plan(plannedWorktreeActionSteps(actions));
           yield* Effect.forEach(
             configured,
             (action) =>
@@ -310,13 +301,10 @@ export const createWorktreeActionRunner = (
 });
 
 /** The pending steps of the actions that run on worktree creation, in their run order. */
-const pendingActionStep = (action: RepoAction) => ({
-  ...worktreeActionStep(action),
-  state: "pending" as const,
-});
-
 export const plannedWorktreeActionSteps = (actions: { items: readonly RepoAction[] }) =>
-  actions.items.filter((action) => action.runOnWorktreeCreate).map(pendingActionStep);
+  actions.items
+    .filter((action) => action.runOnWorktreeCreate)
+    .map((action) => ({ ...worktreeActionStep(action), state: "pending" as const }));
 
 const worktreeActionStep = (
   action: RepoAction,
@@ -337,50 +325,41 @@ const actionMessage = (actionName: string, summary: string, outputTail: readonly
 
 const TIMEOUT_SUMMARY = `did not finish in ${WAIT_LIMIT_MINUTES} minutes. OpenDucktor is stopping it.`;
 
+/** Why the command of an action did not succeed, or null when it did. */
+const failureReason = (result: TerminalCommandResult): string | null => {
+  if (result.type === "failed") return `stopped because its terminal failed. ${result.message}`;
+  if (result.type === "closed") return "stopped because its terminal closed.";
+  // A signal can end the command while node-pty still reports exit code 0.
+  if (result.signal !== null) return `stopped with signal ${result.signal}.`;
+  return result.exitCode === 0 ? null : `stopped with exit code ${result.exitCode ?? "unknown"}.`;
+};
+
 const requireSuccess = (
   actionName: string,
   result: TerminalCommandResult,
 ): Effect.Effect<void, WorktreeActionError> => {
+  const reason = failureReason(result);
+  if (reason === null) return Effect.void;
   const { outputTail } = result;
+  const failure = {
+    actionName,
+    outputTail,
+    message: actionMessage(actionName, reason, outputTail),
+  };
   switch (result.type) {
     case "exited":
-      // A signal can end the command while node-pty still reports exit code 0.
-      if (result.exitCode === 0 && result.signal === null) return Effect.void;
       return Effect.fail(
         new WorktreeActionExitError({
-          actionName,
+          ...failure,
           exitCode: result.exitCode,
           signal: result.signal,
-          outputTail,
-          message: actionMessage(
-            actionName,
-            result.signal === null
-              ? `stopped with exit code ${result.exitCode ?? "unknown"}.`
-              : `stopped with signal ${result.signal}.`,
-            outputTail,
-          ),
         }),
       );
     case "closed":
-      return Effect.fail(
-        new WorktreeActionTerminalClosedError({
-          actionName,
-          outputTail,
-          message: actionMessage(actionName, "stopped because its terminal closed.", outputTail),
-        }),
-      );
+      return Effect.fail(new WorktreeActionTerminalClosedError(failure));
     case "failed":
       return Effect.fail(
-        new WorktreeActionTerminalFailedError({
-          actionName,
-          reason: result.message,
-          outputTail,
-          message: actionMessage(
-            actionName,
-            `stopped because its terminal failed. ${result.message}`,
-            outputTail,
-          ),
-        }),
+        new WorktreeActionTerminalFailedError({ ...failure, reason: result.message }),
       );
   }
 };

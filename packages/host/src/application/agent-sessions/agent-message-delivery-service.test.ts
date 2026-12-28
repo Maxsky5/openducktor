@@ -820,19 +820,11 @@ describe("agent message delivery: submit and drain", () => {
 });
 
 describe("agent message delivery: usage-limit stops", () => {
-  const usageLimitError = (messageId: string, resetsAtEpochMs?: number) => {
-    const envelope = turnError("Session limit reached.");
-    if (envelope.type !== "transcript_event" || envelope.event.type !== "turn_error")
-      throw new Error("Expected a turn error.");
-    return {
-      ...envelope,
-      event: {
-        ...envelope.event,
-        messageId,
-        usageLimit: resetsAtEpochMs === undefined ? {} : { resetsAtEpochMs },
-      },
-    } satisfies AgentSessionLiveEnvelope;
-  };
+  const usageLimitError = (messageId: string, resetsAtEpochMs?: number) =>
+    turnError("Session limit reached.", {
+      messageId,
+      usageLimit: resetsAtEpochMs === undefined ? {} : { resetsAtEpochMs },
+    });
   const USAGE_LIMIT_PAUSE =
     "The agent reached a usage limit: Session limit reached. The next message waits until the session resumes.";
 

@@ -1,4 +1,4 @@
-import type { RuntimeKind, UsageIndexProgress } from "@openducktor/contracts";
+import type { UsageIndexProgress } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createUsageCalendar, usageReportPeriods } from "../../domain/usage/usage-calendar";
 import {
@@ -19,12 +19,8 @@ import { readCodexSessions } from "./usage-source-sessions";
 import { planUsageSync } from "./usage-sync-plan";
 import type { UsageIndexReadInput } from "./usage-worker-protocol";
 
-/** The runtimes, optional source IDs, and range start that a source check covered. */
-type CheckScope = {
-  runtimes: readonly RuntimeKind[];
-  sourceIds?: readonly string[];
-  sinceMs: number | null;
-};
+/** The source IDs and the range start that a source check covered. */
+type CheckScope = { sourceIds: readonly string[]; sinceMs: number | null };
 
 type Synced = {
   discovery: Discovery;
@@ -37,51 +33,44 @@ type Synced = {
 /** A read of a new selection uses the check of an earlier read of these last minutes. */
 const CHECK_REUSE_MS = 5 * 60_000;
 
-const scopeKeys = (scope: Pick<CheckScope, "runtimes" | "sourceIds">): readonly string[] =>
-  scope.sourceIds ?? scope.runtimes;
-
-/** True for a check of every target key from the first record. */
-const coversTarget = (scope: CheckScope, targetKeys: readonly string[]): boolean => {
-  const keys = scopeKeys(scope);
-  return scope.sinceMs === null && targetKeys.every((key) => keys.includes(key));
-};
+/** True for a check of every target source from the first record. */
+const coversTarget = (scope: CheckScope, targetIds: readonly string[]): boolean =>
+  scope.sinceMs === null && targetIds.every((id) => scope.sourceIds.includes(id));
 
 /**
- * The last complete source check. A read of another range or runtime answers from the index
+ * The last complete source check. A read of another range or source answers from the index
  * with it while it is recent, unless the user asks for a refresh: a check stats every source and
  * digests a changed OpenCode database, which takes from 0.1 s to about 1 s.
  */
 export const createUsageCheckMemo = (now: () => number = Date.now) => {
   let last: Synced | null = null;
-  // Keys (sourceIds or runtimes) whose full history (`sinceMs === null`) was checked without stopping.
-  const completeKeys = new Set<string>();
+  // Sources whose full history (`sinceMs === null`) was checked without stopping.
+  const completeIds = new Set<string>();
   return {
     record: (synced: Synced) => {
       if (synced.stopped) return;
       last = synced;
       if (synced.scope.sinceMs === null) {
-        for (const key of scopeKeys(synced.scope)) completeKeys.add(key);
+        for (const id of synced.scope.sourceIds) completeIds.add(id);
       }
     },
-    /** The last check when it is recent and covers the sources/runtimes and the range of a read. */
+    /** The last check when it is recent and covers the sources and the range of a read. */
     reusable: (requested: CheckScope): Synced | null => {
       if (!last || now() - last.checkedAtMs >= CHECK_REUSE_MS) return null;
       const { scope } = last;
-      const requestedKeys = scopeKeys(requested);
-      const lastKeys = scopeKeys(scope);
-      if (!requestedKeys.every((key) => lastKeys.includes(key))) return null;
+      if (!requested.sourceIds.every((id) => scope.sourceIds.includes(id))) return null;
       const coversRange =
         scope.sinceMs === null ||
         (requested.sinceMs !== null && requested.sinceMs >= scope.sinceMs) ||
-        requestedKeys.every((key) => completeKeys.has(key));
+        requested.sourceIds.every((id) => completeIds.has(id));
       return coversRange ? last : null;
     },
     /**
-     * True when a read of `scope` skipped history of `targetKeys` that the index does not hold
-     * yet: sources before its range, or sources of other enabled runtimes/profiles.
+     * True when a read of `scope` skipped history of `targetIds` that the index does not hold
+     * yet: files before its range, or files of other enabled sources.
      */
-    needsCatchUp: (scope: CheckScope, targetKeys: readonly string[]): boolean =>
-      !targetKeys.every((key) => completeKeys.has(key)) && !coversTarget(scope, targetKeys),
+    needsCatchUp: (scope: CheckScope, targetIds: readonly string[]): boolean =>
+      !targetIds.every((id) => completeIds.has(id)) && !coversTarget(scope, targetIds),
   };
 };
 
@@ -120,28 +109,15 @@ const syncSources = ({
     // tells the user. A range or runtime that the user picks during it then finds its history read,
     // and adds no work.
     const scope: CheckScope = first
-      ? {
-          runtimes: input.enabledRuntimes,
-          sinceMs: null,
-        }
-      : {
-          runtimes: input.runtimes,
-          sinceMs,
-        };
-    if (first && input.enabledSourceIds) {
-      scope.sourceIds = input.enabledSourceIds;
-    } else if (!first && input.sourceIds) {
-      scope.sourceIds = input.sourceIds;
-    }
+      ? { sourceIds: input.enabledSourceIds, sinceMs: null }
+      : { sourceIds: input.sourceIds, sinceMs };
     // A caller cancel lets a first read finish indexing for the next selection, but a runtime
     // settings change always stops discovery and new parse claims.
     const stopsEarly = () => isRetired() || (!first && isCancelled());
-    if (scope.runtimes.length === 0 || stopsEarly()) {
+    if (scope.sourceIds.length === 0 || stopsEarly()) {
       const discovery: Discovery = {
         sources: [],
-        withoutHistory: [],
         withoutHistorySources: [],
-        unreadableRuntimes: [],
         unreadableSources: [],
         unreadablePaths: [],
       };
@@ -150,21 +126,16 @@ const syncSources = ({
         progress: null,
       };
     }
-    const selectedSources = scope.sourceIds
-      ? input.enabledSources.filter((s) => scope.sourceIds!.includes(s.id))
-      : input.enabledSources.filter((s) => scope.runtimes.includes(s.runtimeKind));
-    const discovery = discoverUsageSources(selectedSources);
-    const syncPlanInput: Parameters<typeof planUsageSync>[0] = {
-      runtimes: scope.runtimes,
+    const discovery = discoverUsageSources(
+      input.enabledSources.filter((source) => scope.sourceIds.includes(source.id)),
+    );
+    const plan = planUsageSync({
+      sourceIds: scope.sourceIds,
       onDisk: discovery.sources,
       unreadablePaths: discovery.unreadablePaths,
       stored: yield* writer.sources(),
       sinceMs: scope.sinceMs,
-    };
-    if (scope.sourceIds) {
-      syncPlanInput.sourceIds = scope.sourceIds;
-    }
-    const plan = planUsageSync(syncPlanInput);
+    });
     if (stopsEarly()) {
       return {
         synced: { discovery, checkedAtMs, scope, stopped: true },
@@ -200,17 +171,9 @@ const syncSources = ({
             mode: result.mode,
             units: result.units,
           })
-          .pipe(
-            Effect.tap(() =>
-              Effect.sync(() => {
-                if (!isRetired()) progress?.finished(jobIndex);
-              }),
-            ),
-          ),
+          .pipe(Effect.tap(() => Effect.sync(() => progress?.finished(jobIndex)))),
       isCancelled: stopsEarly,
-      onProgress: (jobIndex, inside) => {
-        if (!isRetired()) progress?.inside(jobIndex, inside);
-      },
+      onProgress: (jobIndex, inside) => progress?.inside(jobIndex, inside),
     });
     // The root sessions of Codex rollouts come from their first lines, read beside the parse.
     if (progress)
@@ -219,8 +182,7 @@ const syncSources = ({
         discard: true,
       });
     else yield* parse;
-    if (isRetired()) progress?.stop();
-    else progress?.summarizing();
+    progress?.summarizing();
     const synced: Synced = {
       discovery,
       checkedAtMs,
@@ -250,13 +212,7 @@ const reportOf = ({
       yield* snapshot.earliestDates(input.sourceIds),
       input.runtimes,
     );
-    const scope: Parameters<UsageIndexSnapshot["projectFolders"]>[0] = {
-      ...range,
-      runtimes: input.runtimes,
-    };
-    if (input.sourceIds) {
-      scope.usageSourceIds = input.sourceIds;
-    }
+    const scope = { ...range, runtimes: input.runtimes, usageSourceIds: input.sourceIds };
     // Git names the repository of each recorded folder, between the queries of the snapshot.
     const folders = yield* snapshot.projectFolders(scope);
     const grouping = createUsageProjectGrouping(
@@ -274,23 +230,14 @@ const reportOf = ({
       return { projectId, group: group.key };
     });
     const aggregate = yield* snapshot.aggregate({ ...scope, periods, projectGroups });
-    const locationIssues =
-      discovery.unreadableSources.length > 0
-        ? discovery.unreadableSources.map(({ id, runtime }) => ({
-            runtime,
-            usageSourceId: id,
-            scope: "location" as const,
-            code: "unreadable" as const,
-            firstAtMs: null,
-            lastAtMs: null,
-          }))
-        : discovery.unreadableRuntimes.map((runtime) => ({
-            runtime,
-            scope: "location" as const,
-            code: "unreadable" as const,
-            firstAtMs: null,
-            lastAtMs: null,
-          }));
+    const locationIssues = discovery.unreadableSources.map(({ id, runtime }) => ({
+      runtime,
+      usageSourceId: id,
+      scope: "location" as const,
+      code: "unreadable" as const,
+      firstAtMs: null,
+      lastAtMs: null,
+    }));
     return {
       ...aggregate,
       range,
@@ -298,7 +245,6 @@ const reportOf = ({
       periodBounds: periods,
       issues: [...locationIssues, ...(yield* snapshot.issues())],
       resultAtMs: checkedAtMs,
-      withoutHistory: discovery.withoutHistory,
       withoutHistorySources: discovery.withoutHistorySources,
       projects: [...groups.values()],
       pricing: {
@@ -309,14 +255,14 @@ const reportOf = ({
     };
   });
 
-/**
- * Reads the usage index for the index worker. It keeps the parse pool, the git data of the
- * recorded folders, and the last source check between reads.
- */
 export type UsageIndexReadResult =
   | { kind: "figures"; figures: UsageIndexFigures }
   | { kind: "retired" };
 
+/**
+ * Reads the usage index for the index worker. It keeps the parse pool, the git data of the
+ * recorded folders, and the last source check between reads.
+ */
 export const createUsageIndexReader = ({
   store,
   pool,
@@ -339,17 +285,12 @@ export const createUsageIndexReader = ({
     /** Stops the parse of the active read from claiming more jobs when it is canceled. */
     stopParsing: () => pool.stop(),
 
-    /** True when a read of `input` skipped history of enabled runtimes/sources that a catch-up must parse. */
-    needsCatchUp: (input: UsageIndexReadInput): boolean => {
-      const checkScope: CheckScope = {
-        runtimes: input.runtimes,
-        sinceMs: sinceOf(input),
-      };
-      if (input.sourceIds) {
-        checkScope.sourceIds = input.sourceIds;
-      }
-      return checks.needsCatchUp(checkScope, input.enabledSourceIds ?? input.enabledRuntimes);
-    },
+    /** True when a read of `input` skipped history of enabled sources that a catch-up must parse. */
+    needsCatchUp: (input: UsageIndexReadInput): boolean =>
+      checks.needsCatchUp(
+        { sourceIds: input.sourceIds, sinceMs: sinceOf(input) },
+        input.enabledSourceIds,
+      ),
 
     /**
      * Checks the sources of the range and its runtimes, rolls them up, and reads the report
@@ -374,19 +315,10 @@ export const createUsageIndexReader = ({
       isRetired?: () => boolean;
       onProgress: UsageProgressListener;
     }): Effect.Effect<UsageIndexReadResult, UsageReadError> => {
-      if (isRetired()) return Effect.succeed({ kind: "retired" });
       const sinceMs = sinceOf(input);
-      let reused: Synced | null = null;
-      if (!input.refresh) {
-        const reusableScope: CheckScope = {
-          runtimes: input.runtimes,
-          sinceMs,
-        };
-        if (input.sourceIds) {
-          reusableScope.sourceIds = input.sourceIds;
-        }
-        reused = checks.reusable(reusableScope);
-      }
+      const reused = input.refresh
+        ? null
+        : checks.reusable({ sourceIds: input.sourceIds, sinceMs });
       let progress: ReturnType<typeof createUsageProgressTracker> | null = null;
       let checked: Synced | null = null;
       return store
@@ -418,10 +350,7 @@ export const createUsageIndexReader = ({
               : reportOf({ repositories, snapshot, input, pricing, synced }).pipe(
                   Effect.map((figures) => ({ kind: "figures", figures })),
                 ),
-          onRollup: (fraction) => {
-            if (isRetired()) progress?.stop();
-            else progress?.rollup(fraction);
-          },
+          onRollup: (fraction) => progress?.rollup(fraction),
           // A check counts only once its sources commit: a failed transaction rolls them back.
         })
         .pipe(
@@ -453,24 +382,16 @@ export const createUsageIndexReader = ({
         .read({
           calendar: createUsageCalendar(input.timeZone),
           pricer: pricing.pricer,
-          sync: (writer) => {
-            const catchUpInput: UsageIndexReadInput = {
-              ...input,
-              runtimes: input.enabledRuntimes,
-            };
-            if (input.enabledSourceIds) {
-              catchUpInput.sourceIds = input.enabledSourceIds;
-            }
-            return syncSources({
+          sync: (writer) =>
+            syncSources({
               writer,
               pool,
-              input: catchUpInput,
+              input: { ...input, sourceIds: input.enabledSourceIds },
               sinceMs: null,
               first: false,
               isCancelled: isStopped,
               onProgress: null,
-            }).pipe(Effect.map(({ synced }) => (checked = synced)));
-          },
+            }).pipe(Effect.map(({ synced }) => (checked = synced))),
           report: () => Effect.void,
         })
         .pipe(

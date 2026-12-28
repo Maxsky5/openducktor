@@ -1,3 +1,7 @@
+import {
+  workspaceCheckoutFixture,
+  workspaceRecordFixture,
+} from "../../test-support/workspace-record-fixture";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import {
   access,
@@ -66,25 +70,13 @@ afterAll(async () => {
   await removeTestDirectory(root);
 });
 
-const workspace = (workspaceId: string, path: string): WorkspaceRecord => ({
-  workspaceId,
-  workspaceName: workspaceId,
-  abbreviation: null,
-  tileColor: null,
-  isActive: false,
-  checkouts: [
-    {
-      runnerId: TEST_RUNNER_ID,
-      checkout: {
-        repoPath: path,
-        hasConfig: true,
-        configuredWorktreeBasePath: null,
-        defaultWorktreeBasePath: null,
-        effectiveWorktreeBasePath: null,
-      },
-    },
-  ],
-});
+const workspace = (workspaceId: string, path: string) =>
+  workspaceRecordFixture({
+    workspaceId,
+    workspaceName: workspaceId,
+    isActive: false,
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: workspaceCheckoutFixture(path) }],
+  });
 
 /** Like the settings adapter: a missing path is false, and any other failure stays a failure. */
 const pathExists = (path: string) =>

@@ -16,12 +16,12 @@ import {
   sumsAt,
 } from "./usage-index-rows";
 
-/** The dates, runtimes, and optional usage sources of a report. */
+/** The dates, runtimes, and usage sources of a report. */
 export type UsageSnapshotScope = {
   start: UsageDate;
   end: UsageDate;
   runtimes: readonly RuntimeKind[];
-  usageSourceIds?: readonly string[];
+  usageSourceIds: readonly string[];
 };
 
 /** A recorded folder of the rollup, or null for activity without a folder. */
@@ -30,20 +30,12 @@ export type UsageProjectFolder = { projectId: number; folder: string | null };
 /** Rows per insert, within the SQL parameter limit. */
 const ROWS_PER_INSERT = 300;
 
+const marksOf = (values: readonly string[]) => values.map(() => "?").join(", ");
+
 /** The filter of a scope, on the `day` table as `d`. */
-const filterOf = (scope: UsageSnapshotScope) => {
-  if (scope.runtimes.length === 0 || (scope.usageSourceIds && scope.usageSourceIds.length === 0)) {
-    const params: SqliteValue[] = [];
-    return { where: "0 = 1", params };
-  }
-  const params: SqliteValue[] = [scope.start, scope.end, ...scope.runtimes];
-  const runtimes = scope.runtimes.map(() => "?").join(", ");
-  let where = `d.local_date BETWEEN ? AND ? AND d.runtime IN (${runtimes})`;
-  if (scope.usageSourceIds && scope.usageSourceIds.length > 0) {
-    params.push(...scope.usageSourceIds);
-    const sources = scope.usageSourceIds.map(() => "?").join(", ");
-    where += ` AND d.usage_source_id IN (${sources})`;
-  }
+const filterOf = ({ start, end, runtimes, usageSourceIds }: UsageSnapshotScope) => {
+  const params: SqliteValue[] = [start, end, ...runtimes, ...usageSourceIds];
+  const where = `d.local_date BETWEEN ? AND ? AND d.runtime IN (${marksOf(runtimes)}) AND d.usage_source_id IN (${marksOf(usageSourceIds)})`;
   return { where, params };
 };
 
@@ -67,17 +59,13 @@ export const createUsageIndexSnapshot = ({ values, run }: IndexQueries) => {
 
   return {
     /** The earliest activity date of each runtime with activity. */
-    earliestDates: (usageSourceIds?: readonly string[]) =>
+    earliestDates: (usageSourceIds: readonly string[]) =>
       Effect.gen(function* () {
         const dates: Partial<Record<RuntimeKind, UsageDate>> = {};
-        if (usageSourceIds && usageSourceIds.length === 0) return dates;
-        const rows =
-          usageSourceIds && usageSourceIds.length > 0
-            ? yield* values(
-                `SELECT runtime, MIN(local_date) FROM day WHERE usage_source_id IN (${usageSourceIds.map(() => "?").join(", ")}) GROUP BY runtime`,
-                ...usageSourceIds,
-              )
-            : yield* values("SELECT runtime, MIN(local_date) FROM day GROUP BY runtime");
+        const rows = yield* values(
+          `SELECT runtime, MIN(local_date) FROM day WHERE usage_source_id IN (${marksOf(usageSourceIds)}) GROUP BY runtime`,
+          ...usageSourceIds,
+        );
         for (const row of rows) dates[runtimeOf(row[0])] = str(row[1]);
         return dates;
       }),

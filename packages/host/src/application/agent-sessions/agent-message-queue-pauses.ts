@@ -55,9 +55,7 @@ export const createQueuePauses = ({
   const applyPause = (queue: MessageQueue, pause: QueuePause): void => {
     if (queue.pause?.cause === "acceptance_unknown") return;
     if (queue.pause?.cause === "usage_limit") {
-      const next = followUsageLimitPause(queue.pause, pause);
-      if (next === queue.pause) return;
-      queue.pause = next;
+      queue.pause = followUsageLimitPause(queue.pause, pause);
       return;
     }
     if (queue.pause !== null) return;

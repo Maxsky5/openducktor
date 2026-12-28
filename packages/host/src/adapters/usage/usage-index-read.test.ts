@@ -249,33 +249,31 @@ const createQueueIndexPort = (
 
 const check = (
   checkedAtMs: number,
-  runtimes: Runtimes,
+  sourceIds: readonly string[],
   sinceMs: number | null,
   stopped = false,
 ) => ({
   discovery: {
     sources: [],
     unreadablePaths: [],
-    withoutHistory: [],
-    unreadableRuntimes: [],
     withoutHistorySources: [],
     unreadableSources: [],
   },
   checkedAtMs,
-  scope: { runtimes, sinceMs },
+  scope: { sourceIds, sinceMs },
   stopped,
 });
 
 describe("createUsageCheckMemo", () => {
-  test("reuses a recent check for fewer runtimes or a later range start", () => {
+  test("reuses a recent check for fewer sources or a later range start", () => {
     let now = 0;
     const checks = createUsageCheckMemo(() => now);
-    const reusable = (runtimes: Runtimes, sinceMs: number | null) =>
-      checks.reusable({ runtimes, sinceMs });
+    const reusable = (sourceIds: readonly string[], sinceMs: number | null) =>
+      checks.reusable({ sourceIds, sinceMs });
     checks.record(check(0, ["claude", "codex"], 30 * DAY));
     now = 60_000;
     expect(reusable(["codex"], 40 * DAY)?.checkedAtMs).toBe(0);
-    // Another runtime, or an earlier start, needs a check of its own.
+    // Another source, or an earlier start, needs a check of its own.
     expect(reusable(["opencode"], 40 * DAY)).toBeNull();
     expect(reusable(["codex"], 10 * DAY)).toBeNull();
     expect(reusable(["codex"], null)).toBeNull();
@@ -286,33 +284,33 @@ describe("createUsageCheckMemo", () => {
   test("reuses any range once a check covered all history, and never a stopped check", () => {
     const checks = createUsageCheckMemo(() => 1_000);
     checks.record(check(0, knownRuntimeKindValues, null, true));
-    expect(checks.reusable({ runtimes: ["codex"], sinceMs: null })).toBeNull();
+    expect(checks.reusable({ sourceIds: ["codex"], sinceMs: null })).toBeNull();
     checks.record(check(0, knownRuntimeKindValues, null));
-    expect(checks.reusable({ runtimes: ["codex"], sinceMs: 10 * DAY })?.checkedAtMs).toBe(0);
+    expect(checks.reusable({ sourceIds: ["codex"], sinceMs: 10 * DAY })?.checkedAtMs).toBe(0);
   });
 
-  test("needs a catch-up after a read of a range or of one runtime, until a check covers the target runtimes", () => {
+  test("needs a catch-up after a read of a range or of one source, until a check covers the target sources", () => {
     const checks = createUsageCheckMemo(() => 1_000);
-    const enabled: Runtimes = ["claude", "codex"];
-    expect(checks.needsCatchUp({ runtimes: enabled, sinceMs: null }, enabled)).toBe(false);
-    expect(checks.needsCatchUp({ runtimes: enabled, sinceMs: DAY }, enabled)).toBe(true);
-    expect(checks.needsCatchUp({ runtimes: ["codex"], sinceMs: null }, enabled)).toBe(true);
+    const enabled = ["claude", "codex"];
+    expect(checks.needsCatchUp({ sourceIds: enabled, sinceMs: null }, enabled)).toBe(false);
+    expect(checks.needsCatchUp({ sourceIds: enabled, sinceMs: DAY }, enabled)).toBe(true);
+    expect(checks.needsCatchUp({ sourceIds: ["codex"], sinceMs: null }, enabled)).toBe(true);
     // A stopped check does not count.
     checks.record(check(0, enabled, null, true));
-    expect(checks.needsCatchUp({ runtimes: ["codex"], sinceMs: DAY }, enabled)).toBe(true);
+    expect(checks.needsCatchUp({ sourceIds: ["codex"], sinceMs: DAY }, enabled)).toBe(true);
     checks.record(check(0, enabled, null));
-    expect(checks.needsCatchUp({ runtimes: ["codex"], sinceMs: DAY }, enabled)).toBe(false);
-    // Enabling another runtime later requires a check for the new runtime.
+    expect(checks.needsCatchUp({ sourceIds: ["codex"], sinceMs: DAY }, enabled)).toBe(false);
+    // Enabling another source later requires a check for the new source.
     expect(
-      checks.needsCatchUp({ runtimes: ["claude", "codex", "opencode"], sinceMs: DAY }, [
+      checks.needsCatchUp({ sourceIds: ["claude", "codex", "opencode"], sinceMs: DAY }, [
         "claude",
         "codex",
         "opencode",
       ]),
     ).toBe(true);
     checks.record(check(100, ["claude", "codex", "opencode"], DAY));
-    expect(checks.reusable({ runtimes: ["opencode"], sinceMs: null })).toBeNull();
-    expect(checks.reusable({ runtimes: ["codex"], sinceMs: null })?.checkedAtMs).toBe(100);
+    expect(checks.reusable({ sourceIds: ["opencode"], sinceMs: null })).toBeNull();
+    expect(checks.reusable({ sourceIds: ["codex"], sinceMs: null })?.checkedAtMs).toBe(100);
   });
 });
 
@@ -347,6 +345,8 @@ describe("createUsageIndexReader", () => {
       timeZone: "UTC",
       runtimes: knownRuntimeKindValues,
       enabledRuntimes: knownRuntimeKindValues,
+      sourceIds: knownRuntimeKindValues,
+      enabledSourceIds: knownRuntimeKindValues,
       enabledSources: testSources(directory, knownRuntimeKindValues),
       range: { start: null, end: "2026-11-22" },
       workspaces: [],
@@ -369,6 +369,7 @@ describe("createUsageIndexReader", () => {
       reader.needsCatchUp({
         ...input,
         runtimes: ["codex"],
+        sourceIds: ["codex"],
         range: { start: "2026-11-01", end: "2026-11-22" },
       }),
     ).toBe(true);
@@ -389,6 +390,8 @@ describe("createUsageIndexReader", () => {
       timeZone: "UTC",
       runtimes: ["claude"],
       enabledRuntimes: ["claude"],
+      sourceIds: ["claude"],
+      enabledSourceIds: ["claude"],
       enabledSources: testSources(directory, ["claude"]),
       range: { start: "2026-11-01", end: "2026-11-22" },
       workspaces: [],
@@ -408,7 +411,7 @@ describe("createUsageIndexReader", () => {
     expect(parsedJobs.map((job) => job.runtime)).toEqual(["claude"]);
     expect(firstRead.kind).toBe("figures");
     if (firstRead.kind === "figures") {
-      expect(firstRead.figures.withoutHistory).toEqual([]);
+      expect(firstRead.figures.withoutHistorySources).toEqual([]);
     }
     expect(reader.needsCatchUp(input)).toBe(false);
 
@@ -441,6 +444,8 @@ describe("createUsageIndexReader", () => {
           timeZone: "UTC",
           runtimes: ["claude"],
           enabledRuntimes: ["claude"],
+          sourceIds: ["claude"],
+          enabledSourceIds: ["claude"],
           enabledSources: testSources(directory, ["claude"]),
           range: { start: "2026-11-01", end: "2026-11-22" },
           workspaces: [],
@@ -547,6 +552,8 @@ describe("createUsageIndexReader", () => {
       timeZone: "UTC",
       runtimes: ["claude", "opencode"],
       enabledRuntimes: ["claude", "opencode"],
+      sourceIds: ["claude", "opencode"],
+      enabledSourceIds: ["claude", "opencode"],
       enabledSources: testSources(directory, ["claude", "opencode"]),
       range: { start: "2026-11-01", end: "2026-11-22" },
       workspaces: [],
@@ -585,6 +592,8 @@ describe("createUsageIndexReader", () => {
       timeZone: "UTC",
       runtimes: ["claude", "opencode"],
       enabledRuntimes: ["claude", "opencode"],
+      sourceIds: ["claude", "opencode"],
+      enabledSourceIds: ["claude", "opencode"],
       enabledSources: testSources(directory, ["claude", "opencode"]),
       range: { start: "2026-11-01", end: "2026-11-22" },
       workspaces: [],
@@ -858,6 +867,8 @@ describe("createUsageIndexReader", () => {
         timeZone: "UTC",
         runtimes: ["claude"],
         enabledRuntimes: ["claude"],
+        sourceIds: ["claude"],
+        enabledSourceIds: ["claude"],
         enabledSources: testSources(directory, ["claude"]),
         range: { start: "2026-11-01", end: "2026-11-22" },
         workspaces: [],

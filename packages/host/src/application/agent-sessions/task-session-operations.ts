@@ -116,11 +116,7 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
           yield* readStoredWorkflowSession(
             tasks,
             {
-              runnerId: input.session.runnerId,
-              workspaceId: scope.workspaceId,
-              runtimeKind: input.session.runtimeKind,
-              workingDirectory: input.session.workingDirectory,
-              externalSessionId: input.session.externalSessionId,
+              ...toControlSessionRef(scope.workspaceId, input.session),
               sessionScope: scope,
             },
             "read-resume",
@@ -137,9 +133,6 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
                 task,
                 preparedStatus: task.status,
                 role: scope.role,
-                runtimeKind: input.session.runtimeKind,
-                workingDirectory: input.session.workingDirectory,
-                rollback: () => Effect.void,
               },
               (start) =>
                 writes.applyStartEvent(start).pipe(
@@ -151,14 +144,12 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
         }),
       ),
     resume: (
-      input: Parameters<RuntimeControl["resumeSession"]>[0],
+      input: Parameters<RuntimeControl["resumeSession"]>[0] & {
+        sessionScope: AgentSessionWorkflowScope;
+      },
     ): Effect.Effect<PreparedTaskSession, HostError> =>
       Effect.scoped(
         Effect.gen(function* () {
-          if (input.sessionScope.kind !== "workflow")
-            return yield* runtime
-              .resumeSession(input)
-              .pipe(Effect.map((session) => ({ session, publish: Effect.void })));
           const scope = input.sessionScope;
           yield* taskLifecycle.acquireLifecycle(
             scope.workspaceId,
@@ -166,11 +157,7 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
             "resume session",
           );
           const rolePolicy = yield* prepareRolePolicy(scope);
-          const stored = yield* readStoredWorkflowSession(
-            tasks,
-            { ...input, sessionScope: scope },
-            "read-resume",
-          );
+          const stored = yield* readStoredWorkflowSession(tasks, input, "read-resume");
           const resolvedMcp = stored.mcpServerOverrides
             ? yield* sessionMcp.resolveLenient({
                 workspaceId: scope.workspaceId,
@@ -290,14 +277,12 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
           const runtimeInput: Parameters<typeof runtime.forkSession>[0] = {
             ...input,
             runtimeKind: parent.runtimeKind,
+            runtimeProfileId: parent.runtimeProfileId ?? input.runtimeProfileId,
             workingDirectory: parent.workingDirectory,
             workStartGuard: progress.workStartGuard ?? input.workStartGuard,
             rolePolicy,
             ...mcpLaunchOptions,
           };
-          if (parent.runtimeProfileId) {
-            runtimeInput.runtimeProfileId = parent.runtimeProfileId;
-          }
           // An interruption must not lose the forked identity, so cleanup can stop the session.
           return yield* Effect.uninterruptible(
             Effect.gen(function* () {
@@ -347,27 +332,14 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
                 progress.saved();
                 return yield* Effect.failCause(saved.cause);
               }
-              if (
-                summary.externalSessionId === parent.externalSessionId ||
-                (!input.forkPoint && saved.cause.reasons.some(Cause.isDieReason))
-              )
+              if (summary.externalSessionId === parent.externalSessionId)
                 return yield* Effect.failCause(saved.cause);
               const ref = toControlSessionRef(scope.workspaceId, summary);
               const stopped = yield* Effect.exit(stopStartupSession(ref, progress.stop(ref)));
-              if (
-                !input.forkPoint &&
-                Exit.isFailure(stopped) &&
-                stopped.cause.reasons.some(Cause.isDieReason)
-              )
-                return yield* Effect.failCause(stopped.cause);
               const cleanupFailures = Exit.isFailure(stopped) ? [stopped.cause] : [];
               if (Exit.isSuccess(stopped) || input.forkPoint) {
                 const released = yield* Effect.exit(runtime.releaseSession(ref));
-                if (Exit.isFailure(released)) {
-                  if (!input.forkPoint && released.cause.reasons.some(Cause.isDieReason))
-                    return yield* Effect.failCause(released.cause);
-                  cleanupFailures.push(released.cause);
-                }
+                if (Exit.isFailure(released)) cleanupFailures.push(released.cause);
               }
               if (cleanupFailures.length > 0 || input.forkPoint) {
                 let message = causeMessage(saved.cause);
@@ -385,8 +357,6 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
                   details: {
                     workspaceId: scope.workspaceId,
                     externalSessionId: summary.externalSessionId,
-                    storeFailure: saved.cause,
-                    cleanupFailures,
                   },
                 });
               }

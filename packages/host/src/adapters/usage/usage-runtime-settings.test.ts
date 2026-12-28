@@ -1,21 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import {
-  createUsageRuntimeSettingsGate,
-  matchesRuntimeSet,
-  sameRuntimeSet,
-} from "./usage-runtime-settings";
+import { createUsageRuntimeSettingsGate } from "./usage-runtime-settings";
 
 describe("createUsageRuntimeSettingsGate", () => {
   test("treats runtime sets as order-independent and ignores unchanged local updates", () => {
     const gate = createUsageRuntimeSettingsGate();
-    expect(sameRuntimeSet(["claude", "codex"], ["codex", "claude"])).toBe(true);
-    expect(
-      matchesRuntimeSet(["claude", "codex"], {
-        runtimes: ["claude"],
-        enabledRuntimes: ["codex", "claude"],
-      }),
-    ).toBe(true);
-
     expect(gate.applyLocalUpdate(["claude", "codex"])).toEqual({
       runtimes: ["claude", "codex"],
       sourceIds: null,

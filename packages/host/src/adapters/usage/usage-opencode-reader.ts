@@ -91,57 +91,23 @@ const count = z.number().int().nonnegative().nullable().catch(null);
 const text = z.string().min(1).nullable().catch(null);
 
 /** The columns of the two message queries, in order. */
-const messageRowSchema = z
-  .tuple([
-    count,
-    text,
-    text,
-    text,
-    text,
-    text,
-    text,
-    count,
-    count,
-    count,
-    count,
-    count,
-    z.number().catch(0),
-    count,
-  ])
-  .transform(
-    ([
-      createdAtMs,
-      sessionId,
-      rootId,
-      project,
-      version,
-      provider,
-      model,
-      input,
-      output,
-      reasoning,
-      cacheRead,
-      cacheWrite,
-      settled,
-      total,
-    ]) => ({
-      createdAtMs,
-      session: rootId ?? sessionId,
-      project,
-      version,
-      provider,
-      model,
-      input,
-      output,
-      reasoning,
-      cacheRead,
-      cacheWrite,
-      settled: settled === 1,
-      total,
-    }),
-  );
+const messageRowSchema = z.tuple([
+  count,
+  text,
+  text,
+  text,
+  text,
+  text,
+  text,
+  count,
+  count,
+  count,
+  count,
+  count,
+  z.number().catch(0),
+  count,
+]);
 
-const scalarSchema = z.tuple([count]).transform(([value]) => value ?? 0);
 const columnNameSchema = z.tuple([z.unknown(), z.string()]).rest(z.unknown());
 
 /** Versions before 1.3.16 stored output with reasoning included. */
@@ -157,40 +123,46 @@ const storesReasoningInOutput = (version: string | null): boolean => {
  * tokens, so that content forms the identity: every copy is the same request.
  */
 const unitOf = (values: SqliteValue[]): UsageUnit | null => {
-  const parsed = messageRowSchema.safeParse(values);
-  if (!parsed.success) return null;
-  const row = parsed.data;
-  const { input, output, reasoning, cacheRead, cacheWrite } = row;
+  const [
+    createdAtMs,
+    sessionId,
+    rootId,
+    project,
+    version,
+    provider,
+    model,
+    input,
+    output,
+    reasoning,
+    cacheRead,
+    cacheWrite,
+    settled,
+    total,
+  ] = messageRowSchema.parse(values);
+  const session = rootId ?? sessionId;
   // An unsettled message is still running. A later read counts it once it settles. A settled
   // message without tokens is model activity without a measurement.
-  if (row.createdAtMs === null || row.session === null || !row.settled) return null;
+  if (createdAtMs === null || session === null || settled !== 1) return null;
   const reasoningCount = reasoning ?? 0;
   const measured =
     input !== null && output !== null && cacheRead !== null && cacheWrite !== null
       ? { input, output, cacheRead, cacheWrite }
       : null;
   const reasoningInOutput =
-    row.total !== null
+    total !== null
       ? reasoningCount > 0 &&
         measured !== null &&
-        row.total === measured.input + measured.output + measured.cacheRead + measured.cacheWrite
-      : storesReasoningInOutput(row.version);
+        total === measured.input + measured.output + measured.cacheRead + measured.cacheWrite
+      : storesReasoningInOutput(version);
   return {
-    identity: [
-      row.createdAtMs,
-      row.provider,
-      row.model,
-      input,
-      output,
-      reasoning,
-      cacheRead,
-      cacheWrite,
-    ].join("|"),
-    occurredAtMs: row.createdAtMs,
-    session: row.session,
-    provider: row.provider,
-    model: row.model,
-    project: row.project,
+    identity: [createdAtMs, provider, model, input, output, reasoning, cacheRead, cacheWrite].join(
+      "|",
+    ),
+    occurredAtMs: createdAtMs,
+    session,
+    provider,
+    model,
+    project,
     serviceTier: null,
     tokens: measured
       ? {
@@ -238,7 +210,7 @@ const hasColumns = (
 const scalar = (database: SqliteDatabase, sql: string) =>
   database.prepare(sql).pipe(
     Effect.flatMap((statement) => statement.values()),
-    Effect.map((rows) => scalarSchema.catch(0).parse(rows[0] ?? [null])),
+    Effect.map((rows) => count.parse(rows[0]?.[0]) ?? 0),
   );
 
 const FULL_READ = { mark: 0, afterRowId: -1 };

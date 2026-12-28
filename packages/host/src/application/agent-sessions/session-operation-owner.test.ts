@@ -4,9 +4,9 @@ import type { AgentMessageTarget, AgentSessionLiveEnvelope } from "@openducktor/
 import { Deferred, Effect, Fiber } from "effect";
 import { HostOperationError, HostResourceError } from "../../effect/host-errors";
 import { AgentSessionResumeError } from "../../ports/agent-session-resume-error";
-import type { AgentSessionOperationPolicy } from "./agent-session-operation-policy";
 import { createSessionOperationOwner } from "./session-operation-owner";
-import { reconcileAcceptedOutcome, sendOutcome } from "./agent-message-send-outcome";
+import { operationPolicyStub } from "./test-support/operation-policy-stub";
+import { sendOutcome } from "./agent-message-send-outcome";
 import {
   AgentSessionAcceptanceUnknownError,
   AgentSessionBusyError,
@@ -27,22 +27,9 @@ const target: AgentMessageTarget = {
 };
 const setup = (overrides: Partial<Parameters<typeof createSessionOperationOwner>[0]> = {}) => {
   const events: AgentSessionLiveEnvelope[] = [];
-  const unexpected = () => Effect.die(new Error("unexpected preparation"));
-  const policy: AgentSessionOperationPolicy = {
-    run: (_target, _operation, work) => work,
-    runSend: (_target, work) => work,
-    validateRef: unexpected,
-    prepareForkSource: () => Effect.die(new Error("unexpected fork source read")),
-    prepareDelivery: unexpected,
-    prepareSend: unexpected,
-    prepareResume: unexpected,
-    prepareModelUpdate: unexpected,
-    recordAcceptedMessage: unexpected,
-    recordAcceptedGoal: unexpected,
-  };
   const owner = createSessionOperationOwner({
     resolveRoot: () => Effect.succeed(target),
-    policyFor: () => policy,
+    policyFor: () => operationPolicyStub(),
     publish: (envelope) => Effect.sync(() => events.push(envelope)).pipe(Effect.asVoid),
     retain: () => Effect.void,
     ...overrides,
@@ -146,9 +133,9 @@ describe("session execution ownership", () => {
           owner.run(
             target,
             "submission",
-            Effect.gen(function* () {
-              const classified = yield* sendOutcome(
-                owner.run(
+            sendOutcome(
+              owner
+                .run(
                   target,
                   "submission",
                   Effect.gen(function* () {
@@ -161,25 +148,28 @@ describe("session execution ownership", () => {
                     });
                   }),
                   "submission-1",
+                )
+                .pipe(
+                  Effect.tapError(() =>
+                    Effect.sync(() =>
+                      owner.observe({
+                        type: "transcript_event",
+                        event: {
+                          type: "user_message",
+                          sessionRef: target,
+                          externalSessionId: target.externalSessionId,
+                          submissionId: matching ? "submission-1" : "other-submission",
+                          messageId: "message-1",
+                          timestamp: "2026-10-14T00:00:00Z",
+                          message: "hello",
+                          parts: [],
+                          state: "read",
+                        },
+                      }),
+                    ),
+                  ),
                 ),
-              );
-              expect(classified.kind).toBe("unknown");
-              owner.observe({
-                type: "transcript_event",
-                event: {
-                  type: "user_message",
-                  sessionRef: target,
-                  externalSessionId: target.externalSessionId,
-                  submissionId: matching ? "submission-1" : "other-submission",
-                  messageId: "message-1",
-                  timestamp: "2026-10-14T00:00:00Z",
-                  message: "hello",
-                  parts: [],
-                  state: "read",
-                },
-              });
-              return reconcileAcceptedOutcome(classified);
-            }),
+            ),
             "submission-1",
           ),
         );

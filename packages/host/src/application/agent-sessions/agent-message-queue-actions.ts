@@ -92,7 +92,7 @@ export const createQueueActions = ({
       const releasesQueue = yield* mutate(owner, (draft, keep) =>
         Effect.gen(function* () {
           const { entry } = yield* findEntry(draft, change.submissionId);
-          const releases = yield* changeEntry(draft, entry, change, registry.nextEditId);
+          const releases = yield* changeEntry(draft, entry, change);
           if (change.kind === "save_edit") yield* keep(entry);
           return releases;
         }),
@@ -102,16 +102,15 @@ export const createQueueActions = ({
 
   return (input) =>
     Effect.gen(function* () {
-      const target = input;
       const { action } = input;
-      const queue = registry.findFor(target);
+      const queue = registry.findFor(input);
       const run = isQueueMaintenance(action, queue)
         ? (dependencies.runQueueMaintenance ?? dependencies.runOperation)
         : dependencies.runOperation;
       return yield* run(
-        target,
+        input,
         Effect.gen(function* () {
-          const current = registry.findFor(target);
+          const current = registry.findFor(input);
           if (current && !agentSessionScopesEqual(current.target.sessionScope, input.sessionScope))
             return yield* actionError(
               "This queue belongs to another session. Reload the session and try again.",

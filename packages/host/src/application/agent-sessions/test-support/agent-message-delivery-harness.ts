@@ -103,8 +103,8 @@ export const sessionState = ({
   return snapshot;
 };
 
-const transcript = (event: TranscriptEvent): AgentSessionLiveEnvelope => ({
-  type: "transcript_event",
+const transcript = <Event extends TranscriptEvent>(event: Event) => ({
+  type: "transcript_event" as const,
   event,
 });
 
@@ -119,13 +119,17 @@ export const turnEnd = (turnOutcome?: "completed" | "interrupted" | "failed") =>
   return transcript(event);
 };
 
-export const turnError = (message: string) =>
+export const turnError = (
+  message: string,
+  fields: Partial<Extract<TranscriptEvent, { type: "turn_error" }>> = {},
+) =>
   transcript({
     type: "turn_error",
     externalSessionId: ref.externalSessionId,
     timestamp,
     message,
     sessionRef: ref,
+    ...fields,
   });
 
 export const foregroundEnd = (turnOutcome: "completed" | "interrupted" | "failed" = "completed") =>

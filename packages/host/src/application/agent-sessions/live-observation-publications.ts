@@ -14,7 +14,7 @@ import type {
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service.types";
 import type { createLiveSessionStartAdmission } from "./live-session-start-admission";
 import type { createLiveWorkflowObservations } from "./live-workflow-observations";
-import type { LiveStateCoordinator } from "./live-state-coordinator";
+import type { SerialLane } from "../../effect/serial-gate";
 
 /** Retains host-owned observations and publishes them in live order, under the coordinator. */
 export const createLiveObservationPublications = ({
@@ -24,7 +24,7 @@ export const createLiveObservationPublications = ({
   publishEnvelope,
   readSession,
 }: {
-  coordinator: LiveStateCoordinator;
+  coordinator: SerialLane;
   observations: ReturnType<typeof createLiveWorkflowObservations>;
   readSession: AgentSessionLiveStateService["read"];
   publishChanges: (
@@ -126,7 +126,7 @@ export const createLaunchMcpNoticeWrapper = ({
   readSession,
   withStartAdmission,
 }: {
-  coordinator: LiveStateCoordinator;
+  coordinator: SerialLane;
   observations: ReturnType<typeof createLiveWorkflowObservations>;
   readSession: AgentSessionLiveStateService["read"];
   publishChanges: (

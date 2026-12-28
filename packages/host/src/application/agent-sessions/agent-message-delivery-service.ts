@@ -54,8 +54,8 @@ import { createQueueRegistry } from "./agent-message-queue-registry";
 import { createQueuePauses } from "./agent-message-queue-pauses";
 import {
   endsWithoutTurn,
-  sendOutcome,
   reconcileAcceptedOutcome,
+  sendOutcome,
 } from "./agent-message-send-outcome";
 import type { AgentSessionSendContent } from "./agent-session-operation-policy";
 import type { SubagentMessageDelivery } from "./subagent-message-delivery";

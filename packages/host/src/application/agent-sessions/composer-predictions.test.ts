@@ -13,7 +13,7 @@ import type {
   AgentSessionLiveAdapterPort,
 } from "../../ports/agent-session-live-adapter-port";
 import { createComposerPredictions } from "./composer-predictions";
-import { createLiveStateCoordinator } from "./live-state-coordinator";
+import { createSerialLane } from "../../effect/serial-gate";
 import { createLiveWorkflowObservations } from "./live-workflow-observations";
 import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
@@ -67,7 +67,7 @@ const createHarness = ({
 }: {
   predictNextPrompt?: AgentSessionLiveAdapterPort["predictNextPrompt"];
 } = {}) => {
-  const coordinator = createLiveStateCoordinator();
+  const coordinator = createSerialLane();
   const observations = createLiveWorkflowObservations();
   const published: (AgentSessionLiveSnapshot["composerPrediction"] | null)[] = [];
   const logs: string[] = [];

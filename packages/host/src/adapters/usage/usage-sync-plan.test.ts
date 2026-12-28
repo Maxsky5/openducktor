@@ -26,7 +26,7 @@ const stored = (overrides: Partial<UsageSourceRow> = {}): UsageSourceRow => ({
 
 const plan = (input: Partial<Parameters<typeof planUsageSync>[0]>) =>
   planUsageSync({
-    runtimes: ["claude", "codex", "opencode"],
+    sourceIds: ["claude-default"],
     onDisk: [],
     unreadablePaths: [],
     stored: [],
@@ -89,14 +89,13 @@ describe("planUsageSync", () => {
     ]);
   });
 
-  test("removes deleted sources of the selected runtimes, but keeps unreadable ones", () => {
+  test("removes deleted files of the selected sources, but keeps unreadable ones", () => {
     const result = plan({
-      runtimes: ["claude"],
       unreadablePaths: ["/h/locked"],
       stored: [
         stored({ id: 1, path: "/h/gone.jsonl" }),
         stored({ id: 2, path: "/h/locked/b.jsonl" }),
-        stored({ id: 3, runtime: "codex", path: "/h/rollout.jsonl" }),
+        stored({ id: 3, usageSourceId: "codex-default", path: "/h/rollout.jsonl" }),
       ],
     });
     expect(result.removeIds).toEqual([1]);

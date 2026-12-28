@@ -1,3 +1,4 @@
+import { operationPolicyStub } from "./test-support/operation-policy-stub";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
@@ -183,18 +184,7 @@ const setup = (
       agentSessionUpdateModel: unexpected,
       applyStartEvent: unexpected,
     },
-    repositoryPolicy: {
-      run: (_ref, _op, work) => work,
-      runSend: (_ref, work) => work,
-      prepareForkSource: () => Effect.die(new Error("unexpected fork source read")),
-      prepareDelivery: unexpected,
-      prepareSend: unexpected,
-      prepareResume: unexpected,
-      prepareModelUpdate: unexpected,
-      recordAcceptedMessage: unexpected,
-      recordAcceptedGoal: unexpected,
-      validateRef: unexpected,
-    },
+    repositoryPolicy: operationPolicyStub(),
   });
   return { commands, continuations, profiles };
 };

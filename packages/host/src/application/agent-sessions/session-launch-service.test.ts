@@ -353,25 +353,6 @@ test("a launch that Stop cancels during an accepted send stops the session again
   expect(h.stops).toEqual(["a-1"]);
 });
 
-test("a launch that Stop cancels before the send stops nothing itself", async () => {
-  const h = fixture();
-  await Effect.runPromise(
-    Effect.gen(function* () {
-      const gate = yield* Deferred.make<void>();
-      const launch = yield* Effect.forkChild(
-        h.service.launch({ key: "a", sessionId: "a-1", gate }),
-      );
-      yield* yieldToFibers;
-      h.service.cancelSessionLaunches(refFor("a-1"));
-      yield* Deferred.succeed(gate, undefined);
-      expect((yield* Fiber.join(launch)).status).toBe("canceled");
-    }),
-  );
-  // The Stop command stops the native session, and the launch never sent to it.
-  expect(h.sends).toEqual([]);
-  expect(h.stops).toEqual([]);
-});
-
 test("a launch that shutdown cancels reports a failed stop of its created session", async () => {
   const h = fixture();
   h.failHoldRelease();

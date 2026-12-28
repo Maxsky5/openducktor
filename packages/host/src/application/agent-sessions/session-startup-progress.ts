@@ -67,6 +67,12 @@ const PRE_SESSION_STEP_IDS = new Set(["checks", "naming", "checkout", "upstream"
 const PRE_INSTRUCTION_STEP_IDS = new Set(["save", "bind", "workflow", "publish", "handoff"]);
 const isPreSessionStep = (id: string) => PRE_SESSION_STEP_IDS.has(id) || id.startsWith("action:");
 
+/** The steps that a new step goes before. A step without them goes last. */
+const stepsAfter = (id: string): readonly string[] => {
+  if (isPreSessionStep(id)) return ["prepare", "instruction"];
+  return PRE_INSTRUCTION_STEP_IDS.has(id) ? ["instruction"] : [];
+};
+
 const mergeStep = (steps: StartupStep[], step: StartupStepUpdate): StartupStep[] => {
   const previous = steps.find((item) => item.id === step.id);
   const next: StartupStep = {
@@ -83,24 +89,11 @@ const mergeStep = (steps: StartupStep[], step: StartupStepUpdate): StartupStep[]
     next.state = previous.state;
     next.details = previous.details;
   }
-  let updated: StartupStep[];
-  if (previous) {
-    updated = steps.map((item) => (item.id === step.id ? next : item));
-  } else if (isPreSessionStep(step.id)) {
-    const insertAt = steps.findIndex((item) => item.id === "prepare" || item.id === "instruction");
-    updated =
-      insertAt === -1
-        ? [...steps, next]
-        : [...steps.slice(0, insertAt), next, ...steps.slice(insertAt)];
-  } else if (PRE_INSTRUCTION_STEP_IDS.has(step.id)) {
-    const insertAt = steps.findIndex((item) => item.id === "instruction");
-    updated =
-      insertAt === -1
-        ? [...steps, next]
-        : [...steps.slice(0, insertAt), next, ...steps.slice(insertAt)];
-  } else {
-    updated = [...steps, next];
-  }
+  const later = stepsAfter(step.id);
+  const insertAt = steps.findIndex((item) => later.includes(item.id));
+  const updated = previous
+    ? steps.map((item) => (item.id === step.id ? next : item))
+    : steps.toSpliced(insertAt === -1 ? steps.length : insertAt, 0, next);
   return updated.map((item) =>
     item.id === "request" && step.id !== "request" && item.state === "running"
       ? { ...item, state: "completed" as const }

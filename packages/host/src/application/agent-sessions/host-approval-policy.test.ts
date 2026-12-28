@@ -49,6 +49,21 @@ const snapshot = (
   return result;
 };
 
+const createPolicy = (
+  live: Parameters<typeof createHostApprovalPolicy>[0]["live"],
+  readPromptSettings: Parameters<typeof readOnlyRejectionWith>[0] = () =>
+    Effect.succeed(EMPTY_PROMPT_SETTINGS),
+) =>
+  createHostApprovalPolicy({
+    resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+    live,
+    readRoots: () => Effect.succeed([root]),
+    definitions: { listRuntimeDefinitions: () => [RUNTIME_DESCRIPTORS_BY_KIND.codex] },
+    readReadOnlyRejection: (scope) =>
+      readOnlyRejectionWith(readPromptSettings)(specPlanBuildWorkflow, scope),
+    reportFailure: () => Effect.void,
+  });
+
 describe("host workflow approval policy", () => {
   test("keeps a failed mutating occurrence visible after an unrelated reply and clears it on native resolution", async () => {
     const failed = Deferred.makeUnsafe<void>();
@@ -57,9 +72,8 @@ describe("host workflow approval policy", () => {
     let pending = [request, readonly, second];
     let promptReads = 0;
     const faults: Array<string | null> = [];
-    const policy = createHostApprovalPolicy({
-      resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-      live: {
+    const policy = createPolicy(
+      {
         resolvePendingApproval: (input) =>
           Effect.succeed({
             owner: child,
@@ -98,26 +112,21 @@ describe("host workflow approval policy", () => {
               yield* Deferred.succeed(failed, undefined);
           }),
       },
-      readRoots: () => Effect.succeed([root]),
-      definitions: { listRuntimeDefinitions: () => [RUNTIME_DESCRIPTORS_BY_KIND.codex] },
-      readReadOnlyRejection: (scope) =>
-        readOnlyRejectionWith((_scope, promptKeys) =>
-          Effect.suspend(() => {
-            // The rejection builds one prompt, so the read needs only its settings.
-            expect(promptKeys).toEqual(specPlanBuildWorkflow.prompts.readOnlyRejectionKeys);
-            promptReads += 1;
-            return promptReads === 1
-              ? Effect.fail(
-                  new HostOperationError({
-                    operation: "settings",
-                    message: "Prompt settings unavailable",
-                  }),
-                )
-              : Effect.succeed(EMPTY_PROMPT_SETTINGS);
-          }),
-        )(specPlanBuildWorkflow, scope),
-      reportFailure: () => Effect.void,
-    });
+      (_scope, promptKeys) =>
+        Effect.suspend(() => {
+          // The rejection builds one prompt, so the read needs only its settings.
+          expect(promptKeys).toEqual(specPlanBuildWorkflow.prompts.readOnlyRejectionKeys);
+          promptReads += 1;
+          return promptReads === 1
+            ? Effect.fail(
+                new HostOperationError({
+                  operation: "settings",
+                  message: "Prompt settings unavailable",
+                }),
+              )
+            : Effect.succeed(EMPTY_PROMPT_SETTINGS);
+        }),
+    );
     try {
       policy.observe({
         type: "session_upsert",
@@ -165,32 +174,21 @@ describe("host workflow approval policy", () => {
     const finish = Deferred.makeUnsafe<void>();
     const calls: unknown[] = [];
     const failures: string[] = [];
-    const policy = createHostApprovalPolicy({
-      resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-      live: {
-        resolvePendingApproval: () =>
-          Effect.succeed({ owner: child, request, runtimeId: "generation-1" }),
-        list: () => Effect.succeed([snapshot(), snapshot(root, undefined)]),
-        replyApproval: (input, options) =>
-          Effect.gen(function* () {
-            calls.push(input);
-            options?.onIssued?.();
-            yield* Deferred.succeed(issued, undefined);
-            yield* Deferred.await(finish);
-          }),
-        reportApprovalPolicyFailure: (_ref, message) =>
-          Effect.sync(() => {
-            if (message) failures.push(message);
-          }),
-      },
-      readRoots: () => Effect.succeed([root]),
-      definitions: { listRuntimeDefinitions: () => [RUNTIME_DESCRIPTORS_BY_KIND.codex] },
-      readReadOnlyRejection: (scope) =>
-        readOnlyRejectionWith(() => Effect.succeed(EMPTY_PROMPT_SETTINGS))(
-          specPlanBuildWorkflow,
-          scope,
-        ),
-      reportFailure: () => Effect.void,
+    const policy = createPolicy({
+      resolvePendingApproval: () =>
+        Effect.succeed({ owner: child, request, runtimeId: "generation-1" }),
+      list: () => Effect.succeed([snapshot(), snapshot(root, undefined)]),
+      replyApproval: (input, options) =>
+        Effect.gen(function* () {
+          calls.push(input);
+          options?.onIssued?.();
+          yield* Deferred.succeed(issued, undefined);
+          yield* Deferred.await(finish);
+        }),
+      reportApprovalPolicyFailure: (_ref, message) =>
+        Effect.sync(() => {
+          if (message) failures.push(message);
+        }),
     });
     try {
       policy.observe({ type: "session_upsert", session: snapshot() });
@@ -219,9 +217,8 @@ describe("host workflow approval policy", () => {
     const key = specPlanBuildWorkflow.prompts.templates.find(
       ({ id }) => id === "workflow.read_only_rejection",
     )!.key;
-    const policy = createHostApprovalPolicy({
-      resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-      live: {
+    const policy = createPolicy(
+      {
         resolvePendingApproval: () =>
           Effect.succeed({ owner: child, request, runtimeId: "generation-1" }),
         list: () => Effect.succeed([snapshot(), snapshot(root, undefined)]),
@@ -229,19 +226,14 @@ describe("host workflow approval policy", () => {
         reportApprovalPolicyFailure: (_ref, message) =>
           message ? Deferred.succeed(reported, message).pipe(Effect.asVoid) : Effect.void,
       },
-      readRoots: () => Effect.succeed([root]),
-      definitions: { listRuntimeDefinitions: () => [RUNTIME_DESCRIPTORS_BY_KIND.codex] },
-      readReadOnlyRejection: (scope) =>
-        readOnlyRejectionWith(() =>
-          Effect.succeed({
-            global: {
-              overrides: { [key]: { template: "No {{git.currentBranch}}", baseVersion: 1 } },
-              appends: {},
-            },
-          }),
-        )(specPlanBuildWorkflow, scope),
-      reportFailure: () => Effect.void,
-    });
+      () =>
+        Effect.succeed({
+          global: {
+            overrides: { [key]: { template: "No {{git.currentBranch}}", baseVersion: 1 } },
+            appends: {},
+          },
+        }),
+    );
     try {
       policy.observe({ type: "session_upsert", session: snapshot() });
       const message = await Effect.runPromise(Deferred.await(reported));
@@ -255,28 +247,17 @@ describe("host workflow approval policy", () => {
 
   test("keeps an issued uncertain reply reserved across repeated clients", async () => {
     let calls = 0;
-    const policy = createHostApprovalPolicy({
-      resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-      live: {
-        resolvePendingApproval: () =>
-          Effect.succeed({ owner: child, request, runtimeId: "generation-1" }),
-        list: () => Effect.succeed([snapshot(), snapshot(root, undefined)]),
-        replyApproval: (_input, options) =>
-          Effect.gen(function* () {
-            calls += 1;
-            options?.onIssued?.();
-            return yield* new HostOperationError({ operation: "reply", message: "response lost" });
-          }),
-        reportApprovalPolicyFailure: () => Effect.void,
-      },
-      readRoots: () => Effect.succeed([root]),
-      definitions: { listRuntimeDefinitions: () => [RUNTIME_DESCRIPTORS_BY_KIND.codex] },
-      readReadOnlyRejection: (scope) =>
-        readOnlyRejectionWith(() => Effect.succeed(EMPTY_PROMPT_SETTINGS))(
-          specPlanBuildWorkflow,
-          scope,
-        ),
-      reportFailure: () => Effect.void,
+    const policy = createPolicy({
+      resolvePendingApproval: () =>
+        Effect.succeed({ owner: child, request, runtimeId: "generation-1" }),
+      list: () => Effect.succeed([snapshot(), snapshot(root, undefined)]),
+      replyApproval: (_input, options) =>
+        Effect.gen(function* () {
+          calls += 1;
+          options?.onIssued?.();
+          return yield* new HostOperationError({ operation: "reply", message: "response lost" });
+        }),
+      reportApprovalPolicyFailure: () => Effect.void,
     });
     try {
       for (let index = 0; index < 2; index += 1) {
@@ -298,35 +279,24 @@ describe("host workflow approval policy", () => {
     const cleared = Deferred.makeUnsafe<void>();
     const calls: string[] = [];
     const faults: Array<string | null> = [];
-    const policy = createHostApprovalPolicy({
-      resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-      live: {
-        resolvePendingApproval: () => Effect.succeed({ owner: child, request, runtimeId }),
-        list: () => Effect.succeed([snapshot(), snapshot(root, undefined)]),
-        replyApproval: (_input, options) =>
-          Effect.gen(function* () {
-            calls.push(runtimeId);
-            options?.onIssued?.();
-            if (runtimeId === "generation-1")
-              return yield* new HostOperationError({
-                operation: "reply",
-                message: "Old reply acceptance unknown",
-              });
-            yield* Deferred.succeed(cleared, undefined);
-          }),
-        reportApprovalPolicyFailure: (_ref, message) =>
-          Effect.sync(() => {
-            faults.push(message);
-          }),
-      },
-      readRoots: () => Effect.succeed([root]),
-      definitions: { listRuntimeDefinitions: () => [RUNTIME_DESCRIPTORS_BY_KIND.codex] },
-      readReadOnlyRejection: (scope) =>
-        readOnlyRejectionWith(() => Effect.succeed(EMPTY_PROMPT_SETTINGS))(
-          specPlanBuildWorkflow,
-          scope,
-        ),
-      reportFailure: () => Effect.void,
+    const policy = createPolicy({
+      resolvePendingApproval: () => Effect.succeed({ owner: child, request, runtimeId }),
+      list: () => Effect.succeed([snapshot(), snapshot(root, undefined)]),
+      replyApproval: (_input, options) =>
+        Effect.gen(function* () {
+          calls.push(runtimeId);
+          options?.onIssued?.();
+          if (runtimeId === "generation-1")
+            return yield* new HostOperationError({
+              operation: "reply",
+              message: "Old reply acceptance unknown",
+            });
+          yield* Deferred.succeed(cleared, undefined);
+        }),
+      reportApprovalPolicyFailure: (_ref, message) =>
+        Effect.sync(() => {
+          faults.push(message);
+        }),
     });
     try {
       await Effect.runPromise(

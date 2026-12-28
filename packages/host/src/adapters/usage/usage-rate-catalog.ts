@@ -86,12 +86,6 @@ const catalogSchema = z.record(
 export const parseUsageRateCatalog = (text: string): UsageRateCatalog =>
   usageRateCatalogOf(catalogSchema.parse(JSON.parse(text)));
 
-/** The text of a catalog with its rates. It throws when the text is not a catalog. */
-const parsedDocument = (document: string) => ({
-  document,
-  rates: parseUsageRateCatalog(document),
-});
-
 const EMPTY_PRICER = createUsagePricer({});
 
 type Current = { pricer: UsagePricer; fetchedAtMs: number; etag: string | null };
@@ -141,9 +135,11 @@ export const createUsageRateCatalog = (
         });
         if (response.status === 304) return null;
         if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+        const document = await response.text();
         return {
           etag: response.headers.get("etag"),
-          ...parsedDocument(await response.text()),
+          document,
+          rates: parseUsageRateCatalog(document),
         };
       },
       catch: (cause) => errorMessage(cause),

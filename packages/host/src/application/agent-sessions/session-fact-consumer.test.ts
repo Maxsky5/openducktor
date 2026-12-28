@@ -5,20 +5,15 @@ import { Effect } from "effect";
 import { createSqliteAgentSessionTurnStore } from "../../adapters/sqlite/sqlite-agent-session-turn-store";
 import { createSqliteSessionFactCommit } from "../../adapters/sqlite/sqlite-session-fact-commit";
 import { createSqliteTaskRepository } from "../../adapters/sqlite/sqlite-task-repository";
-import { createSqliteHostDatabaseManager } from "../../adapters/sqlite/sqlite-task-repository-context";
 import {
   createSqliteTaskStoreHarness,
-  openHostDatabaseTestConnection,
   type SqliteTaskStoreTestHarness,
+  createTestHostDatabaseManager,
 } from "../../adapters/sqlite/sqlite-task-store-test-support";
+import { createSavedTaskSession } from "../../adapters/sqlite/sqlite-saved-task-session-test-support";
 import { HostOperationError } from "../../effect/host-errors";
-import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
 import type { TaskStorePort } from "../../ports/task-repository-ports";
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createTestRunnerRegistry } from "../../test-support/runner-registry";
-import { builtinTaskWorkflows } from "../../test-support/task-workflows";
-import { workspaceSessionOwnership } from "../../test-support/workspace-session-ownership";
-import { BUILTIN_TASK_ASSIGNMENT } from "../tasks/task-workflows";
 import { createSessionFactConsumer } from "./session-fact-consumer";
 import { createHarness } from "./test-support/agent-message-delivery-harness";
 
@@ -32,35 +27,7 @@ afterEach(async () => {
 
 /** A task with one saved session of `runtimeKind`, and the live ref of that session. */
 const savedSession = async (runtimeKind: "claude" | "codex" = "claude") => {
-  const task = await Effect.runPromise(
-    database.store.createTask({
-      workspaceId: database.workspaceId,
-      status: "open",
-      workflow: BUILTIN_TASK_ASSIGNMENT,
-      task: { title: "Facts", issueType: "task", priority: 2 },
-    }),
-  );
-  const session = createAgentSessionRecord({
-    runnerId: TEST_RUNNER_ID,
-    runtimeKind,
-    startedAt: new Date(1_000).toISOString(),
-    lastActivityAt: 2_000,
-  });
-  await Effect.runPromise(
-    database.store.upsertAgentSession({
-      workspaceId: database.workspaceId,
-      ownershipScope: workspaceSessionOwnership({ workspaceId: database.workspaceId }),
-      taskId: task.id,
-      session,
-    }),
-  );
-  const ref: AgentSessionLiveRef = {
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: database.workspaceId,
-    runtimeKind: session.runtimeKind,
-    workingDirectory: session.workingDirectory,
-    externalSessionId: session.externalSessionId,
-  };
+  const { task, ref } = await createSavedTaskSession(database, runtimeKind);
   const saved = async (store: TaskStorePort = database.store) =>
     (
       await Effect.runPromise(
@@ -264,11 +231,7 @@ test("a failed save logs and reports a session fault before a retry", async () =
 
 test("two servers over one database save one turn row and the latest activity", async () => {
   const { ref, saved } = await savedSession("codex");
-  const secondHost = createSqliteHostDatabaseManager({
-    configDir: database.configDir,
-    taskWorkflows: builtinTaskWorkflows,
-    openConnection: openHostDatabaseTestConnection,
-  });
+  const secondHost = createTestHostDatabaseManager(database.configDir);
   try {
     const secondStore = createSqliteTaskRepository({ contextProvider: secondHost.withDatabase });
     const first = setup();

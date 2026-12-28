@@ -110,7 +110,6 @@ describe("live change publication and queue pauses", () => {
             Effect.succeed([
               {
                 target,
-                closed: false,
                 entries: [
                   {
                     submissionId: "pending",
@@ -308,14 +307,8 @@ describe("live change publication and queue pauses", () => {
     const other = { ...ref, externalSessionId: "session-2" };
     h.outcomes.push("busy", "busy");
     await h.submit("limited");
-    const limit = turnError("Session limit reached.");
-    if (limit.type !== "transcript_event" || limit.event.type !== "turn_error")
-      throw new Error("Expected a turn error.");
     await Effect.runPromise(
-      h.publish([
-        { type: "transcript_event", event: { ...limit.event, usageLimit: {} } },
-        completion("failed"),
-      ]),
+      h.publish([turnError("Session limit reached.", { usageLimit: {} }), completion("failed")]),
     );
     await Effect.runPromise(
       h.publish([

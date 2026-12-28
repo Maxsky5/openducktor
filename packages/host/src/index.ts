@@ -49,10 +49,6 @@ export {
   type AgentSessionLiveStateService,
   createAgentSessionLiveStateService,
 } from "./application/agent-sessions/agent-session-live-state-service";
-export {
-  createLiveStateCoordinator,
-  type LiveStateCoordinator,
-} from "./application/agent-sessions/live-state-coordinator";
 export { createRuntimeDefinitionsService } from "./application/runtimes/runtime-definitions-service";
 export type {
   TaskAssetReadResult,

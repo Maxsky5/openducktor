@@ -19,11 +19,8 @@ export const commitTitleUpdate = (
   result.status === "not_attached"
     ? Effect.succeed({ status: "not_attached" })
     : commitRenamed(result.summary).pipe(
-        Effect.as({ status: "renamed" as const }),
         Effect.catch((projectionFailure) =>
-          reportProjectionFailure(projectionFailure).pipe(
-            Effect.catch(() => Effect.void),
-            Effect.as({ status: "renamed" as const }),
-          ),
+          reportProjectionFailure(projectionFailure).pipe(Effect.catch(() => Effect.void)),
         ),
+        Effect.as({ status: "renamed" as const }),
       );

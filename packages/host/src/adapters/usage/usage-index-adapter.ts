@@ -225,7 +225,7 @@ export const createUsageIndexAdapter = ({
       const requestId = nextRequestId++;
       reporting.set(requestId, {
         runtimes: input.enabledRuntimes,
-        sourceIds: input.enabledSourceIds ?? null,
+        sourceIds: input.enabledSourceIds,
       });
       pending.set(requestId, {
         resolve: (result) => resume(Effect.succeed(result)),

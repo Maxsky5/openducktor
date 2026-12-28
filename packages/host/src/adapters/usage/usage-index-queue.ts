@@ -72,13 +72,7 @@ export const createUsageIndexQueue = ({
     ) {
       return null;
     }
-    const candidate: UsageIndexReadInput = {
-      ...base,
-      enabledRuntimes,
-    };
-    if (enabledSourceIds) {
-      candidate.enabledSourceIds = enabledSourceIds;
-    }
+    const candidate: UsageIndexReadInput = { ...base, enabledRuntimes, enabledSourceIds };
     return index.needsCatchUp(candidate) ? candidate : null;
   };
 
@@ -224,7 +218,7 @@ export const createUsageIndexQueue = ({
     read: (requestId: number, input: UsageIndexReadInput) => {
       if (authoritativeEnabledRuntimes === null) {
         authoritativeEnabledRuntimes = [...input.enabledRuntimes];
-        authoritativeEnabledSourceIds = input.enabledSourceIds ? [...input.enabledSourceIds] : null;
+        authoritativeEnabledSourceIds = [...input.enabledSourceIds];
       }
       if (!matchesRuntimeSet(authoritativeEnabledRuntimes, input, authoritativeEnabledSourceIds)) {
         reply({ kind: "retired", requestId });

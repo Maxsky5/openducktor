@@ -22,6 +22,7 @@ import {
 import { agentSessionRefKey, runnerWorkspaceKey } from "@openducktor/core";
 import { Effect } from "effect";
 import { type HostError, HostInvariantError, HostValidationError } from "../../effect/host-errors";
+import { createSerialLane } from "../../effect/serial-gate";
 import { createKeyedSharedFlight } from "../../effect/shared-flight";
 import { parseAdapterOutput } from "../../effect/zod-output";
 import type {
@@ -31,7 +32,6 @@ import type {
 import { createAgentSessionLiveEnvelopePublisher } from "./agent-session-live-envelope";
 import { createLiveChangePublisher } from "./agent-session-live-change-publisher";
 import { createRuntimeSessionEngagement } from "./agent-session-runtime-engagement";
-import { createLiveStateCoordinator } from "./live-state-coordinator";
 import { createAgentSessionLiveRuntimeLifecycle } from "./agent-session-live-runtime-lifecycle";
 import { readAdapterSnapshots } from "./agent-session-live-validation";
 import { createAgentSessionExecutionEpisodes } from "./agent-session-execution-episodes";
@@ -70,16 +70,17 @@ export const createAgentSessionLiveStateService = ({
   faultLog,
   publish,
   batchPublications,
-  liveSequence = { value: 0 },
   observeWorkflowInput,
-  coordinator = createLiveStateCoordinator(),
   persistence,
   onRuntimeRegistered,
 }: CreateAgentSessionLiveStateServiceInput): AgentSessionLiveStateService => {
+  // One lane serializes live-projection mutations and repository refreshes. Runtime adapters keep
+  // the state; the lane only defines the order in which its changes become observable.
+  const coordinator = createSerialLane();
+  let liveSequence = 0;
   const startedRoots = createStartedSessionRoots();
   const resolveProfileId = createLiveSessionProfileResolver({
     adapterRegistry,
-    startedRoots,
     resolveSessionProfileId,
   });
   const withStartAdmission = createLiveSessionStartAdmission(
@@ -93,8 +94,7 @@ export const createAgentSessionLiveStateService = ({
   const restoredScopes = new Set<string>();
   const restoration = createKeyedSharedFlight<string, void, HostError>();
   // Runtime reads can wait on the network, so they need a gate that does not block live events.
-  const refreshGate = createLiveStateCoordinator();
-  // Transient admission guard that spans the probe and the native continuation for one session.
+  const refreshGate = createSerialLane();
   const workflowLaunchHold = createWorkflowLaunchHold();
   const observations = createLiveWorkflowObservations();
   const projectSnapshot = (snapshot: AgentSessionLiveSnapshot) =>
@@ -119,7 +119,7 @@ export const createAgentSessionLiveStateService = ({
       observeWorkflowInput?.(envelope);
       publish(
         isAgentSessionLiveStateEnvelope(envelope) || envelope.type === "transcript_event"
-          ? { ...envelope, sequence: ++liveSequence.value }
+          ? { ...envelope, sequence: ++liveSequence }
           : envelope,
       );
     },
@@ -231,14 +231,18 @@ export const createAgentSessionLiveStateService = ({
       startedRoots.releaseRuntime(binding);
     },
   });
-  /** The live adapter of a session, or null when no runtime holds it. */
-  const resolveLiveAdapter = (
-    input: AgentSessionLiveReadInput,
-  ): Effect.Effect<AgentSessionLiveAdapterPort | null, HostError> =>
+  /** The adapter of the runtime profile that owns a session. */
+  const resolveAdapter = (input: AgentSessionLiveReadInput) =>
     resolveProfileId(input).pipe(
       Effect.flatMap((runtimeProfileId) =>
         adapterRegistry.resolveForScope({ ...input, runtimeProfileId }),
       ),
+    );
+  /** The live adapter of a session, or null when no runtime holds it. */
+  const resolveLiveAdapter = (
+    input: AgentSessionLiveReadInput,
+  ): Effect.Effect<AgentSessionLiveAdapterPort | null, HostError> =>
+    resolveAdapter(input).pipe(
       Effect.map((value): AgentSessionLiveAdapterPort | null => value),
       Effect.catchTag("HostResourceError", () => Effect.succeed(null)),
     );
@@ -345,16 +349,13 @@ export const createAgentSessionLiveStateService = ({
       read: readSession,
       requireAttached: lifecycle.requireAttached,
       publish: publishEnvelope,
-      sequence: () => liveSequence.value,
+      sequence: () => liveSequence,
     }),
     readStartedRoots: startedRoots.read,
     sessionActivations: startedRoots.activations,
     mayNameWorkspaceSession: startedRoots.mayNameWorkspaceSession,
     resolvePendingApproval: (input) =>
-      resolveProfileId(input).pipe(
-        Effect.flatMap((runtimeProfileId) =>
-          adapterRegistry.resolveForScope({ ...input, runtimeProfileId }),
-        ),
+      resolveAdapter(input).pipe(
         Effect.flatMap((adapter) =>
           adapter
             .resolvePendingApproval(input)
@@ -373,8 +374,7 @@ export const createAgentSessionLiveStateService = ({
         Effect.gen(function* () {
           const deferred = held ? undefined : workflowLaunchHold.release(ref);
           if (!held && !deferred) return;
-          const runtimeProfileId = yield* resolveProfileId(ref);
-          const adapter = yield* adapterRegistry.resolveForScope({ ...ref, runtimeProfileId });
+          const adapter = yield* resolveAdapter(ref);
           if (held) workflowLaunchHold.acquire(ref, adapter.binding);
           const result = yield* adapter.readSnapshot(ref);
           if (result.type === "live") {
@@ -402,7 +402,7 @@ export const createAgentSessionLiveStateService = ({
               // The server fills the message queues.
               messageQueues: [],
               ...observations.snapshot(scope),
-              sequence: liveSequence.value,
+              sequence: liveSequence,
             })),
           ),
         );
@@ -444,10 +444,7 @@ export const createAgentSessionLiveStateService = ({
       ),
     read: (input) => coordinator.run(readSession(input)),
     loadContext: (input) =>
-      resolveProfileId(input).pipe(
-        Effect.flatMap((runtimeProfileId) =>
-          adapterRegistry.resolveForScope({ ...input, runtimeProfileId }),
-        ),
+      resolveAdapter(input).pipe(
         Effect.flatMap((adapter) => adapter.loadContext(input)),
         Effect.flatMap((result) =>
           parseAdapterOutput(
@@ -458,10 +455,7 @@ export const createAgentSessionLiveStateService = ({
         ),
       ),
     loadSessionDiff: (input) =>
-      resolveProfileId(input).pipe(
-        Effect.flatMap((runtimeProfileId) =>
-          adapterRegistry.resolveForScope({ ...input, runtimeProfileId }),
-        ),
+      resolveAdapter(input).pipe(
         Effect.flatMap((adapter) => {
           if (!adapter.loadSessionDiff) {
             return Effect.fail(

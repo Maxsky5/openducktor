@@ -231,29 +231,25 @@ export const transitionEntry = (
     return Effect.void;
   });
 
-/** Checks that a Save or Cancel belongs to the current edit of the entry. */
-const requireCurrentEdit = (entry: QueueEntry, editId: string) =>
+/** Checks that a Save, Cancel, or Remove belongs to the current edit of the entry. */
+const requireCurrentEdit = (entry: QueueEntry, editId: string | undefined) =>
   entry.editId === editId
     ? Effect.void
     : Effect.fail(
         actionError("This edit ended or changed elsewhere. Open the message again to edit it."),
       );
 
-/**
- * Applies an edit or a removal. It returns true when the change can release the queue.
- * `nextEditId` names the edit that `begin_edit` starts.
- */
+/** Applies an edit or a removal. It returns true when the change can release the queue. */
 export const changeEntry = (
   queue: MessageQueue,
   entry: QueueEntry,
   action: Exclude<AgentMessageQueueAction, { kind: "resume" | "steer" }>,
-  nextEditId: () => string,
 ): Effect.Effect<boolean, HostValidationError> => {
   switch (action.kind) {
     case "begin_edit":
       return transitionEntry(entry, ["queued"], () => {
         entry.state = "editing";
-        entry.editId = nextEditId();
+        entry.editId = crypto.randomUUID();
       }).pipe(Effect.as(false));
     case "save_edit":
       return requireCurrentEdit(entry, action.editId).pipe(
@@ -290,17 +286,7 @@ export const changeEntry = (
               : { cause: "acceptance_dismissed" };
       }).pipe(Effect.as(false));
     case "remove":
-      return (
-        entry.state === "editing"
-          ? requireCurrentEdit(entry, action.editId ?? "")
-          : action.editId === undefined
-            ? Effect.void
-            : Effect.fail(
-                actionError(
-                  "This edit ended or changed elsewhere. Open the message again to edit it.",
-                ),
-              )
-      ).pipe(
+      return requireCurrentEdit(entry, action.editId).pipe(
         Effect.andThen(
           transitionEntry(entry, ["queued", "editing"], () => removeEntry(queue, entry)),
         ),

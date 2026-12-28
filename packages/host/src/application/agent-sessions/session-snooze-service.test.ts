@@ -89,6 +89,28 @@ const workspaceChat = (sessionId: string): WorkspaceChat => ({
   kind: "workspace_session",
   sessionId,
 });
+const taskSideChat = (
+  parent: TaskChat,
+  sessionId: string,
+  overrides: Partial<Extract<SideChat, { kind: "task_session" }>> = {},
+): SideChat => ({
+  id: "side",
+  kind: "task_session",
+  used: true,
+  readOnly: false,
+  parent,
+  records: [record(sessionId)],
+  title: "Side question",
+  ...overrides,
+});
+const workspaceSideChat = (parentId: string, sessionId: string): SideChat => ({
+  id: "side",
+  kind: "workspace_session",
+  used: true,
+  readOnly: false,
+  parent: workspaceChat(parentId),
+  record: chatSession(sessionId),
+});
 const sessionError = (
   externalSessionId: string,
   provenance?: "baseline",
@@ -375,15 +397,7 @@ describe("session snoozes", () => {
       "a side chat session of the task",
       (h: Harness): AgentChatRef => {
         const chat = h.addTask(record("build-1"));
-        h.sideChats.push({
-          id: "side",
-          kind: "task_session",
-          used: true,
-          readOnly: false,
-          parent: chat,
-          records: [record("side-1")],
-          title: "Side question",
-        });
+        h.sideChats.push(taskSideChat(chat, "side-1"));
         return taskChat(record("side-1"));
       },
     ],
@@ -542,15 +556,7 @@ describe("session snoozes", () => {
         Effect.gen(function* () {
           const first = record("build-1");
           const chat = h.addTask(first);
-          h.sideChats.push({
-            id: "side",
-            kind: "task_session",
-            used: true,
-            readOnly: false,
-            parent: chat,
-            records: [record("side-1")],
-            title: "Side question",
-          });
+          h.sideChats.push(taskSideChat(chat, "side-1"));
           h.sessions.set("build-1", live("build-1"));
           h.sessions.set("side-1", live("side-1"));
           yield* h.service.set({ chat, wakeAt: null });
@@ -578,13 +584,9 @@ describe("session snoozes", () => {
         Effect.gen(function* () {
           for (const id of ["root", "other"]) h.chats.set(id, chatSession(id));
           h.sideChats.push({
+            ...workspaceSideChat("root", "review"),
             id: "review",
-            kind: "workspace_session",
             delegated: true,
-            used: true,
-            readOnly: false,
-            parent: workspaceChat("root"),
-            record: chatSession("review"),
           });
           for (const id of ["root", "other"])
             yield* h.service.set({ chat: workspaceChat(id), wakeAt: null });
@@ -625,15 +627,7 @@ describe("session snoozes", () => {
             ["side-1", false, false],
             ["side-2", true, true],
           ] as const)
-            h.sideChats.push({
-              id,
-              kind: "task_session",
-              used,
-              readOnly,
-              parent: chat,
-              records: [record(id)],
-              title: "Side question",
-            });
+            h.sideChats.push(taskSideChat(chat, id, { id, used, readOnly }));
           yield* h.service.set({ chat, wakeAt: null });
           for (const id of ["side-1", "side-2"])
             h.service.acceptLive({ type: "session_upsert", session: live(id, question) });
@@ -733,14 +727,7 @@ describe("session snoozes", () => {
         Effect.gen(function* () {
           h.chats.set("chat-1", chatSession("chat-1"));
           h.chats.set("chat-2", chatSession("chat-2"));
-          h.sideChats.push({
-            id: "side",
-            kind: "workspace_session",
-            used: true,
-            readOnly: false,
-            parent: workspaceChat("chat-2"),
-            record: chatSession("side-chat"),
-          });
+          h.sideChats.push(workspaceSideChat("chat-2", "side-chat"));
           for (const id of ["chat-1", "chat-2"])
             yield* h.service.set({ chat: workspaceChat(id), wakeAt: null });
           yield* settle;
@@ -776,15 +763,7 @@ describe("session snoozes", () => {
       runTest((h) =>
         Effect.gen(function* () {
           const chat = h.addTask(record("build-1"));
-          h.sideChats.push({
-            id: "side",
-            kind: "task_session",
-            used: true,
-            readOnly: false,
-            parent: chat,
-            records: [record("side-1")],
-            title: "Side question",
-          });
+          h.sideChats.push(taskSideChat(chat, "side-1"));
           h.sessions.set("build-1", live("build-1"));
           h.sessions.set("side-1", live("side-1"));
           yield* h.service.set({ chat, wakeAt: null });
@@ -824,14 +803,7 @@ describe("session snoozes", () => {
           h.chats.set("chat-1", chatSession("chat-1"));
           h.chats.set("chat-2", chatSession("chat-2"));
           h.chats.set("chat-3", chatSession("chat-3"));
-          h.sideChats.push({
-            id: "side",
-            kind: "workspace_session",
-            used: true,
-            readOnly: false,
-            parent: workspaceChat("chat-2"),
-            record: chatSession("side-chat"),
-          });
+          h.sideChats.push(workspaceSideChat("chat-2", "side-chat"));
           for (const id of ["chat-1", "chat-2", "chat-3"])
             yield* h.service.set({ chat: workspaceChat(id), wakeAt: null });
           yield* settle;

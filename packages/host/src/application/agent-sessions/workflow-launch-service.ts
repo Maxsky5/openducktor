@@ -4,13 +4,11 @@ import {
   toHostOperationError,
 } from "../../effect/host-errors";
 import type {
-  AgentSessionControlResumeInput,
   AgentSessionControlSendInput,
   AgentSessionControlSummary,
   StartupStep,
   WorkflowLaunchResult,
 } from "@openducktor/contracts";
-import type { AgentWorkStartOptions } from "@openducktor/core";
 import { Effect } from "effect";
 import { normalizePathForComparison } from "../../domain/path-comparison";
 import { finalizeStartup, startupStep, updateStartup } from "./session-startup-progress";
@@ -179,7 +177,7 @@ export const createWorkflowLaunchService = (
           }),
         );
         if (live.type !== "live") {
-          const resumeInput: AgentSessionControlResumeInput & AgentWorkStartOptions = {
+          const resumeInput: Parameters<typeof deps.sessions.resume>[0] = {
             runnerId: source.runnerId,
             workspaceId,
             ...decision.sourceSession,

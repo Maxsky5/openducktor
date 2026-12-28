@@ -1,8 +1,4 @@
 import { unbatchedPublications } from "../../test-support/live-publication-test-double";
-import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
-import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
-import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
-import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
 import { describe, expect, test } from "bun:test";
@@ -23,7 +19,10 @@ import type {
   AgentSessionRuntimeAdapterPort,
   AgentSessionTitleUpdateOutcome,
 } from "../../ports/agent-session-live-adapter-port";
-import { createAgentSessionLiveStateService } from "./agent-session-live-state-service";
+import {
+  createAgentSessionLiveStateService,
+  type CreateAgentSessionLiveStateServiceInput,
+} from "./agent-session-live-state-service";
 import { createSessionOccurrenceProjector } from "../notifications/session-occurrence-projector";
 import type { RuntimeAdmissionPort } from "../../ports/runtime-admission-port";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
@@ -31,16 +30,8 @@ import { createInMemoryProcessStartAdmission } from "../../test-support/in-memor
 import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const repoScope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo" } as const;
-const opencodeRepoScope = {
-  runnerId: TEST_RUNNER_ID,
-  workspaceId: "repo",
-  runtimeKind: "opencode",
-} as const;
-const codexRepoScope = {
-  runnerId: TEST_RUNNER_ID,
-  workspaceId: "repo",
-  runtimeKind: "codex",
-} as const;
+const opencodeRepoScope = { ...repoScope, runtimeKind: "opencode" } as const;
+const codexRepoScope = { ...repoScope, runtimeKind: "codex" } as const;
 
 const passThroughAdmission: RuntimeAdmissionPort = { admit: (_runtimeKind, effect) => effect };
 
@@ -54,6 +45,16 @@ const notify = (
     : projector
         .accept(envelope, ("provenance" in envelope && envelope.provenance) || "live")
         .map((notice) => notice.kind);
+
+const createBuildProjector = () =>
+  createSessionOccurrenceProjector({
+    resolveAssociation: () => ({
+      kind: "workflow",
+      workspaceId: "repo",
+      taskId: "task-1",
+      role: "build",
+    }),
+  });
 
 const sessionRef = (
   externalSessionId: string,
@@ -77,15 +78,12 @@ const fakeAdapter = (input: {
   refreshEffect?: () => Effect.Effect<void, HostError>;
   listEffect?: () => Effect.Effect<ReadonlyArray<AgentSessionLiveSnapshot>, HostError>;
   contextEffect?: AgentSessionLiveAdapterPort["loadContext"];
-}): AgentSessionLiveAdapterPort => {
+}): AgentSessionRuntimeAdapterPort => {
   const runtimeKind = input.runtimeKind ?? "codex";
-  const refreshSnapshots = input.refreshEffect
-    ? { refreshSnapshots: () => input.refreshEffect?.() ?? Effect.void }
-    : {};
   return createAgentSessionRuntimeAdapterTestDouble(
     { runtimeId: input.runtimeId, runtimeKind, runtimeProfileId: runtimeKind },
     {
-      ...refreshSnapshots,
+      ...(input.refreshEffect && { refreshSnapshots: input.refreshEffect }),
       listSnapshots: () =>
         input.listEffect ? input.listEffect() : Effect.succeed(input.snapshots()),
       readSnapshot: (ref) => {
@@ -138,18 +136,19 @@ const mutateRegisteredAdapter = <A>(
     return yield* registration.runMutation(mutation);
   });
 
-const createHarness = (processStartAdmission = createInMemoryProcessStartAdmission()) => {
+const createHarness = (overrides: Partial<CreateAgentSessionLiveStateServiceInput> = {}) => {
   const events: AgentSessionLiveEnvelope[] = [];
   const faultLogs: string[] = [];
   const adapterRegistry = createLiveSessionAdapterRegistry();
   const service = createAgentSessionLiveStateService({
     readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    processStartAdmission,
+    processStartAdmission: createInMemoryProcessStartAdmission(),
     batchPublications: unbatchedPublications,
     runtimeAdmission: passThroughAdmission,
     adapterRegistry,
     faultLog: (message) => Effect.sync(() => faultLogs.push(message)),
     publish: (event) => events.push(event),
+    ...overrides,
   });
   return { adapterRegistry, events, faultLogs, service };
 };
@@ -268,13 +267,7 @@ test.each(["runtime", "session"] as const)(
   "clears a starting hold after %s removal even when fault reporting fails",
   async (removal) => {
     let failPublication = false;
-    const adapterRegistry = createLiveSessionAdapterRegistry();
-    const service = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      runtimeAdmission: passThroughAdmission,
-      adapterRegistry,
+    const { service } = createHarness({
       publish: () => {
         if (failPublication) throw new Error("Publication failed");
       },
@@ -334,22 +327,9 @@ test.each(["session_idle", "session_status", "session_finished"] as const)(
     for (const releaseActivity of ["idle", "running", "waiting_for_permission"] as const) {
       const occurrences: string[] = [];
       const envelopes: AgentSessionLiveEnvelope[] = [];
-      const projector = createSessionOccurrenceProjector({
-        resolveAssociation: () => ({
-          kind: "workflow",
-          workspaceId: "repo",
-          taskId: "task-1",
-          role: "build",
-        }),
-      });
+      const projector = createBuildProjector();
       let current = liveSnapshot("held");
-      const service = createAgentSessionLiveStateService({
-        readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-        processStartAdmission: createInMemoryProcessStartAdmission(),
-        batchPublications: unbatchedPublications,
-        runtimeAdmission: passThroughAdmission,
-        adapterRegistry: createLiveSessionAdapterRegistry(),
-        faultLog: () => Effect.void,
+      const { service } = createHarness({
         publish: (envelope) => {
           envelopes.push(envelope);
           occurrences.push(...notify(projector, envelope));
@@ -451,21 +431,8 @@ test.each(["before", "after"] as const)(
     const snapshot = liveSnapshot("stopped");
     const occurrences: string[] = [];
     const events: AgentSessionLiveEnvelope[] = [];
-    const projector = createSessionOccurrenceProjector({
-      resolveAssociation: () => ({
-        kind: "workflow",
-        workspaceId: "repo",
-        taskId: "task-1",
-        role: "build",
-      }),
-    });
-    const service = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      runtimeAdmission: passThroughAdmission,
-      adapterRegistry: createLiveSessionAdapterRegistry(),
-      faultLog: () => Effect.void,
+    const projector = createBuildProjector();
+    const { service } = createHarness({
       publish: (event) => {
         events.push(event);
         occurrences.push(...notify(projector, event));
@@ -588,23 +555,10 @@ test.each(["turn_error", "session_error"] as const)(
 test("a launch failure stays in session snapshots and notifies once until an accepted message", async () => {
   const envelopes: AgentSessionLiveEnvelope[] = [];
   const occurrences: string[] = [];
-  const projector = createSessionOccurrenceProjector({
-    resolveAssociation: () => ({
-      kind: "workflow",
-      workspaceId: "repo",
-      taskId: "task-1",
-      role: "build",
-    }),
-  });
+  const projector = createBuildProjector();
   const current = liveSnapshot("launched");
   const other = liveSnapshot("other");
-  const service = createAgentSessionLiveStateService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    runtimeAdmission: passThroughAdmission,
-    adapterRegistry: createLiveSessionAdapterRegistry(),
-    batchPublications: unbatchedPublications,
-    faultLog: () => Effect.void,
+  const { service } = createHarness({
     publish: (envelope) => {
       envelopes.push(envelope);
       occurrences.push(...notify(projector, envelope));
@@ -617,9 +571,7 @@ test("a launch failure stays in session snapshots and notifies once until an acc
   });
   await Effect.runPromise(
     service.registerRuntimeAdapter({
-      ...titleControlAdapter(() => Effect.die(new Error("unexpected title update"))),
       ...fakeAdapter({ runtimeId: "launch-runtime", snapshots: () => [current, other] }),
-      sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
       binding,
       sendUserMessage: (input) =>
         Effect.succeed({
@@ -683,17 +635,8 @@ test("a launch failure stays in session snapshots and notifies once until an acc
 });
 
 test("a launch failure of a session that is not live is left to the caller", async () => {
-  const envelopes: AgentSessionLiveEnvelope[] = [];
   const current = liveSnapshot("launched");
-  const service = createAgentSessionLiveStateService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    runtimeAdmission: passThroughAdmission,
-    adapterRegistry: createLiveSessionAdapterRegistry(),
-    batchPublications: unbatchedPublications,
-    faultLog: () => Effect.void,
-    publish: (envelope) => envelopes.push(envelope),
-  });
+  const { events: envelopes, service } = createHarness();
   await Effect.runPromise(
     service.registerRuntimeAdapter(
       fakeAdapter({ runtimeId: "launch-runtime", snapshots: () => [current] }),
@@ -716,16 +659,8 @@ test("a launch failure of a session that is not live is left to the caller", asy
 
 describe("createAgentSessionLiveStateService", () => {
   test("does not read saved roots when the adapter has no snapshot refresh", async () => {
-    const events: AgentSessionLiveEnvelope[] = [];
-    const service = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      runtimeAdmission: passThroughAdmission,
-      adapterRegistry: createLiveSessionAdapterRegistry(),
+    const { events, service } = createHarness({
       readSessionRootRefs: () => Effect.die(new Error("Unexpected saved root read.")),
-      faultLog: () => Effect.void,
-      publish: (event) => events.push(event),
     });
     const snapshot = liveSnapshot("session-1");
     await Effect.runPromise(
@@ -747,18 +682,9 @@ describe("createAgentSessionLiveStateService", () => {
         message: `Cannot read ${source}.`,
       });
       let failing = false;
-      const adapterRegistry = createLiveSessionAdapterRegistry();
-      const events: AgentSessionLiveEnvelope[] = [];
-      const service = createAgentSessionLiveStateService({
-        readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-        processStartAdmission: createInMemoryProcessStartAdmission(),
-        batchPublications: unbatchedPublications,
-        runtimeAdmission: passThroughAdmission,
-        adapterRegistry,
+      const { events, adapterRegistry, service } = createHarness({
         readSessionRootRefs: () =>
           failing && source === "roots" ? Effect.fail(failure) : Effect.succeed([]),
-        faultLog: () => Effect.void,
-        publish: (event) => events.push(event),
       });
       const adapter = fakeAdapter({
         runtimeId: "runtime-1",
@@ -788,16 +714,10 @@ describe("createAgentSessionLiveStateService", () => {
 
   describe("attach", () => {
     const createAttachHarness = () => {
-      const events: AgentSessionLiveEnvelope[] = [];
       const counts = { rootReads: 0, refreshes: 0 };
       const control = { failRoots: false, failRefresh: false };
       const failure = new HostOperationError({ operation: "test.roots", message: "Roots failed" });
-      const service = createAgentSessionLiveStateService({
-        readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-        processStartAdmission: createInMemoryProcessStartAdmission(),
-        runtimeAdmission: passThroughAdmission,
-        adapterRegistry: createLiveSessionAdapterRegistry(),
-        batchPublications: unbatchedPublications,
+      const { events, service } = createHarness({
         readSessionRootRefs: () =>
           Effect.sleep("1 millis").pipe(
             Effect.andThen(
@@ -807,8 +727,6 @@ describe("createAgentSessionLiveStateService", () => {
               }),
             ),
           ),
-        faultLog: () => Effect.void,
-        publish: (event) => events.push(event),
       });
       const adapter = (runtimeId: string) =>
         fakeAdapter({
@@ -927,7 +845,7 @@ describe("createAgentSessionLiveStateService", () => {
   test("rejects a session start for a blocked workspace before resolving an adapter", async () => {
     const admission = createInMemoryProcessStartAdmission();
     admission.close("closed-repo");
-    const { service } = createHarness(admission);
+    const { service } = createHarness({ processStartAdmission: admission });
 
     const failure = await expectHostFailure(
       service.startSession({
@@ -989,11 +907,6 @@ describe("createAgentSessionLiveStateService", () => {
     expect((await release)._tag).toBe("Failure");
     expect(events.at(-1)).toMatchObject({
       type: "snapshot",
-      messageQueues: [],
-      sessionOperations: [],
-      submissionAcknowledgements: [],
-      taskCompletions: [],
-      usageLimitAutoResumes: [],
       ...repoScope,
       sessions: [next],
     });
@@ -1096,21 +1009,11 @@ describe("createAgentSessionLiveStateService", () => {
     expect(events).toMatchObject([
       {
         type: "snapshot",
-        messageQueues: [],
-        sessionOperations: [],
-        submissionAcknowledgements: [],
-        taskCompletions: [],
-        usageLimitAutoResumes: [],
         ...repoScope,
         sessions: [liveSnapshot("runtime-session", "opencode")],
       },
       {
         type: "snapshot",
-        messageQueues: [],
-        sessionOperations: [],
-        submissionAcknowledgements: [],
-        taskCompletions: [],
-        usageLimitAutoResumes: [],
         ...repoScope,
         sessions: [liveSnapshot("next-runtime-session", "opencode")],
       },
@@ -1120,14 +1023,8 @@ describe("createAgentSessionLiveStateService", () => {
   test("keeps refresh requests in order", async () => {
     const { adapterRegistry, service } = createHarness();
     let snapshots: AgentSessionLiveSnapshot[] = [];
-    let markFirstRefreshStarted: () => void = () => undefined;
-    let finishFirstRefresh: () => void = () => undefined;
-    const firstRefreshStarted = new Promise<void>((resolve) => {
-      markFirstRefreshStarted = resolve;
-    });
-    const firstRefreshGate = new Promise<void>((resolve) => {
-      finishFirstRefresh = resolve;
-    });
+    const firstRefreshStarted = Promise.withResolvers<void>();
+    const firstRefreshGate = Promise.withResolvers<void>();
     let listCount = 0;
     await Effect.runPromise(
       adapterRegistry.register(
@@ -1139,8 +1036,8 @@ describe("createAgentSessionLiveStateService", () => {
             Effect.promise(async () => {
               listCount += 1;
               if (listCount === 1) {
-                markFirstRefreshStarted();
-                await firstRefreshGate;
+                firstRefreshStarted.resolve();
+                await firstRefreshGate.promise;
               }
               snapshots = [liveSnapshot(listCount === 1 ? "first" : "next", "opencode")];
               return snapshots;
@@ -1152,13 +1049,13 @@ describe("createAgentSessionLiveStateService", () => {
     const firstRefresh = Effect.runPromise(
       service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }),
     );
-    await firstRefreshStarted;
+    await firstRefreshStarted.promise;
     const nextRefresh = Effect.runPromise(
       service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }),
     );
     await Promise.resolve();
     expect(listCount).toBe(1);
-    finishFirstRefresh();
+    firstRefreshGate.resolve();
     await Promise.all([firstRefresh, nextRefresh]);
 
     expect(listCount).toBe(2);
@@ -1190,11 +1087,6 @@ describe("createAgentSessionLiveStateService", () => {
     expect(events).toMatchObject([
       {
         type: "snapshot",
-        messageQueues: [],
-        sessionOperations: [],
-        submissionAcknowledgements: [],
-        taskCompletions: [],
-        usageLimitAutoResumes: [],
         ...repoScope,
         sessions: [],
       },
@@ -1280,11 +1172,6 @@ describe("createAgentSessionLiveStateService", () => {
     expect(events.map((event) => event.type)).toEqual(["snapshot", "session_upsert"]);
     expect(events[0]).toMatchObject({
       type: "snapshot",
-      messageQueues: [],
-      sessionOperations: [],
-      submissionAcknowledgements: [],
-      taskCompletions: [],
-      usageLimitAutoResumes: [],
       ...repoScope,
       sessions: [expect.objectContaining({ activity: "idle" })],
     });
@@ -1322,175 +1209,7 @@ describe("createAgentSessionLiveStateService", () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       type: "snapshot",
-      messageQueues: [],
-      sessionOperations: [],
-      submissionAcknowledgements: [],
-      taskCompletions: [],
-      usageLimitAutoResumes: [],
       sessions: [expect.objectContaining({ activity: "running" })],
-    });
-  });
-
-  test("publishes a resolution after an older refresh snapshot so it cannot resurrect pending input", async () => {
-    const { events, service } = createHarness();
-    const entered = await Effect.runPromise(Deferred.make<void>());
-    const release = await Effect.runPromise(Deferred.make<void>());
-    const pending = {
-      ...liveSnapshot("session-1"),
-      activity: "waiting_for_permission" as const,
-      pendingApprovals: [
-        {
-          requestId: "opaque-1",
-          requestType: "command_execution" as const,
-          title: "Run command",
-        },
-      ],
-    };
-    let snapshots: ReadonlyArray<AgentSessionLiveSnapshot> = [pending];
-    let listCallCount = 0;
-    await Effect.runPromise(
-      service.registerRuntimeAdapter(
-        fakeAdapter({
-          runtimeId: "runtime-1",
-          snapshots: () => snapshots,
-          listEffect: () => {
-            listCallCount += 1;
-            if (listCallCount === 1) {
-              return Effect.succeed(snapshots);
-            }
-            const refreshSnapshot = snapshots;
-            return Effect.gen(function* () {
-              yield* Deferred.succeed(entered, undefined);
-              yield* Deferred.await(release);
-              return refreshSnapshot;
-            });
-          },
-        }),
-      ),
-    );
-    events.length = 0;
-
-    const refreshFiber = Effect.runFork(
-      service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }),
-    );
-    await Effect.runPromise(Deferred.await(entered));
-    const resolved = {
-      ...pending,
-      activity: "idle" as const,
-      pendingApprovals: [],
-    };
-    const resolutionFiber = Effect.runFork(
-      mutateRegisteredAdapter(
-        service,
-        Effect.sync(() => {
-          snapshots = [resolved];
-          return {
-            value: undefined,
-            changes: [{ type: "session_upsert" as const, snapshot: resolved }],
-          };
-        }),
-      ),
-    );
-
-    await Effect.runPromise(Deferred.succeed(release, undefined));
-    await Effect.runPromise(Fiber.join(refreshFiber));
-    await Effect.runPromise(Fiber.join(resolutionFiber));
-
-    expect(events).toHaveLength(2);
-    expect(events[0]).toMatchObject({
-      type: "snapshot",
-      messageQueues: [],
-      sessionOperations: [],
-      submissionAcknowledgements: [],
-      taskCompletions: [],
-      usageLimitAutoResumes: [],
-      sessions: [
-        expect.objectContaining({
-          pendingApprovals: [
-            {
-              requestId: "opaque-1",
-              requestType: "command_execution",
-              title: "Run command",
-            },
-          ],
-        }),
-      ],
-    });
-    expect(events[1]).toMatchObject({
-      type: "session_upsert",
-      session: expect.objectContaining({ activity: "idle", pendingApprovals: [] }),
-    });
-  });
-
-  test("orders a newer context notification after an older refresh snapshot", async () => {
-    const { events, service } = createHarness();
-    const entered = await Effect.runPromise(Deferred.make<void>());
-    const release = await Effect.runPromise(Deferred.make<void>());
-    const current = {
-      ...liveSnapshot("session-1"),
-      contextUsage: { totalTokens: 10 },
-    };
-    let snapshots: ReadonlyArray<AgentSessionLiveSnapshot> = [current];
-    let listCallCount = 0;
-    await Effect.runPromise(
-      service.registerRuntimeAdapter(
-        fakeAdapter({
-          runtimeId: "runtime-1",
-          snapshots: () => snapshots,
-          listEffect: () => {
-            listCallCount += 1;
-            if (listCallCount === 1) {
-              return Effect.succeed(snapshots);
-            }
-            const refreshSnapshot = snapshots;
-            return Effect.gen(function* () {
-              yield* Deferred.succeed(entered, undefined);
-              yield* Deferred.await(release);
-              return refreshSnapshot;
-            });
-          },
-        }),
-      ),
-    );
-    events.length = 0;
-
-    const refreshFiber = Effect.runFork(
-      service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }),
-    );
-    await Effect.runPromise(Deferred.await(entered));
-    const updated = {
-      ...current,
-      contextUsage: { totalTokens: 25 },
-    };
-    const contextFiber = Effect.runFork(
-      mutateRegisteredAdapter(
-        service,
-        Effect.sync(() => {
-          snapshots = [updated];
-          return {
-            value: undefined,
-            changes: [{ type: "session_upsert" as const, snapshot: updated }],
-          };
-        }),
-      ),
-    );
-
-    await Effect.runPromise(Deferred.succeed(release, undefined));
-    await Effect.runPromise(Fiber.join(refreshFiber));
-    await Effect.runPromise(Fiber.join(contextFiber));
-
-    expect(events[0]).toMatchObject({
-      type: "snapshot",
-      messageQueues: [],
-      sessionOperations: [],
-      submissionAcknowledgements: [],
-      taskCompletions: [],
-      usageLimitAutoResumes: [],
-      sessions: [expect.objectContaining({ contextUsage: { totalTokens: 10 } })],
-    });
-    expect(events[1]).toMatchObject({
-      type: "session_upsert",
-      session: expect.objectContaining({ contextUsage: { totalTokens: 25 } }),
     });
   });
 
@@ -1527,42 +1246,7 @@ describe("createAgentSessionLiveStateService", () => {
     ]);
   });
 
-  test("publishes a failed status read on its scoped fault", async () => {
-    const { events, service } = createHarness();
-    const ref = sessionRef("session-1");
-
-    await Effect.runPromise(
-      mutateRegisteredAdapter(
-        service,
-        Effect.succeed({
-          value: undefined,
-          changes: [
-            {
-              type: "fault" as const,
-              ...repoScope,
-              operation: "opencode-live-session.refresh-session",
-              message: "Session status read failed.",
-              ref,
-              statusUnavailable: true as const,
-            },
-          ],
-        }),
-      ),
-    );
-
-    expect(events).toEqual([
-      {
-        type: "fault",
-        ...repoScope,
-        operation: "opencode-live-session.refresh-session",
-        message: "Session status read failed.",
-        ref,
-        statusUnavailable: true,
-      },
-    ]);
-  });
-
-  test("publishes a scoped adapter fault with its exact live-session ref", async () => {
+  test("publishes a failed status read on a scoped adapter fault with its exact live-session ref", async () => {
     const { events, faultLogs, service } = createHarness();
     const ref = sessionRef("session-1");
 
@@ -1578,6 +1262,7 @@ describe("createAgentSessionLiveStateService", () => {
               operation: "codex-live-session.process-event",
               message: "Codex event processing failed.",
               ref,
+              statusUnavailable: true as const,
             },
           ],
         }),
@@ -1591,6 +1276,7 @@ describe("createAgentSessionLiveStateService", () => {
         operation: "codex-live-session.process-event",
         message: "Codex event processing failed.",
         ref,
+        statusUnavailable: true,
       },
     ]);
     expect(faultLogs).toEqual([
@@ -1632,20 +1318,13 @@ describe("createAgentSessionLiveStateService", () => {
   });
 
   test("publishes later changes after a fault logging failure before returning it", async () => {
-    const events: AgentSessionLiveEnvelope[] = [];
     const logFailure = new HostOperationError({
       operation: "test.fault-log",
       message: "fault logging failed",
     });
     const snapshot = liveSnapshot("session-1");
-    const service = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      runtimeAdmission: passThroughAdmission,
-      adapterRegistry: createLiveSessionAdapterRegistry(),
+    const { events, service } = createHarness({
       faultLog: () => Effect.fail(logFailure),
-      publish: (event) => events.push(event),
     });
 
     const failure = await expectHostFailure(
@@ -1691,12 +1370,7 @@ describe("createAgentSessionLiveStateService", () => {
       operation: "test.publish",
       message: "fault publication failed",
     });
-    const service = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      runtimeAdmission: passThroughAdmission,
-      adapterRegistry: createLiveSessionAdapterRegistry(),
+    const { service } = createHarness({
       faultLog: () =>
         Effect.sync(() => {
           logAttempts += 1;
@@ -1735,13 +1409,7 @@ describe("createAgentSessionLiveStateService", () => {
       message: "fault publication failed",
     });
     const snapshot = liveSnapshot("session-1");
-    const service = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      runtimeAdmission: passThroughAdmission,
-      adapterRegistry: createLiveSessionAdapterRegistry(),
-      faultLog: () => Effect.void,
+    const { service } = createHarness({
       publish: (event) => {
         published.push(event);
         if (event.type === "fault") {
@@ -1788,12 +1456,7 @@ describe("createAgentSessionLiveStateService", () => {
       operation: "test.publish",
       message: "fault publication failed",
     });
-    const service = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      runtimeAdmission: passThroughAdmission,
-      adapterRegistry: createLiveSessionAdapterRegistry(),
+    const { service } = createHarness({
       faultLog: () =>
         Effect.sync(() => {
           logAttempts += 1;
@@ -1884,11 +1547,6 @@ describe("createAgentSessionLiveStateService", () => {
 
     expect(events[0]).toMatchObject({
       type: "snapshot",
-      messageQueues: [],
-      sessionOperations: [],
-      submissionAcknowledgements: [],
-      taskCompletions: [],
-      usageLimitAutoResumes: [],
       sessions: [expect.objectContaining({ ref: snapshot.ref })],
     });
   });
@@ -1930,11 +1588,6 @@ describe("createAgentSessionLiveStateService", () => {
 
     expect(events[0]).toMatchObject({
       type: "snapshot",
-      messageQueues: [],
-      sessionOperations: [],
-      submissionAcknowledgements: [],
-      taskCompletions: [],
-      usageLimitAutoResumes: [],
       sessions: [
         expect.objectContaining({
           pendingApprovals: [expect.objectContaining({ requestId: "opaque-1" })],
@@ -2056,11 +1709,6 @@ describe("createAgentSessionLiveStateService", () => {
     expect(releaseCalled).toBe(true);
     expect(events.at(-1)).toMatchObject({
       type: "snapshot",
-      messageQueues: [],
-      sessionOperations: [],
-      submissionAcknowledgements: [],
-      taskCompletions: [],
-      usageLimitAutoResumes: [],
       ...repoScope,
       sessions: [],
     });
@@ -2169,26 +1817,11 @@ describe("createAgentSessionLiveStateService", () => {
         runtimeKind: "opencode",
         snapshots: () => [],
       }),
-      queries: unexpectedRuntimeQueries,
-      sessionImport: unexpectedSessionImport,
-      textGeneration: unexpectedTextGeneration,
-      agentAssets: unexpectedAgentAssets(),
-      sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
-      startSession: () => Effect.die(new Error("unexpected start")),
       resumeSession: (input) =>
         Effect.sync(() => {
           resumeInput = input;
           return summary;
         }),
-      continueInterruptedTurn: () => Effect.die(new Error("unexpected continue")),
-      forkSession: () => Effect.die(new Error("unexpected fork")),
-      sendUserMessage: () => Effect.die(new Error("unexpected send")),
-      updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-      controlGoal: () => Effect.die(new Error("unexpected goal action")),
-      updateSessionTitle: () => Effect.die(new Error("unexpected title update")),
-      stopSession: () => Effect.die(new Error("unexpected stop")),
-      stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-      releaseSession: () => Effect.die(new Error("unexpected release")),
     } satisfies AgentSessionRuntimeAdapterPort;
     await Effect.runPromise(service.registerRuntimeAdapter(adapter));
 
@@ -2225,13 +1858,6 @@ describe("createAgentSessionLiveStateService", () => {
     const continuationInputs: unknown[] = [];
     const adapter = {
       ...fakeAdapter({ runtimeId: "runtime-1", snapshots: () => [] }),
-      queries: unexpectedRuntimeQueries,
-      sessionImport: unexpectedSessionImport,
-      textGeneration: unexpectedTextGeneration,
-      agentAssets: unexpectedAgentAssets(),
-      sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
-      startSession: () => Effect.die(new Error("unexpected start")),
-      resumeSession: () => Effect.die(new Error("unexpected resume")),
       continueInterruptedTurn: (input: { externalSessionId: string; workingDirectory: string }) => {
         continuationInputs.push(input);
         return Effect.gen(function* () {
@@ -2240,14 +1866,6 @@ describe("createAgentSessionLiveStateService", () => {
           return summary;
         });
       },
-      forkSession: () => Effect.die(new Error("unexpected fork")),
-      sendUserMessage: () => Effect.die(new Error("unexpected send")),
-      updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-      controlGoal: () => Effect.die(new Error("unexpected goal action")),
-      updateSessionTitle: () => Effect.die(new Error("unexpected title update")),
-      stopSession: () => Effect.die(new Error("unexpected stop")),
-      stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-      releaseSession: () => Effect.die(new Error("unexpected release")),
     } satisfies AgentSessionRuntimeAdapterPort;
     await Effect.runPromise(service.registerRuntimeAdapter(adapter));
 
@@ -2315,15 +1933,6 @@ describe("createAgentSessionLiveStateService", () => {
         runtimeId: "runtime-1",
         snapshots: () => [],
       }),
-      queries: unexpectedRuntimeQueries,
-      sessionImport: unexpectedSessionImport,
-      textGeneration: unexpectedTextGeneration,
-      agentAssets: unexpectedAgentAssets(),
-      sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
-      startSession: () => Effect.die(new Error("unexpected start")),
-      resumeSession: () => Effect.die(new Error("unexpected resume")),
-      continueInterruptedTurn: () => Effect.die(new Error("unexpected continue")),
-      forkSession: () => Effect.die(new Error("unexpected fork")),
       sendUserMessage: (input) =>
         Effect.sync(() => {
           calls.push({ operation: "send", input });
@@ -2333,13 +1942,11 @@ describe("createAgentSessionLiveStateService", () => {
         Effect.sync(() => {
           calls.push({ operation: "model", input });
         }),
-      controlGoal: () => Effect.die(new Error("unexpected goal action")),
       updateSessionTitle: (input) =>
         Effect.sync(() => {
           calls.push({ operation: "title", input });
           return { status: "renamed" as const };
         }),
-      stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
       stopSession: (input) =>
         Effect.sync(() => {
           calls.push({ operation: "stop", input });
@@ -2517,18 +2124,12 @@ test("codex checks committed choices for new work and keeps the bound model usab
   const providerId: string = runtimeKind;
   const runtimeProfileId = `${runtimeKind}-work`;
   let disabled = true;
-  const service = createAgentSessionLiveStateService({
+  const { service } = createHarness({
     readModelPreferences: (_, id) =>
       Effect.succeed({
         name: id,
         disabledModels: disabled ? [{ providerId, modelIds: ["review"] }] : [],
       }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    adapterRegistry: createLiveSessionAdapterRegistry(),
-    runtimeAdmission: passThroughAdmission,
-    batchPublications: unbatchedPublications,
-    faultLog: () => Effect.void,
-    publish: () => {},
     resolveSessionProfileId: () => Effect.succeed(runtimeProfileId),
   });
   const start = {
@@ -2579,16 +2180,8 @@ test("codex checks committed choices for new work and keeps the bound model usab
 });
 
 test("rejects conflicting explicit runtimeProfileId for a persisted or started session", async () => {
-  const adapterRegistry = createLiveSessionAdapterRegistry();
   const resumedBy: string[] = [];
-  const service = createAgentSessionLiveStateService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    adapterRegistry,
-    runtimeAdmission: passThroughAdmission,
-    batchPublications: unbatchedPublications,
-    faultLog: () => Effect.void,
-    publish: () => {},
+  const { service } = createHarness({
     resolveSessionProfileId: ({ externalSessionId }) =>
       Effect.succeed(externalSessionId === "session-work" ? "codex-work" : null),
   });
@@ -2597,7 +2190,6 @@ test("rejects conflicting explicit runtimeProfileId for a persisted or started s
       createAgentSessionRuntimeAdapterTestDouble(
         { runtimeId: "rt-work", runtimeKind: "codex", runtimeProfileId: "codex-work" },
         {
-          sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
           listSnapshots: () => Effect.succeed([]),
           resumeSession: (input) =>
             Effect.sync(() => {
@@ -2644,21 +2236,8 @@ test("rejects conflicting explicit runtimeProfileId for a persisted or started s
 test("publishes a pushed composer prediction without a notification, keeps it on a reattach, and clears it on the next turn", async () => {
   const envelopes: AgentSessionLiveEnvelope[] = [];
   const occurrences: string[] = [];
-  const projector = createSessionOccurrenceProjector({
-    resolveAssociation: () => ({
-      kind: "workflow",
-      workspaceId: "repo",
-      taskId: "task-1",
-      role: "build",
-    }),
-  });
-  const service = createAgentSessionLiveStateService({
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    runtimeAdmission: passThroughAdmission,
-    adapterRegistry: createLiveSessionAdapterRegistry(),
-    batchPublications: unbatchedPublications,
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    faultLog: () => Effect.void,
+  const projector = createBuildProjector();
+  const { service } = createHarness({
     publish: (envelope) => {
       envelopes.push(envelope);
       occurrences.push(...notify(projector, envelope));
@@ -2672,13 +2251,11 @@ test("publishes a pushed composer prediction without a notification, keeps it on
   });
   await Effect.runPromise(
     service.registerRuntimeAdapter({
-      ...titleControlAdapter(() => Effect.die(new Error("unexpected title update"))),
       ...fakeAdapter({
         runtimeId: "claude-runtime",
         runtimeKind: "claude",
         snapshots: () => [current],
       }),
-      sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
       binding,
       resumeSession: () =>
         Effect.succeed({

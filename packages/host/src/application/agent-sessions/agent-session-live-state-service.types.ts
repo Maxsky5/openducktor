@@ -61,16 +61,10 @@ import type {
   AgentSessionLiveEnvelopePublisher,
   AgentSessionLiveFaultLogger,
 } from "./agent-session-live-envelope";
-import type { LiveStateCoordinator } from "./live-state-coordinator";
 import type { ProcessStartAdmissionPort } from "../../ports/process-start-admission-port";
 import type { RuntimeAdmissionPort } from "../../ports/runtime-admission-port";
 import type { SessionProfileIdLookup } from "./session-profile-resolver";
 
-/**
- * The methods of the live state that server use cases call. The live state belongs to the runner,
- * so the server reaches it through runner operations. Runner services, such as runtime adapters
- * and the approval policy, use the other methods in the runner.
- */
 /**
  * The role policy that a start, fork, or resume of a workflow session binds to its session on the
  * runner. A resume without it keeps the policy that the session has.
@@ -86,6 +80,11 @@ type WithRolePolicy<Control> = Control extends (
   ? (input: Input & AgentSessionRolePolicyOption) => Effect.Effect<Success, Failure>
   : never;
 
+/**
+ * The methods of the live state that server use cases call. The live state belongs to the runner,
+ * so the server reaches it through runner operations. Runner services, such as runtime adapters
+ * and the approval policy, use the other methods in the runner.
+ */
 export type AgentSessionLiveControlPort = Omit<
   AgentSessionLiveStateService,
   | "startSession"
@@ -316,8 +315,6 @@ export type CreateAgentSessionLiveStateServiceInput = {
   readonly batchPublications: <A, E>(publications: Effect.Effect<A, E>) => Effect.Effect<A, E>;
   /** Feeds each live change to the live observers of the runner: approvals and auto-resume. */
   readonly observeWorkflowInput?: (envelope: AgentSessionLiveEnvelope) => void;
-  readonly coordinator?: LiveStateCoordinator;
-  readonly liveSequence?: { value: number };
   /** Runs after a runtime adapter registers and restores its sessions. It must not block. */
   readonly onRuntimeRegistered?: (adapter: AgentSessionLiveAdapterPort) => void;
 };

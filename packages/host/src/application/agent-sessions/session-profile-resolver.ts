@@ -79,9 +79,7 @@ const probeAdapterAncestors = (
     const visited = new Set([ref.externalSessionId]);
     let liveOnStart = false;
     for (let isStart = true; ; isStart = false) {
-      const snapshot = yield* adapter
-        .readSnapshot(ref)
-        .pipe(Effect.catch(() => Effect.succeed({ type: "missing" as const, ref })));
+      const snapshot = yield* adapter.readSnapshot(ref);
       if (isStart) {
         liveOnStart = snapshot.type === "live";
       } else {
@@ -173,9 +171,7 @@ export const createSessionProfileResolver = ({
 
       if (!liveProbe.probeParents) {
         for (const adapter of candidates) {
-          const read = yield* adapter
-            .readSnapshot(startRef)
-            .pipe(Effect.orElseSucceed(() => ({ type: "missing" as const })));
+          const read = yield* adapter.readSnapshot(startRef);
           if (read.type === "live") return adapter.binding.runtimeProfileId;
         }
         return null;

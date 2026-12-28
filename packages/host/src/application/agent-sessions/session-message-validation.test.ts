@@ -1,3 +1,4 @@
+import { operationPolicyStub } from "./test-support/operation-policy-stub";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { inMemoryQueuePersistence } from "./test-support/in-memory-queue-persistence";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
@@ -81,7 +82,6 @@ const setup = (
   let foregroundTurnActive: boolean | undefined;
   let statusUnavailableReason: string | undefined;
   const native = { sends: 0, models: 0 };
-  let readCount = 0;
   const waiting = Promise.withResolvers<void>();
   const live = (): AgentSessionLiveSnapshot => {
     if (readLiveSnapshot) return { ...readLiveSnapshot(), model: savedModel };
@@ -144,7 +144,7 @@ const setup = (
       read: () =>
         Effect.sync(() => {
           activity = activities.shift() ?? activity;
-          if (++readCount === 2) waiting.resolve();
+          waiting.resolve();
           return attached
             ? { type: "live" as const, session: live() }
             : { type: "missing" as const, ref: recipient };
@@ -230,18 +230,10 @@ const setup = (
       agentSessionUpdateModel: () => Effect.succeed(true),
       applyStartEvent: unexpected,
     },
-    repositoryPolicy: {
-      run: (_ref, _op, work) => work,
-      runSend: (_ref, work) => work,
-      prepareForkSource: () => Effect.die(new Error("unexpected fork source read")),
+    repositoryPolicy: operationPolicyStub({
       prepareDelivery: () => Effect.void,
       prepareSend: Effect.succeed,
-      prepareResume: unexpected,
-      prepareModelUpdate: unexpected,
-      recordAcceptedMessage: unexpected,
-      recordAcceptedGoal: unexpected,
-      validateRef: unexpected,
-    },
+    }),
   });
   const delivery = createAgentMessageDeliveryService({
     persistence: inMemoryQueuePersistence(),
@@ -412,22 +404,7 @@ describe("message delivery uses prepared session settings", () => {
   test("editing a queued message needs no catalog and stores no model", async () => {
     const h = setup("opencode");
     h.setActivity("running");
-    Effect.runSync(
-      h.delivery.observeChanges([
-        {
-          type: "session_upsert",
-          session: {
-            ref: h.target,
-            title: "Session",
-            activity: "running",
-            startedAt: "2026-10-13T12:00:00Z",
-            pendingApprovals: [],
-            pendingQuestions: [],
-            contextUsage: null,
-          },
-        },
-      ]),
-    );
+    Effect.runSync(h.delivery.observeChanges([{ type: "session_upsert", session: h.live() }]));
     try {
       await Effect.runPromise(
         h.delivery.submit({
@@ -727,7 +704,7 @@ describe("explicit settings ordering", () => {
   test.each(["waiting_for_question", "waiting_for_permission"] as const)(
     "keeps settings pending when the runtime read changes to %s",
     async (activity) => {
-      const h = setup("opencode", Effect.succeed(settingsCatalog), ["running", activity]);
+      const h = setup("opencode", Effect.succeed(settingsCatalog), [activity]);
       let settled = false;
       const updating = Effect.runPromise(
         h.commands.updateSessionModel({ ...h.target, model: selection("next") }),

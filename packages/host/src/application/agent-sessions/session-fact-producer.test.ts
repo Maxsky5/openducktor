@@ -316,19 +316,14 @@ const setup = () => {
     producer,
     activity: () => facts.flatMap((fact) => (fact.kind === "session_activity" ? [fact.atMs] : [])),
     observe,
-    transcript: (
-      event: EventInput,
-      at: number,
-      provenance: "baseline" | "live" = "live",
-      sessionRef = ref,
-    ) =>
+    transcript: (event: EventInput, at: number, provenance: "baseline" | "live" = "live") =>
       observe(
         {
           type: "transcript_event",
           event: {
             ...event,
-            sessionRef,
-            externalSessionId: sessionRef.externalSessionId,
+            sessionRef: ref,
+            externalSessionId: ref.externalSessionId,
             timestamp: new Date(at).toISOString(),
           },
         },

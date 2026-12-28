@@ -373,8 +373,7 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
         }
         const attemptId = globalThis.crypto.randomUUID();
         const result = Deferred.makeUnsafe<AgentAssetMcpSignInResult>();
-        const attempt = { key, result };
-        attempts.set(attemptId, attempt);
+        attempts.set(attemptId, { key, result });
         // A finished outcome stays readable for a while, so a client that lost the reply can ask
         // again.
         dependencies.runInBackground(
@@ -385,7 +384,7 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
             Effect.andThen(Effect.sleep(SIGN_IN_RESULT_RETENTION)),
             Effect.andThen(
               Effect.sync(() => {
-                if (attempts.get(attemptId) === attempt) attempts.delete(attemptId);
+                attempts.delete(attemptId);
               }),
             ),
           ),

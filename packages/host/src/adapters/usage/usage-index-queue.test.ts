@@ -16,6 +16,8 @@ const input = (
   timeZone: "UTC",
   runtimes,
   enabledRuntimes,
+  sourceIds: [],
+  enabledSourceIds: [],
   enabledSources: [],
   range: { start: null, end: "2026-11-01" },
   workspaces: [],
@@ -338,7 +340,7 @@ describe("createUsageIndexQueue", () => {
     queue.read(2, input(["claude"], ["claude", "codex"]));
     await readStarted.promise;
     // Saving unrelated settings notifies the same runtime set and must not disrupt the read.
-    queue.setEnabledRuntimes(["codex", "claude"]);
+    queue.setEnabledRuntimes(["codex", "claude"], []);
     expect([...readCalls, ...calls]).toEqual(["read:claude+codex"]);
 
     queue.setEnabledRuntimes(["claude"]);

@@ -1,3 +1,4 @@
+import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   type AgentSessionLiveSnapshot,
@@ -77,22 +78,7 @@ const createResolver = ({
     workspaceSettings: {
       getLocalRepoConfig: (workspaceId) =>
         workspaceId === "repo"
-          ? Effect.succeed({
-              workspaceId: "repo",
-              workspaceName: "Repo",
-              environment: {},
-              checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-              branchPrefix: "odt",
-              defaultTargetBranch: { remote: "origin", branch: "main" },
-              git: {},
-              hooks: { beforeWorktreeRemoval: [] },
-              actions: { items: [], defaultActionId: null },
-              worktreeCopyPaths: [],
-              promptOverrides: {},
-              promptAppends: {},
-              agentDefaults: {},
-              agentStudioState: { openTaskIds: [] },
-            })
+          ? Effect.succeed(repoConfigFixture())
           : Effect.fail(
               new HostValidationError({
                 field: "workspaceId",

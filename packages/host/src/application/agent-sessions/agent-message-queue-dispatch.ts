@@ -68,15 +68,12 @@ export const createQueuedMessageDispatch = ({
   const { mutate } = persistence;
   const { publish, forgetIfUnused } = registry;
 
-  const steeringBlock = (content: AgentSessionSendContent) =>
-    messageSteeringBlock(content, dependencies.steeringAvailability);
-
   const steer = (
     content: AgentSessionSendContent,
     options?: AgentSessionSendOptions,
   ): Effect.Effect<SteerOutcome> =>
     Effect.gen(function* () {
-      const blocked = yield* steeringBlock(content);
+      const blocked = yield* messageSteeringBlock(content, dependencies.steeringAvailability);
       const working = conditions.isWorking(agentSessionRefKey(content));
       if (working && blocked) return { kind: "blocked", error: blocked } as const;
       return yield* sendOutcome(

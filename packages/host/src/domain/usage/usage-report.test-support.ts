@@ -10,7 +10,6 @@ export const emptyUsageFigures = (
   range,
   granularity: "day",
   periodBounds: usagePeriods(range.start, range.end, "day"),
-  withoutHistory: [],
   issues: [],
   byRuntime: [],
   periods: [],

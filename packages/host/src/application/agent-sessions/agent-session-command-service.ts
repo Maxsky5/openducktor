@@ -46,6 +46,7 @@ import type { SessionGoalRules } from "./session-goal-rules";
 import { createSessionGoalCommands } from "./session-goal-commands";
 import { sessionGoalCommandOf } from "./session-message-system-command";
 import { createSessionCommandReadiness } from "./session-command-readiness";
+import { sessionChanges } from "./agent-message-session-conditions";
 import { createSessionStop } from "./session-stop";
 import type { RuntimeHandoffFactory } from "./runtime-handoff-command";
 import type { SessionLaunchSendOptions } from "../../ports/session-launch-runtime-port";
@@ -182,9 +183,7 @@ export const createAgentSessionCommandService = ({
       }).pipe(
         Effect.andThen(
           Effect.forEach(
-            envelope.type === "snapshot"
-              ? envelope.sessions.map((session) => ({ type: "session_upsert" as const, session }))
-              : [envelope],
+            sessionChanges(envelope),
             (value) => {
               const observation = owner.observe(value);
               return observation
@@ -216,33 +215,30 @@ export const createAgentSessionCommandService = ({
       use: (prepared: AgentSessionControlForkInput) => Effect.Effect<A, E>,
     ) =>
       owner.supervise(
-        Effect.gen(function* () {
-          const source = input;
-          return yield* owner.withRootLock(
-            source,
-            Effect.gen(function* () {
-              const accepted = yield* policyFor(input.sessionScope).prepareForkSource(source);
-              if (!accepted.model)
-                return yield* new HostValidationError({
-                  field: "model",
-                  message:
-                    "The source session has no accepted model settings. Select its model before forking.",
-                });
-              return yield* use({
-                runnerId: input.runnerId,
-                workspaceId: input.workspaceId,
-                runtimeKind: input.runtimeKind,
-                workingDirectory: input.workingDirectory,
-                sourceWorkingDirectory: input.workingDirectory,
-                parentExternalSessionId: input.externalSessionId,
-                sessionScope: input.sessionScope,
-                forkPoint: input.forkPoint,
-                model: accepted.model,
-                systemPrompt: "",
+        owner.withRootLock(
+          input,
+          Effect.gen(function* () {
+            const accepted = yield* policyFor(input.sessionScope).prepareForkSource(input);
+            if (!accepted.model)
+              return yield* new HostValidationError({
+                field: "model",
+                message:
+                  "The source session has no accepted model settings. Select its model before forking.",
               });
-            }),
-          );
-        }),
+            return yield* use({
+              runnerId: input.runnerId,
+              workspaceId: input.workspaceId,
+              runtimeKind: input.runtimeKind,
+              workingDirectory: input.workingDirectory,
+              sourceWorkingDirectory: input.workingDirectory,
+              parentExternalSessionId: input.externalSessionId,
+              sessionScope: input.sessionScope,
+              forkPoint: input.forkPoint,
+              model: accepted.model,
+              systemPrompt: "",
+            });
+          }),
+        ),
       ),
     startSession: (input: Parameters<typeof runtime.startSession>[0]) =>
       owner.supervise(creation.startSession(input)),
@@ -313,21 +309,20 @@ export const createAgentSessionCommandService = ({
       input: AgentSessionResumeIntent & import("@openducktor/core").AgentWorkStartOptions,
     ) =>
       Effect.gen(function* () {
-        const ref = input;
         const policy = policyFor(input.sessionScope);
         const continuesTurn = input.resumeMode === "continue_interrupted_turn";
         return yield* owner.run(
-          ref,
+          input,
           continuesTurn ? "continue" : "reattach",
           completeStartupSession(
             Effect.gen(function* () {
-              const live = yield* continuesTurn ? checkPending(ref) : readAvailableSession(ref);
-              const prepared = yield* policy.prepareResume(ref);
+              const live = yield* continuesTurn ? checkPending(input) : readAvailableSession(input);
+              const prepared = yield* policy.prepareResume(input);
               let model = prepared.input.model;
-              const root = yield* owner.root(ref);
+              const root = yield* owner.root(input);
               const delegated = root.sessionScope.subagent;
               if (delegated && dependencies.prepareSubagent)
-                yield* dependencies.prepareSubagent(ref);
+                yield* dependencies.prepareSubagent(input);
               let systemPrompt = delegated ? SUBAGENT_PROMPT : prepared.input.systemPrompt;
               if (continuesTurn) {
                 model =
@@ -336,7 +331,7 @@ export const createAgentSessionCommandService = ({
                     live.type === "live" ? live.session : undefined,
                   )) ?? undefined;
                 if (!delegated)
-                  systemPrompt = (yield* turnPreparation.context(ref)) ?? systemPrompt;
+                  systemPrompt = (yield* turnPreparation.context(input)) ?? systemPrompt;
               }
               const runtimeInput = {
                 ...prepared.input,
@@ -351,7 +346,7 @@ export const createAgentSessionCommandService = ({
                   try: () => options.assertCurrent?.(),
                   catch: (cause) => toHostOperationError(cause, "session.continue"),
                 });
-                yield* checkPending(ref);
+                yield* checkPending(input);
                 const continued = yield* runtime.continueInterruptedTurn({
                   ...continuationInput,
                   workStartGuard: options.assertCurrent
@@ -359,7 +354,7 @@ export const createAgentSessionCommandService = ({
                     : undefined,
                   onWorkIssued: () => {
                     options.onSent();
-                    dependencies.onInputIssued?.(ref, "continuation");
+                    dependencies.onInputIssued?.(input, "continuation");
                   },
                   onWorkAccepted: options.onAccepted,
                 });
@@ -369,7 +364,7 @@ export const createAgentSessionCommandService = ({
               }
               const resumeOptions = yield* owner.options("reattach");
               return yield* resumeAndSaveSession({
-                ref,
+                ref: input,
                 resume: startupStep(
                   { id: "prepare", label: "Resume session" },
                   runtime.resumeSession({
@@ -395,104 +390,98 @@ export const createAgentSessionCommandService = ({
         );
       }),
     prepareUserMessage: (input: AgentSessionSendContent) =>
-      Effect.gen(function* () {
-        const ref = input;
-        const policy = policyFor(input.sessionScope);
-        return yield* owner.run(
-          ref,
-          "submission",
-          Effect.gen(function* () {
-            yield* requireReadySession(ref);
-            const prepared = yield* policy.prepareSend(ref);
-            const root = yield* owner.root(ref);
-            if (root.sessionScope.subagent) {
-              if (dependencies.prepareSubagent) yield* dependencies.prepareSubagent(ref);
-              return { ...prepared, parts: yield* literalSubagentParts(prepared.parts) };
-            }
-            const goalCommand = yield* sessionGoalCommandOf(prepared.parts);
-            if (goalCommand) yield* goals.requireAllowed(ref, goalCommand, root);
-            return prepared;
-          }),
-          input.submissionId,
-        );
-      }),
+      owner.run(
+        input,
+        "submission",
+        Effect.gen(function* () {
+          const policy = policyFor(input.sessionScope);
+          yield* requireReadySession(input);
+          const prepared = yield* policy.prepareSend(input);
+          const root = yield* owner.root(input);
+          if (root.sessionScope.subagent) {
+            if (dependencies.prepareSubagent) yield* dependencies.prepareSubagent(input);
+            return { ...prepared, parts: yield* literalSubagentParts(prepared.parts) };
+          }
+          const goalCommand = yield* sessionGoalCommandOf(prepared.parts);
+          if (goalCommand) yield* goals.requireAllowed(input, goalCommand, root);
+          return prepared;
+        }),
+        input.submissionId,
+      ),
     sendUserMessage: (input: AgentSessionControlSendInput, options?: SessionLaunchSendOptions) =>
-      Effect.gen(function* () {
-        const ref = input;
-        const policy = policyFor(input.sessionScope);
-        return yield* owner.run(
-          ref,
-          "submission",
-          Effect.gen(function* () {
-            const noticeDelivery = options?.notice ? input.delivery : undefined;
-            const live = yield* requireReadySession(ref, noticeDelivery);
-            const steering =
-              input.delivery === "steer" && live.type === "live" && hasForegroundTurn(live.session);
-            if (input.delivery === "steer" && !steering)
-              return yield* new HostOperationError({
-                operation: "session.steer",
-                message:
-                  "The running turn ended before steering. Send a new message with current context.",
-              });
-            const root = yield* owner.root(ref);
-            const delegated = root.sessionScope.subagent;
-            const content = yield* policy.prepareSend(ref);
-            if (delegated) content.parts = yield* literalSubagentParts(content.parts);
-            if (!steering && !delegated) yield* policy.prepareDelivery(content);
-            const goalCommand =
-              delegated || options?.notice ? null : yield* sessionGoalCommandOf(content.parts);
-            if (goalCommand) return yield* goals.send(content, goalCommand, steering, options);
-            let systemPrompt: string | undefined;
-            if (!steering) {
-              systemPrompt = delegated
-                ? SUBAGENT_PROMPT
-                : ((yield* turnPreparation.context(ref)) ?? content.systemPrompt);
-              if (!delegated && !options?.notice && ref.sessionScope.kind === "repository")
-                systemPrompt = withModelMentionGuidance(systemPrompt, content.parts);
-            }
-            const current = yield* checkPending(ref, noticeDelivery);
-            if (steering && (current.type !== "live" || !hasForegroundTurn(current.session)))
-              return yield* new HostOperationError({
-                operation: "session.steer",
-                message:
-                  "The running turn ended before steering. Send a new message with current context.",
-              });
-            const request: AgentSessionControlSendInput & { notice?: true } = {
-              ...content,
-              ...(delegated && { sessionScope: root.sessionScope }),
-              ...(options?.notice && { notice: true }),
-              delivery: steering ? ("steer" as const) : ("new_turn" as const),
-              systemPrompt,
-            };
-            if (delegated || options?.notice) request.resolvedQuestionRequestIds = [];
-            else if (ref.sessionScope.kind === "workflow" && !steering && current.type === "live") {
-              const questionIds = current.session.pendingQuestions
-                .filter((question) => question.blocking === false)
-                .map((question) => question.requestId);
-              if (questionIds.length > 0) request.resolvedQuestionRequestIds = questionIds;
-            }
-            const accepted = yield* deliverWithOwner(
-              owner,
-              ref,
-              (guard) =>
-                sideChats && !delegated && !options?.notice
-                  ? sideChats.send(request, (prepared) => runtime.sendUserMessage(prepared, guard))
-                  : runtime.sendUserMessage(request, guard),
-              () => {
-                options?.onSent?.();
-                if (!options?.notice) dependencies.onInputIssued?.(ref, "message");
-              },
-            );
-            if (accepted.type === "command_accepted") return accepted;
-            yield* policy
-              .recordAcceptedMessage(ref, accepted)
-              .pipe(Effect.mapError(messageAcceptedFailure(ref, accepted, "record_message")));
-            return accepted;
-          }),
-          input.submissionId,
-          options?.assertCurrent,
-        );
-      }),
+      owner.run(
+        input,
+        "submission",
+        Effect.gen(function* () {
+          const policy = policyFor(input.sessionScope);
+          const noticeDelivery = options?.notice ? input.delivery : undefined;
+          const live = yield* requireReadySession(input, noticeDelivery);
+          const steering =
+            input.delivery === "steer" && live.type === "live" && hasForegroundTurn(live.session);
+          if (input.delivery === "steer" && !steering)
+            return yield* new HostOperationError({
+              operation: "session.steer",
+              message:
+                "The running turn ended before steering. Send a new message with current context.",
+            });
+          const root = yield* owner.root(input);
+          const delegated = root.sessionScope.subagent;
+          const content = yield* policy.prepareSend(input);
+          if (delegated) content.parts = yield* literalSubagentParts(content.parts);
+          if (!steering && !delegated) yield* policy.prepareDelivery(content);
+          const goalCommand =
+            delegated || options?.notice ? null : yield* sessionGoalCommandOf(content.parts);
+          if (goalCommand) return yield* goals.send(content, goalCommand, steering, options);
+          let systemPrompt: string | undefined;
+          if (!steering) {
+            systemPrompt = delegated
+              ? SUBAGENT_PROMPT
+              : ((yield* turnPreparation.context(input)) ?? content.systemPrompt);
+            if (!delegated && !options?.notice && input.sessionScope.kind === "repository")
+              systemPrompt = withModelMentionGuidance(systemPrompt, content.parts);
+          }
+          const current = yield* checkPending(input, noticeDelivery);
+          if (steering && (current.type !== "live" || !hasForegroundTurn(current.session)))
+            return yield* new HostOperationError({
+              operation: "session.steer",
+              message:
+                "The running turn ended before steering. Send a new message with current context.",
+            });
+          const request: AgentSessionControlSendInput & { notice?: true } = {
+            ...content,
+            ...(delegated && { sessionScope: root.sessionScope }),
+            ...(options?.notice && { notice: true }),
+            delivery: steering ? ("steer" as const) : ("new_turn" as const),
+            systemPrompt,
+          };
+          if (delegated || options?.notice) request.resolvedQuestionRequestIds = [];
+          else if (input.sessionScope.kind === "workflow" && !steering && current.type === "live") {
+            const questionIds = current.session.pendingQuestions
+              .filter((question) => question.blocking === false)
+              .map((question) => question.requestId);
+            if (questionIds.length > 0) request.resolvedQuestionRequestIds = questionIds;
+          }
+          const accepted = yield* deliverWithOwner(
+            owner,
+            input,
+            (guard) =>
+              sideChats && !delegated && !options?.notice
+                ? sideChats.send(request, (prepared) => runtime.sendUserMessage(prepared, guard))
+                : runtime.sendUserMessage(request, guard),
+            () => {
+              options?.onSent?.();
+              if (!options?.notice) dependencies.onInputIssued?.(input, "message");
+            },
+          );
+          if (accepted.type === "command_accepted") return accepted;
+          yield* policy
+            .recordAcceptedMessage(input, accepted)
+            .pipe(Effect.mapError(messageAcceptedFailure(input, accepted, "record_message")));
+          return accepted;
+        }),
+        input.submissionId,
+        options?.assertCurrent,
+      ),
     applyGoalAction: goals.applyAction,
     updateSessionModel,
   };

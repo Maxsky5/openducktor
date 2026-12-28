@@ -159,9 +159,7 @@ const openConnection = (path: string): Effect.Effect<Connection, HostOperationEr
       Effect.tapError(() => database.close().pipe(Effect.ignore)),
     );
     yield* execOn(database, USAGE_INDEX_TEMP_TABLES);
-    const opened = createConnection(database);
-    yield* opened.syncNames();
-    return opened;
+    return createConnection(database);
   });
 
 /** Creates the tables, or resets them when the stored format differs. */
@@ -263,8 +261,6 @@ const createConnection = (database: SqliteDatabase) => {
     onRollup: (fraction: number) => void,
   ) =>
     Effect.gen(function* () {
-      // Another host that shares the index can add names that need a price.
-      yield* names.sync();
       const priceDigest = yield* prices.update(pricer);
       const touchedCount = num((yield* values("SELECT COUNT(*) FROM touched"))[0]?.[0]);
       if (!changes.rebuild && touchedCount === 0 && changes.removedSlots.size === 0) return;
@@ -297,9 +293,6 @@ const createConnection = (database: SqliteDatabase) => {
   const snapshot = createUsageIndexSnapshot({ values, run });
 
   return {
-    /** Reads the stored names. */
-    syncNames: () => names.sync(),
-
     isEmpty: () =>
       values("SELECT 1 FROM source LIMIT 1").pipe(Effect.map((rows) => rows.length === 0)),
 
