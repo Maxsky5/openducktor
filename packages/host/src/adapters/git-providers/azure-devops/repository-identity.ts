@@ -35,11 +35,7 @@ export const parseAzureDevOpsRepositoryUrl = (remoteUrl: string): AzureDevOpsRep
     return null;
   }
   if (
-    (parsed.username !== "" &&
-      !(
-        parsed.protocol === "ssh:" &&
-        (parsed.hostname.toLowerCase() !== CLOUD_SSH_HOST || parsed.username === "git")
-      )) ||
+    (parsed.hostname.toLowerCase() === CLOUD_SSH_HOST && !["", "git"].includes(parsed.username)) ||
     parsed.password !== "" ||
     parsed.search !== "" ||
     parsed.hash !== "" ||
