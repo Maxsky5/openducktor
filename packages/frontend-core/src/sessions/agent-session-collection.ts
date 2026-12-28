@@ -81,19 +81,45 @@ export const getAgentSession = (
   return collection.get(agentSessionIdentityKey(identity)) ?? null;
 };
 
+export type AgentSessionCollectionDraft = {
+  get: (identity: AgentSessionIdentity) => AgentSessionState | null;
+  replace: (session: AgentSessionState) => void;
+  remove: (identity: AgentSessionIdentity) => void;
+};
+
+/**
+ * Applies the changes of one pass. The first change copies the collection, and the later changes
+ * use that copy. A pass that changes nothing returns the same collection.
+ */
+export const editAgentSessionCollection = (
+  collection: AgentSessionCollection,
+  edit: (draft: AgentSessionCollectionDraft) => void,
+): AgentSessionCollection => {
+  let copy: Map<string, AgentSessionState> | undefined;
+  edit({
+    get: (identity) => getAgentSession(copy ?? collection, identity),
+    replace: (session) => {
+      const key = agentSessionIdentityKey(session);
+      const current = (copy ?? collection).get(key);
+      if (current && areAgentSessionStatesEquivalent(current, session)) return;
+      copy ??= new Map(collection);
+      copy.set(key, session);
+    },
+    remove: (identity) => {
+      const key = agentSessionIdentityKey(identity);
+      if (!(copy ?? collection).has(key)) return;
+      copy ??= new Map(collection);
+      copy.delete(key);
+    },
+  });
+  return copy ?? collection;
+};
+
 export const replaceAgentSession = (
   collection: AgentSessionCollection,
   session: AgentSessionState,
-): AgentSessionCollection => {
-  const key = agentSessionIdentityKey(session);
-  const current = collection.get(key);
-  if (current === session || (current && areAgentSessionStatesEquivalent(current, session))) {
-    return collection;
-  }
-  const next = new Map(collection);
-  next.set(key, session);
-  return next;
-};
+): AgentSessionCollection =>
+  editAgentSessionCollection(collection, (draft) => draft.replace(session));
 
 export const replaceAgentSessionByIdentity = (
   collection: AgentSessionCollection,
@@ -119,12 +145,5 @@ export const replaceAgentSessionByIdentity = (
 export const removeAgentSession = (
   collection: AgentSessionCollection,
   identity: AgentSessionIdentity,
-): AgentSessionCollection => {
-  const key = agentSessionIdentityKey(identity);
-  if (!collection.has(key)) {
-    return collection;
-  }
-  const next = new Map(collection);
-  next.delete(key);
-  return next;
-};
+): AgentSessionCollection =>
+  editAgentSessionCollection(collection, (draft) => draft.remove(identity));

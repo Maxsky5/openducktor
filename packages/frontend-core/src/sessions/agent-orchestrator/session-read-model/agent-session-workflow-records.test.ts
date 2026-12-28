@@ -7,6 +7,7 @@ import {
   listAgentSessions,
   replaceAgentSession,
 } from "../../agent-session-collection";
+import { countMapCopies } from "../../../test-support/map-copy-count";
 import { createAgentSessionFixture } from "../../../test-support/shared-test-fixtures";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
 import { createSessionMessagesState } from "../support/messages";
@@ -138,6 +139,25 @@ const applyRecordsOnly = ({
   });
 
 describe("agent session workflow records", () => {
+  test("copies the collection once for any number of records", () => {
+    const records = loadedRecords(
+      ...Array.from({ length: 20 }, (_, index) => ({
+        taskId: `task-${index}`,
+        record: record(`external-${index}`),
+      })),
+    );
+    const apply = (current: AgentSessionCollection) =>
+      applyWorkflowSessionRecords({ projected: current, records, associationEvidence: current });
+    let collection = apply(emptyAgentSessionCollection());
+    const copies = countMapCopies(() => {
+      collection = apply(collection);
+    });
+    expect(copies).toBe(1);
+    expect(listAgentSessions(collection).map((session) => session.externalSessionId)).toEqual(
+      records.records.map((entry) => entry.record.externalSessionId),
+    );
+  });
+
   test("restores a historical workflow session when no live runtime session exists", () => {
     const sessions = applyRecordsOnly({
       projected: emptyAgentSessionCollection(),
