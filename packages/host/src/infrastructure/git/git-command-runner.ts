@@ -16,6 +16,8 @@ import { createProcessCommandLaunch } from "../process/process-command-launch";
 import { normalizeProcessEnvironment } from "../process/process-environment";
 
 const execFileAsync = promisify(execFile);
+/** A Git command that writes more than this to stdout or stderr fails. */
+export const GIT_OUTPUT_LIMIT_BYTES = 16 * 1024 * 1024;
 const failedGitCommandSchema = z
   .object({
     stdout: z.union([z.string(), z.instanceof(Buffer)]).optional(),
@@ -43,6 +45,8 @@ export type GitCommandRunner = (
     strictUtf8?: boolean;
     /** Variables that override the host environment for this command. */
     env?: Readonly<Record<string, string>> | undefined;
+    /** Starts no command, and succeeds without output, when the environment has this variable. */
+    unlessEnv?: string;
   },
 ) => Effect.Effect<
   GitCommandResult & {
@@ -221,6 +225,8 @@ const runSpawnedGit = (
     });
     child.on("error", onError);
     child.on("close", onClose);
+    // Git can end before it reads all of its input. The close event reports its exit status.
+    child.stdin.on("error", () => {});
     child.stdin.end(options.stdin);
   });
 export const createDefaultGitRunner = (
@@ -232,6 +238,9 @@ export const createDefaultGitRunner = (
     Effect.gen(function* () {
       const platform = launchOptions.platform ?? process.platform;
       const commandEnv = { ...createGitEnvironment(readEnv(), platform), ...options?.env };
+      if (options?.unlessEnv !== undefined && commandEnv[options.unlessEnv] !== undefined) {
+        return { ok: true, stdout: "", stderr: "", exitCode: 0 };
+      }
       const command = yield* resolveCommand();
       const spawned = options?.stdin !== undefined || options?.onStarted !== undefined;
       if (spawned && options?.strictUtf8) {
@@ -265,7 +274,7 @@ export const createDefaultGitRunner = (
             execFileAsync(launch.command, launch.args, {
               cwd: workingDirectory,
               env: launch.env,
-              maxBuffer: 16 * 1024 * 1024,
+              maxBuffer: GIT_OUTPUT_LIMIT_BYTES,
               encoding: options?.strictUtf8 ? "buffer" : "utf8",
               signal,
               windowsHide: launch.windowsHide,

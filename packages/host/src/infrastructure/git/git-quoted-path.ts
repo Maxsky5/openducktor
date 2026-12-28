@@ -36,3 +36,29 @@ export const headerLinePath = (value: string): string =>
   value.length > 1 && value.startsWith('"') && value.endsWith('"')
     ? unquoteGitPath(value.slice(1, -1))
     : value;
+
+const NAMED_ESCAPES = new Map([...GIT_PATH_ESCAPES].map(([character, byte]) => [byte, character]));
+
+/**
+ * Writes a path as Git does: in C style with quotes when a character needs an escape. `core.quotePath`
+ * decides if a non-ASCII byte needs one.
+ */
+export const quoteGitPath = (value: string, quoteNonAscii: boolean): string => {
+  // oxlint-disable-next-line no-control-regex -- Git escapes control characters in a path.
+  if (!(quoteNonAscii ? /[^ !#-[\]-~]/u : /[\0-\x1f"\\\x7f]/u).test(value)) return value;
+  let quoted = "";
+  for (const character of value) {
+    for (const byte of utf8Encoder.encode(character)) {
+      const named = NAMED_ESCAPES.get(byte);
+      if (named) quoted += `\\${named}`;
+      else if (byte < 0x20 || byte === 0x7f || (byte >= 0x80 && quoteNonAscii)) {
+        quoted += `\\${byte.toString(8).padStart(3, "0")}`;
+      } else if (byte < 0x80) quoted += character;
+      else {
+        quoted += character;
+        break;
+      }
+    }
+  }
+  return `"${quoted}"`;
+};

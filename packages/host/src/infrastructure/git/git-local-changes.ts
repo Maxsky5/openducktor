@@ -9,7 +9,8 @@ import {
   runGit,
   runGitAllowFailure,
 } from "./git-command-runner";
-import { buildFileDiffs, DIFF_PREFIX_OPTIONS } from "./git-diff";
+import { buildFileDiffs } from "./git-diff";
+import { DIFF_PREFIX_OPTIONS } from "./git-diff-header";
 import {
   isUnmergedStatusPair,
   type PorcelainEntry,
