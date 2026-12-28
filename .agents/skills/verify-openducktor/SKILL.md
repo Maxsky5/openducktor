@@ -51,7 +51,7 @@ To load host, CLI, or MCP edits, run `$V stop <run>` and then `$V launch <run>`.
 The first launch of a run copies `$ODT_VERIFY_SEED_DIR`, by default `~/.openducktor-dev`, the config dir of `bun run electron:dev` and `bun run browser:dev`. It refuses the production dir `~/.openducktor`.
 
 - It copies `database.sqlite`, `runner.sqlite`, and `usage-index.sqlite` with SQLite backups through read-only connections, and copies `config.json`, `task-assets`, and `session-html-previews`. It leaves out `worktrees`, `credentials`, `remote-access`, `browser`, `logs`, and backups.
-- The copy keeps the repository, worktree, and session paths, because a transcript loads only from its saved working directory. A workspace with no worktree folder gets `<seed dir>/worktrees/<workspace>`, the folder of the development app, because the host opens a task session only inside it. In the copy, launch turns off remote control, worktree removal when a task closes, the automatic archive of sessions whose pull request merged, and the resume of sessions after a usage limit.
+- The copy keeps the repository, worktree, and session paths, because a transcript loads only from its saved working directory. A workspace with no worktree folder gets `<seed dir>/worktrees/<workspace>`, the folder of the development app, because the host opens a task session only inside it. In the copy, launch turns off remote control, worktree removal when a task closes, the automatic archive of sessions whose pull request merged, and the resume of sessions after a usage limit. It also clears the trust in the shared files of each repository.
 - Launch fails when the seed has fewer than 2 open workspaces with a repository on disk, 1 open task, or 1 workspace session. Then ask the user to add them in the development app, or to give another development config dir.
 - `evidence/seed-summary.txt` records the source and the counts.
 - Like the development app, the run fetches the remotes of the real repositories (`git fetch --prune`) for the Git panel and merge detection. That changes only remote-tracking branches.
@@ -78,7 +78,7 @@ A journey is a script in `scripts/journeys/` that drives one feature like a user
 Each journey starts in a new browser, so no state of an earlier journey stays. After a failure, the browser stays open on the failed page until the next journey, so you can look at it with `$V browser <run> snapshot -i`.
 
 ```sh
-$V journey <run> all             # every journey except onboarding and session-start, about 1 minute
+$V journey <run> all             # every journey except onboarding and session-start, about 2 minutes
 $V journey <run> tasks-kanban    # one journey
 W=pocketfolio $V journey <run> tasks-kanban   # the same journey in another seeded workspace
 ```
@@ -128,6 +128,8 @@ expect_equal "tasks of '$W'" "$((before + 1))" "$(count_tasks)"
 - Steps (`scripts/lib/ui.sh`): `ab <agent-browser args>`, `eval_text <js>`, `open_app <path>`, `press <name>`, `fill_field <label> <text>`, `wait_for <step> <wait args>`, `dismiss_toasts`, and `js_string <value>`. `JS_PAGE_STILL` (before a click), `JS_ALL_STILL` (before a screenshot), and `JS_ENABLED_BUTTON` are conditions for `wait --fn`. `JS_NAME`, `JS_TEXT`, and `JS_FIELD` read names, text, and fields in your own conditions.
 - Data and checks (`scripts/lib/journey.sh` and `odt-verify`): `db_value <sql>`, `sql_string <value>`, `json_value <file> <expression>`, `mcp_call <tool> [json]`, `count_workspaces [id]`, `pick_seeded_workspace`, `open_board <workspace>`, `open_new_task_details <workspace>`, `open_edit_task <title>`, `ensure_scratch_workspace`, `expect_equal <what> <expected> <actual>`, `expect_true <what> <command...>`, `expect_no_error_card`, `snapshot_region_has <file> <region> <text>`, `info`, and `fail`.
 - `press` clicks buttons, also buttons with the role radio, tab, or switch. For another control, such as a menu option, wait for it and for `JS_PAGE_STILL`, then click it with `ab find role <role> click --name <name> --exact`. `toggle_label` in `kanban-label-filter.sh` shows how.
+- The app asks `Do you trust this repository?` when it opens a workspace with shared files. `open_app` and `open_board` answer `Open without trusting`, so no command of a real repository runs. When a script selects a workspace in another way, call `open_without_trusting` after it.
+- A journey starts only when each agent runtime is ready, because a runtime that fails opens Diagnostics over the page. The `FAIL` line names the runtime.
 - A journey that needs special data, such as tasks with labels, picks its workspace with its own SQL and keeps the `W` rule: a `W` that the user set wins.
 - `db_value` prints bare rows with `|` between the values. `$V db` prints a header and columns.
 - Give each new row a unique value, such as a time stamp in a title, so a second try finds its own row. A journey must pass when it runs again in the same run.
@@ -205,6 +207,7 @@ Use Electron only for shell behavior that the web runner does not have. The help
 - `scripts/odt-verify`: every command above. `$V help` prints the usage. It holds the run state, the host lifecycle, the host checks, and the `journey` command.
 - `scripts/lib/seed.sh`: the scratch repository, the seed copy, and the data counts. Update `prepare_copy` when a migration changes `host_settings`, `remote_access_listener`, `remote_access_web_origins`, `tasks.remove_worktree_on_close`, or `workspace_sessions.pull_request_merge_action`, or when `chat.autoResumeAfterUsageLimits` moves in `config.json`.
 - `scripts/lib/ui.sh`: the browser steps of `press`, `fill`, `dismiss-toasts`, `onboard`, and `add-scratch`. Each wait names its step in its `FAIL` line.
+- `scripts/lib/runner.sh`: the second runner of the runner journeys. It starts, stops, and removes it.
 - `scripts/lib/journey.sh`: the checks (`expect_equal`, `expect_true`) and the shared steps of the journeys.
 - `scripts/journeys/<journey>.sh`: one journey each. `odt-verify` sources it with the run paths, the browser steps, and `E`, its evidence folder.
 - `scripts/mcp-call.ts`: the stdio MCP client that `$V mcp` runs.
