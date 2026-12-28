@@ -24,14 +24,12 @@ import { HostInvokeError, type HostCommandInvoke } from "./invoke-utils";
 
 export class HostTerminalClientError extends Error {
   readonly code: TerminalFailure["code"];
-  readonly failure: TerminalFailure;
   override readonly cause: unknown;
 
   constructor(failure: TerminalFailure, cause: unknown) {
     super(failure.message);
     this.name = "HostTerminalClientError";
     this.code = failure.code;
-    this.failure = failure;
     this.cause = cause;
   }
 }

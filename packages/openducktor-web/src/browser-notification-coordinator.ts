@@ -524,10 +524,7 @@ export const createBrowserNotificationCoordinator = ({
   const holdFocusedState = (): void => {
     if (disposed || !channel || focusLock) return;
     const controller = new AbortController();
-    let markReady = (): void => {};
-    const ready = new Promise<void>((resolve) => {
-      markReady = resolve;
-    });
+    const { promise: ready, resolve: markReady } = Promise.withResolvers<void>();
     const current = { controller, release: () => {}, released: Promise.resolve() };
     focusLock = current;
     current.released = locks

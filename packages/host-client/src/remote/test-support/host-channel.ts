@@ -39,10 +39,6 @@ export type FakeHostChannelOptions = {
   taskBoundary?: TaskEventCursor;
   /** Frames that the host sends after each new task lease. */
   initialTaskFrames?(boundary: TaskEventCursor): TaskEventStreamFrame[];
-  /** The protocol that the host selects. The default is the first offered protocol. */
-  selectProtocol?(protocols: string[]): string;
-  /** Closes the socket before it opens. */
-  refuse?(protocols: string[]): boolean;
 };
 
 /** The host end of one fake socket. */
@@ -100,8 +96,6 @@ export const createFakeHostChannel = (options: FakeHostChannelOptions = {}) => {
   const events: FakeHostEvent[] = [];
   const sockets: FakeHostChannelSocket[] = [];
   const requests: HostChannelRequestMessage[] = [];
-  /** The request IDs that clients cancelled, in order. */
-  const cancels: number[] = [];
   const leases = new Map<string, FakeHostChannelSocket>();
   let nextEventId = 0;
 
@@ -203,10 +197,7 @@ export const createFakeHostChannel = (options: FakeHostChannelOptions = {}) => {
       const message = hostChannelClientMessageSchema.parse(
         JSON.parse(new TextDecoder().decode(data)),
       );
-      if (message.type === "cancel") {
-        cancels.push(message.id);
-        return;
-      }
+      if (message.type === "cancel") return;
       const request = message;
       socketRequests.push(request);
       requests.push(request);
@@ -216,12 +207,8 @@ export const createFakeHostChannel = (options: FakeHostChannelOptions = {}) => {
     }, deliverClose);
     later(() => {
       if (client.readyState !== 0) return;
-      if (options.refuse?.(protocols)) {
-        deliverClose();
-        return;
-      }
       client.readyState = 1;
-      client.protocol = options.selectProtocol?.(protocols) ?? protocols[0] ?? "";
+      client.protocol = protocols[0] ?? "";
       sockets.push(host);
       client.onopen?.();
     });
@@ -237,7 +224,6 @@ export const createFakeHostChannel = (options: FakeHostChannelOptions = {}) => {
     sockets,
     /** Every request of every socket, in order. */
     requests,
-    cancels,
     /** Retains a host event and sends it to every socket with open events. */
     emit(envelope: HostEventEnvelope, name = "message"): FakeHostEvent {
       nextEventId += 1;

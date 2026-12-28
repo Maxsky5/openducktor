@@ -123,9 +123,7 @@ test("reads archive impact and forwards explicit worktree removal through the ho
     taskOwners: [{ workspaceId: "workspace", taskId: "task-1", title: "Build the feature" }],
   };
   const archived: WorkspaceSession = {
-    id: "chat",
-    runnerId: RUNNER_ID,
-    runtimeKind: "codex",
+    ...makeDraft(),
     externalSessionId: "native",
     executionTarget: {
       kind: "local_worktree",
@@ -133,14 +131,7 @@ test("reads archive impact and forwards explicit worktree removal through the ho
       branchName: "feature/chat",
       worktreeState: "removed",
     },
-    roleSnapshot: null,
-    selectedModel: null,
-    generatedTitle: null,
-    manualTitle: null,
-    targetBranch: null,
-    createdAt: 1,
-    updatedAt: 1,
-    archivedAt: 2,
+    archivedAt: 2000,
   };
   const client = createHostClient(async (command, args, schema) => {
     calls.push({ command, args });

@@ -163,12 +163,11 @@ export const acquireOpenCodeStandalone = (
             Buffer.from(`opencode:${password}`).toString("base64"),
             "[credential removed]",
           );
-      let resolveReady: (endpoint: string) => void;
-      let rejectReady: (cause: unknown) => void;
-      const readiness = new Promise<string>((resolve, reject) => {
-        resolveReady = resolve;
-        rejectReady = reject;
-      });
+      const {
+        promise: readiness,
+        resolve: resolveReady,
+        reject: rejectReady,
+      } = Promise.withResolvers<string>();
       // The resource can be acquired before the caller starts waiting.
       readiness.catch(() => undefined);
       child.stdin.on("error", (cause) => rejectReady(cause));

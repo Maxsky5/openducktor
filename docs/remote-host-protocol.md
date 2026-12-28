@@ -543,7 +543,7 @@ The host keeps these parts and fields whole:
 
 When the user opens a cut detail, the client reads the full part with `agent_runtime_load_session_tool_part`. Its input is the policy-bound session reference with `partId` and `callId`. The host gives both IDs to the history read of the runtime and returns the matching part. Codex 0.163.0 or later reads only the item of the part from a paginated thread that is not a fork. Each other read loads the full history. A part that is no longer in the history fails with `invalid_input`.
 
-The remote client asks for compact history only from a host with `history.tool_details.v1`. It adds `toolDetails` to each history read when it sends the read on such an admission. An older host does not know the field, so the client reads full history from it. A local client never sends `toolDetails`.
+The remote client asks for compact history. It adds `toolDetails` to each history read, because every host of protocol version 24 has `history.tool_details.v1`. A local client never sends `toolDetails`.
 
 A client can list `history.subagents.v1` in its optional capabilities to read only the subagents of a session. With `content: "subagents"`, `agent_runtime_load_session_history` returns only the messages that hold subagent parts or subagent runs, with only those parts and no text. The Subagents tab and the mobile Subagents sheet use this read for each session of the subagent tree. Without the capability, the client shows only the subagents that it already has and tells the user to update the host.
 

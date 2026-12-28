@@ -666,13 +666,12 @@ export const startTypescriptHostBackendEffect = ({
       shutdownStarted = true;
     };
     let stopPromise: Promise<void> | null = null;
-    let rejectExited: (cause: unknown) => void = () => {};
-    let resolveExited: (exitCode: number) => void = () => {};
     let server: TypescriptHostBackendServer;
-    const exited = new Promise<number>((resolve, reject) => {
-      rejectExited = reject;
-      resolveExited = resolve;
-    });
+    const {
+      promise: exited,
+      resolve: resolveExited,
+      reject: rejectExited,
+    } = Promise.withResolvers<number>();
     const routerInput: Parameters<typeof createNodeEffectHostCommandRouter>[0] = {
       clientVersion: webPackage.version,
       configDirScope,

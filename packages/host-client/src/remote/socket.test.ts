@@ -67,17 +67,29 @@ describe("openRemoteSocket", () => {
     [REMOTE_CONNECTION_HEADER]: "connection-1",
     authorization: `Bearer ${"c".repeat(43)}`,
   };
+  type OpenOptions = {
+    headers?: Readonly<Record<string, string>>;
+    signal?: AbortSignal;
+    onFrame?: (frame: Uint8Array) => void;
+    onClose?: () => void;
+  };
+  const setupRemote = () => {
+    const { sockets, create } = setup();
+    const open = (options: OpenOptions = {}) =>
+      openRemoteSocket(
+        create,
+        TERMINAL_PROTOCOL_SUBPROTOCOL,
+        options.headers ?? headers,
+        options.signal ?? new AbortController().signal,
+        options.onFrame ?? (() => {}),
+        options.onClose ?? (() => {}),
+      );
+    return { sockets, open };
+  };
 
   test("offers the requested protocol and the connection subprotocols", async () => {
-    const { sockets, create } = setup();
-    const pending = openRemoteSocket(
-      create,
-      TERMINAL_PROTOCOL_SUBPROTOCOL,
-      headers,
-      new AbortController().signal,
-      () => {},
-      () => {},
-    );
+    const { sockets, open } = setupRemote();
+    const pending = open();
     const socket = sockets[0];
 
     expect(socket?.protocols).toEqual([
@@ -94,33 +106,17 @@ describe("openRemoteSocket", () => {
   });
 
   test("rejects without a connection header", async () => {
-    const { sockets, create } = setup();
+    const { sockets, open } = setupRemote();
 
-    expect(
-      await rejection(
-        openRemoteSocket(
-          create,
-          TERMINAL_PROTOCOL_SUBPROTOCOL,
-          {},
-          new AbortController().signal,
-          () => {},
-          () => {},
-        ),
-      ),
-    ).toMatchObject({ failure: { code: "connection_expired" } });
+    expect(await rejection(open({ headers: {} }))).toMatchObject({
+      failure: { code: "connection_expired" },
+    });
     expect(sockets).toHaveLength(0);
   });
 
   test("rejects and closes when the host selects another protocol", async () => {
-    const { sockets, create } = setup();
-    const pending = openRemoteSocket(
-      create,
-      TERMINAL_PROTOCOL_SUBPROTOCOL,
-      headers,
-      new AbortController().signal,
-      () => {},
-      () => {},
-    );
+    const { sockets, open } = setupRemote();
+    const pending = open();
     sockets[0]?.open("other");
 
     expect(await rejection(pending)).toMatchObject({ failure: { code: "invalid_protocol" } });
@@ -128,15 +124,8 @@ describe("openRemoteSocket", () => {
   });
 
   test("rejects when the socket closes during setup", async () => {
-    const { sockets, create } = setup();
-    const pending = openRemoteSocket(
-      create,
-      TERMINAL_PROTOCOL_SUBPROTOCOL,
-      headers,
-      new AbortController().signal,
-      () => {},
-      () => {},
-    );
+    const { sockets, open } = setupRemote();
+    const pending = open();
     sockets[0]?.closeFromHost();
 
     expect(await rejection(pending)).toMatchObject({
@@ -145,15 +134,8 @@ describe("openRemoteSocket", () => {
   });
 
   test("rejects when the socket fails during setup", async () => {
-    const { sockets, create } = setup();
-    const pending = openRemoteSocket(
-      create,
-      TERMINAL_PROTOCOL_SUBPROTOCOL,
-      headers,
-      new AbortController().signal,
-      () => {},
-      () => {},
-    );
+    const { sockets, open } = setupRemote();
+    const pending = open();
     sockets[0]?.onerror?.();
     sockets[0]?.closeFromHost();
 
@@ -163,17 +145,10 @@ describe("openRemoteSocket", () => {
   });
 
   test("rejects with the abort reason and closes the socket on abort", async () => {
-    const { sockets, create } = setup();
+    const { sockets, open } = setupRemote();
     const controller = new AbortController();
     const reason = new Error("stopped");
-    const pending = openRemoteSocket(
-      create,
-      TERMINAL_PROTOCOL_SUBPROTOCOL,
-      headers,
-      controller.signal,
-      () => {},
-      () => {},
-    );
+    const pending = open({ signal: controller.signal });
     controller.abort(reason);
 
     expect(await rejection(pending)).toBe(reason);
@@ -181,16 +156,9 @@ describe("openRemoteSocket", () => {
   });
 
   test("delivers binary frames as bytes and ignores text frames", async () => {
-    const { sockets, create } = setup();
+    const { sockets, open } = setupRemote();
     const frames: Uint8Array[] = [];
-    const pending = openRemoteSocket(
-      create,
-      TERMINAL_PROTOCOL_SUBPROTOCOL,
-      headers,
-      new AbortController().signal,
-      (frame) => frames.push(frame),
-      () => {},
-    );
+    const pending = open({ onFrame: (frame) => frames.push(frame) });
     sockets[0]?.open(TERMINAL_PROTOCOL_SUBPROTOCOL);
     await pending;
     sockets[0]?.onmessage?.({ data: new Uint8Array([4, 5]).buffer });
@@ -200,16 +168,9 @@ describe("openRemoteSocket", () => {
   });
 
   test("reports a host close after open and rejects input after the close", async () => {
-    const { sockets, create } = setup();
+    const { sockets, open } = setupRemote();
     const onClose = mock(() => {});
-    const pending = openRemoteSocket(
-      create,
-      TERMINAL_PROTOCOL_SUBPROTOCOL,
-      headers,
-      new AbortController().signal,
-      () => {},
-      onClose,
-    );
+    const pending = open({ onClose });
     sockets[0]?.open(TERMINAL_PROTOCOL_SUBPROTOCOL);
     const connection = await pending;
     sockets[0]?.closeFromHost();
@@ -223,17 +184,10 @@ describe("openRemoteSocket", () => {
   });
 
   test("does not report a close after the caller aborts", async () => {
-    const { sockets, create } = setup();
+    const { sockets, open } = setupRemote();
     const controller = new AbortController();
     const onClose = mock(() => {});
-    const pending = openRemoteSocket(
-      create,
-      TERMINAL_PROTOCOL_SUBPROTOCOL,
-      headers,
-      controller.signal,
-      () => {},
-      onClose,
-    );
+    const pending = open({ signal: controller.signal, onClose });
     sockets[0]?.open(TERMINAL_PROTOCOL_SUBPROTOCOL);
     const connection = await pending;
     controller.abort(new Error("stopped"));

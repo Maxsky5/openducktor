@@ -111,7 +111,7 @@ const historyCommandFields = {
   ...historyFields,
   /**
    * `on_demand` cuts long tool strings and marks the cut details in `detailsOmitted`. A remote
-   * client sends it only to a host with `REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY`.
+   * client always sends it.
    */
   toolDetails: z.literal("on_demand").optional(),
   /**

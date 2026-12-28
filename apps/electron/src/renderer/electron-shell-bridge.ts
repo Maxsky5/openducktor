@@ -34,9 +34,7 @@ export function withElectronNativeTheme(
       await applyTheme(themePreferenceSchema.unwrap().parse(theme));
     },
   };
-  // The host client methods are not enumerable, so a spread would drop them.
-  // SAFETY: The prototype is `client`, so the object has every host client method.
-  return Object.assign(Object.create(client) as HostClient, themed);
+  return { ...client, ...themed };
 }
 
 export class ElectronPreloadBridgeUnavailableError extends Error {

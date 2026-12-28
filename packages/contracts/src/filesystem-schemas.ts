@@ -296,9 +296,11 @@ export const localAttachmentStageInputSchema = z.strictObject({
   mime: z.string().optional(),
   base64Data: z.string(),
 });
+export type LocalAttachmentStageInput = z.infer<typeof localAttachmentStageInputSchema>;
 
 /** A file of a runner that an agent message names. */
 export const localAttachmentPathInputSchema = z.strictObject({
   runnerId: runnerIdSchema,
   path: z.string(),
 });
+export type LocalAttachmentPathInput = z.infer<typeof localAttachmentPathInputSchema>;

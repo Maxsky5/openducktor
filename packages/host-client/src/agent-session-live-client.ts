@@ -3,8 +3,6 @@ import {
   type SessionSnoozeWake,
   sessionSnoozeSetSchema,
   sessionSnoozeWakeSchema,
-} from "@openducktor/contracts";
-import {
   type SubagentStop,
   type SubagentResultResend,
   subagentStopSchema,
@@ -17,22 +15,17 @@ import {
   sideChatDiscardUnusedSchema,
   sideChatUpdateTitleSchema,
   workspaceRefSchema,
-} from "@openducktor/contracts";
-import { type WorkflowLaunchRequest, workflowLaunchRequestSchema } from "@openducktor/contracts";
-import {
+  type WorkflowLaunchRequest,
+  workflowLaunchRequestSchema,
   type AgentGeneratedImageBatch,
   type AgentGeneratedImageBatchInput,
   type AgentGeneratedImageDescribeInput,
   agentGeneratedImageBatchSchema,
   agentGeneratedImageBatchInputSchema,
   agentGeneratedImageDescribeInputSchema,
-} from "@openducktor/contracts";
-import {
   type AgentGeneratedImageReadInput,
   type AgentGeneratedImageReadResult,
   agentGeneratedImageReadInputSchema,
-} from "@openducktor/contracts";
-import {
   type AgentMessageQueueManageInput,
   type AgentMessageQueueManageResult,
   type AgentMessageSubmitInput,
@@ -43,8 +36,6 @@ import {
   agentChatHandoffSendSchema,
   type AgentChatHandoffCheckInput,
   type AgentChatHandoffSendInput,
-} from "@openducktor/contracts";
-import {
   type AgentRepositorySessionStartInput,
   type AgentSessionContextUsage,
   type AgentSessionControlForkInput,
@@ -56,9 +47,7 @@ import {
   type AgentSessionGoalControlInput,
   type AgentSessionStartupResult,
   type AgentSessionControlUpdateModelInput,
-  type AgentSessionLiveListInput,
   type AgentSessionLiveLoadContextInput,
-  type AgentSessionLiveLoadDiffInput,
   type AgentSessionLiveReadInput,
   type AgentSessionLiveReadResult,
   type AgentSessionLiveAttachInput,
@@ -66,12 +55,9 @@ import {
   type AgentSessionLiveAllowDeniedActionInput,
   type AgentSessionLiveReplyApprovalInput,
   type AgentSessionLiveReplyQuestionInput,
-  type AgentSessionLiveSnapshot,
   type AgentSessionLiveSnapshotEnvelope,
-  type AgentWorkflowSessionStartInput,
   type AgentWorkflowSessionForkInput,
   type AgentWorkflowSessionForkResult,
-  type FileDiff,
   agentSessionControlForkInputSchema,
   agentSessionControlReleaseInputSchema,
   agentSessionResumeIntentSchema,
@@ -81,16 +67,13 @@ import {
   agentSessionUsageLimitAutoResumeCancelInputSchema,
   agentSessionGoalControlInputSchema,
   agentSessionControlUpdateModelInputSchema,
-  agentSessionLiveListInputSchema,
   agentSessionLiveLoadContextInputSchema,
-  agentSessionLiveLoadDiffInputSchema,
   agentSessionLiveReadInputSchema,
   agentSessionLiveAttachInputSchema,
   agentSessionLiveRefreshInputSchema,
   agentSessionLiveAllowDeniedActionInputSchema,
   agentSessionLiveReplyApprovalInputSchema,
   agentSessionLiveReplyQuestionInputSchema,
-  agentWorkflowSessionStartInputSchema,
   agentWorkflowSessionForkInputSchema,
 } from "@openducktor/contracts";
 import type { HostCommandInvoke, InvokeOptions } from "./invoke-utils";
@@ -131,14 +114,6 @@ export class HostAgentSessionLiveClient {
 
   async agentSessionWorkflowLaunch(input: WorkflowLaunchRequest) {
     return this.invokeFn("agent_session_workflow_launch", workflowLaunchRequestSchema.parse(input));
-  }
-  async agentSessionWorkflowStart(
-    input: AgentWorkflowSessionStartInput,
-  ): Promise<AgentSessionStartupResult> {
-    return this.invokeFn(
-      "agent_session_workflow_start",
-      agentWorkflowSessionStartInputSchema.parse(input),
-    );
   }
 
   async agentSessionControlResume(
@@ -306,12 +281,6 @@ export class HostAgentSessionLiveClient {
     );
   }
 
-  async agentSessionLiveList(
-    input: AgentSessionLiveListInput,
-  ): Promise<AgentSessionLiveSnapshot[]> {
-    return this.invokeFn("agent_session_live_list", agentSessionLiveListInputSchema.parse(input));
-  }
-
   async agentSessionLiveRead(
     input: AgentSessionLiveReadInput,
   ): Promise<AgentSessionLiveReadResult> {
@@ -333,13 +302,6 @@ export class HostAgentSessionLiveClient {
     return this.invokeFn(
       "agent_session_live_load_context",
       agentSessionLiveLoadContextInputSchema.parse(input),
-    );
-  }
-
-  async agentSessionLiveLoadDiff(input: AgentSessionLiveLoadDiffInput): Promise<FileDiff[]> {
-    return this.invokeFn(
-      "agent_session_live_load_diff",
-      agentSessionLiveLoadDiffInputSchema.parse(input),
     );
   }
 
