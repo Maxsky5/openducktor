@@ -6,6 +6,8 @@ import {
 } from "../../test-support/workflow-role-policy";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { commandPreparationFixture } from "./test-support/command-preparation-fixture";
+import { operationPolicyStub } from "./test-support/operation-policy-stub";
+import { unexpectedTaskDependencies } from "./test-support/unexpected-task-dependencies";
 import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { describe, expect, test } from "bun:test";
 import { hostInvokeFailureSchema, type AgentSessionLiveEnvelope } from "@openducktor/contracts";
@@ -113,36 +115,16 @@ describe("message acceptance through the command and live adapter modules", () =
           ]),
         pauseForStop: () => Effect.void,
         runtime: live,
-        repositoryPolicy: {
-          run: (_ref, _operation, effect) => effect,
-          runSend: (_ref, effect) => effect,
+        repositoryPolicy: operationPolicyStub({
           validateRef: () => Effect.void,
-          prepareForkSource: () => Effect.die(new Error("unexpected fork source read")),
           prepareDelivery: () => Effect.void,
           prepareSend: Effect.succeed,
-          prepareResume: () => Effect.die(new Error("unexpected resume")),
-          prepareModelUpdate: () => Effect.die(new Error("unexpected model update")),
           recordAcceptedMessage: () => {
             records += 1;
             return Effect.fail(failure);
           },
-          recordAcceptedGoal: () => Effect.die(new Error("unexpected goal record")),
-        },
-        taskReader: { getTask: () => Effect.die(new Error("unexpected task read")) },
-        tasks: {
-          agentSessionsList: () => Effect.die(new Error("unexpected task session read")),
-          agentSessionUpsert: () => Effect.die(new Error("unexpected task session write")),
-          agentSessionUpdateModel: () => Effect.die(new Error("unexpected task model write")),
-          applyStartEvent: () => Effect.die(new Error("unexpected task transition")),
-        },
-        taskLifecycle: {
-          acquireLifecycle: () => Effect.die(new Error("unexpected task lifecycle")),
-        },
-        taskSessionStart: {
-          prepare: () => Effect.die(new Error("unexpected task start")),
-          complete: () => Effect.die(new Error("unexpected task completion")),
-        },
-        persistTaskModel: () => Effect.die(new Error("unexpected task model write")),
+        }),
+        ...unexpectedTaskDependencies,
       });
       const sending = Effect.runPromise(
         Effect.result(

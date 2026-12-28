@@ -10,7 +10,6 @@ import {
   isCommandRunning,
   isLiveTerminal,
   markTerminalCloseFailed,
-  markTerminalOverflowed,
   settleCommandRun,
   type TerminalSession,
 } from "./terminal-session";
@@ -140,7 +139,7 @@ export const createTerminalSessionLifecycle = ({
   };
 
   function terminateForOverflow(session: TerminalSession): void {
-    if (!markTerminalOverflowed(session)) return;
+    if (!session.output.markOverflowed()) return;
     applyStreamEvents(
       session,
       session.output.publish({
@@ -253,7 +252,7 @@ export const createTerminalSessionLifecycle = ({
             session.runningCommand = null;
             metadata.changed(session);
           }
-          settleCommandRun(session, (outputTail) => ({ type: "failed", message, outputTail }));
+          settleCommandRun(session, { type: "failed", message });
           return yield* Effect.fail(
             terminalFailure("close_failed", "close", message, terminalId, result.failure),
           );

@@ -219,13 +219,8 @@ export const sourceDocument = (reads: WorkflowLibraryReads, workflowId: string) 
     return versionToDocument((yield* requireLatestVersion(reads, row)).document);
   });
 
-/** The board columns and the transition count of a workflow. */
 type WorkflowOverview = Pick<WorkflowLibraryEntry, "states" | "transitionCount">;
 
-/**
- * The board columns and the transition count of a workflow, for the workflow list. The columns
- * keep board order: Backlog first, Done last. Shared states show their built-in name and colour.
- */
 type DefinitionState = WorkflowDocument["definition"]["states"][number];
 type DefinitionIssueType = WorkflowDocument["definition"]["issueTypes"][number];
 
@@ -240,6 +235,10 @@ export const libraryStateOf = (state: DefinitionState): WorkflowLibraryState => 
 export const issueTypeOf = ({ id, label, icon }: DefinitionIssueType) =>
   icon ? { id, label, icon } : { id, label };
 
+/**
+ * The board columns and the transition count of a workflow, for the workflow list. The columns
+ * keep board order: Backlog first, Done last. Shared states show their built-in name and colour.
+ */
 export const overviewOf = (definition: WorkflowDocument["definition"]): WorkflowOverview => {
   const states = columnOrder(withBuiltinSharedFields(definition).states).map(({ state }) =>
     libraryStateOf(state),
@@ -260,20 +259,10 @@ export const copyOf = (
   return { ...document, definition: { ...document.definition, id, label: name } };
 };
 
-export const nameOf = (
-  workflowId: string,
-  drafts: ReadonlyMap<string, WorkflowDocument>,
-  latest: ReadonlyMap<string, StoredWorkflowVersion>,
-) =>
-  drafts.get(workflowId)?.definition.label ??
-  latest.get(workflowId)?.document.definition.label ??
-  workflowId;
-
 export const importHostState = (reads: WorkflowLibraryReads) =>
   Effect.gen(function* () {
     const [workflows, roles] = yield* Effect.all([reads.workflows(), reads.roles()]);
     const state: WorkflowImportHostState = {
-      builtinWorkflowId: BUILTIN_WORKFLOW_ID,
       customWorkflows: new Map(
         workflows
           .filter((row) => row.deletedAtMs === null)
@@ -297,7 +286,6 @@ export const parseFile = (text: string) => {
   return Effect.fail(invalid(`${parsed.message}${where}`, "text"));
 };
 
-export const joinNames = (names: readonly string[]) => names.join(", ");
 export const openTaskCountText = (count: number) =>
   count === 1 ? "1 open task" : `${count} open tasks`;
 

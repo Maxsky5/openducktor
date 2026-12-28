@@ -114,8 +114,6 @@ export const createWorkspaceSessionArchive = (
               target.workingDirectory,
             );
             yield* dependencies.lifecycle.acquireWorktreeLifecycle([worktreePath]);
-          }
-          if (input.removeWorktree) {
             if (target.kind !== "local_worktree") {
               return yield* new HostValidationError({
                 field: "removeWorktree",

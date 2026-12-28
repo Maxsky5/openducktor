@@ -1,37 +1,13 @@
 import { aggregateUsageReportSchema, type RuntimeKind } from "@openducktor/contracts";
 import { aggregateUsage } from "./aggregate-usage";
 import { describe, expect, test } from "bun:test";
-import { usagePeriods } from "./usage-calendar";
 import { EMPTY_USAGE_SUMS, type UsageSums } from "./usage-figure";
 import { type UsageIndexFigures, usageReport } from "./usage-report";
+import { emptyUsageFigures } from "./usage-report.test-support";
 
 const sums = (values: Partial<UsageSums>): UsageSums => ({ ...EMPTY_USAGE_SUMS, ...values });
 
 const ALL: RuntimeKind[] = ["opencode", "codex", "claude"];
-
-/** The figures of a daily range without activity, with the given changes. */
-const figures = (
-  changes: Partial<UsageIndexFigures> = {},
-  range = { start: "2026-11-02", end: "2026-11-04" },
-): UsageIndexFigures => ({
-  resultAtMs: Date.parse("2026-11-21T12:00:00Z"),
-  range,
-  granularity: "day",
-  periodBounds: usagePeriods(range.start, range.end, "day"),
-  withoutHistory: [],
-  issues: [],
-  byRuntime: [],
-  periods: [],
-  byModel: [],
-  byProject: [],
-  projects: [],
-  pricing: {
-    source: "models.dev",
-    updatedAtMs: Date.parse("2026-11-21T08:00:00Z"),
-    failure: null,
-  },
-  ...changes,
-});
 
 const report = (changes: Partial<UsageIndexFigures>, runtimes = ALL) =>
   usageReport({
@@ -42,10 +18,7 @@ const report = (changes: Partial<UsageIndexFigures>, runtimes = ALL) =>
       runtimeKind,
       runtimeProfileNames: [runtimeKind],
     })),
-    figures: figures({
-      withoutHistorySources: changes.withoutHistory ?? [],
-      ...changes,
-    }),
+    figures: emptyUsageFigures(changes),
   });
 
 describe("usageReport", () => {
@@ -115,7 +88,7 @@ describe("usageReport", () => {
 
   test("labels projects without paths and merges a model across runtimes", () => {
     const result = report({
-      withoutHistory: ["opencode"],
+      withoutHistorySources: ["opencode"],
       byModel: [
         {
           runtime: "claude",

@@ -43,8 +43,6 @@ export const sharedFilesTrustOf = (
     : "trusted";
 };
 
-export type { SharedFilesTrustChange };
-
 /**
  * The trust record of the checkout at `repoPath` after `change`. The runner store applies it in
  * the transaction that changes the record.

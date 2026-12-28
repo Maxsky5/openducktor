@@ -2,25 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { knownRuntimeKindValues, type RuntimeKind } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createUsagePricer } from "../../domain/usage/usage-pricing";
-import type { UsageIndexFigures } from "../../domain/usage/usage-report";
+import { emptyUsageFigures } from "../../domain/usage/usage-report.test-support";
 import { HostOperationError } from "../../effect/host-errors";
 import { createUsageIndexQueue } from "./usage-index-queue";
 import type { UsageIndexReadInput, UsageIndexReply } from "./usage-worker-protocol";
 
-const FIGURES: UsageIndexFigures = {
-  resultAtMs: 0,
-  range: { start: "2026-11-01", end: "2026-11-01" },
-  granularity: "day",
-  periodBounds: [],
-  withoutHistory: [],
-  issues: [],
-  byRuntime: [],
-  periods: [],
-  byModel: [],
-  byProject: [],
-  projects: [],
-  pricing: { source: "models.dev", updatedAtMs: null, failure: null },
-};
+const FIGURES = emptyUsageFigures();
 
 const input = (
   runtimes: readonly RuntimeKind[],

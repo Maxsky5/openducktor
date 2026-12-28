@@ -18,7 +18,7 @@ export const createNodeWorkspaceStorageRemoval = ({
 }: {
   removeWorkspaceQueueAttachments: WorkspaceStoragePort["removeWorkspaceQueueAttachments"];
   taskAssets: Pick<WorkspaceStoragePort, "removeWorkspaceTaskAssets">;
-  azureDevOpsConnection: AzureDevOpsConnectionPort | undefined;
+  azureDevOpsConnection: AzureDevOpsConnectionPort;
   gitlabConnection: Pick<GitlabConnectionPort, "release">;
   browserService: Pick<BrowserService, "removeWorkspace">;
   sessionHtmlPreviewStore: Pick<SessionHtmlPreviewStorePort, "removeWorkspace">;
@@ -26,17 +26,6 @@ export const createNodeWorkspaceStorageRemoval = ({
   removeWorkspaceQueueAttachments,
   removeWorkspaceTaskAssets: taskAssets.removeWorkspaceTaskAssets,
   removeWorkspaceCredentials: (repoConfig, repoPaths) => {
-    if (!azureDevOpsConnection) {
-      const provider = repoConfig.git.provider;
-      if (provider?.id !== "azure_devops") return Effect.void;
-      return Effect.fail(
-        new HostOperationError({
-          operation: "workspace.removeWorkspace.credentials",
-          message:
-            "Azure DevOps credential cleanup is unavailable. Retry workspace removal after restarting the host.",
-        }),
-      );
-    }
     return azureDevOpsConnection.removeWorkspaceCredentials(repoConfig, repoPaths).pipe(
       Effect.mapError(
         (cause) =>

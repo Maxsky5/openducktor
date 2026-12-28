@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { expect } from "bun:test";
+import { expect, onTestFinished } from "bun:test";
 import type {
   WorkflowDocument,
   WorkflowDraftWrite,
@@ -89,12 +89,10 @@ export const withDesignState = (document: WorkflowDocument): WorkflowDocument =>
   },
 });
 
-/**
- * The harness with the helpers of the library service tests. The caller cleans up `harness` after
- * each test.
- */
+/** The harness with the helpers of the library service tests. The end of the test cleans it up. */
 export const createWorkflowLibraryTestKit = async () => {
   const { database: harness, ...library } = await createWorkflowLibraryHarness();
+  onTestFinished(() => harness.cleanup());
   const { service, running, movedPublications, libraryEvents, draftWrites, insertTask } = library;
   const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
   /** Runs at a clock that stays at time 0, so every write falls in the same millisecond. */
@@ -125,6 +123,14 @@ export const createWorkflowLibraryTestKit = async () => {
       database.close();
     }
   };
+  /** A new workflow whose draft binds a role. */
+  const draftWithRole = async (roleId: string) => {
+    const { workflowId } = await run(service.create({ name: "Design flow" }));
+    const { document } = await run(service.document({ workflowId }));
+    document.definition.roles.push({ id: roleId, writes: [] });
+    await run(service.saveDraft({ workflowId, document }));
+    return workflowId;
+  };
   /** A published workflow with a `design` state, and its draft without that state. */
   const publishedWithDraft = async () => {
     const { workflowId } = await run(service.create({ name: "Design flow" }));
@@ -152,6 +158,7 @@ export const createWorkflowLibraryTestKit = async () => {
     insertTask,
     deleteTask,
     taskVersion,
+    draftWithRole,
     publishedWithDraft,
   };
 };

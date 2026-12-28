@@ -18,11 +18,7 @@ export const applyAgentStudioStateAction = (
       activeTask && !state.openTaskIds.includes(activeTask.taskId)
         ? [...state.openTaskIds, activeTask.taskId]
         : state.openTaskIds;
-    const nextState: WorkspaceAgentStudioState = { openTaskIds };
-    if (activeTask) {
-      nextState.activeTask = activeTask;
-    }
-    return nextState;
+    return activeTask ? { openTaskIds, activeTask } : { openTaskIds };
   }
 
   const baseIds = new Set(action.baseOpenTaskIds);
@@ -43,9 +39,5 @@ export const applyAgentStudioStateAction = (
           ? state.activeTask
           : { taskId: action.activeTaskId }
         : undefined;
-  const nextState: WorkspaceAgentStudioState = { openTaskIds };
-  if (activeTask) {
-    nextState.activeTask = activeTask;
-  }
-  return nextState;
+  return activeTask ? { openTaskIds, activeTask } : { openTaskIds };
 };

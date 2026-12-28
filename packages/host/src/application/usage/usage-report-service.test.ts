@@ -9,7 +9,7 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createDefaultGlobalConfig } from "../../config/global-config";
-import { usagePeriods } from "../../domain/usage/usage-calendar";
+import { emptyUsageFigures } from "../../domain/usage/usage-report.test-support";
 import { HostOperationError } from "../../effect/host-errors";
 import type {
   UsageIndexPort,
@@ -65,13 +65,13 @@ type WorkspaceFixture = {
   worktreeBasePath?: string;
 };
 
-/** The catalog entry of a workspace fixture, with its checkout on the test runner. */
 const testWorktreeBases = createTestWorktreeBases({
   defaultWorktreeBasePath: (workspaceId) => `/home/u/.odt/worktrees/${workspaceId}`,
   resolveConfiguredPath: (value) => value,
   join: (...parts) => parts.join("/"),
 });
 
+/** The catalog entry of a workspace fixture, with its checkout on the test runner. */
 const toCatalogRepo = ({ repoPath, worktreeBasePath, ...workspace }: WorkspaceFixture) => ({
   ...workspace,
   checkouts: [
@@ -130,24 +130,7 @@ const createHarness = (
       read: (input) => {
         reads.push(input);
         const range = { start: input.range.start ?? "2026-09-19", end: input.range.end };
-        return Effect.succeed({
-          resultAtMs: Date.parse("2026-11-21T12:00:00Z"),
-          range,
-          granularity: "day",
-          periodBounds: usagePeriods(range.start, range.end, "day"),
-          withoutHistory: [],
-          issues: [],
-          byRuntime: [],
-          periods: [],
-          byModel: [],
-          byProject: [],
-          projects: [],
-          pricing: {
-            source: "models.dev",
-            updatedAtMs: Date.parse("2026-11-21T08:00:00Z"),
-            failure: null,
-          },
-        });
+        return Effect.succeed(emptyUsageFigures({}, range));
       },
     }),
     resolveSources: (profiles) => Effect.succeed(stubUsageSources(profiles)),
@@ -385,11 +368,7 @@ describe("createUsageReportService", () => {
             }),
           ),
       },
-      worktreeBases: createTestWorktreeBases({
-        defaultWorktreeBasePath: (workspaceId) => `/home/u/.odt/worktrees/${workspaceId}`,
-        resolveConfiguredPath: (value) => value,
-        join: (...parts) => parts.join("/"),
-      }),
+      worktreeBases: testWorktreeBases,
       taskOwnership: {
         listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]),
       },

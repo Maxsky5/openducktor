@@ -1,13 +1,13 @@
 import type { AgentSessionControlSummary, WorkspaceSession } from "@openducktor/contracts";
 import { isSameSelection } from "@openducktor/core";
 import { Effect } from "effect";
-import type { HostError } from "../../effect/host-errors";
-import type { TaskStoreError } from "../../ports/task-repository-ports";
 import type {
   WorkspaceSessionStorePort,
   WorkspaceSessionStoreRef,
 } from "../../ports/workspace-session-store-port";
 import type { SessionMcpService } from "../agent-assets/session-mcp-service";
+import type { WorkspaceSessionUpdatedPublisher } from "./workspace-session-persistence-callbacks";
+import { storeEffect } from "./workspace-session-store-effect";
 
 export const buildPreparedWorkspaceResume = <
   Prepared extends {
@@ -23,7 +23,6 @@ export const buildPreparedWorkspaceResume = <
   known,
   sessionMcp,
   store,
-  storeEffect,
   publishUpdated,
   markCodexTitlePending,
   markCodexTitleHandled,
@@ -32,11 +31,7 @@ export const buildPreparedWorkspaceResume = <
   known: { readonly ref: WorkspaceSessionStoreRef; readonly session: WorkspaceSession } | null;
   sessionMcp: Pick<SessionMcpService, "resolveLenient">;
   store: WorkspaceSessionStorePort;
-  storeEffect: <A>(effect: Effect.Effect<A, TaskStoreError>) => Effect.Effect<A, HostError>;
-  publishUpdated: (
-    workspaceId: string,
-    session: WorkspaceSession,
-  ) => Effect.Effect<void, HostError>;
+  publishUpdated: WorkspaceSessionUpdatedPublisher;
   markCodexTitlePending: () => void;
   markCodexTitleHandled: () => void;
 }) =>

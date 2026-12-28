@@ -1,5 +1,9 @@
 import type { RunnerConnection } from "../../ports/runner-registry-port";
-import type { RuntimeProfileId, WorkspaceSessionExternal } from "@openducktor/contracts";
+import type {
+  RuntimeKind,
+  RuntimeProfileId,
+  WorkspaceSessionExternal,
+} from "@openducktor/contracts";
 import type { Deferred, Effect, Fiber } from "effect";
 import type { JSONType } from "zod";
 import type { HostError } from "../../effect/host-errors";
@@ -24,7 +28,7 @@ export type WorkspaceSessionImportCatalog = {
   runnerId: string;
   connection: RunnerConnection | null;
   workspaceId: string;
-  runtimeKind: string;
+  runtimeKind: RuntimeKind;
   runtimeProfileId: RuntimeProfileId;
   /** The canonical checkout folder of the workspace, for the worktree reads of discovery. */
   repoPath: string;

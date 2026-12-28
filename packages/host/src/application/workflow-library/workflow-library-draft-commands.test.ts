@@ -1,29 +1,17 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   WORKFLOW_DRAFT_STALE_REASON,
   WORKFLOW_NOT_FOUND_REASON,
   type WorkflowDocument,
 } from "@openducktor/contracts";
 import { BUILTIN_WORKFLOW_ID } from "@openducktor/workflows";
-import type { SqliteTaskStoreTestHarness } from "../../adapters/sqlite/sqlite-task-store-test-support";
 import {
-  createWorkflowLibraryTestKit,
+  createWorkflowLibraryTestKit as setup,
   designer,
   relabel,
 } from "./test-support/workflow-library-harness";
 import type { WorkflowDraftMutation } from "./workflow-library-service";
 import type { WorkflowLibraryServiceError } from "./workflow-library-support";
-
-const harnesses: SqliteTaskStoreTestHarness[] = [];
-afterEach(async () => {
-  await Promise.all(harnesses.splice(0).map((harness) => harness.cleanup()));
-});
-
-const setup = async () => {
-  const kit = await createWorkflowLibraryTestKit();
-  harnesses.push(kit.harness);
-  return kit;
-};
 
 /** The details of a failed command. */
 const detailsOf = (failure: WorkflowLibraryServiceError) =>

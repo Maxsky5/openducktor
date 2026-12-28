@@ -9,9 +9,9 @@ import type { WorkspaceSettingsService } from "./workspace-settings-model";
 import {
   WORKSPACE_SESSION_MANUAL_TITLE_LIMIT,
   WORKSPACE_SESSION_UPSTREAM_TARGET_MESSAGE,
-  type AgentSessionControlSummary,
   type AgentSessionModelSelection,
   type AgentSessionLiveRef,
+  type RuntimeProfileId,
   type SessionMcpServerOverrides,
   type WorkspaceSession,
   type WorkspaceSessionExecutionTarget,
@@ -27,6 +27,7 @@ import {
   updateStartup,
   stopStartupSession,
 } from "../agent-sessions/session-startup-progress";
+import { toControlSessionRef } from "../agent-sessions/task-workflow-session-storage";
 import {
   type HostError,
   HostOperationError,
@@ -171,9 +172,9 @@ export const createWorkspaceSessionFork = (deps: WorkspaceSessionForkDependencie
                     forkAndSave(deps, {
                       workspaceId: input.workspaceId,
                       repoPath: ref.repoPath,
-                      runnerId: source.runnerId,
                       id,
                       source,
+                      sourceProfileId,
                       target,
                       targetBranch,
                       parentExternalSessionId,
@@ -248,10 +249,10 @@ const forkAndSave = (
     workspaceId: string;
     /** The canonical checkout folder of the workspace. */
     repoPath: string;
-    /** The runner of the source session, which also runs the fork. */
-    runnerId: string;
     id: string;
+    /** The source session. Its runner also runs the fork. */
     source: WorkspaceSession;
+    sourceProfileId: RuntimeProfileId;
     target: WorkspaceSessionExecutionTarget;
     targetBranch: WorkspaceSession["targetBranch"];
     parentExternalSessionId: string;
@@ -275,17 +276,13 @@ const forkAndSave = (
     return yield* Effect.uninterruptible(
       Effect.gen(function* () {
         const manualTitle = forkTitle(input.source);
-        const sourceProfileId =
-          input.source.runtimeProfileId ??
-          input.model.runtimeProfileId ??
-          defaultRuntimeProfileId(input.source.runtimeKind);
         const child = yield* startupStep(
           { id: "prepare", label: "Fork session" },
           deps.live.forkSession({
-            runnerId: input.runnerId,
+            runnerId: input.source.runnerId,
             workspaceId: input.workspaceId,
             runtimeKind: input.source.runtimeKind,
-            runtimeProfileId: sourceProfileId,
+            runtimeProfileId: input.sourceProfileId,
             sourceWorkingDirectory: input.source.executionTarget.workingDirectory,
             workingDirectory: input.target.workingDirectory,
             parentExternalSessionId: input.parentExternalSessionId,
@@ -296,7 +293,7 @@ const forkAndSave = (
               manualTitle,
             ),
             systemPrompt: resolveWorkspaceSessionSystemPrompt(input.source.roleSnapshot),
-            model: { ...input.model, runtimeProfileId: sourceProfileId },
+            model: { ...input.model, runtimeProfileId: input.sourceProfileId },
             mcpPlan: resolvedMcp.plan,
             preLaunchMcpNotices: resolvedMcp.notices.length > 0 ? resolvedMcp.notices : undefined,
           }),
@@ -318,13 +315,13 @@ const forkAndSave = (
             const ownershipScope = yield* resolveRuntimeOwnershipScope(deps, input);
             const record: WorkspaceSession = {
               id: input.id,
-              runnerId: input.runnerId,
+              runnerId: input.source.runnerId,
               runtimeKind: input.source.runtimeKind,
-              runtimeProfileId: sourceProfileId,
+              runtimeProfileId: input.sourceProfileId,
               externalSessionId: child.externalSessionId,
               executionTarget: input.target,
               roleSnapshot: input.source.roleSnapshot,
-              selectedModel: { ...input.model, runtimeProfileId: sourceProfileId },
+              selectedModel: { ...input.model, runtimeProfileId: input.sourceProfileId },
               generatedTitle: null,
               manualTitle,
               targetBranch: input.targetBranch,
@@ -360,7 +357,7 @@ const forkAndSave = (
             }),
           );
           if (syncsTitleAfterTurn(input.source.runtimeKind))
-            deps.markTitleSyncPending(toRef(input.workspaceId, child));
+            deps.markTitleSyncPending(toControlSessionRef(input.workspaceId, child));
           return { record: saved.value, runtimeSession: child };
         }
         if (child.externalSessionId === input.parentExternalSessionId)
@@ -375,7 +372,7 @@ const forkAndSave = (
             details: [child.externalSessionId],
           });
         });
-        const childRef = toRef(input.workspaceId, child);
+        const childRef = toControlSessionRef(input.workspaceId, child);
         const stopped = yield* Effect.exit(
           stopStartupSession(childRef, deps.live.stopSession(childRef)),
         );
@@ -438,11 +435,3 @@ const forkTitle = (source: WorkspaceSession): string | null => {
   }
   return prefix.trimEnd() + suffix;
 };
-
-const toRef = (workspaceId: string, summary: AgentSessionControlSummary) => ({
-  runnerId: summary.runnerId,
-  workspaceId,
-  runtimeKind: summary.runtimeKind,
-  workingDirectory: summary.workingDirectory,
-  externalSessionId: summary.externalSessionId,
-});

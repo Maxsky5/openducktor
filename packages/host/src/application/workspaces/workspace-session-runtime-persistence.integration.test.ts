@@ -12,6 +12,7 @@ import {
 } from "../../test-support/workflow-role-policy";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { commandPreparationFixture } from "../agent-sessions/test-support/command-preparation-fixture";
+import { unexpectedTaskDependencies } from "../agent-sessions/test-support/unexpected-task-dependencies";
 import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type {
@@ -190,19 +191,7 @@ describe("Workspace Session runtime rename through the real OpenCode live adapte
       pauseForStop: () => Effect.void,
       runtime: live,
       repositoryPolicy: persistence,
-      taskReader: { getTask: () => Effect.die(new Error("unexpected task read")) },
-      tasks: {
-        agentSessionsList: () => Effect.die(new Error("unexpected task session read")),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected task session write")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected task model write")),
-        applyStartEvent: () => Effect.die(new Error("unexpected task transition")),
-      },
-      taskLifecycle: { acquireLifecycle: () => Effect.die(new Error("unexpected task lifecycle")) },
-      taskSessionStart: {
-        prepare: () => Effect.die(new Error("unexpected task start")),
-        complete: () => Effect.die(new Error("unexpected task completion")),
-      },
-      persistTaskModel: () => Effect.die(new Error("unexpected task model write")),
+      ...unexpectedTaskDependencies,
     });
     await Effect.runPromise(
       commands.sendUserMessage({

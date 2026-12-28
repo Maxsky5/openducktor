@@ -17,25 +17,18 @@ export const createWorkspaceSessionOperationGate = () => {
         const key = workspaceSessionKey(ref);
         const progress = yield* CurrentStartupProgress;
         const waiting = gate.isActive(key);
+        const step = { id: "waiting", label: "Wait for earlier session action" };
         if (waiting && progress) {
           progress.phase("waiting");
-          progress.step({
-            id: "waiting",
-            label: "Wait for earlier session action",
-            state: "waiting",
-          });
+          progress.step({ ...step, state: "waiting" });
         }
         if (!progress)
           return yield* backgroundGate(gate, key, operation, "Wait for another session action");
         return yield* gate.run(
           key,
           Effect.sync(() => {
-            if (waiting && progress) {
-              progress.step({
-                id: "waiting",
-                label: "Wait for earlier session action",
-                state: "completed",
-              });
+            if (waiting) {
+              progress.step({ ...step, state: "completed" });
               progress.phase("running");
             }
           }).pipe(Effect.andThen(operation)),

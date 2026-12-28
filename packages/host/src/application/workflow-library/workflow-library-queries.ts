@@ -43,7 +43,6 @@ import {
   invalid,
   issueTypeOf,
   libraryStateOf,
-  nameOf,
   overviewOf,
   readCheckContext,
   readMoveTarget,
@@ -168,7 +167,7 @@ export const createWorkflowLibraryQueries = (
             const shown = draft?.definition ?? latestById.get(row.workflowId)?.document.definition;
             return {
               id: row.workflowId,
-              name: nameOf(row.workflowId, draftById, latestById),
+              name: shown?.label ?? row.workflowId,
               ...(shown ? overviewOf(shown) : { states: [], transitionCount: 0 }),
               source: "custom" as const,
               latestVersion: row.latestVersion,

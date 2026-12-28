@@ -12,7 +12,7 @@ import {
 import { Effect } from "effect";
 import { serverConfigSchema } from "../../config/server-settings";
 import type { WorkspaceCheckoutsPort } from "../../ports/workspace-checkouts-port";
-import { HostValidationError } from "../../effect/host-errors";
+import { errorMessage, HostValidationError } from "../../effect/host-errors";
 import type { ServerRunnerSettingsReadPort } from "../../ports/runner-settings-port";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import { readCatalogWithCheckouts } from "./runner-settings-reads";
@@ -57,11 +57,7 @@ export const createWorkspaceLifecycleSettingsMethods = (
       const snapshot = yield* readCatalogWithCheckouts(settingsConfig, runnerSettings);
       return yield* Effect.try({
         try: () => buildWorkspaceCatalog(snapshot),
-        catch: (cause) =>
-          new HostValidationError({
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause,
-          }),
+        catch: (cause) => new HostValidationError({ message: errorMessage(cause), cause }),
       });
     });
   const edit = (
@@ -131,11 +127,7 @@ export const createWorkspaceLifecycleSettingsMethods = (
         if (!workspace) return { kind: "new" as const } satisfies WorkspacePathResolution;
         return yield* Effect.try({
           try: () => workspacePathResolution(snapshot, workspace),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
+          catch: (cause) => new HostValidationError({ message: errorMessage(cause), cause }),
         });
       });
     },

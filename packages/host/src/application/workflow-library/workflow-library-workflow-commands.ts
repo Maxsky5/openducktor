@@ -23,7 +23,6 @@ import {
   importHostState,
   type Inputs,
   invalid,
-  joinNames,
   nextDraftTime,
   parseFile,
   readCheckContext,
@@ -243,7 +242,7 @@ export const createWorkflowCommands = ({
               const reasons = [
                 isDefault ? "It is the default workflow. Make another workflow the default." : "",
                 usedBy.length > 0
-                  ? `Open tasks use it in: ${joinNames(usedBy)}. Close or delete them.`
+                  ? `Open tasks use it in: ${usedBy.join(", ")}. Close or delete them.`
                   : "",
               ].filter(Boolean);
               return yield* invalid(
@@ -301,7 +300,7 @@ export const createWorkflowCommands = ({
   const requireWorkflow = (reads: WorkflowLibraryReads, workflowId: string) =>
     workflowId === BUILTIN_WORKFLOW_ID
       ? Effect.succeed(null)
-      : requireCustomWorkflow(reads, workflowId).pipe(Effect.map((row) => row));
+      : requireCustomWorkflow(reads, workflowId);
 
   /**
    * Sets which workspaces can use a workflow. The default workflow stays available to every

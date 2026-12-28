@@ -243,17 +243,17 @@ describe("SQLite Workspace Session store", () => {
       configDir: harness.configDir,
       openConnection: openHostDatabaseTestConnection,
     });
-    const admit = (scope: WorkspaceDatabaseScope, operation: string) =>
+    const admit = (scope: WorkspaceDatabaseScope) =>
       admission
-        .resolveTaskStoreAccess({ ...scope, access: scope.access ?? "open", operation })
+        .resolveTaskStoreAccess({ ...scope, access: scope.access ?? "open" })
         .pipe(Effect.map((access) => ({ ...scope, access })));
     const repository = createSqliteWorkspaceSessionStore({
       contextProvider: (scope, operation, use) =>
-        admit(scope, operation).pipe(
+        admit(scope).pipe(
           Effect.flatMap((admitted) => manager.withDatabase(admitted, operation, use)),
         ),
       workspacesProvider: (scopes, operation, use) =>
-        Effect.forEach(scopes, (scope) => admit(scope, operation)).pipe(
+        Effect.forEach(scopes, (scope) => admit(scope)).pipe(
           Effect.flatMap((admitted) => manager.readWorkspaces(admitted, operation, use)),
         ),
     });

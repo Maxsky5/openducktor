@@ -39,7 +39,6 @@ export type WorkspaceAdmissionService = {
    */
   resolveTaskStoreAccess(input: {
     access: WorkspaceAccess;
-    operation: string;
     workspaceId: string;
   }): Effect.Effect<WorkspaceAccess, HostValidationErrorAggregate>;
   /**
@@ -55,16 +54,16 @@ export type WorkspaceAdmissionService = {
   checkProcessStart(workspaceId: string): Effect.Effect<void, HostValidationErrorAggregate>;
   blockWorkspace(input: { reason: WorkspaceBlockReason; workspaceId: string }): void;
   unblockWorkspace(workspaceId: string): void;
-  forgetWorkspace(workspaceId: string): void;
   withAdministrativeAccess<A, E, R>(
     workspaceId: string,
     effect: Effect.Effect<A, E, R>,
   ): Effect.Effect<A, E, R>;
 };
 
-// Each service instance gets its own reference key, so administrative access never crosses
-// to another instance.
-let nextAdministrativeAccessId = 0;
+const AdministrativeWorkspaceIds = Context.Reference<ReadonlySet<string>>(
+  "@openducktor/host/WorkspaceAdministrativeAccess",
+  { defaultValue: () => new Set() },
+);
 
 export const createWorkspaceAdmissionService = ({
   settingsConfig,
@@ -77,11 +76,6 @@ export const createWorkspaceAdmissionService = ({
   const blockedByWorkspaceId = new Map<string, BlockedWorkspace>();
   const reservationsByWorkspaceId = new Map<string, WorkspaceReservation>();
   const activeProcessStartsByWorkspaceId = new Map<string, number>();
-  nextAdministrativeAccessId += 1;
-  const AdministrativeWorkspaceIds = Context.Reference<ReadonlySet<string>>(
-    `@openducktor/host/WorkspaceAdministrativeAccess/${nextAdministrativeAccessId}`,
-    { defaultValue: () => new Set() },
-  );
 
   const readBlockedWorkspaces = () =>
     settingsConfig.readWorkspaceCatalogSnapshot().pipe(
@@ -204,10 +198,6 @@ export const createWorkspaceAdmissionService = ({
       blockedByWorkspaceId.set(input.workspaceId, input);
     },
     unblockWorkspace: (workspaceId) => {
-      blockedByWorkspaceId.delete(workspaceId);
-      reservationsByWorkspaceId.delete(workspaceId);
-    },
-    forgetWorkspace: (workspaceId) => {
       blockedByWorkspaceId.delete(workspaceId);
       reservationsByWorkspaceId.delete(workspaceId);
     },

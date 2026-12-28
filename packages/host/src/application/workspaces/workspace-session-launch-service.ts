@@ -6,7 +6,6 @@ import {
   type AgentSessionControlSendInput,
   type AgentSessionUserMessagePart,
   type SessionMcpServerOverrides,
-  type StartupStep,
   type WorkspaceSession,
   type WorkspaceSessionExecutionTarget,
   type WorkspaceSessionLaunchRequest,
@@ -53,7 +52,6 @@ import {
 } from "./workspace-session-start";
 import {
   withWorkspaceSessionTarget,
-  type WorkspaceSessionDestination,
   type WorkspaceSessionTargetBranchNaming,
   type WorkspaceSessionTargetCreationDependencies,
 } from "./workspace-session-target";
@@ -195,12 +193,6 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
         yield* attempt.checkCanceled();
 
         const sessionId = request.sessionId ?? crypto.randomUUID();
-        const destination: WorkspaceSessionDestination =
-          request.location === "local_repo_root"
-            ? { location: "local_repo_root" }
-            : request.location === "existing_worktree"
-              ? { location: "existing_worktree", existingWorktree: request.existingWorktree }
-              : { location: "local_worktree", worktree: request.worktree };
 
         const needsAutoBranch =
           request.location === "local_worktree" &&
@@ -208,19 +200,16 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
           request.worktree.branchName === null;
         const messageText = goal ? goal.objective : visibleMessageText(parts);
         const namingConfig = messageText ? config : { ...config, namingModel: undefined };
+        const namingStep = branchNamingStep(namingConfig, true) ?? {
+          id: "naming",
+          label: "Choose branch name",
+        };
         const branchNaming: WorkspaceSessionTargetBranchNaming | undefined = needsAutoBranch
           ? {
-              step: branchNamingStep(namingConfig, true) ?? {
-                id: "naming",
-                label: "Choose branch name",
-              },
-              resolve: (branchRefs) => {
-                const step = branchNamingStep(namingConfig, true) ?? {
-                  id: "naming",
-                  label: "Choose branch name",
-                };
-                return startupStep(
-                  step,
+              step: namingStep,
+              resolve: (branchRefs) =>
+                startupStep(
+                  namingStep,
                   nameBranch(
                     { naming: deps.naming, branchRefs },
                     {
@@ -231,14 +220,11 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
                       withTitle: true,
                     },
                   ),
-                  (result): Partial<Omit<StartupStep, "id" | "label" | "state">> => {
-                    const details = result.notice
-                      ? [result.branch, result.notice]
-                      : [result.branch];
-                    return result.notice ? { details, warning: result.notice } : { details };
-                  },
-                );
-              },
+                  (result) =>
+                    result.notice
+                      ? { details: [result.branch, result.notice], warning: result.notice }
+                      : { details: [result.branch] },
+                ),
             }
           : undefined;
 
@@ -287,7 +273,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
 
         const targetInput: Parameters<typeof withWorkspaceSessionTarget>[1] = {
           owner: { workspaceId: request.workspaceId, sessionId },
-          destination,
+          destination: request,
           repoConfig: config,
           targetBranch: request.targetBranch,
           tailSteps: SESSION_TAIL_STEPS,
@@ -341,23 +327,20 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
         );
 
         yield* attempt.checkCanceled();
-        const bindOptions: Parameters<typeof bindSession>[1] = {
-          beforeBind: attempt.checkCanceled,
-          onBound: (boundRecord, summary) => {
-            attempt.setResultFields({ record: boundRecord });
-            if (boundRecord.selectedModel) {
-              attempt.setResultFields({ model: boundRecord.selectedModel });
-            }
-            return attempt.createdSession(request.workspaceId, summary, { hold: true });
-          },
-          workStartGuard: { assertCurrent: attempt.assertCurrent },
-        };
-        if (resolvedMcpPlan) {
-          bindOptions.mcpPlan = resolvedMcpPlan;
-        }
         const started = yield* bindSession(
           { workspaceId: request.workspaceId, sessionId: saved.id },
-          bindOptions,
+          {
+            beforeBind: attempt.checkCanceled,
+            onBound: (boundRecord, summary) => {
+              attempt.setResultFields({ record: boundRecord });
+              if (boundRecord.selectedModel) {
+                attempt.setResultFields({ model: boundRecord.selectedModel });
+              }
+              return attempt.createdSession(request.workspaceId, summary, { hold: true });
+            },
+            workStartGuard: { assertCurrent: attempt.assertCurrent },
+            mcpPlan: resolvedMcpPlan,
+          },
         );
         const boundRecord = started.session;
         if (!boundRecord.externalSessionId) {

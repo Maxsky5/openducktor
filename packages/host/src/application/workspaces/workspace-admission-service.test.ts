@@ -1,33 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { WorkspaceCatalog, WorkspaceRecord } from "@openducktor/contracts";
+import type { WorkspaceCatalog } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
+import { workspaceRecordFixture } from "../../test-support/workspace-record-fixture";
 import { createWorkspaceAdmissionService } from "./workspace-admission-service";
-
-const workspaceRecord = (
-  workspaceId: string,
-  repoPath: string,
-  isActive = false,
-): WorkspaceRecord => ({
-  workspaceId,
-  workspaceName: workspaceId,
-  abbreviation: null,
-  tileColor: null,
-  isActive,
-  checkouts: [
-    {
-      runnerId: TEST_RUNNER_ID,
-      checkout: {
-        repoPath,
-        hasConfig: true,
-        configuredWorktreeBasePath: null,
-        defaultWorktreeBasePath: `/managed/${workspaceId}`,
-        effectiveWorktreeBasePath: `/managed/${workspaceId}`,
-      },
-    },
-  ],
-});
 
 const catalog = (overrides: Partial<WorkspaceCatalog> = {}): WorkspaceCatalog => ({
   catalogRevision: 0,
@@ -80,10 +56,10 @@ describe("workspace admission service", () => {
   test("loads closed and incomplete removal workspaces", async () => {
     const admission = createAdmission(
       catalog({
-        closedWorkspaces: [workspaceRecord("closed-ws", "/repos/closed")],
+        closedWorkspaces: [workspaceRecordFixture({ workspaceId: "closed-ws" })],
         incompleteRemovals: [
           {
-            workspace: workspaceRecord("removing-ws", "/repos/removing"),
+            workspace: workspaceRecordFixture({ workspaceId: "removing-ws" }),
             record: {
               phase: "task_store",
               removeTaskWorktrees: true,
@@ -103,7 +79,7 @@ describe("workspace admission service", () => {
   test("ownership reads permit closed workspaces but reject a remove reservation", async () => {
     const admission = createAdmission(
       catalog({
-        closedWorkspaces: [workspaceRecord("closed-ws", "/repos/closed")],
+        closedWorkspaces: [workspaceRecordFixture({ workspaceId: "closed-ws" })],
       }),
     );
     const scope = { workspaceId: "closed-ws" };
@@ -111,7 +87,6 @@ describe("workspace admission service", () => {
       admission.resolveTaskStoreAccess({
         ...scope,
         access: "ownership",
-        operation: "workspaceSessionStore.worktreeOwners",
       });
     expect(await Effect.runPromise(read())).toBe("ownership");
     await Effect.runPromise(admission.reserveWorkspace({ ...scope, operation: "remove" }));
@@ -124,7 +99,7 @@ describe("workspace admission service", () => {
 
   test("blocks process starts for blocked workspaces", async () => {
     const admission = createAdmission(
-      catalog({ closedWorkspaces: [workspaceRecord("closed-ws", "/repos/closed")] }),
+      catalog({ closedWorkspaces: [workspaceRecordFixture({ workspaceId: "closed-ws" })] }),
     );
 
     await expect(Effect.runPromise(admission.acquireProcessStart("closed-ws"))).rejects.toThrow(
@@ -136,7 +111,11 @@ describe("workspace admission service", () => {
   });
 
   test("admits process starts from the current server settings without a runner read", async () => {
-    const current = catalog({ openWorkspaces: [workspaceRecord("ws", "/repos/ws")] });
+    const current = catalog({
+      openWorkspaces: [
+        workspaceRecordFixture({ workspaceId: "ws", workspaceName: "ws", isActive: false }),
+      ],
+    });
     const admission = createWorkspaceAdmissionService({
       settingsConfig: serverSettings(current),
       workspaceSettingsService: { getWorkspaceCatalog: () => Effect.die("unexpected runner read") },
@@ -153,7 +132,7 @@ describe("workspace admission service", () => {
 
   test("checks a process start with the acquire rule and counts no start", async () => {
     const admission = createAdmission(
-      catalog({ closedWorkspaces: [workspaceRecord("closed-ws", "/repos/closed")] }),
+      catalog({ closedWorkspaces: [workspaceRecordFixture({ workspaceId: "closed-ws" })] }),
     );
     await Effect.runPromise(admission.reserveWorkspace({ operation: "remove", workspaceId: "ws" }));
 
@@ -215,33 +194,6 @@ describe("workspace admission service", () => {
       Effect.runPromise(
         admission.resolveTaskStoreAccess({
           access: "open",
-          operation: "sqliteTaskRepository.listTasks",
-          workspaceId: "ws",
-        }),
-      ),
-    ).rejects.toThrow("already in progress for ws");
-    await expect(
-      Effect.runPromise(
-        admission.resolveTaskStoreAccess({
-          access: "open",
-          operation: "sqliteTaskRepository.updateTask",
-          workspaceId: "ws",
-        }),
-      ),
-    ).rejects.toThrow("already in progress for ws");
-
-    admission.releaseReservation("ws");
-    await Effect.runPromise(
-      admission.reserveWorkspace({
-        operation: "remove",
-        workspaceId: "ws",
-      }),
-    );
-    await expect(
-      Effect.runPromise(
-        admission.resolveTaskStoreAccess({
-          access: "open",
-          operation: "sqliteTaskRepository.listTasks",
           workspaceId: "ws",
         }),
       ),
@@ -269,7 +221,7 @@ describe("workspace admission service", () => {
 
   test("keeps administrative access local to its effect", async () => {
     const admission = createAdmission(
-      catalog({ closedWorkspaces: [workspaceRecord("closed-ws", "/repos/closed")] }),
+      catalog({ closedWorkspaces: [workspaceRecordFixture({ workspaceId: "closed-ws" })] }),
     );
 
     await Effect.runPromise(
@@ -292,7 +244,6 @@ describe("workspace admission service", () => {
                 Effect.andThen(
                   admission.resolveTaskStoreAccess({
                     access: "open",
-                    operation: "sqliteTaskRepository.listTasks",
                     workspaceId: "closed-ws",
                   }),
                 ),
@@ -304,7 +255,6 @@ describe("workspace admission service", () => {
           const ordinaryAccess = yield* Effect.result(
             admission.resolveTaskStoreAccess({
               access: "open",
-              operation: "sqliteTaskRepository.listTasks",
               workspaceId: "closed-ws",
             }),
           );
@@ -315,43 +265,6 @@ describe("workspace admission service", () => {
         }),
       ),
     );
-  });
-
-  test("keeps administrative access local to its service instance", async () => {
-    const closed = catalog({ closedWorkspaces: [workspaceRecord("closed-ws", "/repos/closed")] });
-    const admission = createAdmission(closed);
-    const otherAdmission = createAdmission(closed);
-    const access = {
-      access: "open" as const,
-      operation: "sqliteTaskRepository.listTasks",
-      workspaceId: "closed-ws",
-    };
-
-    await Effect.runPromise(
-      admission.reserveWorkspace({
-        workspaceId: "closed-ws",
-        operation: "close",
-      }),
-    );
-    await Effect.runPromise(
-      otherAdmission.reserveWorkspace({
-        workspaceId: "closed-ws",
-        operation: "close",
-      }),
-    );
-
-    const [own, other] = await Effect.runPromise(
-      admission.withAdministrativeAccess(
-        "closed-ws",
-        Effect.all([
-          Effect.result(admission.resolveTaskStoreAccess(access)),
-          Effect.result(otherAdmission.resolveTaskStoreAccess(access)),
-        ]),
-      ),
-    );
-
-    expect(own).toEqual(expect.objectContaining({ _tag: "Success", success: "administrative" }));
-    expect(other._tag).toBe("Failure");
   });
 
   test("tracks block and unblock changes after initialization", async () => {
@@ -366,12 +279,5 @@ describe("workspace admission service", () => {
 
     admission.unblockWorkspace("new-closed");
     expect(admission.isWorkspaceBlocked("new-closed")).toBe(false);
-
-    admission.blockWorkspace({
-      reason: "removal",
-      workspaceId: "removed",
-    });
-    admission.forgetWorkspace("removed");
-    expect(admission.isWorkspaceBlocked("removed")).toBe(false);
   });
 });

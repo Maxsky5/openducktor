@@ -5,7 +5,7 @@ import { TERMINAL_LIMITS } from "./terminal-limits";
 import { TerminalScreenState } from "./terminal-screen-state";
 import { TerminalSessionOutput } from "./terminal-session-output";
 import type { TerminalTitleTracker } from "./terminal-title-tracker";
-import { type SerialLane } from "../../effect/serial-gate";
+import { createSerialLane, type SerialLane } from "../../effect/serial-gate";
 
 /** The command of a command terminal. The result settles once, when the command ends. */
 export type TerminalCommandRun = {
@@ -40,10 +40,10 @@ export const createTerminalSession = (input: TerminalSessionInput): TerminalSess
   return {
     ref,
     summary: input.summary,
-    output: new TerminalSessionOutput(ref, input.replayByteLimit, () => screen.snapshot()),
+    output: new TerminalSessionOutput(ref, TERMINAL_LIMITS.replayBytes, () => screen.snapshot()),
     screen,
     screenReleaseStarted: false,
-    operations: input.operations,
+    operations: createSerialLane(),
     grid: input.grid,
     shell: input.shell,
     command: input.command,
@@ -74,22 +74,23 @@ export const canRestartCommand = (session: TerminalSession): boolean =>
   session.runningCommand !== null &&
   !(session.summary.startedBy === "host" && isCommandRunning(session));
 
+type WithoutOutputTail<Result> = Result extends unknown ? Omit<Result, "outputTail"> : never;
+/** A command result without the output tail, which the settlement adds. */
+type TerminalCommandOutcome = WithoutOutputTail<TerminalCommandResult>;
+
 /** Settles the command result once. Call it after queued output is parsed, before the screen is released. */
 export const settleCommandRun = (
   session: TerminalSession,
-  result: (outputTail: readonly string[]) => TerminalCommandResult,
+  result: TerminalCommandOutcome,
 ): void => {
   const run = session.commandRun;
   if (!run || Deferred.isDoneUnsafe(run.result)) return;
-  const outputTail = session.screen.outputTail(TERMINAL_LIMITS.commandOutputTailLines);
-  let outcome = result(outputTail);
-  if (run.stopRequested && outcome.type === "exited") {
-    outcome = {
-      type: "failed",
-      message: "The Action stopped. Run the Action again to finish it.",
-      outputTail,
-    };
-  }
+  const outcome: TerminalCommandResult = {
+    ...(run.stopRequested && result.type === "exited"
+      ? { type: "failed", message: "The Action stopped. Run the Action again to finish it." }
+      : result),
+    outputTail: session.screen.outputTail(TERMINAL_LIMITS.commandOutputTailLines),
+  };
   Deferred.doneUnsafe(run.result, Effect.succeed(outcome));
   run.onResult?.(outcome);
   delete run.onResult;
@@ -98,7 +99,7 @@ export const settleCommandRun = (
 /** Settles the command result after the screen parses the queued output. */
 export const settleCommandRunAfterOutput = (
   session: TerminalSession,
-  result: (outputTail: readonly string[]) => TerminalCommandResult,
+  result: TerminalCommandOutcome,
 ): void => {
   const run = session.commandRun;
   if (!run || Deferred.isDoneUnsafe(run.result)) return;
@@ -122,10 +123,6 @@ export const markTerminalCloseFailed = (session: TerminalSession): void => {
   session.summary.lifecycle = "close_failed";
 };
 
-export const markTerminalOverflowed = (session: TerminalSession): boolean => {
-  return session.output.markOverflowed();
-};
-
 export const forgetTerminalSession = (session: TerminalSession): void => {
   session.resources.dispose();
   session.inputOwner = null;
@@ -133,7 +130,7 @@ export const forgetTerminalSession = (session: TerminalSession): void => {
   if (session.screenReleaseStarted) return;
   session.screenReleaseStarted = true;
   void session.screen.drained().then(() => {
-    settleCommandRun(session, closedResult);
+    settleCommandRun(session, { type: "closed" });
     session.screen.dispose();
   });
 };
@@ -150,7 +147,7 @@ export const exitTerminalSession = (
   session.resources.dispose();
   session.inputOwner = null;
   Deferred.doneUnsafe(session.ready, Effect.succeed(false));
-  settleCommandRunAfterOutput(session, closedResult);
+  settleCommandRunAfterOutput(session, { type: "closed" });
   session.summary.lifecycle = "exited";
   session.summary.exit = {
     exitCode,
@@ -160,11 +157,6 @@ export const exitTerminalSession = (
   };
   return true;
 };
-
-const closedResult = (outputTail: readonly string[]): TerminalCommandResult => ({
-  type: "closed",
-  outputTail,
-});
 
 class TerminalSessionResources {
   private currentHandle: TerminalPtyHandle | null = null;
@@ -211,8 +203,6 @@ type TerminalSessionInput = {
   runnerId: string;
   summary: TerminalSummary;
   titleTracker: TerminalTitleTracker;
-  operations: SerialLane;
-  replayByteLimit: number;
   shell: string;
   grid: TerminalGrid;
   command: string | null;

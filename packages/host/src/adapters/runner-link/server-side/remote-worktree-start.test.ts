@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { RepoAction, StartupOperationSnapshot } from "@openducktor/contracts";
+import type { RepoAction } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber, Result } from "effect";
-import {
-  createStartupProgressRecorder,
-  withStartupProgress,
-} from "../../../application/agent-sessions/session-startup-progress";
+import { withStartupProgress } from "../../../application/agent-sessions/session-startup-progress";
+import { recordStartupProgress } from "../../../application/agent-sessions/test-support/startup-progress-recording";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
 import type { MachineGitPort } from "../../../ports/git-port";
@@ -87,18 +85,7 @@ const checkoutGit = (overrides: Partial<MachineGitPort> = {}): Partial<MachineGi
 });
 
 const startupRecorder = () => {
-  const snapshots: StartupOperationSnapshot[] = [];
-  const progress = createStartupProgressRecorder(
-    {
-      context: { startupAttemptId: "attempt", operationId: "operation" },
-      hostInstanceId: "host",
-      workspaceId: "repo",
-      scope: { kind: "workspace" },
-    },
-    (snapshot) => snapshots.push(snapshot),
-    () => Effect.die("unused"),
-    () => Effect.void,
-  );
+  const { progress, snapshots } = recordStartupProgress();
   return { progress, steps: () => snapshots.at(-1)?.steps ?? [] };
 };
 

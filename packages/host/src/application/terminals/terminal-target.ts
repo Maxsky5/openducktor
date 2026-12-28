@@ -17,7 +17,8 @@ import { validateWorkspaceSessionTarget } from "../git/workspace-session-target-
 import { isTaskTerminalContext, isWorkspaceSessionTerminalContext } from "./terminal-context";
 import { TerminalServiceError } from "./terminal-service-error";
 
-type TerminalTarget = { runnerId: string; context: TerminalContext; workingDir: string };
+type TerminalTarget = { context: TerminalContext; workingDir: string };
+type OwnedTerminalTarget = Pick<TerminalOwnedLaunchSpec, "context" | "workingDir">;
 
 export type TerminalTargetServices = {
   filesystem: FilesystemPort;
@@ -65,10 +66,9 @@ export const createTerminalTargetResolver = ({
     );
 
   const resolveTask = (
-    runnerId: string,
     context: Extract<TerminalContext, { taskId: string }>,
     workingDir: string,
-  ): Effect.Effect<TerminalOwnedLaunchSpec, TerminalServiceError> =>
+  ): Effect.Effect<OwnedTerminalTarget, TerminalServiceError> =>
     Effect.gen(function* () {
       const savedRepoPath = yield* readRepoPath(context.workspaceId, "task_worktree_unavailable");
       const repoPath = yield* filesystem.canonicalize(savedRepoPath).pipe(
@@ -160,7 +160,7 @@ export const createTerminalTargetResolver = ({
           workingDir,
         });
       }
-      return { runnerId, context, workingDir: savedWorkingDir };
+      return { context, workingDir: savedWorkingDir };
     });
 
   /** The canonical checkout folder of the workspace of a session or its draft. */
@@ -196,10 +196,9 @@ export const createTerminalTargetResolver = ({
     );
 
   const resolveWorkspaceSession = (
-    runnerId: string,
     context: Extract<TerminalContext, { kind: "workspace_session" }>,
     workingDir: string,
-  ): Effect.Effect<TerminalOwnedLaunchSpec, TerminalServiceError> =>
+  ): Effect.Effect<OwnedTerminalTarget, TerminalServiceError> =>
     Effect.gen(function* () {
       const repoPath = yield* canonicalSessionRepoPath(context.workspaceId);
       const session = yield* workspaceSessions.store
@@ -261,7 +260,7 @@ export const createTerminalTargetResolver = ({
           workingDir,
         });
       }
-      return { runnerId, context, workingDir: savedWorkingDir };
+      return { context, workingDir: savedWorkingDir };
     });
 
   /**
@@ -270,10 +269,9 @@ export const createTerminalTargetResolver = ({
    * launch saved the session, when a create request of the draft can still arrive.
    */
   const resolveSessionDraft = (
-    runnerId: string,
     context: Extract<TerminalContext, { kind: "workspace_session" }>,
     workingDir: string,
-  ): Effect.Effect<TerminalOwnedLaunchSpec, TerminalServiceError> =>
+  ): Effect.Effect<OwnedTerminalTarget, TerminalServiceError> =>
     Effect.gen(function* () {
       const canonicalRepoPath = yield* canonicalSessionRepoPath(context.workspaceId);
       const session = yield* findSavedWorkspaceSession(workspaceSessions.store, context).pipe(
@@ -302,31 +300,29 @@ export const createTerminalTargetResolver = ({
           message: `Terminal directory is not the checkout or a registered worktree of this workspace: ${workingDir}. Select another work location and retry.`,
           workingDir,
         });
-      return { runnerId, context, workingDir: canonicalDirectory };
+      return { context, workingDir: canonicalDirectory };
     });
 
   /** Resolves the saved target of a task or chat owner. */
   const resolveOwned = ({
-    runnerId,
     context,
     workingDir,
-  }: TerminalOwnedLaunchSpec): Effect.Effect<TerminalOwnedLaunchSpec, TerminalServiceError> =>
+  }: OwnedTerminalTarget): Effect.Effect<OwnedTerminalTarget, TerminalServiceError> =>
     isTaskTerminalContext(context)
-      ? resolveTask(runnerId, context, workingDir)
-      : resolveWorkspaceSession(runnerId, context, workingDir);
+      ? resolveTask(context, workingDir)
+      : resolveWorkspaceSession(context, workingDir);
 
   return {
     resolve({
-      runnerId,
       context,
       workingDir,
       draft,
     }: TerminalCreateRequest): Effect.Effect<TerminalTarget, TerminalServiceError> {
       if (draft && isWorkspaceSessionTerminalContext(context))
-        return resolveSessionDraft(runnerId, context, workingDir);
+        return resolveSessionDraft(context, workingDir);
       return isTaskTerminalContext(context) || isWorkspaceSessionTerminalContext(context)
-        ? resolveOwned({ runnerId, context, workingDir })
-        : Effect.succeed({ runnerId, context, workingDir });
+        ? resolveOwned({ context, workingDir })
+        : Effect.succeed({ context, workingDir });
     },
     resolveOwned,
   };

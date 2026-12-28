@@ -8,7 +8,6 @@ import {
   sharedWorkflowFilePathSchema,
   sharedRepoSettingsValuesSchema,
   type RepoSharedSettingsReview,
-  type SharedFileSaveResult,
   type SharedRepoSettingsFile,
   type WorkspaceRef,
 } from "@openducktor/contracts";
@@ -231,11 +230,10 @@ export const createSharedRepoFilesService = ({
           },
           config.repoPath,
         );
-      const result: SharedFileSaveResult = {
+      return {
         path: pathText.join(config.repoPath, SHARED_SETTINGS_FILE_PATH),
         revision,
       };
-      return result;
     });
 
   const setTrust = (input: {
@@ -301,15 +299,6 @@ export const createSharedRepoFilesService = ({
       return yield* review(input.scope);
     });
 
-  const destinationOf = (scope: WorkspaceRef, workflowId: string) =>
-    Effect.gen(function* () {
-      const config = yield* readScoped(scope);
-      const checkout = yield* openCheckout(config);
-      const exported = yield* exportLatestVersion(workflowId);
-      const relativePath = yield* workflowFilePath(workflowId);
-      return { config, checkout, exported, relativePath };
-    });
-
   const saveWorkflow = (input: {
     readonly scope: WorkspaceRef;
     readonly workflowId: string;
@@ -317,10 +306,10 @@ export const createSharedRepoFilesService = ({
     readonly destinationRevision: string;
   }) =>
     Effect.gen(function* () {
-      const { config, checkout, exported, relativePath } = yield* destinationOf(
-        input.scope,
-        input.workflowId,
-      );
+      const config = yield* readScoped(input.scope);
+      const checkout = yield* openCheckout(config);
+      const exported = yield* exportLatestVersion(input.workflowId);
+      const relativePath = yield* workflowFilePath(input.workflowId);
       if (exported.version !== input.version)
         return yield* new HostValidationError({
           field: "version",

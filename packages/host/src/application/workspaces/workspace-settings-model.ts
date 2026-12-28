@@ -36,7 +36,7 @@ import type { RuntimeProfilePlan } from "../runtimes/runtime-profile-settings";
 import type { ReviewedRunnerSettingsCommit } from "./runner-settings-commit";
 import { workspaceRecordForId } from "./workspace-catalog-model";
 import type { LocalRepoConfig, RepoSettingsRead } from "./shared-repo-settings-reads";
-import type { SharedFilesTrustChange } from "./shared-files-trust";
+import type { SharedFilesTrustChange } from "@openducktor/contracts/runner-link";
 import {
   type HostInvariantErrorAggregate,
   HostOperationError,

@@ -80,10 +80,8 @@ export type TaskWorkflowVersionCache = TaskWorkflowResolver & {
 
 /** A valid workflow file of a checkout, with host IDs for the workflow and its bundled roles. */
 export type RepositoryWorkflowBundle = {
-  readonly path: string;
   readonly authoredWorkflowId: string;
   readonly workflowId: string;
-  readonly text: string;
   readonly document: WorkflowDocument;
   readonly roles: readonly AgentRoleDefinition[];
   /** Identifies the normalized content. Equal content gives an equal digest. */

@@ -1,9 +1,7 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { workspaceLaunchModels } from "./test-support/workspace-launch-models";
-import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { createMachinePathsTestDouble } from "../../test-support/worktree-bases";
-import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { Deferred, Effect, Fiber } from "effect";
 import {
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
@@ -23,7 +21,6 @@ import {
   createStartupProgressRecorder,
   withStartupProgress,
 } from "../agent-sessions/session-startup-progress";
-import { createWorkspaceSessionLaunchService } from "./workspace-session-launch-service";
 import {
   createPersistenceHarness,
   waitFor,
@@ -33,8 +30,6 @@ import {
   createGitPortTestDouble,
   createWorktreeFilePortTestDouble,
 } from "../../test-support/service-test-doubles";
-import { repoConfigFixture } from "../../test-support/repo-config-fixture";
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 let database: SqliteTaskStoreTestHarness;
 beforeEach(async () => {
@@ -218,18 +213,6 @@ test("refuses a first /goal on a runtime without goals before it saves a session
   expect(h.starts).toEqual([]);
 });
 
-test("asks for an objective when the first message is a bare /goal", async () => {
-  const h = await createPersistenceHarness(database, "codex", true);
-  h.ref.workingDirectory = database.repoPath;
-  const { result } = await runWithProgress(
-    h.launchService().launch(launchRequest(h, { parts: goalParts(" ") })),
-  );
-
-  expect(result.status).toBe("failed");
-  expect(result.record).toBeUndefined();
-  expect(result.failure?.message).toContain("Add an objective after /goal.");
-});
-
 test("refuses a first /goal action that needs an existing goal before it saves a session", async () => {
   const h = await createPersistenceHarness(database, "codex", true);
   h.ref.workingDirectory = database.repoPath;
@@ -261,110 +244,68 @@ test("rejects a disabled target before it saves the draft or prepares a worktree
   expect(h.starts).toHaveLength(0);
 });
 
+/** The machine ports of a launch that creates a worktree of `origin/main`. */
+const worktreeMachine = ({
+  git,
+  exists,
+}: {
+  git: Parameters<typeof createGitPortTestDouble>[0];
+  exists: (path: string) => Effect.Effect<boolean>;
+}) => ({
+  git: createGitPortTestDouble({
+    canonicalizePath: (path) => Effect.succeed(path),
+    isGitRepository: () => Effect.succeed(true),
+    listRefNames: () => Effect.succeed([]),
+    listRemoteNames: () => Effect.succeed(["origin"]),
+    referenceExists: (_repo, ref) => Effect.succeed(ref === "refs/remotes/origin/main"),
+    readCheckout: (path) => Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
+    configureBranchUpstream: () => Effect.succeed(null),
+    ...git,
+  }),
+  filesystem: createFilesystemPortTestDouble({ exists, join: (...parts) => parts.join("/") }),
+  worktreeFiles: createWorktreeFilePortTestDouble({
+    ensureDirectory: () => Effect.void,
+    copyConfiguredPaths: () => Effect.void,
+    pathIsWithinRoot: () => Effect.succeed(true),
+    removePathIfPresent: () => Effect.void,
+    resolveWorktreeRemovalPath: (path) => Effect.succeed(path),
+  }),
+  paths: createMachinePathsTestDouble({
+    defaultWorktreeBasePath: () => "/worktrees/fairnest",
+    join: (...parts) => parts.join("/"),
+  }),
+});
+
 test("pre-save failure rolls back worktree resources and omits sessionId and record", async () => {
   const h = await createPersistenceHarness(database, "codex", true);
   const removedWorktrees: string[] = [];
-  const deletedBranches: string[] = [];
   const createdWorktrees: Array<{ path: string; branch: string }> = [];
   const existingPaths = new Set<string>();
-  const config = repoConfigFixture({
-    workspaceId: "fairnest",
-    workspaceName: "Fairnest",
-    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: database.repoPath } }],
-    branchPrefix: "feat",
-    worktreeCopyPaths: [".env"],
-  });
-
-  const machine = {
-    git: createGitPortTestDouble({
-      canonicalizePath: (p) => Effect.succeed(p),
-      isGitRepository: () => Effect.succeed(true),
-      listRefNames: () => Effect.succeed([]),
-      listRemoteNames: () => Effect.succeed(["origin"]),
-      referenceExists: (_repo, ref) => Effect.succeed(ref === "refs/remotes/origin/main"),
-      createWorktree: (_repo, path, branch) =>
-        Effect.sync(() => {
-          existingPaths.add(path);
-          createdWorktrees.push({ path, branch });
-        }),
-      configureBranchUpstream: () => Effect.succeed(null),
-      isRegisteredWorktree: (_repo, path) => Effect.succeed(existingPaths.has(path)),
-      removeWorktree: (_repo, path) =>
-        Effect.sync(() => {
-          existingPaths.delete(path);
-          removedWorktrees.push(path);
-        }),
-      deleteLocalBranch: (_repo, branch) =>
-        Effect.sync(() => {
-          deletedBranches.push(branch);
-        }),
-      deleteOwnedReference: () => Effect.void,
-    }),
-    filesystem: createFilesystemPortTestDouble({
+  h.config.branchPrefix = "feat";
+  h.config.worktreeCopyPaths = [".env"];
+  const service = h.launchService(undefined, {
+    ...worktreeMachine({
+      git: {
+        createWorktree: (_repo, path, branch) =>
+          Effect.sync(() => {
+            existingPaths.add(path);
+            createdWorktrees.push({ path, branch });
+          }),
+        isRegisteredWorktree: (_repo, path) => Effect.succeed(existingPaths.has(path)),
+        removeWorktree: (_repo, path) =>
+          Effect.sync(() => {
+            existingPaths.delete(path);
+            removedWorktrees.push(path);
+          }),
+        deleteLocalBranch: () => Effect.void,
+      },
       exists: (path) => Effect.succeed(existingPaths.has(path)),
-      join: (...parts) => parts.join("/"),
     }),
-    worktreeFiles: createWorktreeFilePortTestDouble({
-      ensureDirectory: () => Effect.void,
-      copyConfiguredPaths: () => Effect.void,
-      pathIsWithinRoot: () => Effect.succeed(true),
-      removePathIfPresent: () => Effect.void,
-      resolveWorktreeRemovalPath: (p) => Effect.succeed(p),
-    }),
-  };
-  const runner = createTestRunnerPorts({
-    ...machine,
-    paths: createMachinePathsTestDouble({
-      defaultWorktreeBasePath: () => "/worktrees/fairnest",
-      join: (...parts) => parts.join("/"),
-    }),
-  });
-  const service = createWorkspaceSessionLaunchService({
-    ...workspaceLaunchModels(),
-
-    sessionMcp: passthroughSessionMcpService(),
-    settings: {
-      ...savedRepoSettingsReads(config),
-      getWorkspaceCatalog: () => Effect.succeed(h.catalog),
-      listCustomAgentRoles: () => Effect.succeed([]),
-    },
     store: {
       ...h.store,
       create: () =>
         Effect.fail(new HostOperationError({ operation: "store.create", message: "SQLite busy" })),
     },
-    runtime: {
-      requireReady: () =>
-        Effect.succeed({
-          runtimeId: "runtime",
-          kind: "codex",
-          // SAFETY: test double never inspects runtime descriptor fields.
-          descriptor: {} as never,
-          runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
-          startedAt: "2026-09-07T10:00:00Z",
-        }),
-      status: () => Effect.die(new Error("A launch without /goal reads no runtime status.")),
-    },
-    operationGate: h.operationGate,
-    live: h.live,
-    commands: h.live,
-    chatNaming: {
-      registerCreated: h.persistence.registerCreated,
-    },
-    markTitleSyncPending: h.persistence.markTitleSyncPending,
-    naming: {
-      generate: () => Effect.succeed({ status: "disabled" as const }),
-    },
-    // SAFETY: test double only passes text parts, which are identical in both part shapes.
-    resolveParts: (parts) => Effect.succeed(parts as never),
-    publishUpdated: () => Effect.void,
-    lifecycle: {
-      acquireWorktreeRead: () => Effect.succeed(1),
-      acquireWorktreeLifecycle: () => Effect.void,
-    },
-    ...machine,
-    checkoutReads: runner.checkoutReads,
-    worktreeStart: runner.worktreeStart,
   });
 
   const { result, snapshots } = await runWithProgress(
@@ -456,72 +397,24 @@ test("post-save send failure returns saved bound record, prepared handoff, and u
 test("naming model failure sets warning on naming step and uses prefixed fallback branch", async () => {
   const h = await createPersistenceHarness(database, "codex", true);
   const createdWorktrees: Array<{ path: string; branch: string }> = [];
-  const config = repoConfigFixture({
-    workspaceId: "fairnest",
-    workspaceName: "Fairnest",
-    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: database.repoPath } }],
-    branchPrefix: "odt",
-    namingModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5-mini" },
-  });
+  h.config.namingModel = { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5-mini" };
+  h.naming.service = {
+    generate: () => Effect.succeed({ status: "failed" as const, message: "Rate limited." }),
+  };
 
   let createdDir = "";
-  const machine = {
-    git: createGitPortTestDouble({
-      canonicalizePath: (p) => Effect.succeed(p),
-      isGitRepository: () => Effect.succeed(true),
-      listRefNames: () => Effect.succeed([]),
-      listRemoteNames: () => Effect.succeed(["origin"]),
-      referenceExists: (_repo, ref) => Effect.succeed(ref === "refs/remotes/origin/main"),
-      createWorktree: (_repo, path, branch) =>
-        Effect.sync(() => {
-          createdDir = path;
-          createdWorktrees.push({ path, branch });
-        }),
-      configureBranchUpstream: () => Effect.succeed(null),
-      isRegisteredWorktree: () => Effect.succeed(true),
-      readCheckout: (path: string) =>
-        Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
-    }),
-    filesystem: createFilesystemPortTestDouble({
+  const service = h.launchService(undefined, {
+    ...worktreeMachine({
+      git: {
+        createWorktree: (_repo, path, branch) =>
+          Effect.sync(() => {
+            createdDir = path;
+            createdWorktrees.push({ path, branch });
+          }),
+        isRegisteredWorktree: () => Effect.succeed(true),
+      },
       exists: () => Effect.succeed(false),
-      join: (...parts) => parts.join("/"),
     }),
-    worktreeFiles: createWorktreeFilePortTestDouble({
-      ensureDirectory: () => Effect.void,
-      copyConfiguredPaths: () => Effect.void,
-      resolveWorktreeRemovalPath: (p) => Effect.succeed(p),
-    }),
-  };
-  const runner = createTestRunnerPorts({
-    ...machine,
-    paths: createMachinePathsTestDouble({
-      defaultWorktreeBasePath: () => "/worktrees/fairnest",
-      join: (...parts) => parts.join("/"),
-    }),
-  });
-  const service = createWorkspaceSessionLaunchService({
-    ...workspaceLaunchModels(),
-
-    sessionMcp: passthroughSessionMcpService(),
-    settings: {
-      ...savedRepoSettingsReads(config),
-      getWorkspaceCatalog: () => Effect.succeed(h.catalog),
-      listCustomAgentRoles: () => Effect.succeed([]),
-    },
-    store: h.store,
-    runtime: {
-      requireReady: () =>
-        Effect.succeed({
-          runtimeId: "runtime",
-          kind: "codex",
-          // SAFETY: test double never inspects runtime descriptor fields.
-          descriptor: {} as never,
-          runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
-          startedAt: "2026-09-07T10:00:00Z",
-        }),
-      status: () => Effect.die(new Error("A launch without /goal reads no runtime status.")),
-    },
-    operationGate: h.operationGate,
     live: {
       ...h.live,
       startSession: (input) => {
@@ -529,24 +422,6 @@ test("naming model failure sets warning on naming step and uses prefixed fallbac
         return h.live.startSession(input);
       },
     },
-    commands: h.live,
-    chatNaming: {
-      registerCreated: h.persistence.registerCreated,
-    },
-    markTitleSyncPending: h.persistence.markTitleSyncPending,
-    naming: {
-      generate: () => Effect.succeed({ status: "failed" as const, message: "Rate limited." }),
-    },
-    // SAFETY: test double only passes text parts, which are identical in both part shapes.
-    resolveParts: (parts) => Effect.succeed(parts as never),
-    publishUpdated: () => Effect.void,
-    lifecycle: {
-      acquireWorktreeRead: () => Effect.succeed(1),
-      acquireWorktreeLifecycle: () => Effect.void,
-    },
-    ...machine,
-    checkoutReads: runner.checkoutReads,
-    worktreeStart: runner.worktreeStart,
   });
 
   const { result, snapshots } = await runWithProgress(

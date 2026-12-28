@@ -1,22 +1,11 @@
 import { expect, test } from "bun:test";
-import type { StartupOperationSnapshot } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { withStartupProgress, createStartupProgressRecorder } from "./session-startup-progress";
+import { withStartupProgress } from "./session-startup-progress";
+import { recordStartupProgress } from "./test-support/startup-progress-recording";
 import { planWorktreeSetup } from "./worktree-setup-plan";
 
 test("a named branch plans the naming step and every setup step in one snapshot", () => {
-  const snapshots: StartupOperationSnapshot[] = [];
-  const progress = createStartupProgressRecorder(
-    {
-      context: { startupAttemptId: "attempt", operationId: "operation" },
-      hostInstanceId: "host",
-      workspaceId: "workspace",
-      scope: { kind: "workspace" },
-    },
-    (snapshot) => snapshots.push(snapshot),
-    () => Effect.die("unused"),
-    () => Effect.void,
-  );
+  const { progress, snapshots } = recordStartupProgress();
 
   Effect.runSync(
     planWorktreeSetup({

@@ -113,10 +113,9 @@ export const createUsageReportService = (dependencies: UsageReportServiceDepende
             message: `The selected usage source belongs to ${USAGE_RUNTIME_NAMES[matched.runtimeKind]}, not ${USAGE_RUNTIME_NAMES[input.runtime]}.`,
           });
         }
-        const matchedRuntimes: RuntimeKind[] = [matched.runtimeKind];
         return {
           enabledRuntimes,
-          runtimes: matchedRuntimes,
+          runtimes: [matched.runtimeKind],
           enabledSources,
           selectedSources: [matched],
         };

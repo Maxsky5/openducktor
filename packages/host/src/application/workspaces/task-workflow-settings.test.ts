@@ -36,14 +36,11 @@ test("narrow reads keep workflow defaults and validate the selected workspace", 
     eventId: "reviewRejected",
     actionIds: [],
   });
-  for (const read of [settings.readRepoConfig("repo")]) {
-    const result = await Effect.runPromise(Effect.result(read));
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure")
-      expect(result.failure).toMatchObject({
-        field: "workspaces.repo.agentDefaults.build",
-      });
-  }
+  const result = await Effect.runPromise(Effect.result(settings.readRepoConfig("repo")));
+  expect(result).toMatchObject({
+    _tag: "Failure",
+    failure: { field: "workspaces.repo.agentDefaults.build" },
+  });
 });
 
 test("a preference write returns notification settings with the read defaults", async () => {

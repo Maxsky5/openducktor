@@ -306,7 +306,7 @@ test("ownership reads reject removal and removed workspaces without recreating t
         ),
       ),
     );
-    admission.forgetWorkspace(scope.workspaceId);
+    admission.unblockWorkspace(scope.workspaceId);
     await expect(
       Effect.runPromise(services.workspaceSessionStore.listForWorktreeOwnership(ownershipRead)),
     ).rejects.toThrow("The workspace is no longer registered");

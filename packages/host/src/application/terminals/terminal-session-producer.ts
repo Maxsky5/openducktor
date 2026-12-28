@@ -4,7 +4,6 @@ import {
   type TerminalSummary,
 } from "@openducktor/contracts";
 import { Deferred, Effect } from "effect";
-import { createSerialLane } from "../../effect/serial-gate";
 import type {
   TerminalPtyError,
   TerminalPtyExit,
@@ -115,11 +114,10 @@ export const createTerminalSessionProducer = ({
 
   const failCommand = (session: TerminalSession, failure: TerminalPtyError): void => {
     publishPtyFailure(session, failure);
-    settleCommandRunAfterOutput(session, (outputTail) => ({
+    settleCommandRunAfterOutput(session, {
       type: "failed",
       message: failure.message,
-      outputTail,
-    }));
+    });
     handleFailure(session);
   };
 
@@ -177,12 +175,11 @@ export const createTerminalSessionProducer = ({
         return;
       }
       if (session.summary.lifecycle === "starting" || session.summary.lifecycle === "running") {
-        settleCommandRunAfterOutput(session, (outputTail) => ({
+        settleCommandRunAfterOutput(session, {
           type: "exited",
           exitCode: exit.exitCode,
           signal: exit.signal,
-          outputTail,
-        }));
+        });
       }
       handleExit(session, exit.exitCode, exit.signal);
     },
@@ -213,12 +210,11 @@ export const createTerminalSessionProducer = ({
         yield* Effect.promise(() => session.screen.drained());
         // A close during the handoff already settled the result and releases the screen.
         if (sessions.get(session.summary.terminalId) !== session) return;
-        settleCommandRun(session, (outputTail) => ({
+        settleCommandRun(session, {
           type: "exited",
           exitCode: exit.exitCode,
           signal: exit.signal,
-          outputTail,
-        }));
+        });
         yield* startShellAfterCommand(session, shell);
       }).pipe(session.operations.run),
     );
@@ -241,8 +237,6 @@ export const createTerminalSessionProducer = ({
           runnerId,
           summary,
           titleTracker,
-          operations: createSerialLane(),
-          replayByteLimit: TERMINAL_LIMITS.replayBytes,
           shell: shellPlan.shell,
           grid: shellPlan.grid,
           command:
@@ -277,11 +271,10 @@ export const createTerminalSessionProducer = ({
                     terminalId: session.summary.terminalId,
                   }),
                 );
-                settleCommandRunAfterOutput(session, (outputTail) => ({
+                settleCommandRunAfterOutput(session, {
                   type: "failed",
                   message,
-                  outputTail,
-                }));
+                });
                 metadata.changed(session);
               }
               Deferred.doneUnsafe(session.ready, Effect.succeed(details.ready));
@@ -305,12 +298,11 @@ export const createTerminalSessionProducer = ({
                   session.inputOwner = "action";
                 } else {
                   command.run.phase = "shell";
-                  settleCommandRunAfterOutput(session, (outputTail) => ({
+                  settleCommandRunAfterOutput(session, {
                     type: "exited",
                     exitCode: details.exitCode,
                     signal: null,
-                    outputTail,
-                  }));
+                  });
                 }
                 Deferred.doneUnsafe(done, Effect.void);
               }
@@ -379,11 +371,10 @@ export const createTerminalSessionProducer = ({
                     command.run.phase = "shell";
                     session.command = null;
                     acceptOutput(session, new TextEncoder().encode(`\r\n${message}\r\n`));
-                    settleCommandRunAfterOutput(session, (outputTail) => ({
+                    settleCommandRunAfterOutput(session, {
                       type: "failed",
                       message,
-                      outputTail,
-                    }));
+                    });
                     metadata.changed(session);
                     return Effect.void;
                   }

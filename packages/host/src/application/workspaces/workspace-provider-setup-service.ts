@@ -373,7 +373,7 @@ export const createWorkspaceProviderSetupService = (input: {
                 const config = selectionConfig(session);
                 session.progress.phase = "settings";
                 if (!session.progress.registrationSaved) {
-                  const workspace = yield* input.settings.addWorkspace({
+                  yield* input.settings.addWorkspace({
                     ...commit,
                     repoPath: session.repoPath,
                     git: config.git,
@@ -383,7 +383,6 @@ export const createWorkspaceProviderSetupService = (input: {
                       session.progress.settingsSaved = true;
                     },
                   });
-                  session.progress.workspace = workspace;
                 }
                 session.progress.phase = "credentials";
                 if (credentialKey(config) && !session.progress.credentialsSaved) {

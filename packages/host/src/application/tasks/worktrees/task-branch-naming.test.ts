@@ -1,13 +1,11 @@
 import { expect, test } from "bun:test";
-import type { JsonValue, StartupOperationSnapshot } from "@openducktor/contracts";
+import type { JsonValue } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
 import { createModelNamingService } from "../../../test-support/naming-test-doubles";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
-import {
-  withStartupProgress,
-  createStartupProgressRecorder,
-} from "../../agent-sessions/session-startup-progress";
+import { withStartupProgress } from "../../agent-sessions/session-startup-progress";
+import { recordStartupProgress } from "../../agent-sessions/test-support/startup-progress-recording";
 import { nameTaskBranch } from "./task-branch-naming";
 
 const task = { id: "task-1", title: "Fix login redirect", description: "After OAuth." };
@@ -15,18 +13,7 @@ const namingModel = { runtimeKind: "codex", providerId: "openai", modelId: "gpt-
 
 const nameTask = (answer: Effect.Effect<JsonValue, HostOperationError>, model = true) => {
   const { service, requests } = createModelNamingService(() => answer);
-  const snapshots: StartupOperationSnapshot[] = [];
-  const progress = createStartupProgressRecorder(
-    {
-      context: { startupAttemptId: "attempt", operationId: "operation" },
-      hostInstanceId: "host",
-      workspaceId: "workspace",
-      scope: { kind: "workspace" },
-    },
-    (snapshot) => snapshots.push(snapshot),
-    () => Effect.die("unused"),
-    () => Effect.void,
-  );
+  const { progress, snapshots } = recordStartupProgress();
   const repoConfig = repoConfigFixture({ branchPrefix: "odt" });
   if (model) repoConfig.namingModel = namingModel;
   const branch = Effect.runPromise(

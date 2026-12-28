@@ -20,19 +20,16 @@ export const createTerminalTitleSettler = ({
   schedule?: TerminalTitleSettlementScheduler | undefined;
 }): TerminalTitleSettler => {
   let cancelPending: (() => void) | null = null;
-  let disposed = false;
 
   return {
     offer(title) {
-      if (disposed) return;
       cancelPending?.();
       cancelPending = schedule(TERMINAL_TITLE_SETTLE_MS, () => {
         cancelPending = null;
-        if (!disposed) onSettledTitle(title);
+        onSettledTitle(title);
       });
     },
     dispose() {
-      disposed = true;
       cancelPending?.();
       cancelPending = null;
     },
