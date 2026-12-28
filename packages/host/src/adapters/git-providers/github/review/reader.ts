@@ -47,7 +47,9 @@ const normalizeCheckStatus = (state: string | null): PullRequestReviewCheckStatu
   if (
     normalized.includes("queued") ||
     normalized.includes("pending") ||
-    normalized === "expected"
+    normalized === "expected" ||
+    normalized === "waiting" ||
+    normalized === "requested"
   ) {
     return "queued";
   }
@@ -64,7 +66,12 @@ const normalizeCheckConclusion = (
   bucket: string | null,
   state: string | null,
 ): PullRequestReviewCheckConclusion | null => {
-  const value = bucket?.trim().toLowerCase() || state?.trim().toLowerCase() || "";
+  const normalizedState = state?.trim().toLowerCase() || "";
+  // gh puts a failed start in the pending bucket.
+  if (normalizedState === "startup_failure") {
+    return "failure";
+  }
+  const value = bucket?.trim().toLowerCase() || normalizedState;
   if (!value || value === "pending" || value === "queued" || value === "in_progress") {
     return null;
   }
