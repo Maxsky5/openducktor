@@ -7,8 +7,6 @@ export type MediaPreviewItem =
       unavailableLabel?: string | undefined;
       /** Optional slide title shown in the lightbox header instead of the dialog title. */
       title?: string | undefined;
-      /** Optional filename used by the Download action. */
-      downloadName?: string | undefined;
       /** Optional MIME type such as `image/png`. */
       mediaType?: string | undefined;
       /** Optional file path shown as metadata and passed to `onOpenFile`. */
@@ -28,7 +26,6 @@ export type MediaPreviewItem =
       src: string;
       ariaLabel: string;
       title?: string | undefined;
-      downloadName?: string | undefined;
     };
 
 export type MediaElement = HTMLImageElement | HTMLVideoElement;

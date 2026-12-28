@@ -1,11 +1,6 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { HostConnectionPage } from "./host-connection-page";
-
-afterEach(() => {
-  localStorage.removeItem("openducktor:client-theme");
-  document.documentElement.classList.remove("light", "dark");
-});
 
 test("the connection page changes and restores its theme without a host provider", async () => {
   const page = () => (

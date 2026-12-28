@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 
 const forwardToLink = (event: Event): void => {
   if (!(event instanceof MouseEvent) || !(event.currentTarget instanceof Element)) return;
@@ -31,13 +31,9 @@ export function IslandLink({
   onImageClick,
 }: {
   children: ReactNode;
-  onImageClick?: ((image: HTMLImageElement) => void) | undefined;
+  onImageClick: (image: HTMLImageElement) => void;
 }): ReactElement {
   const ref = useRef<HTMLSpanElement>(null);
-  const onImageClickRef = useRef(onImageClick);
-  useLayoutEffect(() => {
-    onImageClickRef.current = onImageClick;
-  }, [onImageClick]);
 
   useEffect(() => {
     const element = ref.current;
@@ -48,19 +44,11 @@ export function IslandLink({
         forwardToLink(event);
         return;
       }
-      const openImage = onImageClickRef.current;
-      if (
-        !openImage ||
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey
-      ) {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
         return;
       }
       if (event.target instanceof HTMLImageElement && event.target.closest("a") === null) {
-        openImage(event.target);
+        onImageClick(event.target);
       }
     };
     element.addEventListener("click", handleClick);
@@ -71,7 +59,7 @@ export function IslandLink({
       element.removeEventListener("auxclick", forwardToLink);
       element.removeEventListener("contextmenu", forwardToLink);
     };
-  }, []);
+  }, [onImageClick]);
 
   return <span ref={ref}>{children}</span>;
 }

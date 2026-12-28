@@ -380,7 +380,7 @@ describe("GitHistoryView", () => {
       nextOffset: null,
     }));
     view.rerender(tree(reset));
-    await waitFor(() => expect(rowOf("Subject c2")?.className).toContain("history-row-leave"));
+    await waitFor(() => expect(rowOf("Subject c2")?.className).toContain("fade-out"));
     await act(async () => jest.advanceTimersByTime(200));
     expect(rowOf("Subject c2")).toBeUndefined();
     // The other row keeps its element and slides into the gap.
@@ -409,7 +409,7 @@ describe("GitHistoryView", () => {
       expect(
         screen.getByText("Subject c2").closest('[data-testid="agent-studio-git-history-row"]')
           ?.className,
-      ).toContain("history-row-leave"),
+      ).toContain("fade-out"),
     );
     await act(async () => jest.advanceTimersByTime(200));
     expect(details()).toBeNull();

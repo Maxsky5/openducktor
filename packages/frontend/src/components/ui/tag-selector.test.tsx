@@ -1,149 +1,77 @@
 import { describe, expect, test } from "bun:test";
-import { fireEvent, render } from "@testing-library/react";
-import { act, useState } from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { type ComponentProps, useState } from "react";
 import { TagSelector } from "./tag-selector";
 
+/** Renders a selector that keeps its value, and returns its input and each change. */
+const renderTagSelector = (
+  initial: string[],
+  props: Omit<ComponentProps<typeof TagSelector>, "value" | "onChange"> = {
+    suggestions: ["frontend", "design-system"],
+  },
+) => {
+  const changes: string[][] = [];
+  function Harness() {
+    const [value, setValue] = useState(initial);
+    return (
+      <TagSelector
+        {...props}
+        value={value}
+        onChange={(next) => {
+          changes.push(next);
+          setValue(next);
+        }}
+      />
+    );
+  }
+  const { container } = render(<Harness />);
+  return { container, input: screen.getByRole("textbox"), changes };
+};
+
 describe("TagSelector", () => {
-  test("creates a new normalized label from the input", async () => {
-    const labels: string[][] = [];
+  test("creates a new normalized label from the input", () => {
+    const { input, changes } = renderTagSelector(["backend"]);
 
-    function Harness() {
-      const [value, setValue] = useState(["backend"]);
-      return (
-        <TagSelector
-          value={value}
-          suggestions={["frontend", "design-system"]}
-          onChange={(next) => {
-            labels.push(next);
-            setValue(next);
-          }}
-        />
-      );
-    }
+    fireEvent.input(input, { target: { value: "Needs QA" } });
+    fireEvent.keyDown(input, { key: "Enter" });
 
-    const rendered = render(<Harness />);
-
-    const input = rendered.getByRole("textbox");
-
-    await act(async () => {
-      fireEvent.input(input, { target: { value: "Needs QA" } });
-      fireEvent.keyDown(input, { key: "Enter" });
-    });
-
-    expect(labels.at(-1)).toEqual(["backend", "needs-qa"]);
+    expect(changes.at(-1)).toEqual(["backend", "needs-qa"]);
   });
 
-  test("does not create a label when tabbing out of the input", async () => {
-    const labels: string[][] = [];
+  test("does not create a label when tabbing out of the input", () => {
+    const { input, changes } = renderTagSelector(["backend"]);
 
-    function Harness() {
-      const [value, setValue] = useState(["backend"]);
-      return (
-        <TagSelector
-          value={value}
-          suggestions={["frontend", "design-system"]}
-          onChange={(next) => {
-            labels.push(next);
-            setValue(next);
-          }}
-        />
-      );
-    }
+    fireEvent.input(input, { target: { value: "Needs QA" } });
+    fireEvent.keyDown(input, { key: "Tab" });
 
-    const rendered = render(<Harness />);
-
-    const input = rendered.getByRole("textbox");
-
-    await act(async () => {
-      fireEvent.input(input, { target: { value: "Needs QA" } });
-      fireEvent.keyDown(input, { key: "Tab" });
-    });
-
-    expect(labels).toEqual([]);
+    expect(changes).toEqual([]);
   });
 
-  test("accepts a comma inside a label when Enter is the only commit key", async () => {
-    const labels: string[][] = [];
+  test("accepts a comma inside a label when Enter is the only commit key", () => {
+    const { input, changes } = renderTagSelector(["ui,ux"], { commitKeys: ["Enter"] });
 
-    function Harness() {
-      const [value, setValue] = useState(["ui,ux"]);
-      return (
-        <TagSelector
-          value={value}
-          onChange={(next) => {
-            labels.push(next);
-            setValue(next);
-          }}
-          commitKeys={["Enter"]}
-        />
-      );
-    }
+    fireEvent.input(input, { target: { value: "docs" } });
+    fireEvent.keyDown(input, { key: "," });
+    fireEvent.input(input, { target: { value: "docs,ux" } });
+    fireEvent.keyDown(input, { key: "Enter" });
 
-    const rendered = render(<Harness />);
-    const input = rendered.getByRole("textbox");
-
-    await act(async () => {
-      fireEvent.input(input, { target: { value: "docs" } });
-      fireEvent.keyDown(input, { key: "," });
-      fireEvent.input(input, { target: { value: "docs,ux" } });
-      fireEvent.keyDown(input, { key: "Enter" });
-    });
-
-    expect(labels).toEqual([["ui,ux", "docs,ux"]]);
+    expect(changes).toEqual([["ui,ux", "docs,ux"]]);
   });
 
-  test("prevents empty enter from bubbling to the parent form", async () => {
-    let prevented = false;
+  test("prevents empty enter from bubbling to the parent form", () => {
+    const { input } = renderTagSelector(["backend"]);
 
-    function Harness() {
-      const [value, setValue] = useState(["backend"]);
-      return (
-        <TagSelector
-          value={value}
-          suggestions={["frontend", "design-system"]}
-          onChange={setValue}
-        />
-      );
-    }
-
-    const rendered = render(<Harness />);
-
-    const input = rendered.getByRole("textbox");
-
-    const event = new KeyboardEvent("keydown", {
-      key: "Enter",
-      bubbles: true,
-      cancelable: true,
-    });
-
-    const originalPreventDefault = event.preventDefault.bind(event);
-    event.preventDefault = () => {
-      prevented = true;
-      originalPreventDefault();
-    };
-
-    await act(async () => {
-      input.dispatchEvent(event);
-    });
-
-    expect(prevented).toBe(true);
+    expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
   });
 
-  test("renders selected labels with the shared chip and preserves removal behavior", async () => {
-    function Harness() {
-      const [value, setValue] = useState(["backend", "frontend"]);
-      return <TagSelector value={value} suggestions={[]} onChange={setValue} />;
-    }
+  test("renders selected labels with the shared chip and preserves removal behavior", () => {
+    const { container } = renderTagSelector(["backend", "frontend"], { suggestions: [] });
 
-    const rendered = render(<Harness />);
+    expect(container.querySelectorAll("svg.lucide-tag")).toHaveLength(2);
 
-    expect(rendered.container.querySelectorAll("svg.lucide-tag")).toHaveLength(2);
+    fireEvent.click(screen.getByLabelText("Remove label backend"));
 
-    await act(async () => {
-      fireEvent.click(rendered.getByLabelText("Remove label backend"));
-    });
-
-    expect(rendered.queryByText("backend")).toBeNull();
-    expect(rendered.getByText("frontend")).toBeTruthy();
+    expect(screen.queryByText("backend")).toBeNull();
+    expect(screen.getByText("frontend")).toBeTruthy();
   });
 });

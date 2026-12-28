@@ -1,5 +1,5 @@
-import { afterEach, expect, mock, test } from "bun:test";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { expect, mock, test } from "bun:test";
+import { act, fireEvent, render } from "@testing-library/react";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createHostConnectionStore } from "@openducktor/frontend-core/connection/host-connection-state";
 import {
@@ -11,10 +11,6 @@ import {
   HOST_RELOAD_REQUIRED_MESSAGE,
   HostConnectionIndicator,
 } from "./host-connection-indicator";
-
-afterEach(() => {
-  cleanup();
-});
 
 test("shows one connection message for each disconnected state", () => {
   const connectionState = createHostConnectionStore();

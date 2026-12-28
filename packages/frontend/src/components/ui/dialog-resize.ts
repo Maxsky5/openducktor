@@ -54,7 +54,6 @@ export function observeDialogResize(element: HTMLDivElement): () => void {
     if (Math.abs(size.width - from.width) >= 1 || Math.abs(size.height - from.height) >= 1) {
       animateResize(from, size);
     } else {
-      element.removeAttribute("data-dialog-resizing");
       clearHiddenScrollbars();
       observer.observe(element, { box: "border-box" });
     }
@@ -69,7 +68,6 @@ export function observeDialogResize(element: HTMLDivElement): () => void {
     size: { width: number; height: number },
   ) {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      element.removeAttribute("data-dialog-resizing");
       clearHiddenScrollbars();
       observer.observe(element, { box: "border-box" });
       return;
@@ -101,7 +99,6 @@ export function observeDialogResize(element: HTMLDivElement): () => void {
       },
     );
     animation = currentAnimation;
-    element.setAttribute("data-dialog-resizing", "");
     mutationObserver.observe(element, {
       attributes: true,
       characterData: true,
@@ -112,7 +109,6 @@ export function observeDialogResize(element: HTMLDivElement): () => void {
       if (animation !== currentAnimation) return;
       animation = null;
       mutationObserver.disconnect();
-      element.removeAttribute("data-dialog-resizing");
       clearHiddenScrollbars();
       observer.observe(element, { box: "border-box" });
     };
@@ -151,7 +147,6 @@ export function observeDialogResize(element: HTMLDivElement): () => void {
     element.removeEventListener("load", retargetAnimation, true);
     window.removeEventListener("resize", retargetAnimation);
     document.fonts?.removeEventListener("loadingdone", retargetAnimation);
-    element.removeAttribute("data-dialog-resizing");
     clearHiddenScrollbars();
     const activeAnimation = animation;
     animation = null;

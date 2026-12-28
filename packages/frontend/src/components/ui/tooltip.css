@@ -11,7 +11,7 @@
 }
 
 [data-slot="tooltip-content"][data-state="closed"] {
-  animation: tooltip-fade-out var(--tooltip-close-dur) var(--tooltip-ease) both;
+  animation: fade-out var(--tooltip-close-dur) var(--tooltip-ease) both;
 }
 
 @keyframes tooltip-scale-in {
@@ -22,15 +22,6 @@
   to {
     transform: scale(1);
     opacity: 1;
-  }
-}
-
-@keyframes tooltip-fade-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
   }
 }
 

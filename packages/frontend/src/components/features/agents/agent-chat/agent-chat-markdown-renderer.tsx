@@ -9,7 +9,7 @@ import { memo, type ReactElement, useContext, useMemo } from "react";
 import { toast } from "sonner";
 import type { MarkdownLinks } from "@/components/ui/markdown-html";
 import type { MarkdownRendererVariant } from "@/components/ui/markdown-renderer";
-import { MarkdownStreamRenderer } from "@/components/ui/markdown-stream-renderer";
+import { MarkdownView } from "@/components/ui/markdown-view";
 import { cn } from "@/lib/utils";
 import { useChatFileLinks } from "./agent-chat-file-link-context";
 import { AgentChatImageSessionContext } from "./agent-chat-image-session-context";
@@ -99,7 +99,7 @@ export const AgentChatMarkdownRenderer = memo(function AgentChatMarkdownRenderer
   }
 
   return (
-    <MarkdownStreamRenderer
+    <MarkdownView
       markdown={content}
       streaming={streaming}
       links={links}

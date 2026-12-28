@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { createUnavailableShellBridge } from "@/lib/shell-bridge";
 import { MarkdownMermaid } from "./markdown-mermaid";
 import { MarkdownRenderer } from "./markdown-renderer";
-import { MarkdownStreamRenderer } from "./markdown-stream-renderer";
+import { MarkdownView } from "./markdown-view";
 import { loadMarkdownModules } from "@/test-utils/markdown-modules";
 import { closeLinkMenu, linkMenuRequest, type ViewportBox } from "@/lib/link-open";
 
@@ -116,11 +116,7 @@ describe("links", () => {
     const menu = mock((_destination: string, _anchor: HTMLElement, _at: ViewportBox) => {});
     const local = { handles: (href: string) => href.startsWith("src/"), open: () => {}, menu };
     const view = render(
-      <MarkdownStreamRenderer
-        markdown="Read [the file](src/a.ts:42)."
-        streaming={false}
-        links={{ local }}
-      />,
+      <MarkdownView markdown="Read [the file](src/a.ts:42)." streaming={false} links={{ local }} />,
     );
     const link = view.getByRole("link", { name: "the file" });
 
@@ -142,11 +138,7 @@ describe("links", () => {
     const open = mock((_destination: string, _anchor: HTMLElement) => {});
     const local = { handles: (href: string) => href.startsWith("src/"), open };
     const view = render(
-      <MarkdownStreamRenderer
-        markdown="Read [the file](src/a.ts:42)."
-        streaming={false}
-        links={{ local }}
-      />,
+      <MarkdownView markdown="Read [the file](src/a.ts:42)." streaming={false} links={{ local }} />,
     );
     const link = view.getByRole("link", { name: "the file" });
 
@@ -164,7 +156,7 @@ describe("links", () => {
   test("keeps a local destination with replacement tokens as text", () => {
     const local = { handles: (href: string) => href.startsWith("src/"), open: mock(() => {}) };
     const view = render(
-      <MarkdownStreamRenderer
+      <MarkdownView
         markdown="Read [the file](src/$&/onmouseover=alert(1)//)."
         streaming={false}
         links={{ local }}
@@ -183,9 +175,7 @@ describe("forged marks", () => {
     ["a link", "See [x](#odt-link:%) end"],
   ])("ignores %s with a forged mark of the view", (_name, markdown) => {
     const local = { handles: () => true, open: mock(() => {}) };
-    const view = render(
-      <MarkdownStreamRenderer markdown={markdown} streaming={false} links={{ local }} />,
-    );
+    const view = render(<MarkdownView markdown={markdown} streaming={false} links={{ local }} />);
 
     expect(view.container.textContent).toContain("end");
     expect(view.container.querySelector("img, [data-words-island], [data-local-link]")).toBeNull();
@@ -228,11 +218,7 @@ describe("every Markdown form of a hooked element", () => {
     const open = mock((_destination: string, _anchor: HTMLElement) => {});
     const local = { handles: (href: string) => href.startsWith("file:"), open };
     const view = render(
-      <MarkdownStreamRenderer
-        markdown="See <file:///repo/a.ts>."
-        streaming={false}
-        links={{ local }}
-      />,
+      <MarkdownView markdown="See <file:///repo/a.ts>." streaming={false} links={{ local }} />,
     );
 
     fireEvent.click(view.getByRole("link"));
@@ -522,15 +508,11 @@ describe("diagrams", () => {
 
 describe("streaming", () => {
   test("renders a growing reply and its final form", () => {
-    const view = render(<MarkdownStreamRenderer markdown="Hello **wor" streaming />);
+    const view = render(<MarkdownView markdown="Hello **wor" streaming />);
 
     expect(view.container.querySelector("strong")?.textContent).toBe("wor");
-    view.rerender(
-      <MarkdownStreamRenderer markdown={"Hello **world**.\n\n- one\n- two"} streaming />,
-    );
-    view.rerender(
-      <MarkdownStreamRenderer markdown={"Hello **world**.\n\n- one\n- two"} streaming={false} />,
-    );
+    view.rerender(<MarkdownView markdown={"Hello **world**.\n\n- one\n- two"} streaming />);
+    view.rerender(<MarkdownView markdown={"Hello **world**.\n\n- one\n- two"} streaming={false} />);
 
     expect(view.container.querySelector("strong")?.textContent).toBe("world");
     expect(view.getAllByRole("listitem")).toHaveLength(2);

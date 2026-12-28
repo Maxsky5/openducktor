@@ -25,17 +25,14 @@ function ImageAlert({ children }: { children: ReactNode }) {
 
 function TaskAssetImage({
   alt,
-  src,
   title,
+  assetId,
   taskAssets: { context, resolveTaskAssetSource },
-}: MarkdownImageProps & { taskAssets: TaskAssetImageContext }) {
-  const assetId = parseTaskAssetUri(src);
+}: Omit<MarkdownImageProps, "src"> & { assetId: string; taskAssets: TaskAssetImageContext }) {
   const { scope, taskId, workspaceId } = context;
   const resource = useResourceSource(
-    ["task-asset", workspaceId, taskId, scope, assetId ?? src],
-    assetId
-      ? (signal) => resolveTaskAssetSource({ workspaceId, taskId, scope, assetId }, signal)
-      : undefined,
+    ["task-asset", workspaceId, taskId, scope, assetId],
+    (signal) => resolveTaskAssetSource({ workspaceId, taskId, scope, assetId }, signal),
   );
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   if (resource.error) {
@@ -97,7 +94,9 @@ export function MarkdownHostImage({
       if (!options.taskAssets) {
         return <ImageAlert>Image could not be loaded: task context is unavailable.</ImageAlert>;
       }
-      return <TaskAssetImage {...image} taskAssets={options.taskAssets} />;
+      return (
+        <TaskAssetImage alt={alt} title={title} assetId={assetId} taskAssets={options.taskAssets} />
+      );
     }
     case "local":
       return (

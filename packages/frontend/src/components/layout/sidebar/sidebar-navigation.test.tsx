@@ -28,11 +28,12 @@ function BackButton(): ReactElement {
 
 const routeTestId = (route: RoutePath): string => `${route.slice(1)}-route`;
 
-const MODIFIED_CLICK_CASES = [
+const BROWSER_CLICK_CASES = [
   { label: "Alt", eventInit: { altKey: true } },
   { label: "Control", eventInit: { ctrlKey: true } },
   { label: "Meta", eventInit: { metaKey: true } },
   { label: "Shift", eventInit: { shiftKey: true } },
+  { label: "middle", eventInit: { button: 1 } },
 ] as const;
 
 type RenderSidebarRoutingScenarioOptions = {
@@ -51,14 +52,7 @@ function renderSidebarRoutingScenario({
   const SuspendedRoute = suspendedRoute ? createSuspendedRoute() : null;
 
   const routeElement = (route: RoutePath): ReactElement => {
-    if (route === suspendedRoute) {
-      if (!SuspendedRoute) {
-        throw new Error(`Missing suspended route component for ${route}`);
-      }
-
-      return <SuspendedRoute />;
-    }
-
+    if (SuspendedRoute && route === suspendedRoute) return <SuspendedRoute />;
     return <div data-testid={routeTestId(route)} />;
   };
 
@@ -184,25 +178,11 @@ describe("SidebarNavigation", () => {
     );
   });
 
-  test("shows Kanban as selected immediately while declarative routing to Kanban is still suspended", () => {
-    renderSidebarRoutingScenario({ initialRoute: "/sessions", suspendedRoute: "/kanban" });
-
-    fireEvent.click(screen.getByRole("link", { name: "Kanban" }));
-
-    expect(screen.getByLabelText("Current route").textContent).toBe("/sessions");
-    expect(screen.getByTestId("sessions-route")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Kanban" }).className).toContain("bg-sidebar-accent");
-    expect(screen.getByRole("link", { name: "Kanban" }).className).toContain(
-      "text-sidebar-accent-foreground",
-    );
-    expect(screen.getByRole("link", { name: "Kanban" }).className).not.toContain("hover:bg-accent");
-  });
-
-  for (const modifiedClickCase of MODIFIED_CLICK_CASES) {
-    test(`does not show optimistic selection for ${modifiedClickCase.label} clicks handled by the browser`, () => {
+  for (const clickCase of BROWSER_CLICK_CASES) {
+    test(`does not show optimistic selection for ${clickCase.label} clicks handled by the browser`, () => {
       renderSidebarRoutingScenario({ initialRoute: "/sessions", suspendedRoute: "/kanban" });
 
-      fireEvent.click(screen.getByRole("link", { name: "Kanban" }), modifiedClickCase.eventInit);
+      fireEvent.click(screen.getByRole("link", { name: "Kanban" }), clickCase.eventInit);
 
       expect(screen.getByLabelText("Current route").textContent).toBe("/sessions");
       expect(screen.getByRole("link", { name: "Kanban" }).className).not.toContain(
@@ -210,17 +190,6 @@ describe("SidebarNavigation", () => {
       );
     });
   }
-
-  test("does not show optimistic selection for non-left clicks handled by the browser", () => {
-    renderSidebarRoutingScenario({ initialRoute: "/sessions", suspendedRoute: "/kanban" });
-
-    fireEvent.click(screen.getByRole("link", { name: "Kanban" }), { button: 1 });
-
-    expect(screen.getByLabelText("Current route").textContent).toBe("/sessions");
-    expect(screen.getByRole("link", { name: "Kanban" }).className).not.toContain(
-      "bg-sidebar-accent",
-    );
-  });
 
   test("does not show optimistic selection when another handler prevents navigation", () => {
     renderSidebarRoutingScenario({

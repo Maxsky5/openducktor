@@ -1,12 +1,6 @@
 import { ShortcutScope } from "@/features/shortcuts/shortcut-controls";
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
-import {
-  type ComponentProps,
-  type MouseEvent,
-  type ReactElement,
-  useCallback,
-  useRef,
-} from "react";
+import { type ComponentProps, type ReactElement, useRef } from "react";
 import { CopyIconButton } from "@/components/ui/copy-icon-button";
 import { buildCopyPreview } from "@/lib/copy-preview";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
@@ -44,14 +38,6 @@ export function DocumentCopyButton({
     ],
     "[data-artifact-view], [data-markdown-preview]",
   );
-  const handleCopy = useCallback(
-    (event: MouseEvent<HTMLButtonElement>) => {
-      event.stopPropagation();
-      event.preventDefault();
-      void copyToClipboard(markdown);
-    },
-    [copyToClipboard, markdown],
-  );
 
   return (
     <ShortcutScope owners={[shortcutOwner]}>
@@ -61,7 +47,11 @@ export function DocumentCopyButton({
         copied={copied}
         ariaLabel="Copy artifact content"
         dataTestId={dataTestId}
-        onClick={handleCopy}
+        onClick={(event) => {
+          event.stopPropagation();
+          event.preventDefault();
+          void copyToClipboard(markdown);
+        }}
         tooltipSide={tooltipSide}
         {...(className && { className })}
       />

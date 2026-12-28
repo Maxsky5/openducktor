@@ -148,7 +148,7 @@ function SeedCiPerformanceContext({
 const renderCiPerformanceHarness = (comments: PullRequestReviewActivity[]) =>
   render(
     <QueryProvider>
-      <ThemeProvider defaultTheme="light">
+      <ThemeProvider>
         <SeedCiPerformanceContext context={createLoadedCiContext(comments)}>
           <CommandPaletteTestContext>
             <CiPerformanceHarness />

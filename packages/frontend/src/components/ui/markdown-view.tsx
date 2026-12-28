@@ -60,10 +60,10 @@ export type MarkdownViewProps = {
   markdown: string;
   /** True while the text grows at its end. Words then completes unfinished syntax. */
   streaming: boolean;
-  variant: MarkdownRendererVariant;
+  variant?: MarkdownRendererVariant;
   className?: string | undefined;
   /** Shows math and diagram fences as text, for short previews. */
-  lightweight: boolean;
+  lightweight?: boolean;
   links?: MarkdownLinks | undefined;
   images?: MarkdownImages | undefined;
   taskAssetContext?: Omit<TaskAssetRenderContext, "assetId"> | undefined;
@@ -93,12 +93,6 @@ type ImageGalleryPreview = {
   opener: HTMLElement | null;
 };
 
-const parsePositiveDimension = (value: string | null): number | undefined => {
-  if (!value) return undefined;
-  const parsed = Number.parseInt(value, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
-};
-
 const collectMarkdownGalleryImages = (
   container: HTMLElement,
   clickedImage: HTMLImageElement,
@@ -111,40 +105,23 @@ const collectMarkdownGalleryImages = (
   const initialIndex = elements.indexOf(clickedImage);
   if (initialIndex < 0) return null;
   const items = elements.map((image, index): MediaPreviewItem => {
-    const src = image.currentSrc || image.getAttribute("src") || "";
     const localPath = image.getAttribute(LOCAL_IMAGE_PATH_ATTR) || undefined;
-    const mediaType = image.getAttribute(IMAGE_MEDIA_TYPE_ATTR) || undefined;
-    const alt = image.alt.trim() || image.title.trim() || `Image ${index + 1}`;
-    const title =
-      image.title.trim() ||
-      image.alt.trim() ||
-      (localPath ? basenameForPath(localPath) : `Image ${index + 1}`);
-    const width =
-      image.naturalWidth > 0
-        ? image.naturalWidth
-        : parsePositiveDimension(image.getAttribute("width"));
-    const height =
-      image.naturalHeight > 0
-        ? image.naturalHeight
-        : parsePositiveDimension(image.getAttribute("height"));
-    const item: Extract<MediaPreviewItem, { kind: "image" }> = {
+    return {
       id: `markdown-image-${index}`,
       kind: "image",
-      src,
-      alt,
-      title,
+      src: image.currentSrc || image.getAttribute("src") || "",
+      alt: image.alt.trim() || image.title.trim() || `Image ${index + 1}`,
+      title:
+        image.title.trim() ||
+        image.alt.trim() ||
+        (localPath ? basenameForPath(localPath) : `Image ${index + 1}`),
+      filePath: localPath,
+      mediaType: image.getAttribute(IMAGE_MEDIA_TYPE_ATTR) || undefined,
+      width: image.naturalWidth || Number(image.getAttribute("width")) || undefined,
+      height: image.naturalHeight || Number(image.getAttribute("height")) || undefined,
+      onOpenFile:
+        localPath && localLinks ? (trigger) => localLinks.open(localPath, trigger) : undefined,
     };
-    if (localPath) {
-      item.filePath = localPath;
-      if (localLinks?.open) {
-        const openLocal = localLinks.open;
-        item.onOpenFile = (trigger) => openLocal(localPath, trigger);
-      }
-    }
-    if (mediaType) item.mediaType = mediaType;
-    if (width !== undefined) item.width = width;
-    if (height !== undefined) item.height = height;
-    return item;
   });
   return { items, initialIndex };
 };
@@ -264,9 +241,7 @@ function MarkdownImageGalleryDialog({
   onClose: () => void;
 }): ReactElement {
   useLayoutEffect(() => {
-    const releases = preview.items
-      .filter((item) => item.kind === "image" && item.src.startsWith("blob:"))
-      .map((item) => retainCachedImageUrl(item.src));
+    const releases = preview.items.map((item) => retainCachedImageUrl(item.src));
     return () => {
       for (const release of releases) release();
     };
@@ -396,11 +371,6 @@ const MarkdownPreviewDialogs = memo(function MarkdownPreviewDialogs({
   const [imagePreview, setImagePreview] = useState<ImageGalleryPreview | null>(null);
   const imagePreviewMounted = useDialogPresence(imagePreview?.open ?? false);
 
-  const localLinksRef = useRef(localLinks);
-  useLayoutEffect(() => {
-    localLinksRef.current = localLinks;
-  }, [localLinks]);
-
   const closePreview = useCallback((): void => {
     setPreview((current) => current && { ...current, open: false });
   }, []);
@@ -420,11 +390,7 @@ const MarkdownPreviewDialogs = memo(function MarkdownPreviewDialogs({
         setPreview({ svg, open: true, opener });
       },
       openImageGallery: (container, clickedImage) => {
-        const gallery = collectMarkdownGalleryImages(
-          container,
-          clickedImage,
-          localLinksRef.current,
-        );
+        const gallery = collectMarkdownGalleryImages(container, clickedImage, localLinks);
         if (!gallery) return false;
         setImagePreview({ ...gallery, open: true, opener: activeFocusElement() });
         return true;
@@ -433,7 +399,7 @@ const MarkdownPreviewDialogs = memo(function MarkdownPreviewDialogs({
     return () => {
       controllerRef.current = null;
     };
-  }, [controllerRef]);
+  }, [controllerRef, localLinks]);
 
   return (
     <>
@@ -451,9 +417,9 @@ const MarkdownPreviewDialogs = memo(function MarkdownPreviewDialogs({
 export const MarkdownView = memo(function MarkdownView({
   markdown,
   streaming,
-  variant,
+  variant = "document",
   className,
-  lightweight,
+  lightweight = false,
   links,
   images,
   taskAssetContext,

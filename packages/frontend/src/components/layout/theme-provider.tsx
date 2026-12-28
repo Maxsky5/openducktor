@@ -10,6 +10,7 @@ import {
   useReducer,
   useRef,
   useState,
+  type PropsWithChildren,
 } from "react";
 import { toast } from "sonner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -22,11 +23,6 @@ import {
   type ThemeAppearance,
 } from "./theme-preference";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
-
-type ThemeProviderProps = {
-  children: React.ReactNode;
-  defaultTheme?: Theme;
-};
 
 type ThemeProviderState = {
   theme: Theme;
@@ -48,11 +44,11 @@ const replaceTheme = (
   nextPreference: ThemePreference,
 ): ThemePreference => nextPreference;
 
-export function ThemeProvider({ children, defaultTheme = "light", ...props }: ThemeProviderProps) {
+export function ThemeProvider({ children }: PropsWithChildren) {
   const queryClient = useQueryClient();
   const hostClient = useHostClient();
   const { data: settingsSnapshot, fetchStatus } = useQuery(settingsSnapshotQueryOptions());
-  const fallbackTheme = useMemo(() => readDocumentTheme(defaultTheme), [defaultTheme]);
+  const fallbackTheme = useMemo(readDocumentTheme, []);
   const loadedTheme = settingsSnapshot?.theme ?? fallbackTheme;
   const [themePreference, selectOptimisticTheme] = useReducer(replaceTheme, loadedTheme);
   const [systemAppearance, setSystemAppearance] = useState<ThemeAppearance>(readSystemAppearance);
@@ -215,11 +211,7 @@ export function ThemeProvider({ children, defaultTheme = "light", ...props }: Th
     [selectThemePreference, theme, themePreference],
   );
 
-  return (
-    <ThemeProviderContext.Provider {...props} value={value}>
-      {children}
-    </ThemeProviderContext.Provider>
-  );
+  return <ThemeProviderContext.Provider value={value}>{children}</ThemeProviderContext.Provider>;
 }
 
 export const useTheme = () => {

@@ -9,7 +9,6 @@ import {
   DragOverlay,
   type DragStartEvent,
   MeasuringStrategy,
-  MouseSensor,
   PointerSensor,
   useSensor,
   useSensors,
@@ -290,9 +289,8 @@ export function WorkspaceRail({
   const activeDragWorkspace = activeWorkspaceId
     ? (workspaces.find((workspace) => workspace.workspaceId === activeWorkspaceId) ?? null)
     : null;
-  const PrimarySensor = globalThis.PointerEvent === undefined ? MouseSensor : PointerSensor;
   const sensors = useSensors(
-    useSensor(PrimarySensor, {
+    useSensor(PointerSensor, {
       activationConstraint: {
         distance: DRAG_DISTANCE_PX,
       },
@@ -354,17 +352,13 @@ export function WorkspaceRail({
       ? [
           {
             id: "close-workspace" as const,
-            label: "Close workspace",
             icon: Plus,
-            keywords: ["close", "workspace"],
             target: { kind: "workspace" as const, key: activeWorkspace.workspaceId },
             run: () => setLifecycleRequest({ action: "close", workspace: activeWorkspace }),
           },
           {
             id: "remove-workspace" as const,
-            label: "Remove workspace",
             icon: Plus,
-            keywords: ["remove", "workspace"],
             target: { kind: "workspace" as const, key: activeWorkspace.workspaceId },
             run: () => setLifecycleRequest({ action: "remove", workspace: activeWorkspace }),
           },
@@ -372,9 +366,7 @@ export function WorkspaceRail({
       : []),
     ...SHORTCUT_POSITIONS.map((position, index) => ({
       id: `workspace-position-${position}` as const,
-      label: `Select workspace at position ${index + 1}`,
       icon: Plus,
-      keywords: ["workspace", "position"],
       target: { kind: "app" as const, key: "workspace-rail" },
       run: () => {
         const workspace = workspaces[index];

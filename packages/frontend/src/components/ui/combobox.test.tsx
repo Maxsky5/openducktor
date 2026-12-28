@@ -79,7 +79,7 @@ describe("Combobox", () => {
     expect(singleLine).not.toContain("h-auto");
   });
 
-  test("uses all-terms substring matching, trims whitespace, and drops empty groups", async () => {
+  test("shows the empty state when no option matches the search", async () => {
     const groupedOptions = createGroupedOptions();
 
     render(
@@ -87,7 +87,7 @@ describe("Combobox", () => {
         value=""
         options={groupedOptions.flatMap((group) => group.options)}
         groups={groupedOptions}
-        matchAllSearchTerms
+        emptyText="Nothing found."
         onValueChange={() => {}}
       />,
     );
@@ -98,45 +98,8 @@ describe("Combobox", () => {
 
     const input = screen.getByPlaceholderText("Search...");
     expect(document.activeElement).toBe(input);
-
     await act(async () => {
-      fireEvent.input(input, { target: { value: "  GPT-5.4  " } });
-    });
-
-    expect(screen.getByText("GPT-5.4")).toBeTruthy();
-    expect(screen.queryByText("GPT-5.2")).toBeNull();
-
-    await act(async () => {
-      fireEvent.input(input, { target: { value: " openai   5.4 " } });
-    });
-
-    expect(screen.getByText("GPT-5.4")).toBeTruthy();
-    expect(screen.queryByText("GPT-5.2")).toBeNull();
-    expect(screen.queryByText("Claude Sonnet 4")).toBeNull();
-    expect(screen.getByText("OpenAI")).toBeTruthy();
-    expect(screen.queryByText("Anthropic")).toBeNull();
-  });
-
-  test("shows the empty state when all-terms filtering finds no matches", async () => {
-    const groupedOptions = createGroupedOptions();
-
-    render(
-      <Combobox
-        value=""
-        options={groupedOptions.flatMap((group) => group.options)}
-        groups={groupedOptions}
-        matchAllSearchTerms
-        emptyText="Nothing found."
-        onValueChange={() => {}}
-      />,
-    );
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button"));
-    });
-
-    await act(async () => {
-      fireEvent.input(screen.getByPlaceholderText("Search..."), {
+      fireEvent.input(input, {
         target: { value: "missing-model" },
       });
     });
@@ -145,7 +108,7 @@ describe("Combobox", () => {
     expect(screen.queryByText("GPT-5.4")).toBeNull();
   });
 
-  test("uses searchText in the default cmdk filtering mode", async () => {
+  test("finds an option by its search keywords", async () => {
     render(
       <Combobox
         value=""
@@ -153,7 +116,7 @@ describe("Combobox", () => {
           {
             value: "task-123",
             label: "TASK-123",
-            searchText: "Polish GPT-5.4 dropdown search",
+            searchKeywords: ["Polish GPT-5.4 dropdown search"],
           },
         ]}
         onValueChange={() => {}}
@@ -245,7 +208,7 @@ describe("Combobox", () => {
     }));
 
     const { container } = render(
-      <Combobox value="" options={manyOptions} matchAllSearchTerms onValueChange={() => {}} />,
+      <Combobox value="" options={manyOptions} onValueChange={() => {}} />,
     );
 
     await act(async () => {

@@ -5,17 +5,14 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import { HostPicker } from "./host-picker";
 import * as feedback from "@/components/features/remote-control/connection-flow";
 import { CONNECTED_VIEW_MS } from "@/components/features/remote-control/connection-flow";
+import { hostSelectionFixture } from "@/test-utils/host-connection-fixtures";
 
 test("does not offer the local host when it is already selected", () => {
   const view = render(
     <HostPicker
-      selection={{
-        target: { kind: "local" },
+      selection={hostSelectionFixture({
         localHost: "electron",
-        confirm: async (endpoint: string) => endpoint,
-        select: async () => {},
-        disconnect: async () => {},
-      }}
+      })}
     />,
   );
   expect(view.getByText("Desktop app host")).toBeDefined();
@@ -27,13 +24,10 @@ test("offers the local host from the disconnected screen", async () => {
   const select = mock(async (_endpoint: string | null) => {});
   const view = render(
     <HostPicker
-      selection={{
+      selection={hostSelectionFixture({
         target: { kind: "picker" },
-        localHost: "web",
-        confirm: async (endpoint: string) => endpoint,
         select,
-        disconnect: async () => {},
-      }}
+      })}
     />,
   );
   expect(view.queryByText("Current host")).toBeNull();
@@ -50,13 +44,12 @@ test("connects to the current remote host again after the connected view", async
     const select = mock(async (_endpoint: string | null) => {});
     const view = render(
       <HostPicker
-        selection={{
+        selection={hostSelectionFixture({
           target: { kind: "remote", endpoint: "https://host.test" },
           localHost: null,
           confirm,
           select,
-          disconnect: async () => {},
-        }}
+        })}
       />,
     );
     fireEvent.change(view.getByLabelText("Host address"), {
@@ -81,13 +74,10 @@ test("disconnect locks the form and reports its own failure", async () => {
   const onCancel = mock(() => {});
   const view = render(
     <HostPicker
-      selection={{
+      selection={hostSelectionFixture({
         target: { kind: "remote", endpoint: "https://host.test" },
-        localHost: "web",
-        confirm: async (endpoint: string) => endpoint,
-        select: async () => {},
         disconnect,
-      }}
+      })}
       onCancel={onCancel}
     />,
   );
@@ -114,15 +104,13 @@ test("the picker reports a failed check, keeps the host, and permits a local con
   const select = mock(async (_endpoint: string | null) => {});
   const view = render(
     <HostPicker
-      selection={{
+      selection={hostSelectionFixture({
         target: { kind: "remote", endpoint: "https://current.test" },
-        localHost: "web",
         confirm: async () => {
           throw new Error("Host is not reachable.");
         },
         select,
-        disconnect: async () => {},
-      }}
+      })}
     />,
   );
   fireEvent.change(view.getByLabelText("Host address"), {
@@ -155,13 +143,12 @@ test("pairs with the address and code in one step and keeps a refused code with 
     const select = mock(async (_endpoint: string | null) => {});
     const view = render(
       <HostPicker
-        selection={{
+        selection={hostSelectionFixture({
           target: { kind: "picker" },
           localHost: null,
           confirm,
           select,
-          disconnect: async () => {},
-        }}
+        })}
       />,
     );
     fireEvent.change(view.getByLabelText("Host address"), {
@@ -205,13 +192,12 @@ test("a closed picker does not switch hosts when a pending check succeeds", asyn
   const select = mock(async (_endpoint: string | null) => {});
   const view = render(
     <HostPicker
-      selection={{
+      selection={hostSelectionFixture({
         target: { kind: "picker" },
         localHost: null,
         confirm: () => check.promise,
         select,
-        disconnect: async () => {},
-      }}
+      })}
       onCancel={() => {}}
     />,
   );

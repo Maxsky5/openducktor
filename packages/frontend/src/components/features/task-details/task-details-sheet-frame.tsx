@@ -50,7 +50,6 @@ export function TaskDetailsSheetFrame({
     <Sheet modal={false} open={open} onOpenChange={onOpenChange}>
       <SheetContent
         ref={contentRef}
-        side="right"
         closeButton={null}
         visualOverlay
         className="h-full max-h-screen gap-0 p-0 sm:max-w-[680px]"

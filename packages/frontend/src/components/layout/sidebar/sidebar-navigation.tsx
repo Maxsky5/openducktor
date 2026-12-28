@@ -31,9 +31,7 @@ const shouldActivateSidebarNavigation = (
     return false;
   }
 
-  const target = event.currentTarget.getAttribute("target");
-
-  return event.button === 0 && (!target || target === "_self") && !isModifiedEvent(event);
+  return event.button === 0 && !isModifiedEvent(event);
 };
 
 type SidebarPageLink = {

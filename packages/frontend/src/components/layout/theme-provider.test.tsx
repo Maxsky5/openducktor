@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { SettingsSnapshot, Theme } from "@openducktor/contracts";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { act, type ReactElement, useLayoutEffect, useState } from "react";
 import { toast } from "sonner";
 import type { HostClient } from "@openducktor/host-client";
@@ -10,6 +10,7 @@ import { QueryProvider } from "@/test-utils/query-provider";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import { ThemeProvider, useTheme } from "./theme-provider";
+import { installFakeMatchMedia, restoreMatchMedia } from "@/test-utils/fake-match-media";
 
 interface QueryClientRefContract {
   current: QueryClient | null;
@@ -36,11 +37,9 @@ const ThemeHarness = (): ReactElement => {
 };
 
 const ThemeProviderQueryHarness = ({
-  enableSettingsSnapshotQuery,
   onQueryClient,
   withSettingsSnapshot,
 }: {
-  enableSettingsSnapshotQuery: boolean;
   onQueryClient: (queryClient: QueryClient) => void;
   withSettingsSnapshot: boolean;
 }): ReactElement | null => {
@@ -53,12 +52,12 @@ const ThemeProviderQueryHarness = ({
         settingsSnapshotQueryOptions().queryKey,
         createSettingsSnapshotFixture({ theme: "light" }),
       );
-    } else if (!enableSettingsSnapshotQuery) {
+    } else {
       queryClient.setQueryDefaults(settingsSnapshotQueryOptions().queryKey, { enabled: false });
     }
     onQueryClient(queryClient);
     setIsInitialized(true);
-  }, [enableSettingsSnapshotQuery, onQueryClient, queryClient, withSettingsSnapshot]);
+  }, [onQueryClient, queryClient, withSettingsSnapshot]);
 
   if (!isInitialized) {
     return null;
@@ -75,14 +74,12 @@ type RenderThemeProviderOptions = {
   setTheme: HostClient["setTheme"];
   workspaceGetSettingsSnapshot?: HostClient["workspaceGetSettingsSnapshot"];
   withSettingsSnapshot?: boolean;
-  enableSettingsSnapshotQuery?: boolean;
 };
 
 const renderThemeProvider = ({
   setTheme,
   workspaceGetSettingsSnapshot,
   withSettingsSnapshot = true,
-  enableSettingsSnapshotQuery = withSettingsSnapshot,
 }: RenderThemeProviderOptions) => {
   const queryClientRef: QueryClientRefContract = { current: null };
   const connection = createTestClientConnection({
@@ -92,7 +89,6 @@ const renderThemeProvider = ({
   render(
     <QueryProvider connection={connection}>
       <ThemeProviderQueryHarness
-        enableSettingsSnapshotQuery={enableSettingsSnapshotQuery}
         onQueryClient={(client) => {
           queryClientRef.current = client;
         }}
@@ -130,47 +126,7 @@ const expectCachedTheme = (queryClient: QueryClient, theme: Theme): void => {
   ).toBe(theme);
 };
 
-type FakeMediaQueryList = {
-  matches: boolean;
-  listeners: Set<(event: { matches: boolean }) => void>;
-  addEventListener: (type: string, listener: (event: { matches: boolean }) => void) => void;
-  removeEventListener: (type: string, listener: (event: { matches: boolean }) => void) => void;
-  emit: (matches: boolean) => void;
-};
-
-const originalMatchMedia = globalThis.matchMedia;
-
-const installFakeMatchMedia = (matches: boolean): FakeMediaQueryList => {
-  const query: FakeMediaQueryList = {
-    matches,
-    listeners: new Set(),
-    addEventListener: (_type, listener) => {
-      query.listeners.add(listener);
-    },
-    removeEventListener: (_type, listener) => {
-      query.listeners.delete(listener);
-    },
-    emit: (nextMatches) => {
-      query.matches = nextMatches;
-      for (const listener of query.listeners) {
-        listener({ matches: nextMatches });
-      }
-    },
-  };
-
-  // SAFETY: the test owns this global and replaces the browser media query API with a stub.
-  // biome-ignore lint/suspicious/noExplicitAny: the test replaces a browser global with a stub.
-  (globalThis as any).matchMedia = () => query;
-  return query;
-};
-
-afterEach(() => {
-  cleanup();
-  // SAFETY: the test owns this global and restores the value it captured at module load.
-  // biome-ignore lint/suspicious/noExplicitAny: the test restores a browser global.
-  (globalThis as any).matchMedia = originalMatchMedia;
-  document.documentElement.classList.remove("light", "dark");
-});
+afterEach(restoreMatchMedia);
 
 describe("ThemeProvider", () => {
   test("updates the controlled theme before the settings snapshot is available", async () => {

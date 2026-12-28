@@ -24,11 +24,10 @@ function OptionCard({
 }
 
 /** The selection mark of an option card: a circle that fills with a check when the card is on. */
-function OptionCardMark({ className, style }: { className?: string; style?: React.CSSProperties }) {
+function OptionCardMark({ className }: { className?: string }) {
   return (
     <span
       aria-hidden="true"
-      style={style}
       className={cn(
         "flex size-4 shrink-0 items-center justify-center rounded-full border-[1.5px] border-muted-foreground text-transparent transition-colors group-data-[state=checked]:border-primary-emphasis group-data-[state=checked]:bg-primary-emphasis group-data-[state=checked]:text-primary-foreground",
         className,

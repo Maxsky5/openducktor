@@ -6,7 +6,6 @@ import { cn } from "@/lib/utils";
 type TaskLabelChipProps = {
   label: string;
   className?: string;
-  labelClassName?: string;
   endAdornment?: ReactNode;
   truncateLabel?: boolean;
 };
@@ -14,7 +13,6 @@ type TaskLabelChipProps = {
 export function TaskLabelChip({
   label,
   className,
-  labelClassName,
   endAdornment,
   truncateLabel = false,
 }: TaskLabelChipProps): ReactElement {
@@ -28,11 +26,7 @@ export function TaskLabelChip({
       title={label}
     >
       <Tag className="size-3 shrink-0 text-muted-foreground dark:text-indigo-400" />
-      <span
-        className={cn(truncateLabel ? "min-w-0 truncate" : "whitespace-nowrap", labelClassName)}
-      >
-        {label}
-      </span>
+      <span className={truncateLabel ? "min-w-0 truncate" : "whitespace-nowrap"}>{label}</span>
       {endAdornment}
     </Badge>
   );

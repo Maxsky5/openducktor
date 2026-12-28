@@ -49,10 +49,10 @@ afterEach(() => {
 });
 
 describe("BorderRay", () => {
-  test("renders one bar in each edge band and merges className", () => {
-    const html = renderToStaticMarkup(createElement(BorderRay, { className: "custom-ray" }));
+  test("renders one bar in each edge band", () => {
+    const html = renderToStaticMarkup(<BorderRay />);
 
-    expect(html).toContain('class="odt-border-ray custom-ray"');
+    expect(html).toContain('class="odt-border-ray"');
     expect(html.split('class="odt-border-ray-segment"')).toHaveLength(5);
     expect(html.split('class="odt-border-ray-bar"')).toHaveLength(5);
   });
@@ -72,13 +72,13 @@ describe("BorderRay", () => {
   });
 
   test("runs every bar on one shared turn", () => {
-    const { host } = mount(<BorderRay turnDurationMs={2000} />);
+    const { host } = mount();
     const turn = animations(host);
 
     expect(turn).toHaveLength(4);
     const startTime = turn[0]?.startTime;
     for (const animation of turn) {
-      expect(animation.effect?.getTiming().duration).toBe(2000);
+      expect(animation.effect?.getTiming().duration).toBe(3000);
       expect(animation.startTime).toBe(startTime ?? null);
     }
   });
@@ -200,7 +200,7 @@ describe("BorderRay", () => {
   });
 
   test("keeps counter-translating path animations in lockstep with each edge bar", () => {
-    const { host } = mount(<BorderRay strokeWidth={2.6} turnDurationMs={2000} />);
+    const { host } = mount(<BorderRay strokeWidth={2.6} />);
     const barAnims = animations(host);
     const pathEls = Array.from(host.querySelectorAll<HTMLElement>(".odt-border-ray-path"));
     const pathAnims = pathEls.flatMap((el) => el.getAnimations());
@@ -210,7 +210,7 @@ describe("BorderRay", () => {
     for (let i = 0; i < 4; i++) {
       expect(pathAnims[i]?.playState).toBe("running");
       expect(pathAnims[i]?.startTime).toBe(barAnims[i]?.startTime ?? null);
-      expect(pathAnims[i]?.effect?.getTiming().duration).toBe(2000);
+      expect(pathAnims[i]?.effect?.getTiming().duration).toBe(3000);
       expect(pathEls[i]?.querySelector("svg path")?.getAttribute("d")?.startsWith("M ")).toBe(true);
     }
   });

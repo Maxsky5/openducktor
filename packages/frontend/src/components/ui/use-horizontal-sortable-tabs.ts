@@ -1,4 +1,4 @@
-import { MouseSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { MOTION_EASE_OUT } from "./motion";
 
 export const horizontalTabDropAnimation = {
@@ -14,7 +14,5 @@ export const horizontalTabSortTransition = {
 const TAB_DRAG_SENSOR_OPTIONS = { activationConstraint: { distance: 6 } };
 
 /** The drag sensors of tab strips. A drag starts after 6 px, so a click still selects the tab. */
-export const useTabDragSensors = () => {
-  const PrimarySensor = globalThis.PointerEvent === undefined ? MouseSensor : PointerSensor;
-  return useSensors(useSensor(PrimarySensor, TAB_DRAG_SENSOR_OPTIONS));
-};
+export const useTabDragSensors = () =>
+  useSensors(useSensor(PointerSensor, TAB_DRAG_SENSOR_OPTIONS));

@@ -105,7 +105,7 @@ export function SessionNavigationRail({
   );
 }
 
-function SessionRailEntry({
+function SessionRailIcon({
   entry,
   onOpen,
 }: {
@@ -113,22 +113,6 @@ function SessionRailEntry({
   onOpen: (entry: SessionNavigationEntry, target?: SessionNavigationTarget) => void;
 }): ReactElement {
   const { isSelected, isVisible } = useSessionEntrySelection(entry.key);
-  return (
-    <SessionRailIcon entry={entry} isSelected={isSelected} isVisible={isVisible} onOpen={onOpen} />
-  );
-}
-
-const SessionRailIcon = memo(function SessionRailIcon({
-  entry,
-  isSelected,
-  isVisible,
-  onOpen,
-}: {
-  entry: SessionNavigationEntry;
-  isSelected: boolean;
-  isVisible: boolean;
-  onOpen: (entry: SessionNavigationEntry, target?: SessionNavigationTarget) => void;
-}): ReactElement {
   const unread = useSessionUnread(entry);
   const Icon = sessionEntryIcon(entry);
   const readStatusId = useId();
@@ -168,7 +152,7 @@ const SessionRailIcon = memo(function SessionRailIcon({
       </button>
     </SessionEntryPreview>
   );
-});
+}
 
 /** One rail icon and its presence. A list render skips each icon whose entry did not change. */
 const SessionRailItem = memo(function SessionRailItem({
@@ -181,7 +165,7 @@ const SessionRailItem = memo(function SessionRailItem({
   return (
     <SessionRowPresence entry={entry}>
       <div className="flex justify-center px-1 pb-1.5 pt-1">
-        <SessionRailEntry entry={entry} onOpen={onOpen} />
+        <SessionRailIcon entry={entry} onOpen={onOpen} />
       </div>
     </SessionRowPresence>
   );

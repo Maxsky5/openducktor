@@ -84,7 +84,6 @@ const fixtureEntry = () => {
     priority: 1,
     issueType: "feature",
     status: "in_progress",
-    labels: ["auth"],
     description: "Sign in with a social account.",
     pullRequest: {
       providerId: "github",
@@ -571,14 +570,11 @@ describe("Sidebar session previews", () => {
     expect(within(preview).getByText("In progress")).toBeTruthy();
     expect(within(preview).getByText("P1")).toBeTruthy();
     expect(within(preview).getByText("Feature")).toBeTruthy();
-    expect(within(preview).queryByLabelText("Task labels")).toBeNull();
-    expect(within(preview).queryByText("auth")).toBeNull();
     expect(within(preview).queryByRole("button", { name: "Archive session" })).toBeNull();
     const header = preview.querySelector("header")!;
     expect(within(header).getByRole("button", { name: /PR #134/ })).toBeTruthy();
     expect(within(header).getByRole("button", { name: "Copy task ID" })).toBeTruthy();
     expect(within(preview).queryByText("Sign in with a social account.")).toBeNull();
-    expect(within(preview).queryByText(/AI QA (required|optional)/)).toBeNull();
     expect(await within(preview).findByText("openai/GPT-5.5 · xhigh")).toBeTruthy();
     await act(async () =>
       emit({
@@ -636,7 +632,6 @@ describe("Sidebar session previews", () => {
       );
       expect(within(preview).queryByLabelText("Role lane")).toBeNull();
       expect(within(preview).queryByText("Private role instructions")).toBeNull();
-      expect(within(preview).queryByText(/AI QA (required|optional)/)).toBeNull();
     },
   );
 

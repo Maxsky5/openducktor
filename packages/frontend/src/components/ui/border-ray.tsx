@@ -8,27 +8,19 @@ import {
   useState,
 } from "react";
 import {
-  BORDER_RAY_DEFAULT_LENGTH_MAX,
-  BORDER_RAY_DEFAULT_LENGTH_MIN,
   BORDER_RAY_DEFAULT_LENGTH_RATIO,
   BORDER_RAY_DEFAULT_STROKE_WIDTH,
-  BORDER_RAY_DEFAULT_TURN_DURATION_MS,
+  BORDER_RAY_TURN_DURATION_MS,
   type BorderRaySize,
   computeBorderRayGeometry,
   DEFAULT_BORDER_RAY_SIZE,
 } from "@/components/ui/border-ray-model";
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
-import { cn } from "@/lib/utils";
 
 type BorderRayProps = {
-  className?: string;
   color?: string;
-  insetOffset?: number;
   strokeWidth?: number;
-  turnDurationMs?: number;
   rayLengthRatio?: number;
-  rayLengthMin?: number;
-  rayLengthMax?: number;
 };
 
 type BorderRayStyle = CSSProperties & { "--odt-border-ray-color"?: string };
@@ -42,7 +34,6 @@ const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 function parseCssLength(
   rawValue: string,
-  host: HTMLElement,
   containerWidth: number,
   containerHeight: number,
   fallback: number,
@@ -51,16 +42,6 @@ function parseCssLength(
   const numeric = Number.parseFloat(token);
   if (!Number.isFinite(numeric)) {
     return fallback;
-  }
-
-  if (token.endsWith("rem")) {
-    const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-    return numeric * (Number.isFinite(rootFontSize) ? rootFontSize : 16);
-  }
-
-  if (token.endsWith("em")) {
-    const elementFontSize = Number.parseFloat(getComputedStyle(host).fontSize);
-    return numeric * (Number.isFinite(elementFontSize) ? elementFontSize : 16);
   }
 
   if (token.endsWith("%")) {
@@ -76,8 +57,8 @@ function readBorderRaySize(host: HTMLElement): BorderRaySize {
   const width = Math.max(host.offsetWidth, 1);
   const height = Math.max(host.offsetHeight, 1);
   const style = getComputedStyle(host);
-  const radius = Math.max(parseCssLength(style.borderTopLeftRadius, host, width, height, 12), 0);
-  const borderWidth = Math.max(parseCssLength(style.borderTopWidth, host, width, height, 1), 0);
+  const radius = Math.max(parseCssLength(style.borderTopLeftRadius, width, height, 12), 0);
+  const borderWidth = Math.max(parseCssLength(style.borderTopWidth, width, height, 1), 0);
 
   return { width, height, radius, borderWidth };
 }
@@ -97,14 +78,9 @@ function areBorderRaySizesClose(left: BorderRaySize, right: BorderRaySize): bool
  * exact subpixel geometry and zero per-frame offscreen `clip-path` GPU render passes.
  */
 export const BorderRay = memo(function BorderRay({
-  className,
   color,
-  insetOffset = -1,
   strokeWidth = BORDER_RAY_DEFAULT_STROKE_WIDTH,
-  turnDurationMs = BORDER_RAY_DEFAULT_TURN_DURATION_MS,
   rayLengthRatio = BORDER_RAY_DEFAULT_LENGTH_RATIO,
-  rayLengthMin = BORDER_RAY_DEFAULT_LENGTH_MIN,
-  rayLengthMax = BORDER_RAY_DEFAULT_LENGTH_MAX,
 }: BorderRayProps): ReactElement {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const animationsRef = useRef<BorderRayAnimationPair[]>([]);
@@ -127,15 +103,8 @@ export const BorderRay = memo(function BorderRay({
   }, []);
 
   const geometry = useMemo(
-    () =>
-      computeBorderRayGeometry(size, {
-        insetOffset,
-        strokeWidth,
-        rayLengthRatio,
-        rayLengthMin,
-        rayLengthMax,
-      }),
-    [insetOffset, rayLengthMax, rayLengthMin, rayLengthRatio, size, strokeWidth],
+    () => computeBorderRayGeometry(size, { strokeWidth, rayLengthRatio }),
+    [rayLengthRatio, size, strokeWidth],
   );
 
   // The bars and their counter-translating edge paths share one turn. The animations start before
@@ -219,19 +188,18 @@ export const BorderRay = memo(function BorderRay({
   // A new size updates the path of each window and its counter-translation while keeping its place
   // in the turn.
   useLayoutEffect(() => {
-    const duration = Math.max(turnDurationMs, 1);
     animationsRef.current.forEach((pair, index) => {
       const segment = geometry.segments[index];
       // SAFETY: Element.animate creates its animation with a KeyframeEffect.
       const barEffect = pair.bar.effect as KeyframeEffect;
       barEffect.setKeyframes(segment?.keyframes ?? []);
-      barEffect.updateTiming({ duration });
+      barEffect.updateTiming({ duration: BORDER_RAY_TURN_DURATION_MS });
       // SAFETY: Element.animate creates its animation with a KeyframeEffect.
       const pathEffect = pair.path.effect as KeyframeEffect;
       pathEffect.setKeyframes(segment?.counterKeyframes ?? []);
-      pathEffect.updateTiming({ duration });
+      pathEffect.updateTiming({ duration: BORDER_RAY_TURN_DURATION_MS });
     });
-  }, [geometry, turnDurationMs]);
+  }, [geometry]);
 
   const rootStyle: BorderRayStyle = {
     left: -geometry.margin,
@@ -244,12 +212,7 @@ export const BorderRay = memo(function BorderRay({
   }
 
   return (
-    <div
-      ref={rootRef}
-      aria-hidden="true"
-      className={cn("odt-border-ray", className)}
-      style={rootStyle}
-    >
+    <div ref={rootRef} aria-hidden="true" className="odt-border-ray" style={rootStyle}>
       {geometry.segments.map((segment) => (
         <div
           key={segment.edge}

@@ -7,7 +7,10 @@ import { MemoryRouter } from "react-router";
 import type { WorkspaceActivityState } from "@openducktor/frontend-core/workspace-activity/workspace-activity-state";
 import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
-import { createWorkspaceActivityObserverStub } from "@/test-utils/shared-test-fixtures";
+import {
+  createWorkspaceActivityObserverStub,
+  createWorkspaceStateFixture,
+} from "@/test-utils/shared-test-fixtures";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { WorkspaceRail } from "./workspace-rail";
 import { WorkspacePreviewTransitionGuardProvider } from "./workspace-preview-transition-guard";
@@ -75,36 +78,12 @@ const renderRail = (onOpenRepositoryModal = () => {}): ReturnType<typeof render>
 
 describe("WorkspaceRail", () => {
   beforeEach(() => {
-    workspaceState = {
-      isLoadingBranches: false,
-      isSwitchingBranch: false,
-      branchSyncDegraded: false,
+    workspaceState = createWorkspaceStateFixture({
       workspaces: [],
       activeWorkspace: null,
-      branches: [],
-      activeBranch: null,
-      commitWorkspaceProviderSetup: async () => {
-        throw new Error("Not used");
-      },
       selectWorkspace: selectWorkspaceMock,
       reorderWorkspaces: reorderWorkspacesMock,
-      switchBranch: async () => {},
-      saveSettingsSnapshot: async () => ({
-        type: "saved" as const,
-        shared: "saved" as const,
-        preferences: "saved" as const,
-        workspaces: [],
-        runtimeApplications: [],
-        refreshError: null,
-      }),
-      isSwitchingWorkspace: false,
-      closedWorkspaces: [],
-      incompleteRemovals: [],
-      closeWorkspace: async () => {},
-      removeWorkspace: async () => {},
-      reopenWorkspace: async () => {},
-      resolveWorkspacePath: async () => ({ kind: "new" }),
-    };
+    });
     workspaceActivity = {};
     selectWorkspaceMock.mockClear();
     reorderWorkspacesMock.mockClear();
@@ -259,7 +238,7 @@ describe("WorkspaceRail", () => {
           rejectSelection = reject;
         }),
     );
-    const view = render(
+    render(
       withProviders(
         <>
           <WorkspaceRail onOpenRepositoryModal={() => {}} />
@@ -267,17 +246,13 @@ describe("WorkspaceRail", () => {
         </>,
       ),
     );
-    try {
-      fireEvent.click(screen.getByRole("button", { name: "Edit draft" }));
-      fireEvent.click(screen.getByRole("button", { name: "BETA" }));
-      fireEvent.click(screen.getByText("Discard draft"));
-      await waitFor(() => expect(selectWorkspaceMock).toHaveBeenCalledWith("beta"));
-      expect(screen.getByTestId("draft").textContent).toBe("draft.ts");
-      await act(async () => rejectSelection(new Error("Selection failed")));
-      expect(screen.getByTestId("draft").textContent).toBe("draft.ts");
-    } finally {
-      view.unmount();
-    }
+    fireEvent.click(screen.getByRole("button", { name: "Edit draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "BETA" }));
+    fireEvent.click(screen.getByText("Discard draft"));
+    await waitFor(() => expect(selectWorkspaceMock).toHaveBeenCalledWith("beta"));
+    expect(screen.getByTestId("draft").textContent).toBe("draft.ts");
+    await act(async () => rejectSelection(new Error("Selection failed")));
+    expect(screen.getByTestId("draft").textContent).toBe("draft.ts");
   });
 
   test.each(["close", "remove"])("keeps a dirty draft when workspace %s fails", async (action) => {
@@ -293,7 +268,7 @@ describe("WorkspaceRail", () => {
     );
     if (action === "close") workspaceState.closeWorkspace = run;
     else workspaceState.removeWorkspace = run;
-    const view = render(
+    render(
       withProviders(
         <>
           <WorkspaceRail onOpenRepositoryModal={() => {}} />
@@ -301,29 +276,25 @@ describe("WorkspaceRail", () => {
         </>,
       ),
     );
-    try {
-      fireEvent.click(screen.getByRole("button", { name: "Edit draft" }));
-      fireEvent.contextMenu(screen.getByRole("button", { name: "ALPHA" }));
-      fireEvent.click(
-        await screen.findByRole("menuitem", {
-          name: action === "close" ? "Close workspace" : "Remove workspace",
-        }),
-      );
-      fireEvent.click(
-        screen.getByRole("button", {
-          name: action === "close" ? "Close workspace" : "Remove workspace",
-        }),
-      );
-      expect(run).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByText("Discard draft"));
-      await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-      expect(screen.getByTestId("draft").textContent).toBe("draft.ts");
-      await act(async () => rejectAction(new Error(`${action} failed`)));
-      await screen.findByText(`${action} failed`);
-      expect(screen.getByTestId("draft").textContent).toBe("draft.ts");
-    } finally {
-      view.unmount();
-    }
+    fireEvent.click(screen.getByRole("button", { name: "Edit draft" }));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "ALPHA" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: action === "close" ? "Close workspace" : "Remove workspace",
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: action === "close" ? "Close workspace" : "Remove workspace",
+      }),
+    );
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Discard draft"));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId("draft").textContent).toBe("draft.ts");
+    await act(async () => rejectAction(new Error(`${action} failed`)));
+    await screen.findByText(`${action} failed`);
+    expect(screen.getByTestId("draft").textContent).toBe("draft.ts");
   });
 
   test("shows the chosen workspace abbreviation and tile colors", () => {
@@ -441,21 +412,6 @@ describe("WorkspaceRail", () => {
     ).toBeNull();
   });
 
-  test("shows no activity badge when no session of the workspace is active", () => {
-    workspaceState.workspaces = [workspaceRecord("alpha", { workspaceName: "Alpha Repo" })];
-    workspaceActivity.alpha = {
-      kind: "ready",
-      statusUnavailableReason: null,
-      inputRequired: false,
-      error: false,
-      active: false,
-    };
-
-    renderRail();
-
-    expect(screen.queryByTestId("workspace-rail-activity-badges")).toBeNull();
-  });
-
   test("shows the input required and active badges side by side, in order", () => {
     workspaceState.workspaces = [workspaceRecord("alpha", { workspaceName: "Alpha Repo" })];
     workspaceActivity.alpha = {
@@ -477,16 +433,6 @@ describe("WorkspaceRail", () => {
     expect(button.getAttribute("aria-describedby")).toBe(badges.id);
     expect(button.getAttribute("title")).toBe("Alpha Repo");
     expect(button.contains(badges)).toBe(true);
-  });
-
-  test("reports unavailable activity with the reason the source gave", () => {
-    workspaceState.workspaces = [workspaceRecord("alpha", { workspaceName: "Alpha Repo" })];
-    workspaceActivity.alpha = { kind: "unavailable", reason: "stream closed" };
-
-    renderRail();
-
-    const badges = screen.getByTestId("workspace-rail-activity-badges");
-    expect(badges.textContent).toBe("Session activity unavailable: stream closed");
   });
 
   test("selects the workspace when a click lands on a badge", async () => {

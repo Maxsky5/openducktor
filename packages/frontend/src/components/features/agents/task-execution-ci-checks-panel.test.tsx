@@ -88,7 +88,7 @@ const noPullRequestContext = {
 const renderPanel = (connection: ClientConnection = createTestClientConnection()): string => {
   return renderToStaticMarkup(
     <ClientConnectionProvider connection={connection}>
-      <ThemeProvider defaultTheme="light">
+      <ThemeProvider>
         <TooltipProvider>
           <TaskExecutionCiChecksPanel
             model={{
@@ -237,7 +237,7 @@ describe("TaskExecutionCiChecksPanel", () => {
     await withAnimationFrameTestDriver(async (frameDriver) => {
       const view = render(
         <QueryProvider>
-          <ThemeProvider defaultTheme="light">
+          <ThemeProvider>
             <TooltipProvider>
               <TaskExecutionCiLoaded
                 context={loadedContext}
@@ -345,7 +345,7 @@ describe("TaskExecutionCiChecksPanel", () => {
     const view = render(
       withShellPlatform(
         <QueryProvider>
-          <ThemeProvider defaultTheme="light">
+          <ThemeProvider>
             <TooltipProvider>
               <TaskExecutionCiLoaded
                 context={loadedContext}

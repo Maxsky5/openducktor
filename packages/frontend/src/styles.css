@@ -464,13 +464,6 @@ pre {
   display: none;
 }
 
-/* A commit that a new History read removed. */
-@keyframes history-row-leave {
-  to {
-    opacity: 0;
-  }
-}
-
 /* Usage content that replaces its skeleton fades in. */
 @keyframes usage-enter {
   from {

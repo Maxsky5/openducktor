@@ -158,7 +158,7 @@ test("opens links in review markdown through the external URL shell bridge", () 
 test("labels suggested changes as a distinct review section", () => {
   const view = render(
     <QueryProvider>
-      <ThemeProvider defaultTheme="light">
+      <ThemeProvider>
         <TooltipProvider>
           <TaskExecutionCiCommentCard
             comment={{

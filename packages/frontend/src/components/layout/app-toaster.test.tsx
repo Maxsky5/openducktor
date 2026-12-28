@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -8,10 +8,6 @@ import { restoreAfterTestBody } from "@/test-utils/restore-after-test-body";
 import { AppToaster } from "./app-toaster";
 
 const FOOTER_HEIGHT = 60;
-
-afterEach(() => {
-  toast.dismiss();
-});
 
 test("keeps toasts above the footer of an open sheet", async () => {
   const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");

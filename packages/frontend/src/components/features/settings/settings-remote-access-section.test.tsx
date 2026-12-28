@@ -1,42 +1,15 @@
 import { expect, mock, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type {
-  RemoteAccessBridge,
-  RemoteAccessState,
-  RemoteAccessConfiguration,
-} from "@openducktor/contracts";
+import type { RemoteAccessBridge } from "@openducktor/contracts";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { RemoteAccessProvider } from "@/state/remote-access-provider";
 import { SettingsRemoteAccessSection } from "./settings-remote-access-section";
+import {
+  remoteAccessBridgeFixture,
+  REMOTE_ACCESS_OFF,
+  REMOTE_ACCESS_CONFIGURATION,
+} from "@/test-utils/host-connection-fixtures";
 
-const configuration: RemoteAccessConfiguration = {
-  listenHost: "192.168.1.9",
-  listenPort: 14328,
-  publicEndpoint: "http://192.168.1.9:14328",
-};
-const disabledState: RemoteAccessState = {
-  status: "disabled",
-  configuration: null,
-  pairing: null,
-  clients: [],
-  connectedClients: 0,
-};
-const bridge = (initial: RemoteAccessState): RemoteAccessBridge => ({
-  readState: async () => initial,
-  readNetworks: async () => [{ name: "en0", address: "192.168.1.9" }],
-  enable: async () => ({
-    status: "available",
-    configuration,
-    pairing: null,
-    clients: [],
-    connectedClients: 0,
-  }),
-  revokeClient: async () => initial,
-  startPairing: async () => initial,
-  stopPairing: async () => initial,
-  disable: async () => disabledState,
-  subscribeState: async () => () => {},
-});
 const show = (operator: RemoteAccessBridge) =>
   render(
     <QueryProvider>
@@ -47,7 +20,7 @@ const show = (operator: RemoteAccessBridge) =>
   );
 
 test("enables a detected network on the default port without typing it, and stops sharing", async () => {
-  const operator = bridge(disabledState);
+  const operator = remoteAccessBridgeFixture(REMOTE_ACCESS_OFF);
   const enable = mock(operator.enable);
   const disable = mock(operator.disable);
   operator.enable = enable;
@@ -60,7 +33,7 @@ test("enables a detected network on the default port without typing it, and stop
   await waitFor(() =>
     expect(enable).toHaveBeenCalledWith({ listenHost: "192.168.1.9", listenPort: 14328 }),
   );
-  expect(await screen.findByText(configuration.publicEndpoint)).toBeDefined();
+  expect(await screen.findByText(REMOTE_ACCESS_CONFIGURATION.publicEndpoint)).toBeDefined();
   expect(screen.getByRole("button", { name: "Add device" })).toBeDefined();
   expect(
     screen.getByRole("switch", { name: "Enable Remote Control" }).getAttribute("aria-checked"),
@@ -73,11 +46,11 @@ test("enables a detected network on the default port without typing it, and stop
   fireEvent.click(screen.getByRole("switch", { name: "Enable Remote Control" }));
   await waitFor(() => expect(disable).toHaveBeenCalledTimes(1));
   await screen.findByText("Off. Other devices cannot connect.");
-  expect(screen.queryByText(configuration.publicEndpoint)).toBeNull();
+  expect(screen.queryByText(REMOTE_ACCESS_CONFIGURATION.publicEndpoint)).toBeNull();
 });
 
 test("requires a choice when the computer has more than one network", async () => {
-  const operator = bridge(disabledState);
+  const operator = remoteAccessBridgeFixture(REMOTE_ACCESS_OFF);
   operator.readNetworks = async () => [
     { name: "en0", address: "192.168.1.9" },
     { name: "vpn", address: "100.64.0.1" },
@@ -102,7 +75,7 @@ test.each(["65536", ""])("keeps Advanced settings and rejects invalid port %s", 
     listenPort: 14328,
     publicEndpoint: "https://machine.test/api/remote",
   };
-  const operator = bridge({
+  const operator = remoteAccessBridgeFixture({
     status: "available",
     configuration: manual,
     pairing: null,
@@ -129,7 +102,7 @@ test.each(["65536", ""])("keeps Advanced settings and rejects invalid port %s", 
 });
 
 test("enables a public host address on the default port", async () => {
-  const operator = bridge(disabledState);
+  const operator = remoteAccessBridgeFixture(REMOTE_ACCESS_OFF);
   const enable = mock(operator.enable);
   operator.enable = enable;
   show(operator);
@@ -153,7 +126,7 @@ test.each([
   ["fd00:0:0:0:0:0:0:2", "http://[fd00:0:0:0:0:0:0:2]:51541"],
 ])("keeps a direct address direct when reopening host %s", async (listenHost, publicEndpoint) => {
   show(
-    bridge({
+    remoteAccessBridgeFixture({
       status: "available",
       pairing: null,
       clients: [],
@@ -170,7 +143,7 @@ test.each([
 });
 
 test("enables the saved network and port again while remote control is off", async () => {
-  const operator = bridge({
+  const operator = remoteAccessBridgeFixture({
     status: "disabled",
     pairing: null,
     clients: [],
@@ -196,12 +169,12 @@ test("enables the saved network and port again while remote control is off", asy
 });
 
 test("offers another port when the saved port is in use", async () => {
-  const operator = bridge({
+  const operator = remoteAccessBridgeFixture({
     status: "failed",
     pairing: null,
     clients: [],
     connectedClients: 0,
-    configuration: configuration,
+    configuration: REMOTE_ACCESS_CONFIGURATION,
     failure: {
       code: "port_in_use",
       message: "Port 14328 is in use by another app.",
@@ -221,7 +194,7 @@ test("offers another port when the saved port is in use", async () => {
 });
 
 test("shows network read failures and listener failures with a next action", async () => {
-  const operator = bridge(disabledState);
+  const operator = remoteAccessBridgeFixture(REMOTE_ACCESS_OFF);
   operator.readNetworks = async () => {
     throw new Error("Could not read networks. Check the network connection.");
   };

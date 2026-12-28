@@ -238,12 +238,10 @@ describe("DialogContent", () => {
       ],
       { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
     );
-    expect(dialog.hasAttribute("data-dialog-resizing")).toBe(true);
     notifyResize(550, 360);
     expect(animate).toHaveBeenCalledTimes(1);
     finishAnimation();
     await finished;
-    await waitFor(() => expect(dialog.hasAttribute("data-dialog-resizing")).toBe(false));
     notifyResize(550, 360);
     expect(animate).toHaveBeenCalledTimes(2);
   });
@@ -386,7 +384,6 @@ describe("DialogContent", () => {
       notifyResize(400, 250);
       notifyResize(500, 320);
       expect(animate).not.toHaveBeenCalled();
-      expect(dialog.hasAttribute("data-dialog-resizing")).toBe(false);
     } finally {
       matchMedia.mockRestore();
     }

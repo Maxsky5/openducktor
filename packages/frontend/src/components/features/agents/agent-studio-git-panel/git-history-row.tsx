@@ -109,7 +109,7 @@ function HistoryCommitRow({
         "group/history-row flex h-full w-full min-w-0 items-center text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[state=open]:bg-muted",
         entering.has(commit.oid) && "motion-safe:animate-[fade-in_200ms_ease-out]",
         leaving.has(commit.oid) &&
-          "pointer-events-none motion-safe:animate-[history-row-leave_200ms_ease-in_forwards]",
+          "pointer-events-none motion-safe:animate-[fade-out_200ms_ease-in_forwards]",
       )}
       aria-label={`${membershipLabel(commit.membership)} commit ${commit.subject} by ${commit.authorName}, ${exactDate}`}
       aria-haspopup="dialog"

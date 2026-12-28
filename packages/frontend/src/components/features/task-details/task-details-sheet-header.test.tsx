@@ -256,7 +256,7 @@ describe("TaskDetailsSheetHeader", () => {
     expect(html).toContain("disabled");
   });
 
-  test("renders task labels with the shared chip style and tag icon", () => {
+  test("renders the task labels", () => {
     const task = createTaskCardFixture({ id: "TASK-8" });
 
     const html = renderToStaticMarkup(
@@ -268,6 +268,5 @@ describe("TaskDetailsSheetHeader", () => {
 
     expect(html).toContain("frontend");
     expect(html).toContain("ux");
-    expect(html).toContain("lucide-tag");
   });
 });

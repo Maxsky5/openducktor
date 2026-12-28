@@ -77,10 +77,7 @@ describe("rich Markdown lazy module boundaries", () => {
   });
 
   test("loads diagrams and code highlighting only when a Markdown view shows them", async () => {
-    for (const entry of [
-      "../../ui/markdown-renderer.tsx",
-      "../../ui/markdown-stream-renderer.tsx",
-    ]) {
+    for (const entry of ["../../ui/markdown-renderer.tsx", "../../ui/markdown-view.tsx"]) {
       const graph = await readStaticModuleGraph(entry);
       for (const packageName of [
         "pele",

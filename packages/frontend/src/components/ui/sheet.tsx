@@ -1,5 +1,4 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 import { useCallback } from "react";
 import type * as React from "react";
@@ -11,47 +10,17 @@ import { reserveToasterInset } from "./toaster-inset";
 const Sheet = DialogRoot;
 const SheetPortal = DialogPrimitive.Portal;
 
-function SheetOverlay({
-  className,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
-  return (
-    <DialogPrimitive.Overlay
-      data-slot="sheet-overlay"
-      data-page-occluder=""
-      className={cn("fixed inset-0 z-50 bg-scrim backdrop-blur-sm", className)}
-      {...props}
-    />
-  );
-}
-
-const sheetVariants = cva("fixed z-50 flex flex-col gap-4 bg-dialog p-6 shadow-xl", {
-  variants: {
-    side: {
-      top: "inset-x-0 top-0 border-b border-overlay-border",
-      bottom: "inset-x-0 bottom-0 border-t border-overlay-border",
-      left: "inset-y-0 left-0 h-full w-full border-r border-overlay-border sm:max-w-xl",
-      right: "inset-y-0 right-0 h-full w-full border-l border-overlay-border sm:max-w-2xl",
-    },
-  },
-  defaultVariants: {
-    side: "right",
-  },
-});
-
 function SheetContent({
   className,
   children,
-  side = "right",
   closeButton,
   visualOverlay = false,
   onCloseAutoFocus,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content> &
-  VariantProps<typeof sheetVariants> & {
-    closeButton?: React.ReactNode;
-    visualOverlay?: boolean;
-  }) {
+}: React.ComponentProps<typeof DialogPrimitive.Content> & {
+  closeButton?: React.ReactNode;
+  visualOverlay?: boolean;
+}) {
   const isOpen = useDialogOpen("SheetContent", "Sheet");
   const renderedCloseButton =
     closeButton === undefined ? (
@@ -78,13 +47,20 @@ function SheetContent({
           />
         </DialogPrimitive.Close>
       ) : (
-        <SheetOverlay />
+        <DialogPrimitive.Overlay
+          data-slot="sheet-overlay"
+          data-page-occluder=""
+          className="fixed inset-0 z-50 bg-scrim backdrop-blur-sm"
+        />
       )}
       <DialogPrimitive.Content
         data-slot="sheet-content"
         data-page-occluder=""
-        data-side={side}
-        className={cn(sheetVariants({ side }), className)}
+        data-side="right"
+        className={cn(
+          "fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col gap-4 border-l border-overlay-border bg-dialog p-6 shadow-xl sm:max-w-2xl",
+          className,
+        )}
         {...props}
         onCloseAutoFocus={afterDialogCloseAutoFocus(onCloseAutoFocus)}
         aria-hidden={!isOpen}

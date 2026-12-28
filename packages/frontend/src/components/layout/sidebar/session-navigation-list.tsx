@@ -348,13 +348,13 @@ const SessionListItem = memo(function SessionListItem({
   return (
     <SessionRowPresence entry={entry}>
       <div className="py-0.5">
-        <SessionListRow entry={entry} onOpen={onOpen} />
+        <SessionRow entry={entry} onOpen={onOpen} />
       </div>
     </SessionRowPresence>
   );
 });
 
-function SessionListRow({
+function SessionRow({
   entry,
   onOpen,
 }: {
@@ -362,20 +362,6 @@ function SessionListRow({
   onOpen: (entry: SessionNavigationEntry, target?: SessionNavigationTarget) => void;
 }): ReactElement {
   const { isSelected, isVisible } = useSessionEntrySelection(entry.key);
-  return <SessionRow entry={entry} isSelected={isSelected} isVisible={isVisible} onOpen={onOpen} />;
-}
-
-const SessionRow = memo(function SessionRow({
-  entry,
-  isSelected,
-  isVisible,
-  onOpen,
-}: {
-  entry: SessionNavigationEntry;
-  isSelected: boolean;
-  isVisible: boolean;
-  onOpen: (entry: SessionNavigationEntry, target?: SessionNavigationTarget) => void;
-}): ReactElement {
   const unread = useSessionUnread(entry);
   const actions = useSessionRowActions(entry);
   const actionCount =
@@ -424,7 +410,7 @@ const SessionRow = memo(function SessionRow({
       </button>
     </SessionEntryPreview>
   );
-});
+}
 
 function SessionGroupSection({
   group,

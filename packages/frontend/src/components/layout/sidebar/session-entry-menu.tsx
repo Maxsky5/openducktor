@@ -153,15 +153,13 @@ function DraftMenuItems({
   onCloseAutoFocus: (event: Event) => void;
 }): ReactElement {
   const { requestDiscardDraft } = useSessionMenu();
-  const { isStarting } = draft;
   return (
     <ContextMenuGroup>
       <ShortcutMenuItem
         shortcutId={undefined}
         className="cursor-pointer text-destructive focus:text-destructive"
-        disabled={isStarting}
+        disabled={draft.isStarting}
         onSelect={() => {
-          if (isStarting) return;
           // The question can open later than this menu closes, so the row takes the focus first.
           requestDiscardDraft({
             workspaceId: entry.workspace.workspaceId,

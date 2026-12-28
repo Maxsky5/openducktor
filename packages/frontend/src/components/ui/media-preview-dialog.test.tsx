@@ -53,7 +53,6 @@ describe("MediaPreviewDialog", () => {
         expect(view.getByRole("img", { name: "Ready image" })).toBeDefined();
         const action = view.getByRole("button", { name: "Copy image" });
         expect(action.closest('[data-slot="dialog-footer"]')).not.toBeNull();
-        expect(action.parentElement?.className).toContain("justify-end");
       } finally {
         view.unmount();
       }

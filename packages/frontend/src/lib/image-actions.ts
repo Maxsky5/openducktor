@@ -110,15 +110,12 @@ export const downloadCrossOriginMedia = async (src: string, filename: string): P
 
 /** Derives a clean filename for downloading a previewed image or video. */
 export const suggestMediaDownloadName = (item: {
-  downloadName?: string | undefined;
   filePath?: string | undefined;
   title?: string | undefined;
   alt?: string | undefined;
   mediaType?: string | undefined;
   src: string;
 }): string => {
-  const explicit = item.downloadName?.trim();
-  if (explicit) return explicit;
   if (item.filePath) {
     const base = basenameForPath(item.filePath).trim();
     if (base) return base;
