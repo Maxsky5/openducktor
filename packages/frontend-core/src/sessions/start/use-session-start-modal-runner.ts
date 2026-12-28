@@ -530,9 +530,6 @@ export function useSessionStartModalRunner({
       onRetryKickoffPrompt,
       goalMode,
       title: intent.title,
-      description:
-        intent.description ??
-        "Choose how to start the session, then pick the runtime profile, model, and effort.",
       confirmLabel: "Start session",
       selectedModelSelection: workspaceCheckout ? selection : null,
       initialFreshSpeed,

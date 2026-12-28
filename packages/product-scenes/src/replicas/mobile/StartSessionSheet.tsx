@@ -1,6 +1,6 @@
 // The session start sheet of the mobile app, as session-start-sheet.tsx and session-start-form.tsx
 // in apps/mobile/src/features/workflow/start-session. The title names the role. A launch with one
-// start mode, such as Start Builder, names that mode in the lead and shows no Session mode control.
+// start mode, such as Start Builder, shows no Session mode control.
 // A launch with more than one, such as the pull request launch, asks how to start: the Session mode
 // control, then the Existing session that a reuse or a fork starts from. Then the target branch,
 // the runtime and model, the effort and speed tracks, the MCP servers of a new or a forked session,
@@ -10,7 +10,7 @@
 // above Cancel and Start session. While a start runs, the sheet has `data-busy`: the form shows the
 // progress of the start, Run in background becomes Continue in background, which stays enabled,
 // and the model hint of a reuse says that the start runs. A start that sets up a worktree shows
-// its startup progress in the place of the form. The title and the lead follow
+// its startup progress in the place of the form. The title follows
 // use-session-start-modal-coordinator.ts in packages/frontend-core.
 import { Cable, GitBranch, Layers, MessageSquare, Play, ZapOff } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
@@ -25,8 +25,6 @@ import "./StartSessionSheet.css";
 
 /** The fixed text of the start sheet. */
 export const START_SHEET_TEXT = {
-  freshLead: "Start a new session.",
-  chooseLead: "Choose how to start this session.",
   sessionMode: "Session mode",
   existingSession: "Existing session",
   targetBranch: "Target branch",
@@ -107,11 +105,6 @@ export function StartSessionSheet({
     <WorkflowSheet
       id="start"
       title={`Start ${role} session`}
-      intro={
-        <p className="mob-fsheet-lead">
-          {startModes ? START_SHEET_TEXT.chooseLead : START_SHEET_TEXT.freshLead}
-        </p>
-      }
       progress={progress}
       hidden={hidden}
       secondary={

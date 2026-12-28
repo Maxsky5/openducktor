@@ -326,7 +326,6 @@ describe("useDesktopTaskSessionStartFlow", () => {
     expect(modal?.availableStartModes).toEqual(["fresh", "reuse"]);
     expect(modal?.selectedStartMode).toBe("fresh");
     expect(modal?.existingSessionOptions).toEqual([]);
-    expect(modal?.description).toBe("Choose how to start this session.");
 
     await harness.unmount();
   });
@@ -414,7 +413,6 @@ describe("useDesktopTaskSessionStartFlow", () => {
     expect(modal?.availableStartModes).toEqual(["reuse", "fork"]);
     expect(modal?.selectedStartMode).toBe("reuse");
     expect(modal?.selectedSourceSessionValue).toBe(modal?.existingSessionOptions[0]?.value);
-    expect(modal?.description).toBe("Choose how to start this session.");
     const latestBuilderDescription = `${new Date(
       "2026-03-20T12:00:00.000Z",
     ).toLocaleString()} · idle · builder-`;

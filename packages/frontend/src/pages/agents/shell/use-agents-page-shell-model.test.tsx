@@ -346,7 +346,6 @@ const baseSessionStartModal: SessionStartModalModel = {
   onContinueInBackground: () => {},
   onEditChoices: () => {},
   title: "Start Planner Session",
-  description: "Pick a model and launch a session.",
   confirmLabel: "Start session",
   selectedModelSelection: null,
   selectedRuntimeKind: "opencode",

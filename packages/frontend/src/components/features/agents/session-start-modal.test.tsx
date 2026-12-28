@@ -59,7 +59,6 @@ const createModel = (overrides: Partial<SessionStartModalModel> = {}): SessionSt
   onContinueInBackground: noop,
   onEditChoices: noop,
   title: "Start Builder session",
-  description: "Pick a model and launch a session.",
   confirmLabel: "Start session",
   cancelLabel: "Cancel",
   selectedModelSelection: {
@@ -924,6 +923,34 @@ describe("SessionStartModal", () => {
     } finally {
       view.unmount();
       await connection.dispose();
+    }
+  });
+
+  test("names a runner that the user cannot change beside the title, without a field", () => {
+    const { list, remote } = testTwoRunnerWorkspace();
+    const { runners } = runnersForDisplay(list);
+    const runner = runners.find((row) => row.runnerId === remote.runnerId);
+    const view = render(
+      <SessionStartModal
+        model={createModel({
+          runnerChoice: {
+            ...testRunnerChoice(),
+            runnerId: remote.runnerId,
+            runner,
+            options: runners,
+            showRunner: true,
+            locked: true,
+          },
+        })}
+      />,
+    );
+    try {
+      const title = screen.getByRole("heading", { name: "Start Builder session" });
+      expect(title.parentElement?.textContent).toContain(remote.displayName);
+      expect(screen.queryByRole("button", { name: "Runner" })).toBeNull();
+      expect(screen.getByText("Runtime and model")).toBeDefined();
+    } finally {
+      view.unmount();
     }
   });
 

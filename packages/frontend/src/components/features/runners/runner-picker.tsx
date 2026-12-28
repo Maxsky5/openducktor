@@ -135,9 +135,9 @@ export function RunnerPicker({
   const reason = runnerPickerHint(choice.reason);
   const hint =
     showReason && reason ? (
-      <span id={`${id}-hint`} role="status" className="text-xs text-muted-foreground">
+      <p id={`${id}-hint`} role="status" className="text-xs text-muted-foreground">
         {reason}
-      </span>
+      </p>
     ) : null;
   if (!canSelectRunner(choice)) {
     if (reason) return hint;

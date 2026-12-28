@@ -232,9 +232,6 @@ describe("the pull request approval of the mobile app copied in the replicas", (
     const { taskWorkflow } = task;
     const launch = workflows.PULL_REQUEST_LAUNCH;
     expect(start.buildSessionStartModalTitle("build", taskWorkflow)).toBe("Start Builder session");
-    expect(
-      start.buildSessionStartModalDescription({ launchActionId: "pull_request", taskWorkflow }),
-    ).toBe(START_SHEET_TEXT.chooseLead);
     expect(display.orderStartModesForDisplay(launch.startModes)).toEqual([...START_MODES.modes]);
     for (const mode of START_MODES.modes) {
       expect(display.sessionStartModeButtonLabel(mode)).toBe(START_MODE_LABELS[mode]);

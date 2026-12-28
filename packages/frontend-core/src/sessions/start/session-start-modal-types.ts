@@ -33,5 +33,4 @@ export type SessionStartModalIntent = {
   requestedRuntimeProfileId?: RuntimeProfileId | null;
   selectedModel?: AgentModelSelection | null;
   title: string;
-  description?: string;
 };

@@ -90,7 +90,6 @@ export type SessionStartModalModel = {
   /** Present only when the launch offers Goal mode. */
   goalMode?: SessionStartGoalMode | undefined;
   title: string;
-  description: string;
   confirmLabel: string;
   backgroundConfirmLabel?: string;
   cancelLabel?: string;

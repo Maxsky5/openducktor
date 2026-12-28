@@ -74,7 +74,7 @@
     .st-dialog-body {
       display: grid;
       gap: calc(20 * var(--u));
-      padding: calc(8 * var(--u)) 0 calc(16 * var(--u));
+      padding: calc(20 * var(--u)) 0 calc(16 * var(--u));
     }
     .st-field {
       display: grid;
@@ -128,8 +128,7 @@
       padding: calc(12 * var(--u)) calc(16 * var(--u));
       border-bottom: calc(1 * var(--u)) solid var(--border);
     }
-    .st-dialog[data-progress] > :is(.st-dialog-close, .st-dialog-body, .st-dialog-foot),
-    .st-dialog[data-progress] > .st-dialog-head p {
+    .st-dialog[data-progress] > :is(.st-dialog-close, .st-dialog-body, .st-dialog-foot) {
       display: none;
     }
     .st-dialog[data-progress] > .st-progress {

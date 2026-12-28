@@ -16,6 +16,7 @@ import {
 } from "@/components/features/workspace-picker/workspace-picker";
 import { WorkspaceTile, type WorkspaceTileSource } from "@/components/layout/workspace-tile";
 import { Button } from "@/components/ui/button";
+import { HeaderChip } from "@/components/ui/header-chip";
 import { InlineStartup } from "@/features/session-startup/inline-session-startup";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import type { ActiveWorkspace } from "@/types/state-slices";
@@ -319,10 +320,10 @@ export function WorkspaceSessionDraftView(props: WorkspaceSessionDraftViewProps)
             <h1 className="min-w-0 truncate text-sm font-semibold leading-5 text-foreground">
               New session
             </h1>
-            <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-xs text-muted-foreground">
+            <HeaderChip>
               <WorkspaceTile workspace={workspaceTile} size="xs" className="size-4 shadow-none" />
               <span className="truncate">{workspace.workspaceName}</span>
-            </span>
+            </HeaderChip>
           </div>
         )
       }

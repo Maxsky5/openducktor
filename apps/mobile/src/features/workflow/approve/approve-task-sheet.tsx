@@ -148,18 +148,7 @@ function ApproveTaskContent({
   }
   if (start?.open) {
     return (
-      <SessionStartSheet
-        model={start}
-        blockedReason={settings.blockedReason}
-        branchesFailure={branchesFailure}
-        notice={
-          <RepoSettingsNotice
-            error={settings.error}
-            refreshError={settings.refreshError}
-            onRetry={settings.retry}
-          />
-        }
-      />
+      <SessionStartSheet model={start} settings={settings} branchesFailure={branchesFailure} />
     );
   }
   if (humanFeedback) {

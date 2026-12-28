@@ -5,9 +5,8 @@
 // use-session-start-modal-runner.ts offers Run in background for each start: the dialog then
 // closes, and the startup notification shows the progress. Runtime and model is one model picker
 // trigger with the model, the effort, and a speed above Standard. A start with a new session then
-// shows its MCP servers. The title names the role, and the
-// description follows the start modes, as use-session-start-modal-coordinator.ts builds them. A
-// launch with a goal shows the Goal mode switch above Customize first message, and a start that
+// shows its MCP servers. The title names the role, as use-session-start-modal-coordinator.ts builds
+// it. A launch with a goal shows the Goal mode switch above Customize first message, and a start that
 // makes a new worktree shows its startup progress in the dialog. While the start runs, the dialog
 // has `data-starting`: the fields and Cancel are disabled, the close button goes, Start session
 // shows the spinner and Starting…, and Run in background becomes Continue in background.
@@ -59,13 +58,6 @@ export const START_FOOTER_TEXT = {
   continue: "Continue in background",
 } as const;
 
-/** The description of a dialog with one start mode. */
-const MODE_DESCRIPTIONS = {
-  fresh: "Start a new session.",
-  reuse: "Continue an existing session.",
-  fork: "Fork an existing session.",
-} as const satisfies Record<Mode, string>;
-
 function ModeField({
   modes,
   mode,
@@ -113,7 +105,6 @@ export function StartDialog({
         </span>
         <div className="st-dialog-head">
           <b>Start {role} session</b>
-          <p>{modes.length > 1 ? "Choose how to start this session." : MODE_DESCRIPTIONS[mode]}</p>
         </div>
         <div className="st-dialog-body">
           {modes.length > 1 && <ModeField modes={modes} mode={mode} existing={existing} />}

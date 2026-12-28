@@ -26,7 +26,6 @@ const createModel = (overrides: Partial<SessionStartModalModel> = {}): SessionSt
   onEditChoices: () => {},
   open: true,
   title: "Start Builder Session",
-  description: "Choose how to start.",
   confirmLabel: "Start session",
   selectedModelSelection: { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
   selectedRuntimeKind: "opencode",

@@ -118,6 +118,10 @@ export const runnerHistoryNotice = (choice: RunnerChoice) =>
 export const canSelectRunner = ({ locked, runnerId, options }: RunnerChoice) =>
   !locked && options.some((option) => option.runnerId !== runnerId);
 
+/** The runner that the user sees but cannot change: the only one of the workspace, or that of the task. */
+export const fixedRunner = (choice: RunnerChoice | undefined) =>
+  choice?.showRunner && !canSelectRunner(choice) ? choice.runner : undefined;
+
 export const useRunnerSelection = (
   workspace?: RunnerScope | null,
   task?: TaskPlacement | null,

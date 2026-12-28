@@ -1,7 +1,8 @@
-import { RunnerPicker } from "@/components/features/runners/runner-picker";
+import { RunnerPicker, RunnerStatus } from "@/components/features/runners/runner-picker";
 import { SessionStartGoalField } from "./session-start-goal-field";
 import { SessionStartKickoffField } from "./session-start-kickoff-field";
 import { type AgentSessionStartMode } from "@openducktor/core";
+import { fixedRunner } from "@openducktor/frontend-core/queries/runners";
 import { useSessionStartMcpState } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
 import { type ModelPickerValue } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { Layers, Play, LoaderCircle, RefreshCw } from "lucide-react";
@@ -15,11 +16,11 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { HeaderChip } from "@/components/ui/header-chip";
 import { SegmentedControlItem, SegmentedControlRoot } from "@/components/ui/segmented-control";
 import {
   isSessionStartModeUnavailable,
@@ -55,7 +56,8 @@ import { StartupDialogProgress } from "@/features/session-startup/session-startu
 import { cn } from "@/lib/utils";
 
 export function SessionStartModal({ model }: { model: SessionStartModalModel }): ReactElement {
-  const { open, title, description, onOpenChange } = model;
+  const { open, title, onOpenChange } = model;
+  const runner = fixedRunner(model.runnerChoice);
   const { goal: goalDraft, kickoff: kickoffDraft } = useSessionStartInstructionDrafts(model);
   const speed = useSessionStartSpeed(model);
   const startup = useStartupDialogAttempt(
@@ -83,6 +85,7 @@ export function SessionStartModal({ model }: { model: SessionStartModalModel }):
           showingProgress && "max-w-lg overflow-hidden p-0 sm:max-w-lg",
           hasTrace && "min-h-[min(18rem,calc(100dvh-2rem))] max-h-[min(30rem,calc(100dvh-2rem))]",
         )}
+        aria-describedby={undefined}
         closeButton={isStarting ? null : undefined}
         onEscapeKeyDown={(event) => {
           const inMenu =
@@ -95,10 +98,14 @@ export function SessionStartModal({ model }: { model: SessionStartModalModel }):
         }}
       >
         <DialogHeader className={cn(showingProgress && "border-b border-border px-4 py-3")}>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription className={cn(showingProgress && "sr-only")}>
-            {showingProgress ? "See progress as the session starts." : description}
-          </DialogDescription>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+            <DialogTitle>{title}</DialogTitle>
+            {runner ? (
+              <HeaderChip>
+                <RunnerStatus runner={runner} compact className="gap-1.5" />
+              </HeaderChip>
+            ) : null}
+          </div>
         </DialogHeader>
 
         {model.phase.kind === "progress" && showingProgress ? (
@@ -208,9 +215,9 @@ function SessionStartForm({
 
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
-      <DialogBody bleed className="pt-2 pb-4">
+      <DialogBody bleed className="pt-5 pb-4">
         <fieldset className="space-y-5" disabled={isStarting}>
-          {model.runnerChoice ? (
+          {model.runnerChoice && (runnerReason || !fixedRunner(model.runnerChoice)) ? (
             <RunnerPicker choice={model.runnerChoice} disabled={isStarting} />
           ) : null}
           <div

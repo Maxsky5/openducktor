@@ -313,7 +313,7 @@ export function SessionStartForm({
   );
 }
 
-/** The runner of the session, or the problem of a runner that the user cannot change. */
+/** The runner choice of the session, or the problem of a runner that the user cannot change. */
 function StartRunner({
   choice,
   busy,
@@ -322,9 +322,11 @@ function StartRunner({
   choice: NonNullable<SessionStartModalModel["runnerChoice"]>;
   busy: boolean;
   onEdit: () => void;
-}): ReactElement {
+}): ReactElement | null {
   // The runner of a task cannot change, so an offline one leaves nothing to choose.
-  if (choice.reason && !canSelectRunner(choice)) {
+  if (!canSelectRunner(choice)) {
+    // The sheet names this runner under its title.
+    if (!choice.reason) return null;
     const notice = runnerNotice(choice, {
       title: "Runner unavailable",
       offline: "Reconnect the runner to start a session.",
