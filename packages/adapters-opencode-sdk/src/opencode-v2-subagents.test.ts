@@ -4,7 +4,7 @@ import { OpenCodeLiveMessageProjector } from "./opencode-live-message-projector"
 import { projectMessage, projectMessages } from "./opencode-message-projection";
 import type { OpencodeSessionRuntimeSignal } from "./opencode-session-runtime-signals";
 import { backgroundLaunch, durable, prepareFixture } from "./opencode-v2-live.test-support";
-import { cursorPage, location, model, ref, response, session } from "./opencode-v2.test-support";
+import { cursorPage, model, ref, response, session } from "./opencode-v2.test-support";
 
 describe("OpenCode V2 subagent projection and history", () => {
   test("routes background results by session ID", async () => {
@@ -21,15 +21,6 @@ describe("OpenCode V2 subagent projection and history", () => {
         );
       if (url.pathname === `/api/session/${ref.externalSessionId}/message`)
         return cursorPage([backgroundLaunch()]);
-      if (
-        url.pathname === "/api/location" &&
-        url.searchParams.get("location[directory]") === "/other"
-      )
-        return Response.json({
-          ...location,
-          directory: "/other",
-          project: { ...location.project, directory: "/other" },
-        });
       return undefined;
     });
     const runtime = await fixture.prepare();

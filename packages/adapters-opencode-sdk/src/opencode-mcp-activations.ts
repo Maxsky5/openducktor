@@ -259,9 +259,7 @@ export const createOpenCodeMcpActivations = ({
     const pending = [...record.servers]
       .map((server) => activations.get(activationKey(record.directory, server)))
       .filter((entry): entry is FolderServerActivation => entry !== undefined && !entry.active);
-    if (pending.length > 0) {
-      await Promise.all(pending.map((entry) => connectEntry(entry, identity)));
-    }
+    await Promise.all(pending.map((entry) => connectEntry(entry, identity)));
   };
 
   const protectedServersForDirectory = (directory: string): string[] =>

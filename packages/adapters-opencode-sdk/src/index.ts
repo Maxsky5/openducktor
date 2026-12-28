@@ -1,10 +1,10 @@
+export type { V2Event as OpenCodeNativeEvent } from "@opencode/client";
 export { OpencodeSdkAdapter } from "./opencode-sdk-adapter";
 export type {
   OpenCodeAgentAssets,
   OpenCodeAssetAgent,
   OpenCodeAssetSkill,
   OpenCodeConfigSource,
-  OpenCodePolicyRule,
   OpenCodeAssetMcpServer,
 } from "./opencode-agent-assets";
 export { createPrepareOpencodeSessionRuntime } from "./opencode-session-runtime";
@@ -26,11 +26,7 @@ export type {
   OpencodeSessionContextUsage,
   OpencodeSessionRuntimeSignal,
 } from "./opencode-session-runtime-signals";
-export type {
-  OpenCodeRuntimeConnection,
-  ReadOpencodeDirectory,
-  OpencodeStreamEventLog,
-} from "./types";
+export type { OpenCodeRuntimeConnection, ReadOpencodeDirectory } from "./types";
 export { assertOpenCodeV2Connection, OpenCodeOperationError } from "./opencode-client";
 import { createOpenCodeClient, createOpenCodeRequester } from "./opencode-client";
 import { readPreviewModelCatalog } from "./opencode-catalog";
@@ -54,6 +50,5 @@ export { createOpenCodeMessageId, matchesOpenCodeMessageId } from "./opencode-me
 export {
   findOpenCodeMcpNamespaceConflict,
   formatOpenCodeMcpNamespaceConflictReason,
-  opencodeMcpNamespace,
 } from "./opencode-permissions";
 export { mapOpenCodeMcpStatus } from "./opencode-session-mcp";

@@ -40,13 +40,10 @@ const codexTokenUsageBreakdownFixture = (totalTokens: number) => ({
   reasoningOutputTokens: 0,
 });
 
-export const codexTokenUsageFixture = (
-  totalTokens: number,
-  modelContextWindow: number | null = 200_000,
-): CodexTokenUsage => ({
+export const codexTokenUsageFixture = (totalTokens: number): CodexTokenUsage => ({
   total: codexTokenUsageBreakdownFixture(totalTokens),
   last: codexTokenUsageBreakdownFixture(totalTokens),
-  modelContextWindow,
+  modelContextWindow: 200_000,
 });
 
 export const codexCommandExecutionItemFixture = (

@@ -122,7 +122,7 @@ describe("createOpenCodeRequester", () => {
     }
   });
 
-  test("redacts secrets in readMigration running and error states", async () => {
+  test("redacts secrets in the readMigration running state", async () => {
     const runningClient = nativeClient(() =>
       Response.json({
         status: "running",

@@ -5,7 +5,6 @@ import {
   type AgentSessionScope,
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
-  OPENCODE_RUNTIME_DESCRIPTOR,
   isOdtWorkflowDesignerApprovalToolName,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
   toOpencodeOdtToolIds,
@@ -16,6 +15,7 @@ import { compilePermissionRule, forkNativePermissions } from "./opencode-permiss
 import { projectApproval } from "./opencode-pending";
 import { resolveOpencodeSessionPolicy } from "./opencode-session-policy";
 import {
+  acceptedPrompt,
   createController,
   noContent,
   ref,
@@ -44,13 +44,9 @@ const nonDesignerScopes: AgentSessionScope[] = [
 ];
 
 const sessionRules = (scope: AgentSessionScope): PermissionRule[] =>
-  resolveOpencodeSessionPolicy(
-    { sessionScope: scope },
-    ref.externalSessionId,
-    OPENCODE_RUNTIME_DESCRIPTOR,
-    "test the session policy",
-    testWorkflowRolePolicy,
-  ).permission.map(compilePermissionRule);
+  resolveOpencodeSessionPolicy(scope, ref.externalSessionId, testWorkflowRolePolicy).permission.map(
+    compilePermissionRule,
+  );
 
 /** OpenCode uses the last matching rule (`packages/core/src/permission/policy.ts`). */
 const effectOf = (rules: PermissionRule[], action: string) =>
@@ -101,7 +97,6 @@ describe("OpenCode Workflow designer sessions", () => {
     const detail = session({ permissions: [native], metadata: {} });
     const instructions: unknown[] = [];
     const { controller } = createController(({ url, method, body }) => {
-      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (method === "PUT") {
         expect(url.pathname).toEndWith("/instructions/entries/openducktor.workflow");
         instructions.push(body.value);
@@ -312,14 +307,7 @@ describe("OpenCode Workflow designer sessions", () => {
         return noContent();
       }
       if (url.pathname.endsWith("/prompt"))
-        return response({
-          id: "msg_prompt",
-          sessionID: ref.externalSessionId,
-          type: "user",
-          payload: { text: body.text },
-          delivery: "queue",
-          time: { created: 10 },
-        });
+        return acceptedPrompt({ id: "msg_prompt", payload: { text: body.text } });
       return undefined;
     });
     const runtime = await fixture.prepare();

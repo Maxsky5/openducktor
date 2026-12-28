@@ -1,6 +1,7 @@
 import { isOdtBrowserToolName, ODT_MCP_SERVER_NAME } from "@openducktor/contracts";
 import type { AgentModelSelection, AgentStreamPart } from "@openducktor/core";
 import {
+  codexNamespacedToolName,
   isCodexApplyPatchTool,
   isCodexContextualUserMessage,
   readCodexObject,
@@ -21,7 +22,6 @@ import {
   codexMcpToolErrorFromResult,
 } from "./codex-tool-error-extractor";
 import {
-  codexNamespacedToolName,
   COMPUTER_USE_MCP_SERVER,
   type NormalizedCodexToolInvocation,
   normalizeCodexToolInvocation,

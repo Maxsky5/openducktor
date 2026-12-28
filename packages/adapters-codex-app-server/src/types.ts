@@ -101,7 +101,7 @@ export type CodexSessionContextUsage = {
   contextWindow?: number;
 };
 
-export type CodexLiveSessionLocator = {
+type CodexLiveSessionLocator = {
   runtimeId: string;
   externalSessionId: string;
 };
@@ -309,5 +309,3 @@ export type CodexLiveSessionMutation = { provenance?: "baseline" | "live" } & (
     fault?: string;
     faultRef?: AgentSessionLiveRef;
   };
-
-export type { CodexAppServerFuzzyFileSearchParams, CodexAppServerFuzzyFileSearchResponse };

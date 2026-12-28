@@ -190,7 +190,6 @@ const todoToolCanonicalEvents = (
       displayLabel: "todo",
       input,
       output: "Plan updated",
-      metadata: { codexTodoUpdate: true },
     },
   },
   { ...ctx, kind: "todo_update", todos: update.todos },

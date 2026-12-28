@@ -226,10 +226,9 @@ describe("OpenCode agent assets", () => {
   });
 
   test("reports the failure that the attempt status gives", async () => {
-    const { assets, channel } = signInFixture("auto", { status: "failed", message: "Denied" });
+    const { assets } = signInFixture("auto", { status: "failed", message: "Denied" });
 
     const started = await assets.startMcpSignIn(directory, "docs");
-    channel.push(integrationUpdated());
 
     expect(await started.completion).toEqual({
       outcome: "failed",

@@ -28,6 +28,13 @@ export type OpenCodeSessionMcpContext = {
   readonly readSession: (ref: SessionRef, operation: string) => Promise<SessionInfo>;
 };
 
+type OpenCodeSessionMcpSetup = {
+  readonly sessionId: string;
+  readonly directory: string;
+  readonly mcpPlan?: StartAgentSessionInput["mcpPlan"];
+  readonly identity: OperationIdentity;
+};
+
 async function isolateSiblingSessionsForMcp(
   context: OpenCodeSessionMcpContext,
   input: {
@@ -101,12 +108,7 @@ async function rollbackOpenCodeSessionMcpSetup(
 
 async function prepareOpenCodeSessionMcp(
   context: OpenCodeSessionMcpContext,
-  input: {
-    readonly sessionId: string;
-    readonly directory: string;
-    readonly mcpPlan?: StartAgentSessionInput["mcpPlan"];
-    readonly identity: OperationIdentity;
-  },
+  input: OpenCodeSessionMcpSetup,
 ) {
   const overrides = (input.mcpPlan?.overrides ?? []).filter(
     (override) => !isManagedOdtMcpServerName(override.name),
@@ -182,16 +184,11 @@ async function prepareOpenCodeSessionMcp(
   return { mcpDenyRules, mcpNotices, effectiveOverrides, touchedSiblings };
 }
 
-export type PreparedOpenCodeSessionMcp = Awaited<ReturnType<typeof prepareOpenCodeSessionMcp>>;
+type PreparedOpenCodeSessionMcp = Awaited<ReturnType<typeof prepareOpenCodeSessionMcp>>;
 
 export async function withPreparedOpenCodeSessionMcp<T>(
   context: OpenCodeSessionMcpContext,
-  input: {
-    readonly sessionId: string;
-    readonly directory: string;
-    readonly mcpPlan?: StartAgentSessionInput["mcpPlan"];
-    readonly identity: OperationIdentity;
-  },
+  input: OpenCodeSessionMcpSetup,
   run: (prepared: PreparedOpenCodeSessionMcp) => Promise<T>,
 ): Promise<T> {
   const prepared = await prepareOpenCodeSessionMcp(context, input);

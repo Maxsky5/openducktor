@@ -51,19 +51,15 @@ describe("OpenCode session MCP permission rules", () => {
 });
 
 describe("createOpenCodeMcpActivations", () => {
-  const createStubClient = (options?: {
-    servers?: string[];
+  const createStubClient = (options: {
+    servers: string[];
     failConnect?: Set<string>;
     failDisconnect?: Set<string>;
-    statusAfterConnect?: McpStatus;
   }) => {
     const connects: string[] = [];
     const disconnects: string[] = [];
     const statusMap: Record<string, McpStatus> = Object.fromEntries(
-      (options?.servers ?? ["linear", "healthy", "broken"]).map((name) => [
-        name,
-        { status: "disabled" } satisfies McpStatus,
-      ]),
+      options.servers.map((name) => [name, { status: "disabled" } satisfies McpStatus]),
     );
     const client: OpenCodeMcpActivationClient = {
       mcp: {
@@ -75,12 +71,12 @@ describe("createOpenCodeMcpActivations", () => {
         mcp: {
           connect: async ({ server }) => {
             connects.push(server);
-            if (options?.failConnect?.has(server)) throw new Error(`connect failed for ${server}`);
-            statusMap[server] = options?.statusAfterConnect ?? { status: "connected" };
+            if (options.failConnect?.has(server)) throw new Error(`connect failed for ${server}`);
+            statusMap[server] = { status: "connected" };
           },
           disconnect: async ({ server }) => {
             disconnects.push(server);
-            if (options?.failDisconnect?.has(server)) {
+            if (options.failDisconnect?.has(server)) {
               throw new Error(`disconnect failed for ${server}`);
             }
             statusMap[server] = { status: "disabled" };
@@ -91,7 +87,7 @@ describe("createOpenCodeMcpActivations", () => {
     return { client, connects, disconnects, statusMap };
   };
 
-  const identity = { repoPath: "/repo", workingDirectory: "/repo/wt-1" };
+  const identity = { workingDirectory: "/repo/wt-1" };
 
   test("ref-counts folder connections, restores after locationShutdown, and disconnects on last release", async () => {
     const stub = createStubClient({ servers: ["linear"] });
@@ -292,7 +288,8 @@ describe("OpenCode adapter session MCP end-to-end", () => {
     const runtime = await fixture.prepare();
     try {
       const sessionA = await runtime.connection.startSession({
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         runtimeKind: "opencode",
         workingDirectory: ref.workingDirectory,
         sessionScope: { kind: "repository", workspaceId: "ws-1" },
@@ -300,7 +297,8 @@ describe("OpenCode adapter session MCP end-to-end", () => {
         systemPrompt: "Session A",
       });
       const sessionB = await runtime.connection.startSession({
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         runtimeKind: "opencode",
         workingDirectory: ref.workingDirectory,
         sessionScope: { kind: "repository", workspaceId: "ws-1" },
@@ -318,9 +316,7 @@ describe("OpenCode adapter session MCP end-to-end", () => {
       expect(eventOrder).toEqual(["patch:ses_1", "connect:linear"]);
 
       const liveA = await runtime.queries.loadSessionMcpServers({
-        repoPath: ref.repoPath,
-        runtimeKind: "opencode",
-        workingDirectory: ref.workingDirectory,
+        ...ref,
         externalSessionId: sessionA.externalSessionId,
       });
       expect(liveA).toMatchObject({
@@ -332,9 +328,7 @@ describe("OpenCode adapter session MCP end-to-end", () => {
       });
 
       const liveB = await runtime.queries.loadSessionMcpServers({
-        repoPath: ref.repoPath,
-        runtimeKind: "opencode",
-        workingDirectory: ref.workingDirectory,
+        ...ref,
         externalSessionId: sessionB.externalSessionId,
       });
       expect(liveB).toMatchObject({
@@ -346,9 +340,7 @@ describe("OpenCode adapter session MCP end-to-end", () => {
       });
 
       await runtime.connection.releaseSession({
-        repoPath: ref.repoPath,
-        runtimeKind: "opencode",
-        workingDirectory: ref.workingDirectory,
+        ...ref,
         externalSessionId: sessionB.externalSessionId,
       });
       expect(mcpStatuses.get("linear")).toEqual({ status: "disabled" });
@@ -365,7 +357,8 @@ describe("OpenCode adapter session MCP end-to-end", () => {
     const runtime = await fixture.prepare();
     try {
       await runtime.connection.startSession({
-        repoPath: ref.repoPath,
+        runnerId: ref.runnerId,
+        workspaceId: ref.workspaceId,
         runtimeKind: "opencode",
         workingDirectory: ref.workingDirectory,
         sessionScope: { kind: "repository", workspaceId: "ws-1" },
@@ -375,7 +368,8 @@ describe("OpenCode adapter session MCP end-to-end", () => {
 
       await expect(
         runtime.connection.startSession({
-          repoPath: ref.repoPath,
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
           runtimeKind: "opencode",
           workingDirectory: ref.workingDirectory,
           sessionScope: { kind: "repository", workspaceId: "ws-1" },

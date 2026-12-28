@@ -1,28 +1,18 @@
-import {
-  type OpenCodeProtocolObject,
-  type OpenCodeProtocolValue,
-  opencodeProtocolObjectSchema,
-  opencodeProtocolValueSchema,
-} from "./guards";
+import { type OpenCodeProtocolObject, opencodeProtocolObjectSchema } from "./guards";
 import { basenameForPath } from "@openducktor/path-support";
 import { z } from "zod";
 import { resolveOpencodeToolStrategy } from "./tool-strategy-catalog";
 
 const stringSchema = z.string();
 const finiteNumberSchema = z.number().finite();
-const collectionItemsSchema = z.object({
-  items: z.array(opencodeProtocolValueSchema).optional(),
-  questions: z.array(opencodeProtocolValueSchema).optional(),
-  summary: z.array(opencodeProtocolValueSchema).optional(),
-  todos: z.array(opencodeProtocolValueSchema).optional(),
-});
+const PREVIEW_MAX_LENGTH = 160;
 
-const compactText = (value: string, maxLength = 160): string => {
+const compactText = (value: string): string => {
   const normalized = value.replace(/\s+/g, " ").trim();
-  if (normalized.length <= maxLength) {
+  if (normalized.length <= PREVIEW_MAX_LENGTH) {
     return normalized;
   }
-  return `${normalized.slice(0, maxLength)}...`;
+  return `${normalized.slice(0, PREVIEW_MAX_LENGTH)}...`;
 };
 
 const readTrimmedString = (
@@ -50,13 +40,7 @@ const extractBaseName = (value: string): string => {
   return lastSegment.replace(/\.[^.]+$/, "");
 };
 
-const summarizeSearchInput = (
-  tool: string,
-  input: OpenCodeProtocolObject | undefined,
-): string | null => {
-  if (!input) {
-    return null;
-  }
+const summarizeSearchInput = (tool: string, input: OpenCodeProtocolObject): string | null => {
   const pattern = readTrimmedString(input, [
     "pattern",
     "query",
@@ -84,36 +68,9 @@ const summarizeSearchInput = (
   return null;
 };
 
-const countCollectionItems = (value: OpenCodeProtocolValue | undefined): number | null => {
-  if (Array.isArray(value)) {
-    return value.length;
-  }
-  const parsed = collectionItemsSchema.safeParse(value);
-  if (!parsed.success) {
-    return null;
-  }
-  const record = parsed.data;
-  if (Array.isArray(record.todos)) {
-    return record.todos.length;
-  }
-  if (Array.isArray(record.items)) {
-    return record.items.length;
-  }
-  if (Array.isArray(record.questions)) {
-    return record.questions.length;
-  }
-  if (Array.isArray(record.summary)) {
-    return record.summary.length;
-  }
-  return null;
-};
-
 const summarizeTodoTool = (input: OpenCodeProtocolObject | undefined): string | null => {
-  const count = countCollectionItems(input?.todos ?? input?.items);
-  if (count === null) {
-    return null;
-  }
-  return `${count} todo${count === 1 ? "" : "s"}`;
+  const todos = input?.todos ?? input?.items;
+  return Array.isArray(todos) ? `${todos.length} todo${todos.length === 1 ? "" : "s"}` : null;
 };
 
 const summarizeQuestionTool = (
@@ -144,9 +101,9 @@ const summarizeTaskTool = (
   input: OpenCodeProtocolObject | undefined,
   metadata: OpenCodeProtocolObject | undefined,
 ): string | null => {
-  const summaryCount = countCollectionItems(metadata?.summary);
-  if (summaryCount !== null) {
-    return `${summaryCount} subagent result${summaryCount === 1 ? "" : "s"}`;
+  const results = metadata?.summary;
+  if (Array.isArray(results)) {
+    return `${results.length} subagent result${results.length === 1 ? "" : "s"}`;
   }
 
   const sessionId = readTrimmedString(metadata, ["sessionId"]);
@@ -157,16 +114,7 @@ const summarizeTaskTool = (
   return readTrimmedString(input, ["agent", "description", "prompt"]);
 };
 
-const summarizeOdtReadTask = (input: OpenCodeProtocolObject | undefined): string | null => {
-  const taskId = readTrimmedString(input, ["taskId"]);
-  if (taskId) {
-    return taskId;
-  }
-
-  return null;
-};
-
-const summarizeOdtMutation = (
+const summarizeOdtTool = (
   tool: string,
   input: OpenCodeProtocolObject | undefined,
 ): string | null => {
@@ -237,12 +185,6 @@ const summarizeLspTool = (input: OpenCodeProtocolObject | undefined): string | n
   );
 };
 
-const summarizeSessionTool = (input: OpenCodeProtocolObject | undefined): string | null => {
-  return (
-    readTrimmedString(input, ["sessionId", "query"]) ?? readTrimmedString(input, ["id", "name"])
-  );
-};
-
 const summarizeGenericInput = (input: OpenCodeProtocolObject | undefined): string | null => {
   return (
     readTrimmedString(input, ["url", "query", "pattern", "symbol", "libraryId", "libraryName"]) ??
@@ -287,10 +229,7 @@ export const deriveToolPreview = (input: {
       preview = summarizeTaskTool(rawInput, input.metadata);
       break;
     case "workflow":
-      preview =
-        tool === "odt_read_task"
-          ? summarizeOdtReadTask(rawInput)
-          : summarizeOdtMutation(tool, rawInput);
+      preview = summarizeOdtTool(tool, rawInput);
       break;
     case "web":
       preview = summarizeWebTool(tool, rawInput);
@@ -305,7 +244,7 @@ export const deriveToolPreview = (input: {
       preview = summarizeLspTool(rawInput);
       break;
     case "session":
-      preview = summarizeSessionTool(rawInput);
+      preview = readTrimmedString(rawInput, ["sessionId", "query", "id", "name"]);
       break;
     case "generic":
       preview = null;
@@ -316,5 +255,5 @@ export const deriveToolPreview = (input: {
   if (!resolvedPreview) {
     return undefined;
   }
-  return compactText(resolvedPreview, tool === "bash" ? 120 : 160);
+  return compactText(resolvedPreview);
 };

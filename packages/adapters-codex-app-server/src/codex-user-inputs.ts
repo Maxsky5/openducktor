@@ -2,7 +2,7 @@ import { extname } from "node:path";
 import type { CodexAppServerThreadItem } from "@openducktor/contracts";
 import type { AgentUserMessagePart } from "@openducktor/core";
 import { CODEX_AUDIO_FORMATS } from "./model-catalog";
-import { utf8ByteLength } from "./codex-user-input-display";
+import { utf8ByteLength, wordlikeTextStartPattern } from "./codex-user-input-display";
 import {
   CODEX_ASYNC_QUESTION_SKIP_CARRIER,
   type CodexAsyncQuestionReply,
@@ -77,8 +77,6 @@ export const toCodexAsyncQuestionReplyInput = (
   text: encodeCodexAsyncQuestionReplies(replies),
   text_elements: [],
 });
-
-const wordlikeTextStartPattern = /[\p{L}\p{N}_]/u;
 
 const codexMarkerNeedsTrailingSpaceBefore = (part: AgentUserMessagePart | undefined): boolean => {
   if (!part) {

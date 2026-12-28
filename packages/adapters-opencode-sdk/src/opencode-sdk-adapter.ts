@@ -12,7 +12,6 @@ import {
   type SessionMessageInfo,
 } from "@opencode/client";
 import {
-  OPENCODE_RUNTIME_DESCRIPTOR,
   agentJsonSchemaInstructions,
   isManualSessionCompactionSlashCommand,
   readAgentJsonAnswer,
@@ -43,7 +42,6 @@ import {
   type AgentSessionSummary,
   type LoadAgentSessionHistoryInput,
   type LoadAgentSessionTodosInput,
-  type LoadAgentRuntimeCatalogInput,
   type SearchAgentFilesInput,
   type LoadAgentSessionDiffInput,
   type LoadAgentFileStatusInput,
@@ -69,11 +67,11 @@ import {
   putOpenCodeInstructions,
 } from "./opencode-permissions";
 import {
-  type PreparedOpenCodeSessionMcp,
   readOpenCodeLiveMcpServers,
   withPreparedOpenCodeSessionMcp,
   type OpenCodeSessionMcpContext,
 } from "./opencode-session-mcp";
+import type { McpOwner } from "./opencode-mcp-bridge";
 import { resolveOpencodeSessionPolicy } from "./opencode-session-policy";
 import { buildOpenCodePromptText } from "./opencode-user-message-encoding";
 import { OPENCODE_GOAL_PLUGIN_OFF_MESSAGE, openCodeGoalCommandText } from "./opencode-goals";
@@ -89,7 +87,6 @@ import {
   type OpenCodeTurnRateEvidence,
 } from "./opencode-turn-generation-rate";
 import { readOpenCodeTranscript } from "./opencode-session-transcript";
-import { readCatalog } from "./opencode-catalog";
 import { createOpenCodeMessageId } from "./opencode-message-id";
 
 import type {
@@ -107,19 +104,9 @@ export type OpenCodeSessionBinding = {
 };
 export type OpenCodeControlHooks = {
   readDirectory: ReadOpencodeDirectory;
-  ensureMcp: (ref: {
-    runnerId: string;
-    workspaceId: string;
-    workingDirectory: string;
-    sessionScope?: RuntimeSessionScope | undefined;
-  }) => Promise<void>;
+  ensureMcp: (ref: McpOwner) => Promise<void>;
   /** Installs the bridge again after OpenCode shut down the services of its directory. */
-  restoreMcp: (ref: {
-    runnerId: string;
-    workspaceId: string;
-    workingDirectory: string;
-    sessionScope?: RuntimeSessionScope | undefined;
-  }) => Promise<void>;
+  restoreMcp: (ref: McpOwner) => Promise<void>;
   /** Connects opted-in `disabled: true` MCP servers for a session folder. */
   activateMcp?: (input: {
     readonly sessionId: string;
@@ -165,8 +152,6 @@ export type OpenCodeGoalControlInput = Omit<
   SendAgentUserMessageInput,
   "parts" | "delivery" | "resolvedQuestionRequestIds" | "submissionId"
 > & { command: AgentSessionGoalCommand };
-
-const goalOperation = (command: AgentSessionGoalCommand): string => `${command.kind} the goal`;
 
 /** One controller for an owned authenticated V2 runtime. */
 export class OpencodeSdkAdapter {
@@ -232,10 +217,6 @@ export class OpencodeSdkAdapter {
     this.closed = true;
     this.abort.abort();
     this.bindings.clear();
-  }
-
-  getRuntimeDefinition() {
-    return OPENCODE_RUNTIME_DESCRIPTOR;
   }
 
   /** Query and import inspection callers hold the host guard. Control and live reads use readSession, except Stop. */
@@ -309,14 +290,8 @@ export class OpencodeSdkAdapter {
     return current.id;
   }
 
-  admit(
-    ref: SessionRef,
-    scope: RuntimeSessionScope,
-    detail: SessionInfo,
-    prepared = false,
-    mcpOverrides?: ReadonlyArray<{ readonly name: string; readonly enabled: boolean }>,
-  ): OpenCodeSessionBinding {
-    const previous = this.bindings.get(detail.id);
+  private assertSameAssociation(ref: SessionRef, scope: RuntimeSessionScope): void {
+    const previous = this.bindings.get(ref.externalSessionId);
     if (
       previous &&
       (previous.ref.runnerId !== ref.runnerId ||
@@ -330,6 +305,17 @@ export class OpencodeSdkAdapter {
         "identity_mismatch",
         "The conversation already has a different OpenDucktor association.",
       );
+  }
+
+  admit(
+    ref: SessionRef,
+    scope: RuntimeSessionScope,
+    detail: SessionInfo,
+    prepared = false,
+    mcpOverrides?: ReadonlyArray<{ readonly name: string; readonly enabled: boolean }>,
+  ): OpenCodeSessionBinding {
+    const previous = this.bindings.get(detail.id);
+    this.assertSameAssociation(ref, scope);
     const effectiveMcpOverrides = mcpOverrides ?? previous?.mcpOverrides;
     const binding: OpenCodeSessionBinding = {
       ref,
@@ -356,48 +342,19 @@ export class OpencodeSdkAdapter {
     };
   }
 
-  private withPreparedSessionMcp<T>(
-    input: {
-      readonly sessionId: string;
-      readonly directory: string;
-      readonly mcpPlan?: StartAgentSessionInput["mcpPlan"];
-      readonly identity: OperationIdentity;
-    },
-    run: (prepared: PreparedOpenCodeSessionMcp) => Promise<T>,
-  ): Promise<T> {
-    return withPreparedOpenCodeSessionMcp(this.mcpContext(), input, run);
-  }
-
   private async readBinding(
     input: ResumeAgentSessionInput,
     generation: number,
   ): Promise<SessionInfo> {
     assertAgentRuntimePolicyBinding(input, "bind the OpenCode conversation");
-    const previous = this.bindings.get(input.externalSessionId);
-    if (
-      previous &&
-      (previous.ref.runnerId !== input.runnerId ||
-        previous.ref.workspaceId !== input.workspaceId ||
-        previous.ref.workingDirectory !== input.workingDirectory ||
-        !agentSessionScopesEqual(previous.scope, input.sessionScope))
-    )
-      throw this.requester.operationError(
-        input,
-        "attach the conversation",
-        "identity_mismatch",
-        "The conversation already has a different OpenDucktor association.",
-      );
+    this.assertSameAssociation(input, input.sessionScope);
     const detail = await this.readSession(input, "attach the conversation");
     this.assertCurrent(input, generation);
     return detail;
   }
 
-  async bind(
-    input: ResumeAgentSessionInput,
-    generation = this.generation(input.externalSessionId),
-  ): Promise<OpenCodeSessionBinding> {
-    const { binding } = await this.bindWithMcpNotices(input, generation);
-    return binding;
+  async bind(input: ResumeAgentSessionInput): Promise<OpenCodeSessionBinding> {
+    return (await this.bindWithMcpNotices(input)).binding;
   }
 
   private async bindWithMcpNotices(
@@ -411,7 +368,8 @@ export class OpencodeSdkAdapter {
     return this.request(input, "install session controls", async () => {
       await this.hooks.ensureMcp(input);
       this.assertCurrent(input, generation);
-      return this.withPreparedSessionMcp(
+      return withPreparedOpenCodeSessionMcp(
+        this.mcpContext(),
         {
           sessionId: detail.id,
           directory: input.workingDirectory,
@@ -458,10 +416,8 @@ export class OpencodeSdkAdapter {
       );
       await this.hooks.ensureMcp(input);
       const policy = resolveOpencodeSessionPolicy(
-        input,
+        input.sessionScope,
         null,
-        OPENCODE_RUNTIME_DESCRIPTOR,
-        "start the conversation",
         this.options.resolveWorkflowRolePolicy,
       );
       const request: OpenCodeRequestDraft<Parameters<OpenCodeClient["session"]["create"]>[0]> = {
@@ -485,7 +441,8 @@ export class OpencodeSdkAdapter {
       };
       try {
         this.requester.verifySession(detail, input);
-        return await this.withPreparedSessionMcp(
+        return await withPreparedOpenCodeSessionMcp(
+          this.mcpContext(),
           {
             sessionId: sessionID,
             directory: input.workingDirectory,
@@ -605,7 +562,6 @@ export class OpencodeSdkAdapter {
       ]);
       await this.putRootInstructions(input, binding);
       this.assertCurrent(input, generation);
-      assertAgentWorkStartCurrent(input);
       const sending = this.client.session.prompt({
         sessionID: input.externalSessionId,
         text: "",
@@ -704,7 +660,8 @@ export class OpencodeSdkAdapter {
         }
         if (input.forkPoint) await this.hooks.ensureMcp(input);
         assertAgentWorkStartCurrent(input);
-        return await this.withPreparedSessionMcp(
+        return await withPreparedOpenCodeSessionMcp(
+          this.mcpContext(),
           {
             sessionId: sessionID,
             directory: ref.workingDirectory,
@@ -726,10 +683,8 @@ export class OpencodeSdkAdapter {
               native,
             });
             const title = resolveOpencodeSessionPolicy(
-              input,
+              input.sessionScope,
               sessionID,
-              OPENCODE_RUNTIME_DESCRIPTOR,
-              "fork the conversation",
               this.options.resolveWorkflowRolePolicy,
             ).title;
             if (title) await this.client.session.update({ sessionID: detail.id, title });
@@ -996,7 +951,7 @@ export class OpencodeSdkAdapter {
     // OpenCode has no /goal command, so it ran nothing and the caller can send it again.
     let commandMissing = false;
     const generation = this.generation(input.externalSessionId);
-    await this.request(input, goalOperation(input.command), async () => {
+    await this.request(input, `${input.command.kind} the goal`, async () => {
       const binding = this.requirePreparedBinding(input);
       await Promise.all([
         this.hooks.restoreMcp(input),
@@ -1064,7 +1019,6 @@ export class OpencodeSdkAdapter {
     await this.request(input, "change the selected model", () =>
       this.updateNativeModel(input, input.model!),
     );
-    input.onWorkAccepted?.();
   }
 
   async updateSessionTitle(
@@ -1166,9 +1120,6 @@ export class OpencodeSdkAdapter {
   async resolveSessionParent(input: SessionRef): Promise<string | null> {
     return (await this.readNativeSession(input, "read the parent conversation")).parentID ?? null;
   }
-  async loadRuntimeCatalog(input: LoadAgentRuntimeCatalogInput) {
-    return readCatalog(this.requester, input.workingDirectory);
-  }
   async searchFiles(input: SearchAgentFilesInput) {
     return this.request(input, "search files", async () =>
       (
@@ -1212,13 +1163,6 @@ export class OpencodeSdkAdapter {
     );
   }
   async loadSessionMcpServers(input: SessionRef): Promise<SessionLiveMcpServersResponse> {
-    if (input.runtimeKind !== "opencode")
-      throw this.requester.operationError(
-        input,
-        "read session MCP servers",
-        "identity_mismatch",
-        "The selected conversation uses a different runtime.",
-      );
     const binding = this.bindings.get(input.externalSessionId);
     if (!binding || !agentSessionRefsEqual(binding.ref, input)) {
       return { availability: "not_live" };

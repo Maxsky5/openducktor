@@ -1,10 +1,4 @@
-import {
-  OpenCode,
-  type OpenCodeClient,
-  type SessionInfo,
-  type SessionMessageInfo,
-  type V2Event,
-} from "@opencode/client";
+import { OpenCode, type OpenCodeClient, type SessionInfo, type V2Event } from "@opencode/client";
 import type { AgentSessionScope, OpenCodeCreationSettings } from "@openducktor/contracts";
 import { z, type JSONType } from "zod";
 import { OpencodeSdkAdapter } from "./opencode-sdk-adapter";
@@ -90,8 +84,21 @@ export const location = {
   directory: "/repo",
   project: { id: "project-1", directory: "/repo", canonical: "/repo" },
 };
-export const cursorPage = (data: SessionMessageInfo[], next: string | null = null) =>
+export const cursorPage = <Item>(data: Item[], next: string | null = null) =>
   Response.json({ data, cursor: { next, prev: null } });
+
+/** The answer of OpenCode to an accepted prompt. */
+export const acceptedPrompt = ({
+  id,
+  payload,
+  sessionID = ref.externalSessionId,
+  delivery = "queue",
+}: {
+  id: JSONType;
+  payload: JSONType;
+  sessionID?: string;
+  delivery?: JSONType;
+}) => response({ id, sessionID, type: "user", payload, delivery, time: { created: 8 } });
 
 export const sessionLogResponse = (sessionID: string, events: readonly V2Event[] = []) =>
   new Response(
@@ -109,11 +116,15 @@ type NativeControllerFixture = {
 
 export const createController = (
   handle: (request: NativeRequest) => Response | Promise<Response>,
-  settings: OpenCodeCreationSettings = { defaults: [], role: [] },
+  {
+    settings = { defaults: [], role: [] },
+    migration = { status: "completed" },
+  }: { settings?: OpenCodeCreationSettings; migration?: JSONType } = {},
 ): NativeControllerFixture => {
   const requests: NativeRequest[] = [];
   const client = nativeClient((request) => {
     requests.push(request);
+    if (request.url.pathname.endsWith("/migration/v1")) return Response.json(migration);
     // A history read lists the inbox with the messages. These conversations wait for nothing.
     if (request.method === "GET" && /^\/api\/session\/[^/]+\/inbox$/.test(request.url.pathname))
       return response([]);

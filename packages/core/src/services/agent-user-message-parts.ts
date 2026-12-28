@@ -51,7 +51,7 @@ const trimBoundaryTextPart = (
   };
 };
 
-const collapseLeadingWhitespaceAfterSkippedPart = (
+export const collapseLeadingWhitespaceAfterSkippedPart = (
   existingText: string,
   nextText: string,
   skippedStructuredPart: boolean,

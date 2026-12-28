@@ -1,4 +1,4 @@
-import type { ModelInfo, OpenCodeClient } from "@opencode/client";
+import type { OpenCodeClient } from "@opencode/client";
 import {
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
   OPENCODE_RUNTIME_DESCRIPTOR,
@@ -18,8 +18,53 @@ export const readModelCatalog = async (
   client: OpenCodeClient,
   directory: string,
 ): Promise<AgentModelCatalog> => {
-  const models = await client.model.list({ location: { directory } });
-  return readModelCatalogFromModels(client, directory, models.data);
+  const input = { location: { directory } };
+  const models = await client.model.list(input);
+  const [providers, agents, defaultModel] = await Promise.all([
+    client.provider.list(input),
+    client.agent.list(input),
+    client.model.default(input),
+  ]);
+  return {
+    runtime: OPENCODE_RUNTIME_DESCRIPTOR,
+    models: models.data
+      .filter((model) => model.enabled)
+      .map((model) => {
+        const descriptor: AgentModelCatalog["models"][number] = {
+          id: `${model.providerID}/${model.id}`,
+          providerId: model.providerID,
+          providerName:
+            providers.data.find((provider) => provider.id === model.providerID)?.name ??
+            model.providerID,
+          modelId: model.id,
+          modelName: model.name,
+          // OpenCode accepts "default" even when the model has no named variants.
+          variants: [...new Set(["default", ...model.variants.map((variant) => variant.id)])],
+          attachmentSupport: {
+            image: model.capabilities.input.includes("image"),
+            audio: model.capabilities.input.includes("audio"),
+            video: model.capabilities.input.includes("video"),
+            pdf: model.capabilities.input.includes("pdf"),
+          },
+        };
+        if (model.limit.context > 0) descriptor.contextWindow = model.limit.context;
+        if (model.limit.output > 0) descriptor.outputLimit = model.limit.output;
+        return descriptor;
+      }),
+    defaultModelsByProvider: defaultModel.data
+      ? { [defaultModel.data.providerID]: defaultModel.data.id }
+      : {},
+    profiles: agents.data.map((agent) => {
+      const profile: NonNullable<AgentModelCatalog["profiles"]>[number] = {
+        id: agent.id,
+        name: agent.id,
+        mode: agent.mode,
+        hidden: agent.hidden,
+      };
+      if (agent.description) profile.description = agent.description;
+      return profile;
+    }),
+  };
 };
 
 export const readPreviewModelCatalog = async (
@@ -94,57 +139,4 @@ export const readCatalog = async (
     ),
   ]);
   return { runtime: OPENCODE_RUNTIME_DESCRIPTOR, models, slashCommands, subagents, skills };
-};
-
-const readModelCatalogFromModels = async (
-  client: OpenCodeClient,
-  directory: string,
-  models: ModelInfo[],
-): Promise<AgentModelCatalog> => {
-  const input = { location: { directory } };
-  const [providers, agents, defaultModel] = await Promise.all([
-    client.provider.list(input),
-    client.agent.list(input),
-    client.model.default(input),
-  ]);
-  return {
-    runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-    models: models
-      .filter((model) => model.enabled)
-      .map((model) => {
-        const descriptor: AgentModelCatalog["models"][number] = {
-          id: `${model.providerID}/${model.id}`,
-          providerId: model.providerID,
-          providerName:
-            providers.data.find((provider) => provider.id === model.providerID)?.name ??
-            model.providerID,
-          modelId: model.id,
-          modelName: model.name,
-          // OpenCode accepts "default" even when the model has no named variants.
-          variants: [...new Set(["default", ...model.variants.map((variant) => variant.id)])],
-          attachmentSupport: {
-            image: model.capabilities.input.includes("image"),
-            audio: model.capabilities.input.includes("audio"),
-            video: model.capabilities.input.includes("video"),
-            pdf: model.capabilities.input.includes("pdf"),
-          },
-        };
-        if (model.limit.context > 0) descriptor.contextWindow = model.limit.context;
-        if (model.limit.output > 0) descriptor.outputLimit = model.limit.output;
-        return descriptor;
-      }),
-    defaultModelsByProvider: defaultModel.data
-      ? { [defaultModel.data.providerID]: defaultModel.data.id }
-      : {},
-    profiles: agents.data.map((agent) => {
-      const profile: NonNullable<AgentModelCatalog["profiles"]>[number] = {
-        id: agent.id,
-        name: agent.id,
-        mode: agent.mode,
-      };
-      if (agent.description) profile.description = agent.description;
-      if (agent.hidden !== undefined) profile.hidden = agent.hidden;
-      return profile;
-    }),
-  };
 };

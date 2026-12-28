@@ -67,9 +67,8 @@ const measureTurn = (
     tokens += (message.tokens?.output ?? 0) + (message.tokens?.reasoning ?? 0);
     milliseconds += Math.max(0, streamEnd - streamStart);
   }
-  if (tokens <= 0 || milliseconds <= 0 || !Number.isFinite(milliseconds)) return;
-  const rate = tokens / (milliseconds / 1_000);
-  return Number.isFinite(rate) && rate > 0 ? rate : undefined;
+  if (tokens <= 0 || milliseconds <= 0) return;
+  return tokens / (milliseconds / 1_000);
 };
 
 export type OpenCodeTurnRateEvidence = {

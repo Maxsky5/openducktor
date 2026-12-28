@@ -296,17 +296,7 @@ export const assertOpenCodeV2Connection = async (
   signal?: AbortSignal,
 ): Promise<void> => {
   const client = createOpenCodeClient(connection);
-  try {
-    z.object({ version: z.string().regex(/^2\./), pid: z.number().int().positive() }).parse(
-      await client.server.info(signal ? { signal } : undefined),
-    );
-  } catch {
-    throw operationError(
-      {},
-      "connect to the V2 server",
-      "runtime_unavailable",
-      "The selected executable did not provide an authenticated OpenCode V2 server.",
-      "Install OpenCode V2 or select its executable in runtime settings.",
-    );
-  }
+  z.object({ version: z.string().regex(/^2\./), pid: z.number().int().positive() }).parse(
+    await client.server.info(signal ? { signal } : undefined),
+  );
 };

@@ -4,6 +4,7 @@ import {
   type AgentUserMessagePromptFileReference,
   type AgentUserMessagePromptSubagentReference,
   type AgentUserMessageSourceText,
+  collapseLeadingWhitespaceAfterSkippedPart,
   normalizeAgentUserMessageParts,
   shouldInsertSyntheticSpaceBeforePart,
 } from "@openducktor/core";
@@ -32,20 +33,6 @@ const encodeOpenCodePartToText = (part: AgentUserMessagePart): string | null => 
   return null;
 };
 
-const collapseLeadingWhitespaceAfterSkippedPart = (
-  existingText: string,
-  nextText: string,
-  skippedStructuredPart: boolean,
-): string => {
-  if (!skippedStructuredPart) {
-    return nextText;
-  }
-  if (!/\s$/u.test(existingText)) {
-    return nextText;
-  }
-  return nextText.replace(/^\s+/u, "");
-};
-
 export const buildOpenCodePromptText = (parts: AgentUserMessagePart[]) => {
   const normalized = normalizeAgentUserMessageParts(parts, { preserveTextWhitespace: true });
   let text = "";
@@ -66,66 +53,22 @@ export const buildOpenCodePromptText = (parts: AgentUserMessagePart[]) => {
       text += " ";
     }
 
-    if (part.kind === "text") {
-      text += collapseLeadingWhitespaceAfterSkippedPart(text, encodedPart, skippedStructuredPart);
-      previousPart = part;
-      skippedStructuredPart = false;
-      continue;
-    }
-
+    const start = text.length;
+    text +=
+      part.kind === "text"
+        ? collapseLeadingWhitespaceAfterSkippedPart(text, encodedPart, skippedStructuredPart)
+        : encodedPart;
+    const sourceText = { value: encodedPart, start, end: text.length };
     if (part.kind === "file_reference") {
-      const start = text.length;
-      text += encodedPart;
-      fileReferences.push({
-        file: part.file,
-        sourceText: {
-          value: encodedPart,
-          start,
-          end: text.length,
-        },
-      });
-      previousPart = part;
-      skippedStructuredPart = false;
-      continue;
+      fileReferences.push({ file: part.file, sourceText });
+    } else if (part.kind === "subagent_reference") {
+      subagentReferences.push({ subagent: part.subagent, sourceText });
+    } else if (part.kind === "skill_mention") {
+      skillReferences.push({ skill: part.skill, sourceText });
     }
-
-    if (part.kind === "subagent_reference") {
-      const start = text.length;
-      text += encodedPart;
-      subagentReferences.push({
-        subagent: part.subagent,
-        sourceText: {
-          value: encodedPart,
-          start,
-          end: text.length,
-        },
-      });
-      previousPart = part;
-      skippedStructuredPart = false;
-      continue;
-    }
-
-    if (part.kind === "skill_mention") {
-      const start = text.length;
-      text += encodedPart;
-      skillReferences.push({
-        skill: part.skill,
-        sourceText: { value: encodedPart, start, end: text.length },
-      });
-      previousPart = part;
-      skippedStructuredPart = false;
-      continue;
-    }
-
-    text += encodedPart;
     previousPart = part;
     skippedStructuredPart = false;
   }
 
-  return { text, fileReferences, subagentReferences, skillReferences } satisfies {
-    text: string;
-    fileReferences: AgentUserMessagePromptFileReference[];
-    subagentReferences: AgentUserMessagePromptSubagentReference[];
-    skillReferences: OpenCodePromptSkillReference[];
-  };
+  return { text, fileReferences, subagentReferences, skillReferences };
 };

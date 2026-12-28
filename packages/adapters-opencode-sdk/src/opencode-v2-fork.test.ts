@@ -67,7 +67,6 @@ describe("OpenCode reply forks", () => {
         fork: { sessionID: ref.externalSessionId, boundary },
       });
       const { controller, requests } = createController(({ url, method, body }) => {
-        if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
         if (url.pathname === "/api/session/ses_saved") return response(session());
         if (url.pathname.endsWith("/message")) return cursorPage(messages);
         if (url.pathname.endsWith("/fork")) return response(child);
@@ -111,7 +110,6 @@ describe("OpenCode reply forks", () => {
     });
     const stages: string[] = [];
     const { controller, requests } = createController(({ url, method, body }) => {
-      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (url.pathname === "/api/session/ses_saved") return response(session());
       if (url.pathname.endsWith("/message")) return cursorPage(transcript());
       if (url.pathname.endsWith("/fork")) return response(child);
@@ -152,7 +150,6 @@ describe("OpenCode reply forks", () => {
         messages[2] = { ...messages[2]!, type: "idle", outcome: "failed" };
       if (condition === "ambiguous") messages.push({ ...reply(), id: "msg_other" });
       const { controller, requests } = createController(({ url, method }) => {
-        if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
         if (url.pathname === "/api/session/ses_saved") return response(session());
         if (url.pathname.endsWith("/message")) return cursorPage(messages);
         throw new Error(`Unexpected invalid reply request ${method} ${url.pathname}`);
@@ -183,7 +180,6 @@ describe("OpenCode reply forks", () => {
       },
     });
     const handle = ({ url, method, body }: NativeRequest) => {
-      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (url.pathname === "/api/session/ses_saved") return response(session());
       if (url.pathname.endsWith("/message")) return cursorPage(transcript());
       if (url.pathname.endsWith("/fork")) return response(child);

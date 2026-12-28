@@ -198,7 +198,7 @@ describe("CodexThreadInventoryReader", () => {
     ["thread/turns/list", "thread/turns/list is unavailable before first user message"],
   ] as const)("propagates %s failure without replacing history", async (method, message) => {
     const reader = new CodexThreadInventoryReader(async (left, right) => left === right);
-    const failure = codexRpcRequestError(method, -32603, message);
+    const failure = codexRpcRequestError(method, message);
     const client = createInventoryClient({
       threadRead: async () => {
         if (method === "thread/read") throw failure;

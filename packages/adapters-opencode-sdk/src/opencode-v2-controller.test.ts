@@ -13,6 +13,7 @@ import {
   forkNativePermissions,
 } from "./opencode-permissions";
 import {
+  acceptedPrompt,
   createController,
   ref,
   session,
@@ -49,7 +50,6 @@ const current = session({
 describe("OpenCode V2 conversation identity and history", () => {
   test("refuses to bind a native repository conversation to a second workspace", async () => {
     const { controller } = createController(({ url, method }) => {
-      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (method === "PATCH" || method === "PUT") return noContent();
       if (url.pathname === "/api/session/ses_saved") return response(current);
       throw new Error(`Unexpected repository request ${method} ${url.pathname}`);
@@ -70,7 +70,6 @@ describe("OpenCode V2 conversation identity and history", () => {
     { speed: undefined, outcome: "accept" },
   ])("$outcome model speed $speed at the native boundary", async ({ speed, outcome }) => {
     const { controller, requests } = createController(({ url, method }) => {
-      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (method === "GET" && url.pathname === "/api/session/ses_saved") return response(current);
       if (method === "POST" && url.pathname.endsWith("/model")) return noContent();
       throw new Error(`Unexpected model request ${method} ${url.pathname}`);
@@ -109,7 +108,6 @@ describe("OpenCode V2 conversation identity and history", () => {
       },
     ];
     const { controller, requests } = createController(({ url, method }) => {
-      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (url.pathname === "/api/session/ses_saved") return response(current);
       if (url.pathname.endsWith("/message")) return cursorPage(messages);
       if (url.pathname.endsWith("/instructions/entries"))
@@ -145,7 +143,6 @@ describe("OpenCode V2 conversation identity and history", () => {
     { label: "unavailable", value: undefined },
   ])("reports $label stored instructions without inventing a prompt", async ({ value }) => {
     const { controller, requests } = createController(({ url, method }) => {
-      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (url.pathname === "/api/session/ses_saved") return response(current);
       if (url.pathname.endsWith("/message")) return cursorPage([]);
       if (url.pathname.endsWith("/instructions/entries"))
@@ -180,7 +177,6 @@ describe("OpenCode V2 conversation identity and history", () => {
     },
   ])("fails a history read for $label instead of dropping content", async ({ skills }) => {
     const { controller, requests } = createController(({ url, method }) => {
-      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (url.pathname === "/api/session/ses_saved") return response(current);
       if (url.pathname.endsWith("/instructions/entries")) return response([]);
       if (url.pathname.endsWith("/message"))
@@ -244,21 +240,12 @@ describe("OpenCode V2 conversation identity and history", () => {
       ],
     };
     const { controller, requests } = createController(({ url, method }) => {
-      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (method === "PATCH") return noContent();
       if (url.pathname === "/api/session/ses_saved") return response(current);
       if (url.pathname.endsWith("/instructions/entries")) return response([]);
       if (url.pathname.endsWith("/message"))
         return cursorPage([{ id: "msg_prompt", type: "user", time: { created: 8 }, ...payload }]);
-      if (url.pathname.endsWith("/prompt"))
-        return response({
-          id: "msg_prompt",
-          sessionID: ref.externalSessionId,
-          type: "user",
-          payload,
-          delivery: "prompt",
-          time: { created: 8 },
-        });
+      if (url.pathname.endsWith("/prompt")) return acceptedPrompt({ id: "msg_prompt", payload });
       throw new Error(`Unexpected request ${method} ${url.pathname}`);
     });
     await controller.bind({ ...repository });
@@ -367,7 +354,6 @@ describe("OpenCode V2 conversation identity and history", () => {
       },
     ];
     const { controller, requests } = createController(({ url }) => {
-      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (url.pathname === "/api/session/ses_saved") return response(current);
       if (url.pathname.endsWith("/instructions/entries")) return response([]);
       if (url.pathname.endsWith("/message"))
@@ -454,7 +440,6 @@ describe("OpenCode V2 conversation identity and history", () => {
         { id: "latest", type: "user", text: "Additional input", time: { created: 4 } },
       ];
       const { controller } = createController(({ url }) => {
-        if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
         if (url.pathname === "/api/session/ses_saved") return response(current);
         if (url.pathname.endsWith("/instructions/entries")) return response([]);
         if (url.pathname.endsWith("/message")) return cursorPage(messages);
@@ -474,7 +459,7 @@ describe("OpenCode V2 conversation identity and history", () => {
     { status: "error", error: "Native migration failed" },
   ] as const) {
     test(`keeps saved links unchanged when migration is ${migration.status}`, async () => {
-      const { controller, requests } = createController(() => Response.json(migration));
+      const { controller, requests } = createController(() => noContent(), { migration });
       const failure = await controller.loadSessionHistory(ref).catch((cause: unknown) => cause);
       expect(failure).toBeInstanceOf(OpenCodeOperationError);
       if (!(failure instanceof OpenCodeOperationError))
@@ -492,11 +477,7 @@ describe("OpenCode V2 conversation identity and history", () => {
     session({ location: { directory: "/other" } }),
   ]) {
     test(`blocks mismatched native identity ${detail.id}:${detail.location.directory}`, async () => {
-      const { controller, requests } = createController(({ url }) =>
-        url.pathname.endsWith("/migration/v1")
-          ? Response.json({ status: "completed" })
-          : response(detail),
-      );
+      const { controller, requests } = createController(() => response(detail));
       await expect(controller.resumeSession(workflow)).rejects.toThrow(
         "saved association is unchanged",
       );
@@ -510,7 +491,6 @@ describe("OpenCode V2 controls and accepted input", () => {
     "preserves rejection evidence when %s fails",
     async (stage) => {
       const { controller, requests } = createController(({ url, method }) => {
-        if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
         if ((stage === "instructions" && method === "PUT") || url.pathname.endsWith(`/${stage}`))
           return Response.json({ message: "Native request failed" }, { status: 503 });
         if (method === "PATCH" || method === "PUT") return noContent();
@@ -554,17 +534,9 @@ describe("OpenCode V2 controls and accepted input", () => {
 
   test("delivers spec workflow subagent references with the native mention", async () => {
     const { controller, requests } = createController(({ url, method, body }) => {
-      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (method === "PATCH" || method === "PUT") return noContent();
       if (url.pathname.endsWith("/prompt"))
-        return response({
-          id: "inbox_native",
-          sessionID: ref.externalSessionId,
-          type: "user",
-          payload: { text: body.text },
-          delivery: "prompt",
-          time: { created: 8 },
-        });
+        return acceptedPrompt({ id: "inbox_native", payload: { text: body.text } });
       if (url.pathname === "/api/session/ses_saved") return response(current);
       throw new Error(`Unexpected input request ${method} ${url.pathname}`);
     });
@@ -599,7 +571,6 @@ describe("OpenCode V2 controls and accepted input", () => {
     { label: "spec", scope: workflow.sessionScope },
   ])("runs custom slash commands in $label conversations", async ({ scope }) => {
     const { controller, requests } = createController(({ url, method }) => {
-      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (method === "PATCH" || method === "PUT" || url.pathname.endsWith("/command"))
         return noContent();
       if (url.pathname === "/api/session/ses_saved") return response(current);
@@ -668,7 +639,6 @@ describe("OpenCode V2 controls and accepted input", () => {
         time: stage === "metadata" ? { ...created.time, created: null } : created.time,
       };
       const { controller, requests } = createController(({ url, method }) => {
-        if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
         if (
           method === "POST" &&
           (url.pathname === "/api/session" || url.pathname === "/api/session/ses_saved/fork")
@@ -744,7 +714,6 @@ describe("OpenCode V2 controls and accepted input", () => {
       if (parent !== "missing")
         created.fork = { sessionID: parent === "source" ? ref.externalSessionId : "ses_wrong" };
       const { controller, requests } = createController(({ url, method }) => {
-        if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
         if (url.pathname.endsWith("/fork") && method === "POST") return response(created);
         if (method === "GET" && url.pathname === "/api/session/ses_saved") return response(current);
         if (method === "DELETE" && url.pathname === "/api/session/ses_new")
@@ -800,7 +769,6 @@ describe("OpenCode V2 controls and accepted input", () => {
       let installedPrompt: unknown;
       const { controller, requests } = createController(
         ({ url, method, body }) => {
-          if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
           if (url.pathname === "/api/session/ses_saved") return response(current);
           if (
             method === "POST" &&
@@ -822,19 +790,21 @@ describe("OpenCode V2 controls and accepted input", () => {
               resource: "*",
               effect: "deny",
             });
-            return response({
+            return acceptedPrompt({
               id: "inbox_first",
-              sessionID: detail.id,
-              type: "user",
               payload: { text: body.text },
-              delivery: "prompt",
-              time: { created: 8 },
+              sessionID: detail.id,
             });
           }
           if (url.pathname === "/api/session/ses_new") return response(detail);
           throw new Error(`Unexpected startup ${method} ${url.pathname}`);
         },
-        { defaults: [{ permission: "bash", pattern: "bun test*", action: "ask" }], role: [] },
+        {
+          settings: {
+            defaults: [{ permission: "bash", pattern: "bun test*", action: "ask" }],
+            role: [],
+          },
+        },
       );
       const prompt =
         role === "repository" ? "Custom workspace instructions." : workflow.systemPrompt;
@@ -907,7 +877,6 @@ describe("OpenCode V2 controls and accepted input", () => {
       },
     });
     const { controller } = createController(({ url, method, body }) => {
-      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (url.pathname === "/api/session/active") return response({});
       if (method === "PUT") return noContent();
       if (method === "PATCH") {
@@ -927,7 +896,12 @@ describe("OpenCode V2 controls and accepted input", () => {
   test("rejects saved rules without a safe equivalent before creating a conversation", async () => {
     const { controller, requests } = createController(
       () => Response.json({ status: "completed" }),
-      { defaults: [{ permission: "doom_loop", pattern: "*", action: "allow" }], role: [] },
+      {
+        settings: {
+          defaults: [{ permission: "doom_loop", pattern: "*", action: "allow" }],
+          role: [],
+        },
+      },
     );
     await expect(controller.startSession(repository)).rejects.toThrow(
       "no safe OpenCode V2 equivalent",
@@ -942,12 +916,16 @@ describe("OpenCode V2 controls and accepted input", () => {
     });
     const { controller, requests } = createController(
       ({ url, method }) => {
-        if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
         if (url.pathname === "/api/session/active") return response({});
         if (method === "PATCH" || method === "PUT") return noContent();
         return response(detail);
       },
-      { defaults: [{ permission: "shell", pattern: "new default", action: "allow" }], role: [] },
+      {
+        settings: {
+          defaults: [{ permission: "shell", pattern: "new default", action: "allow" }],
+          role: [],
+        },
+      },
     );
     const saved = {
       ...repository,
@@ -1022,7 +1000,6 @@ describe("OpenCode V2 controls and accepted input", () => {
       const original = [...detail.permissions!];
       const { controller } = createController(
         ({ url, method, body }) => {
-          if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
           if (url.pathname === "/api/session/active") return response({});
           if (method === "PUT") return noContent();
           if (method === "PATCH") {
@@ -1031,7 +1008,12 @@ describe("OpenCode V2 controls and accepted input", () => {
           }
           return response(detail);
         },
-        { defaults: [{ permission: "subagent", pattern: "*", action: "allow" }], role: [] },
+        {
+          settings: {
+            defaults: [{ permission: "subagent", pattern: "*", action: "allow" }],
+            role: [],
+          },
+        },
       );
       await controller.resumeSession(workflow);
       const retained = ownership === "owned" ? [native, compilePermissionRule(saved)] : original;
@@ -1071,7 +1053,6 @@ describe("OpenCode V2 controls and accepted input", () => {
     "reports $label during resume with the exact session and next action",
     async ({ code, nativeResponse }) => {
       const { controller } = createController(({ url, method }) => {
-        if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
         if (url.pathname === "/api/session/active") return nativeResponse();
         if (method === "PATCH" || method === "PUT") return noContent();
         return response(session());
@@ -1090,16 +1071,8 @@ describe("OpenCode V2 controls and accepted input", () => {
   );
   test("returns native inbox IDs for prompts and a separate acknowledgement for compaction", async () => {
     const { controller, requests } = createController(({ url, method, body }) => {
-      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (url.pathname.endsWith("/prompt"))
-        return response({
-          id: "inbox_native",
-          sessionID: ref.externalSessionId,
-          type: "user",
-          payload: { text: body.text },
-          delivery: "prompt",
-          time: { created: 8 },
-        });
+        return acceptedPrompt({ id: "inbox_native", payload: { text: body.text } });
       if (url.pathname.endsWith("/compact"))
         return response({
           id: "inbox_compaction",
@@ -1192,17 +1165,9 @@ describe("OpenCode V2 controls and accepted input", () => {
       const allowPolicy = Promise.withResolvers<void>();
       let preparing = false;
       const { controller, requests } = createController(({ url, method }) => {
-        if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
         if (url.pathname.endsWith("/interrupt")) return Response.json({});
         if (url.pathname.endsWith("/prompt"))
-          return response({
-            id: "msg_accepted",
-            sessionID: ref.externalSessionId,
-            type: "user",
-            payload: { text: "Retain draft" },
-            delivery: "prompt",
-            time: { created: 3 },
-          });
+          return acceptedPrompt({ id: "msg_accepted", payload: { text: "Retain draft" } });
         if (url.pathname === "/api/session/active") return response({});
         if (method === "PUT" || method === "PATCH") {
           if (!preparing) return noContent();
@@ -1239,7 +1204,6 @@ describe("OpenCode V2 message delivery", () => {
   const promptHandler =
     (prompt: (body: NativeRequest["body"]) => Response) =>
     ({ url, method, body }: NativeRequest) => {
-      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (method === "PATCH" || method === "PUT") return noContent();
       if (url.pathname.endsWith("/prompt")) return prompt(body);
       if (url.pathname === "/api/session/ses_saved") return response(current);
@@ -1254,14 +1218,7 @@ describe("OpenCode V2 message delivery", () => {
     async ({ delivery, native }) => {
       const { controller, requests } = createController(
         promptHandler((body) =>
-          response({
-            id: body.id,
-            sessionID: ref.externalSessionId,
-            type: "user",
-            payload: { text: body.text },
-            delivery: native,
-            time: { created: 8 },
-          }),
+          acceptedPrompt({ id: body.id, payload: { text: body.text }, delivery: native }),
         ),
       );
       await controller.bind({ ...repository, delivery });
@@ -1294,16 +1251,13 @@ describe("OpenCode V2 message delivery", () => {
   ])("reports an unknown result when OpenCode %s", async (_, answer) => {
     const { controller, requests } = createController(promptHandler(answer));
     let sent = false;
-    let failure: unknown;
-    try {
-      await controller.bind({ ...repository });
-      await controller.sendUserMessage(
+    await controller.bind(repository);
+    const failure = await controller
+      .sendUserMessage(
         { ...repository, delivery: "new_turn", parts: [{ kind: "text", text: "Next step" }] },
         { onSent: () => (sent = true) },
-      );
-    } catch (cause) {
-      failure = cause;
-    }
+      )
+      .catch((cause: unknown) => cause);
     const prompt = requests.find(({ url }) => url.pathname.endsWith("/prompt"))?.body;
     expect(sent).toBe(true);
     expect(failure).toBeInstanceOf(AgentSessionMessageAcceptanceUnknownError);
@@ -1314,17 +1268,14 @@ describe("OpenCode V2 message delivery", () => {
     const { controller } = createController(
       promptHandler(() => new Response("Prompt refused", { status: 500 })),
     );
-    let failure: unknown;
-    try {
-      await controller.bind({ ...repository });
-      await controller.sendUserMessage({
+    await controller.bind(repository);
+    const failure = await controller
+      .sendUserMessage({
         ...repository,
         delivery: "new_turn",
         parts: [{ kind: "text", text: "Next step" }],
-      });
-    } catch (cause) {
-      failure = cause;
-    }
+      })
+      .catch((cause: unknown) => cause);
     expect(failure).toBeInstanceOf(Error);
     expect(failure).not.toBeInstanceOf(AgentSessionMessageAcceptanceUnknownError);
   });

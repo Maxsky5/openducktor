@@ -2,7 +2,7 @@ import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-poli
 import { describe, expect, test } from "bun:test";
 import {
   createPrepareOpencodeSessionRuntime,
-  type OpencodeStreamEventLog,
+  type OpenCodeNativeEvent,
 } from "@openducktor/adapters-opencode-sdk";
 import { taskMetadataPayloadSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -46,7 +46,7 @@ describe("OpenCode subagent ownership", () => {
       };
       const requests: string[] = [];
       let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
-      const push = (event: OpencodeStreamEventLog["event"]) => {
+      const push = (event: OpenCodeNativeEvent) => {
         if (!stream) throw new Error("Expected a native event subscription.");
         stream.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
       };

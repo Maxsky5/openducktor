@@ -21,7 +21,7 @@ export type OpenCodeAssetMcpServer = {
   readonly integrationId: string | null;
 };
 
-export type OpenCodePolicyRule = {
+type OpenCodePolicyRule = {
   readonly action: string;
   readonly resource: string;
   readonly effect: string;
@@ -95,38 +95,7 @@ const subscribeMcpStatus = async (client: OpenCodeClient, signal: AbortSignal) =
   }
 };
 
-const nextEvent = async <Value>(
-  iterator: AsyncIterator<Value>,
-  deadline: number,
-): Promise<Value | "timeout" | "closed"> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), Math.max(0, deadline - Date.now()));
-  });
-  try {
-    const result = await Promise.race([iterator.next(), timeout]);
-    if (result === "timeout") return result;
-    return result.done ? "closed" : result.value;
-  } finally {
-    clearTimeout(timer);
-  }
-};
-
 const location = (directory: string) => ({ location: { directory } });
-
-const linkedAbort = (runtimeSignal: AbortSignal) => {
-  const abort = new AbortController();
-  const stop = () => abort.abort();
-  runtimeSignal.addEventListener("abort", stop, { once: true });
-  return {
-    signal: abort.signal,
-    stop,
-    release: () => {
-      runtimeSignal.removeEventListener("abort", stop);
-      abort.abort();
-    },
-  };
-};
 
 export const createOpenCodeAgentAssets = (
   requester: OpenCodeRequester,
@@ -193,18 +162,20 @@ export const createOpenCodeAgentAssets = (
       ),
     readMcpServers: (directory, deadline) =>
       requester.request(identity(directory), "read MCP servers", async () => {
-        const abort = linkedAbort(runtimeSignal);
+        const abort = new AbortController();
+        const signal = AbortSignal.any([runtimeSignal, abort.signal]);
         try {
-          const events = await subscribeMcpStatus(client, abort.signal);
+          const events = await subscribeMcpStatus(client, signal);
+          const timeout = pause(Math.max(0, deadline - Date.now()), signal);
           let servers = await readMcp(directory);
           while (servers.some((server) => server.status.status === "pending")) {
-            const event = await nextEvent(events, deadline);
-            if (event === "timeout" || event === "closed") break;
+            const event = await Promise.race([events.next(), timeout]);
+            if (!event || event.done) break;
             servers = await readMcp(directory);
           }
           return servers;
         } finally {
-          abort.release();
+          abort.abort();
         }
       }),
     startMcpSignIn: (directory, serverName) =>
@@ -227,7 +198,8 @@ export const createOpenCodeAgentAssets = (
               `OpenCode has no OAuth sign-in for ${serverName}. Run \`opencode mcp auth ${serverName}\` in a terminal.`,
             );
           }
-          const abort = linkedAbort(runtimeSignal);
+          const abort = new AbortController();
+          const signal = AbortSignal.any([runtimeSignal, abort.signal]);
           try {
             const attempt = (
               await client.integration.oauth.connect({
@@ -244,12 +216,15 @@ export const createOpenCodeAgentAssets = (
                 `OpenCode needs a pasted code to sign in to ${serverName}. Run \`opencode mcp auth ${serverName}\` in a terminal.`,
               );
             }
-            const deadline = setTimeout(abort.stop, Math.max(0, attempt.time.expires - Date.now()));
+            const deadline = setTimeout(
+              () => abort.abort(),
+              Math.max(0, attempt.time.expires - Date.now()),
+            );
             const readStatus = async (): Promise<OpenCodeMcpSignInResult | null> => {
               const status = (
                 await client.integration.oauth.status(
                   { ...location(directory), integrationID, attemptID: attempt.attemptID },
-                  { signal: abort.signal },
+                  { signal },
                 )
               ).data;
               if (status.status === "complete") return { outcome: "completed" };
@@ -274,11 +249,11 @@ export const createOpenCodeAgentAssets = (
                 for (;;) {
                   const result = await readStatus();
                   if (result) return result;
-                  await pause(STATUS_READ_INTERVAL_MS, abort.signal);
-                  if (abort.signal.aborted) return ended();
+                  await pause(STATUS_READ_INTERVAL_MS, signal);
+                  if (signal.aborted) return ended();
                 }
               } catch {
-                if (abort.signal.aborted) return ended();
+                if (signal.aborted) return ended();
                 return {
                   outcome: "failed",
                   message:
@@ -286,12 +261,12 @@ export const createOpenCodeAgentAssets = (
                 };
               } finally {
                 clearTimeout(deadline);
-                abort.release();
+                abort.abort();
               }
             })();
             return { authorizationUrl: attempt.url, completion };
           } catch (cause) {
-            abort.release();
+            abort.abort();
             throw cause;
           }
         } catch (cause) {

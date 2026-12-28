@@ -1,4 +1,4 @@
-import { ODT_WORKFLOW_AGENT_TOOL_NAMES, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
+import { ODT_WORKFLOW_AGENT_TOOL_NAMES, toOpencodeExposedOdtToolIds } from "@openducktor/contracts";
 import { retiredArtifactToolName, type AgentToolType } from "@openducktor/core";
 
 type OpenCodeToolPreviewStrategy =
@@ -18,21 +18,16 @@ type OpenCodeToolPreviewStrategy =
   | "session"
   | "generic";
 
-type OpenCodeToolStreamPartKind = "tool" | "subagent";
-
 type OpenCodeToolStrategyDefinition = {
   toolType: AgentToolType;
   previewStrategy: OpenCodeToolPreviewStrategy;
-  streamPartKind?: OpenCodeToolStreamPartKind;
   resolveCanonicalName: (normalizedName: string) => string | null;
 };
 
 export type ResolvedOpenCodeToolStrategy = {
-  normalizedName: string;
   canonicalName: string;
   toolType: AgentToolType;
   previewStrategy: OpenCodeToolPreviewStrategy;
-  streamPartKind: OpenCodeToolStreamPartKind;
 };
 
 const SHELL_TOOL_NAMES = new Set(["bash", "shell", "exec", "command"]);
@@ -74,21 +69,11 @@ const normalizeToolName = (value: string): string => {
   return normalized.startsWith("functions.") ? normalized.slice("functions.".length) : normalized;
 };
 
-const createWorkflowCanonicalNameByAlias = (): ReadonlyMap<string, string> => {
-  const canonicalNameByAlias = new Map<string, string>();
-
-  for (const canonicalName of ODT_WORKFLOW_AGENT_TOOL_NAMES) {
-    canonicalNameByAlias.set(normalizeToolName(canonicalName), canonicalName);
-    const aliases = OPENCODE_RUNTIME_DESCRIPTOR.workflowToolAliasesByCanonical[canonicalName] ?? [];
-    for (const alias of aliases) {
-      canonicalNameByAlias.set(normalizeToolName(alias), canonicalName);
-    }
-  }
-
-  return canonicalNameByAlias;
-};
-
-const WORKFLOW_CANONICAL_NAME_BY_ALIAS = createWorkflowCanonicalNameByAlias();
+const WORKFLOW_CANONICAL_NAME_BY_ALIAS = new Map<string, string>(
+  ODT_WORKFLOW_AGENT_TOOL_NAMES.flatMap((name) =>
+    toOpencodeExposedOdtToolIds(name).map((id) => [id, name] as const),
+  ),
+);
 
 const matchExact =
   (toolNames: ReadonlySet<string>) =>
@@ -153,7 +138,6 @@ const OPENCODE_TOOL_STRATEGY_CATALOG: readonly OpenCodeToolStrategyDefinition[] 
   {
     toolType: "generic",
     previewStrategy: "task",
-    streamPartKind: "subagent",
     resolveCanonicalName: matchExact(TASK_TOOL_NAMES),
   },
   {
@@ -203,20 +187,16 @@ export const resolveOpencodeToolStrategy = (toolName: string): ResolvedOpenCodeT
     const canonicalName = strategy.resolveCanonicalName(normalizedName);
     if (canonicalName) {
       return {
-        normalizedName,
         canonicalName,
         toolType: strategy.toolType,
         previewStrategy: strategy.previewStrategy,
-        streamPartKind: strategy.streamPartKind ?? "tool",
       };
     }
   }
 
   return {
-    normalizedName,
     canonicalName: normalizedName,
     toolType: "generic",
     previewStrategy: "generic",
-    streamPartKind: "tool",
   };
 };

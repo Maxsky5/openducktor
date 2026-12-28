@@ -1,4 +1,4 @@
-import { isWorkflowDesignerSessionScope, type RuntimeDescriptor } from "@openducktor/contracts";
+import { isWorkflowDesignerSessionScope } from "@openducktor/contracts";
 import type { RuntimeSessionScope, WorkflowRolePolicyResolver } from "@openducktor/core";
 import { withAgentSessionTitle } from "@openducktor/core";
 import {
@@ -12,9 +12,6 @@ export type OpencodeSessionPolicy = {
   /** Runtime session title. `undefined` keeps the current title. */
   title?: string;
   permission: OpencodePermissionRule[];
-  scope:
-    | { kind: "workflow"; role: Extract<RuntimeSessionScope, { kind: "workflow" }>["role"] }
-    | { kind: "repository" };
 };
 
 /**
@@ -22,15 +19,10 @@ export type OpencodeSessionPolicy = {
  * start. `policySessionId` names that root session, or is null while a start has no session yet.
  */
 export const resolveOpencodeSessionPolicy = (
-  { sessionScope }: { sessionScope?: RuntimeSessionScope | null | undefined },
+  sessionScope: RuntimeSessionScope,
   policySessionId: string | null,
-  runtimeDescriptor: RuntimeDescriptor,
-  action: string,
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver,
 ): OpencodeSessionPolicy => {
-  if (!sessionScope) {
-    throw new Error(`Cannot ${action} without session context.`);
-  }
   if (sessionScope.subagent) {
     const { rolePolicy, mcpTools } = sessionScope.subagent.binding;
     const deny = (permission: string, pattern = "*"): OpencodePermissionRule => ({
@@ -42,46 +34,28 @@ export const resolveOpencodeSessionPolicy = (
     // Cover late server activations without denying native external_directory paths.
     const permission = [
       deny("*_*", "?"),
-      ...buildRoleScopedPermissionRules({
-        rolePolicy: { ...rolePolicy, tools: mcpTools },
-        runtimeDescriptor,
-      }),
+      ...buildRoleScopedPermissionRules({ ...rolePolicy, tools: mcpTools }),
       ...buildWorkflowsToolPermissionRules(false),
       ...(rolePolicy.readOnly ? [deny("shell")] : []),
       deny("subagent"),
     ];
-    return withAgentSessionTitle<OpencodeSessionPolicy>(
-      {
-        permission,
-        scope:
-          sessionScope.kind === "workflow"
-            ? { kind: "workflow", role: sessionScope.role }
-            : { kind: "repository" },
-      },
-      sessionScope,
-    );
+    return withAgentSessionTitle<OpencodeSessionPolicy>({ permission }, sessionScope);
   }
   const policy: OpencodeSessionPolicy =
     sessionScope.kind === "workflow"
       ? {
           permission: [
-            ...buildRoleScopedPermissionRules({
-              rolePolicy: resolveWorkflowRolePolicy({
-                ...sessionScope,
-                externalSessionId: policySessionId,
-              }),
-              runtimeDescriptor,
-            }),
+            ...buildRoleScopedPermissionRules(
+              resolveWorkflowRolePolicy({ ...sessionScope, externalSessionId: policySessionId }),
+            ),
             ...buildWorkflowsToolPermissionRules(false),
           ],
-          scope: { kind: "workflow", role: sessionScope.role },
         }
       : {
           permission: [
-            ...buildRepositoryScopedPermissionRules(runtimeDescriptor),
+            ...buildRepositoryScopedPermissionRules(),
             ...buildWorkflowsToolPermissionRules(isWorkflowDesignerSessionScope(sessionScope)),
           ],
-          scope: { kind: "repository" },
         };
   return withAgentSessionTitle(policy, sessionScope);
 };

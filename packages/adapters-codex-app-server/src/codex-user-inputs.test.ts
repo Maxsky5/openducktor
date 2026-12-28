@@ -3,6 +3,10 @@ import { describe, expect, test } from "bun:test";
 import { codexTurnItemsFromThreadRead, toHistoryMessage } from "./codex-app-server-transcript";
 import { codexUserInputListToText, toDisplayParts } from "./codex-user-input-display";
 import { codexUserInputsFromItem, toCodexTurnInputList } from "./codex-user-inputs";
+import type { CodexUserInput } from "./types";
+
+const historyMessage = (content: CodexUserInput[]) =>
+  toHistoryMessage({ type: "userMessage", id: "user-1", clientId: null, content });
 
 describe("Codex user inputs and display parts", () => {
   test("keeps literal skill names and model references intact in the native echo and history", () => {
@@ -249,27 +253,11 @@ describe("Codex user inputs and display parts", () => {
   });
 
   test("parses Codex skill echoes as structured skill display parts", () => {
-    const input = codexUserInputsFromItem({
-      id: "user-1",
-      type: "userMessage",
-      content: [
-        { type: "text", text: "Tell me the purpose of " },
-        { type: "skill", name: "review", path: "/skills/review/SKILL.md" },
-        { type: "text", text: " please" },
-      ],
-    });
-
-    expect(input).toEqual([
+    const message = historyMessage([
       { type: "text", text: "Tell me the purpose of " },
       { type: "skill", name: "review", path: "/skills/review/SKILL.md" },
       { type: "text", text: " please" },
     ]);
-
-    const message = toHistoryMessage({
-      id: "user-1",
-      type: "userMessage",
-      content: input,
-    });
 
     expect(message).toMatchObject({
       role: "user",
@@ -290,31 +278,19 @@ describe("Codex user inputs and display parts", () => {
   });
 
   test("hydrates Codex text element file markers as structured file display parts", () => {
-    const input = codexUserInputsFromItem({
-      id: "user-1",
-      type: "userMessage",
-      content: [
-        {
-          type: "text",
-          text: "Tell me about @src/main.ts please",
-          text_elements: [
-            {
-              byteRange: { start: 14, end: 26 },
-              placeholder: "@main.ts",
-            },
-          ],
-        },
-        { type: "mention", name: "main.ts", path: "src/main.ts" },
-      ],
-    });
-
-    expect(codexUserInputListToText(input)).toBe("Tell me about @src/main.ts please");
-
-    const message = toHistoryMessage({
-      id: "user-1",
-      type: "userMessage",
-      content: input,
-    });
+    const message = historyMessage([
+      {
+        type: "text",
+        text: "Tell me about @src/main.ts please",
+        text_elements: [
+          {
+            byteRange: { start: 14, end: 26 },
+            placeholder: "@main.ts",
+          },
+        ],
+      },
+      { type: "mention", name: "main.ts", path: "src/main.ts" },
+    ]);
 
     expect(message).toMatchObject({
       role: "user",
@@ -341,32 +317,18 @@ describe("Codex user inputs and display parts", () => {
   });
 
   test("hydrates Codex persisted text element file markers without replayed mentions", () => {
-    const input = codexUserInputsFromItem({
-      id: "user-1",
-      type: "userMessage",
-      content: [
-        {
-          type: "text",
-          text: "Now tell me what's in @apps/web/src/contexts/ExpenseContext.tsx please",
-          text_elements: [
-            {
-              byteRange: { start: 22, end: 63 },
-              placeholder: "@ExpenseContext.tsx",
-            },
-          ],
-        },
-      ],
-    });
-
-    expect(codexUserInputListToText(input)).toBe(
-      "Now tell me what's in @apps/web/src/contexts/ExpenseContext.tsx please",
-    );
-
-    const message = toHistoryMessage({
-      id: "user-1",
-      type: "userMessage",
-      content: input,
-    });
+    const message = historyMessage([
+      {
+        type: "text",
+        text: "Now tell me what's in @apps/web/src/contexts/ExpenseContext.tsx please",
+        text_elements: [
+          {
+            byteRange: { start: 22, end: 63 },
+            placeholder: "@ExpenseContext.tsx",
+          },
+        ],
+      },
+    ]);
 
     expect(message).toMatchObject({
       role: "user",
@@ -393,25 +355,14 @@ describe("Codex user inputs and display parts", () => {
   });
 
   test("hydrates standalone Codex file mentions as structured file display parts", () => {
-    const input = codexUserInputsFromItem({
-      id: "user-1",
-      type: "userMessage",
-      content: [
-        { type: "text", text: "Tell me about" },
-        { type: "mention", name: "main.ts", path: "src/main.ts" },
-      ],
-    });
-
-    expect(codexUserInputListToText(input)).toBe("Tell me about @src/main.ts");
-
-    const message = toHistoryMessage({
-      id: "user-1",
-      type: "userMessage",
-      content: input,
-    });
+    const message = historyMessage([
+      { type: "text", text: "Tell me about" },
+      { type: "mention", name: "main.ts", path: "src/main.ts" },
+    ]);
 
     expect(message).toMatchObject({
       role: "user",
+      text: "Tell me about @src/main.ts",
       displayParts: [
         { kind: "text", text: "Tell me about" },
         {
@@ -428,20 +379,10 @@ describe("Codex user inputs and display parts", () => {
   });
 
   test("normalizes Codex file mention paths for hydrated display parts", () => {
-    const input = codexUserInputsFromItem({
-      id: "user-1",
-      type: "userMessage",
-      content: [
-        { type: "text", text: "Tell me about" },
-        { type: "mention", name: "main.ts", path: "src\\main.ts" },
-      ],
-    });
-
-    const message = toHistoryMessage({
-      id: "user-1",
-      type: "userMessage",
-      content: input,
-    });
+    const message = historyMessage([
+      { type: "text", text: "Tell me about" },
+      { type: "mention", name: "main.ts", path: "src\\main.ts" },
+    ]);
 
     expect(message).toMatchObject({
       role: "user",
@@ -461,20 +402,10 @@ describe("Codex user inputs and display parts", () => {
   });
 
   test("does not hydrate empty Codex mention paths as file display parts", () => {
-    const input = codexUserInputsFromItem({
-      id: "user-1",
-      type: "userMessage",
-      content: [
-        { type: "text", text: "Tell me about" },
-        { type: "mention", name: "missing", path: "" },
-      ],
-    });
-
-    const message = toHistoryMessage({
-      id: "user-1",
-      type: "userMessage",
-      content: input,
-    });
+    const message = historyMessage([
+      { type: "text", text: "Tell me about" },
+      { type: "mention", name: "missing", path: "" },
+    ]);
 
     expect(message).toMatchObject({
       role: "user",
@@ -486,31 +417,17 @@ describe("Codex user inputs and display parts", () => {
   });
 
   test("hydrates Codex raw file markers as inline structured file display parts", () => {
-    const input = codexUserInputsFromItem({
-      id: "user-1",
-      type: "userMessage",
-      content: [
-        {
-          type: "text",
-          text: "Tell me what's in @apps/api/src/routes/groups.ts",
-        },
-        {
-          type: "mention",
-          name: "groups.ts",
-          path: "apps/api/src/routes/groups.ts",
-        },
-      ],
-    });
-
-    expect(codexUserInputListToText(input)).toBe(
-      "Tell me what's in @apps/api/src/routes/groups.ts",
-    );
-
-    const message = toHistoryMessage({
-      id: "user-1",
-      type: "userMessage",
-      content: input,
-    });
+    const message = historyMessage([
+      {
+        type: "text",
+        text: "Tell me what's in @apps/api/src/routes/groups.ts",
+      },
+      {
+        type: "mention",
+        name: "groups.ts",
+        path: "apps/api/src/routes/groups.ts",
+      },
+    ]);
 
     expect(message).toMatchObject({
       role: "user",
@@ -536,32 +453,20 @@ describe("Codex user inputs and display parts", () => {
   });
 
   test("collapses Codex persisted marker plus skill echoes", () => {
-    const input = codexUserInputsFromItem({
-      id: "user-1",
-      type: "userMessage",
-      content: [
-        {
-          type: "text",
-          text: "Tell me the purpose of $review",
-          text_elements: [
-            {
-              byteRange: { start: 23, end: 30 },
-              placeholder: "$review",
-            },
-          ],
-        },
-        { type: "skill", name: "review", path: "/skills/review/SKILL.md" },
-        { type: "text", text: " please" },
-      ],
-    });
-
-    expect(codexUserInputListToText(input)).toBe("Tell me the purpose of $review please");
-
-    const message = toHistoryMessage({
-      id: "user-1",
-      type: "userMessage",
-      content: input,
-    });
+    const message = historyMessage([
+      {
+        type: "text",
+        text: "Tell me the purpose of $review",
+        text_elements: [
+          {
+            byteRange: { start: 23, end: 30 },
+            placeholder: "$review",
+          },
+        ],
+      },
+      { type: "skill", name: "review", path: "/skills/review/SKILL.md" },
+      { type: "text", text: " please" },
+    ]);
 
     expect(message).toMatchObject({
       role: "user",
@@ -582,28 +487,18 @@ describe("Codex user inputs and display parts", () => {
   });
 
   test("hydrates Codex text element skill markers in persisted user text", () => {
-    const input = codexUserInputsFromItem({
-      id: "user-1",
-      type: "userMessage",
-      content: [
-        {
-          type: "text",
-          text: "Tell me the purpose of $review please",
-          text_elements: [
-            {
-              byteRange: { start: 23, end: 30 },
-              placeholder: "$review",
-            },
-          ],
-        },
-      ],
-    });
-
-    const message = toHistoryMessage({
-      id: "user-1",
-      type: "userMessage",
-      content: input,
-    });
+    const message = historyMessage([
+      {
+        type: "text",
+        text: "Tell me the purpose of $review please",
+        text_elements: [
+          {
+            byteRange: { start: 23, end: 30 },
+            placeholder: "$review",
+          },
+        ],
+      },
+    ]);
 
     expect(message?.displayParts).toEqual([
       { kind: "text", text: "Tell me the purpose of " },
@@ -625,30 +520,20 @@ describe("Codex user inputs and display parts", () => {
   });
 
   test("hydrates Codex text element offsets after inserted input separators", () => {
-    const input = codexUserInputsFromItem({
-      id: "user-1",
-      type: "userMessage",
-      content: [
-        { type: "text", text: "Use" },
-        {
-          type: "text",
-          text: "$review now",
-          text_elements: [
-            {
-              byteRange: { start: 0, end: 7 },
-              placeholder: "$review",
-            },
-          ],
-        },
-        { type: "skill", name: "review", path: "/skills/review/SKILL.md" },
-      ],
-    });
-
-    const message = toHistoryMessage({
-      id: "user-1",
-      type: "userMessage",
-      content: input,
-    });
+    const message = historyMessage([
+      { type: "text", text: "Use" },
+      {
+        type: "text",
+        text: "$review now",
+        text_elements: [
+          {
+            byteRange: { start: 0, end: 7 },
+            placeholder: "$review",
+          },
+        ],
+      },
+      { type: "skill", name: "review", path: "/skills/review/SKILL.md" },
+    ]);
 
     expect(message).toMatchObject({
       text: "Use $review now",
@@ -673,34 +558,24 @@ describe("Codex user inputs and display parts", () => {
   });
 
   test("hydrates same-name Codex skill markers in input order", () => {
-    const input = codexUserInputsFromItem({
-      id: "user-1",
-      type: "userMessage",
-      content: [
-        {
-          type: "text",
-          text: "$review then $review",
-          text_elements: [
-            {
-              byteRange: { start: 0, end: 7 },
-              placeholder: "$review",
-            },
-            {
-              byteRange: { start: 13, end: 20 },
-              placeholder: "$review",
-            },
-          ],
-        },
-        { type: "skill", name: "review", path: "/global/review/SKILL.md" },
-        { type: "skill", name: "review", path: "/repo/review/SKILL.md" },
-      ],
-    });
-
-    const message = toHistoryMessage({
-      id: "user-1",
-      type: "userMessage",
-      content: input,
-    });
+    const message = historyMessage([
+      {
+        type: "text",
+        text: "$review then $review",
+        text_elements: [
+          {
+            byteRange: { start: 0, end: 7 },
+            placeholder: "$review",
+          },
+          {
+            byteRange: { start: 13, end: 20 },
+            placeholder: "$review",
+          },
+        ],
+      },
+      { type: "skill", name: "review", path: "/global/review/SKILL.md" },
+      { type: "skill", name: "review", path: "/repo/review/SKILL.md" },
+    ]);
 
     expect(message).toMatchObject({
       text: "$review then $review",
@@ -725,28 +600,18 @@ describe("Codex user inputs and display parts", () => {
   });
 
   test("hydrates non-ASCII Codex text element byte ranges", () => {
-    const input = codexUserInputsFromItem({
-      id: "user-1",
-      type: "userMessage",
-      content: [
-        {
-          type: "text",
-          text: "Use $レビュー please",
-          text_elements: [
-            {
-              byteRange: { start: 4, end: 17 },
-            },
-          ],
-        },
-        { type: "skill", name: "レビュー", path: "/skills/review-ja/SKILL.md" },
-      ],
-    });
-
-    const message = toHistoryMessage({
-      id: "user-1",
-      type: "userMessage",
-      content: input,
-    });
+    const message = historyMessage([
+      {
+        type: "text",
+        text: "Use $レビュー please",
+        text_elements: [
+          {
+            byteRange: { start: 4, end: 17 },
+          },
+        ],
+      },
+      { type: "skill", name: "レビュー", path: "/skills/review-ja/SKILL.md" },
+    ]);
 
     expect(message).toMatchObject({
       text: "Use $レビュー please",

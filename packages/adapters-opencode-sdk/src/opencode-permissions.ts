@@ -8,7 +8,6 @@ import {
   isWorkflowDesignerSessionScope,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
   type OpenCodeCreationSettings,
-  OPENCODE_RUNTIME_DESCRIPTOR,
   parseOdtRuntimeToolId,
 } from "@openducktor/contracts";
 import type { WorkflowRolePolicyResolver } from "@openducktor/core";
@@ -200,7 +199,7 @@ export const compileCreationSettings = async (
   };
 };
 
-export const opencodeMcpNamespace = (serverName: string): string =>
+const opencodeMcpNamespace = (serverName: string): string =>
   serverName.replace(/[^a-zA-Z0-9_-]/g, "_");
 
 /**
@@ -297,14 +296,11 @@ export const installOpenCodePolicy = async (input: {
 }): Promise<void> => {
   const { client, detail, scope, creationSettings } = input;
   const mcpDenyRules = input.mcpDenyRules ?? [];
-  const policy = resolveOpencodeSessionPolicy(
-    { sessionScope: scope },
+  const mandatory = resolveOpencodeSessionPolicy(
+    scope,
     input.policySessionId,
-    OPENCODE_RUNTIME_DESCRIPTOR,
-    "install V2 session controls",
     input.resolveWorkflowRolePolicy,
-  );
-  const mandatory = policy.permission;
+  ).permission;
   let permissions = [...(input.native ?? detail.permissions ?? [])];
   let ownership: Ownership;
   const context = ownershipContext(scope);

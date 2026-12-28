@@ -12,7 +12,7 @@ type CodexTextInput = Extract<CodexUserInput, { type: "text" }>;
 type CodexMentionInput = Extract<CodexUserInput, { type: "mention" }>;
 type CodexSkillInput = Extract<CodexUserInput, { type: "skill" }>;
 
-const wordlikeTextStartPattern = /[\p{L}\p{N}_]/u;
+export const wordlikeTextStartPattern = /[\p{L}\p{N}_]/u;
 
 const toDisplayPart = (part: AgentUserMessagePart): AgentUserMessageDisplayPart | null => {
   if (part.kind === "text") {
@@ -423,9 +423,6 @@ const codexTextInputToDisplayParts = (
   const elements = [...(input.text_elements ?? [])].sort(
     (left, right) => left.byteRange.start - right.byteRange.start,
   );
-  if (elements.length === 0) {
-    return plainTextDisplayParts(input.text);
-  }
 
   const parts: AgentUserMessageDisplayPart[] = [];
   const renderedSkillIds = new Set<string>();
@@ -570,13 +567,6 @@ const consumeMarker = (markers: Map<string, number>, marker: string): boolean =>
   return true;
 };
 
-const textInputHasFileMentionMarker = (
-  input: CodexTextInput,
-  mention: CodexMentionInput,
-): boolean => {
-  return findCodexFileMentionMarkerRange(input.text, mention) !== null;
-};
-
 const textInputHasFileMentionElement = (
   input: CodexTextInput,
   mention: CodexMentionInput,
@@ -601,7 +591,7 @@ const codexUserInputTextContributions = (input: CodexUserInput[]): string[] => {
       if (
         previous?.type === "text" &&
         (textInputHasFileMentionElement(previous, current) ||
-          textInputHasFileMentionMarker(previous, current))
+          findCodexFileMentionMarkerRange(previous.text, current) !== null)
       ) {
         return "";
       }
@@ -631,9 +621,6 @@ const inputSeparator = (text: string, next: string): string => {
   return needsSpace ? " " : "";
 };
 
-const appendedTextStartOffset = (text: string, next: string): number =>
-  text.length + inputSeparator(text, next).length;
-
 export const codexUserInputsToDisplayParts = (
   input: CodexUserInput[],
   messageId: string,
@@ -655,7 +642,8 @@ export const codexUserInputsToDisplayParts = (
       continue;
     }
     const partText = textContributions[index] ?? "";
-    const textOffset = appendedTextStartOffset(accumulatedText, partText);
+    accumulatedText = appendUserInputText(accumulatedText, partText);
+    const textOffset = accumulatedText.length - partText.length;
     if (current.type === "text" && (current.text_elements?.length ?? 0) > 0) {
       const textResult = codexTextInputToDisplayParts(
         current,
@@ -668,7 +656,6 @@ export const codexUserInputsToDisplayParts = (
       for (const skillId of textResult.renderedSkillIds) {
         renderedSkillIds.add(skillId);
       }
-      accumulatedText = appendUserInputText(accumulatedText, partText);
       continue;
     }
     if (current.type === "text" && next?.type === "mention" && isCodexFileMentionInput(next)) {
@@ -676,14 +663,12 @@ export const codexUserInputsToDisplayParts = (
       if (echoParts) {
         parts.push(...echoParts);
         renderedFileMentions.add(next);
-        accumulatedText = appendUserInputText(accumulatedText, partText);
         accumulatedText = appendUserInputText(accumulatedText, textContributions[index + 1] ?? "");
         index += 1;
         continue;
       }
     }
     if (current.type === "skill" && renderedSkillIds.has(current.path)) {
-      accumulatedText = appendUserInputText(accumulatedText, partText);
       continue;
     }
     if (
@@ -691,21 +676,18 @@ export const codexUserInputsToDisplayParts = (
       isCodexFileMentionInput(current) &&
       renderedFileMentions.has(current)
     ) {
-      accumulatedText = appendUserInputText(accumulatedText, partText);
       continue;
     }
     if (current.type === "text" && next?.type === "skill") {
       const echoParts = codexTextSkillEchoToDisplayParts(current, next);
       if (echoParts) {
         parts.push(...echoParts);
-        accumulatedText = appendUserInputText(accumulatedText, partText);
         accumulatedText = appendUserInputText(accumulatedText, textContributions[index + 1] ?? "");
         index += 1;
         continue;
       }
     }
     parts.push(codexUserInputToDisplayPart(current, messageId, index));
-    accumulatedText = appendUserInputText(accumulatedText, partText);
   }
   return parts;
 };

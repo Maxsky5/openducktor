@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   createPrepareOpencodeSessionRuntime,
-  type OpencodeStreamEventLog,
+  type OpenCodeNativeEvent,
 } from "@openducktor/adapters-opencode-sdk";
 import { Effect, Fiber } from "effect";
 import { z } from "zod";
@@ -18,7 +18,6 @@ import {
   runtime,
 } from "./opencode-live-session-adapter.test-support";
 
-type NativeEvent = OpencodeStreamEventLog["event"];
 type NativeSession = {
   title: string;
   parentID?: string;
@@ -50,7 +49,7 @@ const createNativeServer = (sessions: Record<string, NativeSession>) => {
   const holds = new Map<string, { taken: () => void; until: Promise<void> }>();
   let mcpInstalled = false;
   let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
-  const push = (event: NativeEvent): void => {
+  const push = (event: OpenCodeNativeEvent): void => {
     stream?.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
   };
   const page = (data: unknown[]) => Response.json({ data, cursor: { next: null, prev: null } });
@@ -375,7 +374,11 @@ const prepareHost = async (native: ReturnType<typeof createNativeServer>) => {
   };
 };
 
-const execution = (sessionID: string, type: "started" | "succeeded", seq = 1): NativeEvent => ({
+const execution = (
+  sessionID: string,
+  type: "started" | "succeeded",
+  seq = 1,
+): OpenCodeNativeEvent => ({
   id: `evt_${type}_${sessionID}`,
   created: 10 + seq,
   type: `session.execution.${type}`,
@@ -383,7 +386,7 @@ const execution = (sessionID: string, type: "started" | "succeeded", seq = 1): N
   data: { sessionID },
 });
 
-const createdChild = (sessionID: string, parentID: string): NativeEvent => ({
+const createdChild = (sessionID: string, parentID: string): OpenCodeNativeEvent => ({
   id: `evt_created_${sessionID}`,
   created: 10,
   type: "session.created",
@@ -576,7 +579,7 @@ test("does not remove a child that only a card of its parent shows", async () =>
     const at = { assistantMessageID: "msg_card", id: "call_1", sessionID: "b" };
     const metadata = { sessionID: "b_child", status: "running" };
     const input = { agent: "research", description: "Look", prompt: "Look", background: true };
-    const card: NativeEvent[] = [
+    const card: OpenCodeNativeEvent[] = [
       { ...native.durable("b", 1), type: "session.execution.started", data: { sessionID: "b" } },
       {
         ...native.durable("b", 2),

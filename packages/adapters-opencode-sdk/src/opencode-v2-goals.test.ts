@@ -1,14 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { AgentSessionMessageRefusedError } from "@openducktor/core";
 import type { OpencodeSessionRuntimeSignal } from "./opencode-session-runtime-signals";
-import { prepareFixture } from "./opencode-v2-live.test-support";
+import { prepareFixture, sessionInput } from "./opencode-v2-live.test-support";
 import { noContent, ref, type NativeRequest } from "./opencode-v2.test-support";
 
-const sessionInput = {
-  ...ref,
-  runtimePolicy: { kind: "opencode" as const },
-  sessionScope: { kind: "repository" as const, workspaceId: "repo" },
-};
 const nativeGoal = {
   id: "goal-1",
   objective: "Ship the release",
@@ -122,10 +117,8 @@ describe("OpenCode goals", () => {
     });
     const runtime = await fixture.prepare();
     try {
-      const read = await runtime.connection
-        .readSessionSources(ref, [sessionInput])
-        .catch((cause: unknown) => cause);
-      expect(String(JSON.stringify(read))).toContain("goal storage failed");
+      const read = await runtime.connection.readSessionSources(ref, [sessionInput]);
+      expect(JSON.stringify(read.failures)).toContain("goal storage failed");
     } finally {
       await runtime.release();
     }
@@ -135,16 +128,13 @@ describe("OpenCode goals", () => {
     const fixture = goalServer();
     const runtime = await fixture.prepare();
     const goals: Extract<OpencodeSessionRuntimeSignal, { type: "goal_updated" }>[] = [];
-    let cleared!: () => void;
-    const done = new Promise<void>((resolve) => {
-      cleared = resolve;
-    });
+    const cleared = Promise.withResolvers<void>();
     try {
       await runtime.connection.resumeSession(sessionInput);
       await runtime.startForwarding((signal) => {
         if (signal.type !== "goal_updated") return;
         goals.push(signal);
-        if (signal.goal === null) cleared();
+        if (signal.goal === null) cleared.resolve();
       });
       const location = { directory: ref.workingDirectory };
       fixture.channel.push({
@@ -171,7 +161,7 @@ describe("OpenCode goals", () => {
         location,
         data: { sessionID: ref.externalSessionId, goal: null },
       });
-      await done;
+      await cleared.promise;
       expect(goals).toEqual([
         {
           type: "goal_updated",

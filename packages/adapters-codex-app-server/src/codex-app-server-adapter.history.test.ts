@@ -1403,7 +1403,7 @@ describe("CodexAppServerAdapter history loading", () => {
   test.each(["thread/read", "thread/turns/list"] as const)(
     "propagates %s failure after the first completed turn",
     async (method) => {
-      const failure = codexRpcRequestError(method, -32603, EMPTY_ROLLOUT_MESSAGE);
+      const failure = codexRpcRequestError(method, EMPTY_ROLLOUT_MESSAGE);
       const runtimeStream = createRuntimeStreamSubscription();
       const adapter = createAdapterWithTransport(historyErrorTransport(method, failure), {
         subscribeEvents: runtimeStream.subscribeEvents,
@@ -1424,7 +1424,7 @@ describe("CodexAppServerAdapter history loading", () => {
   test.each(["thread/read", "thread/turns/list"] as const)(
     "propagates %s failure for a resumed session",
     async (method) => {
-      const failure = codexRpcRequestError(method, -32603, NESTED_EMPTY_ROLLOUT_MESSAGE);
+      const failure = codexRpcRequestError(method, NESTED_EMPTY_ROLLOUT_MESSAGE);
       const adapter = createAdapterWithTransport(
         historyErrorTransport(method, failure, "thread-idle"),
       );
@@ -1436,7 +1436,7 @@ describe("CodexAppServerAdapter history loading", () => {
   );
 
   test("drops the initial history and todo state when its session is released", async () => {
-    const failure = codexRpcRequestError("thread/read", -32603, EMPTY_ROLLOUT_MESSAGE);
+    const failure = codexRpcRequestError("thread/read", EMPTY_ROLLOUT_MESSAGE);
     const adapter = createAdapterWithTransport(historyErrorTransport("thread/read", failure));
     const ref = codexSessionRef();
     await adapter.startSession(codexStartSessionInput());

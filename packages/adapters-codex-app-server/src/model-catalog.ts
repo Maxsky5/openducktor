@@ -157,12 +157,7 @@ export class CodexModels {
         throw error;
       },
     );
-    const nextCached: CachedCodexModelList = { pending };
-    if (cached?.value && cached.fetchedAtMs !== undefined) {
-      nextCached.value = cached.value;
-      nextCached.fetchedAtMs = cached.fetchedAtMs;
-    }
-    this.modelListByRuntimeId.set(runtimeId, nextCached);
+    this.modelListByRuntimeId.set(runtimeId, { pending });
     return pending;
   }
 

@@ -6,7 +6,6 @@ import type {
 } from "@openducktor/core";
 import {
   arrayFromCodexJsonValue,
-  codexNamespacedToolName,
   extractStringField,
   isCodexApplyPatchTool,
   isCodexExecCommandTool,
@@ -41,7 +40,6 @@ export type AgentToolStatus = Extract<
 
 type CodexToolInvocationMetadata = {
   codexServerRequest?: boolean;
-  codexTodoUpdate?: boolean;
   requestId?: string;
   questions?: CodexToolQuestion[];
   answers?: Record<string, { answers: string[] }>;
@@ -391,5 +389,3 @@ export const requireNormalizedCodexToolInvocation = (
   }
   return part;
 };
-
-export { codexNamespacedToolName };

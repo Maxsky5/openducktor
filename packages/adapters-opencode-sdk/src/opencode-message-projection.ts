@@ -775,15 +775,6 @@ export const projectMessage = (
               : "The turn failed."
             : "Turn completed.";
       break;
-    case "agent-switched":
-      text = `Agent selected: ${message.agent}`;
-      break;
-    case "model-switched":
-      text = `Model selected: ${message.model.providerID}/${message.model.id}`;
-      break;
-    case "location-switched":
-      text = `Location selected: ${message.location.directory}`;
-      break;
     default:
       throw new Error(
         `Unsupported native message type: ${z.object({ type: z.string() }).parse(message).type}. Update OpenDucktor before opening this history.`,
@@ -897,10 +888,7 @@ export const messageEvents = (
       ];
     }
     if (message.status === "completed") {
-      const summary =
-        projected.role === "system" && projected.notice?.reason === "session_compacted"
-          ? projected.notice.summary
-          : undefined;
+      const summary = message.summary.trim();
       const event: Extract<AgentEvent, { type: "session_compacted" }> = {
         ...base,
         type: "session_compacted",

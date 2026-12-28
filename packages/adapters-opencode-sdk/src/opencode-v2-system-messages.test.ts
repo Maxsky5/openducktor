@@ -94,6 +94,7 @@ describe("OpenCode V2 system content", () => {
         },
       }),
     ).toEqual([]);
+    expect(projectMessages([...live.messages.values()])).toEqual([]);
   });
 
   test("shows a prompt of an OpenCode automation as a prompt from that automation", () => {
