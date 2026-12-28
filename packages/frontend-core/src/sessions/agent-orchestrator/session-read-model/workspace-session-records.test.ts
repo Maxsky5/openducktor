@@ -11,6 +11,7 @@ import {
   applyAgentSessionLiveDelta,
   buildAgentSessionLiveCollection,
 } from "./agent-session-live-projection";
+import { markSessionHistoriesUnverified } from "../history/session-history-freshness";
 import { applySideChatRecords } from "./side-chat-records";
 import { createAgentSessionFixture } from "../../../test-support/shared-test-fixtures";
 import type { AgentSessionState } from "../../../types/agent-orchestrator";
@@ -153,6 +154,57 @@ describe("Workspace Session records in the shared read model", () => {
       pendingUserMessageStartedAt: undefined,
     });
     expect(retained?.messages).toBe(session.messages);
+  });
+
+  test("ends the live state of a working chat that a snapshot after a gap omits", () => {
+    const entry = record();
+    const identity = workspaceSessionIdentity(entry)!;
+    const live: AgentSessionLiveSnapshot = {
+      ...snapshot(entry),
+      goal: { objective: "Ship the greeting", status: "active" },
+      composerPrediction: { turnId: "turn-1", text: "Run the tests" },
+      backgroundTasks: [
+        { taskId: "task-1", kind: "command", title: "bun run dev", stop: { allowed: true } },
+      ],
+    };
+    const working = applyWorkspaceSessionRecords(
+      buildAgentSessionLiveCollection({
+        current: emptyAgentSessionCollection(),
+        snapshots: [live],
+      }),
+      [entry],
+      "workspace-1",
+    );
+    const current = markSessionHistoriesUnverified(
+      replaceAgentSession(working, {
+        ...getAgentSession(working, identity)!,
+        historyLoadState: "loaded",
+      }),
+    );
+    expect(getAgentSession(current, identity)).toMatchObject({
+      status: "running",
+      goal: live.goal,
+      backgroundTasks: live.backgroundTasks,
+      historyLoadState: "unverified",
+    });
+
+    const settled = getAgentSession(
+      applyWorkspaceSessionRecords(
+        buildAgentSessionLiveCollection({ current, snapshots: [] }),
+        [entry],
+        "workspace-1",
+        current,
+      ),
+      identity,
+    );
+    expect(settled).toMatchObject({
+      status: "idle",
+      livePresence: "absent",
+      historyLoadState: "stale",
+    });
+    expect(settled?.goal).toBeUndefined();
+    expect(settled?.backgroundTasks).toBeUndefined();
+    expect(settled?.composerPrediction).toBeUndefined();
   });
 
   test("durable model wins while a null record can use the live model without writing", () => {
