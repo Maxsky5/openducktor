@@ -117,6 +117,29 @@ describe("transition inspector", () => {
     expect(screen.queryByRole("button", { name: "Move Otherwise up" })).toBeNull();
   });
 
+  test("keeps the fallback while a branch exists, and goes back to one route without branches", () => {
+    const store = renderInspector(finishDocument(), elementKey("event", "finish"));
+    fireEvent.click(screen.getByRole("button", { name: "Branch on a condition" }));
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Remove Otherwise" }).disabled,
+    ).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Remove Branch 1" }));
+    expect(store.getState().document.definition.events[0]?.outcomes).toEqual([
+      { when: true, to: "closed" },
+    ]);
+    expect(screen.getByRole("button", { name: "Branch on a condition" })).toBeTruthy();
+  });
+
+  test("shows the condition of a transition whose only branch has one", () => {
+    const document = updateElement(finishDocument(), "event", "finish", (event) => ({
+      ...event,
+      outcomes: [{ when: { stateIn: ["open"] }, to: "closed" }],
+    }));
+    renderInspector(document, elementKey("event", "finish"));
+    expect(screen.getByText("Branch 1")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "If: Task is in" })).toBeTruthy();
+  });
+
   test("turns on the reset with no role, picks a role, and keeps it across a switch off", () => {
     const store = renderInspector(
       bindRole(finishDocument(), "build").document,

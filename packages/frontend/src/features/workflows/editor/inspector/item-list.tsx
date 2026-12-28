@@ -26,8 +26,11 @@ type ItemListProps<Item> = {
   min?: number;
   addLabel?: string;
   ordered?: boolean;
-  /** An item that keeps its place, such as the fallback branch. Others cannot move past it. */
-  pinned?: (index: number) => boolean;
+  /**
+   * Why an item stays in its place, such as the fallback branch, or undefined for the other items.
+   * The user cannot remove it, and the others cannot move past it.
+   */
+  pinned?: (index: number) => string | undefined;
   /** A mark before the title, such as a verdict icon. */
   itemLeading?: (item: Item, index: number) => ReactNode;
 };
@@ -46,7 +49,7 @@ export function ItemList<Item>({
   min = 0,
   addLabel,
   ordered = false,
-  pinned = () => false,
+  pinned = () => undefined,
   itemLeading,
 }: ItemListProps<Item>): ReactElement {
   const { readOnly } = useInspector();
@@ -84,9 +87,10 @@ export function ItemList<Item>({
               {readOnly ? null : (
                 <RemoveButton
                   name={title}
-                  disabled={locked}
+                  disabled={locked || pinned(index) !== undefined}
                   lockedReason={
-                    locked ? "Keep at least one. Delete the element instead." : undefined
+                    pinned(index) ??
+                    (locked ? "Keep at least one. Delete the element instead." : undefined)
                   }
                   onRemove={() => {
                     markRemoved(index);
