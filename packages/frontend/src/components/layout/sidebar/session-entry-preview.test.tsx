@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, jest, mock, test } from "bun:test";
+import { createLiveSessionSnapshot } from "@openducktor/frontend-core/test-support/agent-session-live-fixture";
 import {
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   RUNTIME_DESCRIPTORS_BY_KIND,
@@ -56,16 +57,12 @@ const ref = {
   runtimeKind: "codex" as const,
   externalSessionId: "root",
 };
-const session = (overrides: Partial<AgentSessionLiveSnapshot> = {}): AgentSessionLiveSnapshot => ({
-  ref,
-  activity: "idle",
-  title: "Ship sign in",
-  startedAt: new Date(NOW - 3600000).toISOString(),
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-  ...overrides,
-});
+const session = (overrides: Partial<AgentSessionLiveSnapshot> = {}): AgentSessionLiveSnapshot =>
+  createLiveSessionSnapshot(ref, {
+    title: "Ship sign in",
+    startedAt: new Date(NOW - 3600000).toISOString(),
+    ...overrides,
+  });
 const question = {
   requestId: "question-1",
   requestInstanceId: "instance-1",

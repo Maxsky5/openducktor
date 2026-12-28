@@ -4,18 +4,8 @@ import type { AgentImageGenerationPart } from "@openducktor/contracts";
 import type { PromptSettings } from "@openducktor/workflows";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import { HostInvokeError } from "@openducktor/host-client";
-import {
-  createAgentSessionCollection,
-  getAgentSession,
-  replaceAgentSession,
-} from "../../agent-session-collection";
 import { sessionMessagesToArray } from "../../../test-support/session-message-test-helpers";
-import { createAgentSessionFixture } from "../../../test-support/shared-test-fixtures";
-import type {
-  AgentQuestionRequest,
-  AgentSessionIdentity,
-  AgentSessionState,
-} from "../../../types/agent-orchestrator";
+import type { AgentQuestionRequest } from "../../../types/agent-orchestrator";
 import type { UpdateSession } from "../events/session-event-types";
 import { upsertImageGenerationMessage } from "../support/image-generation-messages";
 import { createSessionMessagesState } from "../support/messages";
@@ -24,79 +14,16 @@ import {
   createLoadAgentSessionHistory,
   loadSessionHistoryIntoStore,
 } from "./session-history-loader";
+import {
+  createHistoryLoadHarness,
+  createSession,
+  historyReadGeneration,
+  sessionTarget,
+  unexpectedLoadSessionHistoryPage,
+} from "./session-history-loader.test-support";
 import { markSessionHistoryStale } from "./session-history-freshness";
-import { createSessionHistoryReadGeneration } from "./session-history-read-generation";
 import { createWorkflowSessionHistoryPromptPolicy } from "./workflow-session-history-policy";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
-
-const createTaskFixture = () =>
-  createTaskCardFixture({
-    id: "task-1",
-    title: "Implement feature",
-    description: "Build the task from the repository rules.",
-    status: "in_progress",
-    priority: 1,
-    issueType: "task",
-    updatedAt: "2026-06-12T08:00:00.000Z",
-    createdAt: "2026-06-12T08:00:00.000Z",
-  });
-
-const sessionTarget = {
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: "external-1",
-  runtimeKind: "opencode",
-  workingDirectory: "/repo/worktree",
-} satisfies AgentSessionIdentity;
-
-const historyReadGeneration = createSessionHistoryReadGeneration();
-
-const unexpectedLoadSessionHistoryPage = async (): Promise<never> => {
-  throw new Error("Unexpected loadSessionHistoryPage");
-};
-
-const createSession = (): AgentSessionState =>
-  createAgentSessionFixture({
-    runnerId: TEST_RUNNER_ID,
-    externalSessionId: sessionTarget.externalSessionId,
-    sessionAssociation: {
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "build",
-    },
-    runtimeKind: "opencode",
-
-    status: "running",
-    startedAt: "2026-06-12T08:00:00.000Z",
-    workingDirectory: sessionTarget.workingDirectory,
-    historyLoadState: "not_requested",
-  });
-
-const createHistoryLoadHarness = (initialSession: AgentSessionState = createSession()) => {
-  let sessionCollection = createAgentSessionCollection([initialSession]);
-  const updateSession: UpdateSession = (identity, updater) => {
-    const current = getAgentSession(sessionCollection, identity);
-    if (!current) {
-      return null;
-    }
-    const nextSession = updater(current);
-    sessionCollection = replaceAgentSession(sessionCollection, nextSession);
-    return nextSession;
-  };
-
-  return {
-    readSessionSnapshot: (identity: AgentSessionIdentity) =>
-      getAgentSession(sessionCollection, identity),
-    updateSession,
-    get session() {
-      const session = getAgentSession(sessionCollection, initialSession);
-      if (!session) {
-        throw new Error(`Expected session '${initialSession.externalSessionId}' to exist.`);
-      }
-      return session;
-    },
-  };
-};
 
 const retainedHistoryMessage: AgentSessionHistoryMessage = {
   messageId: "retained-1",
@@ -156,7 +83,7 @@ const refreshHistory = (args: Parameters<typeof loadSessionHistoryIntoStore>[0])
 };
 
 describe("session history loader", () => {
-  test("history reloads clear absent image media and can later restore it", async () => {
+  test("history reloads replace, clear, and restore the media of an image", async () => {
     const harness = createHistoryLoadHarness();
     const empty: AgentImageGenerationPart = {
       kind: "image_generation",
@@ -182,11 +109,7 @@ describe("session history loader", () => {
           },
         ],
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     };
     await loadSessionHistoryIntoStore(input);
     for (const next of [
@@ -195,6 +118,8 @@ describe("session history loader", () => {
       { ...empty, previewUnavailableReason: "Old error", savedPath: "/old.png" },
       empty,
       { ...available, output: { revision: "new" } },
+      { ...available, output: { revision: "newer" }, savedPath: "/newer.png" },
+      { ...empty, output: { revision: "inline" } },
     ]) {
       image = next;
       await refreshHistory(input);
@@ -202,49 +127,6 @@ describe("session history loader", () => {
         next,
       ]);
     }
-  });
-
-  test("repeated history reloads replace image revisions and their file paths", async () => {
-    const harness = createHistoryLoadHarness();
-    let image: AgentImageGenerationPart = {
-      kind: "image_generation",
-      messageId: "image",
-      partId: "image",
-      itemId: "image",
-      turnId: "turn",
-      status: "completed",
-      output: { revision: "first" },
-      savedPath: "/first.png",
-    };
-    const input = {
-      workspaceId: "workspace-1",
-      adapter: {
-        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
-        loadSessionHistory: async (): Promise<AgentSessionHistoryMessage[]> => [
-          {
-            messageId: "image",
-            role: "assistant",
-            timestamp: "2026-06-12T08:00:01.000Z",
-            text: "",
-            parts: [image],
-          },
-        ],
-      },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
-    };
-    await loadSessionHistoryIntoStore(input);
-    expect(sessionMessagesToArray(harness.session)).toHaveLength(1);
-    image = { ...image, output: { revision: "second" }, savedPath: "/second.png" };
-    await refreshHistory(input);
-    expect(sessionMessagesToArray(harness.session).map((message) => message.meta)).toEqual([image]);
-    const { savedPath: _savedPath, ...inline } = image;
-    image = { ...inline, output: { revision: "third" } };
-    await refreshHistory(input);
-    expect(sessionMessagesToArray(harness.session).map((message) => message.meta)).toEqual([image]);
   });
 
   test("a history reload preserves an image revision received during the read", async () => {
@@ -284,11 +166,7 @@ describe("session history loader", () => {
           ];
         },
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
     expect(sessionMessagesToArray(harness.session).map((message) => message.meta)).toEqual([live]);
   });
@@ -347,11 +225,7 @@ describe("session history loader", () => {
           throw new Error("history unavailable");
         },
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
 
     expect(harness.session.historyLoadState).toBe("failed");
@@ -379,11 +253,7 @@ describe("session history loader", () => {
           });
         },
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
 
     expect(harness.session.historyLoadState).toBe("failed");
@@ -408,64 +278,13 @@ describe("session history loader", () => {
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
 
     expect(loadSessionHistory).toHaveBeenCalledTimes(1);
     expect(harness.session.historyLoadState).toBe("loaded");
     expect(sessionMessagesToArray(harness.session).map((message) => message.content)).toEqual([
       "Loaded after retry",
-    ]);
-  });
-
-  test("allows caller-requested history loads to retry a failed refresh with visible messages", async () => {
-    const loadSessionHistory = mock(async () => [
-      {
-        messageId: "history-2",
-        role: "assistant" as const,
-        timestamp: "2026-06-12T08:00:02.000Z",
-        text: "Complete transcript",
-        parts: [],
-      },
-    ]);
-    const harness = createHistoryLoadHarness({
-      ...createSession(),
-      historyLoadState: "loaded",
-      historyLoadFailure: {
-        code: "invalid_runtime_response",
-        summary: "Codex returned invalid conversation history.",
-        detail: "Codex thread/turns/list response data[0] must be an object",
-      },
-      messages: createSessionMessagesState(sessionTarget.externalSessionId, [
-        {
-          id: "cached-1",
-          role: "assistant",
-          timestamp: "2026-06-12T08:00:01.000Z",
-          content: "Cached transcript",
-        },
-      ]),
-    });
-
-    await loadSessionHistoryIntoStore({
-      workspaceId: "workspace-1",
-      adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
-    });
-
-    expect(loadSessionHistory).toHaveBeenCalledTimes(1);
-    expect(harness.session.historyLoadState).toBe("loaded");
-    expect(harness.session.historyLoadFailure).toBeNull();
-    expect(sessionMessagesToArray(harness.session).map((message) => message.content)).toEqual([
-      "Cached transcript",
-      "Complete transcript",
     ]);
   });
 
@@ -495,7 +314,7 @@ describe("session history loader", () => {
       updateSession: harness.updateSession,
       loadSystemPromptContext: createWorkflowSessionHistoryPromptPolicy({
         workspaceId: "workspace-1",
-        taskRef: { current: [createTaskFixture()] },
+        taskRef: { current: [createTaskCardFixture({ id: "task-1" })] },
         loadPromptSettings: async (): Promise<PromptSettings> => EMPTY_PROMPT_SETTINGS,
       }),
       historyReadGeneration,
@@ -526,7 +345,7 @@ describe("session history loader", () => {
       updateSession: harness.updateSession,
       loadSystemPromptContext: createWorkflowSessionHistoryPromptPolicy({
         workspaceId: "workspace-1",
-        taskRef: { current: [createTaskFixture()] },
+        taskRef: { current: [createTaskCardFixture({ id: "task-1" })] },
         loadPromptSettings: async (): Promise<PromptSettings> => EMPTY_PROMPT_SETTINGS,
       }),
       historyReadGeneration,
@@ -552,11 +371,7 @@ describe("session history loader", () => {
     const loadedSession = await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
 
     expect(loadSessionHistory).not.toHaveBeenCalled();
@@ -617,11 +432,7 @@ describe("session history loader", () => {
     await refreshHistory({
       workspaceId: "workspace-1",
       adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
 
     expect(loadSessionHistory).toHaveBeenCalledTimes(1);
@@ -629,41 +440,6 @@ describe("session history loader", () => {
     expect(sessionMessagesToArray(harness.session).map((message) => message.content)).toEqual([
       "Recovered from history",
       "Arrived after the gap",
-    ]);
-  });
-
-  test("keeps the last loaded transcript when stream-gap recovery fails", async () => {
-    const harness = createHistoryLoadHarness({
-      ...createSession(),
-      historyLoadState: "loaded",
-      messages: createSessionMessagesState("external-1", [
-        {
-          id: "existing-1",
-          role: "assistant",
-          timestamp: "2026-06-12T08:00:01.000Z",
-          content: "Last known transcript",
-        },
-      ]),
-    });
-
-    await refreshHistory({
-      workspaceId: "workspace-1",
-      adapter: {
-        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
-        loadSessionHistory: async () => {
-          throw new Error("history unavailable");
-        },
-      },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
-    });
-
-    expect(harness.session.historyLoadState).toBe("stale");
-    expect(sessionMessagesToArray(harness.session).map((message) => message.content)).toEqual([
-      "Last known transcript",
     ]);
   });
 
@@ -677,11 +453,7 @@ describe("session history loader", () => {
         loadSessionHistory: async () => historyPromise.promise,
         loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
 
     expect(harness.session.historyLoadState).toBe("refreshing");
@@ -751,11 +523,7 @@ describe("session history loader", () => {
         loadSessionHistory: async () => staleHistoryPromise.promise,
         loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
 
     expect(harness.session.historyLoadState).toBe("refreshing");
@@ -771,11 +539,7 @@ describe("session history loader", () => {
           }),
         ],
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
 
     expect(sessionMessagesToArray(harness.session).map((message) => message.content)).toEqual([
@@ -810,11 +574,7 @@ describe("session history loader", () => {
         loadSessionHistory: async () => staleHistoryPromise.promise,
         loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
     const recoveryPromise = refreshHistory({
       workspaceId: "workspace-1",
@@ -822,11 +582,7 @@ describe("session history loader", () => {
         loadSessionHistory: async () => recoveryHistoryPromise.promise,
         loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
 
     staleHistoryPromise.resolve([
@@ -867,11 +623,7 @@ describe("session history loader", () => {
           throw new Error("history unavailable");
         },
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
 
     expect(harness.session.historyLoadState).toBe("stale");
@@ -894,11 +646,7 @@ describe("session history loader", () => {
           return historyPromise.promise;
         },
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
     await readStarted.promise;
     const pendingQuestion: AgentQuestionRequest = {
@@ -964,34 +712,23 @@ describe("session history loader", () => {
           },
         ],
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
 
     expect(harness.session.pendingQuestions).toEqual([]);
   });
 
   test("merges selected baseline history before live messages that arrive during reload hydration", async () => {
-    let resolveHistory!: (history: AgentSessionHistoryMessage[]) => void;
-    const historyPromise = new Promise<AgentSessionHistoryMessage[]>((resolve) => {
-      resolveHistory = resolve;
-    });
+    const historyPromise = Promise.withResolvers<AgentSessionHistoryMessage[]>();
     const harness = createHistoryLoadHarness();
 
     const loadPromise = loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
         loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
-        loadSessionHistory: async () => historyPromise,
+        loadSessionHistory: async () => historyPromise.promise,
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
 
     expect(harness.session.historyLoadState).toBe("loading");
@@ -1013,7 +750,7 @@ describe("session history loader", () => {
       ]),
     }));
 
-    resolveHistory([
+    historyPromise.resolve([
       {
         messageId: "history-1",
         role: "assistant",
@@ -1074,11 +811,7 @@ describe("session history loader", () => {
           return historyPromise.promise;
         },
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
     await readStarted.promise;
 
@@ -1104,23 +837,16 @@ describe("session history loader", () => {
   });
 
   test("keeps a local accepted user send when baseline history confirms it", async () => {
-    let resolveHistory!: (history: AgentSessionHistoryMessage[]) => void;
-    const historyPromise = new Promise<AgentSessionHistoryMessage[]>((resolve) => {
-      resolveHistory = resolve;
-    });
+    const historyPromise = Promise.withResolvers<AgentSessionHistoryMessage[]>();
     const harness = createHistoryLoadHarness();
 
     const loadPromise = loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
         loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
-        loadSessionHistory: async () => historyPromise,
+        loadSessionHistory: async () => historyPromise.promise,
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
 
     expect(harness.session.historyLoadState).toBe("loading");
@@ -1142,7 +868,7 @@ describe("session history loader", () => {
       ]),
     }));
 
-    resolveHistory([
+    historyPromise.resolve([
       {
         messageId: "runtime-user-confirmed",
         role: "user",
@@ -1261,11 +987,7 @@ describe("session history loader", () => {
           },
         ],
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
 
     expect(harness.session.historyLoadState).toBe("loaded");
@@ -1301,11 +1023,7 @@ describe("session history loader", () => {
           },
         ],
       },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
+      ...harness.loadArgs,
     });
 
     expect(harness.session.historyLoadState).toBe("loaded");

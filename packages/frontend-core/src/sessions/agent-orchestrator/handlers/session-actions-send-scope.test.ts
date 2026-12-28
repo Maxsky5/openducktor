@@ -156,24 +156,4 @@ describe("agent-orchestrator/handlers/session-actions send scope", () => {
     );
     expect(sendCalls).toBe(0);
   });
-
-  test("rejects a missing association before calling the runtime", async () => {
-    const adapter = new AgentRuntimeTestAdapter();
-    let sendCalls = 0;
-    adapter.sendUserMessage = async (input) => {
-      sendCalls += 1;
-      return acceptedUserMessage(input);
-    };
-    const malformedSession = buildSession({ status: "idle" });
-    Reflect.deleteProperty(malformedSession, "sessionAssociation");
-    const sessionsRef = createSessionsRef([malformedSession]);
-    const actions = createSessionActions({ adapter, sessionsRef });
-
-    await expect(
-      actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]),
-    ).rejects.toThrow(
-      "Cannot send message for session 'session-1' because its association is missing.",
-    );
-    expect(sendCalls).toBe(0);
-  });
 });

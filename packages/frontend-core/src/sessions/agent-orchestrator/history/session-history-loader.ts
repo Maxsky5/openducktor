@@ -17,8 +17,8 @@ import {
   resolveRuntimeSessionContextRef,
 } from "../support/session-runtime-policy";
 import { requireBoundSessionAssociation } from "../support/session-runtime-ref";
-import { applyLoadedSessionHistory } from "../support/session-history-chat-messages";
 import {
+  applyLoadedSessionHistory,
   applyLoadedSessionHistoryPage,
   prependEarlierSessionHistoryPage,
 } from "../support/session-history-page-messages";
@@ -198,10 +198,6 @@ export const loadSessionHistoryIntoStore = async ({
     return null;
   };
   try {
-    if (isStaleRepoOperation()) {
-      return finishStaleHistoryLoad();
-    }
-
     const paging = resolveHistoryPaging?.(identity) ?? null;
     const resolved = await resolveHistoryRequestContext({
       workspaceId,

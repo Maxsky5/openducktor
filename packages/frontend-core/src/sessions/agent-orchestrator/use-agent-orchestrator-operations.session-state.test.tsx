@@ -736,7 +736,7 @@ describe("use-agent-orchestrator-operations session state", () => {
         expect(
           session && sessionMessagesToArray(session).map((message) => message.content),
         ).toEqual(["first", "newest"]);
-        expect(session?.historyPagination).toBeUndefined();
+        expect(session?.historyPagination?.hasEarlier).toBe(false);
       } finally {
         await harness.unmount();
       }

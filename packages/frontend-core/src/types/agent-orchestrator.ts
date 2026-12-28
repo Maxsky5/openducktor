@@ -2,6 +2,7 @@ import type {
   AgentComputerUse,
   AgentImageGenerationPart,
   AgentSessionAssociation,
+  AgentSessionContextUsage,
   AgentSessionForkPoint,
   AgentSessionLiveLoadContextInput,
   AgentSessionLiveRef,
@@ -260,15 +261,7 @@ export type AgentApprovalRequest = AgentPendingApprovalRequest & AgentPendingInp
 
 export type AgentQuestionRequest = AgentPendingQuestionRequest & AgentPendingInputRouting;
 
-export type AgentSessionContextUsage = {
-  totalTokens: number;
-  contextWindow?: number;
-  outputLimit?: number;
-  providerId?: string;
-  modelId?: string;
-  variant?: string;
-  profileId?: string;
-};
+export type { AgentSessionContextUsage };
 
 /**
  * `unverified`: the transcript was current when live coverage ended. The next live snapshot makes

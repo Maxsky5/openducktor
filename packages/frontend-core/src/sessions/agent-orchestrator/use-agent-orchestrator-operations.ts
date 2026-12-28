@@ -40,10 +40,7 @@ import { createWorkflowSessionHistoryPromptPolicy } from "./history/workflow-ses
 import { useOrchestratorSessionState } from "./hooks/use-orchestrator-session-state";
 import { useRepoSessionReadModel } from "./hooks/use-repo-session-read-model";
 import { loadPromptSettings } from "../../queries/prompt-settings";
-import {
-  closeProjectedBackgroundQuestions,
-  toContextUsage,
-} from "./session-read-model/agent-session-live-projection";
+import { closeProjectedBackgroundQuestions } from "./session-read-model/agent-session-live-projection";
 import { useClientConnection } from "../../connection/client-connection-react";
 import { createAgentOrchestratorDependencies } from "./support/orchestrator-dependencies";
 import type { AgentOrchestratorDependencies } from "./support/orchestrator-ports";
@@ -201,8 +198,6 @@ export function useAgentOrchestratorOperations({
     workspace: activeWorkspace,
     taskIds,
     isLoadingTasks,
-    currentWorkspaceIdRef,
-    repoEpochRef,
     commitSessionCollection: sessionStore.commitSessionCollection,
     applyLiveSessionEnvelope: sessionStore.applyLiveSessionEnvelope,
     recordHistoryEnvelope: sessionStore.recordHistoryEnvelope,
@@ -268,7 +263,7 @@ export function useAgentOrchestratorOperations({
               if (current.contextUsage !== previousContextUsage) {
                 return current;
               }
-              return { ...current, contextUsage: toContextUsage(contextUsage) };
+              return { ...current, contextUsage };
             });
           }
         },

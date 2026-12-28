@@ -1,19 +1,25 @@
 import { stripWorkflowEditorContext } from "@openducktor/contracts";
-import type { AgentEvent } from "@openducktor/core";
+import type {
+  AgentEvent,
+  AgentSessionHistoryMessage,
+  AgentUserMessageDisplayPart,
+} from "@openducktor/core";
 import { stripWorkflowEditorContextFromParts } from "../../messages/workflow-editor-context-parts";
 import type { AgentChatMessage } from "../../../types/agent-orchestrator";
 
 /** A user message in any state, `pending` included: the transcript shows each one. */
 type UserMessageEvent = Extract<AgentEvent, { type: "user_message" }>;
 
-const toUserMessageMeta = (event: UserMessageEvent) => {
-  const model = event.model;
-  // The transcript leaves out the open workflow that the workflow editor chat adds.
-  const parts = Array.isArray(event.parts) ? stripWorkflowEditorContextFromParts(event.parts) : [];
-  const meta: Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "user" }> = {
-    kind: "user",
-    state: event.state,
-  };
+type UserMessageMeta = Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "user" }>;
+
+/** The chat meta of a user message from history or a live event, with its shown parts. */
+export const userMessageMeta = (
+  message: UserMessageEvent | Extract<AgentSessionHistoryMessage, { role: "user" }>,
+  parts: AgentUserMessageDisplayPart[],
+): UserMessageMeta => {
+  const { model } = message;
+  const meta: UserMessageMeta = { kind: "user", state: message.state };
+  if ("delegatedRun" in message && message.delegatedRun) meta.delegatedRun = message.delegatedRun;
   if (model?.providerId) {
     meta.providerId = model.providerId;
   }
@@ -29,8 +35,8 @@ const toUserMessageMeta = (event: UserMessageEvent) => {
   if (parts.length > 0) {
     meta.parts = parts;
   }
-  if (event.origin) {
-    meta.origin = event.origin;
+  if (message.origin) {
+    meta.origin = message.origin;
   }
   return meta;
 };
@@ -42,5 +48,6 @@ export const toUserChatMessage = (
   role: "user",
   content: stripWorkflowEditorContext(event.message),
   timestamp: event.timestamp,
-  meta: toUserMessageMeta(event),
+  // The transcript leaves out the open workflow that the workflow editor chat adds.
+  meta: userMessageMeta(event, stripWorkflowEditorContextFromParts(event.parts)),
 });

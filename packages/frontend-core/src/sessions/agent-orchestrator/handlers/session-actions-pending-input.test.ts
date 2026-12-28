@@ -15,10 +15,10 @@ import type {
   AgentQuestionRequest,
   AgentSessionState,
 } from "../../../types/agent-orchestrator";
+import { createSessionTurnState } from "../support/session-turn-state";
 import {
   buildSession,
   createSessionActions,
-  createSessionTurnStateFixture,
   createSessionsRef,
   getSession,
 } from "./session-actions.test-helpers";
@@ -217,10 +217,10 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
       { ...childSession, pendingApprovals: [request] },
     ]);
     const replies: AgentSessionLiveReplyApprovalInput[] = [];
-    const sessionTurnState = createSessionTurnStateFixture();
+    const sessionTurnState = createSessionTurnState();
     const actions = createSessionActions({
       sessionsRef,
-      sessionTurnState: sessionTurnState.sessionTurnState,
+      sessionTurnState,
       liveSessionHost: {
         agentSessionLiveAllowDeniedAction: async () => {},
         agentSessionLiveReplyApproval: async (input) => {
@@ -240,7 +240,7 @@ describe("agent-orchestrator/handlers/session-actions pending input", () => {
     expect(getSession(sessionsRef, "session-parent").pendingApprovals).toEqual([request]);
     expect(getSession(sessionsRef, "session-child").pendingApprovals).toEqual([request]);
     expect(
-      sessionTurnState.turnMetadata.readModel(
+      sessionTurnState.metadata.readModel(
         agentSessionIdentityKey(toAgentSessionIdentity(childSession)),
       ),
     ).toEqual(childSession.selectedModel);

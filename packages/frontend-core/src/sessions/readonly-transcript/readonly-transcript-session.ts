@@ -1,11 +1,13 @@
 import { settleImageGenerationMessages } from "../agent-orchestrator/support/image-generation-settlement";
-import type { AgentSessionHistoryMessage } from "@openducktor/core";
+import {
+  projectSessionHistoryBackgroundQuestions,
+  type AgentSessionHistoryMessage,
+} from "@openducktor/core";
 import { toAgentSessionIdentity } from "../../lib/agent-session-identity";
 import { mergeHistoryMessages } from "../agent-orchestrator/support/history-message-merge";
 import { haveSameMessageTimestamp } from "../agent-orchestrator/support/message-timestamp";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
 import { historyToChatMessages } from "../agent-orchestrator/support/session-history-chat-messages";
-import { projectBackgroundQuestions } from "../agent-orchestrator/support/background-questions";
 import type {
   AgentChatMessage,
   AgentQuestionRequest,
@@ -75,7 +77,7 @@ export const createReadonlyTranscriptSession = ({
     ...toAgentSessionIdentity({ runnerId, externalSessionId, runtimeKind, workingDirectory }),
     activityState: null,
     runtimeStatusMessage: null,
-    pendingQuestions: pendingQuestions ?? projectBackgroundQuestions(history),
+    pendingQuestions: pendingQuestions ?? projectSessionHistoryBackgroundQuestions(history),
     messages: createSessionMessagesState(
       externalSessionId,
       chatMessages ??

@@ -42,13 +42,9 @@ const toSessionModelSettings = (
     session.runtimeKind,
     session.runtimeProfileId ?? session.selectedModel?.runtimeProfileId,
   );
-  const selectionProfileId = resolveRuntimeProfileId(
-    session.runtimeKind,
-    selection.runtimeProfileId,
-  );
-  if (selection.runtimeProfileId && selectionProfileId !== sessionProfileId) {
+  if (selection.runtimeProfileId && selection.runtimeProfileId !== sessionProfileId) {
     throw new Error(
-      `Session '${session.externalSessionId}' cannot move from profile '${sessionProfileId}' to '${selectionProfileId}'.`,
+      `Session '${session.externalSessionId}' cannot move from profile '${sessionProfileId}' to '${selection.runtimeProfileId}'.`,
     );
   }
   const model: NonNullable<UpdateControlledAgentSessionModelInput["model"]> = {
@@ -79,21 +75,16 @@ export const createSessionModelActions = ({
     const existing = writesBySession.get(key);
     if (existing) return existing;
     const writes = createOptimisticWrites<AgentModelSelection | null>({
-      show: (selection) => {
-        const session = readSessionSnapshot(identity);
-        if (session)
-          updateSession(session, (current) => ({
-            ...current,
-            selectedModel: selection,
-            modelUpdatePending: true,
-          }));
-      },
+      show: (selection) =>
+        updateSession(identity, (current) => ({
+          ...current,
+          selectedModel: selection,
+          modelUpdatePending: true,
+        })),
       readConfirmed: () => readSessionSnapshot(identity)?.selectedModel ?? null,
       onIdle: () => {
         writesBySession.delete(key);
-        const session = readSessionSnapshot(identity);
-        if (session)
-          updateSession(session, (current) => ({ ...current, modelUpdatePending: undefined }));
+        updateSession(identity, (current) => ({ ...current, modelUpdatePending: undefined }));
       },
     });
     writesBySession.set(key, writes);

@@ -118,8 +118,6 @@ export const createTestDependencies = (
     hostPort: {
       agentSessionsListForTasks: async (_workspace, taskIds) =>
         taskIds.map((taskId) => ({ taskId, agentSessions: [] })),
-      taskMetadataGet: (...args) => host.taskMetadataGet(...args),
-      taskWorktreeGet: (...args) => host.taskWorktreeGet(...args),
       ...hostOverrides,
     },
     liveSessionHostPort: {

@@ -7,7 +7,8 @@ import {
   observeSession,
 } from "../events/session-events-test-harness";
 import { createSessionMessagesState } from "./messages";
-import { applyLoadedSessionHistory, historyToChatMessages } from "./session-history-chat-messages";
+import { historyToChatMessages } from "./session-history-chat-messages";
+import { applyLoadedSessionHistory } from "./session-history-page-messages";
 
 const timestamp = "2026-10-22T10:00:00.000Z";
 const forkPoint = { messageId: "reply" };

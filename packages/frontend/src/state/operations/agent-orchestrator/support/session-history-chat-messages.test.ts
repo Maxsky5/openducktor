@@ -12,10 +12,8 @@ import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
 import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/tool-duration";
 import { buildAgentChatTranscriptModel } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import { getAssistantFooterData } from "@openducktor/frontend-core/sessions/messages/message-formatting";
-import {
-  applyLoadedSessionHistory,
-  historyToChatMessages,
-} from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-history-chat-messages";
+import { historyToChatMessages } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-history-chat-messages";
+import { applyLoadedSessionHistory } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-history-page-messages";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 
 const historyOwner = (messages: readonly AgentChatMessage[]) => ({

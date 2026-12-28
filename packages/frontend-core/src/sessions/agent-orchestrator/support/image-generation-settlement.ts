@@ -7,7 +7,7 @@ import {
 import type { AgentChatMessage, AgentSessionState } from "../../../types/agent-orchestrator";
 import { updateSessionMessagesByRole } from "./messages";
 
-type ImageOwner = Pick<
+export type ImageOwner = Pick<
   AgentSessionState,
   | "externalSessionId"
   | "messages"
@@ -20,19 +20,11 @@ type ImageOwner = Pick<
 /** Prefer a known turn end to timestamps, which history can only approximate. */
 export const settleImageGenerationMessage = (
   message: AgentChatMessage,
-  end: AgentSessionState["imageGenerationEnd"],
-  turns?: AgentSessionState["imageGenerationTurnEnds"],
-  starts?: AgentSessionState["imageGenerationTurnStarts"],
-  failureTimestamp?: AgentSessionState["imageGenerationFailureTimestamp"],
+  owner: ImageOwner,
 ): AgentChatMessage => {
   if (message.meta?.kind !== "image_generation") return message;
   const reason = resolveAgentImageGenerationSettlement(
-    {
-      sessionEnd: end,
-      turnEnds: turns,
-      turnStarts: starts,
-      sessionFailureTimestamp: failureTimestamp,
-    },
+    imageLifecycle(owner),
     {
       turnId: message.meta.turnId,
       timestamp: message.timestampIsApproximate ? undefined : message.timestamp,
@@ -46,13 +38,7 @@ export const settleImageGenerationMessage = (
 
 export const settleImageGenerationMessages = (session: ImageOwner): AgentSessionState["messages"] =>
   updateSessionMessagesByRole(session, "assistant", (message) =>
-    settleImageGenerationMessage(
-      message,
-      session.imageGenerationEnd,
-      session.imageGenerationTurnEnds,
-      session.imageGenerationTurnStarts,
-      session.imageGenerationFailureTimestamp,
-    ),
+    settleImageGenerationMessage(message, session),
   );
 
 export const recordImageGenerationEnd = (

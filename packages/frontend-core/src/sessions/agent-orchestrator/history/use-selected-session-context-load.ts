@@ -60,11 +60,7 @@ export const useSelectedSessionContextLoad = ({
   useEffect(() => {
     let isCurrentTarget = true;
     setLoadError(null);
-    if (stableTarget === null) {
-      return () => {
-        isCurrentTarget = false;
-      };
-    }
+    if (stableTarget === null) return;
     runOrchestratorSideEffect(
       "selected-session-context-load",
       loadAgentSessionContext(stableTarget),

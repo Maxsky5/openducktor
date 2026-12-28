@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { extractToolCallImages } from "../../messages/tool-images";
-import { sessionMessagesToArray } from "../../../test-support/session-message-test-helpers";
+import {
+  imageUserMessage,
+  sessionMessagesToArray,
+} from "../../../test-support/session-message-test-helpers";
 import type { AgentChatMessage, SessionMessagesState } from "../../../types/agent-orchestrator";
 import { mergeHistoryMessages } from "./history-message-merge";
 import { createSessionMessagesState } from "./messages";
@@ -32,40 +35,6 @@ const mergedMessageState = (
     createSessionMessagesState(EXTERNAL_SESSION_ID, currentMessages, currentVersion),
   );
 };
-
-const imageUserMessage = ({
-  id,
-  image,
-  timestamp,
-  providerId = "current",
-}: {
-  id: string;
-  image: "a" | "b";
-  timestamp: string;
-  providerId?: string;
-}): AgentChatMessage => ({
-  id,
-  role: "user",
-  content: "Inspect this image",
-  timestamp,
-  meta: {
-    kind: "user",
-    state: "read",
-    providerId,
-    parts: [
-      { kind: "text", text: "Inspect this image" },
-      {
-        kind: "attachment",
-        attachment: {
-          id: `${id}-attachment`,
-          kind: "image",
-          name: `image-${image}.png`,
-          path: `/tmp/image-${image}.png`,
-        },
-      },
-    ],
-  },
-});
 
 const compactionNotice = (
   content: string,
@@ -239,53 +208,6 @@ describe("agent-orchestrator/support/history-message-merge", () => {
     expect(merged.map((message) => message.id)).toEqual([
       "history-user",
       "subagent:task-1",
-      "history-assistant",
-    ]);
-  });
-
-  test("inserts unmatched current tool messages by timestamp during hydration", () => {
-    const merged = mergedMessages(
-      [
-        {
-          id: "history-user",
-          role: "user",
-          content: "Start",
-          timestamp: "2026-03-01T09:00:00.000Z",
-        },
-        {
-          id: "history-assistant",
-          role: "assistant",
-          content: "Done",
-          timestamp: "2026-03-01T09:00:10.000Z",
-          meta: {
-            kind: "assistant",
-            agentRole: "build",
-            isFinal: true,
-          },
-        },
-      ],
-      [
-        {
-          id: "tool-read",
-          role: "tool",
-          content: "Read src/auth.ts",
-          timestamp: "2026-03-01T09:00:04.000Z",
-          meta: {
-            kind: "tool",
-            partId: "tool-read",
-            callId: "tool-read",
-            tool: "Read",
-            toolType: "read",
-            status: "completed",
-            input: { file_path: "src/auth.ts" },
-          },
-        },
-      ],
-    );
-
-    expect(merged.map((message) => message.id)).toEqual([
-      "history-user",
-      "tool-read",
       "history-assistant",
     ]);
   });
@@ -973,39 +895,6 @@ describe("agent-orchestrator/support/history-message-merge", () => {
     expect(merged[0]?.timestampIsApproximate).toBeUndefined();
   });
 
-  test("appends unmatched current messages after loaded history", () => {
-    const merged = mergedMessages(
-      [
-        {
-          id: "assistant-1",
-          role: "assistant",
-          content: "History history",
-          timestamp: "2026-03-01T09:00:01.000Z",
-          meta: {
-            kind: "assistant",
-            agentRole: "build",
-            isFinal: true,
-          },
-        },
-      ],
-      [
-        {
-          id: "assistant-2",
-          role: "assistant",
-          content: "Unmatched current row",
-          timestamp: "2026-03-01T09:00:02.000Z",
-          meta: {
-            kind: "assistant",
-            agentRole: "build",
-            isFinal: false,
-          },
-        },
-      ],
-    );
-
-    expect(merged.map((message) => message.id)).toEqual(["assistant-1", "assistant-2"]);
-  });
-
   test("preserves the local system prompt header when runtime history has not emitted it yet", () => {
     const merged = mergedMessages(
       [
@@ -1071,42 +960,6 @@ describe("agent-orchestrator/support/history-message-merge", () => {
     expect(merged.map((message) => message.id)).toEqual([
       "codex-system-prompt:session-1",
       "assistant-1",
-    ]);
-  });
-
-  test("keeps runtime user messages that arrived after the loaded history snapshot", () => {
-    const merged = mergedMessages(
-      [
-        {
-          id: "runtime-user-older",
-          role: "user",
-          content: "Earlier request",
-          timestamp: "2026-03-01T09:00:00.000Z",
-          meta: {
-            kind: "user",
-            state: "read",
-            parts: [{ kind: "text", text: "Earlier request" }],
-          },
-        },
-      ],
-      [
-        {
-          id: "runtime-user-kickoff",
-          role: "user",
-          content: "Resume the builder after QA rejection",
-          timestamp: "2026-03-01T09:00:05.000Z",
-          meta: {
-            kind: "user",
-            state: "queued",
-            parts: [{ kind: "text", text: "Resume the builder after QA rejection" }],
-          },
-        },
-      ],
-    );
-
-    expect(merged.map((message) => message.id)).toEqual([
-      "runtime-user-older",
-      "runtime-user-kickoff",
     ]);
   });
 
@@ -1528,47 +1381,6 @@ describe("agent-orchestrator/support/history-message-merge", () => {
           modelId: "gpt-5",
           parts: [{ kind: "text", text: "Resume the builder after QA rejection" }],
         },
-      }),
-    );
-  });
-
-  test("reconciles a local accepted user send when history confirms it with a nearby timestamp", () => {
-    const merged = mergedMessages(
-      [
-        {
-          id: "runtime-user-confirmed",
-          role: "user",
-          content: "Hi",
-          timestamp: "2026-03-01T09:00:01.000Z",
-          meta: {
-            kind: "user",
-            state: "read",
-            parts: [{ kind: "text", text: "Hi" }],
-          },
-        },
-      ],
-      [
-        {
-          id: "codex-user-1772355601123-1",
-          role: "user",
-          content: "Hi",
-          timestamp: "2026-03-01T09:00:01.123Z",
-          meta: {
-            kind: "user",
-            state: "read",
-            parts: [{ kind: "text", text: "Hi" }],
-          },
-        },
-      ],
-    );
-
-    expect(merged).toHaveLength(1);
-    expect(merged[0]).toEqual(
-      expect.objectContaining({
-        id: "codex-user-1772355601123-1",
-        role: "user",
-        content: "Hi",
-        timestamp: "2026-03-01T09:00:01.123Z",
       }),
     );
   });

@@ -9,12 +9,7 @@ export type AssistantTurnTimingState = {
   previousAssistantCompletedAtMs?: number;
 };
 
-export type AssistantTurnDurationWindow = {
-  activityStartedAtMs?: number;
-  userAnchorAtMs?: number;
-  previousAssistantCompletedAtMs?: number;
-  completedAtMs: number;
-};
+export type AssistantTurnDurationWindow = AssistantTurnTimingState & { completedAtMs: number };
 
 // Turn timing runs for each message of a history read, so it checks numbers without a schema.
 const isFiniteTimestamp = (value: number | undefined): value is number => Number.isFinite(value);
@@ -64,10 +59,6 @@ export const resolveAssistantTurnDurationMs = ({
   previousAssistantCompletedAtMs,
   completedAtMs,
 }: AssistantTurnDurationWindow): number | undefined => {
-  if (!isFiniteTimestamp(completedAtMs)) {
-    return undefined;
-  }
-
   const boundedUserAnchorAtMs = resolveBoundedUserAnchorAtMs({
     userAnchorAtMs,
     previousAssistantCompletedAtMs,
@@ -76,55 +67,23 @@ export const resolveAssistantTurnDurationMs = ({
   const startedAtMs = isFiniteTimestamp(activityStartedAtMs)
     ? Math.max(activityStartedAtMs, boundedUserAnchorAtMs ?? activityStartedAtMs)
     : boundedUserAnchorAtMs;
-  if (!isFiniteTimestamp(startedAtMs)) {
-    return undefined;
-  }
-  if (completedAtMs < startedAtMs) {
+  if (startedAtMs === undefined || completedAtMs < startedAtMs) {
     return undefined;
   }
 
-  return Math.max(0, completedAtMs - startedAtMs);
-};
-
-const readPartActivityStartedAtMs = (part: AgentStreamPart): number | undefined => {
-  if (part.kind === "tool" || part.kind === "subagent") {
-    return part.startedAtMs;
-  }
-
-  return undefined;
+  return completedAtMs - startedAtMs;
 };
 
 export const readAssistantActivityStartedAtMsFromParts = (
   parts: AgentStreamPart[],
-  fallbackTimestampMs?: number,
 ): number | undefined => {
   let activityStartedAtMs: number | undefined;
-  let hasAssistantOwnedPart = false;
-
   for (const part of parts) {
-    if (
-      part.kind !== "text" &&
-      part.kind !== "reasoning" &&
-      part.kind !== "tool" &&
-      part.kind !== "subagent"
-    ) {
-      continue;
+    if (part.kind === "tool" || part.kind === "subagent") {
+      activityStartedAtMs = mergeTurnActivityTimestamp(activityStartedAtMs, part.startedAtMs);
     }
-
-    hasAssistantOwnedPart = true;
-    activityStartedAtMs = mergeTurnActivityTimestamp(
-      activityStartedAtMs,
-      readPartActivityStartedAtMs(part),
-    );
   }
-
-  if (isFiniteTimestamp(activityStartedAtMs)) {
-    return activityStartedAtMs;
-  }
-
-  return hasAssistantOwnedPart && isFiniteTimestamp(fallbackTimestampMs)
-    ? fallbackTimestampMs
-    : undefined;
+  return activityStartedAtMs;
 };
 
 const readChatMessageTimestampMs = (message: AgentChatMessage): number | undefined =>

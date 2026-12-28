@@ -1,8 +1,11 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { AgentSessionHistoryMessage, LoadAgentSessionHistoryInput } from "@openducktor/core";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import type { AgentSessionLiveEnvelope, AgentSessionLiveSnapshot } from "@openducktor/contracts";
-import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
+import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
+import {
+  createLiveSessionSnapshot,
+  createLiveSnapshotEnvelope,
+} from "../test-support/agent-session-live-fixture";
 import { getSessionHistoryFreshnessTracker } from "./agent-session-history-freshness-tracker";
 import { agentSessionHistoryQueryKeys, sessionHistoryQueryOptions } from "./agent-session-history";
 import { TEST_RUNNER_ID, testRunnerWorkspace } from "../test-support/runner-fixture";
@@ -34,15 +37,7 @@ const historyMessageFixture: AgentSessionHistoryMessage = {
 };
 
 describe("agent session history queries", () => {
-  const snapshot: AgentSessionLiveSnapshot = {
-    ref: sessionRefFixture,
-    activity: "idle",
-    title: "Chat",
-    startedAt: "2026-02-22T12:00:00.000Z",
-    pendingApprovals: [],
-    pendingQuestions: [],
-    contextUsage: null,
-  };
+  const snapshot = createLiveSessionSnapshot(sessionRefFixture);
 
   test("reuses current history on reopen and reads again after activity, a gap, or observation teardown", async () => {
     const client = new QueryClient();

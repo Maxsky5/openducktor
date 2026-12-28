@@ -6,33 +6,22 @@ import {
   createAgentActivitySnapshot,
   createEmptyAgentActivitySnapshot,
 } from "./agent-session-snapshots";
-import { createSessionMessagesState } from "./agent-orchestrator/support/messages";
 import { createAgentSessionsStore } from "./agent-sessions-store";
-import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
+import { createAgentSessionFixture } from "../test-support/shared-test-fixtures";
 
-const session = (overrides: Partial<AgentSessionState> = {}): AgentSessionState => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: "session-1",
-  sessionAssociation: {
-    kind: "workflow",
-    workspaceId: "workspace-1",
-    taskId: "task-1",
-    role: "build",
-  },
-  runtimeKind: "codex",
-  status: "running",
-  runtimeStatusMessage: null,
-  startedAt: "2026-08-15T10:00:00.000Z",
-  workingDirectory: "/repo/worktree",
-  livePresence: "unobserved",
-  historyLoadState: "loaded",
-  messages: createSessionMessagesState("session-1"),
-  contextUsage: null,
-  pendingApprovals: [],
-  pendingQuestions: [],
-  selectedModel: null,
-  ...overrides,
-});
+const session = (overrides: Partial<AgentSessionState> = {}) =>
+  createAgentSessionFixture({
+    externalSessionId: "session-1",
+    sessionAssociation: {
+      kind: "workflow",
+      workspaceId: "workspace-1",
+      taskId: "task-1",
+      role: "build",
+    },
+    runtimeKind: "codex",
+    status: "running",
+    ...overrides,
+  });
 
 describe("createAgentActivitySnapshot", () => {
   test.each(["workflow", "repository"] as const)(

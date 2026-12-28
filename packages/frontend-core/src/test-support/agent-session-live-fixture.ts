@@ -1,6 +1,8 @@
 import { TEST_RUNNER_ID } from "./runner-fixture";
 import type {
   AgentSessionLiveEnvelope,
+  AgentSessionLiveRef,
+  AgentSessionLiveSnapshot,
   AgentSessionLiveSnapshotEnvelope,
   RunnerWorkspaceRef,
 } from "@openducktor/contracts";
@@ -23,6 +25,20 @@ export const createLiveSnapshotEnvelope = ({
   ...rest,
 });
 
+/** One idle live session without pending input. */
+export const createLiveSessionSnapshot = (
+  ref: AgentSessionLiveRef,
+  overrides: Partial<AgentSessionLiveSnapshot> = {},
+): AgentSessionLiveSnapshot => ({
+  ref,
+  activity: "idle",
+  title: "Session",
+  startedAt: "2026-07-16T08:00:00.000Z",
+  pendingApprovals: [],
+  pendingQuestions: [],
+  contextUsage: null,
+  ...overrides,
+});
 type LiveStream = RunnerWorkspaceRef & { emit: (event: AgentSessionLiveEnvelope) => void };
 
 /** Keep each subscription until the client releases it, including overlapping ones. */

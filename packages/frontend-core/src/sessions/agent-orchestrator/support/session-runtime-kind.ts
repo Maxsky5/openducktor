@@ -1,54 +1,26 @@
-import {
-  type AgentSessionRecord,
-  type RuntimeKind,
-  runtimeKindSchema,
-} from "@openducktor/contracts";
+import type { AgentSessionRecord, RuntimeKind } from "@openducktor/contracts";
 import type { AgentModelSelection } from "@openducktor/core";
 
-const readRuntimeKind = (
-  runtimeKind: RuntimeKind | string | null | undefined,
-  missingMessage: string,
-): RuntimeKind => {
-  if (!runtimeKind) {
-    throw new Error(missingMessage);
-  }
-
-  const parsed = runtimeKindSchema.safeParse(runtimeKind);
-  if (!parsed.success) {
-    throw new Error(`Unsupported runtime kind '${runtimeKind}'.`);
-  }
-
-  return parsed.data;
-};
-
-const requireRuntimeKindMatch = (
-  runtimeKind: RuntimeKind,
-  sessionRuntimeKind: RuntimeKind,
-  message: string,
-): RuntimeKind => {
-  if (runtimeKind !== sessionRuntimeKind) {
-    throw new Error(message);
-  }
-
-  return runtimeKind;
-};
-
-export const readPersistedSessionRuntimeKind = ({
-  externalSessionId,
-  runtimeKind,
-}: Pick<AgentSessionRecord, "externalSessionId" | "runtimeKind">): RuntimeKind =>
-  readRuntimeKind(runtimeKind, `Persisted session '${externalSessionId}' is missing runtime kind.`);
-
-export const readSelectedModelRuntimeKind = (
+/**
+ * The selected model as a session record stores it, with its runtime kind. A model without a
+ * profile gets the profile of its session when that is not the default one.
+ */
+export const toRecordSelectedModel = (
   sessionDescription: string,
-  sessionRuntimeKind: RuntimeKind,
-  selectedModel: Pick<AgentModelSelection, "runtimeKind">,
-): RuntimeKind =>
-  requireRuntimeKindMatch(
-    readRuntimeKind(
-      selectedModel.runtimeKind,
-      `${sessionDescription} selected model is missing runtime kind.`,
-    ),
-    sessionRuntimeKind,
-    `${sessionDescription} selected model runtime kind does not match session runtime kind.`,
-  );
+  { runtimeKind, runtimeProfileId }: { runtimeKind: RuntimeKind; runtimeProfileId: string },
+  model: AgentModelSelection,
+): NonNullable<AgentSessionRecord["selectedModel"]> => {
+  if (!model.runtimeKind) {
+    throw new Error(`${sessionDescription} selected model is missing runtime kind.`);
+  }
+  if (model.runtimeKind !== runtimeKind) {
+    throw new Error(
+      `${sessionDescription} selected model runtime kind does not match session runtime kind.`,
+    );
+  }
+  const selection = { ...model, runtimeKind };
+  if (model.runtimeProfileId === undefined && runtimeProfileId !== runtimeKind) {
+    selection.runtimeProfileId = runtimeProfileId;
+  }
+  return selection;
+};

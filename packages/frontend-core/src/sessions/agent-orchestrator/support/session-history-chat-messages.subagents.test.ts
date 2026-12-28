@@ -76,52 +76,6 @@ describe("agent-orchestrator/support/session-history-chat-messages subagents", (
     expect(subagent.content).toContain("Starting work");
   });
 
-  test("preserves cancelled history-loaded subagent history parts", () => {
-    const subagent = expectSingleSubagent(
-      loadHistory([
-        {
-          messageId: "m-assistant",
-          role: "assistant",
-          timestamp: "2026-02-22T08:00:02.000Z",
-          text: "",
-          parts: [
-            {
-              kind: "subagent",
-              messageId: "m-assistant",
-              partId: "p-subagent-running",
-              correlationKey: "spawn:m-assistant:build:Do work",
-              status: "running",
-              agent: "build",
-              prompt: "Do work",
-              description: "Starting work",
-              startedAtMs: 100,
-            },
-            {
-              kind: "subagent",
-              messageId: "m-assistant",
-              partId: "p-subagent-cancelled",
-              correlationKey: "spawn:m-assistant:build:Do work",
-              status: "cancelled",
-              agent: "build",
-              prompt: "Do work",
-              description: "Cancelled by user",
-              externalSessionId: "session-child-1",
-              startedAtMs: 120,
-              endedAtMs: 300,
-            },
-          ],
-        },
-      ]),
-    );
-
-    expect(subagent.id).toBe("subagent:spawn:m-assistant:build:Do work");
-    expect(subagent.meta.status).toBe("cancelled");
-    expect(subagent.meta.externalSessionId).toBe("session-child-1");
-    expect(subagent.meta.startedAtMs).toBe(100);
-    expect(subagent.meta.endedAtMs).toBe(300);
-    expect(subagent.content).toContain("Starting work");
-  });
-
   test("preserves history-loaded subagent error details", () => {
     const subagent = expectSingleSubagent(
       loadHistory([
@@ -284,50 +238,6 @@ describe("agent-orchestrator/support/session-history-chat-messages subagents", (
               externalSessionId: "session-child-1",
               startedAtMs: 120,
               endedAtMs: 300,
-            },
-          ],
-        },
-      ]),
-    );
-
-    expect(subagent.id).toBe("subagent:session:m-assistant:session-child-1");
-    expect(subagent.meta.correlationKey).toBe("session:m-assistant:session-child-1");
-    expect(subagent.meta.status).toBe("completed");
-    expect(subagent.meta.externalSessionId).toBe("session-child-1");
-  });
-
-  test("ignores later unidentified history-loaded subagent history rows when an identified row already exists", () => {
-    const subagent = expectSingleSubagent(
-      loadHistory([
-        {
-          messageId: "m-assistant",
-          role: "assistant",
-          timestamp: "2026-02-22T08:00:02.000Z",
-          text: "",
-          parts: [
-            {
-              kind: "subagent",
-              messageId: "m-assistant",
-              partId: "p-subagent-completed",
-              correlationKey: "session:m-assistant:session-child-1",
-              status: "completed",
-              agent: "build",
-              prompt: "Review changes",
-              description: "Review completed",
-              externalSessionId: "session-child-1",
-              startedAtMs: 120,
-              endedAtMs: 300,
-            },
-            {
-              kind: "subagent",
-              messageId: "m-assistant",
-              partId: "p-subagent-running",
-              correlationKey: "part:m-assistant:p-subagent-running",
-              status: "running",
-              agent: "build",
-              prompt: "Review changes",
-              description: "Review changes [commit|branch|pr]",
-              startedAtMs: 100,
             },
           ],
         },

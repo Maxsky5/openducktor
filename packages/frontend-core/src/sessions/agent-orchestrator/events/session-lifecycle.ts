@@ -6,7 +6,7 @@ import type {
   AgentChatMessageMeta,
   AgentSessionState,
 } from "../../../types/agent-orchestrator";
-import { settleDanglingTodoToolMessages, settleStoppedToolMessages } from "../agent-tool-messages";
+import { settleDanglingTodoToolMessages, settleUserStopMessages } from "../agent-tool-messages";
 import { toAssistantMessageMeta } from "../support/assistant-meta";
 import { closeBackgroundQuestions } from "../support/background-questions";
 import {
@@ -28,7 +28,6 @@ import {
   buildSessionErrorNoticeMessage,
   buildSessionInterruptedNoticeMessage,
   buildTurnWarningNoticeMessage,
-  buildUserStoppedNoticeMessage,
   removeRunningSessionCompactionNotices,
   USER_STOPPED_NOTICE,
 } from "../support/session-notice-messages";
@@ -301,20 +300,6 @@ export const handleSessionCompactionStarted = (
     ),
   }));
 };
-
-// A user stop ends the turn, so every tool call that still runs ends with the stop reason.
-const settleUserStopMessages = (
-  session: Pick<AgentSessionState, "externalSessionId" | "messages">,
-  timestamp: string,
-  stopReason: string,
-) =>
-  appendSessionMessage(
-    {
-      externalSessionId: session.externalSessionId,
-      messages: settleStoppedToolMessages(session, timestamp, stopReason),
-    },
-    buildUserStoppedNoticeMessage(timestamp),
-  );
 
 export const handleSessionError = (
   context: SessionEventContext,

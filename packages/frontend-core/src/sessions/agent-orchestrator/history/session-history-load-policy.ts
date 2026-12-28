@@ -17,7 +17,7 @@ export const claimSessionHistoryLoad = (session: AgentSessionState): AgentSessio
   if (
     session.historyLoadState === "loading" ||
     session.historyLoadState === "refreshing" ||
-    (session.historyLoadState === "loaded" && session.historyLoadFailure == null)
+    session.historyLoadState === "loaded"
   ) {
     return null;
   }

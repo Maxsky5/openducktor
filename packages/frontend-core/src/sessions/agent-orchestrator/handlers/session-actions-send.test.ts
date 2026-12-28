@@ -17,11 +17,11 @@ import {
   listenToAgentSessionEvents,
   type SessionEventAdapter,
 } from "../events/session-events-test-harness";
+import { createSessionTurnState } from "../support/session-turn-state";
 import {
   buildSession,
   createSessionActions,
   createSessionsRef,
-  createSessionTurnStateFixture,
   getSession,
 } from "./session-actions.test-helpers";
 import { createOpenCodeAgentEngineTestAdapter } from "./opencode-agent-engine.test-support";
@@ -110,12 +110,12 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
     const sessionsRef = createSessionsRef([buildSession({ status: "idle" })]);
     const messagesBeforeSend = getSession(sessionsRef).messages;
     const sessionKey = agentSessionIdentityKey(getSession(sessionsRef));
-    const sessionTurnState = createSessionTurnStateFixture();
+    const sessionTurnState = createSessionTurnState();
     const actions = createSessionActions({
       adapter,
       sessionsRef,
       messageQueues,
-      sessionTurnState: sessionTurnState.sessionTurnState,
+      sessionTurnState,
     });
 
     // The frontend does not predict the queue. The host answer decides the outcome.
@@ -138,9 +138,7 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       pendingUserMessageStartedAt: undefined,
     });
     expect(getSession(sessionsRef).messages).toBe(messagesBeforeSend);
-    expect(
-      sessionTurnState.assistantTurnTiming.readTurnUserMessageStartedAtMs(sessionKey),
-    ).toBeUndefined();
+    expect(sessionTurnState.timing.readTurnUserMessageStartedAtMs(sessionKey)).toBeUndefined();
   });
 
   test("starts a steer on an idle session", async () => {
@@ -799,13 +797,13 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
 
     const sessionsRef = createSessionsRef([buildSession({ status: "idle" })]);
     const sessionKey = agentSessionIdentityKey(getSession(sessionsRef));
-    const sessionTurnState = createSessionTurnStateFixture();
-    sessionTurnState.assistantTurnTiming.recordTurnUserMessageTimestamp(sessionKey, 1);
+    const sessionTurnState = createSessionTurnState();
+    sessionTurnState.timing.recordTurnUserMessageTimestamp(sessionKey, 1);
 
     const actions = createSessionActions({
       adapter,
       sessionsRef,
-      sessionTurnState: sessionTurnState.sessionTurnState,
+      sessionTurnState,
     });
 
     await expect(
@@ -822,10 +820,8 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       reason: "session_error",
       title: "Error",
     });
-    expect(
-      sessionTurnState.assistantTurnTiming.readTurnUserMessageStartedAtMs(sessionKey),
-    ).toBeUndefined();
-    expect(sessionTurnState.turnMetadata.readModel(sessionKey)).toBeUndefined();
+    expect(sessionTurnState.timing.readTurnUserMessageStartedAtMs(sessionKey)).toBeUndefined();
+    expect(sessionTurnState.metadata.readModel(sessionKey)).toBeUndefined();
   });
 
   test("preserves active turn transcript and timing for busy queued sends", async () => {
@@ -852,8 +848,8 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
     const messagesBeforeSend = getSession(sessionsRef).messages;
     let recordUserAnchorCalls = 0;
     const sessionKey = agentSessionIdentityKey(getSession(sessionsRef));
-    const sessionTurnState = createSessionTurnStateFixture();
-    sessionTurnState.turnMetadata.recordModel(sessionKey, {
+    const sessionTurnState = createSessionTurnState();
+    sessionTurnState.metadata.recordModel(sessionKey, {
       runtimeKind: "opencode",
       providerId: "openai",
       modelId: "gpt-5",
@@ -863,9 +859,9 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       adapter,
       sessionsRef,
       sessionTurnState: {
-        ...sessionTurnState.sessionTurnState,
+        ...sessionTurnState,
         timing: {
-          ...sessionTurnState.sessionTurnState.timing,
+          ...sessionTurnState.timing,
           recordTurnUserMessageTimestamp: () => {
             recordUserAnchorCalls += 1;
             return 1234;
@@ -890,7 +886,7 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       }),
     ]);
     expect(recordUserAnchorCalls).toBe(0);
-    expect(sessionTurnState.turnMetadata.readModel(sessionKey)?.modelId).toBe("gpt-5");
+    expect(sessionTurnState.metadata.readModel(sessionKey)?.modelId).toBe("gpt-5");
   });
 
   test("keeps the active turn running when a busy queued send fails", async () => {
@@ -907,8 +903,8 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
     const messagesBeforeSend = getSession(sessionsRef).messages;
     let recordUserAnchorCalls = 0;
     const sessionKey = agentSessionIdentityKey(getSession(sessionsRef));
-    const sessionTurnState = createSessionTurnStateFixture();
-    sessionTurnState.turnMetadata.recordModel(sessionKey, {
+    const sessionTurnState = createSessionTurnState();
+    sessionTurnState.metadata.recordModel(sessionKey, {
       runtimeKind: "opencode",
       providerId: "openai",
       modelId: "gpt-5",
@@ -918,9 +914,9 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       adapter,
       sessionsRef,
       sessionTurnState: {
-        ...sessionTurnState.sessionTurnState,
+        ...sessionTurnState,
         timing: {
-          ...sessionTurnState.sessionTurnState.timing,
+          ...sessionTurnState.timing,
           recordTurnUserMessageTimestamp: () => {
             recordUserAnchorCalls += 1;
             return 1234;
@@ -954,6 +950,6 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       title: "Error",
     });
     expect(recordUserAnchorCalls).toBe(0);
-    expect(sessionTurnState.turnMetadata.readModel(sessionKey)?.modelId).toBe("gpt-5");
+    expect(sessionTurnState.metadata.readModel(sessionKey)?.modelId).toBe("gpt-5");
   });
 });

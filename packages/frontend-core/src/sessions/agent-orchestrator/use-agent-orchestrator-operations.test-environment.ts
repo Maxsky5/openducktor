@@ -37,7 +37,6 @@ export const setupOrchestratorOperationsTestEnvironment =
       client: {
         workspaceSessionListActive: async () => [],
         tasksListAll: async () => [createWireTaskCardFixture({ id: "task-1" })],
-        taskWorktreeGet: async () => ({ workingDirectory: "/tmp/repo/worktree" }),
         workspaceGetRepoConfig: async () => repoConfig,
         workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
       },

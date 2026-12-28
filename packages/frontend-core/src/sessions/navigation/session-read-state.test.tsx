@@ -2,7 +2,6 @@ import "../../test-support/dom-environment";
 import { afterEach, expect, test } from "bun:test";
 import type {
   AgentSessionLiveEnvelope,
-  AgentSessionLiveSnapshot,
   AgentSessionRecord,
   WorkspaceSession,
 } from "@openducktor/contracts";
@@ -16,7 +15,10 @@ import type { AppVisibility } from "../../platform/app-visibility";
 import { updateSessionSnooze } from "../../queries/session-snoozes";
 import { workspaceSessionQueryKeys } from "../../queries/workspace-sessions";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
-import { createLiveSnapshotEnvelope } from "../../test-support/agent-session-live-fixture";
+import {
+  createLiveSessionSnapshot,
+  createLiveSnapshotEnvelope,
+} from "../../test-support/agent-session-live-fixture";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import { WorkspaceActivityContext } from "../../workspace-activity/workspace-activity-context";
 import { createWorkspaceActivityObserver } from "../../workspace-activity/workspace-activity-observer";
@@ -44,15 +46,10 @@ const target: SessionNavigationTarget = {
   workspaceId: "alpha",
   sessionId: "chat",
 };
-const idleSession: AgentSessionLiveSnapshot = {
-  ref: { workspaceId: "alpha", ...identity },
-  activity: "idle",
-  title: "Chat",
-  startedAt: new Date(1000).toISOString(),
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-};
+const idleSession = createLiveSessionSnapshot(
+  { workspaceId: "alpha", ...identity },
+  { startedAt: new Date(1000).toISOString() },
+);
 
 const observers: ReturnType<typeof createWorkspaceActivityObserver>[] = [];
 afterEach(() => {

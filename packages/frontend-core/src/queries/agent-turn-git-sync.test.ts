@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import type { AgentSessionLiveEnvelope, AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import { QueryClient, type QueryKey, QueryObserver } from "@tanstack/react-query";
-import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
+import {
+  createLiveSessionSnapshot,
+  createLiveSnapshotEnvelope,
+} from "../test-support/agent-session-live-fixture";
 import { createTestClientConnection } from "../test-support/test-client-connection";
 import { createAgentTurnGitSync, TOOL_CHANGE_SETTLE_MS } from "./agent-turn-git-sync";
 import { workspaceFilePreviewQueryOptions } from "./filesystem";
@@ -15,21 +18,17 @@ const OTHER = "/repo/.worktrees/task-2";
 const session = (
   activity: AgentSessionLiveSnapshot["activity"],
   workingDirectory = WORKTREE,
-): AgentSessionLiveSnapshot => ({
-  ref: {
-    runnerId: REPO.runnerId,
-    workspaceId: REPO.workspaceId,
-    runtimeKind: "codex",
-    workingDirectory,
-    externalSessionId: "s-1",
-  },
-  activity,
-  title: "Build",
-  startedAt: "2026-10-14T08:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-});
+): AgentSessionLiveSnapshot =>
+  createLiveSessionSnapshot(
+    {
+      runnerId: REPO.runnerId,
+      workspaceId: REPO.workspaceId,
+      runtimeKind: "codex",
+      workingDirectory,
+      externalSessionId: "s-1",
+    },
+    { activity },
+  );
 
 const otherRef = { ...session("idle", OTHER).ref, externalSessionId: "s-2" };
 

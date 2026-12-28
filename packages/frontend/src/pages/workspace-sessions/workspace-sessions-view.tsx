@@ -47,10 +47,7 @@ import {
   OnSessionViewHide,
   WhileSessionViewShown,
 } from "@/features/session-navigation/session-view-visibility";
-import {
-  workspaceSessionIdentity,
-  workspaceSessionWorkingDirectory,
-} from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
+import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
   useArchiveWorkspaceSession,
@@ -91,7 +88,6 @@ import type { SessionMcpControlProps } from "@/components/features/agents/sessio
 import { useSavedDraftMcpOverrides } from "@openducktor/frontend-core/session-mcp/use-saved-draft-mcp-overrides";
 import { useSelectedSessionContextUsage } from "@openducktor/frontend-core/sessions/composer/context-usage/use-selected-session-context-usage";
 import { useAgentSessionField } from "@openducktor/frontend-core/sessions/session-store-hooks";
-import type { AgentSessionContextUsage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useWorkspaceSessionStartupPending } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
 import { toast } from "sonner";
 import { WorkspaceSessionPullRequestMergeChoice } from "./workspace-session-pull-request-merge-choice";
@@ -717,25 +713,6 @@ const WorkspaceSessionActiveContent = memo(function WorkspaceSessionActiveConten
   );
 });
 
-const resolveWorkspaceSessionContextUsage = (
-  resolvedContextUsage: ReturnType<typeof useSelectedSessionContextUsage>,
-  sessionContextUsage: AgentSessionContextUsage | null | undefined,
-) => {
-  if (resolvedContextUsage) {
-    return {
-      totalTokens: resolvedContextUsage.totalTokens,
-      contextWindow: resolvedContextUsage.contextWindow,
-      outputLimit: resolvedContextUsage.outputLimit,
-    };
-  }
-  if (!sessionContextUsage) return null;
-  return {
-    totalTokens: sessionContextUsage.totalTokens,
-    contextWindow: sessionContextUsage.contextWindow,
-    outputLimit: sessionContextUsage.outputLimit,
-  };
-};
-
 const findCatalogModelEntry = (
   catalog: ReturnType<typeof useCachedRuntimeModelCatalog>,
   selectedModel: { readonly providerId: string; readonly modelId: string } | null | undefined,
@@ -773,7 +750,7 @@ const WorkspaceSessionDetails = memo(function WorkspaceSessionDetails({
     disabled: identity !== null || record.archivedAt !== null || isStartupPending,
     onSaveError: reportSaveError,
   });
-  const workingDirectory = workspaceSessionWorkingDirectory(workspace, record);
+  const { workingDirectory } = record.executionTarget;
   const checkout = useWorkspaceCheckout(workspace, record.runnerId);
   const isWorktree = record.executionTarget.kind === "local_worktree";
   const fallbackBranch =
@@ -797,7 +774,7 @@ const WorkspaceSessionDetails = memo(function WorkspaceSessionDetails({
     catalog,
     selectedModelEntry,
   });
-  const usage = resolveWorkspaceSessionContextUsage(resolvedContextUsage, sessionContextUsage);
+  const usage = resolvedContextUsage ?? sessionContextUsage;
   const totalTokens = usage?.totalTokens;
   const contextWindow = usage?.contextWindow;
   const outputLimit = usage?.outputLimit;
@@ -824,7 +801,7 @@ const WorkspaceSessionDetails = memo(function WorkspaceSessionDetails({
     workspace: checkout,
     runtimeKind: record.runtimeKind,
     runtimeProfileId: record.runtimeProfileId,
-    target: { workingDirectory: record.executionTarget.workingDirectory },
+    target: { workingDirectory },
     overrides: draftMcp.overrides,
     onChangeOverrides: (next) => {
       void draftMcp.saveDraftMcpServers(next).catch(() => undefined);

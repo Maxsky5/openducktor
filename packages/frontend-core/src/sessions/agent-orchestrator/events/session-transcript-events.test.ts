@@ -3,7 +3,7 @@ import {
   sessionMessagesToArray,
   lastSessionMessageForTest,
 } from "../../../test-support/session-message-test-helpers";
-import { applyLoadedSessionHistory } from "../support/session-history-chat-messages";
+import { applyLoadedSessionHistory } from "../support/session-history-page-messages";
 import {
   buildSession,
   createSessionsRef,

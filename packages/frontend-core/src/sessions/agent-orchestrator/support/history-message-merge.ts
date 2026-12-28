@@ -162,23 +162,6 @@ export const mergeHistoryMessages = (
   return createSessionMessagesState(externalSessionId, resultMessages, currentMessages.version + 1);
 };
 
-const mergeReasoningMessages = (
-  loadedMessage: AgentChatMessage,
-  currentMessage: AgentChatMessage,
-): AgentChatMessage => {
-  if (loadedMessage.meta?.kind !== "reasoning" || currentMessage.meta?.kind !== "reasoning") {
-    return currentMessage;
-  }
-  if (currentMessage.meta.completed && !loadedMessage.meta.completed) {
-    return currentMessage;
-  }
-  if (!currentMessage.meta.completed && !loadedMessage.meta.completed) {
-    return currentMessage;
-  }
-
-  return applyPreferredMessageTimestamp(loadedMessage, loadedMessage, currentMessage);
-};
-
 const sameIdCurrentMessageOrEmpty = (
   currentMessage: AgentChatMessage | undefined,
   absorbedCurrentMessageIds: ReadonlySet<string>,
@@ -291,54 +274,6 @@ const buildCurrentMessageIndex = (currentOwner: SessionMessageOwner): CurrentMes
   return index;
 };
 
-const mergeIndexedMessagesByDescendingIndex = (
-  left: readonly IndexedCurrentMessage[],
-  right: readonly IndexedCurrentMessage[],
-): IndexedCurrentMessage[] => {
-  if (left.length === 0) {
-    return right.length === 0 ? [] : [...right];
-  }
-  if (right.length === 0) {
-    return [...left];
-  }
-
-  const merged: IndexedCurrentMessage[] = [];
-  let leftIndex = 0;
-  let rightIndex = 0;
-  while (leftIndex < left.length && rightIndex < right.length) {
-    const leftEntry = left[leftIndex];
-    const rightEntry = right[rightIndex];
-    if (!leftEntry) {
-      leftIndex += 1;
-      continue;
-    }
-    if (!rightEntry) {
-      rightIndex += 1;
-      continue;
-    }
-    if (leftEntry.index >= rightEntry.index) {
-      merged.push(leftEntry);
-      leftIndex += 1;
-    } else {
-      merged.push(rightEntry);
-      rightIndex += 1;
-    }
-  }
-  for (; leftIndex < left.length; leftIndex += 1) {
-    const entry = left[leftIndex];
-    if (entry) {
-      merged.push(entry);
-    }
-  }
-  for (; rightIndex < right.length; rightIndex += 1) {
-    const entry = right[rightIndex];
-    if (entry) {
-      merged.push(entry);
-    }
-  }
-  return merged;
-};
-
 /**
  * Match the live row by source message id: a live assistant row can be keyed by a text
  * part id, while the hydrated whole-message row uses the runtime message id. Loaded part
@@ -386,10 +321,10 @@ const findMatchingCurrentToolMessages = ({
   if (keys === null) {
     return matches;
   }
-  const candidates = mergeIndexedMessagesByDescendingIndex(
-    keys.callId.length > 0 ? (currentIndex.toolMessagesByCallId.get(keys.callId) ?? []) : [],
-    keys.partKey !== null ? (currentIndex.toolMessagesByPartKey.get(keys.partKey) ?? []) : [],
-  );
+  const candidates = [
+    ...(currentIndex.toolMessagesByCallId.get(keys.callId) ?? []),
+    ...(keys.partKey === null ? [] : (currentIndex.toolMessagesByPartKey.get(keys.partKey) ?? [])),
+  ].sort((left, right) => right.index - left.index);
   for (const candidate of candidates) {
     if (seenIds.has(candidate.message.id) || absorbedCurrentMessageIds.has(candidate.message.id)) {
       continue;
@@ -411,11 +346,6 @@ const isUserMessage = (
 
 const LOCAL_ACCEPTED_USER_CONFIRMATION_WINDOW_MS = 10_000;
 
-const userMessageTimestampMs = (timestamp: string): number | null => {
-  const parsed = Date.parse(timestamp);
-  return Number.isNaN(parsed) ? null : parsed;
-};
-
 export const confirmsLocalAcceptedUserMessage = (
   loadedMessage: AgentChatMessage,
   currentMessage: AgentChatMessage,
@@ -431,8 +361,8 @@ export const confirmsLocalAcceptedUserMessage = (
     return null;
   }
 
-  const loadedTimestampMs = userMessageTimestampMs(loadedMessage.timestamp);
-  const currentTimestampMs = userMessageTimestampMs(currentMessage.timestamp);
+  const loadedTimestampMs = messageTimestampMs(loadedMessage);
+  const currentTimestampMs = messageTimestampMs(currentMessage);
   if (loadedTimestampMs === null || currentTimestampMs === null) {
     return null;
   }
@@ -568,12 +498,7 @@ const mergeSameMessageId = (
     return loadedMessage;
   }
 
-  if (
-    loadedMessage.role === "user" &&
-    loadedMessage.meta?.kind === "user" &&
-    currentMessage.role === "user" &&
-    currentMessage.meta?.kind === "user"
-  ) {
+  if (isUserMessage(loadedMessage) && isUserMessage(currentMessage)) {
     const parts = currentMessage.meta.parts ?? loadedMessage.meta.parts;
     const meta: Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "user" }> = {
       ...currentMessage.meta,
@@ -635,7 +560,9 @@ const mergeSameMessageId = (
   }
 
   if (loadedMessage.meta?.kind === "reasoning" && currentMessage.meta?.kind === "reasoning") {
-    return mergeReasoningMessages(loadedMessage, currentMessage);
+    return loadedMessage.meta.completed
+      ? applyPreferredMessageTimestamp(loadedMessage, loadedMessage, currentMessage)
+      : currentMessage;
   }
 
   if (loadedMessage.meta?.kind === "tool" && currentMessage.meta?.kind === "tool") {
@@ -648,40 +575,18 @@ const mergeSameMessageId = (
 type OrderedIncomingMessage = {
   message: AgentChatMessage;
   timestampMs: number | null;
-  order: number;
 };
 
 const timestampSortValue = (timestampMs: number | null): number =>
   timestampMs ?? Number.NEGATIVE_INFINITY;
 
-const compareIncomingMessages = (
-  left: OrderedIncomingMessage,
-  right: OrderedIncomingMessage,
-): number => {
-  const difference = timestampSortValue(left.timestampMs) - timestampSortValue(right.timestampMs);
-  return difference === 0 ? left.order - right.order : difference;
-};
-
-const isOrderedByTimestamp = (messages: readonly OrderedIncomingMessage[]): boolean => {
-  for (let index = 1; index < messages.length; index += 1) {
-    const previous = messages[index - 1];
-    const current = messages[index];
-    if (previous && current && compareIncomingMessages(previous, current) > 0) {
-      return false;
-    }
-  }
-  return true;
-};
-
 /**
  * Merge the current messages that the loaded history does not cover into the
- * merged list with one ordered pass. The previous implementation searched and
- * spliced the merged list for every message, which is quadratic and blocks the
- * renderer on long sessions.
+ * merged list with one ordered pass. A search and splice of the merged list for
+ * every message is quadratic and blocks the renderer on long sessions.
  *
- * A message without a usable timestamp has no place in the order. The previous
- * implementation appended such a message after the merged list as it stood, so
- * it stays after every message that is not newer than the list at that point.
+ * A message without a usable timestamp has no place in the order. It takes the
+ * highest timestamp seen so far, so it stays after the messages before it.
  */
 const mergeUnmatchedCurrentMessages = (
   mergedMessages: readonly AgentChatMessage[],
@@ -701,20 +606,20 @@ const mergeUnmatchedCurrentMessages = (
   }
 
   const incoming: OrderedIncomingMessage[] = [];
-  for (const [order, message] of currentMessages.entries()) {
+  for (const message of currentMessages) {
     const timestampMs = messageTimestampMs(message);
     if (timestampMs === null) {
-      incoming.push({ message, timestampMs: highestMergedTimestampMs, order });
+      incoming.push({ message, timestampMs: highestMergedTimestampMs });
       continue;
     }
     if (highestMergedTimestampMs === null || timestampMs >= highestMergedTimestampMs) {
       highestMergedTimestampMs = timestampMs;
     }
-    incoming.push({ message, timestampMs, order });
+    incoming.push({ message, timestampMs });
   }
-  if (!isOrderedByTimestamp(incoming)) {
-    incoming.sort(compareIncomingMessages);
-  }
+  incoming.sort(
+    (left, right) => timestampSortValue(left.timestampMs) - timestampSortValue(right.timestampMs),
+  );
 
   const messages: AgentChatMessage[] = [];
   let incomingIndex = 0;

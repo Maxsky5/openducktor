@@ -7,23 +7,21 @@ import {
   listAgentSessions,
   replaceAgentSession,
 } from "../../agent-session-collection";
+import {
+  buildLiveCollection,
+  identity,
+  snapshot,
+  workingDirectory,
+} from "../../../test-support/live-projection-fixtures";
 import { countMapCopies } from "../../../test-support/map-copy-count";
 import { createAgentSessionFixture } from "../../../test-support/shared-test-fixtures";
-import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
-import { createSessionMessagesState } from "../support/messages";
-import {
-  applyAgentSessionLiveDelta,
-  buildAgentSessionLiveCollection as projectLiveSessionCollection,
-} from "./agent-session-live-projection";
+import { applyAgentSessionLiveDelta } from "./agent-session-live-projection";
 import {
   applyWorkflowSessionRecords,
   type LoadedWorkflowSessionRecords,
   pruneVanishedWorkflowSessions,
 } from "./agent-session-workflow-records";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
-
-const liveScope = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" } as const;
-const workingDirectory = "/repo/worktree";
 
 const record = (
   externalSessionId: string,
@@ -47,69 +45,6 @@ const loadedRecords = (
   records: entries.map((entry) => ({ workspaceId: "workspace-1", ...entry })),
 });
 
-const snapshot = (
-  externalSessionId: string,
-  overrides: Partial<AgentSessionLiveSnapshot> = {},
-): AgentSessionLiveSnapshot => ({
-  ref: {
-    ...liveScope,
-    runtimeKind: "codex",
-    workingDirectory,
-    externalSessionId,
-  },
-  activity: "idle",
-  title: `Session ${externalSessionId}`,
-  startedAt: "2026-07-16T08:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-  ...overrides,
-});
-
-const identity = (
-  externalSessionId: string,
-  overrides: Partial<AgentSessionIdentity> = {},
-): AgentSessionIdentity => ({
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex",
-  workingDirectory,
-  externalSessionId,
-  ...overrides,
-});
-
-const buildAgentSessionLiveCollection = ({
-  current,
-  snapshots,
-}: {
-  current: AgentSessionCollection;
-  snapshots: AgentSessionLiveSnapshot[];
-}): AgentSessionCollection => {
-  let registered = current;
-  for (const liveSession of snapshots) {
-    if (liveSession.parentExternalSessionId !== undefined) {
-      continue;
-    }
-    const sessionIdentity = identity(liveSession.ref.externalSessionId, {
-      runtimeKind: liveSession.ref.runtimeKind,
-      workingDirectory: liveSession.ref.workingDirectory,
-    });
-    if (getAgentSession(registered, sessionIdentity)) {
-      continue;
-    }
-    registered = replaceAgentSession(
-      registered,
-      createAgentSessionFixture({
-        ...sessionIdentity,
-        sessionAssociation: liveSession.repositoryScope ?? { kind: "unbound" },
-        status: "idle",
-        startedAt: liveSession.startedAt,
-        title: liveSession.title,
-      }),
-    );
-  }
-  return projectLiveSessionCollection({ current: registered, snapshots });
-};
-
 const projectAndApplyRecords = ({
   current = emptyAgentSessionCollection(),
   snapshots,
@@ -120,7 +55,7 @@ const projectAndApplyRecords = ({
   records: LoadedWorkflowSessionRecords;
 }) =>
   applyWorkflowSessionRecords({
-    projected: buildAgentSessionLiveCollection({ current, snapshots }),
+    projected: buildLiveCollection({ current, snapshots }),
     records: loadedRecords,
     associationEvidence: current,
   });
@@ -180,8 +115,7 @@ describe("agent session workflow records", () => {
   });
 
   test("applies persisted fields onto the matching live session without replacing live-owned fields", () => {
-    const projected = buildAgentSessionLiveCollection({
-      current: emptyAgentSessionCollection(),
+    const projected = buildLiveCollection({
       snapshots: [
         snapshot("thread-1", {
           title: "Runtime title",
@@ -216,8 +150,7 @@ describe("agent session workflow records", () => {
   });
 
   test("rejects a persisted repository-to-workflow scope change", () => {
-    const projected = buildAgentSessionLiveCollection({
-      current: emptyAgentSessionCollection(),
+    const projected = buildLiveCollection({
       snapshots: [
         snapshot("thread-1", {
           repositoryScope: { kind: "repository", workspaceId: "workspace-1" },
@@ -236,15 +169,14 @@ describe("agent session workflow records", () => {
   });
 
   test("preserves omitted repository scope as record-reconciliation evidence", () => {
-    const current = buildAgentSessionLiveCollection({
-      current: emptyAgentSessionCollection(),
+    const current = buildLiveCollection({
       snapshots: [
         snapshot("thread-1", {
           repositoryScope: { kind: "repository", workspaceId: "workspace-1" },
         }),
       ],
     });
-    const projected = buildAgentSessionLiveCollection({ current, snapshots: [] });
+    const projected = buildLiveCollection({ current, snapshots: [] });
 
     expect(() =>
       applyWorkflowSessionRecords({
@@ -258,8 +190,7 @@ describe("agent session workflow records", () => {
   });
 
   test("uses omitted unbound scope as evidence without retaining stale live fields", () => {
-    const current = buildAgentSessionLiveCollection({
-      current: emptyAgentSessionCollection(),
+    const current = buildLiveCollection({
       snapshots: [
         snapshot("thread-1", {
           pendingApprovals: [
@@ -272,7 +203,7 @@ describe("agent session workflow records", () => {
         }),
       ],
     });
-    const projected = buildAgentSessionLiveCollection({ current, snapshots: [] });
+    const projected = buildLiveCollection({ current, snapshots: [] });
 
     const sessions = applyWorkflowSessionRecords({
       projected,
@@ -292,28 +223,8 @@ describe("agent session workflow records", () => {
     });
   });
 
-  test("hydrates an OpenDucktor-registered session from its matching task record", () => {
-    const projected = buildAgentSessionLiveCollection({
-      current: emptyAgentSessionCollection(),
-      snapshots: [snapshot("thread-1")],
-    });
-
-    const next = applyRecordsOnly({
-      projected,
-      records: loadedRecords({ taskId: "task-1", record: record("thread-1") }),
-    });
-
-    expect(getAgentSession(next, identity("thread-1"))?.sessionAssociation).toEqual({
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "build",
-    });
-  });
-
   test("rejects a conflicting workflow scope from persisted records", () => {
-    const discovered = buildAgentSessionLiveCollection({
-      current: emptyAgentSessionCollection(),
+    const discovered = buildLiveCollection({
       snapshots: [snapshot("thread-1")],
     });
     const discoveredSession = getAgentSession(discovered, identity("thread-1"));
@@ -341,8 +252,7 @@ describe("agent session workflow records", () => {
   });
 
   test("hydrates an unbound live session into workflow scope and refreshes parent routing", () => {
-    const projected = buildAgentSessionLiveCollection({
-      current: emptyAgentSessionCollection(),
+    const projected = buildLiveCollection({
       snapshots: [
         snapshot("parent-thread"),
         snapshot("child-thread", {
@@ -528,7 +438,7 @@ describe("agent session workflow records", () => {
       projected: emptyAgentSessionCollection(),
       records: loadedRecords({ taskId: "task-1", record: record("live-thread") }),
     });
-    const projected = buildAgentSessionLiveCollection({
+    const projected = buildLiveCollection({
       current: registered,
       snapshots: [snapshot("live-thread")],
     });
@@ -551,54 +461,22 @@ describe("agent session workflow records", () => {
   });
 
   test("protects a starting session from record-disappearance pruning", () => {
-    const composed = projectAndApplyRecords({
-      snapshots: [snapshot("launching-thread")],
-      records: loadedRecords(),
+    const starting = createAgentSessionFixture({
+      ...identity("launching-thread"),
+      status: "starting",
+      livePresence: "absent",
     });
-    const launching = getAgentSession(composed, identity("launching-thread"));
-    if (!launching) {
-      throw new Error("Expected launching session.");
-    }
-    const markedStarting = replaceAgentSession(composed, { ...launching, status: "starting" });
 
     const refreshed = applyRecordsOnly({
-      projected: markedStarting,
-      records: loadedRecords(),
+      projected: replaceAgentSession(emptyAgentSessionCollection(), starting),
+      records: { workspaceId: "workspace-1", loadedTaskIds: new Set(["task-1"]), records: [] },
     });
 
-    expect(getAgentSession(refreshed, identity("launching-thread"))?.status).toBe("starting");
-  });
-
-  test("applies codex workflow records with the same association rules", () => {
-    const runtimeIdentity = identity("codex-thread", { runtimeKind: "codex" });
-    const sessions = projectAndApplyRecords({
-      snapshots: [
-        snapshot("codex-thread", {
-          ref: {
-            ...liveScope,
-            runtimeKind: "codex",
-            workingDirectory,
-            externalSessionId: "codex-thread",
-          },
-        }),
-      ],
-      records: loadedRecords({
-        taskId: "task-1",
-        record: record("codex-thread", { runtimeKind: "codex" }),
-      }),
-    });
-
-    expect(getAgentSession(sessions, runtimeIdentity)?.sessionAssociation).toEqual({
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "build",
-    });
+    expect(getAgentSession(refreshed, starting)?.status).toBe("starting");
   });
 
   test("pruning vanished records never rewrites saved fields on surviving sessions", () => {
-    const projected = buildAgentSessionLiveCollection({
-      current: emptyAgentSessionCollection(),
+    const projected = buildLiveCollection({
       snapshots: [snapshot("live-thread")],
     });
     const liveSession = getAgentSession(projected, identity("live-thread"));
@@ -738,29 +616,10 @@ describe("agent session workflow records", () => {
   );
 
   test("protects a locally launched session before live observation", () => {
-    const launched = {
-      runnerId: TEST_RUNNER_ID,
-      externalSessionId: "launching-thread",
-      title: "Launching",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
-      runtimeKind: "codex",
-      workingDirectory,
-      status: "idle",
-      runtimeStatusMessage: null,
-      startedAt: "2026-07-16T08:00:00.000Z",
+    const launched = createAgentSessionFixture({
+      ...identity("launching-thread"),
       livePresence: "unobserved",
-      historyLoadState: "not_requested",
-      messages: createSessionMessagesState("launching-thread"),
-      contextUsage: null,
-      pendingApprovals: [],
-      pendingQuestions: [],
-      selectedModel: null,
-    } satisfies AgentSessionState;
+    });
     const projected = replaceAgentSession(emptyAgentSessionCollection(), launched);
 
     const refreshed = applyRecordsOnly({

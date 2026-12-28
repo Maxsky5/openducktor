@@ -21,9 +21,7 @@ import { createOpenCodeAgentEngineTestAdapter } from "./opencode-agent-engine.te
 import { createAgentSessionActions } from "./session-actions";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
-type BuildSessionOverrides = AgentSessionFixtureOverrides;
-
-export const buildSession = (overrides: BuildSessionOverrides = {}): AgentSessionState => {
+export const buildSession = (overrides: AgentSessionFixtureOverrides = {}): AgentSessionState => {
   return createAgentSessionFixture(
     {
       runnerId: TEST_RUNNER_ID,
@@ -68,17 +66,6 @@ export const createSessionsRef = (sessions: AgentSessionState[] = []) => ({
   current: createAgentSessionCollection(sessions),
 });
 
-export const createSessionTurnStateFixture = () => {
-  const sessionTurnState = createSessionTurnState();
-
-  return {
-    assistantTurnTiming: sessionTurnState.timing,
-    turnMetadata: sessionTurnState.metadata,
-    clearSessionTurnState: sessionTurnState.clearSession,
-    sessionTurnState,
-  };
-};
-
 type SessionActionDependencies = Parameters<typeof createAgentSessionActions>[0];
 export type SessionActionTestOverrides = Omit<Partial<SessionActionDependencies>, "adapter"> & {
   adapter?: AgentEnginePort | AgentRuntimeTestAdapter;
@@ -97,8 +84,6 @@ export const createSessionActions = (overrides: SessionActionTestOverrides = {})
       ? createOpenCodeAgentEngineTestAdapter(adapterCandidate)
       : adapterCandidate;
   const sessionsRef = overrideSessionsRef ?? createSessionsRef();
-  sessionsRef.current = createAgentSessionCollection(listAgentSessions(sessionsRef.current));
-  const sessionTurnState = createSessionTurnStateFixture();
 
   const dependencies: SessionActionDependencies = {
     feedback: createFeedbackFake(),
@@ -106,7 +91,7 @@ export const createSessionActions = (overrides: SessionActionTestOverrides = {})
     adapter,
     messageQueues: createAgentMessageQueuesStore(),
     readSessionSnapshot: (identity) => getAgentSession(sessionsRef.current, identity),
-    sessionTurnState: sessionTurnState.sessionTurnState,
+    sessionTurnState: createSessionTurnState(),
     updateSession: (identity, updater) => {
       const current = getAgentSession(sessionsRef.current, identity);
       if (!current) {

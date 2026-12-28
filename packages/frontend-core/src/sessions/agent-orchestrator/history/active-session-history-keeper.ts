@@ -15,7 +15,7 @@ import {
 } from "../../../lib/agent-session-identity";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
 import { getSessionMessageAt, getSessionMessageCount } from "../support/messages";
-import { runOrchestratorTask } from "../support/async-side-effects";
+import { runOrchestratorSideEffect } from "../support/async-side-effects";
 import { needsSessionHistoryRead } from "./session-history-load-policy";
 import { hasLoadedSessionHistory } from "../transcript/session-transcript-content";
 
@@ -114,10 +114,10 @@ export const startActiveSessionHistoryKeeper = ({
       reading = false;
       readNext();
     };
+    const read = loadHistory(identity);
+    void read.then(done, done);
     // The loader also records a failure on the session, which its view shows with Retry.
-    void runOrchestratorTask("kept-session-history-load", () => loadHistory(identity), {
-      tags: identity,
-    }).then(done, done);
+    runOrchestratorSideEffect("kept-session-history-load", read, { tags: identity });
   };
   const unsubscribe = sessionStore.subscribe(readNext);
   readNext();

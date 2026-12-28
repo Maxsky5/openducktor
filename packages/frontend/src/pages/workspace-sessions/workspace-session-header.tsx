@@ -26,11 +26,8 @@ import { Button } from "@/components/ui/button";
 import { useDialogPresence } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
-import {
-  workspaceSessionTitle,
-  workspaceSessionWorkingDirectory,
-} from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
+import { copyWithToast } from "@/lib/use-copy-to-clipboard";
+import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { WorkspaceSessionRenameDialog } from "./workspace-session-rename-dialog";
 
@@ -104,7 +101,7 @@ export const WorkspaceSessionHeader = memo(function WorkspaceSessionHeader({
     !hasRecordTitle && startupTitleFallback?.trim()
       ? startupTitleFallback.trim()
       : workspaceSessionTitle(record);
-  const workingDirectory = workspaceSessionWorkingDirectory(workspace, record);
+  const { workingDirectory } = record.executionTarget;
   const contextMode = record.executionTarget.kind === "local_repo_root" ? "repository" : "worktree";
   const archive = (trigger: HTMLButtonElement | null): void => {
     setMenuOpen(false);
@@ -214,9 +211,7 @@ export const WorkspaceSessionHeader = memo(function WorkspaceSessionHeader({
                 targetLabel={
                   contextMode === "repository" ? "repository root" : "workspace worktree"
                 }
-                disabledReason={
-                  workingDirectory ? null : "The selected working directory is unavailable."
-                }
+                disabledReason={null}
               />
             )}
           </div>
@@ -250,7 +245,7 @@ function WorkspaceSessionShortcuts({
 }: {
   workspace: ActiveWorkspace;
   record: WorkspaceSession;
-  workingDirectory: string | null;
+  workingDirectory: string;
   isArchiving: boolean;
   onRename(): void;
   onArchive(): void;
@@ -260,10 +255,6 @@ function WorkspaceSessionShortcuts({
   const readKey = workspaceSessionReadKey(workspace.workspaceId, record);
   const unread = useSessionUnreadKey(readKey);
   const setUnread = useSetSessionUnreadKey();
-  const { copyToClipboard } = useCopyToClipboard();
-  const { copyToClipboard: copySessionLink } = useCopyToClipboard({
-    successMessage: SESSION_LINK_COPIED_MESSAGE,
-  });
   useCommandPalettePageCommands(
     (active
       ? [
@@ -291,29 +282,27 @@ function WorkspaceSessionShortcuts({
             disabledReason: () =>
               record.externalSessionId ? null : "No external session ID is available.",
             run: () => {
-              if (record.externalSessionId) void copyToClipboard(record.externalSessionId);
+              if (record.externalSessionId) void copyWithToast(record.externalSessionId);
             },
           },
           {
             id: "chat-copy-link" as const,
             label: "Copy session link",
             run: () =>
-              void copySessionLink(
+              void copyWithToast(
                 formatSessionLink({
                   workspaceId: workspace.workspaceId,
                   kind: "workspace",
                   workspaceSessionId: record.id,
                 }),
+                { successMessage: SESSION_LINK_COPIED_MESSAGE },
               ),
           },
           {
             id: "chat-copy-path" as const,
             label: "Copy working directory",
-            disabledReason: () =>
-              workingDirectory ? null : "The working directory is unavailable.",
-            run: () => {
-              if (workingDirectory) void copyToClipboard(workingDirectory);
-            },
+            disabledReason: () => null,
+            run: () => void copyWithToast(workingDirectory),
           },
         ]
       : []
@@ -321,7 +310,6 @@ function WorkspaceSessionShortcuts({
       ...command,
       isVisible: isShown,
       icon: Pencil,
-      keywords: [command.label],
       target: { kind: "chat", key: record.id },
     })),
   );

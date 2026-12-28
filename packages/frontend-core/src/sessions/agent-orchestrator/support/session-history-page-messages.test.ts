@@ -1,12 +1,24 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionHistoryMessage, AgentSessionHistoryPage } from "@openducktor/core";
 import { createAgentSessionFixture } from "../../../test-support/shared-test-fixtures";
+import type { AgentChatMessage } from "../../../types/agent-orchestrator";
 import { createSessionMessagesState } from "./messages";
 import { historyToChatMessages } from "./session-history-chat-messages";
 import {
   applyLoadedSessionHistoryPage,
   prependEarlierSessionHistoryPage,
 } from "./session-history-page-messages";
+
+const timestampAt = (minute: number): string =>
+  `2026-12-20T08:${String(minute).padStart(2, "0")}:00.000Z`;
+
+const makeUserMessage = (id: string, minute: number, content: string): AgentChatMessage => ({
+  id,
+  role: "user",
+  content,
+  timestamp: timestampAt(minute),
+  meta: { kind: "user", state: "read" },
+});
 
 const makeHistoryMessage = (
   id: string,
@@ -15,12 +27,34 @@ const makeHistoryMessage = (
 ): AgentSessionHistoryMessage => ({
   messageId: id,
   role: "user",
-  timestamp: `2026-12-20T08:${String(minute).padStart(2, "0")}:00.000Z`,
+  timestamp: timestampAt(minute),
   text,
   displayParts: [],
   state: "read",
   parts: [],
 });
+
+const makeAssistantMessage = (
+  id: string,
+  minute: number,
+  text: string,
+  parts: AgentSessionHistoryMessage["parts"] = [],
+): AgentSessionHistoryMessage => ({
+  messageId: id,
+  role: "assistant",
+  timestamp: timestampAt(minute),
+  text,
+  parts,
+});
+
+type SubagentPart = Extract<AgentSessionHistoryMessage["parts"][number], { kind: "subagent" }>;
+
+const makeSubagentMessage = (
+  id: string,
+  minute: number,
+  part: Omit<SubagentPart, "kind" | "messageId">,
+): AgentSessionHistoryMessage =>
+  makeAssistantMessage(id, minute, "", [{ kind: "subagent", messageId: id, ...part }]);
 
 const baseSession = () =>
   createAgentSessionFixture({
@@ -69,13 +103,7 @@ describe("session-history-page-messages", () => {
           content: "System prompt:\n\nRules",
           timestamp: "2026-12-20T08:00:00.000Z",
         },
-        {
-          id: "m-4",
-          role: "user",
-          content: "Four",
-          timestamp: "2026-12-20T08:04:00.000Z",
-          meta: { kind: "user", state: "read" },
-        },
+        makeUserMessage("m-4", 4, "Four"),
       ]),
       historyPagination: {
         hasEarlier: true,
@@ -185,13 +213,7 @@ describe("session-history-page-messages", () => {
       externalSessionId: "session-1",
       historyLoadState: "loaded",
       messages: createSessionMessagesState("session-1", [
-        {
-          id: "earlier-1",
-          role: "user",
-          content: "Earlier prompt",
-          timestamp: "2026-12-20T08:05:00.000Z",
-          meta: { kind: "user", state: "read" },
-        },
+        makeUserMessage("earlier-1", 5, "Earlier prompt"),
         {
           id: "tool:m-5:p-edit",
           role: "tool",
@@ -285,24 +307,14 @@ describe("session-history-page-messages", () => {
       refreshed,
       {
         messages: [
-          {
-            messageId: "m-0",
-            role: "assistant",
-            timestamp: "2026-12-20T08:04:00.000Z",
-            text: "",
-            parts: [
-              {
-                kind: "subagent",
-                messageId: "m-0",
-                partId: "sub-part-start",
-                correlationKey: "call:sub-1",
-                externalSessionId: "sub-1",
-                status: "running",
-                description: "Audit runtimes",
-                startedAtMs: 1000,
-              },
-            ],
-          },
+          makeSubagentMessage("m-0", 4, {
+            partId: "sub-part-start",
+            correlationKey: "call:sub-1",
+            externalSessionId: "sub-1",
+            status: "running",
+            description: "Audit runtimes",
+            startedAtMs: 1000,
+          }),
         ],
         hasEarlier: false,
         totalMessages: 5,
@@ -352,22 +364,12 @@ describe("session-history-page-messages", () => {
     const initial = applyLoadedSessionHistoryPage(baseSession(), {
       messages: [
         makeHistoryMessage("m-1", 1, "Start"),
-        {
-          messageId: "m-2",
-          role: "assistant",
-          timestamp: "2026-12-20T08:02:00.000Z",
-          text: "",
-          parts: [
-            {
-              kind: "subagent",
-              messageId: "m-2",
-              partId: "sub-first",
-              correlationKey: "call:first",
-              externalSessionId: "child-shared",
-              status: "completed",
-            },
-          ],
-        },
+        makeSubagentMessage("m-2", 2, {
+          partId: "sub-first",
+          correlationKey: "call:first",
+          externalSessionId: "child-shared",
+          status: "completed",
+        }),
       ],
       hasEarlier: true,
       nextBeforeMessageId: "m-1",
@@ -385,22 +387,12 @@ describe("session-history-page-messages", () => {
     const refreshed = applyLoadedSessionHistoryPage(loadingOldCursor, {
       messages: [
         makeHistoryMessage("m-50", 50, "Later"),
-        {
-          messageId: "m-51",
-          role: "assistant",
-          timestamp: "2026-12-20T08:51:00.000Z",
-          text: "",
-          parts: [
-            {
-              kind: "subagent",
-              messageId: "m-51",
-              partId: "sub-second",
-              correlationKey: "call:second",
-              externalSessionId: "child-shared",
-              status: "completed",
-            },
-          ],
-        },
+        makeSubagentMessage("m-51", 51, {
+          partId: "sub-second",
+          correlationKey: "call:second",
+          externalSessionId: "child-shared",
+          status: "completed",
+        }),
       ],
       hasEarlier: true,
       nextBeforeMessageId: "m-50",
@@ -423,13 +415,7 @@ describe("session-history-page-messages", () => {
       externalSessionId: "session-1",
       historyLoadState: "loaded",
       messages: createSessionMessagesState("session-1", [
-        {
-          id: "local-user-1",
-          role: "user",
-          content: "Run checks",
-          timestamp: "2026-12-20T08:05:00.000Z",
-          meta: { kind: "user", state: "read" },
-        },
+        makeUserMessage("local-user-1", 5, "Run checks"),
         {
           id: "tool:live:call-1",
           role: "tool",
@@ -534,20 +520,8 @@ describe("session-history-page-messages", () => {
       historyLoadState: "loaded",
       historyPagination: undefined,
       messages: createSessionMessagesState("session-1", [
-        {
-          id: "m-1",
-          role: "user",
-          content: "First",
-          timestamp: "2026-12-20T08:01:00.000Z",
-          meta: { kind: "user", state: "read" },
-        },
-        {
-          id: "m-2",
-          role: "user",
-          content: "Second",
-          timestamp: "2026-12-20T08:02:00.000Z",
-          meta: { kind: "user", state: "read" },
-        },
+        makeUserMessage("m-1", 1, "First"),
+        makeUserMessage("m-2", 2, "Second"),
       ]),
     });
 
@@ -569,20 +543,8 @@ describe("session-history-page-messages", () => {
 
   test("retains live tail updates when an earlier page prepends during an in-flight tail refresh", () => {
     const messagesAtReadStart = createSessionMessagesState("session-1", [
-      {
-        id: "m-4",
-        role: "user",
-        content: "Four",
-        timestamp: "2026-12-20T08:04:00.000Z",
-        meta: { kind: "user", state: "read" },
-      },
-      {
-        id: "m-5",
-        role: "user",
-        content: "Five",
-        timestamp: "2026-12-20T08:05:00.000Z",
-        meta: { kind: "user", state: "read" },
-      },
+      makeUserMessage("m-4", 4, "Four"),
+      makeUserMessage("m-5", 5, "Five"),
     ]);
 
     // While the tail refresh is in flight, an earlier page [m-1, m-2, m-3] is prepended AND a new
@@ -591,27 +553,9 @@ describe("session-history-page-messages", () => {
       externalSessionId: "session-1",
       historyLoadState: "loaded",
       messages: createSessionMessagesState("session-1", [
-        {
-          id: "m-1",
-          role: "user",
-          content: "One",
-          timestamp: "2026-12-20T08:01:00.000Z",
-          meta: { kind: "user", state: "read" },
-        },
-        {
-          id: "m-2",
-          role: "user",
-          content: "Two",
-          timestamp: "2026-12-20T08:02:00.000Z",
-          meta: { kind: "user", state: "read" },
-        },
-        {
-          id: "m-3",
-          role: "user",
-          content: "Three",
-          timestamp: "2026-12-20T08:03:00.000Z",
-          meta: { kind: "user", state: "read" },
-        },
+        makeUserMessage("m-1", 1, "One"),
+        makeUserMessage("m-2", 2, "Two"),
+        makeUserMessage("m-3", 3, "Three"),
         ...messagesAtReadStart.items,
         {
           id: "m-6",
@@ -655,15 +599,7 @@ describe("session-history-page-messages", () => {
     const withError = createAgentSessionFixture({
       externalSessionId: "session-1",
       historyLoadState: "loaded",
-      messages: createSessionMessagesState("session-1", [
-        {
-          id: "m-4",
-          role: "user",
-          content: "Four",
-          timestamp: "2026-12-20T08:04:00.000Z",
-          meta: { kind: "user", state: "read" },
-        },
-      ]),
+      messages: createSessionMessagesState("session-1", [makeUserMessage("m-4", 4, "Four")]),
       historyPagination: {
         hasEarlier: true,
         nextBeforeMessageId: "m-4",
@@ -693,30 +629,14 @@ describe("session-history-page-messages", () => {
     const cached = applyLoadedSessionHistoryPage(baseSession(), {
       messages: [
         makeHistoryMessage("m-1", 1, "Prompt"),
-        {
-          messageId: "m-2",
-          role: "assistant",
-          timestamp: "2026-12-20T08:02:00.000Z",
-          text: "",
-          parts: [
-            {
-              kind: "subagent",
-              messageId: "m-2",
-              partId: "sub-start",
-              correlationKey: "call:sub-1",
-              externalSessionId: "sub-1",
-              status: "running",
-              startedAtMs: 1000,
-            },
-          ],
-        },
-        {
-          messageId: "m-3",
-          role: "assistant",
-          timestamp: "2026-12-20T08:03:00.000Z",
-          text: "Old assistant",
-          parts: [],
-        },
+        makeSubagentMessage("m-2", 2, {
+          partId: "sub-start",
+          correlationKey: "call:sub-1",
+          externalSessionId: "sub-1",
+          status: "running",
+          startedAtMs: 1000,
+        }),
+        makeAssistantMessage("m-3", 3, "Old assistant"),
       ],
       hasEarlier: false,
       totalMessages: 3,
@@ -726,30 +646,14 @@ describe("session-history-page-messages", () => {
     // Server gained two missed messages (m-4, m-5), then m-6 completed sub-1 and m-7 replied.
     const reconnected = applyLoadedSessionHistoryPage(cached, {
       messages: [
-        {
-          messageId: "m-6",
-          role: "assistant",
-          timestamp: "2026-12-20T08:06:00.000Z",
-          text: "",
-          parts: [
-            {
-              kind: "subagent",
-              messageId: "m-6",
-              partId: "sub-end",
-              correlationKey: "call:sub-1",
-              externalSessionId: "sub-1",
-              status: "completed",
-              endedAtMs: 2000,
-            },
-          ],
-        },
-        {
-          messageId: "m-7",
-          role: "assistant",
-          timestamp: "2026-12-20T08:07:00.000Z",
-          text: "New assistant",
-          parts: [],
-        },
+        makeSubagentMessage("m-6", 6, {
+          partId: "sub-end",
+          correlationKey: "call:sub-1",
+          externalSessionId: "sub-1",
+          status: "completed",
+          endedAtMs: 2000,
+        }),
+        makeAssistantMessage("m-7", 7, "New assistant"),
       ],
       hasEarlier: true,
       nextBeforeMessageId: "m-6",
@@ -772,31 +676,15 @@ describe("session-history-page-messages", () => {
     const cached = applyLoadedSessionHistoryPage(baseSession(), {
       messages: [
         makeHistoryMessage("m-1", 1, "Prompt"),
-        {
-          messageId: "m-2",
-          role: "assistant",
-          timestamp: "2026-12-20T08:02:00.000Z",
-          text: "",
-          parts: [
-            {
-              kind: "subagent",
-              messageId: "m-2",
-              partId: "sub-start",
-              correlationKey: "call:sub-1",
-              externalSessionId: "sub-1",
-              status: "running",
-              description: "Audit runtimes",
-              startedAtMs: 1000,
-            },
-          ],
-        },
-        {
-          messageId: "m-3",
-          role: "assistant",
-          timestamp: "2026-12-20T08:03:00.000Z",
-          text: "Intervening reply",
-          parts: [],
-        },
+        makeSubagentMessage("m-2", 2, {
+          partId: "sub-start",
+          correlationKey: "call:sub-1",
+          externalSessionId: "sub-1",
+          status: "running",
+          description: "Audit runtimes",
+          startedAtMs: 1000,
+        }),
+        makeAssistantMessage("m-3", 3, "Intervening reply"),
       ],
       hasEarlier: false,
       totalMessages: 3,
@@ -804,30 +692,14 @@ describe("session-history-page-messages", () => {
 
     const refreshed = applyLoadedSessionHistoryPage(cached, {
       messages: [
-        {
-          messageId: "m-3",
-          role: "assistant",
-          timestamp: "2026-12-20T08:03:00.000Z",
-          text: "Intervening reply",
-          parts: [],
-        },
-        {
-          messageId: "m-4",
-          role: "assistant",
-          timestamp: "2026-12-20T08:04:00.000Z",
-          text: "",
-          parts: [
-            {
-              kind: "subagent",
-              messageId: "m-4",
-              partId: "sub-end",
-              correlationKey: "session:sub-1",
-              externalSessionId: "sub-1",
-              status: "completed",
-              endedAtMs: 2000,
-            },
-          ],
-        },
+        makeAssistantMessage("m-3", 3, "Intervening reply"),
+        makeSubagentMessage("m-4", 4, {
+          partId: "sub-end",
+          correlationKey: "session:sub-1",
+          externalSessionId: "sub-1",
+          status: "completed",
+          endedAtMs: 2000,
+        }),
       ],
       hasEarlier: true,
       nextBeforeMessageId: "m-3",
@@ -852,49 +724,23 @@ describe("session-history-page-messages", () => {
   test("moves cross-page merged subagent to its earlier history position matching unpaged order", () => {
     const fullHistory: AgentSessionHistoryMessage[] = [
       makeHistoryMessage("u-1", 1, "First prompt"),
-      {
-        messageId: "m-1",
-        role: "assistant",
-        timestamp: "2026-12-20T08:02:00.000Z",
-        text: "",
-        parts: [
-          {
-            kind: "subagent",
-            messageId: "m-1",
-            partId: "sub-start",
-            correlationKey: "call:sub-1",
-            externalSessionId: "sub-1",
-            status: "running",
-            description: "Inspect files",
-            startedAtMs: 1000,
-          },
-        ],
-      },
-      {
-        messageId: "m-2",
-        role: "assistant",
-        timestamp: "2026-12-20T08:03:00.000Z",
-        text: "First reply",
-        parts: [],
-      },
+      makeSubagentMessage("m-1", 2, {
+        partId: "sub-start",
+        correlationKey: "call:sub-1",
+        externalSessionId: "sub-1",
+        status: "running",
+        description: "Inspect files",
+        startedAtMs: 1000,
+      }),
+      makeAssistantMessage("m-2", 3, "First reply"),
       makeHistoryMessage("u-2", 4, "Second prompt"),
-      {
-        messageId: "m-3",
-        role: "assistant",
-        timestamp: "2026-12-20T08:05:00.000Z",
-        text: "",
-        parts: [
-          {
-            kind: "subagent",
-            messageId: "m-3",
-            partId: "sub-end",
-            correlationKey: "session:sub-1",
-            externalSessionId: "sub-1",
-            status: "completed",
-            endedAtMs: 2000,
-          },
-        ],
-      },
+      makeSubagentMessage("m-3", 5, {
+        partId: "sub-end",
+        correlationKey: "session:sub-1",
+        externalSessionId: "sub-1",
+        status: "completed",
+        endedAtMs: 2000,
+      }),
     ];
 
     const unpaged = historyToChatMessages(fullHistory, { role: null });

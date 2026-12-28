@@ -3,7 +3,7 @@ import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import type { AgentSessionTranscriptEvent } from "@openducktor/contracts";
 import { getAgentSession } from "../../agent-session-collection";
 import { applyAgentSessionLiveDelta } from "../session-read-model/agent-session-live-projection";
-import { applyLoadedSessionHistory } from "../support/session-history-chat-messages";
+import { applyLoadedSessionHistory } from "../support/session-history-page-messages";
 import { createSessionTurnState } from "../support/session-turn-state";
 import {
   buildSession,

@@ -140,15 +140,7 @@ export const createSessionUpdater = (sessionsRef: { current: AgentSessionCollect
   };
 };
 
-const runtimeRefForSession = ({
-  session,
-  externalSessionId,
-  workspaceId,
-}: {
-  session: AgentSessionState;
-  externalSessionId: string;
-  workspaceId: string;
-}): PolicyBoundSessionRef => {
+const runtimeRefForSession = (session: AgentSessionState): PolicyBoundSessionRef => {
   if (session.sessionAssociation.kind !== "workflow") {
     throw new Error(`Session '${session.externalSessionId}' is not a workflow session.`);
   }
@@ -159,8 +151,8 @@ const runtimeRefForSession = ({
   );
   const baseRef = {
     runnerId: session.runnerId,
-    workspaceId,
-    externalSessionId,
+    workspaceId: "workspace-1",
+    externalSessionId: session.externalSessionId,
     workingDirectory: session.workingDirectory,
     sessionScope,
   };
@@ -221,10 +213,6 @@ type ObserveSessionOptions = Partial<Omit<SessionTurnContext, "turnMetadata">> &
 export const listenToAgentSessionEvents = async ({
   adapter,
   sessionsRef,
-  externalSessionId = "session-1",
-  workspaceId = "workspace-1",
-  sessionRef: providedSessionRef,
-  readSession = (identity) => getAgentSession(sessionsRef.current, identity),
   updateSession = createSessionUpdater(sessionsRef),
   updateSessionTodos = () => {},
   eventBatchWindowMs = 0,
@@ -237,19 +225,10 @@ export const listenToAgentSessionEvents = async ({
 }: ObserveSessionOptions & {
   adapter: SessionEventAdapter;
   sessionsRef: { current: AgentSessionCollection };
-  externalSessionId?: string;
-  workspaceId?: string;
-  sessionRef?: PolicyBoundSessionRef;
-  readSession?: ReadSession;
 }): Promise<() => void> => {
   sessionsRef.current = createAgentSessionCollection(listAgentSessions(sessionsRef.current));
-  const sessionRef =
-    providedSessionRef ??
-    runtimeRefForSession({
-      externalSessionId,
-      workspaceId,
-      session: getSession(sessionsRef, externalSessionId),
-    });
+  const sessionRef = runtimeRefForSession(getSession(sessionsRef));
+  const readSession: ReadSession = (identity) => getAgentSession(sessionsRef.current, identity);
   const turnState = createSessionTurnState();
   const consumer = createAgentSessionTranscriptEventConsumer(
     {

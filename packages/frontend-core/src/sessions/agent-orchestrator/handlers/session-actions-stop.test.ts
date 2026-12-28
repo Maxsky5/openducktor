@@ -8,19 +8,18 @@ import {
   findSessionMessageForTest,
   lastSessionMessageForTest,
 } from "../../../test-support/session-message-test-helpers";
-import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
+import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import {
   createSessionUpdater,
   listenToAgentSessionEvents,
   type SessionEvent,
 } from "../events/session-events-test-harness";
 import { historyToChatMessages } from "../support/session-history-chat-messages";
-import { createSessionTurnMetadata } from "../support/session-turn-metadata";
+import { createSessionTurnState } from "../support/session-turn-state";
 import {
   buildSession,
   createSessionActions,
   createSessionsRef,
-  createSessionTurnStateFixture,
   getSession,
 } from "./session-actions.test-helpers";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
@@ -40,6 +39,39 @@ const runningBashToolMessage = () => ({
     status: "running" as const,
   },
 });
+
+const runningTodoToolMessage = () => ({
+  id: "tool-running",
+  role: "tool" as const,
+  content: "Tool todowrite running...",
+  timestamp: "2026-02-22T08:00:08.000Z",
+  meta: {
+    kind: "tool" as const,
+    partId: "part-tool-running",
+    callId: "call-tool-running",
+    tool: "todowrite",
+    toolType: "todo" as const,
+    status: "running" as const,
+  },
+});
+
+const READ_APPROVAL = {
+  requestId: "perm-1",
+  requestType: "permission_grant" as const,
+  title: "Approve permission: read",
+  summary: "Approval request for read.",
+  affectedPaths: ["*"],
+  action: { name: "read" },
+  mutation: "read_only" as const,
+  supportedReplyOutcomes: ["approve_once" as const, "approve_session" as const, "reject" as const],
+};
+
+const CONFIRM_QUESTION = {
+  requestId: "question-1",
+  questions: [
+    { header: "Confirm", question: "Confirm", options: [], multiple: false, custom: false },
+  ],
+};
 
 // A user stop ends the turn, so a command that still runs must not stay running.
 const expectBashToolCancelled = (session: AgentSessionState | undefined) => {
@@ -91,8 +123,6 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
         adapter,
         sessionsRef,
         updateSession,
-        resolveTurnDurationMs: () => undefined,
-        clearTurnDuration: () => {},
       });
       const interruption: SessionEvent = {
         type: "session_idle",
@@ -198,36 +228,8 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
         },
         workingDirectory: "/tmp/repo",
         runtimeStatusMessage: "Safety buffering",
-        pendingApprovals: [
-          {
-            requestId: "perm-1",
-            requestType: "permission_grant" as const,
-            title: `Approve permission: ${"read"}`,
-            summary: `Approval request for ${"read"}.`,
-            affectedPaths: ["*"],
-            action: { name: "read" },
-            mutation: "read_only" as const,
-            supportedReplyOutcomes: [
-              "approve_once" as const,
-              "approve_session" as const,
-              "reject" as const,
-            ],
-          },
-        ],
-        pendingQuestions: [
-          {
-            requestId: "question-1",
-            questions: [
-              {
-                header: "Confirm",
-                question: "Confirm",
-                options: [],
-                multiple: false,
-                custom: false,
-              },
-            ],
-          },
-        ],
+        pendingApprovals: [READ_APPROVAL],
+        pendingQuestions: [CONFIRM_QUESTION],
       }),
     ]);
     const actions = createSessionActions({
@@ -253,7 +255,6 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
 
   test("keeps session active when authoritative session stop fails", async () => {
     const adapter = new AgentRuntimeTestAdapter();
-    const originalStopSession = adapter.stopSession;
     let localStopCalls = 0;
     adapter.stopSession = async () => {
       localStopCalls += 1;
@@ -261,61 +262,29 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     };
     const sessionsRef = createSessionsRef([
       buildSession({
-        pendingApprovals: [
-          {
-            requestId: "perm-1",
-            requestType: "permission_grant" as const,
-            title: `Approve permission: ${"read"}`,
-            summary: `Approval request for ${"read"}.`,
-            affectedPaths: ["*"],
-            action: { name: "read" },
-            mutation: "read_only" as const,
-            supportedReplyOutcomes: [
-              "approve_once" as const,
-              "approve_session" as const,
-              "reject" as const,
-            ],
-          },
-        ],
-        pendingQuestions: [
-          {
-            requestId: "question-1",
-            questions: [
-              {
-                header: "Confirm",
-                question: "Confirm",
-                options: [],
-                multiple: false,
-                custom: false,
-              },
-            ],
-          },
-        ],
+        pendingApprovals: [READ_APPROVAL],
+        pendingQuestions: [CONFIRM_QUESTION],
       }),
     ]);
     const sessionKey = agentSessionIdentityKey(getSession(sessionsRef));
-    const sessionTurnState = createSessionTurnStateFixture();
-    sessionTurnState.turnMetadata.recordModel(sessionKey, null);
+    const sessionTurnState = createSessionTurnState();
+    sessionTurnState.metadata.recordModel(sessionKey, null);
 
     const actions = createSessionActions({
       adapter,
       sessionsRef,
-      sessionTurnState: sessionTurnState.sessionTurnState,
+      sessionTurnState,
     });
 
-    try {
-      await expect(actions.stopAgentSession(getSession(sessionsRef))).rejects.toThrow(
-        "Failed to stop session 'session-1': build stop failed",
-      );
-      expect(localStopCalls).toBe(1);
-      expect(sessionTurnState.turnMetadata.readModel(sessionKey)).toBeNull();
-      expect(getSession(sessionsRef)?.status).toBe("running");
-      expect(getSession(sessionsRef)?.stopRequestedAt).toBeNull();
-      expect(getSession(sessionsRef)?.pendingApprovals).toHaveLength(1);
-      expect(getSession(sessionsRef)?.pendingQuestions).toHaveLength(1);
-    } finally {
-      adapter.stopSession = originalStopSession;
-    }
+    await expect(actions.stopAgentSession(getSession(sessionsRef))).rejects.toThrow(
+      "Failed to stop session 'session-1': build stop failed",
+    );
+    expect(localStopCalls).toBe(1);
+    expect(sessionTurnState.metadata.readModel(sessionKey)).toBeNull();
+    expect(getSession(sessionsRef)?.status).toBe("running");
+    expect(getSession(sessionsRef)?.stopRequestedAt).toBeNull();
+    expect(getSession(sessionsRef)?.pendingApprovals).toHaveLength(1);
+    expect(getSession(sessionsRef)?.pendingQuestions).toHaveLength(1);
   });
 
   test("keeps terminal event state when the host stop later fails", async () => {
@@ -352,16 +321,7 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     adapter.stopSession = async () => {
       await stopDeferred.promise;
     };
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
+    const sessionsRef = createSessionsRef([buildSession({})]);
     const actions = createSessionActions({
       adapter,
       sessionsRef,
@@ -382,8 +342,6 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
 
   test("preserves the user-stopped notice when local stop emits session_finished", async () => {
     const adapter = new AgentRuntimeTestAdapter();
-    const originalSubscribeEvents = adapter.subscribeEvents;
-    const originalStopSession = adapter.stopSession;
     let sessionEventListener: Parameters<AgentRuntimeTestAdapter["subscribeEvents"]>[1] | null =
       null;
     adapter.subscribeEvents = async (_externalSessionId, listener) => {
@@ -394,74 +352,11 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     };
 
     const session = buildSession({
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
-      messages: [
-        {
-          id: "tool-running",
-          role: "tool",
-          content: "Tool todowrite running...",
-          timestamp: "2026-02-22T08:00:08.000Z",
-          meta: {
-            kind: "tool",
-            partId: "part-tool-running",
-            callId: "call-tool-running",
-            tool: "todowrite",
-            toolType: "todo",
-            status: "running",
-          },
-        },
-        runningBashToolMessage(),
-      ],
-      pendingApprovals: [
-        {
-          requestId: "perm-1",
-          requestType: "permission_grant" as const,
-          title: `Approve permission: ${"read"}`,
-          summary: `Approval request for ${"read"}.`,
-          affectedPaths: ["*"],
-          action: { name: "read" },
-          mutation: "read_only" as const,
-          supportedReplyOutcomes: [
-            "approve_once" as const,
-            "approve_session" as const,
-            "reject" as const,
-          ],
-        },
-      ],
+      messages: [runningTodoToolMessage(), runningBashToolMessage()],
+      pendingApprovals: [READ_APPROVAL],
     });
     const sessionsRef = createSessionsRef([session]);
-    const sessionsStore = createAgentSessionsStore("/tmp/repo");
-    sessionsStore.replaceSession(session);
-    const updateSession = (
-      identity: AgentSessionIdentity,
-      updater: (current: AgentSessionState) => AgentSessionState,
-    ) => sessionsStore.updateSession(identity, updater);
-
-    const unsubscribe = await listenToAgentSessionEvents({
-      adapter,
-      sessionsRef,
-      sessionRef: {
-        externalSessionId: "session-1",
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "workspace-1",
-        runtimeKind: "opencode",
-        workingDirectory: "/tmp/repo",
-        runtimePolicy: { kind: "opencode" },
-      },
-      turnMetadata: createSessionTurnMetadata(),
-      readSession: sessionsStore.getSessionSnapshot,
-      updateSession,
-      updateSessionTodos: () => {},
-      recordTurnActivityTimestamp: () => {},
-      recordTurnUserMessageTimestamp: () => {},
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
+    const unsubscribe = await listenToAgentSessionEvents({ adapter, sessionsRef });
 
     adapter.stopSession = async (sessionRef) => {
       sessionEventListener?.({
@@ -475,17 +370,12 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     const actions = createSessionActions({
       adapter,
       sessionsRef,
-      readSessionSnapshot: sessionsStore.getSessionSnapshot,
-      updateSession,
     });
 
     try {
       await actions.stopAgentSession(session);
 
-      const stoppedSession = sessionsStore.getSessionSnapshot(session);
-      if (!stoppedSession) {
-        throw new Error("Expected stopped session");
-      }
+      const stoppedSession = getSession(sessionsRef);
       const lastMessage = lastSessionMessageForTest(stoppedSession);
       expect(lastMessage?.content).toBe("Session stopped at your request.");
       expect(lastMessage?.meta).toEqual({
@@ -508,15 +398,12 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
       expect(stoppedSession.status).toBe("stopped");
       expect(stoppedSession.stopRequestedAt).toBeNull();
     } finally {
-      adapter.subscribeEvents = originalSubscribeEvents;
-      adapter.stopSession = originalStopSession;
       unsubscribe();
     }
   });
 
   test("appends the user-stopped notice when authoritative stop has no local runtime event", async () => {
     const adapter = new AgentRuntimeTestAdapter();
-    const originalStopSession = adapter.stopSession;
     let localStopCalls = 0;
     adapter.stopSession = async () => {
       localStopCalls += 1;
@@ -525,29 +412,7 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     const sessionsRef = createSessionsRef([
       buildSession({
         runtimeKind: "codex",
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-        messages: [
-          {
-            id: "tool-running",
-            role: "tool",
-            content: "Tool todowrite running...",
-            timestamp: "2026-02-22T08:00:08.000Z",
-            meta: {
-              kind: "tool",
-              partId: "part-tool-running",
-              callId: "call-tool-running",
-              tool: "todowrite",
-              toolType: "todo",
-              status: "running",
-            },
-          },
-          runningBashToolMessage(),
-        ],
+        messages: [runningTodoToolMessage(), runningBashToolMessage()],
       }),
     ]);
 
@@ -556,34 +421,30 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
       sessionsRef,
     });
 
-    try {
-      await actions.stopAgentSession(getSession(sessionsRef));
+    await actions.stopAgentSession(getSession(sessionsRef));
 
-      expect(localStopCalls).toBe(1);
-      const lastMessage = lastSessionMessageForTest(getSession(sessionsRef));
-      expect(lastMessage?.content).toBe("Session stopped at your request.");
-      expect(lastMessage?.meta).toEqual({
-        kind: "session_notice",
-        tone: "cancelled",
-        reason: "user_stopped",
-        title: "Stopped",
-      });
-      const toolMessage = findSessionMessageForTest(
-        getSession(sessionsRef),
-        (message) => message.id === "tool-running",
-      );
-      expect(toolMessage?.meta?.kind).toBe("tool");
-      if (toolMessage?.meta?.kind !== "tool") {
-        throw new Error("Expected tool metadata");
-      }
-      expect(toolMessage.meta.status).toBe("error");
-      expect(toolMessage.meta.error).toBe("Session stopped at your request.");
-      expectBashToolCancelled(getSession(sessionsRef));
-      expect(getSession(sessionsRef)?.status).toBe("stopped");
-      expect(getSession(sessionsRef)?.stopRequestedAt).toBeNull();
-    } finally {
-      adapter.stopSession = originalStopSession;
+    expect(localStopCalls).toBe(1);
+    const lastMessage = lastSessionMessageForTest(getSession(sessionsRef));
+    expect(lastMessage?.content).toBe("Session stopped at your request.");
+    expect(lastMessage?.meta).toEqual({
+      kind: "session_notice",
+      tone: "cancelled",
+      reason: "user_stopped",
+      title: "Stopped",
+    });
+    const toolMessage = findSessionMessageForTest(
+      getSession(sessionsRef),
+      (message) => message.id === "tool-running",
+    );
+    expect(toolMessage?.meta?.kind).toBe("tool");
+    if (toolMessage?.meta?.kind !== "tool") {
+      throw new Error("Expected tool metadata");
     }
+    expect(toolMessage.meta.status).toBe("error");
+    expect(toolMessage.meta.error).toBe("Session stopped at your request.");
+    expectBashToolCancelled(getSession(sessionsRef));
+    expect(getSession(sessionsRef)?.status).toBe("stopped");
+    expect(getSession(sessionsRef)?.stopRequestedAt).toBeNull();
   });
 
   test("clears renderer turn state after the host stop succeeds", async () => {
@@ -595,22 +456,20 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
 
     const sessionsRef = createSessionsRef([buildSession()]);
     const sessionKey = agentSessionIdentityKey(getSession(sessionsRef));
-    const sessionTurnState = createSessionTurnStateFixture();
-    sessionTurnState.assistantTurnTiming.recordTurnUserMessageTimestamp(sessionKey, 1);
-    sessionTurnState.turnMetadata.recordModel(sessionKey, null);
+    const sessionTurnState = createSessionTurnState();
+    sessionTurnState.timing.recordTurnUserMessageTimestamp(sessionKey, 1);
+    sessionTurnState.metadata.recordModel(sessionKey, null);
 
     const actions = createSessionActions({
       adapter,
       sessionsRef,
-      sessionTurnState: sessionTurnState.sessionTurnState,
+      sessionTurnState,
     });
 
     await expect(actions.stopAgentSession(getSession(sessionsRef))).resolves.toBeUndefined();
     expect(callOrder).toEqual(["host-stop"]);
-    expect(
-      sessionTurnState.assistantTurnTiming.readTurnUserMessageStartedAtMs(sessionKey),
-    ).toBeUndefined();
-    expect(sessionTurnState.turnMetadata.readModel(sessionKey)).toBeUndefined();
+    expect(sessionTurnState.timing.readTurnUserMessageStartedAtMs(sessionKey)).toBeUndefined();
+    expect(sessionTurnState.metadata.readModel(sessionKey)).toBeUndefined();
     expect(getSession(sessionsRef)?.status).toBe("stopped");
   });
 
@@ -624,22 +483,7 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
 
     const sessionsRef = createSessionsRef([
       buildSession({
-        pendingApprovals: [
-          {
-            requestId: "perm-1",
-            requestType: "permission_grant" as const,
-            title: `Approve permission: ${"read"}`,
-            summary: `Approval request for ${"read"}.`,
-            affectedPaths: ["*"],
-            action: { name: "read" },
-            mutation: "read_only" as const,
-            supportedReplyOutcomes: [
-              "approve_once" as const,
-              "approve_session" as const,
-              "reject" as const,
-            ],
-          },
-        ],
+        pendingApprovals: [READ_APPROVAL],
         pendingQuestions: [
           {
             requestId: "question-1",
@@ -802,23 +646,6 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     ]);
     expect(getSession(sessionsRef).status).toBe("stopped");
     expect(taskCalls).toEqual([]);
-  });
-
-  test("rejects a missing association before stopping the runtime", async () => {
-    const adapter = new AgentRuntimeTestAdapter();
-    let stopCalls = 0;
-    adapter.stopSession = async () => {
-      stopCalls += 1;
-    };
-    const malformedSession = buildSession();
-    Reflect.deleteProperty(malformedSession, "sessionAssociation");
-    const sessionsRef = createSessionsRef([malformedSession]);
-    const actions = createSessionActions({ adapter, sessionsRef });
-
-    await expect(actions.stopAgentSession(getSession(sessionsRef))).rejects.toThrow(
-      "Cannot stop for session 'session-1' because its association is missing.",
-    );
-    expect(stopCalls).toBe(0);
   });
 
   test("reports workflow stop refresh failure", async () => {

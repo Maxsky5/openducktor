@@ -2,7 +2,7 @@ import type { AgentSessionRecord, WorkflowLaunchResult } from "@openducktor/cont
 import type { QueryClient } from "@tanstack/react-query";
 import type { AgentSessionsStore } from "../../agent-sessions-store";
 import { agentSessionQueryKeys } from "../../../queries/agent-sessions";
-import { toPersistedSessionRecord, toPersistedSessionView } from "../support/persistence";
+import { toPersistedSelectedModel, toPersistedSessionView } from "../support/persistence";
 import { matchesAgentSessionIdentity } from "../../../lib/agent-session-identity";
 import { replaceAgentSession } from "../../agent-session-collection";
 
@@ -34,9 +34,7 @@ export const projectWorkflowLaunch = (
     workingDirectory: outcome.session.workingDirectory,
     startedAt: outcome.session.startedAt,
     role: outcome.role,
-    selectedModel: bound
-      ? toPersistedSessionRecord(current).selectedModel
-      : (outcome.model ?? null),
+    selectedModel: bound ? toPersistedSelectedModel(current) : (outcome.model ?? null),
   };
   if (!saved)
     queryClient.setQueryData<AgentSessionRecord[]>(key, (records) =>

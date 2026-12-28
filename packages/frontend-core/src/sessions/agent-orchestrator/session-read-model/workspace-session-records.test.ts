@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createLiveSessionSnapshot } from "../../../test-support/agent-session-live-fixture";
 import type { AgentSessionLiveSnapshot, SideChat, WorkspaceSession } from "@openducktor/contracts";
 import {
   createAgentSessionCollection,
@@ -40,20 +41,16 @@ const record = (): WorkspaceSession => ({
   updatedAt: 1000,
   archivedAt: null,
 });
-const snapshot = (entry: WorkspaceSession): AgentSessionLiveSnapshot => ({
-  ref: {
-    ...workspaceSessionIdentity(entry)!,
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: "workspace-1",
-  },
-  repositoryScope: { kind: "repository", workspaceId: "workspace-1" },
-  activity: "running",
-  title: "Runtime title",
-  startedAt: new Date(1000).toISOString(),
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-});
+const snapshot = (entry: WorkspaceSession): AgentSessionLiveSnapshot =>
+  createLiveSessionSnapshot(
+    { ...workspaceSessionIdentity(entry)!, workspaceId: "workspace-1" },
+    {
+      repositoryScope: { kind: "repository", workspaceId: "workspace-1" },
+      activity: "running",
+      title: "Runtime title",
+      startedAt: new Date(1000).toISOString(),
+    },
+  );
 
 describe("Workspace Session records in the shared read model", () => {
   test("does not project drafts as runtime sessions or target faults", () => {

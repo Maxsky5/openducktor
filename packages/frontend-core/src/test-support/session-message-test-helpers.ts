@@ -51,3 +51,37 @@ export const findSessionMessageForTest = (
 ): AgentChatMessage | undefined => {
   return sessionMessagesToArray(owner).find(predicate);
 };
+
+export const imageUserMessage = ({
+  id,
+  image,
+  timestamp,
+  providerId = "current",
+}: {
+  id: string;
+  image: "a" | "b";
+  timestamp: string;
+  providerId?: string;
+}): AgentChatMessage & { role: "user" } => ({
+  id,
+  role: "user",
+  content: "Inspect this image",
+  timestamp,
+  meta: {
+    kind: "user",
+    state: "read",
+    providerId,
+    parts: [
+      { kind: "text", text: "Inspect this image" },
+      {
+        kind: "attachment",
+        attachment: {
+          id: `${id}-attachment`,
+          kind: "image",
+          name: `image-${image}.png`,
+          path: `/tmp/image-${image}.png`,
+        },
+      },
+    ],
+  },
+});

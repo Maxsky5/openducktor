@@ -1,6 +1,5 @@
 import type { AgentSessionForkPoint } from "@openducktor/contracts";
 import type { AgentChatMessage, AgentSessionState } from "../../../types/agent-orchestrator";
-import { mergeModelSelection } from "./models";
 
 type AssistantMessageMetaInput = {
   role: string | null;
@@ -11,7 +10,6 @@ type AssistantMessageMetaInput = {
   generationTokensPerSecond?: number | undefined;
   totalTokens?: number | undefined;
   contextWindow?: number | undefined;
-  outputLimit?: number | undefined;
 };
 
 export const createAssistantMessageMeta = ({
@@ -23,12 +21,10 @@ export const createAssistantMessageMeta = ({
   generationTokensPerSecond,
   totalTokens,
   contextWindow,
-  outputLimit,
 }: AssistantMessageMetaInput): Extract<
   NonNullable<AgentChatMessage["meta"]>,
   { kind: "assistant" }
 > => {
-  const effectiveModel = mergeModelSelection(null, model ?? undefined);
   const meta: Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "assistant" }> = {
     kind: "assistant",
     isFinal,
@@ -42,17 +38,17 @@ export const createAssistantMessageMeta = ({
   if (role) {
     meta.agentRole = role;
   }
-  if (effectiveModel?.providerId) {
-    meta.providerId = effectiveModel.providerId;
+  if (model?.providerId) {
+    meta.providerId = model.providerId;
   }
-  if (effectiveModel?.modelId) {
-    meta.modelId = effectiveModel.modelId;
+  if (model?.modelId) {
+    meta.modelId = model.modelId;
   }
-  if (effectiveModel?.variant) {
-    meta.variant = effectiveModel.variant;
+  if (model?.variant) {
+    meta.variant = model.variant;
   }
-  if (effectiveModel?.profileId) {
-    meta.profileId = effectiveModel.profileId;
+  if (model?.profileId) {
+    meta.profileId = model.profileId;
   }
   if (durationMs !== undefined) {
     meta.durationMs = durationMs;
@@ -62,9 +58,6 @@ export const createAssistantMessageMeta = ({
   }
   if (contextWindow !== undefined && contextWindow > 0) {
     meta.contextWindow = contextWindow;
-  }
-  if (outputLimit !== undefined && outputLimit > 0) {
-    meta.outputLimit = outputLimit;
   }
   return meta;
 };
