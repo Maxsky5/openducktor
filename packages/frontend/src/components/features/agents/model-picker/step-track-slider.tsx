@@ -11,15 +11,14 @@ import {
   useRef,
   useState,
 } from "react";
+import type { SelectOption } from "@openducktor/frontend-core/lib/select-option";
 import { cn } from "@/lib/utils";
 import {
   createStepTrackAnimator,
   DEFAULT_TRACK_WIDTH,
-  fillStrengthFor,
   SPEED_STREAKS,
   type StepTrackAnimator,
-  type StepTrackFillLike,
-  type StepTrackStopLike,
+  type StepTrackFill,
 } from "./step-track-animator";
 import {
   centerFor,
@@ -29,13 +28,9 @@ import {
   nearestEnabled,
   THUMB_HEIGHT,
   TRACK_HEIGHT,
-  thumbBounds,
   valueAt,
 } from "./step-track-geometry";
 import "./step-track-slider.css";
-
-export type StepTrackSliderStop = StepTrackStopLike;
-export type StepTrackSliderFill = StepTrackFillLike;
 
 const DRAG_THRESHOLD_PX = 4;
 
@@ -61,19 +56,6 @@ const matchesScope = (
 ): entry is ScopedIndex =>
   entry !== null && entry.forValue === value && entry.forCount === count && entry.index < count;
 
-const releaseCaptureSafely = (element: HTMLDivElement | null, pointerId: number): void => {
-  if (!element) {
-    return;
-  }
-  try {
-    if (element.hasPointerCapture?.(pointerId)) {
-      element.releasePointerCapture?.(pointerId);
-    }
-  } catch {
-    // Ignore synthetic test pointer cleanup failures.
-  }
-};
-
 const resolveKeyboardTarget = (
   key: string,
   restIndex: number,
@@ -89,27 +71,18 @@ const resolveKeyboardTarget = (
   return undefined;
 };
 
+/** The animator writes the width and the opacity of each fill before the browser paints. */
 function StepTrackSvg({
   animator,
   gradientId,
   trackWidth,
   fills,
-  stopCount,
-  restIndex,
 }: {
   animator: StepTrackAnimator;
   gradientId: string;
   trackWidth: number;
-  fills: readonly StepTrackSliderFill[];
-  stopCount: number;
-  restIndex: number;
+  fills: readonly StepTrackFill[];
 }): ReactElement {
-  const initialCx = centerFor(restIndex, stopCount, trackWidth);
-  const initialBounds = thumbBounds(initialCx, 0, trackWidth);
-  const initialFillWidth = Math.min(trackWidth, initialBounds.right + EDGE_PAD);
-  const initialFillStrength = fillStrengthFor(restIndex, stopCount);
-  const blendFills = fills.length > 1;
-
   return (
     <svg
       aria-hidden="true"
@@ -147,10 +120,6 @@ function StepTrackSvg({
           y={0}
           height={TRACK_HEIGHT}
           rx={TRACK_HEIGHT / 2}
-          width={initialFillWidth}
-          opacity={
-            (blendFills ? Math.max(0, 1 - Math.abs(restIndex - index)) : 1) * initialFillStrength
-          }
           fill={`url(#${gradientId}-fill-${index})`}
         />
       ))}
@@ -169,11 +138,11 @@ function StepTrackOverlay({
 }: {
   animator: StepTrackAnimator;
   trackWidth: number;
-  stops: readonly StepTrackSliderStop[];
+  stops: readonly SelectOption[];
   restIndex: number;
   liveIndex: number;
   showStreaks: boolean;
-  renderThumbIcon: ((stop: StepTrackSliderStop, index: number) => ReactNode) | undefined;
+  renderThumbIcon: ((stop: SelectOption, index: number) => ReactNode) | undefined;
 }): ReactElement {
   const activeStop = stops[liveIndex] ?? stops[restIndex];
   return (
@@ -247,16 +216,15 @@ function StepTrackOverlay({
 }
 
 export type StepTrackSliderProps = {
-  stops: readonly StepTrackSliderStop[];
+  stops: readonly SelectOption[];
   value: string;
-  fills: readonly StepTrackSliderFill[];
+  fills: readonly StepTrackFill[];
   ariaLabel: string;
   ariaDescribedBy?: string | undefined;
   disabled?: boolean | undefined;
   busy?: boolean | undefined;
-  renderThumbIcon?: ((stop: StepTrackSliderStop, index: number) => ReactNode) | undefined;
+  renderThumbIcon?: ((stop: SelectOption, index: number) => ReactNode) | undefined;
   onChange: (value: string) => Promise<void> | void;
-  onActiveStopChange?: ((stop: StepTrackSliderStop, index: number) => void) | undefined;
   sliderRef?: ((element: HTMLDivElement | null) => void) | undefined;
 };
 
@@ -270,15 +238,11 @@ export function StepTrackSlider({
   busy = false,
   renderThumbIcon,
   onChange,
-  onActiveStopChange,
   sliderRef,
 }: StepTrackSliderProps): ReactElement {
   const gradientId = useId().replace(/:/g, "");
   const count = stops.length;
-  const selectedIndex = Math.max(
-    0,
-    stops.findIndex((stop) => stop.value === value),
-  );
+  const selectedIndex = stops.findIndex((stop) => stop.value === value);
   const disabledStops = useMemo(() => stops.map((stop) => stop.disabled === true), [stops]);
   const [requested, setRequested] = useState<ScopedIndex | null>(null);
   const [preview, setPreview] = useState<ScopedIndex | null>(null);
@@ -288,7 +252,6 @@ export function StepTrackSlider({
 
   const restIndex = matchesScope(requested, value, count) ? requested.index : selectedIndex;
   const liveIndex = matchesScope(preview, value, count) ? preview.index : restIndex;
-  const interactive = !disabled && count > 1;
   const showStreaks = renderThumbIcon !== undefined;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -322,26 +285,9 @@ export function StepTrackSlider({
       fills,
       showStreaks,
       restIndex,
-      selectedIndex,
-      onArrive: (index) => {
-        setPreview({ index, forValue: value, forCount: count });
-        const stop = stops[index];
-        if (stop) {
-          onActiveStopChange?.(stop, index);
-        }
-      },
+      onArrive: (index) => setPreview({ index, forValue: value, forCount: count }),
     });
-  }, [
-    animator,
-    count,
-    fills,
-    showStreaks,
-    onActiveStopChange,
-    restIndex,
-    selectedIndex,
-    stops,
-    value,
-  ]);
+  }, [animator, count, fills, showStreaks, restIndex, stops, value]);
 
   const setCombinedRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -378,7 +324,7 @@ export function StepTrackSlider({
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const element = trackRef.current;
-    if (!interactive || event.button !== 0 || !element) {
+    if (disabled || event.button !== 0 || !element) {
       return;
     }
     event.preventDefault();
@@ -396,16 +342,12 @@ export function StepTrackSlider({
           ? Number(event.target.dataset.stop)
           : null,
     };
-    try {
-      element.setPointerCapture?.(event.pointerId);
-    } catch {
-      // Ignore synthetic test pointers without active browser pointer capture.
-    }
+    element.setPointerCapture(event.pointerId);
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const session = pointerRef.current;
-    if (!interactive || !session || session.pointerId !== event.pointerId) {
+    if (disabled || !session || session.pointerId !== event.pointerId) {
       return;
     }
     if (!session.dragging) {
@@ -424,7 +366,6 @@ export function StepTrackSlider({
       return;
     }
     pointerRef.current = null;
-    releaseCaptureSafely(trackRef.current, event.pointerId);
     if (session.dragging) {
       commitIndex(nearestEnabled(Math.round(animator.endDrag()), disabledStops));
       return;
@@ -443,15 +384,15 @@ export function StepTrackSlider({
       return;
     }
     pointerRef.current = null;
-    releaseCaptureSafely(trackRef.current, event.pointerId);
     if (session.dragging) {
       setPreview(null);
-      animator.cancelDrag(restIndex);
+      animator.endDrag();
+      animator.settleTo(restIndex);
     }
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (!interactive) {
+    if (disabled) {
       return;
     }
     const target = resolveKeyboardTarget(event.key, restIndex, count, disabledStops);
@@ -471,7 +412,7 @@ export function StepTrackSlider({
         aria-label={ariaLabel}
         aria-describedby={ariaDescribedBy}
         aria-valuemin={0}
-        aria-valuemax={Math.max(0, count - 1)}
+        aria-valuemax={count - 1}
         aria-valuenow={restIndex}
         aria-valuetext={stops[restIndex]?.label ?? value}
         aria-description={stops[restIndex]?.description}
@@ -499,8 +440,6 @@ export function StepTrackSlider({
           gradientId={gradientId}
           trackWidth={trackWidth}
           fills={fills}
-          stopCount={count}
-          restIndex={restIndex}
         />
         <StepTrackOverlay
           animator={animator}

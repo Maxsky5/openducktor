@@ -112,43 +112,14 @@ const getPushTooltip = ({
   return "Branch is up to date with upstream";
 };
 
-export type GitInfoHeaderStateInput = {
-  branchKnown: boolean;
-  worktreeMissing: boolean;
-  branch: GitInfoHeaderProps["branch"];
-  commitsAheadBehind: GitInfoHeaderProps["commitsAheadBehind"];
-  contextMode: GitInfoHeaderProps["contextMode"];
-  gitActionsLockReason: GitInfoHeaderProps["gitActionsLockReason"];
-  isCommitting: boolean | undefined;
-  isGitActionsLocked: boolean | undefined;
-  isLoading: boolean;
-  isRefreshing: boolean;
-  isPushing: boolean | undefined;
-  isRebasing: boolean | undefined;
-  isChanging: boolean | undefined;
-  onDetectPullRequest: GitInfoHeaderProps["onDetectPullRequest"];
-  onUpdateTargetBranch: GitInfoHeaderProps["onUpdateTargetBranch"];
-  pullFromUpstream: GitInfoHeaderProps["pullFromUpstream"];
-  pullRequest: GitInfoHeaderProps["pullRequest"] | undefined;
-  pushBranch: GitInfoHeaderProps["pushBranch"];
-  rebaseOntoTarget: GitInfoHeaderProps["rebaseOntoTarget"];
-  targetBranch: string;
-  targetBranchOptions: NonNullable<GitInfoHeaderProps["targetBranchOptions"]>;
-  uncommittedFileCount: number;
-  upstreamAheadBehind: GitInfoHeaderProps["upstreamAheadBehind"];
-  upstreamStatus: GitInfoHeaderProps["upstreamStatus"];
-};
-
-export const getGitInfoHeaderState = (props: GitInfoHeaderStateInput) => {
+export const getGitInfoHeaderState = (props: GitInfoHeaderProps) => {
   const isRepositoryMode = props.contextMode === "repository";
   const trimmedTargetBranch = props.targetBranch.trim();
   const isDetachedHead = props.branch == null || props.branch.trim().length === 0;
   const hasTargetBranch = trimmedTargetBranch.length > 0;
-  const targetAheadCount = props.commitsAheadBehind?.ahead ?? null;
   const rebaseBehindCount = props.commitsAheadBehind?.behind ?? null;
   const pushAheadCount = props.upstreamAheadBehind?.ahead ?? null;
   const pushBehindCount = props.upstreamAheadBehind?.behind ?? null;
-  const hasTargetAhead = targetAheadCount != null && targetAheadCount > 0;
   const hasUncommittedFiles = props.uncommittedFileCount > 0;
   const hasUpstreamAhead = pushAheadCount != null && pushAheadCount > 0;
   const hasUpstreamBehind = pushBehindCount != null && pushBehindCount > 0;
@@ -195,7 +166,6 @@ export const getGitInfoHeaderState = (props: GitInfoHeaderStateInput) => {
     canRebase,
     canRefresh,
     currentBranchLabel: getBranchLabel(props),
-    hasTargetAhead,
     isRepositoryMode,
     pullTooltip: getPullTooltip({
       ...tooltipState,
@@ -219,13 +189,13 @@ export const getGitInfoHeaderState = (props: GitInfoHeaderStateInput) => {
     rebaseBehindCount,
     rebaseTooltip: getRebaseTooltip({ ...tooltipState, rebaseBehindCount }),
     showDetectPullRequest: props.pullRequest == null && props.onDetectPullRequest != null,
-    targetAheadCount,
     targetBranchLabel: hasTargetBranch ? props.targetBranch : "No comparison target",
   };
 };
 
-function getBranchLabel(props: GitInfoHeaderStateInput): string {
+function getBranchLabel(props: GitInfoHeaderProps): string {
   if (props.worktreeMissing) return "No branch yet";
-  if (!props.branchKnown) return props.isLoading ? "Reading branch..." : "Branch unavailable";
+  if (props.branchKnown === false)
+    return props.isLoading ? "Reading branch..." : "Branch unavailable";
   return props.branch?.trim() ? props.branch : "Detached HEAD";
 }

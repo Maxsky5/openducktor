@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { ReactNode } from "react";
 import { describe, expect, mock, spyOn, test } from "bun:test";
@@ -34,15 +35,13 @@ describe("AgentChatComposer steering", () => {
   test.each([false, true])(
     "steers an attachment using the running model with default steering %s",
     async (steerMessagesByDefault) => {
-      const pdfModel: AgentModelCatalog["models"][number] = {
-        id: "openai/gpt-5",
-        providerId: "openai",
-        providerName: "OpenAI",
-        modelId: "gpt-5",
-        modelName: "GPT-5",
-        variants: [],
-        attachmentSupport: { image: false, audio: false, video: false, pdf: true },
-      };
+      const pdfModel: AgentModelCatalog["models"][number] = catalogModel(
+        "openai",
+        "OpenAI",
+        "gpt-5",
+        "GPT-5",
+        { attachmentSupport: { image: false, audio: false, video: false, pdf: true } },
+      );
       const onSend = mock(
         async (_draft: AgentChatComposerDraft, _mode: AgentMessageSubmitMode) => true,
       );
@@ -199,15 +198,13 @@ describe("AgentChatComposer steering", () => {
   });
 
   test("checks a primary steer against the running model and allows the ordinary shortcut", async () => {
-    const selectedModel: AgentModelCatalog["models"][number] = {
-      id: "openai/pdf",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "pdf",
-      modelName: "PDF",
-      variants: [],
-      attachmentSupport: { image: false, audio: false, video: false, pdf: true },
-    };
+    const selectedModel: AgentModelCatalog["models"][number] = catalogModel(
+      "openai",
+      "OpenAI",
+      "pdf",
+      "PDF",
+      { attachmentSupport: { image: false, audio: false, video: false, pdf: true } },
+    );
     const onSend = mock(
       async (_draft: AgentChatComposerDraft, _mode: AgentMessageSubmitMode) => true,
     );

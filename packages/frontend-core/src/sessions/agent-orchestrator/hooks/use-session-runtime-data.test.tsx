@@ -22,6 +22,7 @@ import { useRuntimeModelCatalogs } from "../../../queries/use-runtime-model-cata
 import { settingsSnapshotQueryOptions } from "../../../queries/workspace";
 import { createHookHarness } from "../../../test-support/react-hook-harness";
 import {
+  catalogModel,
   createHostRuntimeStatusContextValue,
   createSettingsSnapshotFixture,
   createWireTaskCardFixture,
@@ -342,16 +343,7 @@ describe("useSessionRuntimeData", () => {
     const successfulRefresh = Promise.withResolvers<AgentRuntimeCatalog>();
     const refreshedCatalog: AgentModelCatalog = {
       ...emptyCatalog,
-      models: [
-        {
-          id: "openai/gpt-5",
-          providerId: "openai",
-          providerName: "OpenAI",
-          modelId: "gpt-5",
-          modelName: "GPT 5",
-          variants: [],
-        },
-      ],
+      models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT 5")],
     };
     const catalogRequests = [
       Promise.resolve(availableRuntimeCatalog(emptyCatalog)),

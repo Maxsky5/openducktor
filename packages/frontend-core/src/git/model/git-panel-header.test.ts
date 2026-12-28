@@ -33,7 +33,6 @@ const diffData = (overrides: Partial<DiffDataState> = {}): DiffDataState => ({
 
 const noNotices = {
   detectPullRequestError: null,
-  lockReason: null,
   refreshError: null,
   upstreamStatus: "tracking",
   upstreamError: null,
@@ -64,7 +63,6 @@ describe("gitHeaderNotices", () => {
     expect(
       gitHeaderNotices({
         detectPullRequestError: "Push the branch first.",
-        lockReason: "Resolve the conflict first.",
         refreshError: "Host offline.",
         upstreamStatus: "error",
         upstreamError: "No remote.",
@@ -75,7 +73,6 @@ describe("gitHeaderNotices", () => {
       }),
     ).toEqual([
       { key: "detect-pr", tone: "error", text: "Push the branch first." },
-      { key: "lock", tone: "warning", text: "Resolve the conflict first." },
       { key: "refresh", tone: "error", text: "Refresh failed: Host offline." },
       { key: "upstream", tone: "error", text: "Upstream status is unavailable. No remote." },
       { key: "comparison", tone: "muted", text: "Fetch origin/main first." },

@@ -1,4 +1,4 @@
-import { memo, type ReactElement, type ReactNode, useCallback, useState } from "react";
+import { memo, type ReactElement, type ReactNode } from "react";
 import { ArrowUpRightFromSquare } from "lucide-react";
 import { ShortcutText } from "@/features/shortcuts/shortcut-controls";
 import { TaskServerPortsMenu } from "@/components/features/processes/task-server-links";
@@ -20,7 +20,10 @@ type HeaderTitleProps = {
   onOpenTaskDetails: (() => void) | null;
 };
 
-/** The task title and ID of the Agent Studio header. It reads no context. */
+/**
+ * The task title and ID of the Agent Studio header. It needs no app state, only the TooltipProvider
+ * of SessionPageHeader, so the feature tour renders it too.
+ */
 export function AgentStudioHeaderTitle({
   taskTitle,
   taskId,
@@ -70,42 +73,6 @@ export function AgentStudioHeaderTitle({
   );
 }
 
-function AgentStudioQuickActionsMenu({
-  canOpenActionsMenu,
-  model,
-}: {
-  canOpenActionsMenu: boolean;
-  model: AgentStudioHeaderModel;
-}): ReactElement {
-  const [isQuickActionsMenuOpen, setIsQuickActionsMenuOpen] = useState(false);
-  const effectiveQuickActionsMenuOpen = isQuickActionsMenuOpen && canOpenActionsMenu;
-
-  const handleQuickActionsMenuOpenChange = useCallback(
-    (isOpen: boolean): void => {
-      setIsQuickActionsMenuOpen(isOpen && canOpenActionsMenu);
-    },
-    [canOpenActionsMenu],
-  );
-
-  return (
-    <QuickActionsMenu
-      workflowId={model.taskWorkflowId}
-      canOpenActionsMenu={canOpenActionsMenu}
-      workflowSteps={model.workflowSteps}
-      isOpen={effectiveQuickActionsMenuOpen}
-      onOpenChange={handleQuickActionsMenuOpenChange}
-      agentStudioReady={model.agentStudioReady}
-      isCreatingSession={model.isCreatingSession}
-      options={model.quickActions}
-      primaryAction={model.primaryQuickAction}
-      sessionCreateOptions={model.sessionCreateOptions}
-      onQuickAction={model.onQuickAction}
-      onPrepareMessageFirstSession={model.onPrepareMessageFirstSession}
-      onResolveGitConflictQuickAction={model.onResolveGitConflictQuickAction}
-    />
-  );
-}
-
 export const AgentStudioHeader = memo(function AgentStudioHeader({
   model,
   mcpControl = null,
@@ -127,9 +94,6 @@ export const AgentStudioHeader = memo(function AgentStudioHeader({
     sessionCreateOptions: model.sessionCreateOptions,
     onResolveGitConflictQuickAction: model.onResolveGitConflictQuickAction,
   });
-  const quickActionsMenuStateKey = canOpenActionsMenu
-    ? "quick-actions-available"
-    : "quick-actions-unavailable";
 
   return (
     <SessionPageHeader
@@ -148,14 +112,21 @@ export const AgentStudioHeader = memo(function AgentStudioHeader({
           ) : null}
           {mcpControl}
           {repoActions}
-          <SessionHistoryMenu
-            selector={model.sessionSelector}
-            agentStudioReady={model.agentStudioReady}
-          />
-          <AgentStudioQuickActionsMenu
-            key={quickActionsMenuStateKey}
+          <SessionHistoryMenu selector={model.sessionSelector} />
+          <QuickActionsMenu
+            // A menu that becomes unavailable starts closed when it is available again.
+            key={String(canOpenActionsMenu)}
+            workflowId={model.taskWorkflowId}
             canOpenActionsMenu={canOpenActionsMenu}
-            model={model}
+            workflowSteps={model.workflowSteps}
+            agentStudioReady={model.agentStudioReady}
+            isCreatingSession={model.isCreatingSession}
+            options={model.quickActions}
+            primaryAction={model.primaryQuickAction}
+            sessionCreateOptions={model.sessionCreateOptions}
+            onQuickAction={model.onQuickAction}
+            onPrepareMessageFirstSession={model.onPrepareMessageFirstSession}
+            onResolveGitConflictQuickAction={model.onResolveGitConflictQuickAction}
           />
         </>
       }

@@ -19,6 +19,7 @@ import { HostRuntimeStatusContext } from "../sessions/session-contexts";
 import { IsolatedQueryWrapper } from "../test-support/isolated-query-wrapper";
 import { createHookHarness } from "../test-support/react-hook-harness";
 import {
+  catalogModel,
   createHostRuntimeStatusContextValue,
   createHostRuntimeStatusFixture,
   createRuntimeCatalogFixture,
@@ -566,14 +567,8 @@ describe("useRuntimeModelCatalogs", () => {
 
   describe("for a view that only describes one model", () => {
     const model = { providerId: "claude", modelId: "opus" };
-    const entry = (modelName: string, modelId = "opus"): AgentModelCatalog["models"][number] => ({
-      id: `claude/${modelId}`,
-      providerId: "claude",
-      providerName: "Claude",
-      modelId,
-      modelName,
-      variants: ["high"],
-    });
+    const entry = (modelName: string, modelId = "opus"): AgentModelCatalog["models"][number] =>
+      catalogModel("claude", "Claude", modelId, modelName, { variants: ["high"] });
     const catalogWith = (overrides: Partial<AgentModelCatalog>): AgentModelCatalog => ({
       ...catalogFor("claude"),
       ...overrides,

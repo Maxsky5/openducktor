@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { CODEX_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentRuntimeCatalog } from "@openducktor/core";
 import {
+  catalogModel,
   createRepoSettingsInputFixture,
   createRuntimeCatalogFixture,
 } from "../test-support/shared-test-fixtures";
@@ -99,16 +100,7 @@ describe("session-start role defaults", () => {
 
 const CATALOG: AgentModelCatalog = {
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-  models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT-5",
-      variants: ["default", "high"],
-    },
-  ],
+  models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", { variants: ["default", "high"] })],
   defaultModelsByProvider: { openai: "gpt-5" },
   profiles: [{ name: "build-agent", mode: "primary", hidden: false }],
 };

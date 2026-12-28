@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
@@ -18,14 +19,8 @@ import {
   shownModelPickerView,
 } from "./model-picker-rows";
 
-const model = (providerId: string, providerName: string, modelId: string, modelName: string) => ({
-  id: `${providerId}/${modelId}`,
-  providerId,
-  providerName,
-  modelId,
-  modelName,
-  variants: [],
-});
+const model = (providerId: string, providerName: string, modelId: string, modelName: string) =>
+  catalogModel(providerId, providerName, modelId, modelName);
 
 const opencodeCatalog: AgentModelCatalog = {
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,

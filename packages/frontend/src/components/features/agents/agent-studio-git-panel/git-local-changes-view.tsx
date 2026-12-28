@@ -278,16 +278,8 @@ function useLocalSearch(sections: GroupSection[], query: string) {
 
 type LocalGroupSectionProps = Omit<
   GitLocalChangesViewProps,
-  | "collapsedGroups"
-  | "expandedFiles"
-  | "search"
-  | "listStates"
-  | "subjectKey"
-  | "localChanges"
-  | "setDiffStyle"
-  | "onViewModeChange"
+  "collapsedGroups" | "search" | "listStates" | "localChanges" | "setDiffStyle" | "onViewModeChange"
 > & {
-  subjectKey: string;
   listState: FileListState;
   section: GroupSection;
   /** The files of the group that the search shows. */
@@ -295,7 +287,6 @@ type LocalGroupSectionProps = Omit<
   collapsed: boolean;
   commentsByFile: ReadonlyMap<string, InlineCommentDraft[]>;
   conflictedFiles: ReadonlySet<string>;
-  expandedFiles: ReadonlySet<string>;
 };
 
 function LocalGroupSection({

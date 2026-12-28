@@ -5,7 +5,7 @@ import type {
   ModelPickerValue,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { type ReactElement, useId, useMemo } from "react";
-import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
+import { Combobox } from "@/components/ui/combobox";
 import { effortLabel } from "@/lib/effort-label";
 import { OptionList } from "./model-picker-option-list";
 import { ModelPickerSpeedSection } from "./model-picker-speed-section";
@@ -15,18 +15,13 @@ import {
   type ModelPickerOptionsPane as ModelPickerOptionsPanePropsModel,
   type ModelPickerProfileOptions,
 } from "./model-picker-types";
-import {
-  StepTrackSlider,
-  type StepTrackSliderFill,
-  type StepTrackSliderStop,
-} from "./step-track-slider";
+import type { StepTrackFill } from "./step-track-animator";
+import { StepTrackSlider } from "./step-track-slider";
 import "./step-track-slider.css";
 
-const EFFORT_FILLS: readonly StepTrackSliderFill[] = [
+const EFFORT_FILLS: readonly StepTrackFill[] = [
   { from: "#006aff", to: "#0059d4", tick: "#66a6ff" },
 ];
-
-const LIVE_LOCKED_PROFILE_DESCRIPTION = "Start a new session to change the agent.";
 
 const shouldUseEffortSlider = (
   options: readonly SelectOption[],
@@ -46,9 +41,8 @@ function EffortSection({
   lockedReason: string | null;
 }): ReactElement {
   const descriptionId = useId();
-  const disabledReason = lockedReason ?? effort.disabledReason ?? null;
-  const note = disabledReason ?? (effort.value ? null : "No effort is set. Select one.");
-  const stops = useMemo<readonly StepTrackSliderStop[]>(
+  const note = lockedReason ?? (effort.value ? null : "No effort is set. Select one.");
+  const stops = useMemo<readonly SelectOption[]>(
     () => effort.options.map((option) => ({ ...option, label: effortLabel(option.label) })),
     [effort.options],
   );
@@ -65,8 +59,8 @@ function EffortSection({
               value={effort.value}
               fills={EFFORT_FILLS}
               ariaLabel="Effort"
-              ariaDescribedBy={disabledReason ? descriptionId : undefined}
-              disabled={disabledReason !== null}
+              ariaDescribedBy={lockedReason ? descriptionId : undefined}
+              disabled={lockedReason !== null}
               onChange={effort.onSelect}
             />
           ) : (
@@ -74,7 +68,7 @@ function EffortSection({
               ariaLabel="Effort levels"
               items={stops.map((stop) => ({
                 ...stop,
-                disabled: stop.disabled || disabledReason !== null,
+                disabled: stop.disabled || lockedReason !== null,
               }))}
               selectedValue={effort.value}
               onSelect={(next) => void effort.onSelect(next)}
@@ -92,18 +86,6 @@ function EffortSection({
   );
 }
 
-const toProfileComboboxOption = (option: SelectOption, disabled: boolean): ComboboxOption => {
-  const item: ComboboxOption = {
-    value: option.value,
-    label: option.label,
-    disabled,
-  };
-  if (option.description) {
-    item.description = option.description;
-  }
-  return item;
-};
-
 function ProfileSection({
   profile,
   lockedReason,
@@ -114,22 +96,13 @@ function ProfileSection({
   const labelId = useId();
   const descriptionId = useId();
   const options = profile.options;
-  const allLiveLocked =
-    options.length > 0 &&
-    options.every(
-      (option) =>
-        option.disabled === true && option.description === LIVE_LOCKED_PROFILE_DESCRIPTION,
-    );
-  const disabledReason =
-    lockedReason ??
-    profile.disabledReason ??
-    (allLiveLocked ? LIVE_LOCKED_PROFILE_DESCRIPTION : null);
   const comboboxOptions = useMemo(
     () =>
-      options.map((option) =>
-        toProfileComboboxOption(option, option.disabled === true || disabledReason !== null),
-      ),
-    [disabledReason, options],
+      options.map((option) => ({
+        ...option,
+        disabled: option.disabled === true || lockedReason !== null,
+      })),
+    [lockedReason, options],
   );
 
   return (
@@ -159,19 +132,19 @@ function ProfileSection({
               searchPlaceholder="Search agents..."
               emptyText="No agent found."
               searchable={options.length > 4}
-              disabled={disabledReason !== null}
+              disabled={lockedReason !== null}
               popoverSide="top"
               triggerAriaLabelledBy={labelId}
-              triggerAriaDescribedBy={disabledReason ? descriptionId : undefined}
+              triggerAriaDescribedBy={lockedReason ? descriptionId : undefined}
               triggerClassName="h-7 rounded-lg border-border/80 bg-card px-2.5 text-xs font-medium shadow-2xs hover:bg-accent/50"
               className="z-[95] min-w-[13rem] max-w-[18rem]"
             />
           </div>
         )}
       </div>
-      {disabledReason && options.length > 0 ? (
+      {lockedReason && options.length > 0 ? (
         <p id={descriptionId} className="pt-1 text-[11px] leading-snug text-muted-foreground">
-          {disabledReason}
+          {lockedReason}
         </p>
       ) : null}
     </section>

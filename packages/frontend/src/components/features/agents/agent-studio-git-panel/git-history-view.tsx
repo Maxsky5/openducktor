@@ -37,7 +37,6 @@ import { type GraphLayout, layoutHistoryGraph } from "./git-history-graph-model"
 import { type HistoryFooter, historyFooter } from "./git-history-footer";
 import {
   HISTORY_READ,
-  HistoryLoading,
   HistoryMessage,
   HistoryRefreshFailure,
   RetainedHistoryMessage,
@@ -118,7 +117,7 @@ export const GitHistoryView = memo(function GitHistoryView(
   }
   const inputs = ready ?? (props.pending ? shown : null);
   // The loader shows only while History has no graph to show.
-  if (!inputs) return <HistoryLoading label="Loading History..." />;
+  if (!inputs) return <HistoryMessage title="Loading History..." tone="muted" />;
   return (
     <GitHistoryComparisonView
       {...inputs}
@@ -201,7 +200,7 @@ function GitHistoryComparisonView({
     isReading: history.isPending,
   });
 
-  if (history.isPending) return <HistoryLoading label="Loading History..." />;
+  if (history.isPending) return <HistoryMessage title="Loading History..." tone="muted" />;
   if (history.isError && !firstPage) {
     return (
       <HistoryMessage title="History could not load" tone="error">

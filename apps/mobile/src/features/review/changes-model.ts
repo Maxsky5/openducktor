@@ -330,8 +330,8 @@ export const upstreamLabel = (summary: UpstreamSummary): string | null => {
 };
 
 /**
- * The header notices of the Changes view. The view has no Git write actions, so it has no lock,
- * Detect PR, rebase, or push notice. The Branch changes list already explains a missing
+ * The header notices of the Changes view. The view has no Git write actions, so it has no Detect PR,
+ * rebase, or push notice. The Branch changes list already explains a missing
  * comparison branch, so its tab does not repeat that notice.
  */
 export const changesNotices = (
@@ -341,7 +341,6 @@ export const changesNotices = (
 ): GitHeaderNotice[] =>
   gitHeaderNotices({
     detectPullRequestError: null,
-    lockReason: null,
     refreshError,
     upstreamStatus: diffData.upstreamStatus,
     upstreamError: diffData.upstreamError ?? null,

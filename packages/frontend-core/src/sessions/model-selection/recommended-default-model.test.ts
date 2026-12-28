@@ -1,3 +1,4 @@
+import { catalogModel } from "../../test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import {
   ANTIGRAVITY_RUNTIME_DESCRIPTOR,
@@ -92,22 +93,12 @@ const codexCatalog: AgentModelCatalog = {
 const antigravityCatalogWithNeon: AgentModelCatalog = {
   runtime: ANTIGRAVITY_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "antigravity/gemini-3.8-flash",
-      providerId: "antigravity",
-      providerName: "Antigravity",
-      modelId: "gemini-3.8-flash",
-      modelName: "Gemini 3.8 Flash",
+    catalogModel("antigravity", "Antigravity", "gemini-3.8-flash", "Gemini 3.8 Flash", {
       variants: ["low", "medium", "high"],
-    },
-    {
-      id: "antigravity/gemini-neon",
-      providerId: "antigravity",
-      providerName: "Antigravity",
-      modelId: "gemini-neon",
-      modelName: "Gemini Neon",
+    }),
+    catalogModel("antigravity", "Antigravity", "gemini-neon", "Gemini Neon", {
       variants: ["low", "medium", "high"],
-    },
+    }),
   ],
   defaultModelsByProvider: {},
 };
@@ -115,30 +106,15 @@ const antigravityCatalogWithNeon: AgentModelCatalog = {
 const antigravityCatalogFlashOnly: AgentModelCatalog = {
   runtime: ANTIGRAVITY_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "antigravity/gemini-3.0-flash",
-      providerId: "antigravity",
-      providerName: "Antigravity",
-      modelId: "gemini-3.0-flash",
-      modelName: "Gemini 3.0 Flash",
+    catalogModel("antigravity", "Antigravity", "gemini-3.0-flash", "Gemini 3.0 Flash", {
       variants: ["low", "medium", "high"],
-    },
-    {
-      id: "antigravity/gemini-3.8-flash-lite",
-      providerId: "antigravity",
-      providerName: "Antigravity",
-      modelId: "gemini-3.8-flash-lite",
-      modelName: "Gemini 3.8 Flash Lite",
+    }),
+    catalogModel("antigravity", "Antigravity", "gemini-3.8-flash-lite", "Gemini 3.8 Flash Lite", {
       variants: ["low", "medium", "high"],
-    },
-    {
-      id: "antigravity/gemini-3.8-flash",
-      providerId: "antigravity",
-      providerName: "Antigravity",
-      modelId: "gemini-3.8-flash",
-      modelName: "Gemini 3.8 Flash",
+    }),
+    catalogModel("antigravity", "Antigravity", "gemini-3.8-flash", "Gemini 3.8 Flash", {
       variants: ["low", "medium", "high"],
-    },
+    }),
   ],
   defaultModelsByProvider: {},
 };
@@ -303,14 +279,9 @@ describe("resolveRecommendedDefaultModel", () => {
         makeResource(OPENCODE_RUNTIME_DESCRIPTOR, {
           runtime: OPENCODE_RUNTIME_DESCRIPTOR,
           models: [
-            {
-              id: "anthropic/claude-opus-5-5",
-              providerId: "anthropic",
-              providerName: "Anthropic",
-              modelId: "claude-opus-5-5",
-              modelName: "Claude Opus 5.5",
+            catalogModel("anthropic", "Anthropic", "claude-opus-5-5", "Claude Opus 5.5", {
               variants: ["high"],
-            },
+            }),
           ],
           defaultModelsByProvider: {},
         }),

@@ -13,6 +13,7 @@ import { runtimeCatalogQueryKeys } from "../../queries/runtime-catalog";
 import { HostRuntimeStatusContext } from "../../sessions/session-contexts";
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import {
+  catalogModel,
   createHostMcpBridgeStatusFixture,
   createHostRuntimeStatusContextValue,
   createHostRuntimeStatusFixture,
@@ -23,16 +24,7 @@ import { useWorkspaceSessionCreateModel } from "./use-workspace-session-create-m
 import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../../test-support/runner-fixture";
 
 const catalog: AgentModelCatalog = {
-  models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT 5",
-      variants: ["low"],
-    },
-  ],
+  models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT 5", { variants: ["low"] })],
   defaultModelsByProvider: {},
 };
 

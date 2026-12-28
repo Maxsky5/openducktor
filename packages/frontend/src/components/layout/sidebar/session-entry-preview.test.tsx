@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { afterEach, describe, expect, jest, mock, test } from "bun:test";
 import { createLiveSessionSnapshot } from "@openducktor/frontend-core/test-support/agent-session-live-fixture";
 import {
@@ -467,16 +468,7 @@ describe("Sidebar session previews", () => {
       runtimeCatalogQueryKeys.catalog({ ...ref, workingDirectory: "/repos/beta" }),
       createRuntimeCatalogFixture({
         models: {
-          models: [
-            {
-              id: "openai/gpt-5.4",
-              providerId: "openai",
-              providerName: "OpenAI",
-              modelId: "gpt-5.4",
-              modelName: "GPT-5.4",
-              variants: ["high"],
-            },
-          ],
+          models: [catalogModel("openai", "OpenAI", "gpt-5.4", "GPT-5.4", { variants: ["high"] })],
           defaultModelsByProvider: {},
         },
       }),

@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { expect, mock, test } from "bun:test";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { CODEX_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
@@ -40,16 +41,7 @@ const createSettingsConnection = (queryClient: QueryClient = createClientQueryCl
 
 test("live model picker retains a disabled runtime and refreshes when catalog or selection changes", async () => {
   const catalog: AgentModelCatalog = {
-    models: [
-      {
-        id: "openai/gpt-5",
-        providerId: "openai",
-        modelId: "gpt-5",
-        modelName: "GPT 5",
-        providerName: "OpenAI",
-        variants: ["low", "high"],
-      },
-    ],
+    models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT 5", { variants: ["low", "high"] })],
     defaultModelsByProvider: {},
   };
   const runtimeCatalog: AgentRuntimeCatalog = createRuntimeCatalogFixture({ models: catalog });
@@ -152,15 +144,10 @@ test("opencode picker applies live profile restrictions only after native startu
   const descriptor = OPENCODE_RUNTIME_DESCRIPTOR;
   const catalog: AgentModelCatalog = {
     models: [
-      {
-        id: "provider/model",
-        providerId: "provider",
-        providerName: "Provider",
-        modelId: "model",
-        modelName: "Model",
+      catalogModel("provider", "Provider", "model", "Model", {
         variants: ["high", "max"],
         liveSessionUpdates: { profile: false },
-      },
+      }),
     ],
     defaultModelsByProvider: {},
     profiles: [
@@ -256,16 +243,7 @@ test("opencode picker applies live profile restrictions only after native startu
 
 test("refreshes a stale session catalog when the model picker opens", async () => {
   const catalog: AgentModelCatalog = {
-    models: [
-      {
-        id: "openai/gpt-5",
-        providerId: "openai",
-        modelId: "gpt-5",
-        modelName: "GPT 5",
-        providerName: "OpenAI",
-        variants: ["low"],
-      },
-    ],
+    models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT 5", { variants: ["low"] })],
     defaultModelsByProvider: {},
   };
   const runtimeCatalogFixture: AgentRuntimeCatalog = createRuntimeCatalogFixture({

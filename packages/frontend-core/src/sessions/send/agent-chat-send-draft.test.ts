@@ -1,3 +1,4 @@
+import { catalogModel } from "../../test-support/shared-test-fixtures";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import {
@@ -21,22 +22,23 @@ import {
   resolveAgentChatSendDraftParts,
 } from "./agent-chat-send-draft";
 
-const modelDescriptor: AgentModelCatalog["models"][number] = {
-  id: "openai/gpt-5",
-  providerId: "openai",
-  providerName: "OpenAI",
-  modelId: "gpt-5",
-  modelName: "GPT-5",
-  variants: ["default"],
-  contextWindow: 200_000,
-  outputLimit: 8_192,
-  attachmentSupport: {
-    image: false,
-    audio: false,
-    video: false,
-    pdf: true,
+const modelDescriptor: AgentModelCatalog["models"][number] = catalogModel(
+  "openai",
+  "OpenAI",
+  "gpt-5",
+  "GPT-5",
+  {
+    variants: ["default"],
+    contextWindow: 200_000,
+    outputLimit: 8_192,
+    attachmentSupport: {
+      image: false,
+      audio: false,
+      video: false,
+      pdf: true,
+    },
   },
-};
+);
 
 const createPrompt = (): ReusablePrompt => ({
   id: "prompt-1",

@@ -18,7 +18,6 @@ import { SessionViewShownContext } from "@openducktor/frontend-core/sessions/nav
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
-import { QueryProvider } from "@/test-utils/query-provider";
 import { refreshGitHistoryQueries } from "@openducktor/frontend-core/queries/git";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { HISTORY_COLUMNS_STORAGE_KEY, useHistoryColumnsStore } from "./git-history-columns";
@@ -91,16 +90,27 @@ const props = (overrides: Partial<GitHistoryViewProps> = {}): GitHistoryViewProp
 });
 
 // The Git panel gives History its tooltip provider.
-const renderHistory = (overrides: Partial<GitHistoryViewProps> = {}) =>
-  render(
-    <QueryProvider connection={createHistoryConnection()}>
-      <TooltipProvider>
+const historyTree = (
+  connection: ReturnType<typeof createHistoryConnection>,
+  overrides: Partial<GitHistoryViewProps> = {},
+  isShown = true,
+) => (
+  <ClientConnectionProvider connection={connection}>
+    <TooltipProvider>
+      <SessionViewShownContext value={isShown}>
         <div style={{ height: 600 }}>
           <GitHistoryView {...props(overrides)} />
         </div>
-      </TooltipProvider>
-    </QueryProvider>,
-  );
+      </SessionViewShownContext>
+    </TooltipProvider>
+  </ClientConnectionProvider>
+);
+
+const renderHistory = (overrides: Partial<GitHistoryViewProps> = {}) =>
+  render(historyTree(createHistoryConnection(), overrides));
+
+const rowOf = (subject: string) =>
+  screen.queryByText(subject)?.closest('[data-testid="agent-studio-git-history-row"]');
 
 setupTestingLibraryFakeTimers();
 
@@ -289,22 +299,10 @@ describe("GitHistoryView", () => {
 
   test("keeps the rows of the branch while a new commit loads, then adds it in place", async () => {
     const connection = createHistoryConnection();
-    const { queryClient } = connection;
-    const tree = (revision: string) => (
-      <ClientConnectionProvider connection={connection}>
-        <TooltipProvider>
-          <div style={{ height: 600 }}>
-            <GitHistoryView
-              {...props({ checkout: { name: "feature", detached: false, revision } })}
-            />
-          </div>
-        </TooltipProvider>
-      </ClientConnectionProvider>
-    );
+    const tree = (revision: string) =>
+      historyTree(connection, { checkout: { name: "feature", detached: false, revision } });
     const view = render(tree(CURRENT));
     await screen.findByText("Subject c2");
-    const rowOf = (subject: string) =>
-      screen.getByText(subject).closest('[data-testid="agent-studio-git-history-row"]');
     const shownRow = rowOf("Subject c2");
 
     let resolve: (page: GitHistoryPage) => void = () => {};
@@ -330,26 +328,13 @@ describe("GitHistoryView", () => {
     expect(rowOf("Subject c2")).toBe(shownRow);
     expect(rowOf("Subject c3")?.className).toContain("fade-in");
     expect(rowOf("Subject c2")?.className).not.toContain("fade-in");
-    view.unmount();
-    queryClient.clear();
   });
 
   test("keeps the graph while the panel checks the same target again after a commit", async () => {
     const connection = createHistoryConnection();
-    const { queryClient } = connection;
-    const tree = (overrides: Partial<GitHistoryViewProps>) => (
-      <ClientConnectionProvider connection={connection}>
-        <TooltipProvider>
-          <div style={{ height: 600 }}>
-            <GitHistoryView {...props(overrides)} />
-          </div>
-        </TooltipProvider>
-      </ClientConnectionProvider>
-    );
+    const tree = (overrides: Partial<GitHistoryViewProps>) => historyTree(connection, overrides);
     const view = render(tree({}));
     await screen.findByText("Subject c2");
-    const rowOf = (subject: string) =>
-      screen.getByText(subject).closest('[data-testid="agent-studio-git-history-row"]');
     const shownRow = rowOf("Subject c2");
 
     // The commit gives the branch a new revision, and the panel checks the target again.
@@ -376,28 +361,14 @@ describe("GitHistoryView", () => {
     await screen.findByText("Subject c3");
     // The list never left, so the old row keeps its element.
     expect(rowOf("Subject c2")).toBe(shownRow);
-    view.unmount();
-    queryClient.clear();
   });
 
   test("fades out a commit that a reset removed, then closes the gap", async () => {
     const connection = createHistoryConnection();
-    const { queryClient } = connection;
-    const tree = (revision: string) => (
-      <ClientConnectionProvider connection={connection}>
-        <TooltipProvider>
-          <div style={{ height: 600 }}>
-            <GitHistoryView
-              {...props({ checkout: { name: "feature", detached: false, revision } })}
-            />
-          </div>
-        </TooltipProvider>
-      </ClientConnectionProvider>
-    );
+    const tree = (revision: string) =>
+      historyTree(connection, { checkout: { name: "feature", detached: false, revision } });
     const view = render(tree(CURRENT));
     await screen.findByText("Subject c2");
-    const rowOf = (subject: string) =>
-      screen.queryByText(subject)?.closest('[data-testid="agent-studio-git-history-row"]');
     const targetRow = rowOf("Subject t1");
 
     // A reset moves the branch back to c1, so c2 leaves History.
@@ -414,24 +385,12 @@ describe("GitHistoryView", () => {
     expect(rowOf("Subject c2")).toBeUndefined();
     // The other row keeps its element and slides into the gap.
     expect(rowOf("Subject t1")).toBe(targetRow);
-    view.unmount();
-    queryClient.clear();
   });
 
   test("clears the selection of a commit that leaves, so its card does not open again", async () => {
     const connection = createHistoryConnection();
-    const { queryClient } = connection;
-    const tree = (revision: string) => (
-      <ClientConnectionProvider connection={connection}>
-        <TooltipProvider>
-          <div style={{ height: 600 }}>
-            <GitHistoryView
-              {...props({ checkout: { name: "feature", detached: false, revision } })}
-            />
-          </div>
-        </TooltipProvider>
-      </ClientConnectionProvider>
-    );
+    const tree = (revision: string) =>
+      historyTree(connection, { checkout: { name: "feature", detached: false, revision } });
     const view = render(tree(CURRENT));
     const details = () => screen.queryByTestId("agent-studio-git-history-details");
     fireEvent.click(await screen.findByText("Subject c2"));
@@ -461,8 +420,6 @@ describe("GitHistoryView", () => {
     view.rerender(tree(CURRENT));
     await screen.findByText("Subject c2");
     expect(details()).toBeNull();
-    view.unmount();
-    queryClient.clear();
   });
 
   test("loads History again from Retry after a failed first read", async () => {
@@ -480,16 +437,7 @@ describe("GitHistoryView", () => {
 
   test("shows the loader for a pending check of another target", async () => {
     const connection = createHistoryConnection();
-    const { queryClient } = connection;
-    const tree = (overrides: Partial<GitHistoryViewProps>) => (
-      <ClientConnectionProvider connection={connection}>
-        <TooltipProvider>
-          <div style={{ height: 600 }}>
-            <GitHistoryView {...props(overrides)} />
-          </div>
-        </TooltipProvider>
-      </ClientConnectionProvider>
-    );
+    const tree = (overrides: Partial<GitHistoryViewProps>) => historyTree(connection, overrides);
     const view = render(tree({}));
     await screen.findByText("Subject c2");
 
@@ -504,22 +452,12 @@ describe("GitHistoryView", () => {
     // The graph of the old target must not show while the new target loads.
     expect(screen.getByText("Loading History...")).toBeTruthy();
     expect(screen.queryByText("Subject c2")).toBeNull();
-    view.unmount();
-    queryClient.clear();
   });
 
   test("keeps the rows while a rebase detaches HEAD from the branch", async () => {
     const connection = createHistoryConnection();
-    const { queryClient } = connection;
-    const tree = (checkout: GitHistoryViewProps["checkout"]) => (
-      <ClientConnectionProvider connection={connection}>
-        <TooltipProvider>
-          <div style={{ height: 600 }}>
-            <GitHistoryView {...props({ checkout })} />
-          </div>
-        </TooltipProvider>
-      </ClientConnectionProvider>
-    );
+    const tree = (checkout: GitHistoryViewProps["checkout"]) =>
+      historyTree(connection, { checkout });
     const view = render(tree({ name: "feature", detached: false, revision: CURRENT }));
     await screen.findByText("Subject c2");
 
@@ -528,24 +466,12 @@ describe("GitHistoryView", () => {
     // The graph follows the rebase in place instead of starting again.
     expect(screen.queryByText("Loading History...")).toBeNull();
     expect(screen.getByText("Subject c2")).toBeTruthy();
-    view.unmount();
-    queryClient.clear();
   });
 
   test("starts without rows for another branch", async () => {
     const connection = createHistoryConnection();
-    const { queryClient } = connection;
-    const tree = (name: string) => (
-      <ClientConnectionProvider connection={connection}>
-        <TooltipProvider>
-          <div style={{ height: 600 }}>
-            <GitHistoryView
-              {...props({ checkout: { name, detached: false, revision: CURRENT } })}
-            />
-          </div>
-        </TooltipProvider>
-      </ClientConnectionProvider>
-    );
+    const tree = (name: string) =>
+      historyTree(connection, { checkout: { name, detached: false, revision: CURRENT } });
     const view = render(tree("feature"));
     await screen.findByText("Subject c2");
 
@@ -554,8 +480,6 @@ describe("GitHistoryView", () => {
     // The graph of another branch must not show while the new branch loads.
     expect(await screen.findByText("Loading History...")).toBeTruthy();
     expect(screen.queryByText("Subject c2")).toBeNull();
-    view.unmount();
-    queryClient.clear();
   });
 
   test("shows commit details in one card and closes it on a second click or a scroll", async () => {
@@ -591,17 +515,7 @@ describe("GitHistoryView", () => {
 
   test("closes the details card when the session view hides and keeps it closed on return", async () => {
     const connection = createHistoryConnection();
-    const tree = (isShown: boolean) => (
-      <QueryProvider connection={connection}>
-        <TooltipProvider>
-          <SessionViewShownContext value={isShown}>
-            <div style={{ height: 600 }}>
-              <GitHistoryView {...props()} />
-            </div>
-          </SessionViewShownContext>
-        </TooltipProvider>
-      </QueryProvider>
-    );
+    const tree = (isShown: boolean) => historyTree(connection, {}, isShown);
     const view = render(tree(true));
 
     const [row] = await screen.findAllByTestId("agent-studio-git-history-row");
@@ -621,17 +535,7 @@ describe("GitHistoryView", () => {
 
   test("closes the columns menu when the session view hides and keeps it closed on return", async () => {
     const connection = createHistoryConnection();
-    const tree = (isShown: boolean) => (
-      <QueryProvider connection={connection}>
-        <TooltipProvider>
-          <SessionViewShownContext value={isShown}>
-            <div style={{ height: 600 }}>
-              <GitHistoryView {...props()} />
-            </div>
-          </SessionViewShownContext>
-        </TooltipProvider>
-      </QueryProvider>
-    );
+    const tree = (isShown: boolean) => historyTree(connection, {}, isShown);
     const view = render(tree(true));
 
     await screen.findByText("Subject c2");
@@ -668,15 +572,7 @@ describe("GitHistoryView", () => {
     });
     const connection = createHistoryConnection();
     const { queryClient } = connection;
-    render(
-      <ClientConnectionProvider connection={connection}>
-        <TooltipProvider>
-          <div style={{ height: 600 }}>
-            <GitHistoryView {...props()} />
-          </div>
-        </TooltipProvider>
-      </ClientConnectionProvider>,
-    );
+    render(historyTree(connection));
     await screen.findByText(/Older commits could not load/);
     historyPage.mockImplementation(async () => {
       throw new Error("The target ref is unreadable.");
@@ -700,20 +596,13 @@ describe("GitHistoryView", () => {
     // Older rows of the old comparison wait for a successful refresh.
     expect(screen.getByText("Refresh History to load older commits.")).toBeTruthy();
     expect(historyPage).toHaveBeenCalledTimes(readsBefore + 1);
-    queryClient.clear();
   });
 
   test("marks a retained no-commits result as old until Refresh succeeds", async () => {
     historyPage.mockImplementation(async () => ({ outcome: "no_commits" }));
     const connection = createHistoryConnection();
     const { queryClient } = connection;
-    render(
-      <ClientConnectionProvider connection={connection}>
-        <TooltipProvider>
-          <GitHistoryView {...props()} />
-        </TooltipProvider>
-      </ClientConnectionProvider>,
-    );
+    render(historyTree(connection));
     await screen.findByText("No commits yet");
     historyPage.mockImplementation(async () => {
       throw new Error("Git is busy.");
@@ -736,7 +625,6 @@ describe("GitHistoryView", () => {
       screen.queryByTestId("agent-studio-git-history-refresh-error"),
     );
     expect(screen.getByText("No commits yet")).toBeTruthy();
-    queryClient.clear();
   });
 
   test("keeps commit text visible beside a wide graph and scrolls the lanes together", async () => {

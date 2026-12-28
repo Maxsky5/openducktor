@@ -33,6 +33,7 @@ import {
   PIERRE_HIGHLIGHT_LINE_LIMIT,
 } from "@/lib/diff/pierre-config";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { fnv1a32 } from "@openducktor/frontend-core/lib/fnv1a";
 import { cn } from "@/lib/utils";
 import {
   hunkActionAnnotationMetadataSchema,
@@ -44,8 +45,6 @@ import {
   getRenderableFileDiff,
 } from "./pierre-diff-viewer-model";
 import { useWorkerPool } from "./pierre-diff-viewer-react";
-
-// ─── Types ─────────────────────────────────────────────────────────────────────
 
 export type PierreDiffStyle = NonNullable<BaseDiffOptions["diffStyle"]>;
 type PierreDiffIndicators = NonNullable<BaseDiffOptions["diffIndicators"]>;
@@ -82,8 +81,6 @@ type PierreDiffViewerProps = {
   onLineSelectionEnd?: ((selection: PierreDiffSelection | null) => void) | undefined;
   lineAnnotations?: DiffLineAnnotation<unknown>[];
   renderAnnotation?: ((annotation: DiffLineAnnotation<unknown>) => ReactElement | null) | undefined;
-  /** CSS class applied to the wrapper. */
-  className?: string;
 };
 
 type PierreDiffPreloaderProps = {
@@ -96,13 +93,9 @@ type PierreFileViewerProps = {
   filePath: string;
   content: string;
   heightMode?: PierreDiffHeightMode;
-  className?: string;
 };
 
 type PierreHighlightState = "ready" | "pending" | "unavailable";
-type PierreWorkerPool = NonNullable<ReturnType<typeof useWorkerPool>>;
-type PierreFileHighlightObserver = Parameters<PierreWorkerPool["highlightFileAST"]>[0];
-type PierreDiffHighlightObserver = Parameters<PierreWorkerPool["highlightDiffAST"]>[0];
 type PierreHighlightTarget =
   | { kind: "file"; file: FileContents; taskKey: string }
   | { kind: "diff"; fileDiff: FileDiffMetadata; taskKey: string };
@@ -121,7 +114,6 @@ const DARK_DIFF_LINE_CLASS_NAME =
 const RAW_DIFF_FALLBACK_BASE_CLASS_NAME =
   "px-3 py-2 font-mono text-[11px] leading-5 text-foreground";
 const HUNK_ACTIONS_ANNOTATION_CLASS_NAME = "pointer-events-none relative h-0";
-const HUNK_ACTIONS_ANNOTATION_WRAPPER_CLASS_NAME = "contents";
 const HUNK_ACTIONS_ANNOTATION_MARKER_ATTRIBUTE = "data-hunk-actions-annotation";
 const HUNK_ACTIONS_CLASS_NAME =
   "pointer-events-auto absolute right-3 top-1 flex items-center gap-1 rounded-md bg-background/90 p-0.5 shadow-sm";
@@ -169,9 +161,9 @@ const getRawDiffFallbackClassName = (lineOverflow: PierreLineOverflow): string =
     lineOverflow === "wrap" ? "whitespace-pre-wrap break-words" : "overflow-x-auto whitespace-pre",
   );
 
-const getPierreFileHighlightState = (
+const getPierreHighlightState = (
   workerPool: ReturnType<typeof useWorkerPool>,
-  file: FileContents,
+  target: PierreHighlightTarget | null,
   requiresHighlight: boolean,
   didHighlightFail: boolean,
 ): PierreHighlightState => {
@@ -181,25 +173,11 @@ const getPierreFileHighlightState = (
   if (workerPool == null || !workerPool.isWorkingPool()) {
     return "unavailable";
   }
-  if (workerPool.getFileResultCache(file) != null) {
-    return "ready";
-  }
-  return didHighlightFail ? "unavailable" : "pending";
-};
-
-const getPierreDiffHighlightState = (
-  workerPool: ReturnType<typeof useWorkerPool>,
-  fileDiff: FileDiffMetadata | null,
-  requiresHighlight: boolean,
-  didHighlightFail: boolean,
-): PierreHighlightState => {
-  if (!requiresHighlight) {
-    return "ready";
-  }
-  if (workerPool == null || !workerPool.isWorkingPool()) {
-    return "unavailable";
-  }
-  if (fileDiff != null && workerPool.getDiffResultCache(fileDiff) != null) {
+  const cached =
+    target?.kind === "file"
+      ? workerPool.getFileResultCache(target.file)
+      : target && workerPool.getDiffResultCache(target.fileDiff);
+  if (cached != null) {
     return "ready";
   }
   return didHighlightFail ? "unavailable" : "pending";
@@ -225,28 +203,48 @@ const usePierreHighlightTaskFailure = ({
 
     const instanceId = `openducktor-highlight:${reactId}:${target.taskKey}`;
     const markHighlightFailed = () => setFailedTaskKey(target.taskKey);
-    if (target.kind === "file") {
-      const observer: PierreFileHighlightObserver = {
-        __id: instanceId,
-        onHighlightSuccess: () => undefined,
-        onHighlightError: markHighlightFailed,
-        onLocalFallback: markHighlightFailed,
-      };
-      workerPool.highlightFileAST(observer, target.file);
-      return () => workerPool.cleanUpTasks(observer);
-    }
-
-    const observer: PierreDiffHighlightObserver = {
+    const observer = {
       __id: instanceId,
       onHighlightSuccess: () => undefined,
       onHighlightError: markHighlightFailed,
       onLocalFallback: markHighlightFailed,
     };
-    workerPool.highlightDiffAST(observer, target.fileDiff);
+    if (target.kind === "file") workerPool.highlightFileAST(observer, target.file);
+    else workerPool.highlightDiffAST(observer, target.fileDiff);
     return () => workerPool.cleanUpTasks(observer);
   }, [didHighlightFail, reactId, shouldStart, target, workerPool]);
 
   return didHighlightFail;
+};
+
+/** Highlights a file or a diff in the worker pool, and follows the state of its result. */
+const usePierreHighlight = (target: PierreHighlightTarget | null, requiresHighlight: boolean) => {
+  const workerPool = useWorkerPool();
+  const isPending =
+    getPierreHighlightState(workerPool, target, requiresHighlight, false) === "pending";
+  const didHighlightFail = usePierreHighlightTaskFailure({
+    target,
+    workerPool,
+    shouldStart: isPending,
+  });
+  const shouldSubscribe = isPending && !didHighlightFail;
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!shouldSubscribe || workerPool == null) {
+        return () => undefined;
+      }
+      return workerPool.subscribeToStatChanges(onStoreChange);
+    },
+    [shouldSubscribe, workerPool],
+  );
+  const getSnapshot = useCallback(
+    () => getPierreHighlightState(workerPool, target, requiresHighlight, didHighlightFail),
+    [didHighlightFail, requiresHighlight, target, workerPool],
+  );
+  const highlightState = useSyncExternalStore<PierreHighlightState>(subscribe, getSnapshot, () =>
+    requiresHighlight ? "pending" : "ready",
+  );
+  return { highlightState, didHighlightFail };
 };
 
 const PierreHighlightSkeleton = ({
@@ -268,22 +266,20 @@ const PierreHighlightSkeleton = ({
   </div>
 );
 
-const getContentMetrics = (value: string) => {
-  let hash = 0x811c9dc5;
-  let lineCount = 1;
-  for (let index = 0; index < value.length; index += 1) {
-    const charCode = value.charCodeAt(index);
-    hash ^= charCode;
-    hash = Math.imul(hash, 0x01000193);
-    if (charCode === 10) {
-      lineCount += 1;
-    }
-  }
-  return { hash: (hash >>> 0).toString(36), lineCount } satisfies {
-    hash: string;
-    lineCount: number;
-  };
-};
+const PierreHighlightUnavailable = ({
+  filePath,
+  didHighlightFail,
+}: {
+  filePath: string;
+  didHighlightFail: boolean;
+}): ReactElement => (
+  <div className="min-w-0" style={DIFF_WRAPPER_STYLE}>
+    <div
+      className="px-3 py-4 text-sm text-destructive"
+      role="alert"
+    >{`Syntax highlighting ${didHighlightFail ? "failed" : "is unavailable"} for ${filePath}. Reload the session to try again.`}</div>
+  </div>
+);
 
 export const PierreDiffPreloader = memo(function PierreDiffPreloader({
   patch,
@@ -336,65 +332,24 @@ export const PierreFileViewer = memo(function PierreFileViewer({
   filePath,
   content,
   heightMode = "scroll",
-  className,
 }: PierreFileViewerProps): ReactElement {
   const { appearance } = useTheme();
-  const workerPool = useWorkerPool();
-  const { file, fileCacheKey, lineCount } = useMemo<{
-    file: FileContents;
-    fileCacheKey: string;
-    lineCount: number;
-  }>(() => {
-    const metrics = getContentMetrics(content);
-    const fileCacheKey = `${filePath}:${content.length}:${metrics.hash}`;
+  const { target, lineCount } = useMemo(() => {
+    const cacheKey = `${filePath}:${content.length}:${fnv1a32(content)}`;
+    const file: FileContents = {
+      name: filePath,
+      contents: content,
+      lang: getFiletypeFromFileName(filePath),
+      cacheKey,
+    };
     return {
-      file: {
-        name: filePath,
-        contents: content,
-        lang: getFiletypeFromFileName(filePath),
-        cacheKey: fileCacheKey,
-      },
-      fileCacheKey,
-      lineCount: metrics.lineCount,
+      target: { kind: "file" as const, file, taskKey: cacheKey },
+      lineCount: content.split("\n").length,
     };
   }, [content, filePath]);
   const requiresHighlight =
-    content.length > 0 && file.lang !== "text" && lineCount <= PIERRE_HIGHLIGHT_LINE_LIMIT;
-  const highlightStateBeforeSubscription = getPierreFileHighlightState(
-    workerPool,
-    file,
-    requiresHighlight,
-    false,
-  );
-  const highlightTarget = useMemo<PierreHighlightTarget>(
-    () => ({ kind: "file", file, taskKey: fileCacheKey }),
-    [file, fileCacheKey],
-  );
-  const didHighlightFail = usePierreHighlightTaskFailure({
-    target: highlightTarget,
-    workerPool,
-    shouldStart: highlightStateBeforeSubscription === "pending",
-  });
-  const shouldSubscribeToHighlightCache =
-    highlightStateBeforeSubscription === "pending" && !didHighlightFail;
-  const subscribeToHighlightCache = useCallback(
-    (onStoreChange: () => void) => {
-      if (!shouldSubscribeToHighlightCache || workerPool == null) {
-        return () => undefined;
-      }
-      return workerPool.subscribeToStatChanges(onStoreChange);
-    },
-    [shouldSubscribeToHighlightCache, workerPool],
-  );
-  const getHighlightCacheSnapshot = useCallback(
-    () => getPierreFileHighlightState(workerPool, file, requiresHighlight, didHighlightFail),
-    [didHighlightFail, file, requiresHighlight, workerPool],
-  );
-  const highlightState = useSyncExternalStore(
-    subscribeToHighlightCache,
-    getHighlightCacheSnapshot,
-    () => (requiresHighlight ? "pending" : "ready"),
-  );
+    content.length > 0 && target.file.lang !== "text" && lineCount <= PIERRE_HIGHLIGHT_LINE_LIMIT;
+  const { highlightState, didHighlightFail } = usePierreHighlight(target, requiresHighlight);
   const options = useMemo(
     () => ({
       theme: DIFF_THEME,
@@ -408,23 +363,16 @@ export const PierreFileViewer = memo(function PierreFileViewer({
   const isHighlightReady = highlightState === "ready";
 
   if (highlightState === "unavailable") {
-    return (
-      <div className={cn("min-w-0", className)} style={DIFF_WRAPPER_STYLE}>
-        <div
-          className="px-3 py-4 text-sm text-destructive"
-          role="alert"
-        >{`Syntax highlighting ${didHighlightFail ? "failed" : "is unavailable"} for ${filePath}. Reload the session to try again.`}</div>
-      </div>
-    );
+    return <PierreHighlightUnavailable filePath={filePath} didHighlightFail={didHighlightFail} />;
   }
 
   return (
-    <div className={cn("min-w-0", DARK_DIFF_LINE_CLASS_NAME, className)} style={DIFF_WRAPPER_STYLE}>
+    <div className={cn("min-w-0", DARK_DIFF_LINE_CLASS_NAME)} style={DIFF_WRAPPER_STYLE}>
       <div className={getPierreViewerContainerClassName(heightMode)}>
         <div className="grid min-w-0">
           {isHighlightReady ? (
             <div className="col-start-1 row-start-1 min-w-0">
-              <PierreReactFile key={fileCacheKey} file={file} options={options} />
+              <PierreReactFile key={target.taskKey} file={target.file} options={options} />
             </div>
           ) : (
             <PierreHighlightSkeleton filePath={filePath} testId="pierre-file-highlight-skeleton" />
@@ -434,8 +382,6 @@ export const PierreFileViewer = memo(function PierreFileViewer({
     </div>
   );
 });
-
-// ─── Component ─────────────────────────────────────────────────────────────────
 
 export const PierreDiffViewer = memo(function PierreDiffViewer({
   patch,
@@ -453,7 +399,6 @@ export const PierreDiffViewer = memo(function PierreDiffViewer({
   onLineSelectionEnd,
   lineAnnotations = EMPTY_LINE_ANNOTATIONS,
   renderAnnotation,
-  className,
 }: PierreDiffViewerProps): ReactElement {
   const { appearance } = useTheme();
   const isSelectionControlled = selectedLines !== undefined;
@@ -487,24 +432,10 @@ export const PierreDiffViewer = memo(function PierreDiffViewer({
         : undefined,
     [fileDiff, onLineSelectionEnd],
   );
-  const handleLineSelectionChange = useMemo(
-    () =>
-      shouldMirrorSelectionChanges
-        ? (range: SelectedLineRange | null) => {
-            setTransientSelectedLines(range);
-          }
-        : undefined,
-    [shouldMirrorSelectionChanges],
-  );
-  const handleGutterUtilityClick = useMemo(
-    () =>
-      enableGutterUtility && handleLineSelectionEnd
-        ? (range: SelectedLineRange) => {
-            handleLineSelectionEnd(range);
-          }
-        : undefined,
-    [enableGutterUtility, handleLineSelectionEnd],
-  );
+  const handleLineSelectionChange = shouldMirrorSelectionChanges
+    ? setTransientSelectedLines
+    : undefined;
+  const handleGutterUtilityClick = enableGutterUtility ? handleLineSelectionEnd : undefined;
   const options = useMemo<
     NonNullable<ComponentProps<typeof PierreReactFileDiff>["options"]>
   >(() => {
@@ -559,39 +490,37 @@ export const PierreDiffViewer = memo(function PierreDiffViewer({
       if (metadataResult.success && hunkActions) {
         const { hunkIndex } = metadataResult.data;
         return (
-          <div className={HUNK_ACTIONS_ANNOTATION_WRAPPER_CLASS_NAME}>
+          <div
+            className={HUNK_ACTIONS_ANNOTATION_CLASS_NAME}
+            {...{ [HUNK_ACTIONS_ANNOTATION_MARKER_ATTRIBUTE]: "true" }}
+          >
             <div
-              className={HUNK_ACTIONS_ANNOTATION_CLASS_NAME}
-              {...{ [HUNK_ACTIONS_ANNOTATION_MARKER_ATTRIBUTE]: "true" }}
+              role="group"
+              aria-label={`Chunk ${hunkIndex + 1} actions`}
+              className={HUNK_ACTIONS_CLASS_NAME}
             >
-              <div
-                role="group"
-                aria-label={`Chunk ${hunkIndex + 1} actions`}
-                className={HUNK_ACTIONS_CLASS_NAME}
-              >
-                {hunkActions.map(({ id, label, icon: Icon, variant = "outline", onSelect }) => (
-                  <Button
-                    key={id}
-                    className={cn(
-                      HUNK_ACTION_BUTTON_CLASS_NAME,
-                      "disabled:pointer-events-auto disabled:cursor-not-allowed",
-                    )}
-                    variant="outline"
-                    size="sm"
-                    aria-label={`${label} chunk ${hunkIndex + 1} in ${filePath}`}
-                    title={hunkActionsDisabledReason ?? `${label} in ${filePath}`}
-                    data-testid={`agent-studio-git-hunk-${id}-button`}
-                    data-variant={variant}
-                    disabled={hunkActionsDisabledReason !== null}
-                    onClick={() => onSelect(hunkIndex)}
-                  >
-                    <Icon
-                      className={cn("size-3.5", variant === "destructive" && "text-destructive")}
-                    />
-                    <span>{label}</span>
-                  </Button>
-                ))}
-              </div>
+              {hunkActions.map(({ id, label, icon: Icon, variant = "outline", onSelect }) => (
+                <Button
+                  key={id}
+                  className={cn(
+                    HUNK_ACTION_BUTTON_CLASS_NAME,
+                    "disabled:pointer-events-auto disabled:cursor-not-allowed",
+                  )}
+                  variant="outline"
+                  size="sm"
+                  aria-label={`${label} chunk ${hunkIndex + 1} in ${filePath}`}
+                  title={hunkActionsDisabledReason ?? `${label} in ${filePath}`}
+                  data-testid={`agent-studio-git-hunk-${id}-button`}
+                  data-variant={variant}
+                  disabled={hunkActionsDisabledReason !== null}
+                  onClick={() => onSelect(hunkIndex)}
+                >
+                  <Icon
+                    className={cn("size-3.5", variant === "destructive" && "text-destructive")}
+                  />
+                  <span>{label}</span>
+                </Button>
+              ))}
             </div>
           </div>
         );
@@ -618,7 +547,7 @@ export const PierreDiffViewer = memo(function PierreDiffViewer({
   }
 
   return (
-    <div className={cn("min-w-0", DARK_DIFF_LINE_CLASS_NAME, className)} style={DIFF_WRAPPER_STYLE}>
+    <div className={cn("min-w-0", DARK_DIFF_LINE_CLASS_NAME)} style={DIFF_WRAPPER_STYLE}>
       {heightMode === "virtual" ? (
         <Virtualizer className={PIERRE_VIEWER_SCROLL_CONTAINER_CLASS_NAME}>{content}</Virtualizer>
       ) : (
@@ -631,8 +560,6 @@ export const PierreDiffViewer = memo(function PierreDiffViewer({
 export const PierrePreloadedDiffViewer = memo(function PierrePreloadedDiffViewer(
   props: PierreDiffViewerProps,
 ): ReactElement {
-  const { className, ...viewerProps } = props;
-  const workerPool = useWorkerPool();
   const { fileDiff } = useMemo(
     () => getRenderableFileDiff(props.patch, props.filePath),
     [props.filePath, props.patch],
@@ -645,12 +572,6 @@ export const PierrePreloadedDiffViewer = memo(function PierrePreloadedDiffViewer
     diffLineCount > 0 &&
     fileDiff.lang !== "text" &&
     diffLineCount <= PIERRE_HIGHLIGHT_LINE_LIMIT;
-  const highlightStateBeforeSubscription = getPierreDiffHighlightState(
-    workerPool,
-    fileDiff,
-    requiresHighlight,
-    false,
-  );
   const highlightTarget = useMemo<PierreHighlightTarget | null>(
     () =>
       fileDiff == null || fileDiffCacheKey == null
@@ -658,49 +579,23 @@ export const PierrePreloadedDiffViewer = memo(function PierrePreloadedDiffViewer
         : { kind: "diff", fileDiff, taskKey: fileDiffCacheKey },
     [fileDiff, fileDiffCacheKey],
   );
-  const didHighlightFail = usePierreHighlightTaskFailure({
-    target: highlightTarget,
-    workerPool,
-    shouldStart: highlightStateBeforeSubscription === "pending",
-  });
-  const shouldSubscribeToHighlightCache =
-    highlightStateBeforeSubscription === "pending" && !didHighlightFail;
-  const subscribeToHighlightCache = useCallback(
-    (onStoreChange: () => void) => {
-      if (!shouldSubscribeToHighlightCache || workerPool == null) {
-        return () => undefined;
-      }
-      return workerPool.subscribeToStatChanges(onStoreChange);
-    },
-    [shouldSubscribeToHighlightCache, workerPool],
-  );
-  const getHighlightCacheSnapshot = useCallback(
-    () => getPierreDiffHighlightState(workerPool, fileDiff, requiresHighlight, didHighlightFail),
-    [didHighlightFail, fileDiff, requiresHighlight, workerPool],
-  );
-  const highlightState = useSyncExternalStore(
-    subscribeToHighlightCache,
-    getHighlightCacheSnapshot,
-    () => (requiresHighlight ? "pending" : "ready"),
+  const { highlightState, didHighlightFail } = usePierreHighlight(
+    highlightTarget,
+    requiresHighlight,
   );
   const isHighlightReady = highlightState === "ready";
 
   if (highlightState === "unavailable") {
     return (
-      <div className={cn("min-w-0", className)} style={DIFF_WRAPPER_STYLE}>
-        <div
-          className="px-3 py-4 text-sm text-destructive"
-          role="alert"
-        >{`Syntax highlighting ${didHighlightFail ? "failed" : "is unavailable"} for ${props.filePath}. Reload the session to try again.`}</div>
-      </div>
+      <PierreHighlightUnavailable filePath={props.filePath} didHighlightFail={didHighlightFail} />
     );
   }
 
   return (
-    <div className={cn("grid min-w-0", className)}>
+    <div className="grid min-w-0">
       {isHighlightReady ? (
         <div className="col-start-1 row-start-1 min-w-0">
-          <PierreDiffViewer key={fileDiffCacheKey} {...viewerProps} />
+          <PierreDiffViewer key={fileDiffCacheKey} {...props} />
         </div>
       ) : (
         <PierreHighlightSkeleton

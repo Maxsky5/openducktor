@@ -1,10 +1,8 @@
-/** The height of the track pill. */
 export const TRACK_HEIGHT = 28;
 /** The corner radius of the track and distance from each end to the first/last stop. */
 const TRACK_RADIUS = TRACK_HEIGHT / 2;
 const REST_WIDTH = 24;
 const DRAG_WIDTH = 30;
-/** The height of the thumb pill. */
 export const THUMB_HEIGHT = 24;
 /** The inset between the thumb and the track edge. */
 export const EDGE_PAD = (TRACK_HEIGHT - THUMB_HEIGHT) / 2;
@@ -13,17 +11,11 @@ export const clamp = (value: number, min: number, max: number): number =>
 
 /** The x coordinate of a position on the track (`value` is in `0..count-1`). */
 export const centerFor = (value: number, count: number, track: number): number => {
-  if (count <= 1 || track <= TRACK_RADIUS * 2) {
-    return track / 2;
-  }
   return TRACK_RADIUS + (value / (count - 1)) * (track - TRACK_RADIUS * 2);
 };
 
 /** The fractional stop index under horizontal coordinate `x`, in `0..count-1`. */
 export const valueAt = (x: number, count: number, track: number): number => {
-  if (count <= 1) {
-    return 0;
-  }
   const usable = track - TRACK_RADIUS * 2;
   if (usable <= 0) {
     return 0;

@@ -38,7 +38,6 @@ type AgentStudioGitActionState = {
   gitConflictAction: GitConflictAction;
   gitConflictAutoOpenNonce: number;
   gitConflictCloseNonce: number;
-  showLockReasonBanner: boolean;
   isGitActionsLocked: boolean;
   gitActionsLockReason: string | null;
   gitConflict: GitConflict | null;
@@ -154,7 +153,6 @@ export function useAgentStudioGitActions({
     gitConflictCloseNonce,
     isGitActionsLocked,
     gitActionsLockReason,
-    showLockReasonBanner,
     captureFreshConflict,
     abortGitConflict,
     askBuilderToResolveGitConflict,
@@ -280,7 +278,6 @@ export function useAgentStudioGitActions({
       gitConflictAction,
       gitConflictAutoOpenNonce,
       gitConflictCloseNonce,
-      showLockReasonBanner,
       isGitActionsLocked,
       gitActionsLockReason,
       gitConflict: activeGitConflict,
@@ -336,7 +333,6 @@ export function useAgentStudioGitActions({
       gitConflictAction,
       gitConflictAutoOpenNonce,
       gitConflictCloseNonce,
-      showLockReasonBanner,
       isGitActionsLocked,
       gitActionsLockReason,
       activeGitConflict,

@@ -246,8 +246,7 @@ describe("SessionMcpControl", () => {
           additions: 248,
           deletions: 32,
           fileCount: 4,
-          scopeLabel: "vs origin/main",
-          hasDiffStats: true,
+          changes: "branch",
         },
         onOpenDiffs,
         subagents: [
@@ -388,8 +387,7 @@ describe("SessionMcpControl", () => {
           additions: 0,
           deletions: 0,
           fileCount: 0,
-          scopeLabel: "vs origin/main",
-          hasDiffStats: true,
+          changes: "branch",
         },
         onOpenDiffs,
         mcp: {

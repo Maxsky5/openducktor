@@ -43,7 +43,7 @@ export const createBuildToolsSnapshotFixture = ({
     statusSnapshotKey: null,
   },
   gitPanelContextMode: "repository",
-  openInTarget: { path: null, disabledReason: null },
+  openInTarget: { path: null, disabledReason: "The session has no working directory." },
   resolvedGitPanelBranch: null,
   repositoryBranchIdentityKey: null,
   targetBranchState: {
@@ -91,7 +91,6 @@ export const createGitActionsFixture = (
   gitConflictAction: null,
   gitConflictAutoOpenNonce: 0,
   gitConflictCloseNonce: 0,
-  showLockReasonBanner: false,
   isGitActionsLocked: false,
   gitActionsLockReason: null,
   pendingForcePush: null,

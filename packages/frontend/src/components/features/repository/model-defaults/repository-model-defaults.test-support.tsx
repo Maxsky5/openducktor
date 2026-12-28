@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { renderWithWorkflow as render } from "@/test-utils/render-with-workflow";
 import { expect, spyOn } from "bun:test";
 import { CODEX_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
@@ -29,24 +30,14 @@ export const loadedCatalogResource = (
 export const speedCodexCatalog: AgentModelCatalog = {
   runtime: CODEX_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "openai/gpt-5-fast",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5-fast",
-      modelName: "GPT-5 Fast",
+    catalogModel("openai", "OpenAI", "gpt-5-fast", "GPT-5 Fast", {
       variants: ["high"],
       speedLevels: [{ id: "priority", label: "Fast" }],
-    },
-    {
-      id: "openai/gpt-5-plain",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5-plain",
-      modelName: "GPT-5 Plain",
+    }),
+    catalogModel("openai", "OpenAI", "gpt-5-plain", "GPT-5 Plain", {
       variants: ["high"],
       speedLevels: [],
-    },
+    }),
   ],
   defaultModelsByProvider: {},
 };

@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -119,17 +120,11 @@ describe("AgentChatComposer review comments", () => {
         if (!selectedPersistence) throw new Error("Expected selected draft persistence");
         const model: AgentChatComposerModel = {
           ...buildModel(),
-          selectedModelDescriptor: {
-            id: "openai/gpt-5",
-            providerId: "openai",
-            providerName: "OpenAI",
-            modelId: "gpt-5",
-            modelName: "GPT-5",
-            variants: [],
+          selectedModelDescriptor: catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", {
             contextWindow: 200_000,
             outputLimit: 8_192,
             attachmentSupport: { image: false, audio: false, video: false, pdf: true },
-          },
+          }),
           onSend: review.onSend,
           draftScope: { key: selectedPersistence.targetKey, persistence: selectedPersistence },
         };

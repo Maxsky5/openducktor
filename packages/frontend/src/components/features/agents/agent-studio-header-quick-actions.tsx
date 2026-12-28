@@ -4,7 +4,7 @@ import { workflowShortcutActionId } from "@openducktor/contracts";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import { GitMerge, MessageCirclePlus, Zap } from "lucide-react";
 import { ShortcutHint, ShortcutText } from "@/features/shortcuts/shortcut-controls";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 import {
   Command,
   CommandEmpty,
@@ -25,7 +25,6 @@ import type {
   AgentStudioTaskQuickActionOption,
 } from "./agent-studio-header.types";
 import {
-  canRunPrimaryQuickAction,
   getQuickActionBlockedReason,
   isGitConflictResolutionQuickAction,
 } from "./agent-studio-header-quick-actions-availability";
@@ -34,8 +33,6 @@ type QuickActionsMenuProps = {
   workflowId?: string | undefined;
   canOpenActionsMenu: boolean;
   workflowSteps: readonly AgentWorkflowStep[];
-  isOpen: boolean;
-  onOpenChange: (isOpen: boolean) => void;
   agentStudioReady: boolean;
   isCreatingSession: boolean;
   options: AgentStudioQuickActionOption[];
@@ -182,8 +179,6 @@ export function QuickActionsMenu({
   workflowId,
   canOpenActionsMenu,
   workflowSteps,
-  isOpen,
-  onOpenChange,
   agentStudioReady,
   isCreatingSession,
   options,
@@ -193,53 +188,38 @@ export function QuickActionsMenu({
   onPrepareMessageFirstSession,
   onResolveGitConflictQuickAction,
 }: QuickActionsMenuProps): ReactElement {
+  const [isOpen, setIsOpen] = useState(false);
   const sessionStartBlockedReason = isCreatingSession
     ? "Session start is already in progress."
     : null;
-  const canRunPrimaryAction = canRunPrimaryQuickAction({
-    agentStudioReady,
-    isCreatingSession,
-    primaryAction,
-    onResolveGitConflictQuickAction,
-  });
   const menuEntries = buildQuickActionMenuEntries(options, sessionCreateOptions);
-  const isMenuOpen = isOpen && canOpenActionsMenu;
   const groupedMenuEntries = buildQuickActionMenuGroups(menuEntries, workflowSteps);
-  const primaryActionHint = primaryAction
-    ? (getQuickActionBlockedReason({
+  const primaryBlockedReason = primaryAction
+    ? getQuickActionBlockedReason({
         option: primaryAction,
         agentStudioReady,
         sessionStartBlockedReason,
         onResolveGitConflictQuickAction,
-      }) ?? primaryAction.label)
+      })
     : "No quick action is available for this task.";
+  const canRunPrimaryAction = primaryBlockedReason === null;
+  const primaryActionHint = primaryBlockedReason ?? primaryAction?.label;
 
   const selectMenuEntry = (entry: QuickActionMenuEntry): void => {
-    if (
-      getEntryDisabledReason(
-        entry,
-        agentStudioReady,
-        sessionStartBlockedReason,
-        onResolveGitConflictQuickAction,
-      )
-    ) {
-      return;
-    }
-
     if (entry.kind === "message_first") {
       onPrepareMessageFirstSession(entry.option);
-      onOpenChange(false);
+      setIsOpen(false);
       return;
     }
 
     if (isGitConflictResolutionQuickAction(entry.option)) {
       onResolveGitConflictQuickAction?.();
-      onOpenChange(false);
+      setIsOpen(false);
       return;
     }
 
     onQuickAction(entry.option);
-    onOpenChange(false);
+    setIsOpen(false);
   };
 
   // The merged Close Task proposal stays in the options also when another action leads.
@@ -292,7 +272,7 @@ export function QuickActionsMenu({
           </ShortcutText>
         </TooltipContent>
       </Tooltip>
-      <Popover open={isMenuOpen} onOpenChange={onOpenChange}>
+      <Popover open={isOpen} onOpenChange={setIsOpen}>
         <Tooltip>
           <TooltipTrigger asChild>
             <PopoverTrigger asChild>

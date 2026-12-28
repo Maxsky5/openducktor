@@ -1,3 +1,4 @@
+import { catalogModel } from "../../test-support/shared-test-fixtures";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
@@ -19,22 +20,13 @@ import {
 const catalog = (runtimeKind: "opencode" | "codex"): AgentModelCatalog => ({
   runtime: runtimeKind === "opencode" ? OPENCODE_RUNTIME_DESCRIPTOR : CODEX_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: runtimeKind === "opencode" ? "GPT Five" : "GPT 5 Codex",
-      variants: [],
-    },
-    {
-      id: "proxy/sonnet",
-      providerId: "proxy",
-      providerName: "Anthropic Proxy",
-      modelId: "sonnet",
-      modelName: "Claude Sonnet",
-      variants: [],
-    },
+    catalogModel(
+      "openai",
+      "OpenAI",
+      "gpt-5",
+      runtimeKind === "opencode" ? "GPT Five" : "GPT 5 Codex",
+    ),
+    catalogModel("proxy", "Anthropic Proxy", "sonnet", "Claude Sonnet"),
   ],
   defaultModelsByProvider: {},
 });

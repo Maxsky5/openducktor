@@ -1,3 +1,4 @@
+import { catalogModel } from "../../test-support/shared-test-fixtures";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
@@ -17,16 +18,16 @@ import {
 } from "./model-picker-presentation";
 import { createFavoriteStateFixture } from "../../test-support/favorite-state-fixture";
 
-const model: AgentModelCatalog["models"][number] = {
-  id: "openai/gpt-5",
-  providerId: "openai",
-  providerName: "OpenAI",
-  modelId: "gpt-5",
-  modelName: "GPT-5",
-  variants: [],
-  contextWindow: 400_000,
-  attachmentSupport: { image: true, video: false, audio: false, pdf: true },
-};
+const model: AgentModelCatalog["models"][number] = catalogModel(
+  "openai",
+  "OpenAI",
+  "gpt-5",
+  "GPT-5",
+  {
+    contextWindow: 400_000,
+    attachmentSupport: { image: true, video: false, audio: false, pdf: true },
+  },
+);
 
 const runtime = (
   descriptor: RuntimeDescriptor,
@@ -159,7 +160,7 @@ describe("resolveModelPickerPresentation", () => {
       runtimes: [],
       activeView: "favorites" as const,
       searchQuery: "",
-      favoriteState: favoriteState(),
+      favoriteState: createFavoriteStateFixture(),
       lockedRuntimeKind: null,
     };
     expect(

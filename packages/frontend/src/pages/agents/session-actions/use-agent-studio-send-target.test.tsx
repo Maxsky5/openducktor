@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import type { AgentChatSendResult } from "@openducktor/frontend-core/sessions/send/agent-chat-send-result";
 import { describe, expect, mock, test } from "bun:test";
 import {
@@ -36,22 +37,23 @@ import { createTaskCardFixture } from "../agent-studio-test-utils";
 import { useAgentStudioSendTarget } from "./use-agent-studio-send-target";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
-const selectedModelDescriptor: AgentModelCatalog["models"][number] = {
-  id: "openai/gpt-5",
-  providerId: "openai",
-  providerName: "OpenAI",
-  modelId: "gpt-5",
-  modelName: "GPT-5",
-  variants: ["default"],
-  contextWindow: 200_000,
-  outputLimit: 8_192,
-  attachmentSupport: {
-    image: false,
-    audio: false,
-    video: false,
-    pdf: true,
+const selectedModelDescriptor: AgentModelCatalog["models"][number] = catalogModel(
+  "openai",
+  "OpenAI",
+  "gpt-5",
+  "GPT-5",
+  {
+    variants: ["default"],
+    contextWindow: 200_000,
+    outputLimit: 8_192,
+    attachmentSupport: {
+      image: false,
+      audio: false,
+      video: false,
+      pdf: true,
+    },
   },
-};
+);
 
 type HookArgs = Parameters<typeof useAgentStudioSendTarget>[0] & {
   reusablePrompts: ReusablePrompt[];

@@ -1,7 +1,7 @@
 import type { RunnerId } from "@openducktor/contracts";
 import { normalizePathSeparators, resolveAgainstWorkingDirectory } from "@openducktor/path-support";
-import { QueryClientContext, useQuery } from "@tanstack/react-query";
-import { useContext, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { getCachedBase64ImageUrl } from "@/lib/image-object-url";
 import type { MarkdownImageProps } from "../task-description-editor/task-description-image-context";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -68,7 +68,7 @@ function ReadImage({
   file: TaskExecutionSelectedFile;
   image: MarkdownImageProps;
 }) {
-  const queryClient = useContext(QueryClientContext);
+  const queryClient = useQueryClient();
   const result = useQuery(
     workspaceImageFileQueryOptions(
       runnerId,
@@ -90,12 +90,9 @@ function ReadImage({
         }
       />
     );
-  const src = getCachedBase64ImageUrl(
-    result.data,
-    result.data.mime,
-    result.data.base64,
-    queryClient ? { client: queryClient } : undefined,
-  );
+  const src = getCachedBase64ImageUrl(result.data, result.data.mime, result.data.base64, {
+    client: queryClient,
+  });
   if (failedSource === src)
     return (
       <ImageState message="The image could not be displayed. Check that the file is a supported image." />

@@ -1,14 +1,8 @@
-import { MOTION_EASE_OUT_POINTS } from "@/components/ui/motion";
+import type { SelectOption } from "@openducktor/frontend-core/lib/select-option";
+import { MOTION_EASE_OUT_POINTS, prefersReducedMotion } from "@/components/ui/motion";
 import { centerFor, clamp, EDGE_PAD, TRACK_HEIGHT, thumbBounds } from "./step-track-geometry";
 
-export type StepTrackStopLike = {
-  value: string;
-  label: string;
-  description?: string | undefined;
-  disabled?: boolean | undefined;
-};
-
-export type StepTrackFillLike = {
+export type StepTrackFill = {
   from: string;
   to: string;
   tick: string;
@@ -30,8 +24,7 @@ const POP_OUT_MS = 320;
 const FILL_FADE_STOP_SPAN = 0.35;
 
 /** Fades the fill out cleanly at stop 0 so the leftmost thumb never gets a thin halo ring. */
-export const fillStrengthFor = (pos: number, stopCount: number): number =>
-  stopCount > 1 ? clamp(pos / FILL_FADE_STOP_SPAN, 0, 1) : 1;
+const fillStrengthFor = (pos: number): number => clamp(pos / FILL_FADE_STOP_SPAN, 0, 1);
 
 const [EASE_X1, EASE_Y1, EASE_X2, EASE_Y2] = MOTION_EASE_OUT_POINTS;
 
@@ -58,14 +51,11 @@ const easeMotionOut = (t: number): number => {
   return sampleBezier(u, EASE_Y1, EASE_Y2);
 };
 
-/** Critically underdamped spring curve matching mobile's dampingRatio 0.55 return to 1. */
+/** Underdamped spring curve matching mobile's dampingRatio 0.55 return to 1. */
 const easeSpringBack = (t: number): number => {
   const x = clamp(t, 0, 1);
   return 1 - Math.exp(-5.2 * x) * Math.cos(8.4 * x);
 };
-
-const prefersReducedMotion = (): boolean =>
-  globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 type KeyframeSegment = {
   to: number;
@@ -94,21 +84,13 @@ const snapChannel = (channel: AnimChannel, target: number): void => {
   channel.queue = [];
 };
 
-const animateChannel = (
-  channel: AnimChannel,
-  now: number,
-  segments: readonly KeyframeSegment[],
-  reducedMotion: boolean,
-): void => {
-  if (segments.length === 0) {
-    return;
-  }
-  if (reducedMotion) {
+const animateChannel = (channel: AnimChannel, segments: readonly KeyframeSegment[]): void => {
+  if (prefersReducedMotion()) {
     snapChannel(channel, segments[segments.length - 1]!.to);
     return;
   }
   channel.from = channel.value;
-  channel.startAt = now;
+  channel.startAt = performance.now();
   channel.queue = segments.map((segment) => ({ ...segment }));
 };
 
@@ -140,11 +122,10 @@ type StepTrackDomNodes = {
 };
 
 type StepTrackAnimatorSync = {
-  stops: readonly StepTrackStopLike[];
-  fills: readonly StepTrackFillLike[];
+  stops: readonly SelectOption[];
+  fills: readonly StepTrackFill[];
   showStreaks: boolean;
   restIndex: number;
-  selectedIndex: number;
   onArrive: (index: number) => void;
 };
 
@@ -156,7 +137,6 @@ export type StepTrackAnimator = {
   beginDrag: () => void;
   moveDrag: (position: number) => void;
   endDrag: () => number;
-  cancelDrag: (restIndex: number) => void;
   settleTo: (targetIndex: number) => void;
   destroy: () => void;
 };
@@ -173,8 +153,8 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
   let targetIndex = initialIndex;
   let prevStopCount = -1;
   let rafId: number | null = null;
-  let stops: readonly StepTrackStopLike[] = [];
-  let fills: readonly StepTrackFillLike[] = [];
+  let stops: readonly SelectOption[] = [];
+  let fills: readonly StepTrackFill[] = [];
   let showStreaks = false;
   let onArrive: (index: number) => void = () => {};
 
@@ -197,7 +177,7 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
     const bounds = thumbBounds(cx, stretchValue, trackWidth);
 
     const blend = fills.length > 1;
-    const fillStrength = fillStrengthFor(pos, stopCount);
+    const fillStrength = fillStrengthFor(pos);
     const fillWidth = String(Math.min(trackWidth, bounds.right + EDGE_PAD));
     for (let i = 0; i < fills.length; i += 1) {
       const rect = nodes.fillRects[i];
@@ -276,33 +256,19 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
     }
     liveIndex = index;
     onArrive(index);
-    if (prefersReducedMotion()) {
-      return;
-    }
-    const now = performance.now();
-    animateChannel(
-      pop,
-      now,
-      [
-        { to: index > previous ? 1.28 : 0.82, duration: POP_IN_MS, easing: "cubic" },
-        { to: 1, duration: POP_OUT_MS, easing: "spring" },
-      ],
-      false,
-    );
+    animateChannel(pop, [
+      { to: index > previous ? 1.28 : 0.82, duration: POP_IN_MS, easing: "cubic" },
+      { to: 1, duration: POP_OUT_MS, easing: "spring" },
+    ]);
     if (index > previous && showStreaks) {
       snapChannel(burst, 0);
-      animateChannel(burst, now, [{ to: 1, duration: BURST_MS, easing: "cubic" }], false);
+      animateChannel(burst, [{ to: 1, duration: BURST_MS, easing: "cubic" }]);
     }
     startLoop();
   };
 
   const animateStretch = (to: number): void => {
-    animateChannel(
-      dragStretch,
-      performance.now(),
-      [{ to, duration: DRAG_STRETCH_MS, easing: "cubic" }],
-      prefersReducedMotion(),
-    );
+    animateChannel(dragStretch, [{ to, duration: DRAG_STRETCH_MS, easing: "cubic" }]);
   };
 
   return {
@@ -321,7 +287,7 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
         paint();
         return;
       }
-      const nextTarget = countChanged ? input.selectedIndex : input.restIndex;
+      const nextTarget = input.restIndex;
       if (isFirstSync || countChanged) {
         targetIndex = nextTarget;
         liveIndex = nextTarget;
@@ -335,12 +301,7 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
       }
       targetIndex = nextTarget;
       liveIndex = nextTarget;
-      animateChannel(
-        display,
-        performance.now(),
-        [{ to: nextTarget, duration: MOVE_MS, easing: "cubic" }],
-        prefersReducedMotion(),
-      );
+      animateChannel(display, [{ to: nextTarget, duration: MOVE_MS, easing: "cubic" }]);
       startLoop();
     },
     setTrackWidth(nextWidth) {
@@ -365,27 +326,9 @@ export function createStepTrackAnimator(initialIndex: number): StepTrackAnimator
       startLoop();
       return display.value;
     },
-    cancelDrag(restIndex) {
-      dragging = false;
-      targetIndex = restIndex;
-      animateStretch(0);
-      animateChannel(
-        display,
-        performance.now(),
-        [{ to: restIndex, duration: MOVE_MS, easing: "cubic" }],
-        prefersReducedMotion(),
-      );
-      arrive(restIndex);
-      startLoop();
-    },
     settleTo(nextTarget) {
       targetIndex = nextTarget;
-      animateChannel(
-        display,
-        performance.now(),
-        [{ to: nextTarget, duration: MOVE_MS, easing: "cubic" }],
-        prefersReducedMotion(),
-      );
+      animateChannel(display, [{ to: nextTarget, duration: MOVE_MS, easing: "cubic" }]);
       arrive(nextTarget);
       startLoop();
     },

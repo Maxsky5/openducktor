@@ -120,7 +120,6 @@ export function useAgentStudioGitConflictController({
   const activeGitConflict = localConflict ?? effectiveDetectedConflict;
   const isGitActionsLocked = activeGitConflict != null;
   const gitActionsLockReason = activeGitConflict != null ? CONFLICT_LOCK_REASON : null;
-  const showLockReasonBanner = isGitActionsLocked;
 
   useEffect(() => {
     if (localConflict == null || isHandlingGitConflict || worktreeStatusSnapshotKey == null) {
@@ -306,7 +305,6 @@ export function useAgentStudioGitConflictController({
     gitConflictCloseNonce: state.closeNonce,
     isGitActionsLocked,
     gitActionsLockReason,
-    showLockReasonBanner,
     captureFreshConflict,
     abortGitConflict: abortConflict,
     askBuilderToResolveGitConflict: askForHelp,

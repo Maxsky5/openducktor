@@ -9,14 +9,12 @@ import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inlin
 import { DiffAnnotationShell, DraftCommentCard, NewCommentForm } from "./file-diff-comments";
 import { useOwnerScopedCommentActions } from "./use-file-diff-comment-actions";
 
-type GitDiffCommentAnnotationMetadata =
-  | { kind: "new-comment-form" }
-  | { kind: "comment"; commentId: string };
-
 const gitDiffCommentAnnotationMetadataSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("new-comment-form") }),
   z.object({ kind: z.literal("comment"), commentId: z.string() }),
 ]);
+
+type GitDiffCommentAnnotationMetadata = z.infer<typeof gitDiffCommentAnnotationMetadataSchema>;
 
 export type FileDiffAnnotationState = {
   selectedLines: SelectedLineRange | null;
@@ -121,17 +119,6 @@ export function useFileDiffCommentAnnotations({
     [dispatchAnnotation],
   );
 
-  const handleStartEditing = useCallback(
-    (comment: InlineCommentDraft) => {
-      dispatchAnnotation({ type: "editingStarted", commentId: comment.id, text: comment.text });
-    },
-    [dispatchAnnotation],
-  );
-
-  const handleCancelEditing = useCallback(() => {
-    dispatchAnnotation({ type: "editingCanceled" });
-  }, [dispatchAnnotation]);
-
   const commentsById = useMemo(
     () => new Map(fileComments.map((comment) => [comment.id, comment])),
     [fileComments],
@@ -220,21 +207,15 @@ export function useFileDiffCommentAnnotations({
         isEditing={activeEditingCommentId === comment.id}
         editingText={editingText}
         onEditingTextChange={(text) => dispatchAnnotation({ type: "editingTextChanged", text })}
-        onStartEditing={handleStartEditing}
-        onCancelEditing={handleCancelEditing}
+        onStartEditing={({ id, text }) =>
+          dispatchAnnotation({ type: "editingStarted", commentId: id, text })
+        }
+        onCancelEditing={() => dispatchAnnotation({ type: "editingCanceled" })}
         onSaveEditing={handleSaveEditing}
         onRemove={removeComment}
       />
     ),
-    [
-      activeEditingCommentId,
-      dispatchAnnotation,
-      editingText,
-      handleCancelEditing,
-      handleSaveEditing,
-      handleStartEditing,
-      removeComment,
-    ],
+    [activeEditingCommentId, dispatchAnnotation, editingText, handleSaveEditing, removeComment],
   );
 
   const renderAnnotation = useCallback(

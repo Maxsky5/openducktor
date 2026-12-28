@@ -161,7 +161,6 @@ describe("AgentStudioGitPanel", () => {
       isGitActionsLocked: true,
       gitActionsLockReason:
         "Invalid openducktor.targetBranch metadata: missing field `branch`. Fix the saved task metadata or choose a valid target branch again.",
-      showLockReasonBanner: true,
     });
 
     expect(screen.getByTestId("agent-studio-git-target-branch").textContent).toContain(
@@ -588,7 +587,7 @@ describe("AgentStudioGitPanel", () => {
     expect(document.body.textContent).toContain("Commit or stash changes before rebasing");
   });
 
-  test("hides the generic lock banner when the conflict strip is already visible", async () => {
+  test("shows the conflict strip and the confirmation dialogs while the Git actions are locked", async () => {
     await renderPanel({
       isGitActionsLocked: true,
       gitActionsLockReason: "Git actions are disabled while the Builder session is working.",
@@ -608,7 +607,6 @@ describe("AgentStudioGitPanel", () => {
       },
     });
 
-    expect(screen.queryByTestId("agent-studio-git-lock-reason")).toBeNull();
     expect(screen.getByTestId("agent-studio-git-conflict-strip")).toBeTruthy();
     const conflictCountBadge = screen.getByTestId("agent-studio-git-conflict-count-badge");
     expect(conflictCountBadge.textContent).toContain("2 conflicted files");
@@ -640,27 +638,13 @@ describe("AgentStudioGitPanel", () => {
     expect(screen.getByTestId("agent-studio-git-ask-builder-conflict-button")).toBeTruthy();
   });
 
-  test("hides the generic lock banner when builder locking is tooltip-only", async () => {
+  test("explains locked Git actions in their tooltips", async () => {
     await renderPanel({
       isGitActionsLocked: true,
-      showLockReasonBanner: false,
       gitActionsLockReason: "Git actions are disabled while the Builder session is working.",
     });
 
-    expect(screen.queryByTestId("agent-studio-git-lock-reason")).toBeNull();
     expect(document.body.textContent).toContain("Builder session is working");
-  });
-
-  test("renders the generic lock banner when explicitly requested", async () => {
-    await renderPanel({
-      isGitActionsLocked: true,
-      showLockReasonBanner: true,
-      gitActionsLockReason: "Git actions are temporarily disabled.",
-    });
-
-    expect(screen.getByTestId("agent-studio-git-lock-reason").textContent).toContain(
-      "temporarily disabled",
-    );
   });
 
   test("renders persisted pull-rebase conflicts in the strip without auto-opening the modal", async () => {

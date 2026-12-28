@@ -1,5 +1,5 @@
 import { Check, History } from "lucide-react";
-import { type ReactElement, useMemo, useRef, useState } from "react";
+import { type ReactElement, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Command,
@@ -12,36 +12,19 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { AgentStudioSessionSelectorModel } from "./agent-studio-header.types";
-import { deriveSessionHistorySelectionFocusBehavior } from "./agent-studio-header-session-history-model";
-
-type SessionHistoryMenuProps = {
-  selector: AgentStudioSessionSelectorModel;
-  agentStudioReady: boolean;
-};
 
 export function SessionHistoryMenu({
   selector,
-  agentStudioReady,
-}: SessionHistoryMenuProps): ReactElement {
+}: {
+  selector: AgentStudioSessionSelectorModel;
+}): ReactElement {
   const [isOpen, setIsOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const preventTriggerRefocusRef = useRef(false);
-  const restoreTriggerFocusRef = useRef(false);
-
-  const groupsWithOptions = useMemo(
-    () => selector.groups.filter((group) => group.options.length > 0),
-    [selector.groups],
-  );
-  const selectedOption = useMemo(() => {
-    for (const group of groupsWithOptions) {
-      for (const option of group.options) {
-        if (option.value === selector.value) {
-          return option;
-        }
-      }
-    }
-    return null;
-  }, [groupsWithOptions, selector.value]);
+  /** Where the focus goes after a choice closed the menu. Null keeps the default of the popover. */
+  const closeFocusRef = useRef<"composer" | "trigger" | null>(null);
+  const selectedOption = selector.groups
+    .flatMap((group) => group.options)
+    .find((option) => option.value === selector.value);
 
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
@@ -54,7 +37,7 @@ export function SessionHistoryMenu({
               variant="ghost"
               size="icon"
               className="size-7 text-muted-foreground hover:text-foreground"
-              disabled={selector.disabled || !agentStudioReady}
+              disabled={selector.disabled}
               aria-label={
                 selectedOption
                   ? `Session history, selected ${selectedOption.label}`
@@ -73,34 +56,20 @@ export function SessionHistoryMenu({
         align="end"
         className="w-80 p-0"
         onCloseAutoFocus={(event) => {
-          if (!preventTriggerRefocusRef.current) {
-            if (!restoreTriggerFocusRef.current) {
-              return;
-            }
-
-            restoreTriggerFocusRef.current = false;
-            event.preventDefault();
-            const requestAnimationFrameFn = globalThis.requestAnimationFrame;
-            if (requestAnimationFrameFn !== undefined) {
-              requestAnimationFrameFn(() => {
-                triggerRef.current?.focus();
-              });
-              return;
-            }
-
-            triggerRef.current?.focus();
-            return;
-          }
-
-          preventTriggerRefocusRef.current = false;
+          const closeFocus = closeFocusRef.current;
+          closeFocusRef.current = null;
+          if (closeFocus === null) return;
           event.preventDefault();
+          if (closeFocus === "trigger") {
+            requestAnimationFrame(() => triggerRef.current?.focus());
+          }
         }}
       >
         <Command>
           <CommandInput placeholder="Search sessions…" className="h-8 text-sm" />
           <CommandList>
             <CommandEmpty>No sessions available.</CommandEmpty>
-            {groupsWithOptions.map((group) => (
+            {selector.groups.map((group) => (
               <CommandGroup key={group.label} heading={group.label}>
                 {group.options.map((option) => (
                   <CommandItem
@@ -112,13 +81,9 @@ export function SessionHistoryMenu({
                         return;
                       }
 
-                      const focusBehavior = deriveSessionHistorySelectionFocusBehavior({
-                        currentValue: selector.value,
-                        nextValue: option.value,
-                        shouldAutofocusComposerForValue: selector.shouldAutofocusComposerForValue,
-                      });
-                      preventTriggerRefocusRef.current = focusBehavior === "composer";
-                      restoreTriggerFocusRef.current = focusBehavior === "trigger";
+                      closeFocusRef.current = selector.shouldAutofocusComposerForValue(option.value)
+                        ? "composer"
+                        : "trigger";
                       selector.onValueChange(option.value);
                       setIsOpen(false);
                     }}

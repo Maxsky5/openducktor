@@ -58,8 +58,6 @@ function HeaderNotice({
       ) : (
         <ProviderFailureNotice workspaceId={workspaceId} text={text} id={DETECT_PR_ERROR_ID} />
       );
-    case "lock":
-      return <GitNotice tone={tone} text={text} testId="agent-studio-git-lock-reason" />;
     case "comparison":
       return <GitNotice tone={tone} text={text} testId="agent-studio-git-comparison-unavailable" />;
     case "refresh":

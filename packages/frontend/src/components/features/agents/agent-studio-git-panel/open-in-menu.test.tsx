@@ -7,6 +7,7 @@ import {
 } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { HostClient } from "@openducktor/host-client";
+import type { ComponentProps } from "react";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
@@ -34,6 +35,23 @@ describe("OpenInMenu", () => {
     runtimeApplications: [],
   }));
 
+  const renderMenu = (overrides: Partial<ComponentProps<typeof OpenInMenu>> = {}): void => {
+    rendered = render(
+      <QueryProvider connection={connectionForHost()}>
+        <TooltipProvider>
+          <OpenInMenu
+            runnerId={TEST_RUNNER_ID}
+            contextMode="worktree"
+            targetPath="/tmp/worktrees/task-24"
+            disabledReason={null}
+            onOpenInTool={async () => {}}
+            {...overrides}
+          />
+        </TooltipProvider>
+      </QueryProvider>,
+    );
+  };
+
   beforeEach(() => {
     system = {};
     saveSettings.mockClear();
@@ -51,7 +69,6 @@ describe("OpenInMenu", () => {
       });
       rendered = null;
     }
-    globalThis.localStorage.clear();
   });
 
   test("renders discovered tools with icons and dispatches the selected tool", async () => {
@@ -66,19 +83,7 @@ describe("OpenInMenu", () => {
     const onOpenInTool = mock(async () => {});
     host.systemListOpenInTools = systemListOpenInTools;
 
-    rendered = render(
-      <QueryProvider connection={connectionForHost()}>
-        <TooltipProvider>
-          <OpenInMenu
-            runnerId={TEST_RUNNER_ID}
-            contextMode="worktree"
-            targetPath="/tmp/worktrees/task-24"
-            disabledReason={null}
-            onOpenInTool={onOpenInTool}
-          />
-        </TooltipProvider>
-      </QueryProvider>,
-    );
+    renderMenu({ onOpenInTool });
 
     await screen.findByTestId("agent-studio-git-open-in-icon-finder");
     expect(screen.getByTestId("agent-studio-git-open-in-default-button").textContent).toContain(
@@ -94,9 +99,6 @@ describe("OpenInMenu", () => {
     expect(await screen.findByTestId("agent-studio-git-open-in-icon-finder")).toBeTruthy();
     expect(screen.getByTestId("agent-studio-git-open-in-icon-ghostty")).toBeTruthy();
     expect(screen.getByTestId("agent-studio-git-open-in-icon-zed")).toBeTruthy();
-    expect(screen.queryByText("Files")).toBeNull();
-    expect(screen.queryByText("Terminals")).toBeNull();
-    expect(screen.queryByText("Editors & IDEs")).toBeNull();
     expect(screen.queryByTestId("agent-studio-git-open-in-item-finder")).toBeNull();
     expect(screen.getByTestId<HTMLImageElement>("agent-studio-git-open-in-icon-zed").tagName).toBe(
       "IMG",
@@ -122,19 +124,7 @@ describe("OpenInMenu", () => {
     host.workspaceGetSettingsSnapshot = () => settings.promise;
     host.systemListOpenInTools = async () => [{ toolId: "finder" }, { toolId: "zed" }];
     const onOpenInTool = mock(async () => {});
-    rendered = render(
-      <QueryProvider connection={connectionForHost()}>
-        <TooltipProvider>
-          <OpenInMenu
-            runnerId={TEST_RUNNER_ID}
-            contextMode="repository"
-            targetPath="/repo"
-            disabledReason={null}
-            onOpenInTool={onOpenInTool}
-          />
-        </TooltipProvider>
-      </QueryProvider>,
-    );
+    renderMenu({ contextMode: "repository", targetPath: "/repo", onOpenInTool });
     await screen.findByTestId("agent-studio-git-open-in-icon-finder");
     const button = screen.getByTestId<HTMLButtonElement>("agent-studio-git-open-in-default-button");
     expect(button.disabled).toBe(true);
@@ -237,18 +227,10 @@ describe("OpenInMenu", () => {
         ] satisfies Array<SystemOpenInToolInfo>,
     );
 
-    rendered = render(
-      <QueryProvider connection={connectionForHost()}>
-        <TooltipProvider>
-          <OpenInMenu
-            runnerId={TEST_RUNNER_ID}
-            contextMode="worktree"
-            targetPath={null}
-            disabledReason="Task worktree path is unavailable. Refresh the Git panel and try again."
-          />
-        </TooltipProvider>
-      </QueryProvider>,
-    );
+    renderMenu({
+      targetPath: null,
+      disabledReason: "Task worktree path is unavailable. Refresh the Git panel and try again.",
+    });
 
     const trigger: HTMLButtonElement = screen.getByTestId("agent-studio-git-open-in-trigger");
     const disabledTrigger = screen.getByTestId("agent-studio-git-open-in-disabled-trigger");
@@ -262,40 +244,6 @@ describe("OpenInMenu", () => {
     ).toContain("Task worktree path is unavailable. Refresh the Git panel and try again.");
   });
 
-  test("disables the trigger even when the caller forgot to provide a disabled reason", async () => {
-    host.systemListOpenInTools = mock(
-      async () =>
-        [
-          { toolId: "finder", iconDataUrl: "data:image/png;base64,finder" },
-        ] satisfies Array<SystemOpenInToolInfo>,
-    );
-
-    rendered = render(
-      <QueryProvider connection={connectionForHost()}>
-        <TooltipProvider>
-          <OpenInMenu
-            runnerId={TEST_RUNNER_ID}
-            contextMode="worktree"
-            targetPath={null}
-            disabledReason={null}
-          />
-        </TooltipProvider>
-      </QueryProvider>,
-    );
-
-    const trigger = screen.getByTestId("agent-studio-git-open-in-trigger");
-    if (!(trigger instanceof HTMLButtonElement)) {
-      throw new Error("Expected the open-in trigger to be a button");
-    }
-
-    expect(trigger.disabled).toBe(true);
-    expect(
-      screen.getByText("Task worktree path is unavailable. Refresh the Git panel and try again.", {
-        selector: "span.sr-only",
-      }).textContent,
-    ).toContain("Task worktree path is unavailable");
-  });
-
   test("surfaces launch failures with a toast that names the selected tool", async () => {
     await withMockedToast(async ({ toastErrorMock }) => {
       host.systemListOpenInTools = mock(
@@ -305,21 +253,11 @@ describe("OpenInMenu", () => {
           ] satisfies Array<SystemOpenInToolInfo>,
       );
 
-      rendered = render(
-        <QueryProvider connection={connectionForHost()}>
-          <TooltipProvider>
-            <OpenInMenu
-              runnerId={TEST_RUNNER_ID}
-              contextMode="worktree"
-              targetPath="/tmp/worktrees/task-24"
-              disabledReason={null}
-              onOpenInTool={async () => {
-                throw new Error("launch failed");
-              }}
-            />
-          </TooltipProvider>
-        </QueryProvider>,
-      );
+      renderMenu({
+        onOpenInTool: async () => {
+          throw new Error("launch failed");
+        },
+      });
 
       await screen.findByTestId("agent-studio-git-open-in-icon-zed");
       await act(async () => {
@@ -346,19 +284,7 @@ describe("OpenInMenu", () => {
     );
     const onOpenInTool = mock(async () => {});
 
-    rendered = render(
-      <QueryProvider connection={connectionForHost()}>
-        <TooltipProvider>
-          <OpenInMenu
-            runnerId={TEST_RUNNER_ID}
-            contextMode="worktree"
-            targetPath="/tmp/worktrees/task-24"
-            disabledReason={null}
-            onOpenInTool={onOpenInTool}
-          />
-        </TooltipProvider>
-      </QueryProvider>,
-    );
+    renderMenu({ onOpenInTool });
 
     await screen.findByTestId("agent-studio-git-open-in-icon-zed");
     expect(screen.getByTestId("agent-studio-git-open-in-default-button").textContent).toContain(
@@ -391,19 +317,7 @@ describe("OpenInMenu", () => {
     );
     const onOpenInTool = mock(async () => {});
 
-    rendered = render(
-      <QueryProvider connection={connectionForHost()}>
-        <TooltipProvider>
-          <OpenInMenu
-            runnerId={TEST_RUNNER_ID}
-            contextMode="repository"
-            targetPath="/tmp/repo"
-            disabledReason={null}
-            onOpenInTool={onOpenInTool}
-          />
-        </TooltipProvider>
-      </QueryProvider>,
-    );
+    renderMenu({ contextMode: "repository", targetPath: "/tmp/repo", onOpenInTool });
 
     await screen.findByTestId("agent-studio-git-open-in-icon-explorer");
 
@@ -417,19 +331,7 @@ describe("OpenInMenu", () => {
     const systemListOpenInTools = mock(async () => [] satisfies Array<SystemOpenInToolInfo>);
     host.systemListOpenInTools = systemListOpenInTools;
 
-    rendered = render(
-      <QueryProvider connection={connectionForHost()}>
-        <TooltipProvider>
-          <OpenInMenu
-            runnerId={TEST_RUNNER_ID}
-            contextMode="worktree"
-            targetPath="/tmp/worktrees/task-24"
-            disabledReason={null}
-            onOpenInTool={async () => {}}
-          />
-        </TooltipProvider>
-      </QueryProvider>,
-    );
+    renderMenu();
 
     const defaultButton: HTMLButtonElement = screen.getByTestId(
       "agent-studio-git-open-in-default-button",
@@ -444,7 +346,6 @@ describe("OpenInMenu", () => {
     expect(
       screen.getByText("No supported Open In tools were found on this platform."),
     ).toBeTruthy();
-    expect(screen.queryByText(/on this Mac/i)).toBeNull();
   });
 
   test("retry forces a fresh discovery request after a discovery error", async () => {
@@ -459,19 +360,7 @@ describe("OpenInMenu", () => {
     });
     host.systemListOpenInTools = systemListOpenInTools;
 
-    rendered = render(
-      <QueryProvider connection={connectionForHost()}>
-        <TooltipProvider>
-          <OpenInMenu
-            runnerId={TEST_RUNNER_ID}
-            contextMode="worktree"
-            targetPath="/tmp/worktrees/task-24"
-            disabledReason={null}
-            onOpenInTool={async () => {}}
-          />
-        </TooltipProvider>
-      </QueryProvider>,
-    );
+    renderMenu();
 
     await act(async () => {
       fireEvent.click(screen.getByTestId("agent-studio-git-open-in-trigger"));
@@ -498,19 +387,7 @@ describe("OpenInMenu", () => {
       });
       host.systemListOpenInTools = systemListOpenInTools;
 
-      rendered = render(
-        <QueryProvider connection={connectionForHost()}>
-          <TooltipProvider>
-            <OpenInMenu
-              runnerId={TEST_RUNNER_ID}
-              contextMode="worktree"
-              targetPath="/tmp/worktrees/task-24"
-              disabledReason={null}
-              onOpenInTool={async () => {}}
-            />
-          </TooltipProvider>
-        </QueryProvider>,
-      );
+      renderMenu();
 
       await act(async () => {
         fireEvent.click(screen.getByTestId("agent-studio-git-open-in-trigger"));

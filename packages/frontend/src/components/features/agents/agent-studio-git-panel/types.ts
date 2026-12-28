@@ -44,7 +44,6 @@ export type AgentStudioGitPanelModel = DiffDataState & {
   gitConflictAction?: GitConflictAction;
   gitConflictAutoOpenNonce?: number;
   gitConflictCloseNonce?: number;
-  showLockReasonBanner?: boolean;
   isGitActionsLocked?: boolean;
   gitActionsLockReason?: string | null;
   gitConflict?: GitConflict | null;

@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -41,17 +42,11 @@ const modelWith = (
   ...buildModel(),
   onSend,
   pendingSendItems,
-  selectedModelDescriptor: {
-    id: "openai/gpt-5",
-    providerId: "openai",
-    providerName: "OpenAI",
-    modelId: "gpt-5",
-    modelName: "GPT-5",
-    variants: [],
+  selectedModelDescriptor: catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", {
     contextWindow: 200_000,
     outputLimit: 8_192,
     attachmentSupport: { image: imageSupport, audio: false, video: false, pdf: true },
-  },
+  }),
 });
 
 const sendButton = (): HTMLButtonElement => {

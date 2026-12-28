@@ -1,7 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { act } from "react";
-import { fillStrengthFor } from "./step-track-animator";
 import {
   centerFor,
   layoutTrack,
@@ -9,9 +8,10 @@ import {
   thumbBounds,
   valueAt,
 } from "./step-track-geometry";
-import { StepTrackSlider, type StepTrackSliderStop } from "./step-track-slider";
+import { StepTrackSlider } from "./step-track-slider";
+import type { SelectOption } from "@openducktor/frontend-core/lib/select-option";
 
-const EFFORT_STOPS: readonly StepTrackSliderStop[] = [
+const EFFORT_STOPS: readonly SelectOption[] = [
   { value: "low", label: "low" },
   { value: "medium", label: "medium" },
   { value: "high", label: "high" },
@@ -33,6 +33,8 @@ const mockSliderRect = (element: HTMLElement, width = 200): void => {
     toJSON: () => ({}),
   });
 };
+
+const liveStop = (stop: SelectOption) => <span data-testid="live-stop">{stop.value}</span>;
 
 describe("step-track geometry", () => {
   test("maps stop coordinates symmetrically and clamps pointer positions", () => {
@@ -68,7 +70,6 @@ describe("step-track geometry", () => {
 describe("StepTrackSlider", () => {
   test("clicking between two stops snaps cleanly to the nearest stop without jumping on pointerdown", async () => {
     const onChange = mock(() => {});
-    const onActiveStopChange = mock(() => {});
     render(
       <StepTrackSlider
         stops={EFFORT_STOPS}
@@ -76,7 +77,7 @@ describe("StepTrackSlider", () => {
         fills={EFFORT_FILLS}
         ariaLabel="Effort"
         onChange={onChange}
-        onActiveStopChange={onActiveStopChange}
+        renderThumbIcon={liveStop}
       />,
     );
 
@@ -90,20 +91,18 @@ describe("StepTrackSlider", () => {
     });
     // Pointerdown alone must not commit or teleport to a fractional stop.
     expect(onChange).not.toHaveBeenCalled();
-    expect(onActiveStopChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId("live-stop").textContent).toBe("low");
 
     await act(async () => {
       fireEvent.pointerUp(slider, { pointerId: 1, button: 0, clientX: clickX });
     });
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith("high");
-    expect(onActiveStopChange).toHaveBeenCalledWith(EFFORT_STOPS[2], 2);
   });
 
   test("dragging past the 4px threshold updates live preview and commits the nearest enabled stop on release", async () => {
     const onChange = mock(() => {});
-    const onActiveStopChange = mock(() => {});
-    const stops: StepTrackSliderStop[] = [
+    const stops: SelectOption[] = [
       { value: "standard", label: "Standard" },
       { value: "fast", label: "Fast" },
       { value: "ultrafast", label: "Ultrafast", disabled: true },
@@ -115,7 +114,7 @@ describe("StepTrackSlider", () => {
         fills={EFFORT_FILLS}
         ariaLabel="Speed"
         onChange={onChange}
-        onActiveStopChange={onActiveStopChange}
+        renderThumbIcon={liveStop}
       />,
     );
 
@@ -129,7 +128,7 @@ describe("StepTrackSlider", () => {
       fireEvent.pointerMove(slider, { pointerId: 2, button: 0, clientX: dragToDisabledX });
     });
     expect(onChange).not.toHaveBeenCalled();
-    expect(onActiveStopChange).toHaveBeenLastCalledWith(stops[2], 2);
+    expect(screen.getByTestId("live-stop").textContent).toBe("ultrafast");
 
     await act(async () => {
       fireEvent.pointerUp(slider, { pointerId: 2, button: 0, clientX: dragToDisabledX });
@@ -188,7 +187,6 @@ describe("StepTrackSlider", () => {
     mockSliderRect(slider);
     for (const stop of EFFORT_STOPS) expect(screen.getByText(stop.label)).toBeTruthy();
     expect(container.querySelector("svg rect")?.getAttribute("opacity")).toBe("0");
-    expect(fillStrengthFor(2, 4)).toBe(1);
     await act(async () => {
       fireEvent.pointerDown(screen.getByText("max"), { pointerId: 1, button: 0, clientX: 150 });
       fireEvent.pointerUp(slider, { pointerId: 1, button: 0, clientX: 150 });

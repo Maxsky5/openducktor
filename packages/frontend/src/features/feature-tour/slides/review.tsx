@@ -157,7 +157,6 @@ function TourDiffPanel(): ReactElement {
         detectPullRequestDisabledReason={null}
         isGitActionsLocked={false}
         gitActionsLockReason={null}
-        showLockReasonBanner={false}
         pushError={null}
         rebaseError={null}
         targetBranchOptions={[]}

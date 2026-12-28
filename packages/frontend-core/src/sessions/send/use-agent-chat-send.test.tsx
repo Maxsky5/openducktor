@@ -19,6 +19,7 @@ import { createTestClientConnection } from "../../test-support/test-client-conne
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import { createAgentMessageQueuesStore } from "../agent-message-queues-store";
 import {
+  catalogModel,
   createHostRuntimeStatusContextValue,
   createHostRuntimeStatusFixture,
 } from "../../test-support/shared-test-fixtures";
@@ -45,15 +46,13 @@ const SESSION: AgentSessionIdentity = {
 
 const NO_FILES = { image: false, audio: false, video: false, pdf: false };
 
-const PDF_MODEL: AgentModelCatalog["models"][number] = {
-  id: "openai/gpt-5",
-  providerId: "openai",
-  providerName: "OpenAI",
-  modelId: "gpt-5",
-  modelName: "GPT-5",
-  variants: [],
-  attachmentSupport: { ...NO_FILES, pdf: true },
-};
+const PDF_MODEL: AgentModelCatalog["models"][number] = catalogModel(
+  "openai",
+  "OpenAI",
+  "gpt-5",
+  "GPT-5",
+  { attachmentSupport: { ...NO_FILES, pdf: true } },
+);
 
 const MODEL_CATALOG: AgentModelCatalog = { models: [PDF_MODEL], defaultModelsByProvider: {} };
 

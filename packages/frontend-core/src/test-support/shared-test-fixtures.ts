@@ -24,6 +24,7 @@ import {
 } from "@openducktor/contracts";
 import type {
   AgentModelCatalog,
+  AgentModelDescriptor,
   AgentRuntimeCatalog,
   AgentSkillCatalog,
   AgentSlashCommandCatalog,
@@ -49,6 +50,22 @@ import type { TasksStateContextValue } from "../types/state-slices";
 import { toProfileById } from "../lib/runtime-profile-labels";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/test-support";
+
+export const catalogModel = (
+  providerId: string,
+  providerName: string,
+  modelId: string,
+  modelName: string,
+  overrides: Partial<AgentModelDescriptor> = {},
+): AgentModelDescriptor => ({
+  id: `${providerId}/${modelId}`,
+  providerId,
+  providerName,
+  modelId,
+  modelName,
+  variants: [],
+  ...overrides,
+});
 
 export type RuntimeCatalogFixtureSurfaces = {
   models?: AgentModelCatalog;

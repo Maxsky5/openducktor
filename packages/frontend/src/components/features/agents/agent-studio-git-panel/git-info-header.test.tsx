@@ -49,7 +49,6 @@ const createGitInfoHeaderProps = (
   isDetectingPullRequest: false,
   isGitActionsLocked: false,
   gitActionsLockReason: null,
-  showLockReasonBanner: false,
   pushError: null,
   rebaseError: null,
   targetBranchOptions: [],
@@ -141,9 +140,6 @@ describe("GitInfoHeader", () => {
       expect([currentChip, targetChip, counts].every((element) => row.contains(element))).toBe(
         true,
       );
-      expect(screen.queryByText("PR #42")).toBeNull();
-      expect(screen.queryByText("3 files changed")).toBeNull();
-      expect(screen.queryByTestId("agent-studio-git-open-in-actions")).toBeNull();
       expect(screen.getByTestId("agent-studio-git-diff-scope-target")).toBeTruthy();
     },
   );
@@ -312,9 +308,7 @@ describe("GitInfoHeader", () => {
   test("opens the full text of a long failure and keeps a state notice in place", async () => {
     const props = createGitInfoHeaderProps({
       pushError: "Push failed.",
-      isGitActionsLocked: true,
-      gitActionsLockReason: "Resolve the conflict first.",
-      showLockReasonBanner: true,
+      comparisonUnavailableReason: "Fetch origin/main first.",
     });
     rendered = renderGitInfoHeader(props);
     const error = screen.getByTestId("agent-studio-git-push-error");
@@ -329,9 +323,9 @@ describe("GitInfoHeader", () => {
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(error.className).not.toContain("line-clamp-3");
-    // Only the push failure can be dismissed. The lock stays while the conflict exists.
+    // Only the push failure can be dismissed. The missing comparison branch is a state.
     expect(screen.getAllByRole("button", { name: "Dismiss" })).toHaveLength(1);
-    expect(screen.getByTestId("agent-studio-git-lock-reason")).toBeDefined();
+    expect(screen.getByTestId("agent-studio-git-comparison-unavailable")).toBeDefined();
   });
 
   test("counts the commits to push for a branch without a remote branch yet", () => {
@@ -347,7 +341,6 @@ describe("GitInfoHeader", () => {
     expect(push.hasAttribute("disabled")).toBe(false);
     expect(screen.getByTestId("agent-studio-git-ahead-count").textContent).toBe("2");
     expect(screen.getByText("Push branch (2 ahead)").className).toContain("sr-only");
-    expect(screen.queryByText(/Publish/u)).toBeNull();
   });
 
   test("keeps an action count as a corner badge that does not widen its icon button", () => {

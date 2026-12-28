@@ -1,22 +1,18 @@
-import type { SystemOpenInToolId, SystemOpenInToolInfo } from "@openducktor/contracts";
-import { AppWindowMac, FolderOpen, Terminal } from "lucide-react";
+import {
+  SYSTEM_OPEN_IN_TOOL_KINDS,
+  type SystemOpenInToolId,
+  type SystemOpenInToolInfo,
+  type SystemOpenInToolKind,
+} from "@openducktor/contracts";
+import { AppWindowMac, FolderOpen, type LucideIcon, Terminal } from "lucide-react";
 import type { ReactElement } from "react";
 import { cn } from "@/lib/utils";
-import { getOpenInToolFallbackKind } from "./open-in-tool-metadata-model";
 
-function fallbackIconForTool(toolId: SystemOpenInToolId) {
-  const fallbackKind = getOpenInToolFallbackKind(toolId);
-
-  if (fallbackKind === "finder") {
-    return FolderOpen;
-  }
-
-  if (fallbackKind === "terminal") {
-    return Terminal;
-  }
-
-  return AppWindowMac;
-}
+const FALLBACK_ICONS = {
+  file_manager: FolderOpen,
+  terminal: Terminal,
+  editor: AppWindowMac,
+} satisfies Record<SystemOpenInToolKind, LucideIcon>;
 
 function OpenInFallbackIcon({
   toolId,
@@ -25,7 +21,7 @@ function OpenInFallbackIcon({
   toolId: SystemOpenInToolId;
   className: string | undefined;
 }): ReactElement {
-  const Icon = fallbackIconForTool(toolId);
+  const Icon = FALLBACK_ICONS[SYSTEM_OPEN_IN_TOOL_KINDS[toolId]];
 
   return (
     <span

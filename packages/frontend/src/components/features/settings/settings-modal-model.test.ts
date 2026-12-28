@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import {
   OPENCODE_RUNTIME_DESCRIPTOR,
@@ -18,14 +19,7 @@ import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-f
 
 const catalogFixture: AgentModelCatalog = {
   models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT-5",
-      variants: ["default", "thinking"],
-    },
+    catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", { variants: ["default", "thinking"] }),
   ],
   defaultModelsByProvider: {
     openai: "gpt-5",

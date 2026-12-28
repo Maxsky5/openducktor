@@ -198,11 +198,11 @@ function GitTargetBranchEditorHelp({
   cancel,
 }: {
   control: GitTargetBranchSelectorProps["control"];
-  editor: Extract<EditorState, { mode: "editing" }> | null;
+  editor: Extract<EditorState, { mode: "editing" }>;
   select: (value: string) => void;
   cancel: () => void;
 }): ReactElement {
-  const isSaving = editor?.isSaving ?? false;
+  const { isSaving, error } = editor;
   return (
     <div className="space-y-2 border-t border-border p-3">
       {control.targetBranchHelpText ? (
@@ -229,15 +229,10 @@ function GitTargetBranchEditorHelp({
           </Button>
         </div>
       ) : null}
-      {editor?.error ? (
+      {error ? (
         <div role="alert" className="space-y-2 text-xs text-destructive">
-          <p>{editor.error}</p>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={isSaving}
-            onClick={() => select(editor.draft)}
-          >
+          <p>{error}</p>
+          <Button variant="outline" size="sm" onClick={() => select(editor.draft)}>
             Retry selection
           </Button>
         </div>

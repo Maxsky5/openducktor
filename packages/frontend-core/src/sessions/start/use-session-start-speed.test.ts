@@ -1,4 +1,5 @@
 import "../../test-support/dom-environment";
+import { catalogModel } from "../../test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import { CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
@@ -12,17 +13,7 @@ import { useSessionStartSpeed } from "./use-session-start-speed";
 
 const catalog = (speedLevels: { id: string; label: string }[]): AgentModelCatalog => ({
   runtime: CLAUDE_RUNTIME_DESCRIPTOR,
-  models: [
-    {
-      id: "claude/opus",
-      providerId: "claude",
-      providerName: "Claude",
-      modelId: "opus",
-      modelName: "Opus",
-      variants: [],
-      speedLevels,
-    },
-  ],
+  models: [catalogModel("claude", "Claude", "opus", "Opus", { speedLevels })],
   defaultModelsByProvider: {},
 });
 
@@ -141,15 +132,9 @@ describe("useSessionStartSpeed", () => {
                 catalog: {
                   runtime: CODEX_RUNTIME_DESCRIPTOR,
                   models: [
-                    {
-                      id: "codex/gpt",
-                      providerId: "codex",
-                      providerName: "Codex",
-                      modelId: "gpt",
-                      modelName: "GPT",
-                      variants: [],
+                    catalogModel("codex", "Codex", "gpt", "GPT", {
                       speedLevels: [{ id: "priority", label: "Fast" }],
-                    },
+                    }),
                   ],
                   defaultModelsByProvider: {},
                 },

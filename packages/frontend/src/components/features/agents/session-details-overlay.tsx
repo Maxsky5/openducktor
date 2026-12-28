@@ -4,12 +4,9 @@ import { SessionChildRows } from "@/features/session-panels/session-child-list";
 import { SessionSubagentDetails } from "@/features/session-panels/session-subagent-details";
 import type { NativeRow, SessionChildRow } from "@/features/session-panels/session-child-rows";
 import { useChildTabs } from "@/features/session-panels/session-child-tabs";
-import {
-  RUNTIME_DESCRIPTORS_BY_KIND,
-  type RuntimeKind,
-  type SessionMcpOptionsTarget,
-} from "@openducktor/contracts";
+import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import type { SessionRef } from "@openducktor/core";
+import { plural } from "@openducktor/frontend-core/lib/plural";
 import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/session-mcp-capabilities";
 import {
   sessionLiveMcpServersQueryOptions,
@@ -70,7 +67,6 @@ export type SessionDetailsOverlayProps = {
   readonly mcp?: SessionMcpControlProps | null | undefined;
   /** The row of what happens when the pull request of the session merges. */
   readonly pullRequestMergeChoice?: ReactNode;
-  readonly className?: string | undefined;
 };
 
 const CONTEXT_SEVERITY_STYLES = {
@@ -96,8 +92,6 @@ const formatCompactTokens = (value: number): string => {
 
 const normalizeDisplayPath = (directory: string): string =>
   directory.replace(/\/+$/, "") || directory;
-
-const formatFileCount = (count: number): string => (count === 1 ? "1 file" : `${count} files`);
 
 const prefetchSessionMcp = (
   queryClient: ReturnType<typeof useQueryClient>,
@@ -126,8 +120,7 @@ const prefetchSessionMcp = (
     return;
   }
   const workspace = readableCheckout(mcp.workspace);
-  const runtimeKind: RuntimeKind | null = mcp.runtimeKind;
-  const target: SessionMcpOptionsTarget | null = mcp.target;
+  const { runtimeKind, target } = mcp;
   if (workspace && runtimeKind && target) {
     void queryClient.prefetchQuery(
       sessionMcpOptionsQueryOptions({
@@ -315,7 +308,7 @@ function GitDiffStatsBadges({
       ) : null}
       {gitSummary.fileCount > 0 ? (
         <span className="text-[11px] font-medium leading-none tabular-nums text-muted-foreground">
-          {formatFileCount(gitSummary.fileCount)}
+          {plural(gitSummary.fileCount, "file")}
         </span>
       ) : null}
     </>
@@ -329,7 +322,7 @@ function GitChangesRow({
   gitSummary: SessionDetailsGitSummary;
   onOpenDiffs?: (() => void) | undefined;
 }): ReactElement {
-  const label = gitSummary.scopeLabel === "uncommitted" ? "Uncommitted" : "Changes";
+  const label = gitSummary.changes === "uncommitted" ? "Uncommitted" : "Changes";
   const content = (
     <>
       <span className="flex min-w-0 items-center gap-2.5">
@@ -460,7 +453,7 @@ const buildWorkspaceGitRows = ({
       />,
     );
   }
-  if (gitSummary?.hasDiffStats) {
+  if (gitSummary && gitSummary.changes !== null) {
     rows.push(<GitChangesRow key="changes" gitSummary={gitSummary} onOpenDiffs={onOpenDiffs} />);
   }
   if (pullRequestMergeChoice) {
@@ -605,7 +598,6 @@ export function SessionDetailsOverlay({
   contextUsage,
   mcp,
   pullRequestMergeChoice,
-  className,
 }: SessionDetailsOverlayProps): ReactElement {
   const tabs = useChildTabs();
   const [open, setOpen] = useState(false);
@@ -646,10 +638,7 @@ export function SessionDetailsOverlay({
                 onFocus={handlePrefetch}
                 data-testid="session-details-trigger"
                 aria-label="Session details"
-                className={cn(
-                  "relative size-7 rounded-md text-foreground transition-[background-color,color,transform] duration-150 hover:bg-muted active:scale-[0.96] data-[state=open]:bg-muted",
-                  className,
-                )}
+                className="relative size-7 rounded-md text-foreground transition-[background-color,color,transform] duration-150 hover:bg-muted active:scale-[0.96] data-[state=open]:bg-muted"
               >
                 <SessionDetailsInspectorIcon className="size-4" />
                 {hasNotices ? (

@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { expect, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
@@ -86,16 +87,7 @@ const BRANCHES: GitBranch[] = [
 const MODEL_CATALOG = createRuntimeCatalogFixture({
   models: {
     runtime: CODEX_RUNTIME_DESCRIPTOR,
-    models: [
-      {
-        id: "openai/gpt-5",
-        providerId: "openai",
-        providerName: "OpenAI",
-        modelId: "gpt-5",
-        modelName: "GPT-5",
-        variants: ["high"],
-      },
-    ],
+    models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", { variants: ["high"] })],
     defaultModelsByProvider: { openai: "gpt-5" },
     profiles: [],
   },

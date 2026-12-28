@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { renderWithWorkflow as render } from "@/test-utils/render-with-workflow";
 import { describe, expect, test } from "bun:test";
 import {
@@ -56,14 +57,9 @@ const codexCatalog: AgentModelCatalog = {
 const opencodeCatalog: AgentModelCatalog = {
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "anthropic/claude-sonnet",
-      providerId: "anthropic",
-      providerName: "Anthropic",
-      modelId: "claude-sonnet",
-      modelName: "Claude Sonnet",
+    catalogModel("anthropic", "Anthropic", "claude-sonnet", "Claude Sonnet", {
       variants: ["low", "high"],
-    },
+    }),
   ],
   defaultModelsByProvider: { anthropic: "claude-sonnet" },
   profiles: [{ id: "build", label: "Builder", mode: "primary" }],

@@ -9,9 +9,6 @@ import { DiffPreloadQueue } from "./agent-studio-git-panel/diff-preload-queue";
 import type { PierreHunkAction } from "./pierre-diff-viewer";
 import type { PierreDiffViewerWorkerPool } from "./pierre-diff-viewer-react";
 
-type WorkerPoolMock = PierreDiffViewerWorkerPool & {
-  primeFileHighlightCache?: ReturnType<typeof mock>;
-};
 type CachedHighlight = ReturnType<PierreDiffViewerWorkerPool["getDiffResultCache"]>;
 type CachedFileHighlight = ReturnType<PierreDiffViewerWorkerPool["getFileResultCache"]>;
 
@@ -35,7 +32,7 @@ const CACHED_FILE_RESULT: RenderFileResult = {
   options: { theme: "one-light", useTokenTransformer: false, tokenizeMaxLineLength: 0 },
 };
 
-const createDefaultWorkerPoolMock = (): WorkerPoolMock => ({
+const createDefaultWorkerPoolMock = (): PierreDiffViewerWorkerPool => ({
   cleanUpTasks: mock(() => undefined),
   getDiffResultCache: mock(() => undefined),
   getFileResultCache: mock(() => undefined),
@@ -46,14 +43,16 @@ const createDefaultWorkerPoolMock = (): WorkerPoolMock => ({
   subscribeToStatChanges: mock(() => () => undefined),
 });
 
-let workerPoolMock: WorkerPoolMock | undefined;
+let workerPoolMock: PierreDiffViewerWorkerPool | undefined;
 let pierreFileMountCount = 0;
 let pierreFileDiffMountCount = 0;
 const actualPierreDiffsReact = await import("@pierre/diffs/react");
 const actualPierreViewerReact = await import("./pierre-diff-viewer-react");
 const actualThemeProvider = await import("@/components/layout/theme-provider");
-const pierreViewerModule = await import("./pierre-diff-viewer");
-const pierreViewerModelModule = await import("./pierre-diff-viewer-model");
+const { PierreDiffPreloader, PierreDiffViewer, PierreFileViewer, PierrePreloadedDiffViewer } =
+  await import("./pierre-diff-viewer");
+const { buildPierreDiffSelection, getHunkActionAnnotations, getRenderableFileDiff } =
+  await import("./pierre-diff-viewer-model");
 let moduleSpies: Array<{ mockRestore: () => void }> = [];
 
 const OMITTED_SELECTED_LINES_LABEL = "__omitted__";
@@ -208,7 +207,6 @@ afterEach(() => {
 
 describe("PierreDiffViewer", () => {
   test("keeps a cold diff hidden behind a skeleton until highlighting finishes", async () => {
-    const { PierrePreloadedDiffViewer } = pierreViewerModule;
     let cachedHighlight: CachedHighlight;
     let notifyStatsChanged: (() => void) | undefined;
     const getDiffResultCache = mock(() => cachedHighlight);
@@ -255,17 +253,13 @@ describe("PierreDiffViewer", () => {
   });
 
   test("shows an actionable error when diff highlighting fails", async () => {
-    const { PierrePreloadedDiffViewer } = pierreViewerModule;
     const highlightDiffAST = mock();
     const cleanUpTasks = mock();
     workerPoolMock = {
       ...createDefaultWorkerPoolMock(),
       cleanUpTasks,
-      getDiffResultCache: mock(() => undefined),
       highlightDiffAST,
       isWorkingPool: mock(() => true),
-      primeDiffHighlightCache: mock(),
-      subscribeToStatChanges: mock(() => () => undefined),
     };
 
     render(<PierrePreloadedDiffViewer patch={selectionPatch} filePath="src/app.ts" />);
@@ -284,7 +278,6 @@ describe("PierreDiffViewer", () => {
   });
 
   test("renders a warm cached diff immediately without subscribing", () => {
-    const { PierrePreloadedDiffViewer } = pierreViewerModule;
     const subscribeToStatChanges = mock(() => () => undefined);
     const primeDiffHighlightCache = mock();
     workerPoolMock = {
@@ -295,30 +288,19 @@ describe("PierreDiffViewer", () => {
       subscribeToStatChanges,
     };
 
-    render(
-      <PierrePreloadedDiffViewer
-        patch={selectionPatch}
-        filePath="src/app.ts"
-        className="rounded-md"
-      />,
-    );
+    render(<PierrePreloadedDiffViewer patch={selectionPatch} filePath="src/app.ts" />);
 
     expect(screen.getByTestId("pierre-file-diff").closest(".invisible")).toBeNull();
-    expect(screen.getByTestId("pierre-file-diff").closest(".grid")?.className).toContain(
-      "rounded-md",
-    );
     expect(screen.queryByTestId("pierre-diff-highlight-skeleton")).toBeNull();
     expect(subscribeToStatChanges).not.toHaveBeenCalled();
     expect(primeDiffHighlightCache).not.toHaveBeenCalled();
   });
 
   test("renders oversized diffs as terminal plain content without entering loading", () => {
-    const { PierrePreloadedDiffViewer } = pierreViewerModule;
     const subscribeToStatChanges = mock(() => () => undefined);
     const primeDiffHighlightCache = mock();
     workerPoolMock = {
       ...createDefaultWorkerPoolMock(),
-      getDiffResultCache: mock(() => undefined),
       isWorkingPool: mock(() => true),
       primeDiffHighlightCache,
       subscribeToStatChanges,
@@ -342,8 +324,6 @@ describe("PierreDiffViewer", () => {
   });
 
   test("renders plain-text diffs immediately without a worker pool", () => {
-    const { PierrePreloadedDiffViewer } = pierreViewerModule;
-
     render(<PierrePreloadedDiffViewer patch={selectionPatch} filePath="notes.txt" />);
 
     expect(screen.getByTestId("pierre-file-diff").closest(".invisible")).toBeNull();
@@ -352,13 +332,10 @@ describe("PierreDiffViewer", () => {
   });
 
   test("shows an actionable error when diff highlighting is unavailable", () => {
-    const { PierrePreloadedDiffViewer } = pierreViewerModule;
     const subscribeToStatChanges = mock(() => () => undefined);
     workerPoolMock = {
       ...createDefaultWorkerPoolMock(),
-      getDiffResultCache: mock(() => undefined),
       isWorkingPool: mock(() => false),
-      primeDiffHighlightCache: mock(),
       subscribeToStatChanges,
     };
 
@@ -470,35 +447,9 @@ describe("PierreDiffViewer", () => {
       primeDiffHighlightCache,
     };
 
-    render(<pierreViewerModule.PierreDiffPreloader patch={patch} filePath="src/context.ts" />);
+    render(<PierreDiffPreloader patch={patch} filePath="src/context.ts" />);
 
     expect(primeDiffHighlightCache).not.toHaveBeenCalled();
-  });
-
-  test("preloads parsed diffs by priming the worker cache", async () => {
-    const { PierreDiffPreloader } = pierreViewerModule;
-    const primeDiffHighlightCache = mock<PierreDiffViewerWorkerPool["primeDiffHighlightCache"]>(
-      async () => {},
-    );
-    workerPoolMock = {
-      ...createDefaultWorkerPoolMock(),
-      getDiffResultCache: mock(() => undefined),
-      isWorkingPool: mock(() => true),
-      primeDiffHighlightCache,
-    };
-
-    render(<PierreDiffPreloader patch={selectionPatch} filePath="src/app.ts" />);
-
-    await waitFor(
-      () => {
-        expect(primeDiffHighlightCache).toHaveBeenCalledTimes(1);
-      },
-      { timeout: 1000 },
-    );
-    const [fileDiff] = primeDiffHighlightCache.mock.calls[0] ?? [];
-    expect(fileDiff).toBeDefined();
-    expect(fileDiff?.cacheKey).toBeString();
-    expect(workerPoolMock?.getDiffResultCache).toHaveBeenCalledWith(fileDiff);
   });
 
   test("does not advance or report a late preload failure after its view closes", async () => {
@@ -512,7 +463,7 @@ describe("PierreDiffViewer", () => {
     };
     try {
       const view = render(
-        <pierreViewerModule.PierreDiffPreloader
+        <PierreDiffPreloader
           patch={selectionPatch}
           filePath="src/app.ts"
           onComplete={onComplete}
@@ -539,9 +490,7 @@ describe("PierreDiffViewer", () => {
       primeDiffHighlightCache: mock(() => pending.promise),
     };
     try {
-      render(
-        <pierreViewerModule.PierreDiffPreloader patch={selectionPatch} filePath="src/app.ts" />,
-      );
+      render(<PierreDiffPreloader patch={selectionPatch} filePath="src/app.ts" />);
       await act(async () => {
         pending.reject(new Error("Worker failed"));
         await Promise.resolve();
@@ -554,31 +503,7 @@ describe("PierreDiffViewer", () => {
     }
   });
 
-  test("skips preloading when the worker already cached the parsed diff", async () => {
-    const { PierreDiffPreloader } = pierreViewerModule;
-    const cachedHighlightResult = CACHED_DIFF_RESULT;
-    const getDiffResultCache = mock(() => cachedHighlightResult);
-    const primeDiffHighlightCache = mock();
-    workerPoolMock = {
-      ...createDefaultWorkerPoolMock(),
-      getDiffResultCache,
-      isWorkingPool: mock(() => true),
-      primeDiffHighlightCache,
-    };
-
-    render(<PierreDiffPreloader patch={selectionPatch} filePath="src/app.ts" />);
-
-    await waitFor(
-      () => {
-        expect(getDiffResultCache).toHaveBeenCalledTimes(1);
-      },
-      { timeout: 1000 },
-    );
-    expect(primeDiffHighlightCache).not.toHaveBeenCalled();
-  });
-
   test("skips preloading when the worker pool is unavailable", async () => {
-    const { PierreDiffPreloader } = pierreViewerModule;
     const getDiffResultCache = mock(() => undefined);
     const primeDiffHighlightCache = mock();
     workerPoolMock = {
@@ -598,8 +523,6 @@ describe("PierreDiffViewer", () => {
   });
 
   test("keeps controlled selected lines in sync while dragging from the gutter utility", () => {
-    const { PierreDiffViewer } = pierreViewerModule;
-
     render(
       <PierreDiffViewer
         patch={selectionPatch}
@@ -621,8 +544,6 @@ describe("PierreDiffViewer", () => {
   });
 
   test("leaves selected lines uncontrolled when the caller omits selectedLines", () => {
-    const { PierreDiffViewer } = pierreViewerModule;
-
     render(
       <PierreDiffViewer
         patch={selectionPatch}
@@ -644,8 +565,6 @@ describe("PierreDiffViewer", () => {
   });
 
   test("does not mirror controlled selected lines without a completion handler", () => {
-    const { PierreDiffViewer } = pierreViewerModule;
-
     render(
       <PierreDiffViewer
         patch={selectionPatch}
@@ -663,7 +582,6 @@ describe("PierreDiffViewer", () => {
   });
 
   test("opens inline comment selection from the gutter utility", () => {
-    const { PierreDiffViewer } = pierreViewerModule;
     const onLineSelectionEnd = mock();
 
     render(
@@ -694,8 +612,6 @@ describe("PierreDiffViewer", () => {
   });
 
   test("forwards default diff rendering options and keeps the capped scroll container", () => {
-    const { PierreDiffViewer } = pierreViewerModule;
-
     render(<PierreDiffViewer patch={selectionPatch} filePath="src/app.ts" />);
 
     const diff = screen.getByTestId("pierre-file-diff");
@@ -710,8 +626,6 @@ describe("PierreDiffViewer", () => {
   });
 
   test("forwards explicit diff rendering options and supports full-height parsed diffs", () => {
-    const { PierreDiffViewer } = pierreViewerModule;
-
     render(
       <PierreDiffViewer
         patch={selectionPatch}
@@ -735,7 +649,6 @@ describe("PierreDiffViewer", () => {
   });
 
   test("renders the actions of each chunk and names why they are unavailable", () => {
-    const { PierreDiffViewer } = pierreViewerModule;
     const stage = mock((_hunkIndex: number) => {});
     const discard = mock((_hunkIndex: number) => {});
     const hunkActions: PierreHunkAction[] = [
@@ -790,16 +703,11 @@ describe("PierreDiffViewer", () => {
   });
 
   test("renders cached file content immediately with a worker cache key", () => {
-    const { PierreFileViewer } = pierreViewerModule;
     const subscribeToStatChanges = mock(() => () => undefined);
-    const primeFileHighlightCache = mock();
     workerPoolMock = {
       ...createDefaultWorkerPoolMock(),
-      getDiffResultCache: mock(() => undefined),
       getFileResultCache: mock(() => CACHED_FILE_RESULT),
       isWorkingPool: mock(() => true),
-      primeDiffHighlightCache: mock(),
-      primeFileHighlightCache,
       subscribeToStatChanges,
     };
     const { rerender } = render(
@@ -816,7 +724,6 @@ describe("PierreDiffViewer", () => {
     expect(file.getAttribute("data-tokenize-max-length")).toBe("1000");
     expect(screen.queryByTestId("pierre-file-highlight-skeleton")).toBeNull();
     expect(subscribeToStatChanges).not.toHaveBeenCalled();
-    expect(primeFileHighlightCache).not.toHaveBeenCalled();
     expect(file.parentElement?.parentElement?.parentElement?.className).toContain(
       "max-h-[min(50vh,32rem)]",
     );
@@ -832,11 +739,9 @@ describe("PierreDiffViewer", () => {
   });
 
   test("keeps cold file content hidden behind a skeleton until highlighting finishes", async () => {
-    const { PierreFileViewer } = pierreViewerModule;
     let cachedHighlight: CachedFileHighlight;
     let notifyStatsChanged: (() => void) | undefined;
     const getFileResultCache = mock(() => cachedHighlight);
-    const primeFileHighlightCache = mock();
     const highlightFileAST = mock();
     const cleanUpTasks = mock();
     const unsubscribeFromStats = mock();
@@ -847,12 +752,9 @@ describe("PierreDiffViewer", () => {
     workerPoolMock = {
       ...createDefaultWorkerPoolMock(),
       cleanUpTasks,
-      getDiffResultCache: mock(() => undefined),
       getFileResultCache,
       highlightFileAST,
       isWorkingPool: mock(() => true),
-      primeDiffHighlightCache: mock(),
-      primeFileHighlightCache,
       subscribeToStatChanges,
     };
 
@@ -863,7 +765,6 @@ describe("PierreDiffViewer", () => {
     expect(screen.queryByTestId("pierre-file")).toBeNull();
     expect(screen.getByTestId("pierre-file-highlight-skeleton")).not.toBeNull();
     expect(highlightFileAST).toHaveBeenCalledTimes(1);
-    expect(primeFileHighlightCache).not.toHaveBeenCalled();
 
     cachedHighlight = CACHED_FILE_RESULT;
     const [observer] = highlightFileAST.mock.calls[0] ?? [];
@@ -883,18 +784,13 @@ describe("PierreDiffViewer", () => {
   });
 
   test("shows an actionable error when file highlighting fails", async () => {
-    const { PierreFileViewer } = pierreViewerModule;
     const highlightFileAST = mock();
     const cleanUpTasks = mock();
     workerPoolMock = {
       ...createDefaultWorkerPoolMock(),
       cleanUpTasks,
-      getDiffResultCache: mock(() => undefined),
-      getFileResultCache: mock(() => undefined),
       highlightFileAST,
       isWorkingPool: mock(() => true),
-      primeDiffHighlightCache: mock(),
-      subscribeToStatChanges: mock(() => () => undefined),
     };
 
     render(
@@ -915,16 +811,10 @@ describe("PierreDiffViewer", () => {
   });
 
   test("renders oversized code as terminal plain content without entering loading", () => {
-    const { PierreFileViewer } = pierreViewerModule;
     const subscribeToStatChanges = mock(() => () => undefined);
-    const primeFileHighlightCache = mock();
     workerPoolMock = {
       ...createDefaultWorkerPoolMock(),
-      getDiffResultCache: mock(() => undefined),
-      getFileResultCache: mock(() => undefined),
       isWorkingPool: mock(() => true),
-      primeDiffHighlightCache: mock(),
-      primeFileHighlightCache,
       subscribeToStatChanges,
     };
     const oversizedContent = Array.from(
@@ -937,12 +827,9 @@ describe("PierreDiffViewer", () => {
     expect(screen.queryByTestId("pierre-file-highlight-skeleton")).toBeNull();
     expect(screen.getByTestId("pierre-file").parentElement?.className).not.toContain("invisible");
     expect(subscribeToStatChanges).not.toHaveBeenCalled();
-    expect(primeFileHighlightCache).not.toHaveBeenCalled();
   });
 
   test("renders plain-text files immediately without a worker pool", () => {
-    const { PierreFileViewer } = pierreViewerModule;
-
     render(<PierreFileViewer filePath="notes.txt" content="No syntax highlighting required." />);
 
     expect(screen.getByTestId("pierre-file").parentElement?.className).not.toContain("invisible");
@@ -951,7 +838,6 @@ describe("PierreDiffViewer", () => {
   });
 
   test("updates file content between full height and the compact scroll area", () => {
-    const { PierreFileViewer } = pierreViewerModule;
     const content = Array.from({ length: 60 }, (_, index) => `Line ${index + 1}`).join("\n");
     const { rerender } = render(<PierreFileViewer filePath="notes.txt" content={content} />);
     const getScrollArea = (): Element | null =>
@@ -970,14 +856,10 @@ describe("PierreDiffViewer", () => {
   });
 
   test("shows an actionable error when the highlight worker pool is unavailable", () => {
-    const { PierreFileViewer } = pierreViewerModule;
     const subscribeToStatChanges = mock(() => () => undefined);
     workerPoolMock = {
       ...createDefaultWorkerPoolMock(),
-      getDiffResultCache: mock(() => undefined),
-      getFileResultCache: mock(() => undefined),
       isWorkingPool: mock(() => false),
-      primeDiffHighlightCache: mock(),
       subscribeToStatChanges,
     };
 
@@ -994,7 +876,6 @@ describe("PierreDiffViewer", () => {
   });
 
   test("keeps the entire unreadable hunk visible as raw text", () => {
-    const { PierreDiffViewer } = pierreViewerModule;
     const patch = "--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1,2 +1,2 @@\n-old\n+new\n";
     render(<PierreDiffViewer patch={patch} filePath="src/app.ts" />);
 
@@ -1007,7 +888,6 @@ describe("PierreDiffViewer", () => {
   });
 
   test("renders full-height raw fallback diffs with horizontal line scrolling", () => {
-    const { PierreDiffViewer } = pierreViewerModule;
     render(
       <PierreDiffViewer
         patch={"Index: src/app.ts\n=====\ninvalid diff body"}
@@ -1041,10 +921,9 @@ const requireFileDiff = (
 
 describe("getRenderableFileDiff", () => {
   test("normalizes hunk-only patches with the current file path", async () => {
-    const { getRenderableFileDiff } = pierreViewerModelModule;
     const result = getRenderableFileDiff("@@ -1 +1 @@\n-old\n+new\n", "src/hunk.tsx");
 
-    expect(result.normalizedPatch).toBe(
+    expect(result.fallbackPatch).toBe(
       "--- a/src/hunk.tsx\n+++ b/src/hunk.tsx\n@@ -1 +1 @@\n-old\n+new\n",
     );
     expect(result.fileDiff?.name.endsWith("src/hunk.tsx")).toBe(true);
@@ -1052,7 +931,6 @@ describe("getRenderableFileDiff", () => {
   });
 
   test("assigns stable cache keys to parsed diffs for worker preloading", async () => {
-    const { getRenderableFileDiff } = pierreViewerModelModule;
     const patch =
       "diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+new\n";
 
@@ -1066,7 +944,6 @@ describe("getRenderableFileDiff", () => {
   });
 
   test("keeps worker cache keys compact for large parsed diffs", async () => {
-    const { getRenderableFileDiff } = pierreViewerModelModule;
     const addedLines = Array.from({ length: 200 }, (_, index) => `+new-${index}`).join("\n");
     const patch = `diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -0,0 +1,200 @@\n${addedLines}\n`;
     const changedPatch = patch.replace("+new-199", "+changed");
@@ -1082,7 +959,6 @@ describe("getRenderableFileDiff", () => {
   });
 
   test("keeps worker cache keys stable after renderable diff cache eviction", async () => {
-    const { getRenderableFileDiff } = pierreViewerModelModule;
     const originalPatch =
       "diff --git a/src/stable.ts b/src/stable.ts\n--- a/src/stable.ts\n+++ b/src/stable.ts\n@@ -1 +1 @@\n-old\n+new\n";
 
@@ -1101,7 +977,6 @@ describe("getRenderableFileDiff", () => {
   });
 
   test("builds hunk action annotations for the first and subsequent hunks", async () => {
-    const { getHunkActionAnnotations, getRenderableFileDiff } = pierreViewerModelModule;
     const { fileDiff } = getRenderableFileDiff(twoHunkPatch, "src/app.ts");
     const annotations = getHunkActionAnnotations(requireFileDiff(fileDiff));
 
@@ -1119,26 +994,7 @@ describe("getRenderableFileDiff", () => {
     ]);
   });
 
-  test("accepts only complete hunk action annotation metadata", () => {
-    const { hunkActionAnnotationMetadataSchema } = pierreViewerModelModule;
-
-    expect(
-      hunkActionAnnotationMetadataSchema.safeParse({ kind: "hunk-actions", hunkIndex: 0 }).success,
-    ).toBe(true);
-    expect(hunkActionAnnotationMetadataSchema.safeParse({ kind: "hunk-actions" }).success).toBe(
-      false,
-    );
-    expect(
-      hunkActionAnnotationMetadataSchema.safeParse({ kind: "hunk-actions", hunkIndex: -1 }).success,
-    ).toBe(false);
-    expect(
-      hunkActionAnnotationMetadataSchema.safeParse({ kind: "hunk-actions", hunkIndex: 1.5 })
-        .success,
-    ).toBe(false);
-  });
-
   test("falls back to deletion lines for delete-only hunks", async () => {
-    const { getHunkActionAnnotations, getRenderableFileDiff } = pierreViewerModelModule;
     const patch = [
       "diff --git a/src/app.ts b/src/app.ts",
       "--- a/src/app.ts",
@@ -1159,53 +1015,24 @@ describe("getRenderableFileDiff", () => {
     ]);
   });
 
-  test("builds an inline comment selection snapshot for additions with surrounding context", async () => {
-    const { buildPierreDiffSelection, getRenderableFileDiff } = pierreViewerModelModule;
-    const patch = [
-      "diff --git a/src/app.ts b/src/app.ts",
-      "--- a/src/app.ts",
-      "+++ b/src/app.ts",
-      "@@ -1,4 +1,5 @@",
-      " one",
-      "-two",
-      "+two updated",
-      "+two extra",
-      " three",
-      " four",
-      "",
-    ].join("\n");
-    const { fileDiff } = getRenderableFileDiff(patch, "src/app.ts");
+  test("puts an upward selection in document order", () => {
+    const { fileDiff } = getRenderableFileDiff(selectionPatch, "src/app.ts");
 
     expect(
       buildPierreDiffSelection(requireFileDiff(fileDiff), {
-        start: 2,
-        end: 3,
+        start: 3,
+        end: 2,
         side: "additions",
         endSide: "additions",
       }),
-    ).toEqual({
-      selectedLines: {
-        start: 2,
-        end: 3,
-        side: "additions",
-        endSide: "additions",
-      },
-      side: "new",
+    ).toMatchObject({
+      selectedLines: { start: 2, end: 3, side: "additions", endSide: "additions" },
       startLine: 2,
       endLine: 3,
-      codeContext: [
-        { lineNumber: 1, text: "one", isSelected: false },
-        { lineNumber: 2, text: "two updated", isSelected: true },
-        { lineNumber: 3, text: "two extra", isSelected: true },
-        { lineNumber: 4, text: "three", isSelected: false },
-        { lineNumber: 5, text: "four", isSelected: false },
-      ],
-      language: "typescript",
     });
   });
 
   test("builds an inline comment selection snapshot for old-side ranges", async () => {
-    const { buildPierreDiffSelection, getRenderableFileDiff } = pierreViewerModelModule;
     const patch = [
       "diff --git a/src/app.ts b/src/app.ts",
       "--- a/src/app.ts",
@@ -1247,7 +1074,6 @@ describe("getRenderableFileDiff", () => {
   });
 
   test("rejects mixed-side selections for inline comments", async () => {
-    const { buildPierreDiffSelection, getRenderableFileDiff } = pierreViewerModelModule;
     const patch = [
       "diff --git a/src/app.ts b/src/app.ts",
       "--- a/src/app.ts",

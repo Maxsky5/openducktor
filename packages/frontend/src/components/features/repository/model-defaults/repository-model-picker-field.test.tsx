@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { expect, mock, test } from "bun:test";
 import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
@@ -10,16 +11,7 @@ import { RepositoryModelPickerField } from "./repository-model-picker-field";
 
 const catalog: AgentModelCatalog = {
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-  models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT Five",
-      variants: [],
-    },
-  ],
+  models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT Five")],
   defaultModelsByProvider: {},
 };
 

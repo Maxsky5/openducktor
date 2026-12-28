@@ -20,11 +20,10 @@ export function useGitConflictPanel(model: AgentStudioGitPanelModel) {
   const [isModalOpen, setModalOpen] = useState(false);
   // The panel keeps its state with the kept view, so a switch closes the conflict modal.
   useOnSessionViewHide(() => setModalOpen(false));
-  const initializedRef = useRef(false);
-  const previousAutoOpenNonceRef = useRef(0);
-  const previousCloseNonceRef = useRef(0);
   const autoOpenNonce = gitConflictAutoOpenNonce ?? 0;
   const closeNonce = gitConflictCloseNonce ?? 0;
+  const previousAutoOpenNonceRef = useRef(autoOpenNonce);
+  const previousCloseNonceRef = useRef(closeNonce);
   const closeAndAsk = useCallback((): void => {
     setModalOpen(false);
     void askForHelp?.();
@@ -61,12 +60,6 @@ export function useGitConflictPanel(model: AgentStudioGitPanelModel) {
   ]);
 
   useEffect(() => {
-    if (!initializedRef.current) {
-      initializedRef.current = true;
-      previousAutoOpenNonceRef.current = autoOpenNonce;
-      previousCloseNonceRef.current = closeNonce;
-      return;
-    }
     let nextOpen: boolean | null = null;
     if (closeNonce !== previousCloseNonceRef.current) {
       previousCloseNonceRef.current = closeNonce;

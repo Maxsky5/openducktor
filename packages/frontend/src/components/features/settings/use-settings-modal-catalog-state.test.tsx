@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import { describe, expect, mock, test } from "bun:test";
 import { OPENCODE_RUNTIME_DESCRIPTOR, type RuntimeDescriptor } from "@openducktor/contracts";
@@ -28,16 +29,7 @@ const OPENCODE_DESCRIPTOR = {
 } satisfies RuntimeDescriptor;
 
 const OPENCODE_CATALOG: AgentModelCatalog = {
-  models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT-5",
-      variants: ["default"],
-    },
-  ],
+  models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", { variants: ["default"] })],
   defaultModelsByProvider: { openai: "gpt-5" },
   profiles: [{ name: "spec-agent", mode: "primary" }],
 };

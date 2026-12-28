@@ -1,4 +1,5 @@
 import "../../test-support/dom-environment";
+import { catalogModel } from "../../test-support/shared-test-fixtures";
 import { describe, expect, mock, test } from "bun:test";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelSelection } from "@openducktor/core";
@@ -30,16 +31,11 @@ const claudeSelection: AgentModelSelection = {
 
 const claudeCatalog: AgentModelCatalog = {
   models: [
-    {
-      id: "claude/claude-opus-4-6",
-      providerId: "claude",
-      providerName: "Claude",
-      modelId: "claude-opus-4-6",
-      modelName: "Claude Opus 4.6",
+    catalogModel("claude", "Claude", "claude-opus-4-6", "Claude Opus 4.6", {
       variants: ["low", "medium", "high", "xhigh", "max"],
       speedLevels: [{ id: "fast", label: "Fast" }],
       liveSessionUpdates: { profile: false },
-    },
+    }),
   ],
   defaultModelsByProvider: {
     claude: "claude-opus-4-6",
@@ -211,16 +207,7 @@ describe("useModelSelectionActions", () => {
       state.handleSelectModelPair(
         { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
         {
-          models: [
-            {
-              id: "openai/gpt-5",
-              providerId: "openai",
-              providerName: "OpenAI",
-              modelId: "gpt-5",
-              modelName: "GPT-5",
-              variants: ["medium"],
-            },
-          ],
+          models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", { variants: ["medium"] })],
           defaultModelsByProvider: { openai: "gpt-5" },
         },
       );
@@ -244,16 +231,7 @@ describe("useModelSelectionActions", () => {
       state.handleSelectModelPair(
         { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
         {
-          models: [
-            {
-              id: "openai/gpt-5",
-              providerId: "openai",
-              providerName: "OpenAI",
-              modelId: "gpt-5",
-              modelName: "GPT-5",
-              variants: ["medium"],
-            },
-          ],
+          models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", { variants: ["medium"] })],
           defaultModelsByProvider: { openai: "gpt-5" },
         },
       );
@@ -635,15 +613,10 @@ describe("useModelSelectionActions", () => {
     const opencodeCatalog: AgentModelCatalog = {
       runtime: RUNTIME_DESCRIPTORS_BY_KIND.opencode,
       models: [
-        {
-          id: "anthropic/claude-opus-4-6",
-          providerId: "anthropic",
-          providerName: "Anthropic",
-          modelId: "claude-opus-4-6",
-          modelName: "Claude Opus 4.6",
+        catalogModel("anthropic", "Anthropic", "claude-opus-4-6", "Claude Opus 4.6", {
           variants: ["medium", "high"],
           liveSessionUpdates: { profile: true },
-        },
+        }),
       ],
       defaultModelsByProvider: { anthropic: "claude-opus-4-6" },
       profiles: [{ name: "primary", mode: "primary" }],
@@ -697,24 +670,14 @@ describe("useModelSelectionActions", () => {
     const opencodeCatalog: AgentModelCatalog = {
       runtime: RUNTIME_DESCRIPTORS_BY_KIND.opencode,
       models: [
-        {
-          id: "anthropic/claude-opus-4-6",
-          providerId: "anthropic",
-          providerName: "Anthropic",
-          modelId: "claude-opus-4-6",
-          modelName: "Claude Opus 4.6",
+        catalogModel("anthropic", "Anthropic", "claude-opus-4-6", "Claude Opus 4.6", {
           variants: ["medium", "high"],
           liveSessionUpdates: { profile: true },
-        },
-        {
-          id: "anthropic/claude-sonnet-4-6",
-          providerId: "anthropic",
-          providerName: "Anthropic",
-          modelId: "claude-sonnet-4-6",
-          modelName: "Claude Sonnet 4.6",
+        }),
+        catalogModel("anthropic", "Anthropic", "claude-sonnet-4-6", "Claude Sonnet 4.6", {
           variants: ["medium", "high"],
           liveSessionUpdates: { profile: true },
-        },
+        }),
       ],
       defaultModelsByProvider: { anthropic: "claude-opus-4-6" },
       profiles: [
