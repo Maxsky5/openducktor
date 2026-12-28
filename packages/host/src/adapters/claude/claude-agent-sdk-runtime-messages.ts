@@ -76,7 +76,9 @@ export const readClaudeTaskNotificationText = (entry: ClaudeHistoryMessage): str
 export const parseClaudeTaskNotifications = (content: string): ClaudeTaskNotification[] => {
   const taskIds = readXmlElements(content, "task-id");
   const toolUseId = readXmlElement(content, "tool-use-id");
-  const status = readXmlElement(content, "status");
+  const nativeStatus = readXmlElement(content, "status");
+  // Claude writes "killed" for some stopped tasks, such as a command that reached its time limit.
+  const status = nativeStatus === "killed" ? "stopped" : nativeStatus;
   if (
     taskIds.length === 0 ||
     (status !== "completed" && status !== "failed" && status !== "stopped")
