@@ -3,6 +3,68 @@ import { toClaudeHistoryMessages } from "./claude-agent-sdk-history";
 import { claudeSessionMessageFixture as toSessionMessage } from "./claude-agent-sdk-test-messages";
 
 describe("claude-agent-sdk-history subagents", () => {
+  test("shows why Claude killed a background command", () => {
+    const history = toClaudeHistoryMessages(
+      [
+        toSessionMessage({
+          type: "assistant",
+          uuid: "assistant-shell",
+          session_id: "session-1",
+          message: {
+            role: "assistant",
+            content: [
+              {
+                type: "tool_use",
+                id: "shell",
+                name: "Bash",
+                input: { command: "sleep 9", run_in_background: true },
+              },
+            ],
+          },
+        }),
+        toSessionMessage({
+          type: "user",
+          uuid: "shell-result",
+          session_id: "session-1",
+          message: {
+            role: "user",
+            content: [{ type: "tool_result", tool_use_id: "shell", content: "Running" }],
+          },
+          toolUseResult: { backgroundTaskId: "shell-task" },
+        }),
+        toSessionMessage({
+          type: "user",
+          uuid: "shell-killed",
+          session_id: "session-1",
+          timestamp: "2026-10-21T11:59:00.000Z",
+          message: {
+            role: "user",
+            content: `<task-notification>
+<task-id>shell-task</task-id>
+<tool-use-id>shell</tool-use-id>
+<status>killed</status>
+<summary>Background command was stopped after reaching its background time limit</summary>
+</task-notification>`,
+          },
+        }),
+      ],
+      () => "2026-10-21T12:00:00.000Z",
+      [],
+      { currentBackgroundTaskIds: new Set() },
+    );
+
+    expect(history.flatMap((message) => message.parts)).toEqual([
+      expect.objectContaining({
+        kind: "tool",
+        callId: "shell",
+        status: "error",
+        error: "Stopped: Background command was stopped after reaching its background time limit",
+        endedAtMs: Date.parse("2026-10-21T11:59:00.000Z"),
+        metadata: expect.objectContaining({ backgroundTaskStatus: "stopped" }),
+      }),
+    ]);
+  });
+
   test("settles grouped shell tasks without creating child cards for tasks or scan markers", () => {
     const history = toClaudeHistoryMessages(
       [
@@ -784,6 +846,22 @@ describe("claude-agent-sdk-history subagents", () => {
     toClaudeHistoryMessages(messages, () => "2026-06-26T12:00:00.000Z").flatMap((message) =>
       message.parts.flatMap((part) => (part.kind === "subagent" ? [part] : [])),
     );
+
+  test("cancels a subagent that Claude killed", () => {
+    const subagents = readSubagents([
+      ...backgroundRun,
+      delivered(
+        stoppedText.replace("<status>stopped</status>", "<status>killed</status>"),
+        "2026-06-26T11:05:00.000Z",
+      ),
+    ]);
+
+    expect(subagents).toHaveLength(1);
+    expect(subagents[0]).toMatchObject({
+      status: "cancelled",
+      endedAtMs: Date.parse("2026-06-26T11:05:00.000Z"),
+    });
+  });
 
   test("keeps a finished subagent completed when a restarted Claude reports it as stopped", () => {
     const subagents = readSubagents([
