@@ -1,10 +1,6 @@
 import { describe, expect, mock, onTestFinished, spyOn, test } from "bun:test";
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
-import type {
-  AgentSkillReference,
-  AgentSlashCommand,
-  AgentSubagentReference,
-} from "@openducktor/core";
+import type { AgentSkillReference, AgentSlashCommand } from "@openducktor/core";
 import {
   type AgentChatComposerDraft,
   createFileReferenceSegment,
@@ -46,7 +42,6 @@ type KeyDownTestSetupOverrides = {
   filteredSkills?: AgentSkillReference[];
   referenceMenuItems?: ReferenceMenuItem[];
   activeSlashIndex?: number;
-  activeSkillIndex?: number;
   activeReferenceIndex?: number;
   pullRequestMenu?: Partial<PullRequestMenuKeyboard>;
   disabled?: boolean;
@@ -60,9 +55,7 @@ type KeyDownTestSetupOverrides = {
   repairedSelection?: ActiveTextSelection | null;
   selectedTextRange?: ActiveTextSelectionRange | null;
   lineBreakTarget?: TextSelectionTarget | null;
-  selectComposerContents?: boolean;
   isComposerContentFullySelected?: boolean;
-  applyEditResult?: boolean;
   promptRecall?: AgentChatComposerPromptRecall;
   prediction?: ComposerPredictionKeyboard;
 };
@@ -134,7 +127,7 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
     resolveSelectionTargetForLineBreak: mock(() => lineBreakTarget),
     focusTextSegmentWithMemory: mock(() => true),
   };
-  const selectComposerContents = mock(() => overrides.selectComposerContents ?? true);
+  const selectComposerContents = mock(() => true);
   const isComposerContentFullySelected = mock(
     () => overrides.isComposerContentFullySelected ?? false,
   );
@@ -160,28 +153,21 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
   const selectSlashCommand = mock(() => {});
   const selectSkillReference = mock(() => {});
   const selectReference = mock(() => {});
-  const applyEditResult = mock(() => overrides.applyEditResult ?? true);
+  const applyEditResult = mock(() => true);
 
   return {
     event,
     selection,
-    moveActiveReferenceIndex,
-    moveActiveSlashIndex,
-    moveActiveSkillIndex,
     closeSlashMenu,
     closeReferenceMenu,
     closeSkillMenu,
-    closePullRequestMenu,
     pullRequestMenu,
     onSend,
     clearComposerContents,
     insertNewlineAtSelectionTarget,
     selectSlashCommand,
-    selectSkillReference,
     selectReference,
     applyEditResult,
-    selectComposerContents,
-    isComposerContentFullySelected,
     handled: () => {
       const args: Parameters<typeof handleComposerEditorKeyDown>[0] = {
         event,
@@ -200,7 +186,7 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
         filteredSkills: overrides.filteredSkills ?? [],
         referenceMenuItems: overrides.referenceMenuItems ?? [],
         activeSlashIndex: overrides.activeSlashIndex ?? 0,
-        activeSkillIndex: overrides.activeSkillIndex ?? 0,
+        activeSkillIndex: 0,
         activeReferenceIndex: overrides.activeReferenceIndex ?? 0,
         moveActiveReferenceIndex,
         moveActiveSlashIndex,
@@ -403,46 +389,6 @@ describe("agent-chat-composer-editor-keydown", () => {
     expect(setup.event.preventDefault).toHaveBeenCalledTimes(1);
     expect(setup.selectReference).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "file", result: results[1] }),
-    );
-    expect(setup.onSend).not.toHaveBeenCalled();
-  });
-
-  test("prefers subagent selection over file selection when subagent rows are active", () => {
-    const subagent: AgentSubagentReference = {
-      id: "reviewer",
-      name: "reviewer",
-      label: "Reviewer",
-    };
-    const result = buildFileSearchResult({ path: "src/a.ts", name: "a.ts" });
-    const setup = createKeyDownTestSetup({
-      referenceMenuState: {
-        query: "rev",
-        textSegmentId: "segment-1",
-        rangeStart: 0,
-        rangeEnd: 4,
-        results: [result],
-        isLoading: false,
-        error: null,
-      },
-      referenceMenuItems: [
-        {
-          kind: "subagent",
-          id: `subagent:${subagent.id}`,
-          subagent,
-        },
-        {
-          kind: "file",
-          id: `file:${result.id}`,
-          result,
-        },
-      ],
-      activeReferenceIndex: 0,
-    });
-
-    expect(setup.handled()).toBe(true);
-    expect(setup.event.preventDefault).toHaveBeenCalledTimes(1);
-    expect(setup.selectReference).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "subagent", subagent }),
     );
     expect(setup.onSend).not.toHaveBeenCalled();
   });

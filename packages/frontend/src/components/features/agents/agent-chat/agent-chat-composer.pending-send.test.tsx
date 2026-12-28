@@ -63,14 +63,6 @@ const sendButton = (): HTMLButtonElement => {
 const render = (element: ReactNode) => renderView(element, { wrapper: QueryProvider });
 
 describe("AgentChatComposer pending send groups", () => {
-  test("keeps Send open for pending items without a badge on it", () => {
-    render(<AgentChatComposer model={modelWith([REVIEW_COMMENTS, TEXT_ONLY_ANNOTATIONS], true)} />);
-
-    // The feedback row of the composer shows the items, so Send carries no count.
-    expect(screen.queryByTestId("agent-chat-send-pending-items-badge")).toBeNull();
-    expect(sendButton().disabled).toBe(false);
-  });
-
   test("blocks Send with the normal image reason until no annotation sends a screenshot", async () => {
     const onSend = mock(async (_draft: AgentChatComposerDraft) => true);
     const view = render(

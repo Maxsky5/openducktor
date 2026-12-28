@@ -200,10 +200,7 @@ describe("task workflow editor save ownership", () => {
         workspaceId: "workspace-2",
         checkouts: testWorkspaceRecordCheckouts("/other"),
       };
-      let resolveSave = (): void => {};
-      const pendingSave = new Promise<void>((resolve) => {
-        resolveSave = resolve;
-      });
+      const { promise: pendingSave, resolve: resolveSave } = Promise.withResolvers<void>();
       const updateTask = mock(async () => {
         await pendingSave;
       });

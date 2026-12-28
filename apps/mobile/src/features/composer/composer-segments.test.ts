@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  formatModelMention,
-  formatSessionLink,
-  type SessionDirectoryEntry,
-} from "@openducktor/contracts";
+import { formatModelMention } from "@openducktor/contracts";
 import {
   type AgentChatComposerDraft,
   appendTerminalExcerptToDraft,
@@ -24,7 +20,7 @@ import {
   readComposerTrigger,
   toReferenceSuggestion,
 } from "./composer-segments";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { sessionEntryFixture } from "@openducktor/frontend-core/test-support/session-directory-fixtures";
 
 const allSupport = {
   supportsSlashCommands: true,
@@ -258,23 +254,7 @@ describe("readComposerTrigger", () => {
       role: "build",
       externalSessionId: "ses_9",
     } as const;
-    const entry: SessionDirectoryEntry = {
-      sessionId: "task:odt-42:ses_9",
-      link: formatSessionLink(session),
-      address: session,
-      workspaceName: "Workspace",
-      displayName: "Fix login bug · Builder",
-      kind: "task",
-      taskId: "odt-42",
-      role: "build",
-      runnerId: TEST_RUNNER_ID,
-      runtimeKind: "opencode",
-      externalSessionId: "ses_9",
-      workingDirectory: "/repo",
-      status: "idle",
-      lastActivityAt: "2026-12-06T10:00:00.000Z",
-      archived: false,
-    };
+    const entry = sessionEntryFixture(session, "Fix login bug · Builder");
 
     const result = applyComposerDraftEdit(
       draft,

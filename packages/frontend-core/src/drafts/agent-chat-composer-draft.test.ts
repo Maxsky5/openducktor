@@ -148,7 +148,7 @@ describe("applyComposerDraftEdit", () => {
     };
 
     const result = applyComposerDraftEdit(draft, {
-      type: "remove_slash_command",
+      type: "remove_chip",
       segmentId: "slash-1",
     });
 
@@ -303,7 +303,7 @@ describe("applyComposerDraftEdit", () => {
     };
 
     const result = applyComposerDraftEdit(draft, {
-      type: "remove_file_reference",
+      type: "remove_chip",
       segmentId: "file-1",
     });
 
@@ -362,7 +362,7 @@ describe("applyComposerDraftEdit", () => {
     };
 
     const result = applyComposerDraftEdit(draft, {
-      type: "remove_subagent_reference",
+      type: "remove_chip",
       segmentId: "subagent-1",
     });
 
@@ -580,7 +580,7 @@ describe("pull request references", () => {
       segments: [createTextSegment("a ", "before"), chip, createTextSegment(" b", "after")],
     });
     const result = applyComposerDraftEdit(draft, {
-      type: "remove_pull_request_reference",
+      type: "remove_chip",
       segmentId: "chip",
     });
     expect(draftToSerializedText(result?.draft ?? draft)).toBe("a  b");

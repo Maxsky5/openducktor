@@ -2,7 +2,7 @@ import { ShortcutScope } from "@/features/shortcuts/shortcut-controls";
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import type { AgentSessionForkPoint, RuntimeKind } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
-import { type MouseEvent, type ReactElement, useCallback, useRef } from "react";
+import { type MouseEvent, type ReactElement, useRef } from "react";
 import { CopyIconButton } from "@/components/ui/copy-icon-button";
 import { buildCopyPreview } from "@/lib/copy-preview";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
@@ -161,14 +161,11 @@ function AssistantMessageCopyButton({
     ],
     "[data-message-owner]",
   );
-  const handleCopy = useCallback(
-    (event: MouseEvent<HTMLButtonElement>) => {
-      event.stopPropagation();
-      event.preventDefault();
-      void copyToClipboard(markdown);
-    },
-    [copyToClipboard, markdown],
-  );
+  const handleCopy = (event: MouseEvent<HTMLButtonElement>): void => {
+    event.stopPropagation();
+    event.preventDefault();
+    void copyToClipboard(markdown);
+  };
 
   return (
     <ShortcutScope owners={[shortcutOwner]}>

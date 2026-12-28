@@ -257,7 +257,6 @@ describe("useAgentChatComposerEditorEvents", () => {
     text: string,
   ): Promise<void> => {
     // The editor DOM holds one text segment, and the caret is at its end.
-    setup.root.setAttribute("data-composer-content-root", "");
     const segment = document.createElement("span");
     segment.dataset.textSegmentId = "segment-1";
     segment.textContent = "hello";

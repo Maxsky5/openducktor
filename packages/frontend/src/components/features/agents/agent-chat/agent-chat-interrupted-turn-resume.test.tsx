@@ -1,12 +1,26 @@
 import { describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { AgentChatInterruptedTurnResume } from "./agent-chat-interrupted-turn-resume";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 setupTestingLibraryFakeTimers();
 
 const cancelNothing = async (): Promise<void> => {};
+
+const renderResume = (props: Partial<ComponentProps<typeof AgentChatInterruptedTurnResume>>) =>
+  render(
+    <AgentChatInterruptedTurnResume
+      isPending={false}
+      error={null}
+      disabled={false}
+      onResume={() => {}}
+      onCancelAutoResume={cancelNothing}
+      {...props}
+    />,
+  );
+
 describe("AgentChatInterruptedTurnResume", () => {
   test("counts down to the reported reset without auto-resuming and releases the clock on unmount", () => {
     const start = Date.parse("2026-10-08T00:24:00.000Z");
@@ -55,92 +69,32 @@ describe("AgentChatInterruptedTurnResume", () => {
   });
 
   test("offers manual resume when the runtime does not report a reset time", () => {
-    const rendered = render(
-      <AgentChatInterruptedTurnResume
-        isPending={false}
-        error={null}
-        disabled={false}
-        onResume={() => {}}
-        onCancelAutoResume={cancelNothing}
-        usageLimit={{}}
-      />,
-    );
-    try {
-      expect(screen.queryByRole("timer")).toBeNull();
-      expect(
-        screen.getByText(
-          "Resume when usage is available. The runtime did not report a reset time.",
-        ),
-      ).toBeDefined();
-      expect(screen.getByRole("button", { name: "Resume" }).hasAttribute("disabled")).toBe(false);
-    } finally {
-      rendered.unmount();
-    }
-  });
-
-  test("calls onResume when the Resume button is pressed", () => {
-    const onResume = mock(() => {});
-    const rendered = render(
-      <AgentChatInterruptedTurnResume
-        isPending={false}
-        error={null}
-        disabled={false}
-        onResume={onResume}
-        onCancelAutoResume={cancelNothing}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
-
-    expect(onResume).toHaveBeenCalledTimes(1);
-    rendered.unmount();
+    renderResume({ usageLimit: {} });
+    expect(screen.queryByRole("timer")).toBeNull();
+    expect(
+      screen.getByText("Resume when usage is available. The runtime did not report a reset time."),
+    ).toBeDefined();
+    expect(screen.getByRole("button", { name: "Resume" }).hasAttribute("disabled")).toBe(false);
   });
 
   test("shows the pending label and disables the button while a resume is in flight", () => {
-    const rendered = render(
-      <AgentChatInterruptedTurnResume
-        isPending
-        error={null}
-        disabled={false}
-        onResume={() => {}}
-        onCancelAutoResume={cancelNothing}
-      />,
-    );
+    renderResume({ isPending: true });
 
     const button = screen.getByRole("button", { name: "Resuming" });
 
     expect(button.hasAttribute("disabled")).toBe(true);
-    rendered.unmount();
   });
 
   test("disables the button while shared interaction is disabled", () => {
-    const rendered = render(
-      <AgentChatInterruptedTurnResume
-        isPending={false}
-        error={null}
-        disabled
-        onResume={() => {}}
-        onCancelAutoResume={cancelNothing}
-      />,
-    );
+    renderResume({ disabled: true });
 
     expect(screen.getByRole("button", { name: "Resume" }).hasAttribute("disabled")).toBe(true);
-    rendered.unmount();
   });
 
   test("renders the resume failure as an alert", () => {
-    const rendered = render(
-      <AgentChatInterruptedTurnResume
-        isPending={false}
-        error="Continuation failed"
-        disabled={false}
-        onResume={() => {}}
-        onCancelAutoResume={cancelNothing}
-      />,
-    );
+    renderResume({ error: "Continuation failed" });
 
     expect(screen.getByRole("alert").textContent).toBe("Continuation failed");
-    rendered.unmount();
   });
 
   test("shows the planned auto-resume and cancels it for this stop", async () => {

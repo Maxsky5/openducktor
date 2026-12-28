@@ -8,7 +8,7 @@ export interface FatalErrorReport {
   /** Present only when the original caught value carried a stack trace. */
   stack: string | undefined;
   componentStack?: string;
-  location?: string;
+  location?: string | undefined;
   source: "boundary" | "error" | "unhandledrejection";
   /** ISO-8601 timestamp. */
   timestamp: string;
@@ -19,133 +19,74 @@ export interface FatalErrorReport {
  * available in every JS runtime (e.g. Bun).
  */
 function isPromiseRejectionLike(cause: unknown): cause is Event & { reason: unknown } {
-  const EventConstructor = globalThis.Event;
-  return (
-    EventConstructor !== undefined &&
-    cause instanceof EventConstructor &&
-    cause.type === "unhandledrejection" &&
-    "reason" in cause
-  );
+  return cause instanceof Event && cause.type === "unhandledrejection" && "reason" in cause;
 }
 
 export function buildFatalErrorReport(
   cause: unknown,
   source: FatalErrorReport["source"],
 ): FatalErrorReport {
-  const timestamp = new Date().toISOString();
+  const base = { source, timestamp: new Date().toISOString() };
 
   if (cause instanceof ErrorEvent) {
     const inner = cause.error;
     const location = formatErrorLocation(cause);
     if (inner instanceof Error) {
-      const report: FatalErrorReport = {
-        title: inner.name || "Error",
-        message: inner.message,
-        stack: inner.stack,
-        source,
-        timestamp,
-      };
-      if (location) {
-        report.location = location;
-      }
-      return report;
+      return { ...base, ...describeError(inner, "Error"), location };
     }
-    const report: FatalErrorReport = {
+    return {
+      ...base,
       title: "Uncaught error",
       message: cause.message || String(inner ?? cause),
       stack: undefined,
-      source,
-      timestamp,
+      location,
     };
-    if (location) {
-      report.location = location;
-    }
-    return report;
   }
 
   if (isPromiseRejectionLike(cause)) {
     const reason = cause.reason;
     if (reason instanceof Error) {
-      return {
-        title: reason.name || "Unhandled rejection",
-        message: reason.message,
-        stack: reason.stack,
-        source,
-        timestamp,
-      };
+      return { ...base, ...describeError(reason, "Unhandled rejection") };
     }
     const parsedReason = thrownStringSchema.safeParse(reason);
     return {
+      ...base,
       title: "Unhandled promise rejection",
       message: parsedReason.success ? parsedReason.data : safeStringify(reason),
       stack: undefined,
-      source,
-      timestamp,
     };
   }
 
   if (cause instanceof Error) {
-    return {
-      title: cause.name || "Error",
-      message: cause.message,
-      stack: cause.stack,
-      source,
-      timestamp,
-    };
+    return { ...base, ...describeError(cause, "Error") };
   }
 
   const parsedCause = thrownStringSchema.safeParse(cause);
   if (parsedCause.success) {
-    return { title: "Error", message: parsedCause.data, stack: undefined, source, timestamp };
+    return { ...base, title: "Error", message: parsedCause.data, stack: undefined };
   }
 
-  return {
-    title: "Unknown error",
-    message: safeStringify(cause),
-    stack: undefined,
-    source,
-    timestamp,
-  };
+  return { ...base, title: "Unknown error", message: safeStringify(cause), stack: undefined };
 }
 
-/**
- * Centralized fatal-error logger.
- *
- * Emits a structured `console.error` with the normalized report metadata,
- * the **original raw thrown value / event** (so devtools can inspect the live
- * object), and an optional React component stack when available.
- */
-type FatalErrorContext = {
-  source: FatalErrorReport["source"];
-  timestamp: string;
-  rawValue: unknown;
-  location?: string;
-  componentStack?: string;
-};
+function describeError(error: Error, unnamedTitle: string) {
+  return { title: error.name || unnamedTitle, message: error.message, stack: error.stack };
+}
 
-export function logFatalError(
-  report: FatalErrorReport,
-  cause: unknown,
-  componentStack?: string,
-): void {
-  const context: FatalErrorContext = {
-    source: report.source,
-    timestamp: report.timestamp,
-    rawValue: cause,
-  };
-  if (report.location) {
-    context.location = report.location;
-  }
-  if (componentStack) {
-    context.componentStack = componentStack;
-  }
-
+/** Logs the raw thrown value or event too, so that devtools can inspect the live object. */
+export function logFatalError(report: FatalErrorReport, cause: unknown): void {
   console.error(
     `[AppCrashShell] Fatal error (${report.source}):`,
     report.title,
     "-",
     report.message,
-    context,
+    {
+      source: report.source,
+      timestamp: report.timestamp,
+      rawValue: cause,
+      ...(report.location && { location: report.location }),
+      ...(report.componentStack && { componentStack: report.componentStack }),
+    },
   );
 }
 

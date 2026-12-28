@@ -10,7 +10,6 @@ import {
 import {
   getCaretOffsetWithinElement,
   getClosestTextSegmentElement,
-  getComposerContentRoot,
   readEditableTextContent,
   setCaretOffsetWithinElement,
 } from "./agent-chat-composer-selection";
@@ -192,21 +191,20 @@ export const readActiveTextSelection = (
   root: HTMLElement,
   eventTarget?: EventTarget | null,
 ): ActiveTextSelection | null => {
-  const selection = root.ownerDocument.defaultView?.getSelection() ?? globalThis.getSelection?.();
+  const selection = root.ownerDocument.getSelection();
   if (selection && selection.rangeCount > 0 && selection.isCollapsed) {
     const textSegment = getClosestTextSegmentElement(selection.anchorNode, root);
     if (textSegment) {
       return {
-        segmentId: textSegment.dataset.textSegmentId ?? textSegment.dataset.segmentId ?? "",
+        segmentId: textSegment.dataset.textSegmentId ?? "",
         element: textSegment,
         text: readEditableTextContent(textSegment),
         caretOffset: getCaretOffsetWithinElement(textSegment),
       };
     }
 
-    const contentRoot = getComposerContentRoot(root);
-    if (contentRoot && selection.anchorNode === contentRoot) {
-      const resolved = readTextSegmentFromContainerOffset(contentRoot, selection.anchorOffset);
+    if (selection.anchorNode === root) {
+      const resolved = readTextSegmentFromContainerOffset(root, selection.anchorOffset);
       if (resolved) {
         return resolved;
       }
@@ -217,7 +215,7 @@ export const readActiveTextSelection = (
     const textSegment = getClosestTextSegmentElement(eventTarget, root);
     if (textSegment) {
       return {
-        segmentId: textSegment.dataset.textSegmentId ?? textSegment.dataset.segmentId ?? "",
+        segmentId: textSegment.dataset.textSegmentId ?? "",
         element: textSegment,
         text: readEditableTextContent(textSegment),
         caretOffset: getCaretOffsetWithinElement(textSegment),
@@ -232,15 +230,10 @@ export const parseComposerDraftFromRoot = (
   root: HTMLElement,
   previousDraft: AgentChatComposerDraft,
 ): AgentChatComposerDraft => {
-  const contentRoot = getComposerContentRoot(root);
-  if (!contentRoot) {
-    return previousDraft;
-  }
-
   const previousSegments = new Map(previousDraft.segments.map((segment) => [segment.id, segment]));
   const nextSegments: AgentChatComposerDraft["segments"] = [];
 
-  for (const node of Array.from(contentRoot.childNodes)) {
+  for (const node of Array.from(root.childNodes)) {
     if (node instanceof HTMLElement && node.dataset.chipSegmentId) {
       const segmentId = node.dataset.segmentId;
       const previousSegment = segmentId ? previousSegments.get(segmentId) : undefined;
@@ -427,8 +420,7 @@ export const useAgentChatComposerEditorSelection = ({
 
   const repairCollapsedSelection = useCallback(
     (root: HTMLDivElement, sourceDraft: AgentChatComposerDraft): ActiveTextSelection | null => {
-      const selection =
-        root.ownerDocument.defaultView?.getSelection() ?? globalThis.getSelection?.();
+      const selection = root.ownerDocument.getSelection();
       if (selection && selection.rangeCount > 0 && !selection.isCollapsed) {
         return null;
       }

@@ -10,9 +10,7 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { readHtmlPreviewToolCall } from "@openducktor/frontend-core/sessions/messages/html-preview-tool";
 import { ToolPartSessionContext } from "@openducktor/frontend-core/sessions/messages/use-tool-part-details";
-import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { createElement } from "react";
 import { createUnavailableShellBridge } from "@/lib/shell-bridge";
 import { ShellPlatformContext } from "@/lib/shell-platform";
 import { createIntersectionObserverTestDriver } from "@/test-utils/intersection-observer-test-driver";
@@ -70,28 +68,18 @@ const renderPreview = ({
     client: { sessionHtmlPreviewRead: readPreview },
   });
   return render(
-    createElement(
-      QueryClientProvider,
-      { client: connection.queryClient },
-      createElement(
-        ClientConnectionProvider,
-        { connection },
-        createElement(
-          ToolPartSessionContext.Provider,
-          { value: session },
-          createElement(
-            ShellPlatformContext.Provider,
-            {
-              value: {
-                ...createUnavailableShellBridge(),
-                getArtifactPreviewEnvironment: async () => environment,
-              },
-            },
-            createElement(AgentChatHtmlPreview, { preview }),
-          ),
-        ),
-      ),
-    ),
+    <ClientConnectionProvider connection={connection}>
+      <ToolPartSessionContext.Provider value={session}>
+        <ShellPlatformContext.Provider
+          value={{
+            ...createUnavailableShellBridge(),
+            getArtifactPreviewEnvironment: async () => environment,
+          }}
+        >
+          <AgentChatHtmlPreview preview={preview} />
+        </ShellPlatformContext.Provider>
+      </ToolPartSessionContext.Provider>
+    </ClientConnectionProvider>,
   );
 };
 
@@ -163,19 +151,6 @@ describe("AgentChatHtmlPreview", () => {
     );
   });
 
-  test("opens the complete source from the full-screen view", async () => {
-    renderPreview();
-    const open = await screen.findByRole("button", { name: "Open full screen" });
-    fireEvent.click(open);
-
-    const dialog = await screen.findByRole("dialog", { name: "Weekly report" });
-    fireEvent.click(screen.getByRole("button", { name: "Source" }));
-    expect(dialog.textContent).toContain("<h1>Ready</h1>");
-    expect(screen.getByRole("button", { name: "Source" }).getAttribute("aria-pressed")).toBe(
-      "true",
-    );
-  });
-
   test("returns focus to the button that opened the full-screen view", async () => {
     renderPreview();
     const open = await screen.findByRole("button", { name: "Open full screen" });
@@ -220,6 +195,9 @@ describe("AgentChatHtmlPreview", () => {
     expect(dialog.textContent).not.toContain("<h1>Ready</h1>");
     fireEvent.click(screen.getByRole("button", { name: "Source" }));
     expect(dialog.textContent).toContain("<h1>Ready</h1>");
+    expect(screen.getByRole("button", { name: "Source" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     expect(dialog.querySelector("iframe")).toBe(frame);
   });

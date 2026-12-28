@@ -28,7 +28,7 @@ export function renderUserMessageReferenceChip(
       <AgentChatSubagentReferenceChip key={key} subagent={part.subagent} className={className} />
     );
   }
-  return <AgentChatFileReferenceChip key={key} file={part.file} className={className} tooltip />;
+  return <AgentChatFileReferenceChip key={key} file={part.file} className={className} />;
 }
 
 /** Shows a pull request of a user message, in the transcript and in the message queue. */

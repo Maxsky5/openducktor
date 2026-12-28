@@ -16,7 +16,6 @@ type ComposerTerminalTargetStore = {
   read: () => TerminalChatTarget | null;
   subscribe: (listener: () => void) => () => void;
   publish: (owner: symbol, target: TerminalChatTarget | null) => void;
-  setDisabled: (disabled: boolean) => void;
 };
 
 type ComposerTerminalTargetChannel = Readonly<{
@@ -26,21 +25,11 @@ type ComposerTerminalTargetChannel = Readonly<{
 
 const createComposerTerminalTargetStore = (): ComposerTerminalTargetStore => {
   const targetsByOwner = new Map<symbol, TerminalChatTarget>();
-  let disabled = false;
   let published: TerminalChatTarget | null = null;
   const listeners = new Set<() => void>();
 
-  const latestTarget = (): TerminalChatTarget | null => {
-    if (disabled) return null;
-    let latest: TerminalChatTarget | null = null;
-    for (const target of targetsByOwner.values()) {
-      latest = target;
-    }
-    return latest;
-  };
-
   const sync = (): void => {
-    const next = latestTarget();
+    const next = [...targetsByOwner.values()].at(-1) ?? null;
     if (next === published) return;
     published = next;
     for (const listener of listeners) listener();
@@ -64,11 +53,6 @@ const createComposerTerminalTargetStore = (): ComposerTerminalTargetStore => {
       }
       sync();
     },
-    setDisabled: (nextDisabled) => {
-      if (disabled === nextDisabled) return;
-      disabled = nextDisabled;
-      sync();
-    },
   };
 };
 
@@ -77,24 +61,15 @@ const ComposerTerminalTargetContext = createContext<ComposerTerminalTargetChanne
 const NO_SUBSCRIBE = (): (() => void) => () => {};
 const READ_NULL = (): TerminalChatTarget | null => null;
 
-/**
- * Provides a session page's composer-to-terminal draft target channel. Pass `disabled` when the
- * composer pane is hidden behind another full-pane view such as a file preview.
- */
+/** Provides a session page's composer-to-terminal draft target channel. */
 export function ComposerTerminalTargetProvider({
-  disabled = false,
   children,
 }: {
-  disabled?: boolean;
   children: ReactNode;
 }): ReactElement {
   const connection = useClientConnection();
   const connectionId = getClientConnectionId(connection);
   const [store] = useState(createComposerTerminalTargetStore);
-
-  useLayoutEffect(() => {
-    store.setDisabled(disabled);
-  }, [disabled, store]);
 
   const value = useMemo<ComposerTerminalTargetChannel>(
     () => ({ connectionId, store }),

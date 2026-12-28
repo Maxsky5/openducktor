@@ -6,11 +6,13 @@ import type { AgentModelCatalog } from "@openducktor/core";
 import { fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { isApplePlatform } from "@/lib/device-platform";
-import { AgentChatComposer } from "./agent-chat-composer-test-helpers";
 import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import {
+  AgentChatComposer,
+  attachFile,
   buildModel,
+  getEditorRoot,
   queueModel,
   steeredIds,
   typeIntoComposer,
@@ -18,14 +20,6 @@ import {
 import type { AgentChatMessageQueueAction } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 
 const render = (element: ReactNode) => renderView(element, { wrapper: QueryProvider });
-
-const getEditorRoot = (container: HTMLElement): HTMLElement => {
-  const editorRoot = container.querySelector('[contenteditable="true"]');
-  if (!(editorRoot instanceof HTMLElement)) {
-    throw new Error("Expected editable composer root");
-  }
-  return editorRoot;
-};
 
 const pressAlternateShortcut = (container: HTMLElement): void => {
   fireEvent.keyDown(getEditorRoot(container), {
@@ -52,7 +46,7 @@ describe("AgentChatComposer steering", () => {
       const onSend = mock(
         async (_draft: AgentChatComposerDraft, _mode: AgentMessageSubmitMode) => true,
       );
-      const { container, unmount } = render(
+      const { container } = render(
         <AgentChatComposer
           settings={{ ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault }}
           model={{
@@ -69,31 +63,23 @@ describe("AgentChatComposer steering", () => {
           }}
         />,
       );
-      try {
-        const input = container.querySelector('input[type="file"]');
-        if (!(input instanceof HTMLInputElement)) throw new Error("Expected attachment input");
-        fireEvent.change(input, {
-          target: { files: [new File(["pdf"], "brief.pdf", { type: "application/pdf" })] },
-        });
-        await screen.findByTitle("brief.pdf");
-        typeIntoComposer(container, "see the brief");
-        if (steerMessagesByDefault) {
-          expect(
-            screen.getByRole("button", { name: "Send message" }).hasAttribute("disabled"),
-          ).toBe(false);
-          fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-        } else {
-          pressAlternateShortcut(container);
-        }
-
-        await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1), { timeout: 300 });
-        const [draft, mode] = onSend.mock.calls[0] ?? [];
-        expect(mode).toBe("steer");
-        expect(draft ? draftToSerializedText(draft) : null).toBe("see the brief");
-        expect(draft?.attachments?.map((attachment) => attachment.name)).toEqual(["brief.pdf"]);
-      } finally {
-        unmount();
+      attachFile(container, new File(["pdf"], "brief.pdf", { type: "application/pdf" }));
+      await screen.findByTitle("brief.pdf");
+      typeIntoComposer(container, "see the brief");
+      if (steerMessagesByDefault) {
+        expect(screen.getByRole("button", { name: "Send message" }).hasAttribute("disabled")).toBe(
+          false,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+      } else {
+        pressAlternateShortcut(container);
       }
+
+      await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1), { timeout: 300 });
+      const [draft, mode] = onSend.mock.calls[0] ?? [];
+      expect(mode).toBe("steer");
+      expect(draft ? draftToSerializedText(draft) : null).toBe("see the brief");
+      expect(draft?.attachments?.map((attachment) => attachment.name)).toEqual(["brief.pdf"]);
     },
   );
 
@@ -144,27 +130,23 @@ describe("AgentChatComposer steering", () => {
       const onSend = mock(
         async (_draft: AgentChatComposerDraft, _mode: AgentMessageSubmitMode) => true,
       );
-      const { container, unmount } = render(
+      const { container } = render(
         <AgentChatComposer
           settings={{ ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault }}
           model={{ ...buildModel(), isSessionWorking: true, onSend }}
         />,
       );
-      try {
-        for (const [index, action] of ["enter", "button", "alternate"].entries()) {
-          typeIntoComposer(container, `message ${index}`);
-          if (action === "enter") fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
-          else if (action === "button")
-            fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-          else pressAlternateShortcut(container);
-          await waitFor(() => expect(onSend).toHaveBeenCalledTimes(index + 1));
-        }
-        expect(onSend.mock.calls.map(([, mode]) => mode)).toEqual(
-          steerMessagesByDefault ? ["steer", "steer", "default"] : ["default", "default", "steer"],
-        );
-      } finally {
-        unmount();
+      for (const [index, action] of ["enter", "button", "alternate"].entries()) {
+        typeIntoComposer(container, `message ${index}`);
+        if (action === "enter") fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
+        else if (action === "button")
+          fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+        else pressAlternateShortcut(container);
+        await waitFor(() => expect(onSend).toHaveBeenCalledTimes(index + 1));
       }
+      expect(onSend.mock.calls.map(([, mode]) => mode)).toEqual(
+        steerMessagesByDefault ? ["steer", "steer", "default"] : ["default", "default", "steer"],
+      );
     },
   );
 
@@ -173,30 +155,26 @@ describe("AgentChatComposer steering", () => {
       async (_draft: AgentChatComposerDraft, _mode: AgentMessageSubmitMode) => true,
     );
     const model = { ...buildModel(), isSessionWorking: true, onSend };
-    const { container, rerender, unmount } = render(<AgentChatComposer model={model} />);
-    try {
-      typeIntoComposer(container, "keep this draft");
-      rerender(
-        <AgentChatComposer
-          settings={{ ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault: true }}
-          model={model}
-        />,
-      );
-      expect(getEditorRoot(container).textContent).toBe("keep this draft");
-      fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
-      await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
-      const [draft, mode] = onSend.mock.calls[0]!;
-      expect(draftToSerializedText(draft)).toBe("keep this draft");
-      expect(mode).toBe("steer");
-    } finally {
-      unmount();
-    }
+    const { container, rerender } = render(<AgentChatComposer model={model} />);
+    typeIntoComposer(container, "keep this draft");
+    rerender(
+      <AgentChatComposer
+        settings={{ ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault: true }}
+        model={model}
+      />,
+    );
+    expect(getEditorRoot(container).textContent).toBe("keep this draft");
+    fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
+    await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+    const [draft, mode] = onSend.mock.calls[0]!;
+    expect(draftToSerializedText(draft)).toBe("keep this draft");
+    expect(mode).toBe("steer");
   });
 
   test("blocks new messages until settings load while Stop stays available", () => {
     const onSend = mock(async () => true);
     const onStopSession = mock(() => {});
-    const { container, unmount } = render(
+    const { container } = render(
       <AgentChatComposer
         settings={null}
         model={{
@@ -208,20 +186,16 @@ describe("AgentChatComposer steering", () => {
         }}
       />,
     );
-    try {
-      typeIntoComposer(container, "keep this draft");
-      fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
-      pressAlternateShortcut(container);
-      expect(screen.getByRole("button", { name: "Send message" }).hasAttribute("disabled")).toBe(
-        true,
-      );
-      fireEvent.click(screen.getByRole("button", { name: "Stop session" }));
-      expect(onStopSession).toHaveBeenCalledTimes(1);
-      expect(onSend).not.toHaveBeenCalled();
-      expect(getEditorRoot(container).textContent).toBe("keep this draft");
-    } finally {
-      unmount();
-    }
+    typeIntoComposer(container, "keep this draft");
+    fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
+    pressAlternateShortcut(container);
+    expect(screen.getByRole("button", { name: "Send message" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Stop session" }));
+    expect(onStopSession).toHaveBeenCalledTimes(1);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(getEditorRoot(container).textContent).toBe("keep this draft");
   });
 
   test("checks a primary steer against the running model and allows the ordinary shortcut", async () => {
@@ -254,11 +228,7 @@ describe("AgentChatComposer steering", () => {
       />,
     );
     try {
-      const input = container.querySelector('input[type="file"]');
-      if (!(input instanceof HTMLInputElement)) throw new Error("Expected attachment input");
-      fireEvent.change(input, {
-        target: { files: [new File(["pdf"], "brief.pdf", { type: "application/pdf" })] },
-      });
+      attachFile(container, new File(["pdf"], "brief.pdf", { type: "application/pdf" }));
       await screen.findByTitle("brief.pdf");
       typeIntoComposer(container, "read the brief");
       expect(screen.getByRole("button", { name: "Send message" }).hasAttribute("disabled")).toBe(
@@ -285,52 +255,40 @@ describe("AgentChatComposer steering", () => {
     async (steerMessagesByDefault) => {
       const onSend = mock(async () => true);
       const onAction = mock(async (_action: AgentChatMessageQueueAction) => {});
-      const { container, unmount } = render(
+      const { container } = render(
         <AgentChatComposer
           settings={{ ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault }}
           model={{ ...queueModel(["a", "b"], onAction), onSend }}
         />,
       );
-      try {
-        if (steerMessagesByDefault) fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
-        else pressAlternateShortcut(container);
-        await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
-        expect(steeredIds(onAction)).toEqual(["submission-a", "submission-b"]);
-        expect(onSend).not.toHaveBeenCalled();
-      } finally {
-        unmount();
-      }
+      if (steerMessagesByDefault) fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
+      else pressAlternateShortcut(container);
+      await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
+      expect(steeredIds(onAction)).toEqual(["submission-a", "submission-b"]);
+      expect(onSend).not.toHaveBeenCalled();
     },
   );
 
   test("steers no queued message before settings load", () => {
     const onSend = mock(async () => true);
     const onAction = mock(async () => {});
-    const { container, unmount } = render(
+    const { container } = render(
       <AgentChatComposer settings={null} model={{ ...queueModel(["a"], onAction), onSend }} />,
     );
-    try {
-      pressAlternateShortcut(container);
-      expect(onAction).not.toHaveBeenCalled();
-      expect(onSend).not.toHaveBeenCalled();
-    } finally {
-      unmount();
-    }
+    pressAlternateShortcut(container);
+    expect(onAction).not.toHaveBeenCalled();
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   test("queues nothing with the queue key in an empty composer", () => {
     const onSend = mock(async () => true);
     const onAction = mock(async () => {});
-    const { container, unmount } = render(
+    const { container } = render(
       <AgentChatComposer model={{ ...queueModel(["a"], onAction), onSend }} />,
     );
-    try {
-      fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
-      expect(onAction).not.toHaveBeenCalled();
-      expect(onSend).not.toHaveBeenCalled();
-    } finally {
-      unmount();
-    }
+    fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
+    expect(onAction).not.toHaveBeenCalled();
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   test("steers pending review comments instead of the queue", async () => {
@@ -338,7 +296,7 @@ describe("AgentChatComposer steering", () => {
       async (_draft: AgentChatComposerDraft, _mode: AgentMessageSubmitMode) => true,
     );
     const onAction = mock(async () => {});
-    const { container, unmount } = render(
+    const { container } = render(
       <AgentChatComposer
         model={{
           ...queueModel(["a"], onAction),
@@ -349,13 +307,9 @@ describe("AgentChatComposer steering", () => {
         }}
       />,
     );
-    try {
-      pressAlternateShortcut(container);
-      await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
-      expect(onSend.mock.calls[0]?.[1]).toBe("steer");
-      expect(onAction).not.toHaveBeenCalled();
-    } finally {
-      unmount();
-    }
+    pressAlternateShortcut(container);
+    await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+    expect(onSend.mock.calls[0]?.[1]).toBe("steer");
+    expect(onAction).not.toHaveBeenCalled();
   });
 });

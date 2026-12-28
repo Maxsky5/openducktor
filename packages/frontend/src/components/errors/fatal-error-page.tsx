@@ -1,3 +1,4 @@
+import { CircleAlert } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import type { FatalErrorReport } from "./fatal-error-report";
 
@@ -26,21 +27,7 @@ export function FatalErrorPage({
       <div className="w-full max-w-lg rounded-xl border border-border bg-card p-8 shadow-sm">
         <div className="mb-6 flex flex-col items-center text-center">
           <div className="mb-4 flex size-14 items-center justify-center rounded-full bg-destructive/10">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="size-7 text-destructive"
-              aria-hidden="true"
-            >
-              <circle cx={12} cy={12} r={10} />
-              <line x1={12} y1={8} x2={12} y2={12} />
-              <line x1={12} y1={16} x2={12.01} y2={16} />
-            </svg>
+            <CircleAlert className="size-7 text-destructive" aria-hidden="true" />
           </div>
 
           <h1 className="text-xl font-semibold text-foreground">Something went wrong</h1>
@@ -127,14 +114,15 @@ export function FatalErrorPage({
   );
 }
 
-function getDetailSections(report: FatalErrorReport): Array<{
+type DetailSection = {
   kind: "pre" | "text";
   label: string;
   value: string;
   testId: string;
-}> {
-  const sections: Array<{ kind: "pre" | "text"; label: string; value: string; testId: string }> =
-    [];
+};
+
+function getDetailSections(report: FatalErrorReport): DetailSection[] {
+  const sections: DetailSection[] = [];
 
   if (hasMeaningfulStack(report.stack)) {
     sections.push({
@@ -166,23 +154,15 @@ function getDetailSections(report: FatalErrorReport): Array<{
   return sections;
 }
 
+/** A stack of only "@" names no function or file. */
 function hasMeaningfulStack(stack: string | undefined): stack is string {
-  if (!stack) {
-    return false;
-  }
-
-  const normalized = stack.replace(/\s+/g, "");
-  return normalized !== "" && !/^@+$/.test(normalized);
+  return stack !== undefined && /[^\s@]/.test(stack);
 }
 
 function formatTimestamp(iso: string): string {
-  try {
-    return new Date(iso).toLocaleTimeString(undefined, {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
-  } catch {
-    return iso;
-  }
+  return new Date(iso).toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
 }

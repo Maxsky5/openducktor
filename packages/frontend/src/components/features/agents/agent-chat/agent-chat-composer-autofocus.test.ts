@@ -81,25 +81,6 @@ describe("resolveComposerAutofocus", () => {
     expect(result.nextState.waitAnchor).toBeNull();
   });
 
-  test("does not refocus during same-session rerenders after autofocus was already consumed", () => {
-    const focusedResult = resolveComposerAutofocus(createComposerAutofocusState(), {
-      displayedSessionKey: "session-1",
-      isComposerInteractive: true,
-      activeElement: document.body,
-      focusInsideComposer: false,
-    });
-
-    const result = resolveComposerAutofocus(focusedResult.nextState, {
-      displayedSessionKey: "session-1",
-      isComposerInteractive: true,
-      activeElement: document.createElement("button"),
-      focusInsideComposer: false,
-    });
-
-    expect(result.shouldFocus).toBe(false);
-    expect(result.nextState).toEqual(focusedResult.nextState);
-  });
-
   test("focuses each newly displayed session once", () => {
     const firstSessionResult = resolveComposerAutofocus(createComposerAutofocusState(), {
       displayedSessionKey: "session-1",

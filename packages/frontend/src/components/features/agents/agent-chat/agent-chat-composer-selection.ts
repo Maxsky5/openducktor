@@ -38,21 +38,13 @@ const isEmptyTextSegmentNextToChip = (element: HTMLElement): boolean => {
 };
 
 export const getCaretOffsetWithinElement = (element: HTMLElement): number | null => {
-  const selection =
-    element.ownerDocument.defaultView?.getSelection() ?? globalThis.getSelection?.();
+  const selection = element.ownerDocument.getSelection();
   if (!selection || selection.rangeCount === 0) {
     return null;
   }
 
-  const range = selection.getRangeAt(0);
-  if (!element.contains(range.endContainer)) {
-    return null;
-  }
-
-  const measurementRange = range.cloneRange();
-  measurementRange.selectNodeContents(element);
-  measurementRange.setEnd(range.endContainer, range.endOffset);
-  return measurementRange.toString().split(EMPTY_TEXT_SEGMENT_SENTINEL).join("").length;
+  const { endContainer, endOffset } = selection.getRangeAt(0);
+  return getTextOffsetWithinElement(element, endContainer, endOffset);
 };
 
 export const getTextOffsetWithinElement = (
@@ -82,27 +74,30 @@ export const getClosestTextSegmentElement = (
   return textSegment;
 };
 
+const placeCollapsedCaret = (
+  selection: Selection,
+  targetNode: Node,
+  targetOffset: number,
+): void => {
+  const range = document.createRange();
+  range.setStart(targetNode, targetOffset);
+  range.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(range);
+};
+
 export const setCaretOffsetWithinElement = (element: HTMLElement, logicalOffset: number): void => {
-  const ownerDocument = element.ownerDocument;
-  const selection = ownerDocument.defaultView?.getSelection() ?? globalThis.getSelection?.();
+  const selection = element.ownerDocument.getSelection();
   if (!selection) {
     return;
   }
 
-  const placeCollapsedCaret = (targetNode: Node, targetOffset: number): void => {
-    const range = ownerDocument.createRange();
-    range.setStart(targetNode, targetOffset);
-    range.collapse(true);
-    selection.removeAllRanges();
-    selection.addRange(range);
-  };
-
   if (isEmptyTextSegmentNextToChip(element)) {
     // Set the range before focus so synchronous onFocus handlers see the target segment, then
     // re-apply after focus in case the browser resets selection on focus.
-    placeCollapsedCaret(element, 0);
+    placeCollapsedCaret(selection, element, 0);
     focusEditableTarget(element);
-    placeCollapsedCaret(element, 0);
+    placeCollapsedCaret(selection, element, 0);
     return;
   }
 
@@ -122,7 +117,7 @@ export const setCaretOffsetWithinElement = (element: HTMLElement, logicalOffset:
     } else if (shouldPlaceCaretAfterTrailingSentinel) {
       domOffset = textContent.length;
     }
-    placeCollapsedCaret(textNode, domOffset);
+    placeCollapsedCaret(selection, textNode, domOffset);
   };
 
   placeTextNodeCaret();
@@ -143,44 +138,20 @@ export const focusEditorEnd = (editor: HTMLElement): void => {
   editor.focus();
 };
 
-export const getComposerContentRoot = (root: HTMLElement): HTMLElement | null => {
-  if (root.hasAttribute("data-composer-content-root")) {
-    return root;
-  }
-
-  return root.querySelector<HTMLElement>("[data-composer-content-root]");
-};
-
-const createCollapsedRangeAtComposerEnd = (root: HTMLElement): Range | null => {
-  const contentRoot = getComposerContentRoot(root);
-  if (!contentRoot) {
-    return null;
-  }
-
-  const range = root.ownerDocument.createRange();
-  range.selectNodeContents(contentRoot);
-  range.collapse(false);
-  return range;
-};
-
 export const replaceComposerSelectionWithText = (root: HTMLDivElement, text: string): boolean => {
-  const contentRoot = getComposerContentRoot(root);
-  const selection = root.ownerDocument.defaultView?.getSelection() ?? globalThis.getSelection?.();
-  if (!contentRoot || !selection) {
+  const selection = root.ownerDocument.getSelection();
+  if (!selection) {
     return false;
   }
 
   const selectionRange = selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
-  const rangeInsideComposer =
-    selectionRange &&
-    (selectionRange.commonAncestorContainer === contentRoot ||
-      contentRoot.contains(selectionRange.commonAncestorContainer));
-  const range = rangeInsideComposer ? selectionRange : createCollapsedRangeAtComposerEnd(root);
-  if (!range) {
-    return false;
-  }
-
-  if (!rangeInsideComposer) {
+  let range: Range;
+  if (selectionRange && root.contains(selectionRange.commonAncestorContainer)) {
+    range = selectionRange;
+  } else {
+    range = root.ownerDocument.createRange();
+    range.selectNodeContents(root);
+    range.collapse(false);
     selection.removeAllRanges();
     selection.addRange(range);
   }
@@ -189,11 +160,7 @@ export const replaceComposerSelectionWithText = (root: HTMLDivElement, text: str
 
   if (text.length === 0) {
     root.focus();
-    const collapsedRange = root.ownerDocument.createRange();
-    collapsedRange.setStart(range.startContainer, range.startOffset);
-    collapsedRange.collapse(true);
-    selection.removeAllRanges();
-    selection.addRange(collapsedRange);
+    placeCollapsedCaret(selection, range.startContainer, range.startOffset);
     return true;
   }
 
@@ -201,10 +168,6 @@ export const replaceComposerSelectionWithText = (root: HTMLDivElement, text: str
   range.insertNode(textNode);
 
   root.focus();
-  const collapsedRange = root.ownerDocument.createRange();
-  collapsedRange.setStart(textNode, text.length);
-  collapsedRange.collapse(true);
-  selection.removeAllRanges();
-  selection.addRange(collapsedRange);
+  placeCollapsedCaret(selection, textNode, text.length);
   return true;
 };

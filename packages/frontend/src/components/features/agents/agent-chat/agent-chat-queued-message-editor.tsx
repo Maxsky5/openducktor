@@ -123,7 +123,6 @@ export function QueuedMessageEditor({
           {attachments.map((attachment) => (
             <AgentChatAttachmentChip
               key={attachment.id}
-              variant="draft"
               attachment={attachment}
               error={unavailable.has(attachment.id) ? LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE : null}
               onRemove={() => changeDraft(removeAttachmentFromDraft(draft, attachment.id))}

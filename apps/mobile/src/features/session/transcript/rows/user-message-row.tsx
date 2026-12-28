@@ -264,7 +264,7 @@ function InlinePullRequest({
   );
 }
 
-/** The desktop `readAgentParty`: the sender of a message of another agent or the tools, or null. */
+/** The sender of a message of another agent or the tools, or null. */
 const readAgentParty = (origin: UserMessageOrigin | null): AgentParty | null => {
   if (!origin || origin.kind === "automation") return null;
   if (origin.kind === "tools") return { kind: "tools" };

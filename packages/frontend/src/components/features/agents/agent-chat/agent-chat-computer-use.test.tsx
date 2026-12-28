@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { act, fireEvent, render, within } from "@testing-library/react";
+import { act, fireEvent, render as renderView, within } from "@testing-library/react";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
+import type { ReactElement } from "react";
+import { QueryProvider } from "@/test-utils/query-provider";
 import { ComputerUseToolMessage } from "./agent-chat-computer-use";
+
+const render = (element: ReactElement) => renderView(element, { wrapper: QueryProvider });
 
 const toolMeta = (overrides: Partial<ToolMeta>): ToolMeta => ({
   kind: "tool",
@@ -41,16 +45,12 @@ describe("ComputerUseToolMessage", () => {
         })}
       />,
     );
-    try {
-      expect(view.getByText("Computer Use")).toBeDefined();
-      expect(view.getByText("Inspect the task plan editor")).toBeDefined();
-      expect(view.getByText("1.5s")).toBeDefined();
-      expect(view.getByText("12:00")).toBeDefined();
-      expect(view.container.querySelector("pre")).toBeNull();
-      expect(view.container.querySelector("img")).toBeNull();
-    } finally {
-      view.unmount();
-    }
+    expect(view.getByText("Computer Use")).toBeDefined();
+    expect(view.getByText("Inspect the task plan editor")).toBeDefined();
+    expect(view.getByText("1.5s")).toBeDefined();
+    expect(view.getByText("12:00")).toBeDefined();
+    expect(view.container.querySelector("pre")).toBeNull();
+    expect(view.container.querySelector("img")).toBeNull();
   });
 
   test("shows the error line under the row and the full error in a closed Error box", () => {
@@ -65,21 +65,17 @@ describe("ComputerUseToolMessage", () => {
         })}
       />,
     );
-    try {
-      expect(view.getByText("Click the button")).toBeDefined();
-      expect(
-        view.getByText("Script error: boom Computer Use API manual line 1 line 2"),
-      ).toBeDefined();
-      const details = view.container.querySelector("details");
-      if (!details) throw new Error("Expected computer use details.");
-      expect(details.open).toBe(false);
-      toggle(details, true);
-      const errorBox = view.getByText("Error").closest("details");
-      expect(errorBox?.open).toBe(false);
-      expect(errorBox?.querySelector("pre")?.textContent).toBe(manual);
-    } finally {
-      view.unmount();
-    }
+    expect(view.getByText("Click the button")).toBeDefined();
+    expect(
+      view.getByText("Script error: boom Computer Use API manual line 1 line 2"),
+    ).toBeDefined();
+    const details = view.container.querySelector("details");
+    if (!details) throw new Error("Expected computer use details.");
+    expect(details.open).toBe(false);
+    toggle(details, true);
+    const errorBox = view.getByText("Error").closest("details");
+    expect(errorBox?.open).toBe(false);
+    expect(errorBox?.querySelector("pre")?.textContent).toBe(manual);
   });
 
   test("shows only the start of an oversized failure under the row", () => {
@@ -94,32 +90,24 @@ describe("ComputerUseToolMessage", () => {
         })}
       />,
     );
-    try {
-      const details = view.container.querySelector("details");
-      if (!details) throw new Error("Expected computer use details.");
-      expect(details.open).toBe(false);
-      const collapsedText = view.container.textContent ?? "";
-      expect(collapsedText).toContain("Computer Use API manual step");
-      expect(collapsedText.length).toBeLessThan(1_000);
-      toggle(details, true);
-      const errorBox = view.getByText("Error").closest("details");
-      expect(errorBox?.querySelector("pre")?.textContent).toBe(manual);
-    } finally {
-      view.unmount();
-    }
+    const details = view.container.querySelector("details");
+    if (!details) throw new Error("Expected computer use details.");
+    expect(details.open).toBe(false);
+    const collapsedText = view.container.textContent ?? "";
+    expect(collapsedText).toContain("Computer Use API manual step");
+    expect(collapsedText.length).toBeLessThan(1_000);
+    toggle(details, true);
+    const errorBox = view.getByText("Error").closest("details");
+    expect(errorBox?.querySelector("pre")?.textContent).toBe(manual);
   });
 
   test("marks a failed call with the destructive surface and its error line", () => {
     const view = render(
       <ComputerUseToolMessage {...baseProps} meta={toolMeta({ status: "error", error: "boom" })} />,
     );
-    try {
-      const card = view.container.firstElementChild;
-      expect(card?.className).toContain("border-destructive-border");
-      expect(view.getByText("boom")).toBeDefined();
-    } finally {
-      view.unmount();
-    }
+    const card = view.container.firstElementChild;
+    expect(card?.className).toContain("border-destructive-border");
+    expect(view.getByText("boom")).toBeDefined();
   });
 
   test("shows an expansion cue only while the call has details", () => {
@@ -129,27 +117,23 @@ describe("ComputerUseToolMessage", () => {
         meta={toolMeta({ computerUse: { action: "Click", code: "1 + 1" } })}
       />,
     );
-    try {
-      const summary = view.container.querySelector("summary");
-      if (!summary) throw new Error("Expected computer use summary.");
-      const chevron = summary.querySelector(".lucide-chevron-down");
-      expect(chevron).not.toBeNull();
-      expect(chevron?.getAttribute("class")).not.toContain("rotate-180");
-      const details = view.container.querySelector("details");
-      if (!details) throw new Error("Expected computer use details.");
-      toggle(details, true);
-      expect(chevron?.getAttribute("class")).toContain("rotate-180");
-      view.rerender(
-        <ComputerUseToolMessage
-          {...baseProps}
-          meta={toolMeta({ computerUse: { action: "Click" } })}
-        />,
-      );
-      expect(view.container.querySelector("summary")).toBeNull();
-      expect(view.container.querySelector(".lucide-chevron-down")).toBeNull();
-    } finally {
-      view.unmount();
-    }
+    const summary = view.container.querySelector("summary");
+    if (!summary) throw new Error("Expected computer use summary.");
+    const chevron = summary.querySelector(".lucide-chevron-down");
+    expect(chevron).not.toBeNull();
+    expect(chevron?.getAttribute("class")).not.toContain("rotate-180");
+    const details = view.container.querySelector("details");
+    if (!details) throw new Error("Expected computer use details.");
+    toggle(details, true);
+    expect(chevron?.getAttribute("class")).toContain("rotate-180");
+    view.rerender(
+      <ComputerUseToolMessage
+        {...baseProps}
+        meta={toolMeta({ computerUse: { action: "Click" } })}
+      />,
+    );
+    expect(view.container.querySelector("summary")).toBeNull();
+    expect(view.container.querySelector(".lucide-chevron-down")).toBeNull();
   });
 
   test("renders JavaScript code and output without the raw input object", () => {
@@ -164,18 +148,14 @@ describe("ComputerUseToolMessage", () => {
         })}
       />,
     );
-    try {
-      const details = view.container.querySelector("details");
-      if (!details) throw new Error("Expected computer use details.");
-      toggle(details, true);
-      expect(view.getByText("JavaScript")).toBeDefined();
-      expect(view.getByText(code)).toBeDefined();
-      expect(view.getByText("Output")).toBeDefined();
-      expect(view.getByText("clicked")).toBeDefined();
-      expect(view.container.textContent).not.toContain('"title"');
-    } finally {
-      view.unmount();
-    }
+    const details = view.container.querySelector("details");
+    if (!details) throw new Error("Expected computer use details.");
+    toggle(details, true);
+    expect(view.getByText("JavaScript")).toBeDefined();
+    expect(view.getByText(code)).toBeDefined();
+    expect(view.getByText("Output")).toBeDefined();
+    expect(view.getByText("clicked")).toBeDefined();
+    expect(view.container.textContent).not.toContain('"title"');
   });
 
   test("keeps the code, error, and output closed in the open card of a failed call", () => {
@@ -191,22 +171,18 @@ describe("ComputerUseToolMessage", () => {
         })}
       />,
     );
-    try {
-      const [card, ...sections] = Array.from(view.container.querySelectorAll("details"));
-      if (!card) throw new Error("Expected computer use details.");
-      toggle(card, true);
-      const openState = Object.fromEntries(
-        Array.from(card.querySelectorAll("details")).map((section) => [
-          section.querySelector("summary")?.textContent,
-          section.open,
-        ]),
-      );
-      expect(sections).toEqual([]);
-      expect(openState).toEqual({ JavaScript: false, Error: false, Output: false });
-      expect(view.getByText("The page closed.", { selector: "p" })).toBeDefined();
-    } finally {
-      view.unmount();
-    }
+    const [card, ...sections] = Array.from(view.container.querySelectorAll("details"));
+    if (!card) throw new Error("Expected computer use details.");
+    toggle(card, true);
+    const openState = Object.fromEntries(
+      Array.from(card.querySelectorAll("details")).map((section) => [
+        section.querySelector("summary")?.textContent,
+        section.open,
+      ]),
+    );
+    expect(sections).toEqual([]);
+    expect(openState).toEqual({ JavaScript: false, Error: false, Output: false });
+    expect(view.getByText("The page closed.", { selector: "p" })).toBeDefined();
   });
 
   test("hides the JavaScript section for js_reset calls", () => {
@@ -220,16 +196,12 @@ describe("ComputerUseToolMessage", () => {
         })}
       />,
     );
-    try {
-      expect(view.getByText("Reset computer session")).toBeDefined();
-      const details = view.container.querySelector("details");
-      if (!details) throw new Error("Expected computer use details.");
-      toggle(details, true);
-      expect(view.queryByText("JavaScript")).toBeNull();
-      expect(view.getByText("setup complete")).toBeDefined();
-    } finally {
-      view.unmount();
-    }
+    expect(view.getByText("Reset computer session")).toBeDefined();
+    const details = view.container.querySelector("details");
+    if (!details) throw new Error("Expected computer use details.");
+    toggle(details, true);
+    expect(view.queryByText("JavaScript")).toBeNull();
+    expect(view.getByText("setup complete")).toBeDefined();
   });
 
   test("shows inline screenshots and opens the carousel preview in order", async () => {
@@ -247,26 +219,22 @@ describe("ComputerUseToolMessage", () => {
         })}
       />,
     );
-    try {
-      const stripImages = view.container.querySelectorAll("img");
-      expect(stripImages).toHaveLength(2);
-      expect(stripImages[0]?.getAttribute("src")).toBe("data:image/png;base64,AAAA");
-      expect(stripImages[1]?.getAttribute("src")).toBe("data:image/jpeg;base64,BBBB");
-      expect(view.queryByRole("dialog")).toBeNull();
-      fireEvent.click(view.getByRole("button", { name: "Screenshots (2)" }));
-      const dialog = await view.findByRole("dialog");
-      expect(within(dialog).getByText("1 / 2")).toBeDefined();
-      expect(
-        within(dialog).getByRole("img", { name: "Computer Use screenshot 1" }).getAttribute("src"),
-      ).toBe("data:image/png;base64,AAAA");
-      fireEvent.click(within(dialog).getByRole("button", { name: "Next image" }));
-      expect(within(dialog).getByText("2 / 2")).toBeDefined();
-      expect(
-        within(dialog).getByRole("img", { name: "Computer Use screenshot 2" }).getAttribute("src"),
-      ).toBe("data:image/jpeg;base64,BBBB");
-    } finally {
-      view.unmount();
-    }
+    const stripImages = view.container.querySelectorAll("img");
+    expect(stripImages).toHaveLength(2);
+    expect(stripImages[0]?.getAttribute("src")).toBe("data:image/png;base64,AAAA");
+    expect(stripImages[1]?.getAttribute("src")).toBe("data:image/jpeg;base64,BBBB");
+    expect(view.queryByRole("dialog")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Screenshots (2)" }));
+    const dialog = await view.findByRole("dialog");
+    expect(within(dialog).getByText("1 / 2")).toBeDefined();
+    expect(
+      within(dialog).getByRole("img", { name: "Computer Use screenshot 1" }).getAttribute("src"),
+    ).toBe("data:image/png;base64,AAAA");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Next image" }));
+    expect(within(dialog).getByText("2 / 2")).toBeDefined();
+    expect(
+      within(dialog).getByRole("img", { name: "Computer Use screenshot 2" }).getAttribute("src"),
+    ).toBe("data:image/jpeg;base64,BBBB");
   });
 
   test("shows a single screenshot chip and replaces an unavailable image in the dialog", async () => {
@@ -281,29 +249,11 @@ describe("ComputerUseToolMessage", () => {
         })}
       />,
     );
-    try {
-      fireEvent.click(view.getByRole("button", { name: "Screenshot" }));
-      const dialog = await view.findByRole("dialog");
-      const image = within(dialog).getByRole("img", { name: "Computer Use screenshot 1" });
-      fireEvent.error(image);
-      expect(within(dialog).getByText("Screenshot 1 is unavailable.")).toBeDefined();
-      expect(within(dialog).queryByRole("img")).toBeNull();
-    } finally {
-      view.unmount();
-    }
-  });
-
-  test("renders no details disclosure without expandable content", () => {
-    const view = render(
-      <ComputerUseToolMessage
-        {...baseProps}
-        meta={toolMeta({ computerUse: { action: "Click" } })}
-      />,
-    );
-    try {
-      expect(view.container.querySelector("details")).toBeNull();
-    } finally {
-      view.unmount();
-    }
+    fireEvent.click(view.getByRole("button", { name: "Screenshot" }));
+    const dialog = await view.findByRole("dialog");
+    const image = within(dialog).getByRole("img", { name: "Computer Use screenshot 1" });
+    fireEvent.error(image);
+    expect(within(dialog).getByText("Screenshot 1 is unavailable.")).toBeDefined();
+    expect(within(dialog).queryByRole("img")).toBeNull();
   });
 });

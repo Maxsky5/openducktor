@@ -2,14 +2,13 @@ import { describe, expect, mock, test } from "bun:test";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
   formatMessageContextText,
-  formatSessionLink,
   SUBAGENT_RESULTS_HEADER,
-  type SessionDirectoryEntry,
 } from "@openducktor/contracts";
 import {
   createTestClientConnection,
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { sessionEntryFixture } from "@openducktor/frontend-core/test-support/session-directory-fixtures";
 import { MemoryRouter } from "react-router";
 import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -53,60 +52,40 @@ const createAssistantMessage = (content: string): AgentChatMessage => ({
   },
 });
 
-const createMessageBody = (content: string) =>
+const messageBody = (message: AgentChatMessage, isStreamingAssistantMessage = false) =>
   createElement(MessageBody, {
-    message: createAssistantMessage(content),
+    message,
     modelCatalog: null,
     sessionRuntimeKind: null,
     parentSession: null,
     assistantAccentColor: undefined,
-    isStreamingAssistantMessage: true,
+    isStreamingAssistantMessage,
     timeLabel: "",
     systemPromptBody: "",
     sessionWorkingDirectory: null,
     toolCallPresentation: null,
   });
 
+const createMessageBody = (content: string) => messageBody(createAssistantMessage(content), true);
+
 const createReasoningMessageBody = (content: string) =>
-  createElement(MessageBody, {
-    message: {
-      ...createAssistantMessage(content),
-      role: "thinking",
-      meta: {
-        kind: "reasoning",
-        partId: "reasoning-streaming-markdown",
-        completed: false,
-      },
+  messageBody({
+    ...createAssistantMessage(content),
+    role: "thinking",
+    meta: {
+      kind: "reasoning",
+      partId: "reasoning-streaming-markdown",
+      completed: false,
     },
-    modelCatalog: null,
-    sessionRuntimeKind: null,
-    parentSession: null,
-    assistantAccentColor: undefined,
-    isStreamingAssistantMessage: false,
-    timeLabel: "",
-    systemPromptBody: "",
-    sessionWorkingDirectory: null,
-    toolCallPresentation: null,
   });
 
 const createUserMessageBody = (text: string) =>
-  createElement(MessageBody, {
-    message: {
-      id: "user-annotations",
-      role: "user",
-      content: text,
-      timestamp: "2026-10-16T21:00:00.000Z",
-      meta: { kind: "user", state: "read", parts: [{ kind: "text", text }] },
-    },
-    modelCatalog: null,
-    sessionRuntimeKind: null,
-    parentSession: null,
-    assistantAccentColor: undefined,
-    isStreamingAssistantMessage: false,
-    timeLabel: "",
-    systemPromptBody: "",
-    sessionWorkingDirectory: null,
-    toolCallPresentation: null,
+  messageBody({
+    id: "user-annotations",
+    role: "user",
+    content: text,
+    timestamp: "2026-10-16T21:00:00.000Z",
+    meta: { kind: "user", state: "read", parts: [{ kind: "text", text }] },
   });
 
 describe("MessageBody", () => {
@@ -290,21 +269,7 @@ You remain in Plan mode until the user switches agents. If the user asks you to 
       kind: "workspace" as const,
       workspaceSessionId: "chat-7",
     };
-    const entry: SessionDirectoryEntry = {
-      sessionId: "chat:chat-7",
-      link: formatSessionLink(address),
-      address,
-      workspaceName: "Workspace",
-      displayName: "Release plan (renamed)",
-      kind: "workspace",
-      runnerId: TEST_RUNNER_ID,
-      runtimeKind: "codex",
-      externalSessionId: "native-7",
-      workingDirectory: "/repo",
-      status: "idle",
-      lastActivityAt: "2026-12-06T10:00:00.000Z",
-      archived: false,
-    };
+    const entry = sessionEntryFixture(address, "Release plan (renamed)");
     const connection = createTestClientConnection({
       host: createTestHostConnection({
         hasCapability: () => true,
@@ -369,20 +334,7 @@ You remain in Plan mode until the user switches agents. If the user asks you to 
         output: "clicked",
       },
     };
-    const rendered = render(
-      createElement(MessageBody, {
-        message,
-        modelCatalog: null,
-        sessionRuntimeKind: null,
-        parentSession: null,
-        assistantAccentColor: undefined,
-        isStreamingAssistantMessage: false,
-        timeLabel: "",
-        systemPromptBody: "",
-        sessionWorkingDirectory: null,
-        toolCallPresentation: null,
-      }),
-    );
+    const rendered = render(messageBody(message));
 
     try {
       expect(rendered.getByText("Computer Use")).toBeDefined();

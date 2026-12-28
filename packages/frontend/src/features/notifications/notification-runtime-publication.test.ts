@@ -184,10 +184,7 @@ describe("notification publication and coordination", () => {
     let receiveOccurrence:
       | ((occurrence: NotificationOccurrence, settings: NotificationSettings) => void)
       | null = null;
-    let resolveDelivery = (): void => {};
-    const delivered = new Promise<void>((resolve) => {
-      resolveDelivery = resolve;
-    });
+    const { promise: delivered, resolve: resolveDelivery } = Promise.withResolvers<void>();
     const recipientInApp = mock(async () => resolveDelivery());
     const recipientLoadSettings = mock(async () => {
       const settings = createSpecPlanBuildNotificationSettings();

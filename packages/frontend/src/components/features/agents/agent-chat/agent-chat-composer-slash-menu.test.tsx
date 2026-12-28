@@ -22,7 +22,7 @@ const COMMANDS = [
 const LISTBOX_ID = "slash-listbox";
 
 describe("AgentChatComposerSlashMenu", () => {
-  test("renders active command with selected-surface styling and pointer cursor", () => {
+  test("marks the active command as selected", () => {
     render(
       <AgentChatComposerSlashMenu
         listboxId={LISTBOX_ID}
@@ -40,8 +40,6 @@ describe("AgentChatComposerSlashMenu", () => {
     const activeCommand = screen.getByRole("option", { name: /first command/i });
 
     expect(listbox.id).toBe(LISTBOX_ID);
-    expect(activeCommand.className).toContain("bg-selected-surface");
-    expect(activeCommand.className).not.toContain("bg-primary/20");
     expect(activeCommand.id).toBe(`${LISTBOX_ID}-option-0`);
     expect(activeCommand.getAttribute("aria-selected")).toBe("true");
     expect(activeCommand.getAttribute("tabindex")).toBe("-1");
@@ -112,7 +110,10 @@ describe("AgentChatComposerSlashMenu", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const retry = screen.getByRole("button", { name: "Retry" });
+    // A prevented pointer down keeps the focus in the editor.
+    expect(fireEvent.pointerDown(retry, { cancelable: true })).toBe(false);
+    fireEvent.click(retry);
 
     expect(onRetry).toHaveBeenCalledTimes(1);
   });

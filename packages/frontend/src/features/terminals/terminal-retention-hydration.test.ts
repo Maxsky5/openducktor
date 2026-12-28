@@ -603,10 +603,7 @@ describe("retained terminal rendering", () => {
     const acknowledge = spyOn(controller, "acknowledge");
     const activeTerminalIds = new Set<string>(["terminal-0"]);
     const hydratedTerminalIds = new Set<string>();
-    let finishHydration: () => void = () => undefined;
-    const allHydrated = new Promise<void>((resolve) => {
-      finishHydration = resolve;
-    });
+    const { promise: allHydrated, resolve: finishHydration } = Promise.withResolvers<void>();
     const retained: Array<{
       container: HTMLDivElement;
       mount: TerminalViewportMount;
@@ -707,10 +704,7 @@ describe("retained terminal rendering", () => {
           clientWidth: { value: 800 },
         });
         document.body.append(container);
-        let finishHydration: () => void = () => undefined;
-        const hydrated = new Promise<void>((resolve) => {
-          finishHydration = resolve;
-        });
+        const { promise: hydrated, resolve: finishHydration } = Promise.withResolvers<void>();
         const mount = mountTestViewport({
           container,
           terminalId,
@@ -752,14 +746,9 @@ describe("retained terminal rendering", () => {
     });
     document.body.append(container);
     let active = true;
-    let releaseStage: (path: string) => void = () => undefined;
-    const stagedPath = new Promise<string>((resolve) => {
-      releaseStage = resolve;
-    });
-    let finishPreparation: () => void = () => undefined;
-    const preparationFinished = new Promise<void>((resolve) => {
-      finishPreparation = resolve;
-    });
+    const { promise: stagedPath, resolve: releaseStage } = Promise.withResolvers<string>();
+    const { promise: preparationFinished, resolve: finishPreparation } =
+      Promise.withResolvers<void>();
     const mount = mountTestViewport({
       container,
       terminalId: "terminal-image-drop",

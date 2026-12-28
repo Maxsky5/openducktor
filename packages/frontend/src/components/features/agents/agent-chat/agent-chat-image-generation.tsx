@@ -325,6 +325,17 @@ function GeneratedImagePreview({
   );
 }
 
+function ImagePreviewError({ message }: { message: string }): ReactElement {
+  return (
+    <p
+      role="alert"
+      className="whitespace-pre-wrap text-sm text-destructive [overflow-wrap:anywhere]"
+    >
+      {message}
+    </p>
+  );
+}
+
 function SavedImagePreview({
   input,
   alt,
@@ -338,12 +349,7 @@ function SavedImagePreview({
   if (metadata.error)
     return (
       <GeneratedImageFrame>
-        <p
-          role="alert"
-          className="whitespace-pre-wrap text-sm text-destructive [overflow-wrap:anywhere]"
-        >
-          {metadata.error.message}
-        </p>
+        <ImagePreviewError message={metadata.error.message} />
       </GeneratedImageFrame>
     );
   if (!metadata.data)
@@ -382,12 +388,7 @@ function LoadedImagePreview({
   if (error)
     return (
       <GeneratedImageFrame>
-        <p
-          role="alert"
-          className="whitespace-pre-wrap text-sm text-destructive [overflow-wrap:anywhere]"
-        >
-          {error}
-        </p>
+        <ImagePreviewError message={error} />
       </GeneratedImageFrame>
     );
   if (!preview.src || !preview.blob)

@@ -24,7 +24,6 @@ const buildDraftWithFileReference = () => ({
 const createComposerRoot = (): HTMLDivElement => {
   const root = document.createElement("div");
   root.contentEditable = "true";
-  root.dataset.composerContentRoot = "true";
   document.body.append(root);
   return root;
 };
@@ -38,17 +37,12 @@ const appendTextSegment = (root: HTMLElement, segmentId: string, text: string): 
   return element;
 };
 
-const appendChipSegment = (
-  root: HTMLElement,
-  segmentId: string,
-  text = "main.ts",
-): HTMLSpanElement => {
+const appendChipSegment = (root: HTMLElement, segmentId: string): void => {
   const element = document.createElement("span");
   element.dataset.segmentId = segmentId;
   element.dataset.chipSegmentId = segmentId;
-  element.textContent = text;
+  element.textContent = "main.ts";
   root.append(element);
-  return element;
 };
 
 const getOnlyTextNode = (element: HTMLElement): Text => {

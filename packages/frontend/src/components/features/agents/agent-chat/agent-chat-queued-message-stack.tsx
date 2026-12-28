@@ -458,7 +458,6 @@ function QueuedMessageBody({
           {attachmentParts.map((part) => (
             <AgentChatAttachmentChip
               key={part.attachment.id}
-              variant="transcript"
               attachment={toTranscriptAttachment(part.attachment)}
               error={
                 unavailable.has(part.attachment.id) ? LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE : null

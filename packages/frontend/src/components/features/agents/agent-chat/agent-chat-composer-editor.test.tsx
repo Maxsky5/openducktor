@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import {
-  formatSessionLink,
   type SessionDirectoryEntry,
   GOAL_SLASH_COMMAND,
   OPENCODE_RUNTIME_DESCRIPTOR,
@@ -24,7 +23,9 @@ import {
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { AgentChatComposerEditor } from "./agent-chat-composer-editor";
+import * as selectionModule from "./agent-chat-composer-selection";
 import { buildFileSearchResult, createComposerDraft } from "./agent-chat-test-fixtures";
+import { getEditorRoot } from "./agent-chat-composer-test-helpers";
 import { useAgentChatLayout } from "./use-agent-chat-layout";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { SessionChipCardHost } from "./session-chip-card-host";
@@ -48,112 +49,25 @@ import {
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
-const actualComposerSelectionModule = await import("./agent-chat-composer-selection");
-type RestorableSpy = { mockRestore(): void };
-let selectionSpies: RestorableSpy[] = [];
-const COMPOSER_WAIT_TIMEOUT_MS = 1000;
-const renderMockEditableTextContent = mock((text: string): string => {
-  if (text.length === 0) {
-    return "\u200B";
-  }
-
-  return text.endsWith("\n") ? `${text}\u200B` : text;
+const spyOnSelectionModule = () => ({
+  renderEditableTextContent: spyOn(selectionModule, "renderEditableTextContent"),
+  setCaretOffsetWithinElement: spyOn(selectionModule, "setCaretOffsetWithinElement"),
+  getCaretOffsetWithinElement: spyOn(
+    selectionModule,
+    "getCaretOffsetWithinElement",
+  ).mockImplementation((element) => selectionModule.readEditableTextContent(element).length),
 });
-
-const readMockEditableTextContent = (element: HTMLElement): string => {
-  return (element.textContent ?? "").replace(/\u200B/g, "");
-};
-
-const isMockChipElement = (element: Element | null): boolean => {
-  return element instanceof HTMLElement && element.hasAttribute("data-chip-segment-id");
-};
-
-const isMockEmptyTextSegmentNextToChip = (element: HTMLElement): boolean => {
-  return (
-    (element.textContent ?? "").length === 0 &&
-    (isMockChipElement(element.previousElementSibling) ||
-      isMockChipElement(element.nextElementSibling))
-  );
-};
-
-const setCaretOffsetWithinElementMock = mock((element: HTMLElement, logicalOffset: number) => {
-  const selection =
-    element.ownerDocument.defaultView?.getSelection() ?? globalThis.getSelection?.();
-  if (!selection) {
-    return;
-  }
-
-  if (isMockEmptyTextSegmentNextToChip(element)) {
-    const range = element.ownerDocument.createRange();
-    range.setStart(element, 0);
-    range.collapse(true);
-    selection.removeAllRanges();
-    selection.addRange(range);
-    return;
-  }
-
-  let textNode = element.firstChild;
-  if (!(textNode instanceof Text)) {
-    textNode = element.ownerDocument.createTextNode("");
-    element.replaceChildren(textNode);
-  }
-
-  textNode.textContent = renderMockEditableTextContent(readMockEditableTextContent(element));
-  const textContent = textNode.textContent ?? "";
-  const logicalText = readMockEditableTextContent(element);
-  const boundedLogicalOffset = Math.max(0, Math.min(logicalOffset, logicalText.length));
-  let boundedOffset = boundedLogicalOffset;
-  if (textContent === "\u200B") {
-    boundedOffset = 1;
-  } else if (
-    textContent.endsWith("\u200B") &&
-    logicalText.endsWith("\n") &&
-    boundedLogicalOffset === logicalText.length
-  ) {
-    boundedOffset = textContent.length;
-  }
-  const range = element.ownerDocument.createRange();
-  range.setStart(textNode, boundedOffset);
-  range.collapse(true);
-  selection.removeAllRanges();
-  selection.addRange(range);
-});
-const getCaretOffsetWithinElementMock = mock(
-  (element: HTMLElement): number | null =>
-    (element.textContent ?? "").replace(/\u200B/g, "").length,
-);
+let selectionSpies: ReturnType<typeof spyOnSelectionModule>;
 
 beforeEach(() => {
-  selectionSpies = [
-    spyOn(actualComposerSelectionModule, "readEditableTextContent").mockImplementation(
-      readMockEditableTextContent,
-    ),
-    spyOn(actualComposerSelectionModule, "renderEditableTextContent").mockImplementation(
-      renderMockEditableTextContent,
-    ),
-    spyOn(actualComposerSelectionModule, "getCaretOffsetWithinElement").mockImplementation(
-      getCaretOffsetWithinElementMock,
-    ),
-    spyOn(actualComposerSelectionModule, "setCaretOffsetWithinElement").mockImplementation(
-      setCaretOffsetWithinElementMock,
-    ),
-  ];
+  selectionSpies = spyOnSelectionModule();
 });
 
 const restoreSelection = () => {
-  for (const selectionSpy of selectionSpies) selectionSpy.mockRestore();
-  selectionSpies = [];
+  for (const selectionSpy of Object.values(selectionSpies)) selectionSpy.mockRestore();
 };
 
 afterEach(restoreSelection);
-
-const resetSelectionMocks = (): void => {
-  setCaretOffsetWithinElementMock.mockClear();
-  getCaretOffsetWithinElementMock.mockImplementation(
-    (element: HTMLElement): number | null =>
-      (element.textContent ?? "").replace(/\u200B/g, "").length,
-  );
-};
 
 const COMMANDS = [
   {
@@ -198,17 +112,12 @@ const SUBAGENT_DOCS = {
 const SUBAGENTS = [SUBAGENT_REVIEWER, SUBAGENT_DOCS];
 
 const EditorHarness = ({
-  slashCommandsError,
-  slashCommands,
+  slashCommandsError = null,
   supportsFileSearch = true,
   supportsSkillReferences = false,
   supportsSubagentReferences = false,
   skills = [],
-  skillsError = null,
-  isSkillsLoading = false,
   subagents = [],
-  subagentsError = null,
-  isSubagentsLoading = false,
   searchFiles = async () => [],
   onSend,
   initialDraft = createComposerDraft(""),
@@ -222,17 +131,12 @@ const EditorHarness = ({
   sessionMentionScope = null,
   children = null,
 }: {
-  slashCommandsError: string | null;
-  slashCommands: typeof COMMANDS;
+  slashCommandsError?: string | null;
   supportsFileSearch?: boolean;
   supportsSkillReferences?: boolean;
   supportsSubagentReferences?: boolean;
   skills?: typeof SKILLS;
-  skillsError?: string | null;
-  isSkillsLoading?: boolean;
   subagents?: typeof SUBAGENTS;
-  subagentsError?: string | null;
-  isSubagentsLoading?: boolean;
   searchFiles?: (query: string) => Promise<ReturnType<typeof buildFileSearchResult>[]>;
   onSend?: () => void;
   initialDraft?: AgentChatComposerDraft;
@@ -277,7 +181,7 @@ const EditorHarness = ({
           supportsSlashCommands: true,
           supportsFileSearch,
           supportsSubagentReferences,
-          slashCommands,
+          slashCommands: COMMANDS,
           slashCommandsError,
           isSlashCommandsLoading: false,
           isMcpPromptsLoading: false,
@@ -286,11 +190,11 @@ const EditorHarness = ({
           sessionMentionScope,
           supportsSkillReferences,
           skills,
-          skillsError,
-          isSkillsLoading,
+          skillsError: null,
+          isSkillsLoading: false,
           subagents,
-          subagentsError,
-          isSubagentsLoading,
+          subagentsError: null,
+          isSubagentsLoading: false,
           retrySlashCommands: null,
           retrySkills: null,
           retrySubagents: null,
@@ -302,15 +206,6 @@ const EditorHarness = ({
       {children}
     </QueryProvider>
   );
-};
-
-const getEditorRoot = (container: HTMLElement): HTMLElement => {
-  const editorRoot = container.querySelector('[contenteditable="true"]');
-  if (!(editorRoot instanceof HTMLElement)) {
-    throw new Error("Expected editable composer root");
-  }
-
-  return editorRoot;
 };
 
 const getTextSegments = (container: HTMLElement): HTMLElement[] => {
@@ -349,13 +244,10 @@ const collapseSelectionOnEditorRoot = (container: HTMLElement): HTMLElement => {
 };
 
 const expectComposerText = async (container: HTMLElement, text: string): Promise<void> => {
-  await waitFor(
-    () => {
-      const contentRoot = container.querySelector("[data-composer-content-root]");
-      expect((contentRoot?.textContent ?? "").replace(/\u200B/g, "")).toBe(text);
-    },
-    { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-  );
+  await waitFor(() => {
+    const contentRoot = container.querySelector("[data-composer-editor]");
+    expect((contentRoot?.textContent ?? "").replace(/\u200B/g, "")).toBe(text);
+  });
 };
 
 const typeIntoEditor = (container: HTMLElement, value: string): HTMLElement => {
@@ -389,6 +281,30 @@ const typeFileQuery = async (container: HTMLElement, query: string): Promise<HTM
   }
 };
 
+const waitForChip = (container: HTMLElement, text: string): Promise<void> =>
+  waitFor(() => {
+    expect(container.querySelector("[data-chip-segment-id]")?.textContent).toContain(text);
+  });
+
+/** Inserts the chip through the menu, because the caret after the insertion is part of the setup. */
+const renderWithFileChip = async () => {
+  const rendered = render(<EditorHarness searchFiles={async () => [buildFileSearchResult()]} />);
+  const editable = await typeFileQuery(rendered.container, "@");
+  await screen.findByRole("option", { name: /main.ts/i });
+  fireEvent.keyDown(editable, { key: "Enter" });
+  await waitForChip(rendered.container, "main.ts");
+  return rendered;
+};
+
+const renderWithSlashChip = async () => {
+  const rendered = render(<EditorHarness />);
+  const editable = typeIntoEditor(rendered.container, "/");
+  await screen.findByRole("option", { name: /compact the current session/i });
+  fireEvent.keyDown(editable, { key: "Enter" });
+  await waitForChip(rendered.container, "/compact");
+  return rendered;
+};
+
 const selectTextSegmentRange = (
   textSegment: HTMLElement,
   startOffset: number,
@@ -418,7 +334,7 @@ const selectAllComposerContents = (container: HTMLElement): HTMLElement => {
 
 const selectComposerContentRange = (container: HTMLElement): HTMLElement => {
   const editorRoot = getEditorRoot(container);
-  const contentRoot = container.querySelector("[data-composer-content-root]");
+  const contentRoot = container.querySelector("[data-composer-editor]");
   if (!(contentRoot instanceof HTMLElement)) {
     throw new Error("Expected composer content root");
   }
@@ -508,8 +424,6 @@ describe("AgentChatComposerEditor", () => {
       const onDraftChange = () => {};
       const rendered = render(
         <EditorHarness
-          slashCommandsError={null}
-          slashCommands={COMMANDS}
           draft={createComposerDraft("A long message ready to send.")}
           onDraftChange={onDraftChange}
         />,
@@ -522,12 +436,7 @@ describe("AgentChatComposerEditor", () => {
       Object.defineProperty(editor, "scrollHeight", { configurable: true, value: 44 });
 
       rendered.rerender(
-        <EditorHarness
-          slashCommandsError={null}
-          slashCommands={COMMANDS}
-          draft={createComposerDraft("")}
-          onDraftChange={onDraftChange}
-        />,
+        <EditorHarness draft={createComposerDraft("")} onDraftChange={onDraftChange} />,
       );
       await driver.flushFrames();
       expect(editor.style.height).toBe("44px");
@@ -536,7 +445,7 @@ describe("AgentChatComposerEditor", () => {
     });
   });
   test("exposes the rich editor as a collapsed named combobox", () => {
-    render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    render(<EditorHarness />);
 
     const editor = screen.getByRole("combobox", { name: "Message composer" });
 
@@ -557,33 +466,20 @@ describe("AgentChatComposerEditor", () => {
         }),
     );
     const onSend = mock(() => {});
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={searchFiles}
-        onSend={onSend}
-      />,
-    );
+    const rendered = render(<EditorHarness searchFiles={searchFiles} onSend={onSend} />);
     const editor = screen.getByRole("combobox", { name: "Message composer" });
     editor.focus();
 
     await typeFileQuery(rendered.container, "@");
 
-    await waitFor(
-      () => {
-        expect(editor.getAttribute("aria-expanded")).toBe("false");
-        expect(screen.queryByRole("listbox", { name: "References" })).toBeNull();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      expect(editor.getAttribute("aria-expanded")).toBe("false");
+      expect(screen.queryByRole("listbox", { name: "References" })).toBeNull();
+    });
 
-    await waitFor(
-      () => {
-        expect(pendingSearch.resolve).toBeDefined();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      expect(pendingSearch.resolve).toBeDefined();
+    });
 
     const finishSearch = pendingSearch.resolve;
     if (!finishSearch) {
@@ -594,12 +490,9 @@ describe("AgentChatComposerEditor", () => {
       buildFileSearchResult({ id: "beta", path: "src/beta.ts", name: "beta.ts" }),
     ]);
 
-    await waitFor(
-      () => {
-        expect(screen.getByRole("listbox", { name: "References" })).toBeDefined();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      expect(screen.getByRole("listbox", { name: "References" })).toBeDefined();
+    });
     const listbox = screen.getByRole("listbox", { name: "References" });
     const firstOption = screen.getByRole("option", { name: /alpha\.ts/i });
     const secondOption = screen.getByRole("option", { name: /beta\.ts/i });
@@ -610,28 +503,22 @@ describe("AgentChatComposerEditor", () => {
 
     fireEvent.keyDown(editor, { key: "ArrowDown" });
 
-    await waitFor(
-      () => {
-        expect(editor.getAttribute("aria-activedescendant")).toBe(secondOption.id);
-        expect(secondOption.getAttribute("aria-selected")).toBe("true");
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      expect(editor.getAttribute("aria-activedescendant")).toBe(secondOption.id);
+      expect(secondOption.getAttribute("aria-selected")).toBe("true");
+    });
     expect(document.activeElement).toBe(editor);
 
     fireEvent.keyDown(editor, { key: "Tab" });
 
-    await waitFor(
-      () => {
-        expect(
-          rendered.container.querySelector("[data-file-reference-path='src/beta.ts']"),
-        ).toBeTruthy();
-        expect(editor.getAttribute("aria-expanded")).toBe("false");
-        expect(editor.getAttribute("aria-controls")).toBeNull();
-        expect(editor.getAttribute("aria-activedescendant")).toBeNull();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      expect(
+        rendered.container.querySelector("[data-file-reference-path='src/beta.ts']"),
+      ).toBeTruthy();
+      expect(editor.getAttribute("aria-expanded")).toBe("false");
+      expect(editor.getAttribute("aria-controls")).toBeNull();
+      expect(editor.getAttribute("aria-activedescendant")).toBeNull();
+    });
     expect(onSend).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(editor);
   });
@@ -639,21 +526,7 @@ describe("AgentChatComposerEditor", () => {
   test("draws session chips with the current title, or as not available", async () => {
     const renamed = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-1" };
     const gone = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-2" };
-    const entry: SessionDirectoryEntry = {
-      sessionId: "chat:c-1",
-      link: formatSessionLink(renamed),
-      address: renamed,
-      workspaceName: "Workspace",
-      displayName: "Renamed plan",
-      kind: "workspace",
-      runnerId: TEST_RUNNER_ID,
-      runtimeKind: "opencode",
-      externalSessionId: "ext-1",
-      workingDirectory: "/repo",
-      status: "idle",
-      lastActivityAt: "2026-12-01T00:00:00Z",
-      archived: false,
-    };
+    const entry = sessionEntryFixture(renamed, "Renamed plan");
     const connection = createTestClientConnection({
       host: createTestHostConnection({
         hasCapability: () => true,
@@ -670,8 +543,6 @@ describe("AgentChatComposerEditor", () => {
     const rendered = render(
       <MemoryRouter>
         <EditorHarness
-          slashCommands={COMMANDS}
-          slashCommandsError={null}
           connection={connection}
           sessionMentionScope={{
             directory: { workspaceId: "ws-1", currentSessionId: null, context: null },
@@ -693,9 +564,7 @@ describe("AgentChatComposerEditor", () => {
       Array.from(rendered.container.querySelectorAll("[data-session-mention-segment-id]")).map(
         (chip) => chip.textContent,
       );
-    await waitFor(() => expect(chipText()).toEqual(["Renamed plan", "Session not available"]), {
-      timeout: COMPOSER_WAIT_TIMEOUT_MS,
-    });
+    await waitFor(() => expect(chipText()).toEqual(["Renamed plan", "Session not available"]));
   });
 
   const modelOnlyScope = {
@@ -740,8 +609,6 @@ describe("AgentChatComposerEditor", () => {
       >
         <MemoryRouter>
           <EditorHarness
-            slashCommands={COMMANDS}
-            slashCommandsError={null}
             connection={connection}
             supportsFileSearch={false}
             sessionMentionScope={modelOnlyScope}
@@ -788,8 +655,6 @@ describe("AgentChatComposerEditor", () => {
       <HostRuntimeStatusContext value={createHostRuntimeStatusContextValue()}>
         <MemoryRouter>
           <EditorHarness
-            slashCommands={COMMANDS}
-            slashCommandsError={null}
             connection={connection}
             sessionMentionScope={modelOnlyScope}
             initialDraft={modelDraft()}
@@ -817,14 +682,7 @@ describe("AgentChatComposerEditor", () => {
 
   test("places the caret from the runtime icon and lets the keyboard inspect and remove the mention", () => {
     const onSend = mock(() => {});
-    const { container } = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        initialDraft={modelDraft()}
-        onSend={onSend}
-      />,
-    );
+    const { container } = render(<EditorHarness initialDraft={modelDraft()} onSend={onSend} />);
     const mention = screen.getByLabelText("opus · Claude · Default · anthropic");
     const icon = mention.querySelector("svg");
     if (!icon) throw new Error("Missing runtime icon");
@@ -875,8 +733,6 @@ describe("AgentChatComposerEditor", () => {
     const rendered = render(
       <MemoryRouter>
         <EditorHarness
-          slashCommands={COMMANDS}
-          slashCommandsError={null}
           connection={connection}
           sessionMentionScope={{
             directory: { workspaceId: "ws-1", currentSessionId: null, context: null },
@@ -891,18 +747,15 @@ describe("AgentChatComposerEditor", () => {
         />
       </MemoryRouter>,
     );
-    await waitFor(
-      () => {
-        const icons = rendered.container.querySelectorAll(
-          '[data-session-mention-segment-id] [role="img"]',
-        );
-        expect(icons.length).toBe(2);
-        const gradients = Array.from(icons, (icon) => icon.querySelector("defs [id]")?.id);
-        expect(gradients.every(Boolean)).toBe(true);
-        expect(new Set(gradients).size).toBe(2);
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      const icons = rendered.container.querySelectorAll(
+        '[data-session-mention-segment-id] [role="img"]',
+      );
+      expect(icons.length).toBe(2);
+      const gradients = Array.from(icons, (icon) => icon.querySelector("defs [id]")?.id);
+      expect(gradients.every(Boolean)).toBe(true);
+      expect(new Set(gradients).size).toBe(2);
+    });
   });
 
   test("keeps the editor focused on hover and closes the card when Backspace removes the chip", async () => {
@@ -914,8 +767,6 @@ describe("AgentChatComposerEditor", () => {
     const rendered = render(
       <MemoryRouter>
         <EditorHarness
-          slashCommands={COMMANDS}
-          slashCommandsError={null}
           connection={sessionDirectoryWorkspaceConnection("ws-1", [entry], {
             gitGetCurrentBranch: async () => ({ name: "main", detached: false }),
           })}
@@ -938,14 +789,10 @@ describe("AgentChatComposerEditor", () => {
     const editor = getEditorRoot(rendered.container);
     editor.focus();
     // The editor draws the chip again once its directory entry loads, with its card attributes.
-    await waitFor(
-      () =>
-        expect(
-          rendered.container
-            .querySelector("[data-session-card-session]")
-            ?.getAttribute("aria-label"),
-        ).toBe("Open session: Queue receiver"),
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+    await waitFor(() =>
+      expect(
+        rendered.container.querySelector("[data-session-card-session]")?.getAttribute("aria-label"),
+      ).toBe("Open session: Queue receiver"),
     );
     const chip = rendered.container.querySelector("[data-session-card-session]");
     if (!(chip instanceof HTMLElement)) throw new Error("Expected the session chip.");
@@ -958,7 +805,7 @@ describe("AgentChatComposerEditor", () => {
       expect(card.textContent).toContain(fact);
     expect(document.activeElement).toBe(editor);
 
-    setCaretOffsetWithinElementMock(getLastTextSegment(rendered.container), 0);
+    selectionModule.setCaretOffsetWithinElement(getLastTextSegment(rendered.container), 0);
     await act(async () => fireEvent.keyDown(editor, { key: "Backspace" }));
     expect(editor.textContent).toBe("Ask ");
     expect(card.isConnected).toBe(false);
@@ -988,8 +835,6 @@ describe("AgentChatComposerEditor", () => {
       const onSend = mock(() => {});
       const rendered = render(
         <EditorHarness
-          slashCommands={COMMANDS}
-          slashCommandsError={null}
           onSend={onSend}
           connection={pullRequestConnection()}
           pullRequestSource={SOURCE}
@@ -999,18 +844,15 @@ describe("AgentChatComposerEditor", () => {
       editor.focus();
       typeIntoEditor(rendered.container, "Look at #");
 
-      await waitFor(
-        () => expect(screen.getByRole("option", { name: /Fix login.*#42 · Open/ })).toBeDefined(),
-        { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+      await waitFor(() =>
+        expect(screen.getByRole("option", { name: /Fix login.*#42 · Open/ })).toBeDefined(),
       );
       fireEvent.keyDown(editor, { key: "Enter" });
 
-      await waitFor(
-        () =>
-          expect(
-            rendered.container.querySelector("[data-pull-request-url]")?.textContent,
-          ).toContain("#42"),
-        { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+      await waitFor(() =>
+        expect(rendered.container.querySelector("[data-pull-request-url]")?.textContent).toContain(
+          "#42",
+        ),
       );
       expect(onSend).not.toHaveBeenCalled();
       expect(readDraftState().segments).toContainEqual(
@@ -1023,27 +865,18 @@ describe("AgentChatComposerEditor", () => {
 
     test("keeps the # text closed after escape while the caret stays in it", async () => {
       const rendered = render(
-        <EditorHarness
-          slashCommands={COMMANDS}
-          slashCommandsError={null}
-          connection={pullRequestConnection()}
-          pullRequestSource={SOURCE}
-        />,
+        <EditorHarness connection={pullRequestConnection()} pullRequestSource={SOURCE} />,
       );
       const editor = screen.getByRole("combobox", { name: "Message composer" });
       editor.focus();
       typeIntoEditor(rendered.container, "#");
-      await waitFor(
-        () => expect(screen.getByRole("listbox", { name: "Pull requests" })).toBeDefined(),
-        { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+      await waitFor(() =>
+        expect(screen.getByRole("listbox", { name: "Pull requests" })).toBeDefined(),
       );
 
       fireEvent.keyDown(editor, { key: "Escape" });
-      await waitFor(
-        () => expect(screen.queryByRole("listbox", { name: "Pull requests" })).toBeNull(),
-        {
-          timeout: COMPOSER_WAIT_TIMEOUT_MS,
-        },
+      await waitFor(() =>
+        expect(screen.queryByRole("listbox", { name: "Pull requests" })).toBeNull(),
       );
 
       typeIntoEditor(rendered.container, "#4");
@@ -1053,32 +886,24 @@ describe("AgentChatComposerEditor", () => {
 
     test("opens the picker again when the focus comes back to the # text", async () => {
       const rendered = render(
-        <EditorHarness
-          slashCommands={COMMANDS}
-          slashCommandsError={null}
-          connection={pullRequestConnection()}
-          pullRequestSource={SOURCE}
-        />,
+        <EditorHarness connection={pullRequestConnection()} pullRequestSource={SOURCE} />,
       );
       const editor = screen.getByRole("combobox", { name: "Message composer" });
       editor.focus();
       typeIntoEditor(rendered.container, "#");
-      await waitFor(
-        () => expect(screen.getByRole("listbox", { name: "Pull requests" })).toBeDefined(),
-        { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+      await waitFor(() =>
+        expect(screen.getByRole("listbox", { name: "Pull requests" })).toBeDefined(),
       );
 
       // Another window or dialog takes the focus, such as Open Settings.
       fireEvent.blur(editor, { relatedTarget: null });
-      await waitFor(
-        () => expect(screen.queryByRole("listbox", { name: "Pull requests" })).toBeNull(),
-        { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+      await waitFor(() =>
+        expect(screen.queryByRole("listbox", { name: "Pull requests" })).toBeNull(),
       );
 
       fireEvent.focus(editor);
-      await waitFor(
-        () => expect(screen.getByRole("listbox", { name: "Pull requests" })).toBeDefined(),
-        { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+      await waitFor(() =>
+        expect(screen.getByRole("listbox", { name: "Pull requests" })).toBeDefined(),
       );
     });
 
@@ -1088,8 +913,6 @@ describe("AgentChatComposerEditor", () => {
       const rendered = render(
         <SettingsModalContext.Provider value={{ openSettings }}>
           <EditorHarness
-            slashCommands={COMMANDS}
-            slashCommandsError={null}
             onSend={onSend}
             connection={pullRequestConnection(null)}
             pullRequestSource={SOURCE}
@@ -1099,12 +922,10 @@ describe("AgentChatComposerEditor", () => {
       const editor = screen.getByRole("combobox", { name: "Message composer" });
       editor.focus();
       typeIntoEditor(rendered.container, "#42");
-      await waitFor(
-        () =>
-          expect(
-            screen.getByText("Set up a Git provider in Settings to reference pull requests"),
-          ).toBeDefined(),
-        { timeout: COMPOSER_WAIT_TIMEOUT_MS },
+      await waitFor(() =>
+        expect(
+          screen.getByText("Set up a Git provider in Settings to reference pull requests"),
+        ).toBeDefined(),
       );
 
       // Tab moves the focus to the action, and the picker stays open.
@@ -1126,20 +947,15 @@ describe("AgentChatComposerEditor", () => {
 
   test("owns slash popup state through escape and enter selection", async () => {
     const onSend = mock(() => {});
-    const rendered = render(
-      <EditorHarness slashCommands={COMMANDS} slashCommandsError={null} onSend={onSend} />,
-    );
+    const rendered = render(<EditorHarness onSend={onSend} />);
     const editor = screen.getByRole("combobox", { name: "Message composer" });
     editor.focus();
 
     typeIntoEditor(rendered.container, "/");
 
-    await waitFor(
-      () => {
-        expect(screen.getByRole("listbox", { name: "Slash commands" })).toBeDefined();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      expect(screen.getByRole("listbox", { name: "Slash commands" })).toBeDefined();
+    });
     const initialListbox = screen.getByRole("listbox", { name: "Slash commands" });
     const initialOption = screen.getByRole("option", { name: /compact the current session/i });
     expect(editor.getAttribute("aria-controls")).toBe(initialListbox.id);
@@ -1148,34 +964,25 @@ describe("AgentChatComposerEditor", () => {
 
     fireEvent.keyDown(editor, { key: "Escape" });
 
-    await waitFor(
-      () => {
-        expect(screen.queryByRole("listbox", { name: "Slash commands" })).toBeNull();
-        expect(editor.getAttribute("aria-expanded")).toBe("false");
-        expect(editor.getAttribute("aria-controls")).toBeNull();
-        expect(editor.getAttribute("aria-activedescendant")).toBeNull();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox", { name: "Slash commands" })).toBeNull();
+      expect(editor.getAttribute("aria-expanded")).toBe("false");
+      expect(editor.getAttribute("aria-controls")).toBeNull();
+      expect(editor.getAttribute("aria-activedescendant")).toBeNull();
+    });
 
     typeIntoEditor(rendered.container, "/c");
-    await waitFor(
-      () => {
-        expect(screen.getByRole("listbox", { name: "Slash commands" })).toBeDefined();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      expect(screen.getByRole("listbox", { name: "Slash commands" })).toBeDefined();
+    });
     fireEvent.keyDown(editor, { key: "Enter" });
 
-    await waitFor(
-      () => {
-        expect(rendered.container.querySelector("[data-chip-segment-id]")?.textContent).toContain(
-          "/compact",
-        );
-        expect(editor.getAttribute("aria-expanded")).toBe("false");
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      expect(rendered.container.querySelector("[data-chip-segment-id]")?.textContent).toContain(
+        "/compact",
+      );
+      expect(editor.getAttribute("aria-expanded")).toBe("false");
+    });
     expect(onSend).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(editor);
   });
@@ -1188,8 +995,6 @@ describe("AgentChatComposerEditor", () => {
     });
     const rendered = render(
       <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
         supportsSkillReferences={support.supportsSkillReferences}
         skills={SKILLS}
         onSend={onSend}
@@ -1200,12 +1005,9 @@ describe("AgentChatComposerEditor", () => {
 
     typeIntoEditor(rendered.container, "$");
 
-    await waitFor(
-      () => {
-        expect(screen.getByRole("listbox", { name: "Skills" })).toBeDefined();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      expect(screen.getByRole("listbox", { name: "Skills" })).toBeDefined();
+    });
     const listbox = screen.getByRole("listbox", { name: "Skills" });
     const firstOption = screen.getByRole("option", { name: /analyze/i });
     const secondOption = screen.getByRole("option", { name: /review/i });
@@ -1213,27 +1015,20 @@ describe("AgentChatComposerEditor", () => {
     expect(editor.getAttribute("aria-activedescendant")).toBe(firstOption.id);
 
     fireEvent.keyDown(editor, { key: "ArrowDown" });
+    fireEvent.keyUp(editor, { key: "ArrowDown" });
 
-    await waitFor(
-      () => {
-        expect(editor.getAttribute("aria-activedescendant")).toBe(secondOption.id);
-        expect(secondOption.getAttribute("aria-selected")).toBe("true");
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      expect(editor.getAttribute("aria-activedescendant")).toBe(secondOption.id);
+      expect(secondOption.getAttribute("aria-selected")).toBe("true");
+    });
     fireEvent.keyDown(editor, { key: "Tab" });
 
-    await waitFor(
-      () => {
-        expect(
-          rendered.container.querySelector("[data-skill-reference-name='review']"),
-        ).toBeTruthy();
-        expect(editor.getAttribute("aria-expanded")).toBe("false");
-        expect(editor.getAttribute("aria-controls")).toBeNull();
-        expect(editor.getAttribute("aria-activedescendant")).toBeNull();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      expect(rendered.container.querySelector("[data-skill-reference-name='review']")).toBeTruthy();
+      expect(editor.getAttribute("aria-expanded")).toBe("false");
+      expect(editor.getAttribute("aria-controls")).toBeNull();
+      expect(editor.getAttribute("aria-activedescendant")).toBeNull();
+    });
     expect(onSend).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(editor);
     fireEvent.keyDown(editor, { key: "Enter" });
@@ -1241,9 +1036,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("shows the slash-command error state after typing a slash trigger", async () => {
-    const rendered = render(
-      <EditorHarness slashCommands={COMMANDS} slashCommandsError="Slash commands unavailable." />,
-    );
+    const rendered = render(<EditorHarness slashCommandsError="Slash commands unavailable." />);
 
     typeIntoEditor(rendered.container, "/");
 
@@ -1253,7 +1046,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("shows an empty state when slash filtering has no matches", async () => {
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
 
     typeIntoEditor(rendered.container, "/missing");
 
@@ -1262,29 +1055,10 @@ describe("AgentChatComposerEditor", () => {
     });
   });
 
-  test("keeps slash-menu keyboard selection from submitting the message", async () => {
-    const onSend = mock(() => {});
-    const rendered = render(
-      <EditorHarness slashCommands={COMMANDS} slashCommandsError={null} onSend={onSend} />,
-    );
-
-    const editable = typeIntoEditor(rendered.container, "/");
-    fireEvent.keyDown(editable, { key: "ArrowDown" });
-    fireEvent.keyUp(editable, { key: "ArrowDown" });
-    fireEvent.keyDown(editable, { key: "Enter" });
-
-    await waitFor(() => {
-      expect(screen.getByText("/compact")).toBeDefined();
-    });
-    expect(onSend).not.toHaveBeenCalled();
-  });
-
   test("refreshes the catalog when a catalog menu opens", async () => {
     const onCatalogMenuOpen = mock(() => {});
     const rendered = render(
       <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
         supportsSkillReferences={true}
         skills={SKILLS}
         onCatalogMenuOpen={onCatalogMenuOpen}
@@ -1302,12 +1076,7 @@ describe("AgentChatComposerEditor", () => {
 
   test("shows skill menu entries alphabetically with the ScrollText icon", async () => {
     const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        supportsSkillReferences={true}
-        skills={[SKILL_REVIEW, SKILL_ANALYZE]}
-      />,
+      <EditorHarness supportsSkillReferences={true} skills={[SKILL_REVIEW, SKILL_ANALYZE]} />,
     );
 
     typeIntoEditor(rendered.container, "$");
@@ -1325,14 +1094,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("shows the skill menu when the editable sentinel precedes the dollar trigger", async () => {
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        supportsSkillReferences={true}
-        skills={SKILLS}
-      />,
-    );
+    const rendered = render(<EditorHarness supportsSkillReferences={true} skills={SKILLS} />);
 
     const editable = getLastTextSegment(rendered.container);
     editable.textContent = "\u200B$";
@@ -1354,14 +1116,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("closes the skill menu when inserting a newline", async () => {
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        supportsSkillReferences={true}
-        skills={SKILLS}
-      />,
-    );
+    const rendered = render(<EditorHarness supportsSkillReferences={true} skills={SKILLS} />);
 
     const editable = typeIntoEditor(rendered.container, "$");
 
@@ -1375,14 +1130,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("closes the skill menu when pasting plain text", async () => {
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        supportsSkillReferences={true}
-        skills={SKILLS}
-      />,
-    );
+    const rendered = render(<EditorHarness supportsSkillReferences={true} skills={SKILLS} />);
 
     typeIntoEditor(rendered.container, "$");
 
@@ -1401,9 +1149,7 @@ describe("AgentChatComposerEditor", () => {
 
   test("selects a slash command from pointer down without submitting the message", async () => {
     const onSend = mock(() => {});
-    const rendered = render(
-      <EditorHarness slashCommands={COMMANDS} slashCommandsError={null} onSend={onSend} />,
-    );
+    const rendered = render(<EditorHarness onSend={onSend} />);
 
     typeIntoEditor(rendered.container, "/");
 
@@ -1422,7 +1168,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("keeps slash autocomplete open through the keyup after typing slash", async () => {
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
 
     const editable = typeIntoEditor(rendered.container, "/");
     fireEvent.keyUp(editable, { key: "/" });
@@ -1433,7 +1179,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("preserves plain text typing order across rerenders", async () => {
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
 
     typeIntoEditor(rendered.container, "a");
     typeIntoEditor(rendered.container, "ab");
@@ -1446,7 +1192,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("keeps text that replaces a select-all of the empty editor", async () => {
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
     const editorRoot = getEditorRoot(rendered.container);
 
     // A select-all from outside the key handler, then typing, replaces every child of the editor.
@@ -1461,21 +1207,11 @@ describe("AgentChatComposerEditor", () => {
   test("edits the latest draft supplied by a parent rerender", async () => {
     const onDraftChange = mock((_draft: AgentChatComposerDraft) => {});
     const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        draft={createComposerDraft("before")}
-        onDraftChange={onDraftChange}
-      />,
+      <EditorHarness draft={createComposerDraft("before")} onDraftChange={onDraftChange} />,
     );
 
     rendered.rerender(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        draft={createComposerDraft("after")}
-        onDraftChange={onDraftChange}
-      />,
+      <EditorHarness draft={createComposerDraft("after")} onDraftChange={onDraftChange} />,
     );
     await expectComposerText(rendered.container, "after");
 
@@ -1493,12 +1229,7 @@ describe("AgentChatComposerEditor", () => {
   test("composes sequential local edits before the parent commits", async () => {
     const onDraftChange = mock((_draft: AgentChatComposerDraft) => {});
     const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        draft={createComposerDraft("hello")}
-        onDraftChange={onDraftChange}
-      />,
+      <EditorHarness draft={createComposerDraft("hello")} onDraftChange={onDraftChange} />,
     );
     await expectComposerText(rendered.container, "hello");
 
@@ -1519,43 +1250,34 @@ describe("AgentChatComposerEditor", () => {
       segments: [createTextSegment("hello", "text-1")],
       attachments: [],
     };
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        initialDraft={initialDraft}
-      />,
-    );
+    const rendered = render(<EditorHarness initialDraft={initialDraft} />);
 
     await expectComposerText(rendered.container, "hello");
-    renderMockEditableTextContent.mockClear();
+    selectionSpies.renderEditableTextContent.mockClear();
 
     rendered.rerender(
       <EditorHarness
-        slashCommands={COMMANDS}
         slashCommandsError="Slash commands unavailable."
         initialDraft={initialDraft}
       />,
     );
 
-    expect(renderMockEditableTextContent).not.toHaveBeenCalled();
-    expect(rendered.container.querySelector("[data-composer-content-root]")?.textContent).toBe(
-      "hello",
-    );
+    expect(selectionSpies.renderEditableTextContent).not.toHaveBeenCalled();
+    expect(rendered.container.querySelector("[data-composer-editor]")?.textContent).toBe("hello");
   });
 
   test("does not build replacement markup when typed text syncs in place", async () => {
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
 
-    renderMockEditableTextContent.mockClear();
+    selectionSpies.renderEditableTextContent.mockClear();
     typeIntoEditor(rendered.container, "hello");
 
     await expectComposerText(rendered.container, "hello");
-    expect(renderMockEditableTextContent).not.toHaveBeenCalled();
+    expect(selectionSpies.renderEditableTextContent).not.toHaveBeenCalled();
   });
 
   test("pastes website content as raw text", async () => {
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
 
     typeIntoEditor(rendered.container, "hello ");
 
@@ -1568,7 +1290,7 @@ describe("AgentChatComposerEditor", () => {
 
     await expectComposerText(rendered.container, "hello bold words");
 
-    const contentRoot = rendered.container.querySelector("[data-composer-content-root]");
+    const contentRoot = rendered.container.querySelector("[data-composer-editor]");
     expect(contentRoot?.querySelector("strong")).toBeNull();
     expect(screen.getByTestId("draft-state").textContent).toContain("hello bold words");
   });
@@ -1579,12 +1301,7 @@ describe("AgentChatComposerEditor", () => {
     const second = new File(["image-2"], "two.jpg", { type: "image/jpeg" });
     const duplicate = new File(["image-1"], "one.png", { type: "image/png", lastModified: 2 });
     const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        initialDraft={createComposerDraft("keep this")}
-        onAddFiles={onAddFiles}
-      />,
+      <EditorHarness initialDraft={createComposerDraft("keep this")} onAddFiles={onAddFiles} />,
     );
 
     const editorRoot = selectComposerContentRange(rendered.container);
@@ -1609,9 +1326,7 @@ describe("AgentChatComposerEditor", () => {
   test("falls back to clipboard files when clipboard items omit pasted images", async () => {
     const onAddFiles = mock(() => {});
     const image = new File(["image"], "fallback.png", { type: "image/png" });
-    const rendered = render(
-      <EditorHarness slashCommands={COMMANDS} slashCommandsError={null} onAddFiles={onAddFiles} />,
-    );
+    const rendered = render(<EditorHarness onAddFiles={onAddFiles} />);
 
     fireEvent.paste(getEditorRoot(rendered.container), {
       clipboardData: createClipboardData({
@@ -1627,7 +1342,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("replaces a full composer selection with pasted plain text", async () => {
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
 
     typeIntoEditor(rendered.container, "existing content");
     const editorRoot = selectComposerContentRange(rendered.container);
@@ -1645,9 +1360,7 @@ describe("AgentChatComposerEditor", () => {
 
   test("ignores unsupported file-only clipboard payloads without clearing the composer", async () => {
     const onAddFiles = mock(() => {});
-    const rendered = render(
-      <EditorHarness slashCommands={COMMANDS} slashCommandsError={null} onAddFiles={onAddFiles} />,
-    );
+    const rendered = render(<EditorHarness onAddFiles={onAddFiles} />);
 
     typeIntoEditor(rendered.container, "keep this");
     selectComposerContentRange(rendered.container);
@@ -1666,13 +1379,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("blocks html-only paste payloads without mutating the composer draft", async () => {
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        initialDraft={createComposerDraft("keep this")}
-      />,
-    );
+    const rendered = render(<EditorHarness initialDraft={createComposerDraft("keep this")} />);
 
     const editorRoot = getEditorRoot(rendered.container);
     const pasteEvent = new Event("paste", {
@@ -1699,8 +1406,6 @@ describe("AgentChatComposerEditor", () => {
     const onAddFiles = mock(() => {});
     const rendered = render(
       <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
         initialDraft={createComposerDraft("keep this")}
         disabled
         onAddFiles={onAddFiles}
@@ -1731,8 +1436,6 @@ describe("AgentChatComposerEditor", () => {
   test("replaces selections spanning a file chip with normalized plain text", async () => {
     const rendered = render(
       <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
         initialDraft={{
           segments: [
             createTextSegment("before ", "text-before"),
@@ -1759,8 +1462,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("repairs shell-level paste selection so the inserted text stays at the remembered caret", async () => {
-    resetSelectionMocks();
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
 
     const editable = typeIntoEditor(rendered.container, "hello");
     fireEvent.keyUp(editable, { key: "o" });
@@ -1775,7 +1477,7 @@ describe("AgentChatComposerEditor", () => {
 
     await expectComposerText(rendered.container, "hello!");
     expect(screen.getByTestId("draft-state").textContent).toContain("hello!");
-    expect(setCaretOffsetWithinElementMock).toHaveBeenCalledWith(editable, 5);
+    expect(selectionSpies.setCaretOffsetWithinElement).toHaveBeenCalledWith(editable, 5);
   });
 
   test("selects the full composer content with the select-all shortcut", () => {
@@ -1788,7 +1490,7 @@ describe("AgentChatComposerEditor", () => {
     globalThis.getSelection = () => selection;
 
     try {
-      const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+      const rendered = render(<EditorHarness />);
       typeIntoEditor(rendered.container, "hello");
       fireEvent.keyDown(getEditorRoot(rendered.container), {
         key: "a",
@@ -1796,9 +1498,6 @@ describe("AgentChatComposerEditor", () => {
       });
 
       expect(selection.rangeCount).toBe(1);
-      if (selection.rangeCount === 0) {
-        throw new Error("Expected active selection range");
-      }
       const selectedRange = selection.getRangeAt(0);
       expect(selectedRange.toString()).toContain("hello");
     } finally {
@@ -1807,7 +1506,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("does not open slash autocomplete when slash is typed after normal text", async () => {
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
 
     const editable = typeIntoEditor(rendered.container, "hello /");
     fireEvent.keyUp(editable, { key: "/" });
@@ -1821,13 +1520,7 @@ describe("AgentChatComposerEditor", () => {
     const searchFiles = mock(async () => {
       throw new Error("File search unavailable.");
     });
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={searchFiles}
-      />,
-    );
+    const rendered = render(<EditorHarness searchFiles={searchFiles} />);
 
     await typeFileQuery(rendered.container, "@");
 
@@ -1838,13 +1531,7 @@ describe("AgentChatComposerEditor", () => {
 
   test("shows a file-search empty state when no matches are returned", async () => {
     const searchFiles = mock(async () => []);
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={searchFiles}
-      />,
-    );
+    const rendered = render(<EditorHarness searchFiles={searchFiles} />);
 
     await typeFileQuery(rendered.container, "@missing");
 
@@ -1866,13 +1553,7 @@ describe("AgentChatComposerEditor", () => {
       }
       return Promise.resolve([]);
     });
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={searchFiles}
-      />,
-    );
+    const rendered = render(<EditorHarness searchFiles={searchFiles} />);
 
     await typeFileQuery(rendered.container, "@a");
     await waitFor(() => {
@@ -1901,14 +1582,7 @@ describe("AgentChatComposerEditor", () => {
   test("selects a file reference without submitting the message", async () => {
     const onSend = mock(() => {});
     const searchFiles = mock(async () => [buildFileSearchResult()]);
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={searchFiles}
-        onSend={onSend}
-      />,
-    );
+    const rendered = render(<EditorHarness searchFiles={searchFiles} onSend={onSend} />);
 
     const editable = await typeFileQuery(rendered.container, "check @");
     await waitFor(() => {
@@ -1926,14 +1600,7 @@ describe("AgentChatComposerEditor", () => {
   test("selects a file reference from pointer down without submitting the message", async () => {
     const onSend = mock(() => {});
     const searchFiles = mock(async () => [buildFileSearchResult()]);
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={searchFiles}
-        onSend={onSend}
-      />,
-    );
+    const rendered = render(<EditorHarness searchFiles={searchFiles} onSend={onSend} />);
 
     await typeFileQuery(rendered.container, "check @");
 
@@ -1952,8 +1619,6 @@ describe("AgentChatComposerEditor", () => {
   test("shows subagents in the @ menu alongside files", async () => {
     const rendered = render(
       <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
         supportsSubagentReferences={true}
         subagents={SUBAGENTS}
         searchFiles={async () => [buildFileSearchResult()]}
@@ -1973,8 +1638,6 @@ describe("AgentChatComposerEditor", () => {
     const searchFiles = mock(async () => [buildFileSearchResult()]);
     const rendered = render(
       <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
         supportsSubagentReferences={true}
         subagents={[SUBAGENT_REVIEWER]}
         searchFiles={searchFiles}
@@ -2002,8 +1665,6 @@ describe("AgentChatComposerEditor", () => {
     const searchFiles = mock(async () => [buildFileSearchResult()]);
     const rendered = render(
       <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
         supportsFileSearch={false}
         supportsSubagentReferences={true}
         subagents={[SUBAGENT_REVIEWER]}
@@ -2043,8 +1704,6 @@ describe("AgentChatComposerEditor", () => {
       const leadingSegmentId = `${scenario.name}-leading-text`;
       const rendered = render(
         <EditorHarness
-          slashCommands={COMMANDS}
-          slashCommandsError={null}
           initialDraft={{
             segments: [
               createTextSegment("", leadingSegmentId),
@@ -2076,14 +1735,11 @@ describe("AgentChatComposerEditor", () => {
       }
       fireEvent.input(requireClosestHTMLElement(leadingEditable, '[contenteditable="true"]'));
 
-      await waitFor(
-        () => {
-          const composerRoot = rendered.container.querySelector("[data-composer-content-root]");
-          expect(composerRoot?.textContent).toContain(`before ${scenario.name} `);
-          expect(composerRoot?.textContent).toContain(scenario.visibleText);
-        },
-        { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-      );
+      await waitFor(() => {
+        const composerRoot = rendered.container.querySelector("[data-composer-editor]");
+        expect(composerRoot?.textContent).toContain(`before ${scenario.name} `);
+        expect(composerRoot?.textContent).toContain(scenario.visibleText);
+      });
       if (scenario.name === "file") {
         await expectComposerText(rendered.container, "before file main.ts");
       }
@@ -2104,8 +1760,6 @@ describe("AgentChatComposerEditor", () => {
 
     const rendered = render(
       <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
         initialDraft={{
           segments: [
             createTextSegment("", "leading-text"),
@@ -2124,13 +1778,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("shows the full file path in a hover tooltip for composer file chips", async () => {
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={async () => [buildFileSearchResult()]}
-      />,
-    );
+    const rendered = render(<EditorHarness searchFiles={async () => [buildFileSearchResult()]} />);
 
     const editable = await typeFileQuery(rendered.container, "check @");
     await waitFor(() => {
@@ -2164,14 +1812,7 @@ describe("AgentChatComposerEditor", () => {
 
   test("does not open file autocomplete when the runtime does not support file search", async () => {
     const searchFiles = mock(async () => [buildFileSearchResult()]);
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        supportsFileSearch={false}
-        searchFiles={searchFiles}
-      />,
-    );
+    const rendered = render(<EditorHarness supportsFileSearch={false} searchFiles={searchFiles} />);
 
     await typeFileQuery(rendered.container, "@");
 
@@ -2182,19 +1823,17 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("keeps focus when backspace is pressed on an empty composer", () => {
-    resetSelectionMocks();
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
 
     const editable = typeIntoEditor(rendered.container, "");
     fireEvent.focus(editable);
     fireEvent.keyDown(editable, { key: "Backspace" });
 
-    expect(setCaretOffsetWithinElementMock).toHaveBeenCalledWith(editable, 0);
+    expect(selectionSpies.setCaretOffsetWithinElement).toHaveBeenCalledWith(editable, 0);
   });
 
   test("restores the placeholder after clearing a full composer selection with backspace", async () => {
-    resetSelectionMocks();
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
 
     typeIntoEditor(rendered.container, "hello");
     expect(screen.queryByText("Type a message")).toBeNull();
@@ -2205,14 +1844,13 @@ describe("AgentChatComposerEditor", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Type a message")).toBeDefined();
-      expect(rendered.container.querySelector("[data-composer-content-root]")?.textContent).toBe(
+      expect(rendered.container.querySelector("[data-composer-editor]")?.textContent).toBe(
         "\u200B",
       );
     });
   });
 
   test("preserves staged attachments when clearing a full composer selection", async () => {
-    resetSelectionMocks();
     const observedDrafts: AgentChatComposerDraft[] = [];
     const initialDraft: AgentChatComposerDraft = {
       segments: createComposerDraft("hello").segments,
@@ -2229,12 +1867,7 @@ describe("AgentChatComposerEditor", () => {
       ],
     };
     const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        draft={initialDraft}
-        onDraftChange={(draft) => observedDrafts.push(draft)}
-      />,
+      <EditorHarness draft={initialDraft} onDraftChange={(draft) => observedDrafts.push(draft)} />,
     );
 
     selectAllComposerContents(rendered.container);
@@ -2254,14 +1887,8 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("stays operable after clearing a full selection and remounting another session", async () => {
-    resetSelectionMocks();
     const rendered = render(
-      <EditorHarness
-        key="session-a"
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        initialDraft={createComposerDraft("hello")}
-      />,
+      <EditorHarness key="session-a" initialDraft={createComposerDraft("hello")} />,
     );
 
     selectAllComposerContents(rendered.container);
@@ -2274,12 +1901,7 @@ describe("AgentChatComposerEditor", () => {
 
     expect(() => {
       rendered.rerender(
-        <EditorHarness
-          key="session-b"
-          slashCommands={COMMANDS}
-          slashCommandsError={null}
-          initialDraft={createComposerDraft("next")}
-        />,
+        <EditorHarness key="session-b" initialDraft={createComposerDraft("next")} />,
       );
     }).not.toThrow();
 
@@ -2287,47 +1909,17 @@ describe("AgentChatComposerEditor", () => {
 
     await waitFor(() => {
       expect(screen.queryByText("Type a message")).toBeNull();
-      expect(rendered.container.querySelector("[data-composer-content-root]")?.textContent).toBe(
+      expect(rendered.container.querySelector("[data-composer-editor]")?.textContent).toBe(
         "next session",
       );
     });
   });
 
-  test("inserts a newline on the first shift-enter", async () => {
-    resetSelectionMocks();
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
-
-    const editable = typeIntoEditor(rendered.container, "hello");
-    fireEvent.keyDown(editable, { key: "Enter", shiftKey: true });
-
-    await expectComposerText(rendered.container, "hello\n");
-  });
-
-  test("inserts a newline from beforeinput line-break events", async () => {
-    resetSelectionMocks();
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
-
-    const editable = typeIntoEditor(rendered.container, "hello");
-    fireEvent.keyDown(editable, { key: "Enter", shiftKey: true });
-    fireEvent(
-      editable,
-      new InputEvent("beforeinput", {
-        bubbles: true,
-        cancelable: true,
-        inputType: "insertLineBreak",
-        data: null,
-      }),
-    );
-
-    await expectComposerText(rendered.container, "hello\n");
-  });
-
   test("falls back to the last known caret offset when shift-enter keydown loses selection", async () => {
-    resetSelectionMocks();
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
 
     const editable = typeIntoEditor(rendered.container, "hello");
-    getCaretOffsetWithinElementMock
+    selectionSpies.getCaretOffsetWithinElement
       .mockImplementationOnce(() => 5)
       .mockImplementationOnce(() => null);
 
@@ -2337,14 +1929,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("repairs the first shift-enter when selection is collapsed on the editor root", async () => {
-    resetSelectionMocks();
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        initialDraft={createComposerDraft("hello")}
-      />,
-    );
+    const rendered = render(<EditorHarness initialDraft={createComposerDraft("hello")} />);
 
     const editorRoot = collapseSelectionOnEditorRoot(rendered.container);
     fireEvent.keyDown(editorRoot, { key: "Enter", shiftKey: true });
@@ -2353,34 +1938,29 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("anchors the trailing blank line after shift-enter with normal line geometry", async () => {
-    resetSelectionMocks();
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
 
     const editable = typeIntoEditor(rendered.container, "hello");
     fireEvent.keyDown(editable, { key: "Enter", shiftKey: true });
 
-    await waitFor(
-      () => {
-        const textSegment = getLastTextSegment(rendered.container);
-        expect(textSegment.textContent).toBe("hello\n\u200B");
-        expect(textSegment.className).toContain("after:inline-block");
-        expect(textSegment.className).toContain("after:h-6");
-        expect(textSegment.className).toContain("after:w-px");
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      const textSegment = getLastTextSegment(rendered.container);
+      expect(textSegment.textContent).toBe("hello\n\u200B");
+      expect(textSegment.className).toContain("after:inline-block");
+      expect(textSegment.className).toContain("after:h-6");
+      expect(textSegment.className).toContain("after:w-px");
+    });
   });
 
   test("removes a shift-enter trailing blank line with one backspace", async () => {
-    resetSelectionMocks();
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
 
     const editable = typeIntoEditor(rendered.container, "hello");
     fireEvent.keyDown(editable, { key: "Enter", shiftKey: true });
 
     await expectComposerText(rendered.container, "hello\n");
     const textSegment = getLastTextSegment(rendered.container);
-    setCaretOffsetWithinElementMock(textSegment, 6);
+    selectionModule.setCaretOffsetWithinElement(textSegment, 6);
     fireEvent.keyDown(getEditorRoot(rendered.container), { key: "Backspace" });
 
     await expectComposerText(rendered.container, "hello");
@@ -2388,8 +1968,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("removes current line text with command backspace without adding an extra row", async () => {
-    resetSelectionMocks();
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
 
     const editable = typeIntoEditor(rendered.container, "hello");
     fireEvent.keyDown(editable, { key: "Enter", shiftKey: true });
@@ -2405,8 +1984,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("removes selected current-line text without adding an extra row", async () => {
-    resetSelectionMocks();
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = render(<EditorHarness />);
 
     const editable = typeIntoEditor(rendered.container, "hello");
     fireEvent.keyDown(editable, { key: "Enter", shiftKey: true });
@@ -2423,37 +2001,22 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("renders empty trailing text segments as inline blocks for caret placement after slash chips", async () => {
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = await renderWithSlashChip();
 
-    const editable = typeIntoEditor(rendered.container, "/");
-    fireEvent.keyUp(editable, { key: "/" });
-    await waitFor(
-      () => {
-        expect(screen.getByRole("option", { name: /compact the current session/i })).toBeDefined();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
-    fireEvent.keyDown(editable, { key: "Enter" });
-
-    await waitFor(
-      () => {
-        expect(rendered.container.querySelector("[data-chip-segment-id]")).toBeTruthy();
-        const editables = Array.from(rendered.container.querySelectorAll("[data-text-segment-id]"));
-        expect(editables).toHaveLength(2);
-        const trailingEditable = editables.at(-1);
-        expect(trailingEditable?.className).toContain("inline-block");
-        expect(trailingEditable?.className).toContain("min-w-[1px]");
-        expect(trailingEditable?.textContent).toBe("");
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      expect(rendered.container.querySelector("[data-chip-segment-id]")).toBeTruthy();
+      const editables = Array.from(rendered.container.querySelectorAll("[data-text-segment-id]"));
+      expect(editables).toHaveLength(2);
+      const trailingEditable = editables.at(-1);
+      expect(trailingEditable?.className).toContain("inline-block");
+      expect(trailingEditable?.className).toContain("min-w-[1px]");
+      expect(trailingEditable?.textContent).toBe("");
+    });
   });
 
   test("keeps the goal chip and the caret in place while text after it changes", async () => {
     const rendered = render(
       <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
         initialDraft={{
           segments: [
             createTextSegment(""),
@@ -2467,155 +2030,44 @@ describe("AgentChatComposerEditor", () => {
     const chip = rendered.container.querySelector("[data-chip-segment-id]");
     expect(chip?.textContent).toBe("Goal");
 
-    const trailing = getLastTextSegment(rendered.container);
-    if (!(trailing instanceof HTMLElement)) throw new Error("Expected trailing text segment");
-    renderMockEditableTextContent.mockClear();
-    trailing.textContent = " ship it";
-    const textNode = trailing.firstChild;
-    if (textNode) {
-      const range = document.createRange();
-      range.setStart(textNode, trailing.textContent.length);
-      range.collapse(true);
-      globalThis.getSelection()?.removeAllRanges();
-      globalThis.getSelection()?.addRange(range);
-    }
-    fireEvent.input(trailing);
+    selectionSpies.renderEditableTextContent.mockClear();
+    typeIntoEditor(rendered.container, " ship it");
 
     await expectComposerText(rendered.container, "Goal ship it");
     // A rebuilt editor moves the visible caret to the line start.
     expect(rendered.container.querySelector("[data-chip-segment-id]")).toBe(chip);
-    expect(renderMockEditableTextContent).not.toHaveBeenCalled();
+    expect(selectionSpies.renderEditableTextContent).not.toHaveBeenCalled();
   });
 
   test("does not replace the trailing text segment after typing after a slash chip", async () => {
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
-
-    const editable = typeIntoEditor(rendered.container, "/");
-    await waitFor(
-      () => {
-        expect(screen.getByRole("option", { name: /compact the current session/i })).toBeDefined();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
-    fireEvent.keyDown(editable, { key: "Enter" });
-
-    await waitFor(
-      () => {
-        expect(rendered.container.querySelector("[data-chip-segment-id]")?.textContent).toContain(
-          "/compact",
-        );
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    const rendered = await renderWithSlashChip();
 
     const originalTrailingEditable = getLastTextSegment(rendered.container);
-    if (!(originalTrailingEditable instanceof HTMLElement)) {
-      throw new Error("Expected trailing editable text segment");
-    }
+    typeIntoEditor(rendered.container, " after");
 
-    originalTrailingEditable.textContent = " after";
-    const textNode = originalTrailingEditable.firstChild;
-    if (textNode) {
-      const range = document.createRange();
-      range.setStart(textNode, originalTrailingEditable.textContent.length);
-      range.collapse(true);
-      const selection = globalThis.getSelection?.();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-
-    fireEvent.input(originalTrailingEditable);
-
-    await waitFor(
-      () => {
-        const updatedTrailingEditable = getLastTextSegment(rendered.container);
-        expect(updatedTrailingEditable).toBe(originalTrailingEditable);
-        expect(updatedTrailingEditable?.textContent).toBe(" after");
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      const updatedTrailingEditable = getLastTextSegment(rendered.container);
+      expect(updatedTrailingEditable).toBe(originalTrailingEditable);
+      expect(updatedTrailingEditable?.textContent).toBe(" after");
+    });
   });
 
   test("does not refocus the caret on printable keyup after a slash chip when selection is transiently on the root", async () => {
-    resetSelectionMocks();
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
+    const rendered = await renderWithSlashChip();
 
-    const editable = typeIntoEditor(rendered.container, "/");
-    await waitFor(
-      () => {
-        expect(screen.getByRole("option", { name: /compact the current session/i })).toBeDefined();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
-    fireEvent.keyDown(editable, { key: "Enter" });
+    typeIntoEditor(rendered.container, "a");
 
-    await waitFor(
-      () => {
-        expect(rendered.container.querySelector("[data-chip-segment-id]")?.textContent).toContain(
-          "/compact",
-        );
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
-
-    const trailingEditable = getLastTextSegment(rendered.container);
-    if (!(trailingEditable instanceof HTMLElement)) {
-      throw new Error("Expected trailing editable text segment");
-    }
-
-    trailingEditable.textContent = "a";
-    const textNode = trailingEditable.firstChild;
-    if (textNode) {
-      const range = document.createRange();
-      range.setStart(textNode, 1);
-      range.collapse(true);
-      const selection = globalThis.getSelection?.();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-    fireEvent.input(trailingEditable);
-
-    setCaretOffsetWithinElementMock.mockClear();
-    const editorRoot = getEditorRoot(rendered.container);
-    const collapsedRange = document.createRange();
-    collapsedRange.setStart(editorRoot, 0);
-    collapsedRange.collapse(true);
-    const collapsedSelection = globalThis.getSelection?.();
-    collapsedSelection?.removeAllRanges();
-    collapsedSelection?.addRange(collapsedRange);
+    selectionSpies.setCaretOffsetWithinElement.mockClear();
+    const editorRoot = collapseSelectionOnEditorRoot(rendered.container);
 
     fireEvent.keyUp(editorRoot, { key: "a" });
 
-    expect(setCaretOffsetWithinElementMock).not.toHaveBeenCalled();
+    expect(selectionSpies.setCaretOffsetWithinElement).not.toHaveBeenCalled();
     expect(screen.queryByRole("option", { name: /compact the current session/i })).toBeNull();
   });
 
   test("keeps an empty caret position after a file chip when the browser adds a placeholder", async () => {
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={async () => [buildFileSearchResult()]}
-      />,
-    );
-
-    const editable = await typeFileQuery(rendered.container, "@");
-    await waitFor(
-      () => {
-        expect(screen.getByRole("option", { name: /main.ts/i })).toBeDefined();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
-    fireEvent.keyDown(editable, { key: "Enter" });
-
-    await waitFor(
-      () => {
-        expect(rendered.container.querySelector("[data-chip-segment-id]")?.textContent).toContain(
-          "main.ts",
-        );
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    const rendered = await renderWithFileChip();
 
     const textSegments = getTextSegments(rendered.container);
     expect(textSegments).toHaveLength(2);
@@ -2626,177 +2078,72 @@ describe("AgentChatComposerEditor", () => {
     trailingEditable.append(document.createElement("br"));
     fireEvent.input(getEditorRoot(rendered.container));
 
-    await waitFor(
-      () => {
-        const updatedTrailingEditable = getLastTextSegment(rendered.container);
-        expect(updatedTrailingEditable.textContent).toBe("");
-        expect(updatedTrailingEditable.childNodes).toHaveLength(0);
-        expect(updatedTrailingEditable.className).toContain("inline-block");
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      const updatedTrailingEditable = getLastTextSegment(rendered.container);
+      expect(updatedTrailingEditable.textContent).toBe("");
+      expect(updatedTrailingEditable.childNodes).toHaveLength(0);
+      expect(updatedTrailingEditable.className).toContain("inline-block");
+    });
   });
 
   test("keeps shift-enter newlines after file chips in normal inline flow", async () => {
-    resetSelectionMocks();
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={async () => [buildFileSearchResult()]}
-      />,
-    );
-
-    const editable = await typeFileQuery(rendered.container, "@");
-    await waitFor(
-      () => {
-        expect(screen.getByRole("option", { name: /main.ts/i })).toBeDefined();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
-    fireEvent.keyDown(editable, { key: "Enter" });
-
-    await waitFor(
-      () => {
-        expect(rendered.container.querySelector("[data-chip-segment-id]")?.textContent).toContain(
-          "main.ts",
-        );
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    const rendered = await renderWithFileChip();
 
     const trailingEditable = getLastTextSegment(rendered.container);
-    if (!(trailingEditable instanceof HTMLElement)) {
-      throw new Error("Expected trailing editable text segment");
-    }
 
     fireEvent.keyDown(trailingEditable, { key: "Enter", shiftKey: true });
 
-    await waitFor(
-      () => {
-        const updatedTrailingEditable = getLastTextSegment(rendered.container);
-        expect(updatedTrailingEditable).toBeInstanceOf(HTMLElement);
-        expect(updatedTrailingEditable.textContent).toBe("\n\u200B");
-        const classNames = updatedTrailingEditable.className.split(/\s+/);
-        expect(classNames).toContain("inline");
-        expect(classNames).not.toContain("inline-block");
-        expect(classNames).not.toContain("min-w-[1px]");
-        expect(classNames).toContain("after:w-px");
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      const updatedTrailingEditable = getLastTextSegment(rendered.container);
+      expect(updatedTrailingEditable.textContent).toBe("\n\u200B");
+      const classNames = updatedTrailingEditable.className.split(/\s+/);
+      expect(classNames).toContain("inline");
+      expect(classNames).not.toContain("inline-block");
+      expect(classNames).not.toContain("min-w-[1px]");
+      expect(classNames).toContain("after:w-px");
+    });
   });
 
   test("removes a shift-enter trailing blank line after file chips with one backspace", async () => {
-    resetSelectionMocks();
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={async () => [buildFileSearchResult()]}
-      />,
-    );
-
-    const editable = await typeFileQuery(rendered.container, "@");
-    await waitFor(
-      () => {
-        expect(screen.getByRole("option", { name: /main.ts/i })).toBeDefined();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
-    fireEvent.keyDown(editable, { key: "Enter" });
-
-    await waitFor(
-      () => {
-        expect(rendered.container.querySelector("[data-chip-segment-id]")?.textContent).toContain(
-          "main.ts",
-        );
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    const rendered = await renderWithFileChip();
 
     const trailingEditable = getLastTextSegment(rendered.container);
-    if (!(trailingEditable instanceof HTMLElement)) {
-      throw new Error("Expected trailing editable text segment");
-    }
 
     fireEvent.keyDown(trailingEditable, { key: "Enter", shiftKey: true });
-    await waitFor(
-      () => {
-        const updatedTrailingEditable = getLastTextSegment(rendered.container);
-        expect(updatedTrailingEditable.textContent).toBe("\n\u200B");
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      const updatedTrailingEditable = getLastTextSegment(rendered.container);
+      expect(updatedTrailingEditable.textContent).toBe("\n\u200B");
+    });
 
     const lineBreakEditable = getLastTextSegment(rendered.container);
-    if (!(lineBreakEditable instanceof HTMLElement)) {
-      throw new Error("Expected trailing editable text segment after line break");
-    }
-    setCaretOffsetWithinElementMock(lineBreakEditable, 1);
+    selectionModule.setCaretOffsetWithinElement(lineBreakEditable, 1);
     fireEvent.keyDown(getEditorRoot(rendered.container), { key: "Backspace" });
 
-    await waitFor(
-      () => {
-        const updatedTrailingEditable = getLastTextSegment(rendered.container);
-        expect(updatedTrailingEditable).toBeInstanceOf(HTMLElement);
-        expect(updatedTrailingEditable.textContent).toBe("");
-        expect(updatedTrailingEditable.className).toContain("inline-block");
-        expect(updatedTrailingEditable.className).not.toContain("after:w-px");
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      const updatedTrailingEditable = getLastTextSegment(rendered.container);
+      expect(updatedTrailingEditable.textContent).toBe("");
+      expect(updatedTrailingEditable.className).toContain("inline-block");
+      expect(updatedTrailingEditable.className).not.toContain("after:w-px");
+    });
   });
 
   test("removes current line text after file chips with command backspace without adding an extra row", async () => {
-    resetSelectionMocks();
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={async () => [buildFileSearchResult()]}
-      />,
-    );
-
-    const editable = await typeFileQuery(rendered.container, "@");
-    await waitFor(
-      () => {
-        expect(screen.getByRole("option", { name: /main.ts/i })).toBeDefined();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
-    fireEvent.keyDown(editable, { key: "Enter" });
-
-    await waitFor(
-      () => {
-        expect(rendered.container.querySelector("[data-chip-segment-id]")?.textContent).toContain(
-          "main.ts",
-        );
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    const rendered = await renderWithFileChip();
 
     typeIntoEditor(rendered.container, "\nworld");
     fireEvent.keyDown(getEditorRoot(rendered.container), { key: "Backspace", metaKey: true });
 
-    await waitFor(
-      () => {
-        const updatedTrailingEditable = getLastTextSegment(rendered.container);
-        expect(updatedTrailingEditable).toBeInstanceOf(HTMLElement);
-        expect(updatedTrailingEditable.textContent).toBe("\n\u200B");
-        expect(updatedTrailingEditable.className).toContain("after:w-px");
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      const updatedTrailingEditable = getLastTextSegment(rendered.container);
+      expect(updatedTrailingEditable.textContent).toBe("\n\u200B");
+      expect(updatedTrailingEditable.className).toContain("after:w-px");
+    });
   });
 
   test("removes a current line containing a file reference with command backspace", async () => {
-    resetSelectionMocks();
     const file = buildFileSearchResult({ path: "src/main.ts", name: "main.ts" });
     const rendered = render(
       <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
         initialDraft={{
           segments: [
             createTextSegment("hello\n", "text-before"),
@@ -2812,7 +2159,7 @@ describe("AgentChatComposerEditor", () => {
     if (!(trailingEditable instanceof HTMLElement)) {
       throw new Error("Expected trailing editable text segment");
     }
-    setCaretOffsetWithinElementMock(trailingEditable, 5);
+    selectionModule.setCaretOffsetWithinElement(trailingEditable, 5);
     fireEvent.keyDown(getEditorRoot(rendered.container), { key: "Backspace", metaKey: true });
 
     await expectComposerText(rendered.container, "hello\n");
@@ -2823,55 +2170,23 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("removes selected current-line text after file chips without adding an extra row", async () => {
-    resetSelectionMocks();
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={async () => [buildFileSearchResult()]}
-      />,
-    );
-
-    const editable = await typeFileQuery(rendered.container, "@");
-    await waitFor(
-      () => {
-        expect(screen.getByRole("option", { name: /main.ts/i })).toBeDefined();
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
-    fireEvent.keyDown(editable, { key: "Enter" });
-
-    await waitFor(
-      () => {
-        expect(rendered.container.querySelector("[data-chip-segment-id]")?.textContent).toContain(
-          "main.ts",
-        );
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    const rendered = await renderWithFileChip();
 
     const trailingEditable = typeIntoEditor(rendered.container, "\nworld");
     selectTextSegmentRange(trailingEditable, 1, 6);
     fireEvent.keyDown(getEditorRoot(rendered.container), { key: "Backspace" });
 
-    await waitFor(
-      () => {
-        const updatedTrailingEditable = getLastTextSegment(rendered.container);
-        expect(updatedTrailingEditable).toBeInstanceOf(HTMLElement);
-        expect(updatedTrailingEditable.textContent).toBe("\n\u200B");
-        expect(updatedTrailingEditable.className).toContain("after:w-px");
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
+    await waitFor(() => {
+      const updatedTrailingEditable = getLastTextSegment(rendered.container);
+      expect(updatedTrailingEditable.textContent).toBe("\n\u200B");
+      expect(updatedTrailingEditable.className).toContain("after:w-px");
+    });
   });
 
   test("removes a selected line containing a file reference without adding an extra row", async () => {
-    resetSelectionMocks();
     const file = buildFileSearchResult({ path: "src/main.ts", name: "main.ts" });
     const rendered = render(
       <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
         initialDraft={{
           segments: [
             createTextSegment("hello\n", "text-before"),
@@ -2894,19 +2209,7 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("switches the trailing text segment back to inline after typing after a file chip", async () => {
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={async () => [buildFileSearchResult()]}
-      />,
-    );
-
-    const editable = await typeFileQuery(rendered.container, "@");
-    await waitFor(() => {
-      expect(screen.getByRole("option", { name: /main.ts/i })).toBeDefined();
-    });
-    fireEvent.keyDown(editable, { key: "Enter" });
+    const rendered = await renderWithFileChip();
 
     await waitFor(() => {
       const editables = Array.from(rendered.container.querySelectorAll("[data-text-segment-id]"));
@@ -2914,87 +2217,18 @@ describe("AgentChatComposerEditor", () => {
       expect(editables.at(-1)?.className).toContain("inline-block");
     });
 
-    const trailingEditable = getLastTextSegment(rendered.container);
-    if (!(trailingEditable instanceof HTMLElement)) {
-      throw new Error("Expected trailing editable text segment");
-    }
-
-    trailingEditable.textContent = " after";
-    const textNode = trailingEditable.firstChild;
-    if (textNode) {
-      const range = document.createRange();
-      range.setStart(textNode, trailingEditable.textContent.length);
-      range.collapse(true);
-      const selection = globalThis.getSelection?.();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-    fireEvent.input(requireClosestHTMLElement(trailingEditable, '[contenteditable="true"]'));
+    typeIntoEditor(rendered.container, " after");
 
     await waitFor(() => {
       const updatedTrailingEditable = getLastTextSegment(rendered.container);
-      expect(updatedTrailingEditable).toBeInstanceOf(HTMLElement);
       expect(updatedTrailingEditable.className).toContain("inline");
       expect(updatedTrailingEditable.className).not.toContain("inline-block");
       expect(updatedTrailingEditable.className).not.toContain("min-w-[1px]");
     });
   });
 
-  test("keeps typing in the trailing text segment after inserting a file chip", async () => {
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={async () => [buildFileSearchResult()]}
-      />,
-    );
-
-    const editable = await typeFileQuery(rendered.container, "check @");
-    await waitFor(() => {
-      expect(screen.getByRole("option", { name: /main.ts/i })).toBeDefined();
-    });
-    fireEvent.keyDown(editable, { key: "Enter" });
-
-    await waitFor(() => {
-      expect(rendered.container.querySelector("[data-chip-segment-id]")?.textContent).toContain(
-        "main.ts",
-      );
-    });
-
-    const trailingEditable = rendered.container.querySelectorAll("[data-text-segment-id]")[1];
-    if (!(trailingEditable instanceof HTMLElement)) {
-      throw new Error("Expected trailing editable text segment");
-    }
-
-    fireEvent.focus(trailingEditable);
-    trailingEditable.textContent = " after";
-    const textNode = trailingEditable.firstChild;
-    if (textNode) {
-      const range = document.createRange();
-      range.setStart(textNode, trailingEditable.textContent.length);
-      range.collapse(true);
-      const selection = globalThis.getSelection?.();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-    fireEvent.input(requireClosestHTMLElement(trailingEditable, '[contenteditable="true"]'));
-
-    await waitFor(() => {
-      const editorRoot = rendered.container.querySelector("[data-composer-content-root]");
-      expect(editorRoot?.textContent).toContain("check ");
-      expect(editorRoot?.textContent).toContain("main.ts");
-      expect(editorRoot?.textContent).toContain(" after");
-    });
-  });
-
   test("preserves the trailing text segment id after typing after a file chip", async () => {
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={async () => [buildFileSearchResult()]}
-      />,
-    );
+    const rendered = render(<EditorHarness searchFiles={async () => [buildFileSearchResult()]} />);
 
     const editable = await typeFileQuery(rendered.container, "check @");
     await waitFor(() => {
@@ -3015,19 +2249,7 @@ describe("AgentChatComposerEditor", () => {
     }
 
     const trailingSegmentId = originalTrailingEditable.dataset.textSegmentId;
-    originalTrailingEditable.textContent = " ";
-    const textNode = originalTrailingEditable.firstChild;
-    if (textNode) {
-      const range = document.createRange();
-      range.setStart(textNode, 1);
-      range.collapse(true);
-      const selection = globalThis.getSelection?.();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-    fireEvent.input(
-      requireClosestHTMLElement(originalTrailingEditable, '[contenteditable="true"]'),
-    );
+    typeIntoEditor(rendered.container, " ");
 
     await waitFor(() => {
       const updatedTrailingEditable =
@@ -3041,15 +2263,8 @@ describe("AgentChatComposerEditor", () => {
   });
 
   test("repairs root-collapsed selection after a file chip so continued typing stays trailing", async () => {
-    resetSelectionMocks();
     const searchFiles = mock(async () => [buildFileSearchResult()]);
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        searchFiles={searchFiles}
-      />,
-    );
+    const rendered = render(<EditorHarness searchFiles={searchFiles} />);
 
     await typeFileQuery(rendered.container, "check @");
     const fileButton = await screen.findByRole("option", { name: /main.ts/i });
@@ -3061,64 +2276,12 @@ describe("AgentChatComposerEditor", () => {
       );
     });
 
-    const trailingEditable = rendered.container.querySelectorAll("[data-text-segment-id]")[1];
-    if (!(trailingEditable instanceof HTMLElement)) {
-      throw new Error("Expected trailing editable text segment");
-    }
-
-    trailingEditable.textContent = "x";
-    const firstTextNode = trailingEditable.firstChild;
-    if (firstTextNode) {
-      const range = document.createRange();
-      range.setStart(firstTextNode, 1);
-      range.collapse(true);
-      const selection = globalThis.getSelection?.();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-    fireEvent.input(requireClosestHTMLElement(trailingEditable, '[contenteditable="true"]'));
-
-    const editorRoot = rendered.container.querySelector('[contenteditable="true"]');
-    if (!(editorRoot instanceof HTMLElement)) {
-      throw new Error("Expected composer editor root");
-    }
-
-    const collapsedRange = document.createRange();
-    collapsedRange.setStart(editorRoot, 0);
-    collapsedRange.collapse(true);
-    const collapsedSelection = globalThis.getSelection?.();
-    collapsedSelection?.removeAllRanges();
-    collapsedSelection?.addRange(collapsedRange);
-
-    const repairedTrailingEditable =
-      rendered.container.querySelectorAll("[data-text-segment-id]")[1];
-    if (!(repairedTrailingEditable instanceof HTMLElement)) {
-      throw new Error("Expected repaired trailing editable text segment");
-    }
-
-    fireEvent(
-      editorRoot,
-      new InputEvent("beforeinput", {
-        bubbles: true,
-        cancelable: true,
-        inputType: "insertText",
-        data: " then @AuthContext",
-      }),
-    );
-    repairedTrailingEditable.textContent = "x then @AuthContext";
-    const repairedTextNode = repairedTrailingEditable.firstChild;
-    if (repairedTextNode) {
-      const range = document.createRange();
-      range.setStart(repairedTextNode, repairedTrailingEditable.textContent.length);
-      range.collapse(true);
-      const selection = globalThis.getSelection?.();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-    fireEvent.input(editorRoot);
+    typeIntoEditor(rendered.container, "x");
+    collapseSelectionOnEditorRoot(rendered.container);
+    typeIntoEditor(rendered.container, "x then @AuthContext");
 
     await waitFor(() => {
-      const composerRoot = rendered.container.querySelector("[data-composer-content-root]");
+      const composerRoot = rendered.container.querySelector("[data-composer-editor]");
       expect(composerRoot?.textContent).toContain("check ");
       expect(composerRoot?.textContent).toContain("main.ts");
       expect(composerRoot?.textContent).toContain("x then @AuthContext");

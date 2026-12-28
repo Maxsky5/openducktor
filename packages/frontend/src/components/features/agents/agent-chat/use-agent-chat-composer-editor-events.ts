@@ -27,10 +27,7 @@ import {
 } from "./agent-chat-composer-editor-keydown";
 import { closeComposerAutocompleteMenus } from "./agent-chat-composer-menu-state";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
-import {
-  getComposerContentRoot,
-  replaceComposerSelectionWithText,
-} from "./agent-chat-composer-selection";
+import { replaceComposerSelectionWithText } from "./agent-chat-composer-selection";
 import {
   AUTOCOMPLETE_NAVIGATION_KEYS,
   type ReferenceMenuState,
@@ -109,29 +106,27 @@ const readPastedImageFiles = (clipboardData: DataTransfer): File[] => {
 };
 
 const selectComposerContents = (root: HTMLElement): boolean => {
-  const contentRoot = getComposerContentRoot(root);
-  const selection = root.ownerDocument.defaultView?.getSelection() ?? globalThis.getSelection?.();
-  if (!contentRoot || !selection) {
+  const selection = root.ownerDocument.getSelection();
+  if (!selection) {
     return false;
   }
 
   const range = root.ownerDocument.createRange();
-  range.selectNodeContents(contentRoot);
+  range.selectNodeContents(root);
   selection.removeAllRanges();
   selection.addRange(range);
   return true;
 };
 
 const isComposerContentFullySelected = (root: HTMLElement): boolean => {
-  const contentRoot = getComposerContentRoot(root);
-  const selection = root.ownerDocument.defaultView?.getSelection() ?? globalThis.getSelection?.();
-  if (!contentRoot || !selection || selection.rangeCount === 0 || selection.isCollapsed) {
+  const selection = root.ownerDocument.getSelection();
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
     return false;
   }
 
   const selectionRange = selection.getRangeAt(0);
   const fullRange = root.ownerDocument.createRange();
-  fullRange.selectNodeContents(contentRoot);
+  fullRange.selectNodeContents(root);
 
   return (
     selectionRange.compareBoundaryPoints(Range.START_TO_START, fullRange) === 0 &&

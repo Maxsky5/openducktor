@@ -28,11 +28,9 @@ export type AgentChatAttachmentPreviewState = {
   dialogOpen: boolean;
   setDialogOpen: (open: boolean) => void;
   resolvedPreviewSrc: string | null;
-  previewError: string | null;
   effectiveError: string | null;
   isResolvingPreview: boolean;
   previewable: boolean;
-  showResolvedPreview: boolean;
   requestPreviewOpen: () => string | null;
   markPreviewUnavailable: (failingSrc?: string) => void;
 };
@@ -127,11 +125,9 @@ export const useAgentChatAttachmentPreview = ({
     dialogOpen,
     setDialogOpen,
     resolvedPreviewSrc: previewError ? null : resolvedPreviewSrc,
-    previewError,
     effectiveError: externalError ?? previewError,
     isResolvingPreview,
     previewable,
-    showResolvedPreview,
     requestPreviewOpen,
     markPreviewUnavailable,
   };

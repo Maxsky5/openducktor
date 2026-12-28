@@ -144,7 +144,6 @@ export function AgentChatComposer({
     isInteractionEnabled,
     isReadOnly,
     draftScope,
-    accentColor: composerAccentColor,
     composerEditorRef,
     onComposerEditorInput,
   } = model;
@@ -185,8 +184,8 @@ export function AgentChatComposer({
     pendingSendBlockedReason,
     prediction,
   } = policy;
-  // A send clears the draft at once, so the user can write the next message while it runs.
   const attachmentAccept = composerFileInputAccept(policy, handoffSelection !== undefined);
+  // A send clears the draft at once, so the user can write the next message while it runs.
   const attachmentIntakeDisabled = !attachmentAccept || isComposerInputDisabled;
 
   const handleDraftChange = useCallback(
@@ -294,7 +293,6 @@ export function AgentChatComposer({
         isInteractionEnabled,
         isRuntimeLocked: model.modelPicker.selectionPolicy.kind === "runtime_locked",
       });
-  const closedModelPickerDisabledReason = null;
 
   const reportSendError = useCallback((failure: ComposerFailure): void => {
     toast.error(failure.title, { description: failure.message });
@@ -398,14 +396,12 @@ export function AgentChatComposer({
       attachmentAccept={attachmentAccept}
       attachmentErrors={attachmentErrors}
       attachmentIntakeDisabled={attachmentIntakeDisabled}
-      composerAccentColor={composerAccentColor}
       composerPlaceholder={placeholder}
       hasSlashAttachmentConflict={hasSlashAttachmentConflict}
       isComposerInputDisabled={isComposerInputDisabled}
       isSubmitting={isSubmitting}
       pendingSendBlockedReason={pendingSendBlockedReason}
       hardModelPickerReadOnlyReason={hardModelPickerReadOnlyReason}
-      closedModelPickerDisabledReason={closedModelPickerDisabledReason}
       sendDisabled={sendDisabled}
       onAddFiles={handleAddFiles}
       onDraftChange={handleDraftChange}
@@ -429,14 +425,12 @@ type AgentChatComposerFormViewProps = {
   attachmentAccept: string;
   attachmentErrors: Record<string, string>;
   attachmentIntakeDisabled: boolean;
-  composerAccentColor: string | undefined;
   composerPlaceholder: string;
   hasSlashAttachmentConflict: boolean;
   isComposerInputDisabled: boolean;
   isSubmitting: boolean;
   pendingSendBlockedReason: string | null;
   hardModelPickerReadOnlyReason: string | null;
-  closedModelPickerDisabledReason: string | null;
   sendDisabled: boolean;
   onAddFiles: (files: File[]) => void;
   onDraftChange: (draft: AgentChatComposerDraft) => void;
@@ -465,7 +459,6 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
   modelPicker,
   variantOptions,
   hardModelPickerReadOnlyReason,
-  closedModelPickerDisabledReason,
   onSelectAgent,
   onSelectVariant,
   contextUsage,
@@ -483,7 +476,6 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
   modelPicker: AgentChatComposerModel["modelPicker"];
   variantOptions: AgentChatComposerModel["variantOptions"];
   hardModelPickerReadOnlyReason: string | null;
-  closedModelPickerDisabledReason: string | null;
   onSelectAgent: AgentChatComposerModel["onSelectAgent"];
   onSelectVariant: AgentChatComposerModel["onSelectVariant"];
   contextUsage: AgentChatComposerModel["contextUsage"];
@@ -494,14 +486,13 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
 }): ReactElement {
   const modelTrigger = useRef<HTMLButtonElement>(null);
   const delegated = use(SideChatContext)?.kind === "delegated";
-  const shortcutDisabledReason = hardModelPickerReadOnlyReason ?? closedModelPickerDisabledReason;
   const shortcutOwner = useLocalShortcuts(
     modelTrigger,
     [
       {
         id: "session-model" as const,
         run: () => modelTrigger.current?.click(),
-        disabledReason: shortcutDisabledReason,
+        disabledReason: hardModelPickerReadOnlyReason,
       },
     ],
     "form",
@@ -539,7 +530,6 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
                 ? { kind: "read_only", reason: hardModelPickerReadOnlyReason }
                 : modelPicker.selectionPolicy
             }
-            closedTriggerDisabledReason={closedModelPickerDisabledReason}
             options={
               handoffSelection
                 ? {
@@ -586,7 +576,6 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
         <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-1">
           {contextUsage ? (
             <AgentContextUsageIndicator
-              className="min-w-0"
               totalTokens={contextUsage.totalTokens}
               contextWindow={contextUsage.contextWindow}
               {...(contextUsage.outputLimit !== undefined
@@ -636,7 +625,6 @@ function AgentChatComposerAttachments({
         {attachments.map((attachment) => (
           <AgentChatAttachmentChip
             key={attachment.id}
-            variant="draft"
             attachment={attachment}
             error={attachmentErrors[attachment.id] ?? null}
             onRemove={() => onRemoveAttachment(attachment.id)}
@@ -678,14 +666,12 @@ function AgentChatComposerFormView({
   attachmentAccept,
   attachmentErrors,
   attachmentIntakeDisabled,
-  composerAccentColor,
   composerPlaceholder,
   hasSlashAttachmentConflict,
   isComposerInputDisabled,
   isSubmitting,
   pendingSendBlockedReason,
   hardModelPickerReadOnlyReason,
-  closedModelPickerDisabledReason,
   sendDisabled,
   onAddFiles,
   onDraftChange,
@@ -734,12 +720,12 @@ function AgentChatComposerFormView({
     composerEditorRef,
     onComposerEditorInput,
   } = model;
-  // One object while the catalogs stay the same, so other model changes skip the editor.
   const focusComposerTitle = useShortcutTitle(
     "focus-composer",
     "Focus composer",
     !isComposerInputDisabled && !isSubmitting,
   );
+  // One object while the catalogs stay the same, so other model changes skip the editor.
   const editorCatalog = useMemo<AgentChatComposerEditorCatalog>(
     () => ({
       supportsSlashCommands,
@@ -836,7 +822,7 @@ function AgentChatComposerFormView({
           <BorderRay
             strokeWidth={2.6}
             rayLengthRatio={0.12}
-            {...(composerAccentColor ? { color: composerAccentColor } : {})}
+            {...(model.accentColor ? { color: model.accentColor } : {})}
           />
         ) : null}
         <div className="relative z-10">
@@ -882,7 +868,6 @@ function AgentChatComposerFormView({
             modelPicker={modelPicker}
             variantOptions={variantOptions}
             hardModelPickerReadOnlyReason={hardModelPickerReadOnlyReason}
-            closedModelPickerDisabledReason={closedModelPickerDisabledReason}
             onSelectAgent={onSelectAgent}
             onSelectVariant={onSelectVariant}
             contextUsage={contextUsage}
@@ -906,6 +891,8 @@ function SendNotice({ reason }: { reason: string | null }): ReactElement | null 
   );
 }
 
+const INITIAL_AUTOFOCUS_STATE = createComposerAutofocusState();
+
 function useAgentChatComposerFocus({
   composerEditorRef,
   displayedSessionKey,
@@ -915,9 +902,7 @@ function useAgentChatComposerFocus({
   displayedSessionKey: string | null;
   isComposerInputDisabled: boolean;
 }): (focusTarget?: AgentChatComposerFocusTarget | null) => void {
-  const composerAutofocusStateRef = useRef<ReturnType<typeof createComposerAutofocusState> | null>(
-    null,
-  );
+  const composerAutofocusStateRef = useRef(INITIAL_AUTOFOCUS_STATE);
   const isViewShown = useSessionViewShownReader();
 
   const focusComposerEditor = useCallback(
@@ -941,34 +926,12 @@ function useAgentChatComposerFocus({
 
   const scheduleComposerFocus = useCallback(
     (focusTarget?: AgentChatComposerFocusTarget | null) => {
-      const requestAnimationFrameFn = globalThis.requestAnimationFrame;
-      if (requestAnimationFrameFn !== undefined) {
-        requestAnimationFrameFn(() => {
-          focusComposerEditor(focusTarget);
-        });
-        return;
-      }
-
-      focusComposerEditor(focusTarget);
+      requestAnimationFrame(() => focusComposerEditor(focusTarget));
     },
     [focusComposerEditor],
   );
 
-  const isFocusInsideComposer = useCallback(
-    (activeElement: Element | null): boolean => {
-      const editor = composerEditorRef.current;
-      return Boolean(
-        editor && activeElement && (editor === activeElement || editor.contains(activeElement)),
-      );
-    },
-    [composerEditorRef],
-  );
-
   const runAutofocus = useCallback((): void => {
-    if (composerAutofocusStateRef.current === null) {
-      composerAutofocusStateRef.current = createComposerAutofocusState();
-    }
-
     const composerAutofocusState = composerAutofocusStateRef.current;
     if (!isViewShown()) {
       if (
@@ -984,15 +947,12 @@ function useAgentChatComposerFocus({
       return;
     }
 
-    const isComposerInteractive = !isComposerInputDisabled;
-    const activeElement = globalThis.document?.activeElement ?? null;
-    const focusInsideComposer = isFocusInsideComposer(activeElement);
-
+    const activeElement = document.activeElement;
     const autofocusResult = resolveComposerAutofocus(composerAutofocusState, {
       displayedSessionKey,
-      isComposerInteractive,
+      isComposerInteractive: !isComposerInputDisabled,
       activeElement,
-      focusInsideComposer,
+      focusInsideComposer: composerEditorRef.current?.contains(activeElement) ?? false,
     });
     composerAutofocusStateRef.current =
       autofocusResult.shouldFocus && !focusComposerEditor()
@@ -1006,7 +966,7 @@ function useAgentChatComposerFocus({
     displayedSessionKey,
     focusComposerEditor,
     isComposerInputDisabled,
-    isFocusInsideComposer,
+    composerEditorRef,
     isViewShown,
   ]);
 
@@ -1015,7 +975,7 @@ function useAgentChatComposerFocus({
   }, [runAutofocus]);
 
   useOnSessionViewShow(() => {
-    if (composerAutofocusStateRef.current?.pendingAutofocusSessionKey) {
+    if (composerAutofocusStateRef.current.pendingAutofocusSessionKey) {
       runAutofocus();
     }
   });

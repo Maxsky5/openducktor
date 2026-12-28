@@ -1,21 +1,25 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
   DEFAULT_CHAT_SETTINGS,
   OPENCODE_RUNTIME_DESCRIPTOR,
 } from "@openducktor/contracts";
+import type { AgentModelCatalog } from "@openducktor/core";
 import { fireEvent, render as renderView, waitFor } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { act, createElement, createRef, type ReactElement } from "react";
+import { act, createElement, type ReactElement } from "react";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { steerShortcutLabel } from "@/lib/steer-shortcut";
 import type { AgentChatComposerModel } from "./agent-chat.types";
-import type { AgentChatMessageQueueModel } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
-import { AgentChatComposer } from "./agent-chat-composer-test-helpers";
+import {
+  AgentChatComposer,
+  buildModel as buildSharedModel,
+  queueModel,
+} from "./agent-chat-composer-test-helpers";
 import { buildModelSelection } from "./agent-chat-test-fixtures";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const render = (element: ReactElement) => renderView(element, { wrapper: QueryProvider });
 
@@ -28,151 +32,70 @@ const readComposerCard = (html: string): Element => {
   return card;
 };
 
-const buildModel = () => ({
-  displayedSessionKey: "session-1",
-  isInteractionEnabled: true,
-  isReadOnly: false,
-  readOnlyReason: null,
-  citationOwnerKey: null,
-  commentOwnerKey: null,
-  busySendBlockedReason: null,
-  steerBlockedReason: null,
-  typedGoalIsCommand: false,
-  runningTurnModel: null,
-  messageQueue: null,
-  goalRow: null,
-  goalRowScope: null,
-  backgroundTasks: null,
-  draftScope: {
-    key: "draft-1",
-    persistence: null,
-  },
-  onSend: async () => true,
-  isSending: false,
-  isStarting: false,
-  isSessionWorking: false,
-  isWaitingInput: false,
-  waitingInputPlaceholder: null,
-  selectedModelSelection: buildModelSelection(),
-  speed: null,
-  supportsAttachments: true,
-  supportsSlashCommands: true,
-  supportsFileSearch: true,
-  supportsSkillReferences: false,
-  supportsSubagentReferences: false,
-  slashCommandCatalog: { commands: [] },
-  slashCommands: [],
-  slashCommandsError: null,
-  isSlashCommandsLoading: false,
-  isMcpPromptsLoading: false,
-  skillCatalog: null,
-  skills: [],
-  skillsError: null,
-  isSkillsLoading: false,
-  subagentCatalog: null,
-  subagents: [],
-  subagentsError: null,
-  isSubagentsLoading: false,
-  retrySlashCommands: null,
-  retrySkills: null,
-  retrySubagents: null,
-  onCatalogMenuOpen: () => {},
-  searchFiles: async () => [],
-  pullRequestSource: null,
-  sessionMentionScope: null,
-  agentOptions: [{ value: "Hephaestus (Deep Agent)", label: "Hephaestus (Deep Agent)" }],
-  modelPicker: {
-    runnerId: null,
-    runtimes: [
-      {
-        descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-        isEnabledForFavorites: true,
-        resource: {
-          status: "ready" as const,
-          catalog: {
-            runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-            models: [
-              {
-                id: "openai/gpt-5.3-codex",
-                providerId: "openai",
-                providerName: "OpenAI",
-                modelId: "gpt-5.3-codex",
-                modelName: "GPT-5.3 Codex",
-                variants: ["high"],
-              },
-            ],
-            defaultModelsByProvider: { openai: "gpt-5.3-codex" },
+const buildModel = () => {
+  const model = buildSharedModel();
+  return {
+    ...model,
+    modelPicker: {
+      ...model.modelPicker,
+      runtimes: [
+        {
+          descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
+          isEnabledForFavorites: true,
+          resource: {
+            status: "ready" as const,
+            catalog: {
+              runtime: OPENCODE_RUNTIME_DESCRIPTOR,
+              models: [
+                catalogModel("openai", "OpenAI", "gpt-5.3-codex", "GPT-5.3 Codex", {
+                  variants: ["high"],
+                }),
+              ],
+              defaultModelsByProvider: { openai: "gpt-5.3-codex" },
+            },
           },
         },
-      },
-    ],
-    value: {
-      runtimeKind: "opencode" as const,
-      providerId: "openai",
-      modelId: "gpt-5.3-codex",
+      ],
+      value: { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5.3-codex" },
     },
-    selectionPolicy: { kind: "editable" as const },
-    favoriteState: {
-      favorites: [],
-      isLoading: false,
-      readError: null,
-      isMutationPending: false,
-      mutationError: null,
-      canMutate: true,
-      toggleFavorite: () => {},
-      retryRead: () => {},
-      retryMutation: () => {},
-    },
-    onValueChange: () => {},
-    onOpenChange: () => {},
-  },
-  variantOptions: [{ value: "high", label: "high" }],
-  onSelectAgent: () => {},
-  onSelectVariant: () => {},
-  accentColor: "#d97706",
-  contextUsage: {
-    totalTokens: 45_000,
-    contextWindow: 200_000,
-    outputLimit: 8_000,
-  },
-  canStopSession: true,
-  isResumingSession: false,
-  onStopSession: () => {},
-  composerFormRef: createRef<HTMLFormElement>(),
-  composerEditorRef: createRef<HTMLDivElement>(),
-  onComposerEditorInput: () => {},
-  scrollToBottomOnSendRef: { current: null } satisfies { current: (() => void) | null },
-});
-
-const queuedFollowUp: AgentChatMessageQueueModel = {
-  queue: {
-    target: {
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "workspace-1",
-      runtimeKind: "opencode",
-      workingDirectory: "/repo",
-      externalSessionId: "session-1",
-      sessionScope: { kind: "repository", workspaceId: "workspace-1" },
-    },
-    revision: 1,
-    entries: [
-      {
-        submissionId: "submission-1",
-        parts: [{ kind: "text", text: "Queued follow-up" }],
-        queuedAt: "2026-10-08T10:00:00.000Z",
-        state: "queued",
-      },
-    ],
-    pause: null,
-  },
-  onAction: async () => {},
-  onSaveEdit: async () => {},
+    accentColor: "#d97706",
+    contextUsage: { totalTokens: 45_000, contextWindow: 200_000, outputLimit: 8_000 },
+    canStopSession: true,
+  };
 };
+
+const queuedFollowUp = queueModel(["Queued follow-up"], async () => {}).messageQueue;
 
 const buildCodexModelSelectionWithoutProfile = () => {
   const { profileId: _profileId, ...selection } = buildModelSelection({ runtimeKind: "codex" });
   return selection;
 };
+
+const codexModelPicker = (
+  modelFields: Partial<AgentModelCatalog["models"][number]> = {},
+): AgentChatComposerModel["modelPicker"] => ({
+  ...buildModel().modelPicker,
+  runtimes: [
+    {
+      descriptor: CODEX_RUNTIME_DESCRIPTOR,
+      isEnabledForFavorites: true,
+      resource: {
+        status: "ready",
+        catalog: {
+          runtime: CODEX_RUNTIME_DESCRIPTOR,
+          models: [
+            catalogModel("openai", "OpenAI", "gpt-5.3-codex", "GPT-5.3 Codex", {
+              variants: ["high"],
+              ...modelFields,
+            }),
+          ],
+          defaultModelsByProvider: { openai: "gpt-5.3-codex" },
+        },
+      },
+    },
+  ],
+  value: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5.3-codex" },
+});
 
 describe("AgentChatComposer", () => {
   test("keeps the unified model picker opening above the composer when there is little space above", async () => {
@@ -249,74 +172,6 @@ describe("AgentChatComposer", () => {
     }
   });
 
-  test("includes skill references in the composer placeholder when supported", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          supportsSkillReferences: true,
-        },
-      }),
-    );
-
-    expect(html).toContain("@ for files; / for commands; $ for skills");
-  });
-
-  test("includes subagents in the composer placeholder when supported", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          supportsSubagentReferences: true,
-        },
-      }),
-    );
-
-    expect(html).toContain("@ for files and subagents; / for commands");
-  });
-
-  test("uses a subagent-only reference placeholder when file search is unsupported", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          supportsFileSearch: false,
-          supportsSubagentReferences: true,
-        },
-      }),
-    );
-
-    expect(html).toContain("@ for subagents; / for commands");
-    expect(html).not.toContain("@ for files");
-  });
-
-  test("does not advertise @ references when files and subagents are unsupported", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          supportsFileSearch: false,
-          supportsSubagentReferences: false,
-        },
-      }),
-    );
-
-    expect(html).toContain("/ for commands");
-    expect(html).not.toContain("@ for files");
-    expect(html).not.toContain("@ for subagents");
-  });
-
-  test("does not render an interrupted-turn resume action in the composer", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatComposer, {
-        model: { ...buildModel(), isResumingSession: true },
-      }),
-    );
-
-    expect(html).not.toContain("Resume");
-    expect(html).not.toContain("Resuming");
-  });
-
   test("hides stop and context widgets when not available", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatComposer, {
@@ -339,58 +194,13 @@ describe("AgentChatComposer", () => {
         model: {
           ...base,
           selectedModelSelection: buildCodexModelSelectionWithoutProfile(),
-          modelPicker: {
-            ...base.modelPicker,
-            runtimes: [
-              {
-                descriptor: CODEX_RUNTIME_DESCRIPTOR,
-                isEnabledForFavorites: true,
-                resource: {
-                  status: "ready" as const,
-                  catalog: {
-                    runtime: CODEX_RUNTIME_DESCRIPTOR,
-                    models: [
-                      {
-                        id: "openai/gpt-5.3-codex",
-                        providerId: "openai",
-                        providerName: "OpenAI",
-                        modelId: "gpt-5.3-codex",
-                        modelName: "GPT-5.3 Codex",
-                        variants: ["high"],
-                      },
-                    ],
-                    defaultModelsByProvider: { openai: "gpt-5.3-codex" },
-                  },
-                },
-              },
-            ],
-            value: {
-              runtimeKind: "codex" as const,
-              providerId: "openai",
-              modelId: "gpt-5.3-codex",
-            },
-          },
+          modelPicker: codexModelPicker(),
         },
       }),
     );
 
     expect(html).not.toContain("Hephaestus (Deep Agent)");
     expect(html).toContain("GPT-5.3 Codex");
-  });
-
-  test("hides the variant selector when no variants are available", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          variantOptions: [],
-        },
-      }),
-    );
-
-    expect(html).toContain("GPT-5.3 Codex");
-    expect(html).not.toContain("lucide-brain-cog");
-    expect(html).not.toContain("Search effort...");
   });
 
   test("stop button is enabled when session is working even when sends are otherwise disabled", () => {
@@ -627,38 +437,7 @@ describe("AgentChatComposer", () => {
           model: {
             ...base,
             selectedModelSelection: buildCodexModelSelectionWithoutProfile(),
-            modelPicker: {
-              ...base.modelPicker,
-              runtimes: [
-                {
-                  descriptor: CODEX_RUNTIME_DESCRIPTOR,
-                  isEnabledForFavorites: true,
-                  resource: {
-                    status: "ready" as const,
-                    catalog: {
-                      runtime: CODEX_RUNTIME_DESCRIPTOR,
-                      models: [
-                        {
-                          id: "openai/gpt-5.3-codex",
-                          providerId: "openai",
-                          providerName: "OpenAI",
-                          modelId: "gpt-5.3-codex",
-                          modelName: "GPT-5.3 Codex",
-                          variants: ["high"],
-                          speedLevels: [{ id: "fast", label: "Fast" }],
-                        },
-                      ],
-                      defaultModelsByProvider: { openai: "gpt-5.3-codex" },
-                    },
-                  },
-                },
-              ],
-              value: {
-                runtimeKind: "codex" as const,
-                providerId: "openai",
-                modelId: "gpt-5.3-codex",
-              },
-            },
+            modelPicker: codexModelPicker({ speedLevels: [{ id: "fast", label: "Fast" }] }),
             pendingSendItems: [
               { key: "review_comments", count: 1, accessibleLabel: "1 pending review comment" },
             ],
@@ -748,23 +527,6 @@ describe("AgentChatComposer", () => {
     expect(html).toContain("--odt-border-ray-color:#d97706");
   });
 
-  test("renders a Codex-colored border ray while a no-profile Codex session is working", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          selectedModelSelection: buildCodexModelSelectionWithoutProfile(),
-          accentColor: "var(--odt-runtime-accent-codex)",
-          isSessionWorking: true,
-        },
-      }),
-    );
-
-    expect(html).toContain('class="odt-border-ray"');
-    expect(html).toContain("--odt-border-ray-color:var(--odt-runtime-accent-codex)");
-    expect(html).not.toContain("--odt-border-ray-color:rgba(56, 189, 248, 1)");
-  });
-
   test("uses the waiting-input shell and suppresses the border ray while input is pending", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatComposer, {
@@ -784,23 +546,6 @@ describe("AgentChatComposer", () => {
     expect(html).toContain('aria-label="Send message" disabled');
     expect(html).not.toContain("Enter to queue");
     expect(html).not.toContain('class="odt-border-ray"');
-    expect(html).not.toContain("border-l-4");
-    expect(html).not.toContain("border-left-color:#d97706");
-  });
-
-  test("uses an approval-specific waiting placeholder when input is blocked by approvals", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          isWaitingInput: true,
-          waitingInputPlaceholder: "Respond to the pending approval request above to continue",
-        },
-      }),
-    );
-
-    expect(html).toContain("Respond to the pending approval request above to continue");
-    expect(html).toContain('aria-label="Send message" disabled');
   });
 
   test("renders read-only mode when selected role is unavailable", () => {

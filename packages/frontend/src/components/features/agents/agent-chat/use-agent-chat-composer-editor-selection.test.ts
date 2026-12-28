@@ -117,9 +117,6 @@ describe("useAgentChatComposerEditorSelection helpers", () => {
 
   test("rebuilds a normalized draft from the editable DOM while preserving chip segments", () => {
     const root = document.createElement("div");
-    const contentRoot = document.createElement("div");
-    contentRoot.dataset.composerContentRoot = "true";
-    root.append(contentRoot);
 
     const previousDraft = {
       segments: [
@@ -141,18 +138,18 @@ describe("useAgentChatComposerEditorSelection helpers", () => {
     const firstText = document.createElement("div");
     firstText.dataset.textSegmentId = "segment-1";
     firstText.textContent = "updated";
-    contentRoot.append(firstText);
+    root.append(firstText);
 
     const chip = document.createElement("span");
     chip.dataset.chipSegmentId = "file-segment";
     chip.dataset.segmentId = "file-segment";
     chip.textContent = "main.ts";
-    contentRoot.append(chip);
+    root.append(chip);
 
     const trailingText = document.createElement("div");
     trailingText.dataset.textSegmentId = "segment-2";
     trailingText.textContent = "tail";
-    contentRoot.append(trailingText);
+    root.append(trailingText);
 
     const nextDraft = parseComposerDraftFromRoot(root, previousDraft);
 

@@ -3,7 +3,7 @@ import { buildFatalErrorReport, type FatalErrorReport } from "./fatal-error-repo
 
 interface Props {
   children: ReactNode;
-  onCrash: (report: FatalErrorReport, cause: unknown, componentStack?: string) => void;
+  onCrash: (report: FatalErrorReport, cause: unknown) => void;
 }
 
 interface State {
@@ -22,7 +22,7 @@ export class AppErrorBoundary extends Component<Props, State> {
     if (info.componentStack) {
       report.componentStack = info.componentStack;
     }
-    this.props.onCrash(report, error, info.componentStack ?? undefined);
+    this.props.onCrash(report, error);
   }
 
   override render(): ReactNode {

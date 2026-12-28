@@ -75,7 +75,6 @@ describe("AgentChatAttachmentChip", () => {
 
     render(
       <AgentChatAttachmentChip
-        variant="draft"
         attachment={{
           id: "attachment-1",
           name: "preview.png",
@@ -116,7 +115,6 @@ describe("AgentChatAttachmentChip", () => {
     render(
       withShellPlatform(
         <AgentChatAttachmentChip
-          variant="transcript"
           attachment={{
             id: "attachment-3",
             path: "uuid-preview-inline.png",
@@ -161,7 +159,6 @@ describe("AgentChatAttachmentChip", () => {
     render(
       withShellPlatform(
         <AgentChatAttachmentChip
-          variant="transcript"
           attachment={{
             id: "attachment-4",
             path: "uuid-preview-dialog.png",
@@ -194,7 +191,6 @@ describe("AgentChatAttachmentChip", () => {
   test("exposes the full attachment name on hover", () => {
     render(
       <AgentChatAttachmentChip
-        variant="draft"
         attachment={{
           id: "attachment-2",
           name: "very-long-screenshot-file-name-that-should-truncate.png",

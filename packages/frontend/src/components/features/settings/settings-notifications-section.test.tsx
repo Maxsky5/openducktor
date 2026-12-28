@@ -351,10 +351,7 @@ describe("SettingsNotificationsSection", () => {
       canOpenSystemSettings: false,
       failureMessage: "Browser notification coordination failed: Lock snapshot failed.",
     }));
-    let finishInApp = () => {};
-    const pendingInApp = new Promise<void>((resolve) => {
-      finishInApp = resolve;
-    });
+    const { promise: pendingInApp, resolve: finishInApp } = Promise.withResolvers<void>();
     const testInApp = mock(() => pendingInApp);
     const testOs = mock(async () => ({ status: "shown" as const }));
     render(

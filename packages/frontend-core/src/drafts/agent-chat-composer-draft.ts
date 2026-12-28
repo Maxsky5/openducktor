@@ -199,7 +199,6 @@ export type AgentChatComposerDraftEdit =
       rangeEnd: number;
       target: ModelTarget;
     }
-  | { type: "remove_model_mention"; segmentId: string }
   | {
       type: "insert_pull_request_reference";
       textSegmentId: string;
@@ -215,34 +214,7 @@ export type AgentChatComposerDraftEdit =
       session: SessionAddress;
       label: string;
     }
-  | {
-      type: "remove_slash_command";
-      segmentId: string;
-    }
-  | {
-      type: "remove_file_reference";
-      segmentId: string;
-    }
-  | {
-      type: "remove_skill_reference";
-      segmentId: string;
-    }
-  | {
-      type: "remove_subagent_reference";
-      segmentId: string;
-    }
-  | {
-      type: "remove_terminal_excerpt";
-      segmentId: string;
-    }
-  | {
-      type: "remove_pull_request_reference";
-      segmentId: string;
-    }
-  | {
-      type: "remove_session_mention";
-      segmentId: string;
-    }
+  | { type: "remove_chip"; segmentId: string }
   | {
       type: "remove_segment_range";
       startTextSegmentId: string;
@@ -480,10 +452,10 @@ const insertNewlineInTextSegment = (
 const removeNonTextSegmentFromDraft = (
   draft: AgentChatComposerDraft,
   segmentId: string,
-  expectedKind: AgentChatComposerSegment["kind"],
 ): AgentChatComposerDraftEditResult | null => {
   const index = draft.segments.findIndex((segment) => segment.id === segmentId);
-  if (index < 0 || draft.segments[index]?.kind !== expectedKind) {
+  const kind = draft.segments[index]?.kind;
+  if (kind === undefined || kind === "text") {
     return null;
   }
 
@@ -504,41 +476,6 @@ const removeNonTextSegmentFromDraft = (
       offset: previous.text.length,
     },
   };
-};
-
-const removeSlashCommandSegmentFromDraft = (
-  draft: AgentChatComposerDraft,
-  segmentId: string,
-): AgentChatComposerDraftEditResult | null => {
-  return removeNonTextSegmentFromDraft(draft, segmentId, "slash_command");
-};
-
-const removeFileReferenceSegmentFromDraft = (
-  draft: AgentChatComposerDraft,
-  segmentId: string,
-): AgentChatComposerDraftEditResult | null => {
-  return removeNonTextSegmentFromDraft(draft, segmentId, "file_reference");
-};
-
-const removeSkillReferenceSegmentFromDraft = (
-  draft: AgentChatComposerDraft,
-  segmentId: string,
-): AgentChatComposerDraftEditResult | null => {
-  return removeNonTextSegmentFromDraft(draft, segmentId, "skill_mention");
-};
-
-const removeSubagentReferenceSegmentFromDraft = (
-  draft: AgentChatComposerDraft,
-  segmentId: string,
-): AgentChatComposerDraftEditResult | null => {
-  return removeNonTextSegmentFromDraft(draft, segmentId, "subagent_reference");
-};
-
-const removeTerminalExcerptSegmentFromDraft = (
-  draft: AgentChatComposerDraft,
-  segmentId: string,
-): AgentChatComposerDraftEditResult | null => {
-  return removeNonTextSegmentFromDraft(draft, segmentId, "terminal_excerpt");
 };
 
 const removeSegmentRangeFromDraft = (
@@ -776,8 +713,6 @@ export const applyComposerDraftEdit = (
         edit.rangeEnd,
         createModelMentionSegment(edit.target),
       );
-    case "remove_model_mention":
-      return removeNonTextSegmentFromDraft(draft, edit.segmentId, "model_mention");
     case "insert_pull_request_reference":
       return replaceTextRangeWithSegment(
         draft,
@@ -795,20 +730,8 @@ export const applyComposerDraftEdit = (
         edit.session,
         edit.label,
       );
-    case "remove_slash_command":
-      return removeSlashCommandSegmentFromDraft(draft, edit.segmentId);
-    case "remove_file_reference":
-      return removeFileReferenceSegmentFromDraft(draft, edit.segmentId);
-    case "remove_skill_reference":
-      return removeSkillReferenceSegmentFromDraft(draft, edit.segmentId);
-    case "remove_subagent_reference":
-      return removeSubagentReferenceSegmentFromDraft(draft, edit.segmentId);
-    case "remove_terminal_excerpt":
-      return removeTerminalExcerptSegmentFromDraft(draft, edit.segmentId);
-    case "remove_pull_request_reference":
-      return removeNonTextSegmentFromDraft(draft, edit.segmentId, "pull_request_reference");
-    case "remove_session_mention":
-      return removeNonTextSegmentFromDraft(draft, edit.segmentId, "session_mention");
+    case "remove_chip":
+      return removeNonTextSegmentFromDraft(draft, edit.segmentId);
     case "remove_segment_range":
       return removeSegmentRangeFromDraft(
         draft,
@@ -942,7 +865,7 @@ export const removeTerminalExcerptFromDraft = (
   draft: AgentChatComposerDraft,
   excerptId: string,
 ): AgentChatComposerDraft => {
-  const result = removeNonTextSegmentFromDraft(draft, excerptId, "terminal_excerpt");
+  const result = removeNonTextSegmentFromDraft(draft, excerptId);
   return result ? result.draft : draft;
 };
 

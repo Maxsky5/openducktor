@@ -70,7 +70,7 @@ export type SkillMenuState = {
   rangeEnd: number;
 };
 
-export type PullRequestMenuState = {
+type PullRequestMenuState = {
   textSegmentId: string;
   query: string;
   rangeStart: number;

@@ -6,10 +6,10 @@ import {
 } from "@openducktor/frontend-core/sessions/composer/model-mentions";
 import { Bot, MessagesSquare } from "lucide-react";
 import { Fragment, type ReactElement } from "react";
-import { Button } from "@/components/ui/button";
 import {
   AgentChatComposerMenu,
   AgentChatComposerMenuEmptyState,
+  AgentChatComposerMenuError,
   AgentChatComposerMenuRow,
   AgentChatComposerMenuSectionHeader,
 } from "./agent-chat-composer-menu";
@@ -54,36 +54,6 @@ const referenceMenuLoadingText = (subagents: boolean, files: boolean): string | 
   return files ? "Searching files" : null;
 };
 
-function SearchError({
-  message,
-  retry,
-}: {
-  message?: string | null | undefined;
-  retry?: (() => void) | null | undefined;
-}) {
-  if (!message) return null;
-  return (
-    <div
-      role="alert"
-      className="flex items-center justify-between gap-2 border-b border-border px-3 py-2 text-sm text-destructive"
-    >
-      <span className="min-w-0 wrap-anywhere">{message}</span>
-      {retry ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-7 shrink-0 px-2"
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={retry}
-        >
-          Retry
-        </Button>
-      ) : null}
-    </div>
-  );
-}
-
 export function AgentChatComposerReferenceMenu({
   listboxId,
   items,
@@ -126,10 +96,10 @@ export function AgentChatComposerReferenceMenu({
       loading={referenceMenuLoadingText(showSubagentsLoading, showFileSearchLoading)}
       feedback={
         <>
-          <SearchError message={subagentsError} retry={onRetrySubagents} />
-          <SearchError message={sessionSearchError} />
-          <SearchError message={fileSearchError} />
-          <SearchError message={modelResults?.error} retry={modelResults?.retry} />
+          <AgentChatComposerMenuError message={subagentsError} retry={onRetrySubagents} />
+          <AgentChatComposerMenuError message={sessionSearchError} />
+          <AgentChatComposerMenuError message={fileSearchError} />
+          <AgentChatComposerMenuError message={modelResults?.error} retry={modelResults?.retry} />
           {showEmptyState ? (
             <AgentChatComposerMenuEmptyState
               title={

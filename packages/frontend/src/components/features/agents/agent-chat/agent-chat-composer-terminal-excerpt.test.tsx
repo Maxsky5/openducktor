@@ -13,7 +13,6 @@ import {
   AgentChatComposerEditor,
   type AgentChatComposerEditorCatalog,
 } from "./agent-chat-composer-editor";
-import { AGENT_CHAT_TERMINAL_EXCERPT_CHIP_BASE_CLASS_NAME } from "./agent-chat-terminal-excerpt-chip-markup";
 import { UserMessageContent } from "./agent-chat-message-card-content";
 import { mapUserMessageToRecallDraft } from "./agent-chat-prompt-recall";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -299,12 +298,6 @@ describe("inline terminal excerpt chips in composer and transcript", () => {
     expect(screen.getByTestId("terminal-excerpt-chip").textContent).toContain("vitest");
     expect(screen.getByTestId("terminal-excerpt-chip").textContent).toContain("lines 12-13");
     expect(screen.queryByRole("button", { name: /Remove terminal excerpt/ })).toBeNull();
-    expect(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_BASE_CLASS_NAME).toContain(
-      "dark:bg-emerald-500/(--chip-fill)",
-    );
-    expect(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_BASE_CLASS_NAME).toContain(
-      "dark:border-emerald-800/(--chip-edge)",
-    );
   });
 });
 
@@ -322,12 +315,10 @@ describe("ComposerTerminalTargetProvider", () => {
     return <output data-testid="active-target">{target?.bindingKey ?? "none"}</output>;
   }
 
-  test("preserves an active sibling target on unmount and suppresses targets when disabled", () => {
-    const wrap = (children: React.ReactNode, disabled = false) => (
+  test("preserves an active sibling target on unmount", () => {
+    const wrap = (children: React.ReactNode) => (
       <QueryProvider>
-        <ComposerTerminalTargetProvider disabled={disabled}>
-          {children}
-        </ComposerTerminalTargetProvider>
+        <ComposerTerminalTargetProvider>{children}</ComposerTerminalTargetProvider>
       </QueryProvider>
     );
 
@@ -361,16 +352,5 @@ describe("ComposerTerminalTargetProvider", () => {
       ),
     );
     expect(screen.getByTestId("active-target").textContent).toBe("binding-second");
-
-    rerender(
-      wrap(
-        <>
-          <TargetPublisher label="second" />
-          <TargetReader />
-        </>,
-        true,
-      ),
-    );
-    expect(screen.getByTestId("active-target").textContent).toBe("none");
   });
 });

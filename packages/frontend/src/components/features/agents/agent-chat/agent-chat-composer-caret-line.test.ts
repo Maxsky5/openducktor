@@ -22,7 +22,6 @@ const rectList = (rects: DOMRect[]): DOMRectList => {
 
 const mountTextSegment = (text: string, segmentId: string) => {
   const root = document.createElement("div");
-  root.setAttribute("data-composer-content-root", "");
   root.setAttribute("contenteditable", "true");
   const segment = document.createElement("span");
   segment.dataset.textSegmentId = segmentId;
@@ -33,14 +32,30 @@ const mountTextSegment = (text: string, segmentId: string) => {
   return { root, segment, textNode };
 };
 
-const setTextRange = (textNode: Text, start: number, end = start): Selection => {
+const mountChipDraft = () => {
+  const root = document.createElement("div");
+  root.setAttribute("contenteditable", "true");
+  const before = document.createElement("span");
+  before.dataset.textSegmentId = "before";
+  before.textContent = "Line 1\n";
+  const chip = document.createElement("span");
+  chip.dataset.chipSegmentId = "chip-1";
+  chip.setAttribute("contenteditable", "false");
+  const after = document.createElement("span");
+  after.dataset.textSegmentId = "after";
+  root.append(before, chip, after);
+  document.body.append(root);
+  return { root, before, chip, after };
+};
+
+const setTextRange = (node: Node, start: number, end = start): Selection => {
   const selection = globalThis.getSelection?.();
   if (!selection) {
     throw new Error("Expected selection");
   }
   const range = document.createRange();
-  range.setStart(textNode, start);
-  range.setEnd(textNode, end);
+  range.setStart(node, start);
+  range.setEnd(node, end);
   selection.removeAllRanges();
   selection.addRange(range);
   return selection;
@@ -96,19 +111,7 @@ describe("agent-chat-composer-caret-line", () => {
   });
 
   test("measures the holding text segment when a collapsed caret next to a chip has no range rect", () => {
-    const root = document.createElement("div");
-    root.setAttribute("data-composer-content-root", "");
-    root.setAttribute("contenteditable", "true");
-    const before = document.createElement("span");
-    before.dataset.textSegmentId = "before";
-    before.textContent = "Line 1\n";
-    const chip = document.createElement("span");
-    chip.dataset.chipSegmentId = "chip-1";
-    chip.setAttribute("contenteditable", "false");
-    const after = document.createElement("span");
-    after.dataset.textSegmentId = "after";
-    root.append(before, chip, after);
-    document.body.append(root);
+    const { root, after } = mountChipDraft();
 
     let contentLineRects = [rect(10, 24)];
     let afterRect = rect(22, 0, 1);
@@ -497,24 +500,11 @@ describe("agent-chat-composer-caret-line", () => {
     );
 
     try {
-      const selection = globalThis.getSelection?.();
-      if (!selection) {
-        throw new Error("Expected selection");
-      }
-
-      const startRange = document.createRange();
-      startRange.setStart(segment, 0);
-      startRange.collapse(true);
-      selection.removeAllRanges();
-      selection.addRange(startRange);
+      setTextRange(segment, 0);
       expect(isComposerCaretOnEdgeLine(root, "first")).toBe(true);
       expect(isComposerCaretOnEdgeLine(root, "last")).toBe(false);
 
-      const endRange = document.createRange();
-      endRange.setStart(segment, segment.childNodes.length);
-      endRange.collapse(true);
-      selection.removeAllRanges();
-      selection.addRange(endRange);
+      setTextRange(segment, segment.childNodes.length);
       expect(isComposerCaretOnEdgeLine(root, "first")).toBe(false);
       expect(isComposerCaretOnEdgeLine(root, "last")).toBe(true);
     } finally {
@@ -526,19 +516,7 @@ describe("agent-chat-composer-caret-line", () => {
   });
 
   test("resolves element-anchored carets directly on contentRoot next to chips on single and multiline drafts", () => {
-    const root = document.createElement("div");
-    root.setAttribute("data-composer-content-root", "");
-    root.setAttribute("contenteditable", "true");
-    const before = document.createElement("span");
-    before.dataset.textSegmentId = "before";
-    before.textContent = "Line 1\n";
-    const chip = document.createElement("span");
-    chip.dataset.chipSegmentId = "chip-1";
-    chip.setAttribute("contenteditable", "false");
-    const after = document.createElement("span");
-    after.dataset.textSegmentId = "after";
-    root.append(before, chip, after);
-    document.body.append(root);
+    const { root, before, chip, after } = mountChipDraft();
 
     let contentLineRects = [rect(10, 24)];
     const beforeClientRectsSpy = spyOn(before, "getClientRects").mockImplementation(() =>
@@ -562,33 +540,23 @@ describe("agent-chat-composer-caret-line", () => {
       rect(0, 0, 0),
     );
 
-    const placeRootCaret = (offset: number): void => {
-      const selection = globalThis.getSelection?.();
-      if (!selection) throw new Error("Expected selection");
-      const range = document.createRange();
-      range.setStart(root, offset);
-      range.collapse(true);
-      selection.removeAllRanges();
-      selection.addRange(range);
-    };
-
     try {
       // Single-line content returns true immediately for a root-anchored caret.
-      placeRootCaret(1);
+      setTextRange(root, 1);
       expect(isComposerCaretOnEdgeLine(root, "first")).toBe(true);
       expect(isComposerCaretOnEdgeLine(root, "last")).toBe(true);
 
       // Multiline content: root caret at index 0 is on line 1; index 1 (before chip) and index 3 (end) are on line 2.
       contentLineRects = [rect(12, 20), rect(34, 24)];
-      placeRootCaret(0);
+      setTextRange(root, 0);
       expect(isComposerCaretOnEdgeLine(root, "first")).toBe(true);
       expect(isComposerCaretOnEdgeLine(root, "last")).toBe(false);
 
-      placeRootCaret(1);
+      setTextRange(root, 1);
       expect(isComposerCaretOnEdgeLine(root, "first")).toBe(false);
       expect(isComposerCaretOnEdgeLine(root, "last")).toBe(true);
 
-      placeRootCaret(3);
+      setTextRange(root, 3);
       expect(isComposerCaretOnEdgeLine(root, "first")).toBe(false);
       expect(isComposerCaretOnEdgeLine(root, "last")).toBe(true);
     } finally {

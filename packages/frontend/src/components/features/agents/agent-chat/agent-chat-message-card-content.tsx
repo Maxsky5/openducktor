@@ -46,7 +46,7 @@ import {
   userMessageOriginLabel,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 import { AgentChatSessionChip } from "./agent-chat-session-chip";
-import { AgentMessageSender, type AgentParty } from "./agent-chat-agent-message";
+import { AgentMessageSender } from "./agent-chat-agent-message";
 import { SessionExchange } from "./agent-chat-session-tool-message";
 import {
   isAgentExchangeLine,
@@ -261,7 +261,6 @@ const UserMessageDisplayContent = ({ display }: { display: UserMessageDisplay })
           {attachments.map((part) => (
             <AgentChatAttachmentChip
               key={part.attachment.id}
-              variant="transcript"
               attachment={toTranscriptAttachment(part.attachment)}
               className="w-32"
             />
@@ -333,18 +332,6 @@ const UserMessageMeta = ({
   </div>
 );
 
-/** The sender of a message that another agent or the OpenDucktor tools sent, or null. */
-const readAgentParty = (origin: UserMessageOrigin | null): AgentParty | null => {
-  if (!origin || origin.kind === "automation") return null;
-  if (origin.kind === "tools") return { kind: "tools" };
-  return {
-    kind: "session",
-    session: origin.session,
-    label: origin.displayName,
-    title: origin.displayName,
-  };
-};
-
 const UserMessage = ({
   message,
   timeLabel,
@@ -355,7 +342,7 @@ const UserMessage = ({
   const display = useUserMessageDisplay(message);
   const { isUnread, origin } = display;
   // A message that another agent or the tools sent names its sender above the bubble.
-  const agentParty = readAgentParty(origin);
+  const agentParty = origin && origin.kind !== "automation" ? origin : null;
   const originLabel = origin && !agentParty ? userMessageOriginLabel(origin) : null;
 
   return (

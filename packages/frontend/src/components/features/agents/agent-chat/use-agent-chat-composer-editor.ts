@@ -506,11 +506,9 @@ export const useAgentChatComposerEditor = ({
     focusLastTextSegment,
     focusTextSegmentAt,
     removeChip: (segmentId) => {
-      const current = latestDraftRef.current;
-      const segment = current.segments.find((item) => item.id === segmentId);
-      const type =
-        segment?.kind === "model_mention" ? "remove_model_mention" : "remove_terminal_excerpt";
-      applyEditResult(applyComposerDraftEdit(current, { type, segmentId }));
+      applyEditResult(
+        applyComposerDraftEdit(latestDraftRef.current, { type: "remove_chip", segmentId }),
+      );
     },
     selectPullRequest,
     selectSlashCommand,

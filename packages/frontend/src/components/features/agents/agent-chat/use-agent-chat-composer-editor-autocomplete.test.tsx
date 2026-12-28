@@ -7,7 +7,7 @@ import { createTextSegment } from "@openducktor/frontend-core/drafts/agent-chat-
 import type { SessionDirectoryEntry } from "@openducktor/contracts";
 import { buildFileSearchResult } from "./agent-chat-test-fixtures";
 import { useAgentChatComposerEditorAutocomplete } from "./use-agent-chat-composer-editor-autocomplete";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { sessionEntryFixture } from "@openducktor/frontend-core/test-support/session-directory-fixtures";
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -385,21 +385,10 @@ describe("useAgentChatComposerEditorAutocomplete", () => {
     await harness.unmount();
   });
 
-  const sessionEntry: SessionDirectoryEntry = {
-    sessionId: "chat:c-1",
-    link: "openducktor://session?workspace=ws-1&kind=workspace&session=c-1",
-    address: { workspaceId: "ws-1", kind: "workspace", workspaceSessionId: "c-1" },
-    workspaceName: "Workspace",
-    displayName: "Login decision",
-    kind: "workspace",
-    runnerId: TEST_RUNNER_ID,
-    runtimeKind: "codex",
-    externalSessionId: "native-1",
-    workingDirectory: "/repo",
-    status: "idle",
-    lastActivityAt: "2026-12-06T10:00:00.000Z",
-    archived: false,
-  };
+  const sessionEntry = sessionEntryFixture(
+    { workspaceId: "ws-1", kind: "workspace", workspaceSessionId: "c-1" },
+    "Login decision",
+  );
 
   test("lists matching sessions before subagents and files after one character", async () => {
     const searchFiles = mock(async () => [buildFileSearchResult()]);

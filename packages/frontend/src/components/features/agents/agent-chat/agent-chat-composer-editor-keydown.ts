@@ -4,6 +4,7 @@ import { isApplePlatform } from "@/lib/device-platform";
 import type { AgentSkillReference, AgentSlashCommand } from "@openducktor/core";
 import {
   type AgentChatComposerDraft,
+  type AgentChatComposerDraftEdit,
   applyComposerDraftEdit,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
@@ -12,7 +13,6 @@ import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { isComposerCaretOnEdgeLine } from "./agent-chat-composer-caret-line";
 import type { PullRequestSearchItem } from "@openducktor/contracts";
 import type {
-  PullRequestMenuState,
   ReferenceMenuState,
   SkillMenuState,
   SlashMenuState,
@@ -46,15 +46,18 @@ type ComposerKeyboardEvent = {
   preventDefault(): void;
 };
 
-/** The keyboard view of the `#` pull request picker. */
-export type PullRequestMenuKeyboard = {
-  state: PullRequestMenuState | null;
-  items: PullRequestSearchItem[];
+/** The keyboard view of one autocomplete menu. */
+type MenuKeyboard<Item> = {
+  /** The query of the open menu, or null while the menu is closed. */
+  state: object | null;
+  items: Item[];
   activeIndex: number;
   moveActiveIndex: (direction: 1 | -1) => boolean;
-  select: (item: PullRequestSearchItem) => void;
+  select: (item: Item) => void;
   dismiss: () => void;
 };
+
+export type PullRequestMenuKeyboard = MenuKeyboard<PullRequestSearchItem>;
 
 /** The keys of a prediction that the empty composer offers. */
 export type ComposerPredictionKeyboard = {
@@ -110,128 +113,33 @@ const isSelectAllShortcut = (event: ComposerKeyboardEvent): boolean => {
   );
 };
 
-/**
- * Only the insert of a pull request changes the typed text. Without a pull request row, Enter and
- * Tab act as if no picker were open, so that ordinary `#` text stays usable.
- */
-const handlePullRequestMenuKeyDown = (
+const handleMenuKeyDown = <Item>(
   event: ComposerKeyboardEvent,
-  pullRequestMenu: PullRequestMenuKeyboard,
+  menu: MenuKeyboard<Item>,
 ): boolean => {
-  if (!pullRequestMenu.state) {
+  if (!menu.state) {
     return false;
   }
 
   if (event.key === "Escape") {
     event.preventDefault();
-    pullRequestMenu.dismiss();
+    menu.dismiss();
     return true;
   }
 
-  if (pullRequestMenu.items.length === 0) {
-    return false;
-  }
-
-  if (event.key === "ArrowDown" && pullRequestMenu.moveActiveIndex(1)) {
-    event.preventDefault();
-    return true;
-  }
-
-  if (event.key === "ArrowUp" && pullRequestMenu.moveActiveIndex(-1)) {
+  if (
+    (event.key === "ArrowDown" && menu.moveActiveIndex(1)) ||
+    (event.key === "ArrowUp" && menu.moveActiveIndex(-1))
+  ) {
     event.preventDefault();
     return true;
   }
 
   if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
-    const item = pullRequestMenu.items[pullRequestMenu.activeIndex] ?? pullRequestMenu.items[0];
+    event.preventDefault();
+    const item = menu.items[menu.activeIndex] ?? menu.items[0];
     if (item) {
-      event.preventDefault();
-      pullRequestMenu.select(item);
-      return true;
-    }
-  }
-
-  return false;
-};
-
-const handleReferenceMenuKeyDown = ({
-  event,
-  referenceMenuState,
-  activeReferenceIndex,
-  moveActiveReferenceIndex,
-  referenceMenuItems,
-  selectReference,
-}: {
-  event: ComposerKeyboardEvent;
-  referenceMenuState: ReferenceMenuState | null;
-  activeReferenceIndex: number;
-  moveActiveReferenceIndex: (direction: 1 | -1) => boolean;
-  referenceMenuItems: ReferenceMenuItem[];
-  selectReference: (item: ReferenceMenuItem) => void;
-}): boolean => {
-  if (!referenceMenuState) {
-    return false;
-  }
-
-  if (event.key === "ArrowDown" && moveActiveReferenceIndex(1)) {
-    event.preventDefault();
-    return true;
-  }
-
-  if (event.key === "ArrowUp" && moveActiveReferenceIndex(-1)) {
-    event.preventDefault();
-    return true;
-  }
-
-  if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
-    const item = referenceMenuItems[activeReferenceIndex] ?? referenceMenuItems[0];
-    if (!item) {
-      event.preventDefault();
-      return true;
-    }
-
-    event.preventDefault();
-    selectReference(item);
-    return true;
-  }
-
-  return false;
-};
-
-const handleSlashMenuKeyDown = ({
-  event,
-  slashMenuState,
-  filteredSlashCommands,
-  activeSlashIndex,
-  moveActiveSlashIndex,
-  selectSlashCommand,
-}: {
-  event: ComposerKeyboardEvent;
-  slashMenuState: SlashMenuState | null;
-  filteredSlashCommands: AgentSlashCommand[];
-  activeSlashIndex: number;
-  moveActiveSlashIndex: (direction: 1 | -1) => boolean;
-  selectSlashCommand: (command: AgentSlashCommand) => void;
-}): boolean => {
-  if (!slashMenuState) {
-    return false;
-  }
-
-  if (event.key === "ArrowDown" && moveActiveSlashIndex(1)) {
-    event.preventDefault();
-    return true;
-  }
-
-  if (event.key === "ArrowUp" && moveActiveSlashIndex(-1)) {
-    event.preventDefault();
-    return true;
-  }
-
-  if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
-    event.preventDefault();
-    const command = filteredSlashCommands[activeSlashIndex] ?? filteredSlashCommands[0];
-    if (command) {
-      selectSlashCommand(command);
+      menu.select(item);
     }
     return true;
   }
@@ -239,104 +147,19 @@ const handleSlashMenuKeyDown = ({
   return false;
 };
 
-const handleSkillMenuKeyDown = ({
-  event,
-  skillMenuState,
-  filteredSkills,
-  activeSkillIndex,
-  moveActiveSkillIndex,
-  selectSkillReference,
-}: {
-  event: ComposerKeyboardEvent;
-  skillMenuState: SkillMenuState | null;
-  filteredSkills: AgentSkillReference[];
-  activeSkillIndex: number;
-  moveActiveSkillIndex: (direction: 1 | -1) => boolean;
-  selectSkillReference: (skill: AgentSkillReference) => void;
-}): boolean => {
-  if (!skillMenuState) {
-    return false;
-  }
-
-  if (event.key === "ArrowDown" && moveActiveSkillIndex(1)) {
-    event.preventDefault();
-    return true;
-  }
-
-  if (event.key === "ArrowUp" && moveActiveSkillIndex(-1)) {
-    event.preventDefault();
-    return true;
-  }
-
-  if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
-    event.preventDefault();
-    const skill = filteredSkills[activeSkillIndex] ?? filteredSkills[0];
-    if (skill) {
-      selectSkillReference(skill);
-    }
-    return true;
-  }
-
-  return false;
-};
-
-const removeChipEditType = (
-  kind:
-    | "slash_command"
-    | "file_reference"
-    | "skill_mention"
-    | "subagent_reference"
-    | "terminal_excerpt"
-    | "model_mention"
-    | "pull_request_reference"
-    | "session_mention",
-):
-  | "remove_slash_command"
-  | "remove_file_reference"
-  | "remove_skill_reference"
-  | "remove_subagent_reference"
-  | "remove_terminal_excerpt"
-  | "remove_model_mention"
-  | "remove_pull_request_reference"
-  | "remove_session_mention" => {
-  switch (kind) {
-    case "model_mention":
-      return "remove_model_mention";
-    case "pull_request_reference":
-      return "remove_pull_request_reference";
-    case "slash_command":
-      return "remove_slash_command";
-    case "file_reference":
-      return "remove_file_reference";
-    case "skill_mention":
-      return "remove_skill_reference";
-    case "subagent_reference":
-      return "remove_subagent_reference";
-    case "terminal_excerpt":
-      return "remove_terminal_excerpt";
-    case "session_mention":
-      return "remove_session_mention";
-  }
-};
+/** Applies an edit to the draft, and closes the menus when the draft changed. */
+type ApplyEdit = (edit: AgentChatComposerDraftEdit) => void;
 
 const removeAdjacentChip = ({
   event,
   sourceDraft,
   repairedSelection,
-  applyEditResult,
-  closeSlashMenu,
-  closeReferenceMenu,
-  closeSkillMenu,
-  closePullRequestMenu,
+  applyEdit,
 }: {
   event: ComposerKeyboardEvent;
   sourceDraft: AgentChatComposerDraft;
   repairedSelection: ActiveTextSelection;
-  applyEditResult: (result: ReturnType<typeof applyComposerDraftEdit>) => boolean;
-  closeSlashMenu: () => void;
-  closeReferenceMenu: () => void;
-  closeSkillMenu: () => void;
-  closePullRequestMenu: () => void;
+  applyEdit: ApplyEdit;
 }): boolean => {
   if (event.key !== "Backspace" || repairedSelection.caretOffset !== 0) {
     return false;
@@ -351,41 +174,21 @@ const removeAdjacentChip = ({
   }
 
   event.preventDefault();
-  const didApply = applyEditResult(
-    applyComposerDraftEdit(sourceDraft, {
-      type: removeChipEditType(previousSegment.kind),
-      segmentId: previousSegment.id,
-    }),
-  );
-  if (didApply) {
-    closeComposerAutocompleteMenus({
-      closeSlashMenu,
-      closeReferenceMenu,
-      closeSkillMenu,
-      closePullRequestMenu,
-    });
-  }
+  applyEdit({
+    type: "remove_chip",
+    segmentId: previousSegment.id,
+  });
   return true;
 };
 
 const removeTrailingLineBreak = ({
   event,
-  sourceDraft,
   repairedSelection,
-  applyEditResult,
-  closeSlashMenu,
-  closeReferenceMenu,
-  closeSkillMenu,
-  closePullRequestMenu,
+  applyEdit,
 }: {
   event: ComposerKeyboardEvent;
-  sourceDraft: AgentChatComposerDraft;
   repairedSelection: ActiveTextSelection;
-  applyEditResult: (result: ReturnType<typeof applyComposerDraftEdit>) => boolean;
-  closeSlashMenu: () => void;
-  closeReferenceMenu: () => void;
-  closeSkillMenu: () => void;
-  closePullRequestMenu: () => void;
+  applyEdit: ApplyEdit;
 }): boolean => {
   if (
     event.key !== "Backspace" ||
@@ -398,22 +201,12 @@ const removeTrailingLineBreak = ({
 
   event.preventDefault();
   const nextText = repairedSelection.text.slice(0, -1);
-  const didApply = applyEditResult(
-    applyComposerDraftEdit(sourceDraft, {
-      type: "update_text",
-      segmentId: repairedSelection.segmentId,
-      text: nextText,
-      caretOffset: nextText.length,
-    }),
-  );
-  if (didApply) {
-    closeComposerAutocompleteMenus({
-      closeSlashMenu,
-      closeReferenceMenu,
-      closeSkillMenu,
-      closePullRequestMenu,
-    });
-  }
+  applyEdit({
+    type: "update_text",
+    segmentId: repairedSelection.segmentId,
+    text: nextText,
+    caretOffset: nextText.length,
+  });
   return true;
 };
 
@@ -465,20 +258,12 @@ const removeCurrentLineText = ({
   event,
   sourceDraft,
   repairedSelection,
-  applyEditResult,
-  closeSlashMenu,
-  closeReferenceMenu,
-  closeSkillMenu,
-  closePullRequestMenu,
+  applyEdit,
 }: {
   event: ComposerKeyboardEvent;
   sourceDraft: AgentChatComposerDraft;
   repairedSelection: ActiveTextSelection;
-  applyEditResult: (result: ReturnType<typeof applyComposerDraftEdit>) => boolean;
-  closeSlashMenu: () => void;
-  closeReferenceMenu: () => void;
-  closeSkillMenu: () => void;
-  closePullRequestMenu: () => void;
+  applyEdit: ApplyEdit;
 }): boolean => {
   if (event.key !== "Backspace" || !event.metaKey || repairedSelection.caretOffset === null) {
     return false;
@@ -497,44 +282,24 @@ const removeCurrentLineText = ({
   }
 
   event.preventDefault();
-  const didApply = applyEditResult(
-    applyComposerDraftEdit(sourceDraft, {
-      type: "remove_segment_range",
-      startTextSegmentId: lineStart.segmentId,
-      startOffset: lineStart.offset,
-      endTextSegmentId: repairedSelection.segmentId,
-      endOffset: boundedCaretOffset,
-    }),
-  );
-  if (didApply) {
-    closeComposerAutocompleteMenus({
-      closeSlashMenu,
-      closeReferenceMenu,
-      closeSkillMenu,
-      closePullRequestMenu,
-    });
-  }
+  applyEdit({
+    type: "remove_segment_range",
+    startTextSegmentId: lineStart.segmentId,
+    startOffset: lineStart.offset,
+    endTextSegmentId: repairedSelection.segmentId,
+    endOffset: boundedCaretOffset,
+  });
   return true;
 };
 
 const removeSelectedTextRange = ({
   event,
-  sourceDraft,
   selectedRange,
-  applyEditResult,
-  closeSlashMenu,
-  closeReferenceMenu,
-  closeSkillMenu,
-  closePullRequestMenu,
+  applyEdit,
 }: {
   event: ComposerKeyboardEvent;
-  sourceDraft: AgentChatComposerDraft;
   selectedRange: ActiveTextSelectionRange | null;
-  applyEditResult: (result: ReturnType<typeof applyComposerDraftEdit>) => boolean;
-  closeSlashMenu: () => void;
-  closeReferenceMenu: () => void;
-  closeSkillMenu: () => void;
-  closePullRequestMenu: () => void;
+  applyEdit: ApplyEdit;
 }): boolean => {
   if (
     !selectedRange ||
@@ -546,23 +311,13 @@ const removeSelectedTextRange = ({
   }
 
   event.preventDefault();
-  const didApply = applyEditResult(
-    applyComposerDraftEdit(sourceDraft, {
-      type: "remove_segment_range",
-      startTextSegmentId: selectedRange.start.segmentId,
-      startOffset: selectedRange.start.offset,
-      endTextSegmentId: selectedRange.end.segmentId,
-      endOffset: selectedRange.end.offset,
-    }),
-  );
-  if (didApply) {
-    closeComposerAutocompleteMenus({
-      closeSlashMenu,
-      closeReferenceMenu,
-      closeSkillMenu,
-      closePullRequestMenu,
-    });
-  }
+  applyEdit({
+    type: "remove_segment_range",
+    startTextSegmentId: selectedRange.start.segmentId,
+    startOffset: selectedRange.start.offset,
+    endTextSegmentId: selectedRange.end.segmentId,
+    endOffset: selectedRange.end.offset,
+  });
   return true;
 };
 
@@ -699,64 +454,36 @@ export const handleComposerEditorKeyDown = ({
     return true;
   }
 
-  if (handlePullRequestMenuKeyDown(event, pullRequestMenu)) {
-    return true;
-  }
-
+  // Only the insert of a pull request changes the typed text. Without a pull request row, Enter and
+  // Tab act as if no picker were open, so that ordinary `#` text stays usable.
+  const pullRequestMenuTakesKey = pullRequestMenu.items.length > 0 || event.key === "Escape";
   if (
-    handleReferenceMenuKeyDown({
-      event,
-      referenceMenuState,
-      activeReferenceIndex,
-      moveActiveReferenceIndex,
-      referenceMenuItems,
-      selectReference,
+    (pullRequestMenuTakesKey && handleMenuKeyDown(event, pullRequestMenu)) ||
+    handleMenuKeyDown(event, {
+      state: referenceMenuState,
+      items: referenceMenuItems,
+      activeIndex: activeReferenceIndex,
+      moveActiveIndex: moveActiveReferenceIndex,
+      select: selectReference,
+      dismiss: closeReferenceMenu,
+    }) ||
+    handleMenuKeyDown(event, {
+      state: slashMenuState,
+      items: filteredSlashCommands,
+      activeIndex: activeSlashIndex,
+      moveActiveIndex: moveActiveSlashIndex,
+      select: selectSlashCommand,
+      dismiss: closeSlashMenu,
+    }) ||
+    handleMenuKeyDown(event, {
+      state: skillMenuState,
+      items: filteredSkills,
+      activeIndex: activeSkillIndex,
+      moveActiveIndex: moveActiveSkillIndex,
+      select: selectSkillReference,
+      dismiss: closeSkillMenu,
     })
   ) {
-    return true;
-  }
-
-  if (
-    handleSlashMenuKeyDown({
-      event,
-      slashMenuState,
-      filteredSlashCommands,
-      activeSlashIndex,
-      moveActiveSlashIndex,
-      selectSlashCommand,
-    })
-  ) {
-    return true;
-  }
-
-  if (
-    handleSkillMenuKeyDown({
-      event,
-      skillMenuState,
-      filteredSkills,
-      activeSkillIndex,
-      moveActiveSkillIndex,
-      selectSkillReference,
-    })
-  ) {
-    return true;
-  }
-
-  if (event.key === "Escape" && referenceMenuState) {
-    event.preventDefault();
-    closeReferenceMenu();
-    return true;
-  }
-
-  if (event.key === "Escape" && slashMenuState) {
-    event.preventDefault();
-    closeSlashMenu();
-    return true;
-  }
-
-  if (event.key === "Escape" && skillMenuState) {
-    event.preventDefault();
-    closeSkillMenu();
     return true;
   }
 
@@ -796,16 +523,22 @@ export const handleComposerEditorKeyDown = ({
     return true;
   }
 
+  const applyEdit: ApplyEdit = (edit) => {
+    if (applyEditResult(applyComposerDraftEdit(sourceDraft, edit))) {
+      closeComposerAutocompleteMenus({
+        closeSlashMenu,
+        closeReferenceMenu,
+        closeSkillMenu,
+        closePullRequestMenu,
+      });
+    }
+  };
+
   if (
     removeSelectedTextRange({
       event,
-      sourceDraft,
       selectedRange: selection.resolveActiveTextSelectionRange(root, sourceDraft),
-      applyEditResult,
-      closeSlashMenu,
-      closeReferenceMenu,
-      closeSkillMenu,
-      closePullRequestMenu,
+      applyEdit,
     })
   ) {
     return true;
@@ -832,11 +565,7 @@ export const handleComposerEditorKeyDown = ({
       event,
       sourceDraft,
       repairedSelection,
-      applyEditResult,
-      closeSlashMenu,
-      closeReferenceMenu,
-      closeSkillMenu,
-      closePullRequestMenu,
+      applyEdit,
     })
   ) {
     return true;
@@ -845,13 +574,8 @@ export const handleComposerEditorKeyDown = ({
   if (
     removeTrailingLineBreak({
       event,
-      sourceDraft,
       repairedSelection,
-      applyEditResult,
-      closeSlashMenu,
-      closeReferenceMenu,
-      closeSkillMenu,
-      closePullRequestMenu,
+      applyEdit,
     })
   ) {
     return true;
@@ -861,10 +585,6 @@ export const handleComposerEditorKeyDown = ({
     event,
     sourceDraft,
     repairedSelection,
-    applyEditResult,
-    closeSlashMenu,
-    closeReferenceMenu,
-    closeSkillMenu,
-    closePullRequestMenu,
+    applyEdit,
   });
 };

@@ -118,6 +118,12 @@ describe("useComposerPolicy", () => {
     ]);
   });
 
+  test("names only subagents in the reference hint of a composer without file search", async () => {
+    const policy = await resolve({ model: model({ supportsFileSearch: false }) });
+
+    expect(policy.placeholder).toBe("@ for subagents; / for commands; $ for skills");
+  });
+
   test("names the pull request trigger for a composer with a workspace", async () => {
     const policy = await resolve({
       model: model({

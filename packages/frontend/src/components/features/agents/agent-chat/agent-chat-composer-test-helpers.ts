@@ -119,6 +119,20 @@ export const createMemoryStorage = (spies?: { getItem?: (key: string) => void })
   };
 };
 
+export const getEditorRoot = (container: HTMLElement): HTMLElement => {
+  const editorRoot = container.querySelector('[contenteditable="true"]');
+  if (!(editorRoot instanceof HTMLElement)) {
+    throw new Error("Expected editable composer root");
+  }
+  return editorRoot;
+};
+
+export const attachFile = (container: HTMLElement, file: File): void => {
+  const input = container.querySelector('input[type="file"]');
+  if (!(input instanceof HTMLInputElement)) throw new Error("Expected hidden attachment input");
+  fireEvent.change(input, { target: { files: [file] } });
+};
+
 export const typeIntoComposer = (container: HTMLElement, value: string): void => {
   const editable = getLastTextSegment(container);
   editable.textContent = value;

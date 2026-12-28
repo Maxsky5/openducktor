@@ -1,3 +1,4 @@
+import { escapeHtml } from "@pierre/words/html";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentRuntimeIcon } from "../agent-runtime-icon";
@@ -65,15 +66,6 @@ import {
 
 /** The extra class names of a session chip in the editor. */
 const COMPOSER_SESSION_CHIP_LAYOUT_CLASS_NAME = "mx-0.5 mr-2 align-middle";
-
-export const escapeHtml = (value: string): string => {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-};
 
 export const buildComposerFileReferenceChipMarkup = (
   file: AgentChatFileReferenceChipFile,

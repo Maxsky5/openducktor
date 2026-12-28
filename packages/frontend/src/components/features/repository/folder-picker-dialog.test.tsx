@@ -280,10 +280,8 @@ describe("FolderPickerDialog", () => {
 
   test("does not keep a stale file selection when a new directory resolves", async () => {
     const onConfirm = mock(async (_path: string) => {});
-    let resolveNextDirectory = (_listing: DirectoryListing): void => undefined;
-    const nextDirectory = new Promise<DirectoryListing>((resolve) => {
-      resolveNextDirectory = resolve;
-    });
+    const { promise: nextDirectory, resolve: resolveNextDirectory } =
+      Promise.withResolvers<DirectoryListing>();
     filesystemListDirectoryMock.mockImplementation(async (input?: ListDirectoryInput) => {
       if (pathFromInput(input) === "/Users/dev/next") {
         return nextDirectory;
@@ -338,10 +336,8 @@ describe("FolderPickerDialog", () => {
   test("clears a file selection removed by a same-directory refresh", async () => {
     const onConfirm = mock(async (_path: string) => {});
     let requestCount = 0;
-    let resolveRefresh = (_listing: DirectoryListing): void => undefined;
-    const refreshListing = new Promise<DirectoryListing>((resolve) => {
-      resolveRefresh = resolve;
-    });
+    const { promise: refreshListing, resolve: resolveRefresh } =
+      Promise.withResolvers<DirectoryListing>();
     filesystemListDirectoryMock.mockImplementation(async () => {
       requestCount += 1;
       if (requestCount > 1) return refreshListing;
@@ -493,10 +489,8 @@ describe("FolderPickerDialog", () => {
   });
 
   test("removes previous entries without remounting or shrinking the directory tree", async () => {
-    let resolveNext = (_listing: DirectoryListing): void => undefined;
-    const nextListing = new Promise<DirectoryListing>((resolve) => {
-      resolveNext = resolve;
-    });
+    const { promise: nextListing, resolve: resolveNext } =
+      Promise.withResolvers<DirectoryListing>();
     filesystemListDirectoryMock.mockImplementation(async (input?: ListDirectoryInput) => {
       const path = pathFromInput(input);
       if (path === "/Users/dev/next") return nextListing;
@@ -789,10 +783,8 @@ describe("FolderPickerDialog", () => {
 
   test("retries the same manual path after an error and restores confirmation when it resolves", async () => {
     let missingLoads = 0;
-    let resolveRetry = (_listing: DirectoryListing): void => undefined;
-    const retryListing = new Promise<DirectoryListing>((resolve) => {
-      resolveRetry = resolve;
-    });
+    const { promise: retryListing, resolve: resolveRetry } =
+      Promise.withResolvers<DirectoryListing>();
     filesystemListDirectoryMock.mockImplementation(async (input?: ListDirectoryInput) => {
       const path = pathFromInput(input);
       if (path === "/missing") {

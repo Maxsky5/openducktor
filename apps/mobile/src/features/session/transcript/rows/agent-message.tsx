@@ -15,7 +15,7 @@ type AgentPartyView = {
   openSession: (() => void) | null;
 };
 
-/** The desktop `useAgentParty`: the title and the session action of the other agent. */
+/** The title and the session action of the other agent. */
 export const useAgentParty = (party: AgentParty): AgentPartyView => {
   const session = agentPartySession(party);
   const lookup = useSessionDirectoryEntry(session);

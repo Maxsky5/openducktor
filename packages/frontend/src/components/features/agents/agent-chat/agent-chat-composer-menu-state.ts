@@ -19,7 +19,6 @@ type ReferenceMenuVisibilityState = {
 };
 
 type ReferenceMenuVisibility = {
-  hasResults: boolean;
   showSubagentsLoading: boolean;
   showFileSearchLoading: boolean;
   showEmptyState: boolean;
@@ -66,7 +65,6 @@ export const resolveAgentChatComposerReferenceMenuVisibility = ({
   const shouldRenderMenu = hasResults || feedback || showEmptyState;
 
   return {
-    hasResults,
     showSubagentsLoading,
     showFileSearchLoading,
     showEmptyState,

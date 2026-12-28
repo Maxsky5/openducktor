@@ -5,7 +5,6 @@ import { toInlineCommentDraftStorageKey } from "@openducktor/frontend-core/draft
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
-import { CLAUDE_SESSION_ACCENT_COLOR, CODEX_SESSION_ACCENT_COLOR } from "../agent-accent-color";
 import { buildModelSelection, createComposerDraft } from "./agent-chat-test-fixtures";
 import {
   type AgentChatComposerConfig,
@@ -95,8 +94,8 @@ const buildComposerConfig = (
 describe("useAgentChatComposerModel", () => {
   test.each([
     ["opencode", "var(--odt-runtime-accent-opencode)"],
-    ["codex", CODEX_SESSION_ACCENT_COLOR],
-    ["claude", CLAUDE_SESSION_ACCENT_COLOR],
+    ["codex", "var(--odt-runtime-accent-codex)"],
+    ["claude", "var(--odt-runtime-accent-claude)"],
   ] as const)(
     "uses the %s draft model accent before a session is selected",
     (runtimeKind, accentColor) => {

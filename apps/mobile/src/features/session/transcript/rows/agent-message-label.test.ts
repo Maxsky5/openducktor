@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { SessionDirectoryEntry } from "@openducktor/contracts";
+import { sessionEntryFixture } from "@openducktor/frontend-core/test-support/session-directory-fixtures";
 import type { SessionToolLine } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
 import {
   type AgentParty,
@@ -9,7 +9,6 @@ import {
   replyLineLabel,
   sentLineLabel,
 } from "./agent-message-label";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const line = (fields: Partial<SessionToolLine>): SessionToolLine => ({
   kind: "wait",
@@ -59,21 +58,10 @@ describe("agent party title", () => {
 
   test("shows the current title, and never the raw ID of a session that a call names", () => {
     expect(agentPartyTitle(byId, { status: "loading" })).toBe("Session");
-    const entry: SessionDirectoryEntry = {
-      sessionId: "workspace:5ef8",
-      link: "openducktor://session/ws/workspace/5ef8",
-      address: { kind: "workspace", workspaceSessionId: "5ef8", workspaceId: "ws" },
-      workspaceName: "Workspace",
-      displayName: "Login decision",
-      kind: "workspace",
-      runnerId: TEST_RUNNER_ID,
-      runtimeKind: "opencode",
-      externalSessionId: "5ef8",
-      workingDirectory: "/repo",
-      status: "idle",
-      lastActivityAt: "2026-12-06T10:00:00.000Z",
-      archived: false,
-    };
+    const entry = sessionEntryFixture(
+      { kind: "workspace", workspaceSessionId: "5ef8", workspaceId: "ws" },
+      "Login decision",
+    );
     expect(agentPartyTitle(byId, { status: "available", entry })).toBe("Login decision");
     expect(agentPartyTitle({ ...byId, title: "Old title" }, { status: "unavailable" })).toBe(
       "Old title",
