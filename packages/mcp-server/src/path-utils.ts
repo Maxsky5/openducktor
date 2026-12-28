@@ -91,6 +91,3 @@ const resolveMcpBridgeDiscoverySegments = (env: McpServerProcess["env"]): readon
 
 export const resolveMcpBridgeDiscoveryPath = (env: McpServerProcess["env"] = process.env): string =>
   join(resolveOpenDucktorBaseDir(env), ...resolveMcpBridgeDiscoverySegments(env));
-
-export const normalizeBaseUrl = (value: string): string =>
-  value.endsWith("/") ? value.slice(0, -1) : value;

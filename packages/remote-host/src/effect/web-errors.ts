@@ -6,31 +6,24 @@ export type WebValidationErrorDetails =
   | { readonly host: string }
   | { readonly mcpEntrypoint: string; readonly packageRoot: string }
   | { readonly option: string | undefined }
-  | { readonly origin: string }
   | { readonly path: string }
   | { readonly raw: string }
   | { readonly rawUrl: string }
-  | { readonly url: string }
   | { readonly workspaceRoot: string };
 
 export type WebDependencyErrorDetails =
   | { readonly args: readonly string[] }
   | { readonly backendUrl: string }
   | { readonly backendUrl: string; readonly status: number }
-  | { readonly command: string }
-  | { readonly command: string[]; readonly cwd: string }
   | { readonly frontendPort: number }
-  | { readonly outputPath: string }
   | { readonly path: string }
   | { readonly path: string; readonly status: number }
   | { readonly path: string; readonly timeoutMs: number }
   | { readonly signal: number }
   | { readonly signal: number; readonly timeoutMs: number }
   | { readonly signal: string }
-  | { readonly sourceDirectory: string; readonly targetDirectory: string }
   | { readonly status: number }
-  | { readonly timeoutMs: number }
-  | { readonly url: string };
+  | { readonly timeoutMs: number };
 
 export type WebOperationErrorDetails =
   | { readonly backendUrl: string }
@@ -132,6 +125,18 @@ export const toWebOperationError = (
   }
   return new WebOperationError({ operation, message, cause, details });
 };
+
+/** The `catch` of a call to a dependency: a `WebDependencyError` with the message of the cause. */
+export const webDependencyFailure =
+  (dependency: string, operation: string, details?: Readonly<WebDependencyErrorDetails>) =>
+  (cause: unknown): WebDependencyError =>
+    new WebDependencyError({
+      dependency,
+      operation,
+      message: errorMessage(cause),
+      cause,
+      ...(details && { details }),
+    });
 
 export const causeToWebBoundaryError = <Failure>(
   cause: Cause.Cause<Failure>,

@@ -4,10 +4,10 @@ import { openWebSocket } from "@openducktor/host-client/remote/socket";
 import { Effect } from "effect";
 import { getBrowserAuthTokenEffect, getBrowserBackendUrlEffect } from "./browser-config";
 import {
-  errorMessage,
   isWebError,
   runWebBoundary,
-  WebDependencyError,
+  type WebDependencyError,
+  webDependencyFailure,
   type WebError,
   WebHostRequestError,
 } from "@openducktor/remote-host/effect/web-errors";
@@ -45,13 +45,7 @@ const ensureLocalHostSessionEffect = (signal?: AbortSignal): Effect.Effect<void,
     if (signal) init.signal = signal;
     const response = yield* Effect.tryPromise({
       try: () => fetch(`${baseUrl}/${SESSION_PATH}`, init),
-      catch: (cause) =>
-        new WebDependencyError({
-          dependency: "local-web-host",
-          operation: "session",
-          message: errorMessage(cause),
-          cause,
-        }),
+      catch: webDependencyFailure("local-web-host", "session"),
     });
 
     if (!response.ok) {
@@ -141,14 +135,7 @@ export const ensureLocalHostSessionDedupedEffect = (): Effect.Effect<void, WebEr
     // Fiber interruption aborts `signal`, so the caller stops holding the shared request.
     try: (signal) => ensureLocalHostSession(signal),
     catch: (cause) =>
-      isWebError(cause)
-        ? cause
-        : new WebDependencyError({
-            dependency: "local-web-host",
-            operation: "session",
-            message: errorMessage(cause),
-            cause,
-          }),
+      isWebError(cause) ? cause : webDependencyFailure("local-web-host", "session")(cause),
   });
 
 /** The WebSocket URL of a backend socket route, such as `channel` or `terminal`. */

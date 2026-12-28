@@ -30,17 +30,8 @@ async function startClient(): Promise<void> {
           queryClient,
         });
       },
-      confirmRemoteAccess: (endpoint, pairingCode) => {
-        const version = getAppVersion();
-        if (!version) throw new Error("The client app version is missing. Rebuild the web client.");
-        return confirmBrowserRemoteAccess({
-          clientKind: "browser",
-          endpoint,
-          version,
-          pairingCode,
-          transport: createBrowserRemoteTransport(),
-        });
-      },
+      confirmRemoteAccess: (endpoint, pairingCode) =>
+        confirmBrowserRemoteAccess("browser", endpoint, pairingCode),
     },
   });
 }

@@ -19,7 +19,7 @@ export type BrowserNotificationInstance = {
   close(): void;
 };
 
-export type BrowserNotificationConstructor = {
+type BrowserNotificationConstructor = {
   readonly permission: NotificationPermission;
   readonly prototype: { silent?: boolean | null };
   requestPermission(): Promise<NotificationPermission>;
@@ -107,7 +107,7 @@ export const createBrowserNotificationBridge = ({
   ): Promise<NotificationDeliveryResult> => {
     const request = notificationOsDeliveryRequestSchema.parse(rawRequest);
     const capability = await getCapability();
-    if (!capability.supported) {
+    if (!NativeNotification || !capability.supported) {
       return {
         status: "unsupported",
         message: capability.failureMessage ?? "Browser OS notifications are unavailable.",
@@ -127,13 +127,6 @@ export const createBrowserNotificationBridge = ({
         message: "Browser notification permission is needed.",
       };
     }
-    const SupportedNotification = NativeNotification;
-    if (!SupportedNotification) {
-      return {
-        status: "unsupported",
-        message: "This browser does not support OS notifications.",
-      };
-    }
 
     return await new Promise<NotificationDeliveryResult>((resolve) => {
       let settled = false;
@@ -151,7 +144,7 @@ export const createBrowserNotificationBridge = ({
       };
 
       try {
-        const notification = new SupportedNotification(request.title, {
+        const notification = new NativeNotification(request.title, {
           body: request.body,
           data: request.navigationTarget,
           silent: true,

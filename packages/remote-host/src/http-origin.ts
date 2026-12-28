@@ -12,23 +12,13 @@ const invalidHostError = (raw: string, flag: string): WebValidationError =>
   });
 
 export const parseHostEffect = (
-  raw: string | undefined,
+  raw: string,
   flag: string,
-  allowBareIpv6 = false,
 ): Effect.Effect<string, WebValidationError> =>
   Effect.gen(function* () {
-    if (raw === undefined) {
-      return yield* new WebValidationError({
-        message: `Missing value for ${flag}.`,
-        field: flag,
-      });
-    }
-    let hostname = raw.trim();
+    const hostname = raw.trim();
     if (hostname.includes(":") && !hostname.startsWith("[")) {
-      if (!allowBareIpv6) {
-        return yield* invalidHostError(raw, flag);
-      }
-      hostname = `[${hostname}]`;
+      return yield* invalidHostError(raw, flag);
     }
     const parsed = yield* Effect.try({
       try: () => new URL(`http://${hostname}`),

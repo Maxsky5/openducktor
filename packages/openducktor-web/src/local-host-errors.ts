@@ -1,9 +1,8 @@
 import { Effect } from "effect";
 import { type HostErrorResponse, hostErrorResponseSchema } from "@openducktor/contracts";
 import {
-  errorMessage,
-  runWebBoundary,
-  WebDependencyError,
+  type WebDependencyError,
+  webDependencyFailure,
 } from "@openducktor/remote-host/effect/web-errors";
 
 export type LocalHostErrorPayload = { message: string; payload: HostErrorResponse | null };
@@ -28,14 +27,9 @@ export const readLocalHostErrorPayloadEffect = (
   Effect.gen(function* () {
     const text = yield* Effect.tryPromise({
       try: () => response.text(),
-      catch: (cause) =>
-        new WebDependencyError({
-          dependency: "local-web-host",
-          operation: "read-error-response",
-          message: errorMessage(cause),
-          cause,
-          details: { status: response.status },
-        }),
+      catch: webDependencyFailure("local-web-host", "read-error-response", {
+        status: response.status,
+      }),
     });
     const trimmedText = text.trim();
 
@@ -48,6 +42,3 @@ export const readLocalHostErrorPayloadEffect = (
       payload: null,
     };
   });
-
-export const readLocalHostErrorPayload = (response: Response): Promise<LocalHostErrorPayload> =>
-  runWebBoundary(readLocalHostErrorPayloadEffect(response));

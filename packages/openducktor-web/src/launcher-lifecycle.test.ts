@@ -9,6 +9,23 @@ const frontendServer: FrontendServer = {
   close: async () => {},
 };
 
+const createLifecycle = (
+  overrides: Partial<Parameters<typeof createWebLauncherLifecycle>[0]> = {},
+) =>
+  createWebLauncherLifecycle({
+    closeFrontend: () => Effect.void,
+    logger: {
+      error: () => Effect.void,
+      info: () => Effect.void,
+      success: () => Effect.void,
+    },
+    onSignalShutdownFailure: () => {},
+    reportFailure: () => {},
+    runSignalShutdown: async () => {},
+    stopResources: () => Effect.void,
+    ...overrides,
+  });
+
 describe("createWebLauncherLifecycle", () => {
   test("shares one stop result across concurrent callers", async () => {
     let stopCalls = 0;
@@ -17,16 +34,7 @@ describe("createWebLauncherLifecycle", () => {
       Effect.gen(function* () {
         const stopStarted = yield* Deferred.make<void>();
         const releaseStop = yield* Deferred.make<void>();
-        const lifecycle = yield* createWebLauncherLifecycle({
-          closeFrontend: () => Effect.void,
-          logger: {
-            error: () => Effect.void,
-            info: () => Effect.void,
-            success: () => Effect.void,
-          },
-          onSignalShutdownFailure: () => {},
-          reportFailure: () => {},
-          runSignalShutdown: async () => {},
+        const lifecycle = yield* createLifecycle({
           stopResources: () =>
             Effect.gen(function* () {
               stopCalls += 1;
@@ -59,16 +67,8 @@ describe("createWebLauncherLifecycle", () => {
     });
     const reportedFailures: unknown[] = [];
     const lifecycle = await Effect.runPromise(
-      createWebLauncherLifecycle({
-        closeFrontend: () => Effect.void,
-        logger: {
-          error: () => Effect.void,
-          info: () => Effect.void,
-          success: () => Effect.void,
-        },
-        onSignalShutdownFailure: () => {},
+      createLifecycle({
         reportFailure: (cause) => reportedFailures.push(cause),
-        runSignalShutdown: async () => {},
         stopResources: () => Effect.fail(stopFailure),
       }),
     );
@@ -85,7 +85,7 @@ describe("createWebLauncherLifecycle", () => {
     const persistenceError = new Error("openducktor.logs.append failed");
     let closeCalls = 0;
     const lifecycle = await Effect.runPromise(
-      createWebLauncherLifecycle({
+      createLifecycle({
         closeFrontend: () =>
           Effect.sync(() => {
             closeCalls += 1;
@@ -95,10 +95,6 @@ describe("createWebLauncherLifecycle", () => {
           info: () => Effect.fail(persistenceError),
           success: () => Effect.void,
         },
-        onSignalShutdownFailure: () => {},
-        reportFailure: () => {},
-        runSignalShutdown: async () => {},
-        stopResources: () => Effect.void,
       }),
     );
     await Effect.runPromise(lifecycle.registerFrontend(frontendServer));
@@ -118,16 +114,7 @@ describe("createWebLauncherLifecycle", () => {
       stop: async () => {},
     };
     const lifecycle = await Effect.runPromise(
-      createWebLauncherLifecycle({
-        closeFrontend: () => Effect.void,
-        logger: {
-          error: () => Effect.void,
-          info: () => Effect.void,
-          success: () => Effect.void,
-        },
-        onSignalShutdownFailure: () => {},
-        reportFailure: () => {},
-        runSignalShutdown: async () => {},
+      createLifecycle({
         stopResources: ({ hostBackend: registeredHost }) =>
           Effect.sync(() => {
             if (registeredHost) {
@@ -146,25 +133,18 @@ describe("createWebLauncherLifecycle", () => {
   test("admits one duplicate-signal log and closes admission before flush", async () => {
     const infos: string[] = [];
     const signalRequests: WebSignalShutdownRequest[] = [];
-    let markSignalStarted: () => void = () => {};
-    const signalStarted = new Promise<void>((resolve) => {
-      markSignalStarted = resolve;
-    });
+    const { promise: signalStarted, resolve: markSignalStarted } = Promise.withResolvers<void>();
     const lifecycle = await Effect.runPromise(
-      createWebLauncherLifecycle({
-        closeFrontend: () => Effect.void,
+      createLifecycle({
         logger: {
           error: () => Effect.void,
           info: (message) => Effect.sync(() => infos.push(message)),
           success: () => Effect.void,
         },
-        onSignalShutdownFailure: () => {},
-        reportFailure: () => {},
         runSignalShutdown: async (request) => {
           signalRequests.push(request);
           markSignalStarted();
         },
-        stopResources: () => Effect.void,
       }),
     );
 

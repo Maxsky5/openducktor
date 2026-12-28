@@ -2,11 +2,9 @@ import { Cause, Effect } from "effect";
 import {
   causeToWebBoundaryError,
   combineWebErrors,
-  errorMessage,
   runWebBoundary,
   toWebOperationError,
   type WebError,
-  WebOperationError,
 } from "@openducktor/remote-host/effect/web-errors";
 import { type WebLogger, writeWebLogEffect } from "./logger";
 
@@ -44,12 +42,7 @@ const stopHostBackendEffect = ({
         try: async () => {
           await stopServer();
         },
-        catch: (cause) =>
-          new WebOperationError({
-            operation: "web.host.stop-server",
-            message: errorMessage(cause),
-            cause,
-          }),
+        catch: (cause) => toWebOperationError(cause, "web.host.stop-server"),
       }),
     );
     if (stopServerResult._tag === "Failure") {

@@ -13,16 +13,27 @@ import { mediaPreviewUrl, type RemoteClientKind } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { createDisabledAppUpdateBridge, type ShellBridge } from "../shell-bridge";
 import { browserArtifactPreviewEnvironment } from "../artifact-preview-environment";
+import { getAppVersion } from "../app-version";
+import { openExternalBrowserUrl } from "../open-external-browser-url";
+import { createBrowserRemoteTransport } from "./transport";
 
 /** Confirms that a browser or desktop client can use a host, and pairs it when a code is given. */
-export const confirmBrowserRemoteAccess = (input: {
-  endpoint: string;
-  version: string;
-  transport: RemoteTransport;
-  pairingCode: string | undefined;
-  clientKind: RemoteClientKind;
-}): Promise<void> =>
-  confirmRemoteAccess({ ...input, authorizationStore: browserRemoteAuthorizationStore });
+export const confirmBrowserRemoteAccess = (
+  clientKind: RemoteClientKind,
+  endpoint: string,
+  pairingCode: string | undefined,
+): Promise<void> => {
+  const version = getAppVersion();
+  if (!version) throw new Error("The client app version is missing. Rebuild the client.");
+  return confirmRemoteAccess({
+    clientKind,
+    endpoint,
+    version,
+    pairingCode,
+    transport: createBrowserRemoteTransport(),
+    authorizationStore: browserRemoteAuthorizationStore,
+  });
+};
 
 /** Creates the browser shell of a remote host. The frontend core owns the connection recovery. */
 export const createRemoteShellBridge = ({
@@ -64,12 +75,7 @@ export const createRemoteShellBridge = ({
       disabledCode: "unsupported_web_runner",
       disabledReason: "Use the local shell to install app updates.",
     }),
-    openExternalUrl: async (url) => {
-      const parsed = new URL(url);
-      if (!["http:", "https:"].includes(parsed.protocol))
-        throw new Error("Use an http or https external URL.");
-      window.open(parsed.href, "_blank", "noopener,noreferrer");
-    },
+    openExternalUrl: openExternalBrowserUrl,
     resolveMediaSource: async (streamId) => ({
       src: mediaPreviewUrl(endpoint, streamId),
       crossOrigin: "anonymous",

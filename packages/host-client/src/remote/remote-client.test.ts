@@ -2,6 +2,7 @@ import {
   createAuthorizedRemoteTestClient as createRemoteHostClient,
   TEST_HOST_ID,
   TEST_CONNECTION_TOKEN,
+  testJsonResponse,
 } from "./test-support/authorization";
 import {
   createFakeHostChannel,
@@ -32,12 +33,7 @@ import {
   type StartupOperationSnapshot,
   type TaskEventStreamFrame,
 } from "@openducktor/contracts";
-import {
-  RemoteConnectionError,
-  RemoteReplyTooLargeError,
-  type RemoteTransport,
-  type RemoteHttpResponse,
-} from "./index";
+import { RemoteConnectionError, RemoteReplyTooLargeError, type RemoteTransport } from "./index";
 import { openRemoteSocket } from "./socket";
 
 const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
@@ -58,20 +54,13 @@ const descriptor: RemoteHostDescriptor = {
     { version: REMOTE_PROTOCOL_VERSION, capabilities: [...REMOTE_BASELINE_CAPABILITIES] },
   ],
 };
-const json = <T>(value: T, status = 200): RemoteHttpResponse => ({
-  status,
-  headers: {},
-  body: (async function* () {
-    if (status !== 204) yield encoder.encode(JSON.stringify(value));
-  })(),
-});
 /** Waits for later tasks until `done` holds. The fake host delivers each frame in a later task. */
 const until = async (done: () => boolean): Promise<void> => {
   for (let wait = 0; wait < 100 && !done(); wait += 1)
     await new Promise((resolve) => setTimeout(resolve, 5));
 };
 const accepted = (host: RemoteHostDescriptor) =>
-  json({
+  testJsonResponse({
     status: "accepted",
     connectionToken: TEST_CONNECTION_TOKEN,
     host,
@@ -116,8 +105,8 @@ const fixture = (
     async request(method, url) {
       requests.push(`${method} ${url}`);
       if (url.endsWith("/connections")) return accepted(host);
-      if (method === "DELETE") return json(null, 204);
-      return json(host);
+      if (method === "DELETE") return testJsonResponse(null, 204);
+      return testJsonResponse(host);
     },
     openSocket: (url, protocol, headers, signal, onFrame, onClose) => {
       sockets.push({ url, protocol });
@@ -802,7 +791,7 @@ test.each(["view closes", "connection changes", "admission fails"])(
         started.resolve();
         await admitted.promise;
         if (reason === "admission fails")
-          return json(
+          return testJsonResponse(
             {
               status: "rejected",
               failure: {
@@ -1107,7 +1096,7 @@ test.each(["discovery", "channel"])("a malformed %s stops automatic negotiation"
     answer: (request) =>
       request.method === "events.open" ? { result: { broken: true } } : undefined,
   });
-  if (kind === "discovery") f.transport.request = async () => json({ wrong: true });
+  if (kind === "discovery") f.transport.request = async () => testJsonResponse({ wrong: true });
   const states: string[] = [];
   const remote = f.client();
   remote.subscribeState((state) => states.push(state.status));
@@ -1261,7 +1250,7 @@ test("retry connects again without waiting for the release of the old admission"
   f.transport.request = async (method, url, headers, signal, body) => {
     if (method === "DELETE" && url.endsWith("/connections/current")) {
       await released.promise;
-      return json(null, 204);
+      return testJsonResponse(null, 204);
     }
     return request(method, url, headers, signal, body);
   };
@@ -1749,7 +1738,7 @@ test("replacement and scoped gaps survive failed synchronization until reported"
   const request = f.transport.request;
   f.transport.request = async (method, url, headers, signal, body) => {
     const host = { ...descriptor, hostInstanceId };
-    if (url === "https://host.example/remote") return json(host);
+    if (url === "https://host.example/remote") return testJsonResponse(host);
     if (url.endsWith("/connections")) return accepted(host);
     return request(method, url, headers, signal, body);
   };

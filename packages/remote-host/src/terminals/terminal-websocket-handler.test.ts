@@ -166,14 +166,8 @@ describe("terminalWebSocketHandler", () => {
 
   test("paces concurrent large restores while the socket is backpressured", async () => {
     const payload = new Uint8Array(6 * 1024 * 1024);
-    let releaseFirst!: () => void;
-    const firstReady = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
-    let markFirstStarted!: () => void;
-    const firstStarted = new Promise<void>((resolve) => {
-      markFirstStarted = resolve;
-    });
+    const { promise: firstReady, resolve: releaseFirst } = Promise.withResolvers<void>();
+    const { promise: firstStarted, resolve: markFirstStarted } = Promise.withResolvers<void>();
     let attachCount = 0;
     const service = createTerminalServiceFixture({
       attach: (input) =>
@@ -532,14 +526,8 @@ describe("terminalWebSocketHandler", () => {
   test("preserves client frame order while attach is asynchronous", async () => {
     const operations: string[] = [];
     let attached = false;
-    let releaseAttach = (): void => undefined;
-    let confirmAcknowledged = (): void => undefined;
-    const attachBlocked = new Promise<void>((resolve) => {
-      releaseAttach = resolve;
-    });
-    const acknowledged = new Promise<void>((resolve) => {
-      confirmAcknowledged = resolve;
-    });
+    const { promise: attachBlocked, resolve: releaseAttach } = Promise.withResolvers<void>();
+    const { promise: acknowledged, resolve: confirmAcknowledged } = Promise.withResolvers<void>();
     const terminalService = createTerminalServiceFixture({
       attach: () =>
         Effect.promise(async () => {

@@ -116,6 +116,10 @@ export {
   resolveOpenDucktorLogDirectory,
 } from "./infrastructure/logging/openducktor-daily-log-writer";
 export {
+  formatLogTimestamp,
+  logStreamSupportsColor,
+} from "./infrastructure/logging/log-line-format";
+export {
   createProcessEnvironment,
   ProcessEnvironmentError,
 } from "./infrastructure/process/process-environment";

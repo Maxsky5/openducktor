@@ -1,24 +1,13 @@
 import { Effect } from "effect";
-import { WebValidationError } from "@openducktor/remote-host/effect/web-errors";
+import type { WebValidationError } from "@openducktor/remote-host/effect/web-errors";
 import { parseHttpOriginEffect, portOfHttpOrigin } from "@openducktor/remote-host/http-origin";
 
 export const validateFrontendOriginEffect = (
   origin: string,
 ): Effect.Effect<string, WebValidationError> =>
-  Effect.gen(function* () {
-    const trimmed = origin.trim();
-    if (!trimmed) {
-      return yield* new WebValidationError({
-        field: "frontendOrigin",
-        message: "browser frontend origin cannot be empty",
-      });
-    }
-
-    const parsed = yield* parseHttpOriginEffect(trimmed, "browser frontend origin", {
-      field: "frontendOrigin",
-    });
-    return parsed.origin;
-  });
+  parseHttpOriginEffect(origin.trim(), "browser frontend origin", { field: "frontendOrigin" }).pipe(
+    Effect.map((parsed) => parsed.origin),
+  );
 
 export const allowedFrontendOrigins = (
   frontendOrigin: string,

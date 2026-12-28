@@ -18,8 +18,8 @@ import {
   browserPreviewFrameScript,
 } from "./browser-preview-frame-script";
 
-/** Cookies of the web runner session. The dev server never gets them. */
-const SESSION_COOKIE_PREFIX = "openducktor_web_session";
+/** The start of the cookie names of the web runner session. The dev server never gets them. */
+export const APP_SESSION_COOKIE_NAME = "openducktor_web_session";
 const RESOURCE_QUERY = "__openducktor_resource";
 
 /** Headers of one connection, which a proxy never forwards. */
@@ -298,7 +298,7 @@ export const createBrowserPreviewProxies = (input: {
   const downstreamHeaders = (
     incoming: IncomingHttpHeaders,
     preview: Preview,
-    requestPath: string | undefined,
+    requestPath: string,
   ) => {
     const headers: OutgoingHttpHeaders = { ...incoming };
     for (const name of HOP_BY_HOP_HEADERS) delete headers[name];
@@ -334,12 +334,8 @@ export const createBrowserPreviewProxies = (input: {
    * A redirect stays in the preview for the dev server, and goes to the leave page otherwise. A
    * relative location resolves against the page that the dev server answered.
    */
-  const previewLocation = (
-    location: string,
-    preview: Preview,
-    requestPath: string | undefined,
-  ): string => {
-    const url = new URL(location, new URL(requestPath ?? "/", preview.target));
+  const previewLocation = (location: string, preview: Preview, requestPath: string): string => {
+    const url = new URL(location, new URL(requestPath, preview.target));
     if (url.origin === preview.target.origin) {
       return `${url.pathname}${url.search}${url.hash}`;
     }
@@ -399,7 +395,7 @@ const withoutSessionCookies = (cookie: string | undefined): string | null => {
   const kept = cookie
     .split(";")
     .map((part) => part.trim())
-    .filter((part) => part.length > 0 && !part.startsWith(SESSION_COOKIE_PREFIX));
+    .filter((part) => part.length > 0 && !part.startsWith(APP_SESSION_COOKIE_NAME));
   return kept.length > 0 ? kept.join("; ") : null;
 };
 

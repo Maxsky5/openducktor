@@ -1,5 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type {
+  OdtBrowserToolResult,
   ReadTaskArtifactsResult,
   ReadTaskArtifactsOutput,
   OdtToolErrorCode,
@@ -9,10 +10,8 @@ import type {
 import {
   fitsModelToolResponse,
   isSubagentModelTool,
-  odtBrowserToolResultSchema,
   odtStructuredToolResult,
   readTaskAssetsResultSchema,
-  readTaskArtifactsResultSchema,
   taskAssetMediaTypeSchema,
 } from "@openducktor/contracts";
 import { z, type JSONType } from "zod";
@@ -46,15 +45,7 @@ export class OdtToolError extends Error {
   }
 }
 
-type ZodIssueSummary = OdtToolErrorIssue;
 const errorTextSchema = z.string();
-const errorPrimitiveSchema = z.union([
-  z.number(),
-  z.nan(),
-  z.literal(Infinity),
-  z.literal(-Infinity),
-  z.boolean(),
-]);
 const issuePathEntrySchema = z.union([z.string(), z.number()]);
 
 export const toErrorMessage = (cause: unknown): string => {
@@ -65,10 +56,6 @@ export const toErrorMessage = (cause: unknown): string => {
   if (text.success && text.data.trim().length > 0) {
     return text.data.trim();
   }
-  const primitive = errorPrimitiveSchema.safeParse(cause);
-  if (primitive.success) {
-    return String(primitive.data);
-  }
   return "Unknown error";
 };
 
@@ -77,11 +64,11 @@ const isStructuredToolPayload = (
 ): payload is Record<string, McpToolPayload> =>
   structuredToolPayloadSchema.safeParse(payload).success;
 
-const summarizeIssue = (issue: {
+export const summarizeIssue = (issue: {
   path: readonly PropertyKey[];
   message: string;
   code?: string;
-}): ZodIssueSummary => ({
+}): OdtToolErrorIssue => ({
   path: issue.path.flatMap((entry) => {
     const parsed = issuePathEntrySchema.safeParse(entry);
     return parsed.success ? [parsed.data] : [];
@@ -90,30 +77,12 @@ const summarizeIssue = (issue: {
   code: issue.code ?? "invalid_input",
 });
 
-const normalizeOdtToolErrorIssues = (
-  issues: readonly OdtToolErrorIssue[] | undefined,
-): ZodIssueSummary[] | undefined => {
-  if (!issues || issues.length === 0) {
-    return undefined;
-  }
-
-  return issues.map(summarizeIssue);
-};
-
-const readZodIssues = (cause: unknown): ZodIssueSummary[] | undefined => {
+const readZodIssues = (cause: unknown): OdtToolErrorIssue[] | undefined => {
   if (!(cause instanceof z.ZodError)) {
     return undefined;
   }
 
   return cause.issues.map(summarizeIssue);
-};
-
-const readOdtToolErrorIssues = (cause: unknown): ZodIssueSummary[] | undefined => {
-  if (!(cause instanceof OdtToolError)) {
-    return undefined;
-  }
-
-  return normalizeOdtToolErrorIssues(cause.issues);
 };
 
 export const toToolResult = (payload: McpToolPayload): ToolResult =>
@@ -122,11 +91,10 @@ export const toToolResult = (payload: McpToolPayload): ToolResult =>
     : { content: [{ type: "text", text: JSON.stringify(payload) }] };
 
 export const toTaskAssetsToolResult = (
-  payload: z.input<typeof readTaskAssetsResultSchema>,
+  payload: z.output<typeof readTaskAssetsResultSchema>,
 ): ToolResult => {
-  const parsed = readTaskAssetsResultSchema.parse(payload);
   return {
-    content: parsed.assets.flatMap((asset) => [
+    content: payload.assets.flatMap((asset) => [
       {
         type: "text" as const,
         text: `Task description asset ${asset.assetId} (${asset.mediaType}, ${asset.byteSize} bytes)`,
@@ -146,11 +114,10 @@ export const toTaskArtifactsToolResult = (
   payload: ReadTaskArtifactsResult,
   requestId: string | number = 0,
 ): ToolResult => {
-  const parsed = readTaskArtifactsResultSchema.parse(payload);
-  const artifacts = parsed.artifacts.map(toArtifactResult);
-  const result = toToolResult(
-    mcpToolPayloadSchema.parse({ artifacts: artifacts.map(({ entry }) => entry) }),
-  );
+  const artifacts = payload.artifacts.map(toArtifactResult);
+  const result: ToolResult = odtStructuredToolResult({
+    artifacts: artifacts.map(({ entry }) => entry),
+  });
   result.content.push(...artifacts.flatMap(({ blocks }) => blocks));
   const serializedBytes =
     Buffer.byteLength(JSON.stringify({ jsonrpc: "2.0", id: requestId, result }), "utf8") + 1;
@@ -164,16 +131,12 @@ export const toTaskArtifactsToolResult = (
   return result;
 };
 
-export const toBrowserToolResult = (
-  payload: z.input<typeof odtBrowserToolResultSchema>,
-): ToolResult => ({
-  content: odtBrowserToolResultSchema
-    .parse(payload)
-    .content.map((block) =>
-      block.type === "text"
-        ? { type: "text" as const, text: block.text }
-        : { type: "image" as const, data: block.dataBase64, mimeType: block.mimeType },
-    ),
+export const toBrowserToolResult = (payload: OdtBrowserToolResult): ToolResult => ({
+  content: payload.content.map((block) =>
+    block.type === "text"
+      ? { type: "text" as const, text: block.text }
+      : { type: "image" as const, data: block.dataBase64, mimeType: block.mimeType },
+  ),
 });
 
 const errorResult = (error: OdtToolErrorPayload["error"]): ToolResult => ({
@@ -186,8 +149,7 @@ const errorResult = (error: OdtToolErrorPayload["error"]): ToolResult => ({
 export const toToolError = (cause: unknown, toolName?: string): ToolResult => {
   const message = toErrorMessage(cause);
   const zodIssues = readZodIssues(cause);
-  const odtIssues = readOdtToolErrorIssues(cause);
-  const issues = odtIssues ?? zodIssues;
+  const issues = cause instanceof OdtToolError && cause.issues?.length ? cause.issues : zodIssues;
   const code =
     cause instanceof OdtToolError
       ? cause.code

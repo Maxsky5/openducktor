@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import {
   ODT_BROWSER_TOOL_NAMES,
   ODT_EXTERNAL_MCP_TOOL_NAMES,
@@ -8,8 +7,8 @@ import {
 import {
   BROWSER_CLOSE_FAILURE,
   browserRequests,
+  connectClient,
   connectClientWithEnv,
-  createTransport,
   expectToolError,
   MANAGED_TOOLS,
   startMockBridge,
@@ -32,16 +31,13 @@ describe("browser tools", () => {
   test("gives server instructions only to clients that may pass workspaceId", async () => {
     const bridge = await startMockBridge();
     const scoped = await connectClientWithEnv(bridge.url, {});
-    const unscopedTransport = await createTransport(bridge.url);
-    const unscoped = new Client({ name: "odt-mcp-test", version: "1.0.0" });
-    await unscoped.connect(unscopedTransport);
+    const unscoped = await connectClient(bridge.url);
 
     // Codex repeats server instructions in front of each tool description.
     expect(scoped.getInstructions()).toBeUndefined();
     expect(unscoped.getInstructions()).toBe(
       "Pass a workspaceId from odt_list_workspaces when no startup workspace is set, or to use another workspace.",
     );
-    await unscoped.close();
   });
 
   test("managed sessions list browser tools as native-content tools", async () => {

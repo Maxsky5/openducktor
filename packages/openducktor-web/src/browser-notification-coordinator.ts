@@ -57,12 +57,11 @@ type BroadcastChannelLike = {
 type LockSnapshot = {
   held?: Array<{ name?: string }>;
 };
-type LockHandle = { name: string };
 type LockManagerLike = {
   request(
     name: string,
     options: { mode: "exclusive" | "shared"; signal?: AbortSignal },
-    callback: (lock: LockHandle) => Promise<void>,
+    callback: () => Promise<void>,
   ): Promise<void>;
   query(): Promise<LockSnapshot>;
 };
@@ -128,38 +127,15 @@ const getDefaultChannelFactory = (scope: string): (() => BroadcastChannelLike) |
     );
 };
 
-const getDefaultLocks = (): LockManagerLike | null => {
-  const locks = globalThis.navigator?.locks;
-  if (!locks) {
-    return null;
-  }
-  return {
-    request: (name, options, callback) =>
-      locks.request<void>(name, options, async (lock) => {
-        if (!lock) {
-          throw new Error(`The browser did not grant the ${name} notification lock.`);
-        }
-        await callback({ name: lock.name });
-      }),
-    query: async () => {
-      const snapshot = await locks.query();
-      return {
-        held: (snapshot.held ?? []).map((entry) => (entry.name ? { name: entry.name } : {})),
-      };
-    },
-  };
-};
-
 export const createBrowserNotificationCoordinator = ({
   scope = "",
   createChannel = getDefaultChannelFactory(scope),
-  locks = getDefaultLocks(),
+  locks = globalThis.navigator?.locks ?? null,
   focusDocument = globalThis.document ?? null,
   focusWindow = globalThis.window ?? null,
   tabId = globalThis.crypto.randomUUID(),
 }: CreateBrowserNotificationCoordinatorOptions = {}): BrowserNotificationCoordinator => {
   const key = (name: string) => (scope ? `${name}:${scope}` : name);
-  const supported = Boolean(createChannel && locks && focusDocument && focusWindow);
   if (!createChannel || !locks || !focusDocument || !focusWindow) {
     const failureMessage = "This browser cannot coordinate notifications and sound across tabs.";
     return {
@@ -177,11 +153,12 @@ export const createBrowserNotificationCoordinator = ({
   }
 
   let disposed = false;
+  /** Dispose aborts the lock requests that still wait. */
+  const lockRequests = new AbortController();
   const failureMessages = new Map<CoordinationOperation, string>();
   let channel: BroadcastChannelLike | null = null;
   let externalDeliveryOwner = false;
   let releaseExternalDeliveryLock: (() => void) | null = null;
-  let externalDeliveryLockAbortController: AbortController | null = null;
   let focusLock: {
     controller: AbortController;
     release(): void;
@@ -189,7 +166,6 @@ export const createBrowserNotificationCoordinator = ({
   } | null = null;
   let focusTransition = Promise.resolve();
   let releaseTabLock: (() => void) | null = null;
-  let tabLockAbortController: AbortController | null = null;
   const candidateOccurrences = new Map<string, PendingOccurrence>();
   const selectedOccurrences = new Map<string, PendingOccurrence>();
   const pendingOccurrences = new Map<string, PendingOccurrence>();
@@ -225,21 +201,11 @@ export const createBrowserNotificationCoordinator = ({
     candidateOccurrences.clear();
   };
 
-  const releaseTabState = (): void => {
-    tabLockAbortController?.abort();
-    tabLockAbortController = null;
-    releaseTabLock?.();
-    releaseTabLock = null;
-  };
-
   const holdTabState = (): void => {
-    const controller = new AbortController();
-    tabLockAbortController = controller;
     void locks
-      .request(tabLockName, { mode: "exclusive", signal: controller.signal }, async () => {
+      .request(tabLockName, { mode: "exclusive", signal: lockRequests.signal }, async () => {
         if (disposed) return;
         failureMessages.delete("tab_registration");
-        tabLockAbortController = null;
         const registeredChannel = createChannel();
         channel = registeredChannel;
         registeredChannel.addEventListener("message", handleMessage);
@@ -253,13 +219,9 @@ export const createBrowserNotificationCoordinator = ({
         await new Promise<void>((resolve) => {
           releaseTabLock = resolve;
         });
-        releaseTabLock = null;
       })
       .catch((cause: unknown) => {
-        if (tabLockAbortController === controller) {
-          tabLockAbortController = null;
-        }
-        if (!controller.signal.aborted) {
+        if (!lockRequests.signal.aborted) {
           recordFailure("tab_registration", cause);
           rejectPendingPublications(cause);
         }
@@ -308,13 +270,8 @@ export const createBrowserNotificationCoordinator = ({
     return Promise.race([waitFinished, exited]).finally(() => {
       clearTimeout(timeout);
       controller.abort();
-      const currentWaiters = claimWaiters.get(claimId);
-      if (currentWaiters?.get(recipientTabId) === finishWaiting) {
-        currentWaiters.delete(recipientTabId);
-        if (currentWaiters.size === 0) {
-          claimWaiters.delete(claimId);
-        }
-      }
+      tabWaiters.delete(recipientTabId);
+      if (tabWaiters.size === 0) claimWaiters.delete(claimId);
     });
   };
 
@@ -364,13 +321,13 @@ export const createBrowserNotificationCoordinator = ({
     }
   };
 
-  const acceptSelection = (selection: PendingOccurrence, claimId?: string): boolean => {
+  const acceptSelection = (selection: PendingOccurrence, claimId?: string): void => {
     const occurrenceId = selection.occurrence.occurrenceId;
     if (claimId !== undefined) {
       claimedOccurrences.set(occurrenceId, claimId);
       pendingOccurrences.delete(occurrenceId);
     }
-    if (selectedOccurrences.has(occurrenceId)) return false;
+    if (selectedOccurrences.has(occurrenceId)) return;
     failureMessages.delete("selection");
     selectedOccurrences.set(occurrenceId, selection);
     candidateOccurrences.delete(occurrenceId);
@@ -382,7 +339,6 @@ export const createBrowserNotificationCoordinator = ({
     }
     publicationSettlements.delete(occurrenceId);
     notifyOccurrenceListeners(selection);
-    return true;
   };
 
   const broadcastSelection = (selection: PendingOccurrence): void => {
@@ -402,13 +358,6 @@ export const createBrowserNotificationCoordinator = ({
     const selection = selectedOccurrences.get(occurrenceId);
     if (selection) {
       broadcastSelection(selection);
-    }
-  };
-
-  const replayPendingOccurrences = (): void => {
-    if (!externalDeliveryOwner) return;
-    for (const pending of pendingOccurrences.values()) {
-      notifyOccurrenceListeners(pending);
     }
   };
 
@@ -461,43 +410,31 @@ export const createBrowserNotificationCoordinator = ({
       return;
     }
     if (claimedOccurrences.has(occurrenceId)) return;
-    if (!candidateOccurrences.has(occurrenceId)) {
-      candidateOccurrences.set(occurrenceId, pending);
-    }
-    if (externalDeliveryOwner) {
-      const candidate = candidateOccurrences.get(occurrenceId);
-      if (candidate) selectCandidate(candidate);
-    }
+    const candidate = candidateOccurrences.get(occurrenceId) ?? pending;
+    candidateOccurrences.set(occurrenceId, candidate);
+    if (externalDeliveryOwner) selectCandidate(candidate);
   };
 
   const holdExternalDeliveryOwnership = (): void => {
-    const controller = new AbortController();
-    externalDeliveryLockAbortController = controller;
     void locks
       .request(
         key(EXTERNAL_DELIVERY_LOCK_NAME),
-        { mode: "exclusive", signal: controller.signal },
+        { mode: "exclusive", signal: lockRequests.signal },
         async () => {
           if (disposed) return;
           failureMessages.delete("external_ownership");
-          externalDeliveryLockAbortController = null;
           externalDeliveryOwner = true;
-          replayPendingOccurrences();
+          for (const pending of pendingOccurrences.values()) notifyOccurrenceListeners(pending);
           for (const candidate of candidateOccurrences.values()) {
             selectCandidate(candidate);
           }
           await new Promise<void>((resolve) => {
             releaseExternalDeliveryLock = resolve;
           });
-          releaseExternalDeliveryLock = null;
-          externalDeliveryOwner = false;
         },
       )
       .catch((cause: unknown) => {
-        if (externalDeliveryLockAbortController === controller) {
-          externalDeliveryLockAbortController = null;
-        }
-        if (!controller.signal.aborted) {
+        if (!lockRequests.signal.aborted) {
           recordFailure("external_ownership", cause);
           rejectPendingPublications(cause);
         }
@@ -557,35 +494,33 @@ export const createBrowserNotificationCoordinator = ({
   holdTabState();
 
   return {
-    supported,
+    supported: true,
     getFailureMessage: () => [...failureMessages.values()].join(" ") || null,
     async publishOccurrence(occurrence, settings) {
-      const parsed = notificationOccurrenceSchema.parse(occurrence);
-      const parsedSettings = notificationSettingsSchema.removeDefault().parse(settings);
       if (disposed) {
         throw new Error(COORDINATION_DISPOSED_MESSAGE);
       }
-      const selected = selectedOccurrences.get(parsed.occurrenceId);
+      const selected = selectedOccurrences.get(occurrence.occurrenceId);
       if (selected) return selected;
       const selectionFailure =
         failureMessages.get("tab_registration") ?? failureMessages.get("external_ownership");
       if (selectionFailure) {
         throw new Error(selectionFailure);
       }
-      const candidate = candidateOccurrences.get(parsed.occurrenceId) ?? {
-        occurrence: parsed,
-        settings: parsedSettings,
+      const candidate = candidateOccurrences.get(occurrence.occurrenceId) ?? {
+        occurrence,
+        settings,
       };
-      candidateOccurrences.set(parsed.occurrenceId, candidate);
+      candidateOccurrences.set(occurrence.occurrenceId, candidate);
       const selection = new Promise<PendingOccurrence>((resolve, reject) => {
         const deadline = setTimeout(() => {
           const error = new Error(
             "A browser tab did not select the notification occurrence. Close or reload unresponsive OpenDucktor tabs.",
           );
           recordFailure("selection", error);
-          rejectPublication(parsed.occurrenceId, error);
+          rejectPublication(occurrence.occurrenceId, error);
         }, OCCURRENCE_SELECTION_TIMEOUT_MS);
-        const settlements = publicationSettlements.get(parsed.occurrenceId) ?? new Set();
+        const settlements = publicationSettlements.get(occurrence.occurrenceId) ?? new Set();
         settlements.add({
           resolve(selectedOccurrence: PendingOccurrence) {
             clearTimeout(deadline);
@@ -596,7 +531,7 @@ export const createBrowserNotificationCoordinator = ({
             reject(error);
           },
         });
-        publicationSettlements.set(parsed.occurrenceId, settlements);
+        publicationSettlements.set(occurrence.occurrenceId, settlements);
       });
       if (externalDeliveryOwner) {
         selectCandidate(candidate);
@@ -658,8 +593,7 @@ export const createBrowserNotificationCoordinator = ({
         return;
       }
       disposed = true;
-      externalDeliveryLockAbortController?.abort();
-      externalDeliveryLockAbortController = null;
+      lockRequests.abort();
       releaseFocusedState();
       rejectPendingPublications(new Error(COORDINATION_DISPOSED_MESSAGE));
       selectedOccurrences.clear();
@@ -671,7 +605,8 @@ export const createBrowserNotificationCoordinator = ({
         channel?.removeEventListener("message", handleMessage);
         channel?.close();
         channel = null;
-        releaseTabState();
+        releaseTabLock?.();
+        releaseTabLock = null;
       };
       if (activeClaimPropagations.size > 0) {
         void Promise.allSettled(activeClaimPropagations).then(finishExternalDeliveryOwnership);

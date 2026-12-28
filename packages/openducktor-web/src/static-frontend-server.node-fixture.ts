@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { gunzipSync } from "node:zlib";
-import { createBrowserRuntimeConfigState } from "./browser-runtime-config-state";
 import { runWebBoundary } from "@openducktor/remote-host/effect/web-errors";
 import { request as httpRequest } from "./node-http-test-client";
 import { RUNTIME_CONFIG_PATH } from "./runtime-config";
@@ -18,6 +17,7 @@ const scriptPath = hashedName(script);
 const cssPath = "/assets/style-Ab_c-D12.css";
 const css = Buffer.from("body { color: red; }\n".repeat(100));
 const html = `<html><script src="${scriptPath}"></script></html>`;
+const runtimeConfig = Promise.resolve('{"backendUrl":"http://127.0.0.1:1","appToken":"first"}');
 const decodedBody = (response: {
   headers: import("node:http").IncomingHttpHeaders;
   body: Buffer;
@@ -48,14 +48,12 @@ const createFixture = async () => {
   await writeFile(path.join(staticRoot, "favicon.svg"), "<svg />");
   await writeFile(path.join(staticRoot, "html-preview-bootstrap"), "<!doctype html><p>static</p>");
   await writeFile(path.join(packageRoot, "secret.txt"), "outside the shell");
-  const config = createBrowserRuntimeConfigState();
-  config.publish('{"backendUrl":"http://127.0.0.1:1","appToken":"first"}');
   const server = await runWebBoundary(
-    startStaticFrontendServerEffect({ packageRoot, frontendPort: 0 }, config),
+    startStaticFrontendServerEffect({ packageRoot, frontendPort: 0 }, runtimeConfig),
   );
   const request = (requestPath: string, headers: Record<string, string> = {}, method = "GET") =>
     httpRequest(server.port, requestPath, headers, method);
-  return { config, packageRoot, staticRoot, server, request };
+  return { packageRoot, staticRoot, server, request };
 };
 
 test("validates HTML and unhashed files against their current bytes", () =>
@@ -146,29 +144,25 @@ test("serves hashed assets with immutable caching and cache validation", () =>
       assert.equal(head.headers.etag, first.headers.etag);
       assert.equal(head.headers["content-length"], first.headers["content-length"]);
       assert.equal(head.headers["content-encoding"], first.headers["content-encoding"]);
-      console.log(
-        `${filePath}: cold identity ${identity.body.length} bytes, gzip ${first.body.length} bytes, validated repeat ${validated.body.length} bytes`,
-      );
     }
   }));
 
 test("keeps config fresh and rejects hosts and paths before cache validation", () =>
-  withServer(async ({ config, staticRoot, request }) => {
+  withServer(async ({ staticRoot, request }) => {
     assert.equal((await request(scriptPath, { "If-None-Match": "*" }, "POST")).status, 405);
     const initial = await request(RUNTIME_CONFIG_PATH);
     assert.equal(initial.headers["cache-control"], "no-store");
     assert.equal(initial.headers.etag, undefined);
     assert.equal(initial.headers["content-encoding"], undefined);
-    config.publish('{"backendUrl":"http://127.0.0.1:2","appToken":"second"}');
-    const changed = await request(RUNTIME_CONFIG_PATH, {
+    const repeated = await request(RUNTIME_CONFIG_PATH, {
       "If-None-Match": "*",
       "Accept-Encoding": "gzip",
     });
-    assert.equal(changed.status, 200);
-    assert.equal(changed.headers["cache-control"], "no-store");
-    assert.equal(changed.headers.etag, undefined);
-    assert.equal(changed.headers["content-encoding"], undefined);
-    assert.equal(JSON.parse(decodedBody(changed).toString()).appToken, "second");
+    assert.equal(repeated.status, 200);
+    assert.equal(repeated.headers["cache-control"], "no-store");
+    assert.equal(repeated.headers.etag, undefined);
+    assert.equal(repeated.headers["content-encoding"], undefined);
+    assert.equal(JSON.parse(decodedBody(repeated).toString()).appToken, "first");
     for (const filePath of ["/", scriptPath, RUNTIME_CONFIG_PATH]) {
       assert.equal(
         (await request(filePath, { Host: "untrusted.example", "If-None-Match": "*" })).status,
@@ -216,7 +210,7 @@ test("loads changed hashes after a build and reports broken asset reads", () =>
     fixture.server = await runWebBoundary(
       startStaticFrontendServerEffect(
         { packageRoot, frontendPort: fixture.server.port },
-        fixture.config,
+        runtimeConfig,
       ),
     );
     const nextHtml = await request("/", {

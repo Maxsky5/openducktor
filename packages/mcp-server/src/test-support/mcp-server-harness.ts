@@ -5,12 +5,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult, ListToolsResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import type { RegisteredToolName } from "../listed-tool-schema";
 import { createMcpServer } from "../mcp-server";
 import {
   ODT_MCP_TOOL_NAMES,
   isOdtSubagentToolName,
-  ODT_TOOL_SCHEMAS,
   type OdtToolErrorPayload,
   type ReadTaskArtifactsResult,
   type McpTaskArtifact,
@@ -159,14 +157,10 @@ export const startMockBridge = async (
       return;
     }
 
-    if (url === "/health") {
-      requests.push({ url, body: await readJsonBody(request) });
-      writeJson(response, { ok: true });
-      return;
-    }
+    const body = await readJsonBody(request);
+    requests.push({ url, body });
 
     if (url === "/invoke/odt_mcp_ready") {
-      requests.push({ url, body: await readJsonBody(request) });
       writeJson(response, {
         bridgeVersion: ODT_MCP_BRIDGE_VERSION,
         toolNames: ODT_MCP_TOOL_NAMES.filter(
@@ -178,7 +172,6 @@ export const startMockBridge = async (
     }
 
     if (url === "/invoke/odt_start_subagent") {
-      requests.push({ url, body: await readJsonBody(request) });
       writeJson(response, {
         returned: "started",
         subagentId: "worker",
@@ -188,7 +181,6 @@ export const startMockBridge = async (
       return;
     }
     if (url === "/invoke/odt_list_workspaces") {
-      requests.push({ url, body: await readJsonBody(request) });
       writeJson(response, {
         workspaces: [
           {
@@ -201,22 +193,6 @@ export const startMockBridge = async (
     }
 
     if (url === "/invoke/odt_read_task") {
-      const body = await readJsonBody(request);
-      requests.push({ url, body });
-      if (isMcpToolObject(body) && body.taskId === "missing-task") {
-        writeJson(
-          response,
-          {
-            ok: false,
-            error: {
-              code: "ODT_HOST_BRIDGE_ERROR",
-              message: "Task missing-task was not found.",
-            },
-          },
-          404,
-        );
-        return;
-      }
       if (isMcpToolObject(body) && body.taskId === "bad-response") {
         writeJson(response, { task: { id: "bad-response" } });
         return;
@@ -225,21 +201,12 @@ export const startMockBridge = async (
       return;
     }
 
-    if (url === "/invoke/odt_create_task") {
-      requests.push({ url, body: await readJsonBody(request) });
-      writeJson(response, taskSummaryPayload);
-      return;
-    }
-
-    if (url === "/invoke/odt_update_task") {
-      requests.push({ url, body: await readJsonBody(request) });
+    if (url === "/invoke/odt_create_task" || url === "/invoke/odt_update_task") {
       writeJson(response, taskSummaryPayload);
       return;
     }
 
     if (url === "/invoke/odt_set_task_artifact") {
-      const body = await readJsonBody(request);
-      requests.push({ url, body });
       const input = z
         .object({
           code: z.string(),
@@ -275,8 +242,6 @@ export const startMockBridge = async (
       return;
     }
     if (url === "/invoke/odt_delete_task_artifact") {
-      const body = await readJsonBody(request);
-      requests.push({ url, body });
       const input = z.object({ code: z.string() }).parse(body);
       writeJson(response, {
         code: input.code,
@@ -285,8 +250,6 @@ export const startMockBridge = async (
       return;
     }
     if (url === "/invoke/odt_read_task_artifacts") {
-      const body = await readJsonBody(request);
-      requests.push({ url, body });
       const entry = {
         artifact: freeArtifact,
         dataBase64: "77u/",
@@ -309,8 +272,6 @@ export const startMockBridge = async (
     }
 
     if (url === "/invoke/odt_read_task_assets") {
-      const body = await readJsonBody(request);
-      requests.push({ url, body });
       writeJson(response, {
         assets: [
           {
@@ -331,8 +292,6 @@ export const startMockBridge = async (
     }
 
     if (url === "/invoke/odt_publish_html") {
-      const body = await readJsonBody(request);
-      requests.push({ url, body });
       const input = z
         .object({
           title: z.string(),
@@ -352,7 +311,6 @@ export const startMockBridge = async (
     }
 
     if (url === "/invoke/odt_apply_workflow_event") {
-      requests.push({ url, body: await readJsonBody(request) });
       writeJson(
         response,
         {
@@ -368,7 +326,6 @@ export const startMockBridge = async (
     }
 
     if (url === "/invoke/odt_browser_close") {
-      requests.push({ url, body: await readJsonBody(request) });
       writeJson(
         response,
         {
@@ -387,7 +344,6 @@ export const startMockBridge = async (
     }
 
     if (url === "/invoke/odt_browser_screenshot") {
-      requests.push({ url, body: await readJsonBody(request) });
       writeJson(response, {
         content: [
           { type: "text", text: "Screenshot of tab 1" },
@@ -398,12 +354,10 @@ export const startMockBridge = async (
     }
 
     if (url.startsWith("/invoke/odt_browser_")) {
-      requests.push({ url, body: await readJsonBody(request) });
       writeJson(response, { content: [{ type: "text", text: "Clicked e12" }] });
       return;
     }
 
-    requests.push({ url, body: await readJsonBody(request) });
     writeJson(
       response,
       {
@@ -434,20 +388,11 @@ export const startMockBridge = async (
   };
 };
 
-const parseAllowedToolNames = (allowedTools?: string): RegisteredToolName[] | undefined => {
-  return allowedTools
-    ?.split(",")
-    .map((toolName) => toolName.trim())
-    .filter(
-      (toolName): toolName is RegisteredToolName =>
-        toolName.length > 0 && Object.hasOwn(ODT_TOOL_SCHEMAS, toolName),
-    );
-};
-
-export const createTransport = async (
+/** Starts an MCP server for the bridge and connects a client. The lifecycle closes both. */
+export const connectClient = async (
   hostUrl: string,
-  options: { workspaceId?: string; forbidWorkspaceIdInput?: boolean; allowedTools?: string } = {},
-) => {
+  options: { workspaceId?: string; forbidWorkspaceIdInput?: boolean } = {},
+): Promise<Client> => {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const context: Parameters<typeof createMcpServer>[0] = { hostUrl };
   if (options.workspaceId) {
@@ -456,12 +401,12 @@ export const createTransport = async (
   if (options.forbidWorkspaceIdInput) {
     context.forbidWorkspaceIdInput = true;
   }
-  const server = await createMcpServer(context, {
-    allowedToolNames: parseAllowedToolNames(options.allowedTools),
-  });
+  const server = await createMcpServer(context);
   activeMcpServers.add(server);
   await server.connect(serverTransport);
-  return clientTransport;
+  const client = new Client({ name: "odt-mcp-test", version: "1.0.0" });
+  await client.connect(clientTransport);
+  return client;
 };
 
 export const expectToolError = (result: CallToolResult): OdtToolErrorPayload["error"] => {
@@ -496,13 +441,7 @@ export const connectClientWithEnv = async (
   env: Partial<Record<(typeof MCP_STARTUP_ENV_KEYS)[number], string>>,
 ): Promise<Client> => {
   Object.assign(process.env, env);
-  const transport = await createTransport(hostUrl, {
-    workspaceId: "repo",
-    forbidWorkspaceIdInput: true,
-  });
-  const client = new Client({ name: "odt-mcp-test", version: "1.0.0" });
-  await client.connect(transport);
-  return client;
+  return connectClient(hostUrl, { workspaceId: "repo", forbidWorkspaceIdInput: true });
 };
 
 export const browserRequests = (requests: RecordedRequest[]): RecordedRequest[] =>

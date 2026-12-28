@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { runWebSyncBoundary, WebValidationError } from "@openducktor/remote-host/effect/web-errors";
+import { WebValidationError } from "@openducktor/remote-host/effect/web-errors";
 
 // Keep mount paths separate from unprefixed HTTP and WebSocket route namespaces.
 const BACKEND_ROUTE_NAMESPACES = new Set([
@@ -15,16 +15,10 @@ const BACKEND_ROUTE_NAMESPACES = new Set([
 ]);
 
 export const parseBasePathEffect = (
-  raw: string | undefined,
+  raw: string,
   flag: string,
 ): Effect.Effect<string, WebValidationError> =>
   Effect.gen(function* () {
-    if (raw === undefined) {
-      return yield* new WebValidationError({
-        message: `Missing value for ${flag}.`,
-        field: flag,
-      });
-    }
     const trimmed = raw.trim().replace(/\/+$/u, "");
     const segments = trimmed.split("/");
     if (
@@ -48,31 +42,3 @@ export const parseBasePathEffect = (
     }
     return trimmed;
   });
-
-export const validateExternalBrowserUrlEffect = (
-  url: string,
-): Effect.Effect<string, WebValidationError> =>
-  Effect.gen(function* () {
-    const trimmedUrl = url.trim();
-    const parsedUrl = yield* Effect.try({
-      try: () => new URL(trimmedUrl),
-      catch: (cause) =>
-        new WebValidationError({
-          message: "OpenDucktor web can only open absolute http or https URLs.",
-          cause,
-          details: { url },
-        }),
-    });
-
-    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
-      return yield* new WebValidationError({
-        message: "OpenDucktor web can only open http or https URLs.",
-        details: { url },
-      });
-    }
-
-    return parsedUrl.href;
-  });
-
-export const validateExternalBrowserUrl = (url: string): string =>
-  runWebSyncBoundary(validateExternalBrowserUrlEffect(url));

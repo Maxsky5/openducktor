@@ -10,9 +10,8 @@ import type {
 import { Effect } from "effect";
 import { getBrowserAuthTokenEffect, getBrowserBackendUrlEffect } from "../browser-config";
 import {
-  errorMessage,
   runWebBoundary,
-  WebDependencyError,
+  webDependencyFailure,
   type WebError,
   WebHostRequestError,
 } from "@openducktor/remote-host/effect/web-errors";
@@ -34,13 +33,7 @@ const frameSourceEffect = (target: string): Effect.Effect<BrowserFrameSource, We
           headers: { [APP_TOKEN_HEADER]: appToken, "content-type": "application/json" },
           body: JSON.stringify({ target }),
         }),
-      catch: (cause) =>
-        new WebDependencyError({
-          dependency: "local-web-host",
-          operation: "browser-frame-source",
-          message: errorMessage(cause),
-          cause,
-        }),
+      catch: webDependencyFailure("local-web-host", "browser-frame-source"),
     });
     if (!response.ok) {
       const { message } = yield* readLocalHostErrorPayloadEffect(response);

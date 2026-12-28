@@ -21,17 +21,9 @@ const STORE_CONTEXT_ENV_KEYS = [
   "OPENDUCKTOR_CONFIG_DIR",
   "OPENDUCKTOR_DEV_INSTANCE",
 ] as const;
-type StoreContextEnvSnapshot = {
-  ODT_WORKSPACE_ID: string | undefined;
-  ODT_HOST_URL: string | undefined;
-  ODT_HOST_TOKEN: string | undefined;
-  ODT_HOST_TOKEN_FILE: string | undefined;
-  ODT_FORBID_WORKSPACE_ID_INPUT: string | undefined;
-  OPENDUCKTOR_CHANNEL: string | undefined;
-  OPENDUCKTOR_CONFIG_DIR: string | undefined;
-  OPENDUCKTOR_DEV_INSTANCE: string | undefined;
-};
-let previousStoreContextEnv: StoreContextEnvSnapshot;
+const snapshotStoreContextEnv = () =>
+  Object.fromEntries(STORE_CONTEXT_ENV_KEYS.map((key) => [key, process.env[key]]));
+let previousStoreContextEnv: ReturnType<typeof snapshotStoreContextEnv>;
 
 const jsonResponse = (payload: McpToolPayload, init: ResponseInit = {}): Response =>
   new Response(JSON.stringify(payload), {
@@ -40,6 +32,16 @@ const jsonResponse = (payload: McpToolPayload, init: ResponseInit = {}): Respons
     ...init,
   });
 
+const readyResponse = (): Response =>
+  jsonResponse({
+    bridgeVersion: ODT_MCP_BRIDGE_VERSION,
+    toolNames: Object.keys(ODT_TOOL_SCHEMAS),
+    activeStatuses: TEST_ACTIVE_STATUSES,
+  });
+
+const repoWorkspacesResponse = (): Response =>
+  jsonResponse({ workspaces: [{ workspaceId: "repo", name: "Repo" }] });
+
 const setFetchImplementation = (fetchImpl: typeof fetch): void => {
   globalThis.fetch = fetchImpl;
 };
@@ -47,30 +49,26 @@ const setFetchImplementation = (fetchImpl: typeof fetch): void => {
 const readHeader = (headers: HeadersInit | undefined, name: string): string | undefined =>
   new Headers(headers).get(name) ?? undefined;
 
-const createDiscoveryFile = async ({
-  hostToken = "discovery-token",
-  hostUrl = "http://127.0.0.1:14327",
-  pid = 12345,
-}: {
-  hostToken?: string;
-  hostUrl?: string;
-  pid?: number;
-} = {}): Promise<string> => {
-  const dir = join(tmpdir(), `openducktor-mcp-store-context-${Date.now()}-${Math.random()}`);
-  await mkdir(join(dir, "runtime"), { recursive: true });
-  await writeFile(
-    join(dir, "runtime", "mcp-bridge.json"),
-    JSON.stringify({ hostToken, hostUrl, pid }, null, 2),
-    "utf8",
-  );
-  tempDirs.push(dir);
-  return dir;
-};
-
 const createEmptyConfigDir = async (): Promise<string> => {
   const dir = join(tmpdir(), `openducktor-mcp-store-context-${Date.now()}-${Math.random()}`);
   await mkdir(join(dir, "runtime"), { recursive: true });
   tempDirs.push(dir);
+  return dir;
+};
+
+const createDiscoveryFile = async ({
+  hostToken = "discovery-token",
+  hostUrl = "http://127.0.0.1:14327",
+}: {
+  hostToken?: string;
+  hostUrl?: string;
+} = {}): Promise<string> => {
+  const dir = await createEmptyConfigDir();
+  await writeFile(
+    join(dir, "runtime", "mcp-bridge.json"),
+    JSON.stringify({ hostToken, hostUrl, pid: 12345 }, null, 2),
+    "utf8",
+  );
   return dir;
 };
 
@@ -83,18 +81,7 @@ const clearStoreContextEnv = (): void => {
   process.env.OPENDUCKTOR_CONFIG_DIR = TEST_CONFIG_DIR;
 };
 
-const snapshotStoreContextEnv = (): StoreContextEnvSnapshot => ({
-  ODT_WORKSPACE_ID: process.env.ODT_WORKSPACE_ID,
-  ODT_HOST_URL: process.env.ODT_HOST_URL,
-  ODT_HOST_TOKEN: process.env.ODT_HOST_TOKEN,
-  ODT_HOST_TOKEN_FILE: process.env.ODT_HOST_TOKEN_FILE,
-  ODT_FORBID_WORKSPACE_ID_INPUT: process.env.ODT_FORBID_WORKSPACE_ID_INPUT,
-  OPENDUCKTOR_CHANNEL: process.env.OPENDUCKTOR_CHANNEL,
-  OPENDUCKTOR_CONFIG_DIR: process.env.OPENDUCKTOR_CONFIG_DIR,
-  OPENDUCKTOR_DEV_INSTANCE: process.env.OPENDUCKTOR_DEV_INSTANCE,
-});
-
-const restoreStoreContextEnv = (snapshot: StoreContextEnvSnapshot): void => {
+const restoreStoreContextEnv = (snapshot: typeof previousStoreContextEnv): void => {
   for (const key of STORE_CONTEXT_ENV_KEYS) {
     const value = snapshot[key];
     if (value === undefined) {
@@ -131,21 +118,10 @@ describe("resolveStoreContext", () => {
       });
       await responseBarrier;
       if (url.endsWith("/invoke/odt_mcp_ready")) {
-        return jsonResponse({
-          bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-          toolNames: Object.keys(ODT_TOOL_SCHEMAS),
-          activeStatuses: TEST_ACTIVE_STATUSES,
-        });
+        return readyResponse();
       }
       if (url.endsWith("/invoke/odt_list_workspaces")) {
-        return jsonResponse({
-          workspaces: [
-            {
-              workspaceId: "repo",
-              name: "Repo",
-            },
-          ],
-        });
+        return repoWorkspacesResponse();
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
@@ -155,6 +131,7 @@ describe("resolveStoreContext", () => {
     process.env.OPENDUCKTOR_CHANNEL = "preview";
 
     const contextPromise = resolveStoreContext({});
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     const requestsBeforeRelease = [...requests];
     releaseResponses();
 
@@ -184,11 +161,7 @@ describe("resolveStoreContext", () => {
         body: mcpToolPayloadSchema.parse(JSON.parse(String(init?.body ?? "{}"))),
       });
       if (url.endsWith("/invoke/odt_mcp_ready")) {
-        return jsonResponse({
-          bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-          toolNames: Object.keys(ODT_TOOL_SCHEMAS),
-          activeStatuses: TEST_ACTIVE_STATUSES,
-        });
+        return readyResponse();
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
@@ -216,16 +189,9 @@ describe("resolveStoreContext", () => {
     const observedHostTokens: Array<string | undefined> = [];
     setFetchImplementation(async (input, init) => {
       const url = String(input);
-      if (url.endsWith("/health")) {
-        return jsonResponse({ ok: true });
-      }
       if (url.endsWith("/invoke/odt_mcp_ready")) {
         observedHostTokens.push(readHeader(init?.headers, "x-openducktor-app-token"));
-        return jsonResponse({
-          bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-          toolNames: Object.keys(ODT_TOOL_SCHEMAS),
-          activeStatuses: TEST_ACTIVE_STATUSES,
-        });
+        return readyResponse();
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
@@ -245,21 +211,10 @@ describe("resolveStoreContext", () => {
     setFetchImplementation(async (input) => {
       const url = String(input);
       if (url.endsWith("/invoke/odt_mcp_ready")) {
-        return jsonResponse({
-          bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-          toolNames: Object.keys(ODT_TOOL_SCHEMAS),
-          activeStatuses: TEST_ACTIVE_STATUSES,
-        });
+        return readyResponse();
       }
       if (url.endsWith("/invoke/odt_list_workspaces")) {
-        return jsonResponse({
-          workspaces: [
-            {
-              workspaceId: "repo",
-              name: "Repo",
-            },
-          ],
-        });
+        return repoWorkspacesResponse();
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
@@ -280,11 +235,7 @@ describe("resolveStoreContext", () => {
     setFetchImplementation(async (input) => {
       const url = String(input);
       if (url.endsWith("/invoke/odt_mcp_ready")) {
-        return jsonResponse({
-          bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-          toolNames: Object.keys(ODT_TOOL_SCHEMAS),
-          activeStatuses: TEST_ACTIVE_STATUSES,
-        });
+        return readyResponse();
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
@@ -343,22 +294,11 @@ describe("resolveStoreContext", () => {
       const url = String(input);
       if (url === "http://127.0.0.1:14327/invoke/odt_mcp_ready") {
         observedHostTokens.push(readHeader(init?.headers, "x-openducktor-app-token"));
-        return jsonResponse({
-          bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-          toolNames: Object.keys(ODT_TOOL_SCHEMAS),
-          activeStatuses: TEST_ACTIVE_STATUSES,
-        });
+        return readyResponse();
       }
       if (url === "http://127.0.0.1:14327/invoke/odt_list_workspaces") {
         observedHostTokens.push(readHeader(init?.headers, "x-openducktor-app-token"));
-        return jsonResponse({
-          workspaces: [
-            {
-              workspaceId: "repo",
-              name: "Repo",
-            },
-          ],
-        });
+        return repoWorkspacesResponse();
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
@@ -403,11 +343,7 @@ describe("resolveStoreContext", () => {
     setFetchImplementation(async (input) => {
       const url = String(input);
       if (url === "http://127.0.0.1:24327/invoke/odt_mcp_ready") {
-        return jsonResponse({
-          bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-          toolNames: Object.keys(ODT_TOOL_SCHEMAS),
-          activeStatuses: TEST_ACTIVE_STATUSES,
-        });
+        return readyResponse();
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
@@ -527,21 +463,10 @@ describe("resolveStoreContext", () => {
     setFetchImplementation(async (input) => {
       const url = String(input);
       if (url.endsWith("/invoke/odt_mcp_ready")) {
-        return jsonResponse({
-          bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-          toolNames: Object.keys(ODT_TOOL_SCHEMAS),
-          activeStatuses: TEST_ACTIVE_STATUSES,
-        });
+        return readyResponse();
       }
       if (url.endsWith("/invoke/odt_list_workspaces")) {
-        return jsonResponse({
-          workspaces: [
-            {
-              workspaceId: "repo",
-              name: "Repo",
-            },
-          ],
-        });
+        return repoWorkspacesResponse();
       }
       throw new Error(`Unexpected URL: ${url}`);
     });

@@ -16,7 +16,6 @@ import {
   errorMessage,
   runWebBoundary,
   runWebSyncBoundary,
-  type WebError,
   WebResourceError,
   WebValidationError,
 } from "@openducktor/remote-host/effect/web-errors";
@@ -51,30 +50,16 @@ export const createLauncherOptions = (
   cliOptions: CliOptions,
   packageRoot: string,
 ): LauncherOptions => {
-  const commonOptions = {
-    packageRoot,
-    frontendPort: cliOptions.frontendPort,
-    backendPort: cliOptions.backendPort,
-    ...(cliOptions.host !== undefined && { host: cliOptions.host }),
-    ...(cliOptions.externalUrl !== undefined && {
-      externalUrl: cliOptions.externalUrl,
-    }),
-    ...(cliOptions.remotePort !== undefined && { remotePort: cliOptions.remotePort }),
-    ...(cliOptions.remoteEndpoint !== undefined && { remoteEndpoint: cliOptions.remoteEndpoint }),
-    ...(cliOptions.basePath !== undefined && { basePath: cliOptions.basePath }),
-  };
   if (cliOptions.workspaceMode) {
     return {
-      ...commonOptions,
+      ...cliOptions,
+      packageRoot,
       developmentInstanceId: createBrowserDevelopmentInstanceId(),
       workspaceMode: true,
       workspaceRoot: path.resolve(packageRoot, "../.."),
     };
   }
-  return {
-    ...commonOptions,
-    workspaceMode: false,
-  };
+  return { ...cliOptions, packageRoot, workspaceMode: false };
 };
 
 const serviceUsage = `
@@ -99,7 +84,7 @@ const invalidPortError = (raw: string, flag: string): WebValidationError =>
     details: { raw },
   });
 
-const isKnownCliFlag = (value: string | undefined): boolean =>
+const isKnownCliFlag = (value: string): boolean =>
   value === "--workspace" ||
   value === ALLOW_PRODUCTION_CONFIG_FLAG ||
   value === "--port" ||
@@ -115,10 +100,10 @@ const readFlagValue = (
   args: readonly string[],
   index: number,
   flag: string,
-): Effect.Effect<string | undefined, WebValidationError> =>
+): Effect.Effect<string, WebValidationError> =>
   Effect.gen(function* () {
     const value = args[index + 1];
-    if (isKnownCliFlag(value)) {
+    if (value === undefined || isKnownCliFlag(value)) {
       return yield* new WebValidationError({
         message: `Missing value for ${flag}.`,
         field: flag,
@@ -128,40 +113,21 @@ const readFlagValue = (
   });
 
 const parseExternalUrlEffect = (
-  raw: string | undefined,
+  raw: string,
   flag: string,
 ): Effect.Effect<string, WebValidationError> =>
   Effect.gen(function* () {
-    if (raw === undefined) {
-      return yield* new WebValidationError({
-        message: `Missing value for ${flag}.`,
-        field: flag,
-      });
-    }
     const parsed = yield* parseHttpOriginEffect(raw.trim(), `OpenDucktor web ${flag}`);
     return parsed.origin;
   });
 
-const parsePortEffect = (
-  raw: string | undefined,
-  flag: string,
-): Effect.Effect<number, WebValidationError> =>
+const parsePortEffect = (raw: string, flag: string): Effect.Effect<number, WebValidationError> =>
   Effect.gen(function* () {
-    if (raw === undefined) {
-      return yield* new WebValidationError({
-        message: `Missing value for ${flag}.`,
-        field: flag,
-      });
-    }
     const trimmed = raw.trim();
-    if (!/^\d+$/.test(trimmed)) {
+    if (!/^\d+$/.test(trimmed) || Number(trimmed) > 65_535) {
       return yield* invalidPortError(raw, flag);
     }
-    const parsed = Number(trimmed);
-    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65_535) {
-      return yield* invalidPortError(raw, flag);
-    }
-    return parsed;
+    return Number(trimmed);
   });
 
 export const parseCliArgsEffect = (
@@ -210,13 +176,12 @@ export const parseCliArgsEffect = (
         continue;
       }
       if (arg === "--remote-endpoint") {
-        const value = yield* readFlagValue(args, index, "--remote-endpoint");
-        if (value === undefined)
+        if (args[index + 1] === undefined)
           return yield* new WebValidationError({
             field: "remoteEndpoint",
             message: "--remote-endpoint requires a complete work endpoint.",
           });
-        options.remoteEndpoint = value;
+        options.remoteEndpoint = yield* readFlagValue(args, index, "--remote-endpoint");
         index += 1;
         continue;
       }
@@ -238,15 +203,6 @@ export const parseCliArgsEffect = (
     }
 
     return { _tag: "Launch", options } as const;
-  });
-
-const runCliEffect = (
-  cliOptions: CliOptions,
-  logger: WebLogger,
-  runLauncherEffect: typeof import("./launcher").runLauncherEffect,
-): Effect.Effect<number, WebError> =>
-  Effect.gen(function* () {
-    return yield* runLauncherEffect(createLauncherOptions(cliOptions, packageRoot), logger);
   });
 
 const runCli = async (): Promise<void> => {
@@ -272,12 +228,10 @@ const runCli = async (): Promise<void> => {
   if (invocation._tag === "Help") {
     printHelp();
     process.exit(0);
-    return;
   }
   if (invocation._tag === "Failure" && args.includes("--workspace")) {
     console.error(errorMessage(invocation.failure));
     process.exit(1);
-    return;
   }
 
   const { resolveWebConfigDirScope, runLauncherEffect } = await import("./launcher");
@@ -291,7 +245,6 @@ const runCli = async (): Promise<void> => {
   } catch (error) {
     console.error(errorMessage(error));
     process.exit(1);
-    return;
   }
 
   const reportFailure = async (cause: unknown): Promise<void> => {
@@ -309,11 +262,13 @@ const runCli = async (): Promise<void> => {
   if (invocation._tag === "Failure") {
     await reportFailure(invocation.failure);
     process.exit(1);
-    return;
   }
   let exitCode: number;
   try {
-    exitCode = await runWebBoundary(runCliEffect(invocation.options, logger, runLauncherEffect));
+    const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    exitCode = await runWebBoundary(
+      runLauncherEffect(createLauncherOptions(invocation.options, packageRoot), logger),
+    );
   } catch (cause) {
     await reportFailure(cause);
     exitCode = 1;

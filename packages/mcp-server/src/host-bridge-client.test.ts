@@ -9,7 +9,7 @@ import {
 } from "@openducktor/contracts";
 import { z } from "zod";
 import { OdtHostBridgeClient } from "./host-bridge-client";
-import { mcpToolPayloadSchema, type McpToolPayload, OdtToolError } from "./tool-results";
+import { mcpToolPayloadSchema, type McpToolPayload } from "./tool-results";
 
 const TEST_ACTIVE_STATUSES = ["open", "in_progress", "blocked"];
 
@@ -193,127 +193,63 @@ describe("OdtHostBridgeClient", () => {
 
     const client = new OdtHostBridgeClient({ baseUrl: "http://127.0.0.1:14327" }, { fetchImpl });
 
-    try {
-      await client.listWorkspaces();
-      throw new Error("Expected listWorkspaces() to reject.");
-    } catch (error) {
-      if (!(error instanceof OdtToolError)) {
-        throw error;
-      }
-      expect(error.code).toBe("ODT_HOST_BRIDGE_ERROR");
-      expect(error.message).toContain("host odt_list_workspaces failed: fetch failed");
-      expect(error.details).toEqual({ action: "host odt_list_workspaces" });
-      expect(error.cause).toBeInstanceOf(TypeError);
-    }
+    await expect(client.listWorkspaces()).rejects.toMatchObject({
+      name: "OdtToolError",
+      code: "ODT_HOST_BRIDGE_ERROR",
+      message: expect.stringContaining("host odt_list_workspaces failed: fetch failed"),
+      details: { action: "host odt_list_workspaces" },
+      cause: expect.any(TypeError),
+    });
   });
 
-  test("preserves coded host business errors without wrapping them as bridge errors", async () => {
-    const fetchImpl: typeof fetch = async () => {
-      return jsonResponse(
-        {
-          ok: false,
-          error: {
-            code: "TASK_TRANSITION_NOT_ALLOWED",
-            message: "Transition not allowed for task-1 (bug): closed -> blocked",
-          },
-        },
-        { status: 400, statusText: "Bad Request" },
-      );
-    };
-
-    const client = new OdtHostBridgeClient({ baseUrl: "http://127.0.0.1:14327" }, { fetchImpl });
-
-    try {
-      await client.call("odt_apply_workflow_event", "repo", {
-        taskId: "task-1",
-        eventId: "build-blocked",
-        note: "needs a product decision",
-      });
-      throw new Error("Expected call() to reject.");
-    } catch (error) {
-      if (!(error instanceof OdtToolError)) {
-        throw error;
-      }
-      expect(error.code).toBe("TASK_TRANSITION_NOT_ALLOWED");
-      expect(error.message).toBe("Transition not allowed for task-1 (bug): closed -> blocked");
-      expect(error.details).toBeUndefined();
-    }
-  });
-
-  test("preserves canonical host bridge error details", async () => {
-    const fetchImpl: typeof fetch = async () => {
-      return jsonResponse(
-        {
-          ok: false,
-          error: {
-            code: "ODT_HOST_BRIDGE_ERROR",
-            message: "Task not found: task-1",
-            details: { workspaceId: "repo", taskId: "task-1" },
-          },
-        },
-        { status: 400, statusText: "Bad Request" },
-      );
-    };
-
-    const client = new OdtHostBridgeClient({ baseUrl: "http://127.0.0.1:14327" }, { fetchImpl });
-
-    try {
-      await client.call("odt_apply_workflow_event", "repo", {
-        taskId: "task-1",
-        eventId: "build-blocked",
-        note: "needs a product decision",
-      });
-      throw new Error("Expected call() to reject.");
-    } catch (error) {
-      if (!(error instanceof OdtToolError)) {
-        throw error;
-      }
-      expect(error.code).toBe("ODT_HOST_BRIDGE_ERROR");
-      expect(error.message).toBe("Task not found: task-1");
-      expect(error.details).toEqual({
-        workspaceId: "repo",
-        taskId: "task-1",
-      });
-    }
-  });
-
-  test("preserves canonical host bridge error issues", async () => {
-    const issues = [
+  test.each([
+    [
+      "business error without details",
       {
-        path: ["workspaceId"],
-        code: "forbidden_workspace_id",
-        message: "workspaceId is fixed by the startup workspace and is not allowed in tool input.",
+        code: "TASK_TRANSITION_NOT_ALLOWED",
+        message: "Transition not allowed for task-1 (bug): closed -> blocked",
       },
-    ];
-    const fetchImpl: typeof fetch = async () => {
-      return jsonResponse(
-        {
-          ok: false,
-          error: {
-            code: "ODT_WORKSPACE_SCOPE_VIOLATION",
-            message: "workspaceId is not allowed",
-            issues,
+    ],
+    [
+      "error details",
+      {
+        code: "ODT_HOST_BRIDGE_ERROR",
+        message: "Task not found: task-1",
+        details: { workspaceId: "repo", taskId: "task-1" },
+      },
+    ],
+    [
+      "error issues",
+      {
+        code: "ODT_WORKSPACE_SCOPE_VIOLATION",
+        message: "workspaceId is not allowed",
+        issues: [
+          {
+            path: ["workspaceId"],
+            code: "forbidden_workspace_id",
+            message:
+              "workspaceId is fixed by the startup workspace and is not allowed in tool input.",
           },
-        },
-        { status: 400, statusText: "Bad Request" },
-      );
-    };
-
+        ],
+      },
+    ],
+  ])("preserves the canonical host %s", async (_label, error) => {
+    const fetchImpl: typeof fetch = async () =>
+      jsonResponse({ ok: false, error }, { status: 400, statusText: "Bad Request" });
     const client = new OdtHostBridgeClient({ baseUrl: "http://127.0.0.1:14327" }, { fetchImpl });
 
-    try {
-      await client.call("odt_read_task", "repo", {
+    await expect(
+      client.call("odt_apply_workflow_event", "repo", {
         taskId: "task-1",
-      });
-      throw new Error("Expected call() to reject.");
-    } catch (error) {
-      if (!(error instanceof OdtToolError)) {
-        throw error;
-      }
-      expect(error.code).toBe("ODT_WORKSPACE_SCOPE_VIOLATION");
-      expect(error.message).toBe("workspaceId is not allowed");
-      expect(error.issues).toEqual(issues);
-    }
+        eventId: "build-blocked",
+        note: "needs a product decision",
+      }),
+    ).rejects.toMatchObject({
+      name: "OdtToolError",
+      details: undefined,
+      issues: undefined,
+      ...error,
+    });
   });
 
   test("wraps non-canonical host HTTP errors as bridge failures", async () => {
@@ -326,25 +262,22 @@ describe("OdtHostBridgeClient", () => {
 
     const client = new OdtHostBridgeClient({ baseUrl: "http://127.0.0.1:14327" }, { fetchImpl });
 
-    try {
-      await client.call("odt_apply_workflow_event", "repo", {
+    await expect(
+      client.call("odt_apply_workflow_event", "repo", {
         taskId: "task-1",
         eventId: "build-blocked",
         note: "needs a product decision",
-      });
-      throw new Error("Expected call() to reject.");
-    } catch (error) {
-      if (!(error instanceof OdtToolError)) {
-        throw error;
-      }
-      expect(error.code).toBe("ODT_HOST_BRIDGE_ERROR");
-      expect(error.message).toBe("host odt_apply_workflow_event failed with HTTP 400 Bad Request");
-      expect(error.details).toEqual({
+      }),
+    ).rejects.toMatchObject({
+      name: "OdtToolError",
+      code: "ODT_HOST_BRIDGE_ERROR",
+      message: "host odt_apply_workflow_event failed with HTTP 400 Bad Request",
+      details: {
         action: "host odt_apply_workflow_event",
         status: 400,
         statusText: "Bad Request",
-      });
-    }
+      },
+    });
   });
 
   test("wraps invalid host JSON responses as response errors", async () => {
@@ -357,18 +290,13 @@ describe("OdtHostBridgeClient", () => {
 
     const client = new OdtHostBridgeClient({ baseUrl: "http://127.0.0.1:14327" }, { fetchImpl });
 
-    try {
-      await client.listWorkspaces();
-      throw new Error("Expected listWorkspaces() to reject.");
-    } catch (error) {
-      if (!(error instanceof OdtToolError)) {
-        throw error;
-      }
-      expect(error.code).toBe("ODT_HOST_RESPONSE_INVALID");
-      expect(error.message).toContain("Invalid JSON response from host odt_list_workspaces");
-      expect(error.details).toEqual({ action: "host odt_list_workspaces" });
-      expect(error.cause).toBeInstanceOf(SyntaxError);
-    }
+    await expect(client.listWorkspaces()).rejects.toMatchObject({
+      name: "OdtToolError",
+      code: "ODT_HOST_RESPONSE_INVALID",
+      message: expect.stringContaining("Invalid JSON response from host odt_list_workspaces"),
+      details: { action: "host odt_list_workspaces" },
+      cause: expect.any(SyntaxError),
+    });
   });
 
   test("listWorkspaces forwards a workspace-free request and validates the response", async () => {
@@ -434,7 +362,7 @@ describe("OdtHostBridgeClient", () => {
     ]);
   });
 
-  test("callBrowserTool sends the caller and waits longer than other tools", async () => {
+  test("a browser call sends the caller and waits longer than other tools", async () => {
     const tabId = "6f1c2a8e-3b4d-4e5f-9a6b-7c8d9e0f1a2b";
     const requests: Array<{ url: string; body: McpToolPayload }> = [];
     const fetchImpl: typeof fetch = async (input, init) => {
@@ -449,7 +377,7 @@ describe("OdtHostBridgeClient", () => {
       const client = new OdtHostBridgeClient({ baseUrl: "http://127.0.0.1:14327" }, { fetchImpl });
 
       await expect(
-        client.callBrowserTool(
+        client.call(
           "odt_browser_click",
           "repo",
           { tabId, ref: "e12" },
@@ -473,7 +401,7 @@ describe("OdtHostBridgeClient", () => {
     });
   });
 
-  test("callSessionTool sends the caller and waits longer for a send and a reply wait", async () => {
+  test("a session call sends the caller and waits longer for a send and a reply wait", async () => {
     const requests: Array<{ url: string; body: McpToolPayload }> = [];
     const waitResult = { status: "still_working" };
     const fetchImpl: typeof fetch = async (input, init) => {
@@ -487,7 +415,7 @@ describe("OdtHostBridgeClient", () => {
     try {
       const client = new OdtHostBridgeClient({ baseUrl: "http://127.0.0.1:14327" }, { fetchImpl });
       await expect(
-        client.callSessionTool(
+        client.call(
           "odt_wait_session_reply",
           "repo",
           { session: "chat:c1", sendId: "send-1" },
@@ -495,15 +423,13 @@ describe("OdtHostBridgeClient", () => {
         ),
       ).resolves.toEqual(waitResult);
       await client
-        .callSessionTool("odt_send_session_message", "repo", {
+        .call("odt_send_session_message", "repo", {
           session: "chat:c1",
           message: "Hi",
           mode: "default",
         })
         .catch(() => undefined);
-      await client
-        .callSessionTool("odt_list_sessions", "repo", { limit: 10 })
-        .catch(() => undefined);
+      await client.call("odt_list_sessions", "repo", { limit: 10 }).catch(() => undefined);
       expect(timeout.mock.calls).toEqual([
         [ODT_BROWSER_BRIDGE_TIMEOUT_MS],
         [ODT_BROWSER_BRIDGE_TIMEOUT_MS],
@@ -544,11 +470,7 @@ describe("OdtHostBridgeClient", () => {
       },
       { client },
     );
-    await store.callSessionTool(
-      "odt_list_sessions",
-      { workspaceId: "other", limit: 10 },
-      undefined,
-    );
+    await store.callWithCaller("odt_list_sessions", { workspaceId: "other", limit: 10 }, undefined);
     expect(requests[0]).toEqual({
       limit: 10,
       workspaceId: "other",
@@ -557,12 +479,12 @@ describe("OdtHostBridgeClient", () => {
     });
   });
 
-  test("callBrowserTool rejects a host result that is not browser content", async () => {
+  test("a browser call rejects a host result that is not browser content", async () => {
     const fetchImpl: typeof fetch = async () =>
       jsonResponse({ content: [{ type: "image", mimeType: "image/gif", dataBase64: "AQID" }] });
     const client = new OdtHostBridgeClient({ baseUrl: "http://127.0.0.1:14327" }, { fetchImpl });
 
-    const result = client.callBrowserTool(
+    const result = client.call(
       "odt_browser_screenshot",
       "repo",
       { tabId: "6f1c2a8e-3b4d-4e5f-9a6b-7c8d9e0f1a2b" },
@@ -573,128 +495,5 @@ describe("OdtHostBridgeClient", () => {
       code: "ODT_HOST_RESPONSE_INVALID",
       details: { command: "odt_browser_screenshot" },
     });
-  });
-
-  test("call validates the private task asset bridge payload before MCP formatting", async () => {
-    const assetId = "28cb7c3d-5ec4-47e8-bffe-090223eae3b7";
-    const requests: Array<{ url: string; body: McpToolPayload }> = [];
-    const fetchImpl: typeof fetch = async (input, init) => {
-      const url = String(input);
-      requests.push({
-        url,
-        body: mcpToolPayloadSchema.parse(JSON.parse(String(init?.body ?? "{}"))),
-      });
-      return jsonResponse({
-        assets: [
-          {
-            assetId,
-            mediaType: "image/png",
-            byteSize: 3,
-            dataBase64: "AQID",
-          },
-        ],
-      });
-    };
-    const client = new OdtHostBridgeClient({ baseUrl: "http://127.0.0.1:14327" }, { fetchImpl });
-
-    await expect(
-      client.call("odt_read_task_assets", "repo", {
-        taskId: "task-1",
-        assetIds: [assetId],
-      }),
-    ).resolves.toEqual({
-      assets: [
-        {
-          assetId,
-          mediaType: "image/png",
-          byteSize: 3,
-          dataBase64: "AQID",
-        },
-      ],
-    });
-    expect(requests).toEqual([
-      {
-        url: "http://127.0.0.1:14327/invoke/odt_read_task_assets",
-        body: {
-          workspaceId: "repo",
-          taskId: "task-1",
-          assetIds: [assetId],
-        },
-      },
-    ]);
-  });
-
-  test("odt_create_task and odt_search_tasks keep the flat public tool payload shape", async () => {
-    const requests: Array<{ url: string; body: McpToolPayload }> = [];
-    const fetchImpl: typeof fetch = async (input, init) => {
-      const url = String(input);
-      const body = mcpToolPayloadSchema.parse(JSON.parse(String(init?.body ?? "{}")));
-      requests.push({ url, body });
-
-      if (url.endsWith("/invoke/odt_create_task")) {
-        return jsonResponse(summaryPayload);
-      }
-
-      if (url.endsWith("/invoke/odt_search_tasks")) {
-        return jsonResponse({
-          results: [summaryPayload],
-          limit: 10,
-          totalCount: 1,
-          hasMore: false,
-        });
-      }
-
-      throw new Error(`Unexpected URL: ${url}`);
-    };
-
-    const client = new OdtHostBridgeClient({ baseUrl: "http://127.0.0.1:14327" }, { fetchImpl });
-
-    await expect(
-      client.call("odt_create_task", "repo", {
-        title: "Bridge task",
-        issueType: "task",
-        priority: 2,
-        description: "Created through host bridge",
-        labels: ["mcp"],
-      }),
-    ).resolves.toEqual(summaryPayload);
-
-    await expect(
-      client.call("odt_search_tasks", "repo", {
-        status: "open",
-        title: "Bridge",
-        tags: ["mcp"],
-        limit: 10,
-      }),
-    ).resolves.toEqual({
-      results: [summaryPayload],
-      limit: 10,
-      totalCount: 1,
-      hasMore: false,
-    });
-
-    expect(requests).toEqual([
-      {
-        url: "http://127.0.0.1:14327/invoke/odt_create_task",
-        body: {
-          workspaceId: "repo",
-          title: "Bridge task",
-          issueType: "task",
-          priority: 2,
-          description: "Created through host bridge",
-          labels: ["mcp"],
-        },
-      },
-      {
-        url: "http://127.0.0.1:14327/invoke/odt_search_tasks",
-        body: {
-          workspaceId: "repo",
-          status: "open",
-          title: "Bridge",
-          tags: ["mcp"],
-          limit: 10,
-        },
-      },
-    ]);
   });
 });

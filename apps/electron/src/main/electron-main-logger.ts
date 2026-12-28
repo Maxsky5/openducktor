@@ -1,5 +1,7 @@
 import {
   createOpenDucktorDailyLogWriter,
+  formatLogTimestamp,
+  logStreamSupportsColor,
   type OpenDucktorConfigDirScope,
   type OpenDucktorDailyLogWriter,
   type OpenDucktorLogPersistenceError,
@@ -39,36 +41,6 @@ type InitializeElectronMainLoggerOptions<Failure> = {
   exitProcess(exitCode: number): never;
   loggerEffect: Effect.Effect<ElectronMainLogger, Failure>;
   reportFailure(cause: unknown): void;
-};
-
-const pad = (value: number, length = 2): string => value.toString().padStart(length, "0");
-
-const timestamp = (date: Date): string => {
-  const offsetMinutes = -date.getTimezoneOffset();
-  const offsetSign = offsetMinutes >= 0 ? "+" : "-";
-  const absoluteOffsetMinutes = Math.abs(offsetMinutes);
-  const offsetHours = Math.floor(absoluteOffsetMinutes / 60);
-  const offsetRemainderMinutes = absoluteOffsetMinutes % 60;
-
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(
-    date.getMilliseconds(),
-    3,
-  )}${offsetSign}${pad(offsetHours)}:${pad(offsetRemainderMinutes)}`;
-};
-
-const shouldUseAnsi = (env: NodeJS.ProcessEnv, stream: LogStream): boolean => {
-  if (env.NO_COLOR !== undefined) {
-    return false;
-  }
-
-  const forceColor = env.FORCE_COLOR?.trim();
-  if (forceColor && forceColor !== "0") {
-    return true;
-  }
-
-  return stream.isTTY === true;
 };
 
 const colorize = (useAnsi: boolean, color: string, value: string): string =>
@@ -145,8 +117,8 @@ export const createElectronMainLogger = ({
       ): Effect.Effect<void, OpenDucktorLogPersistenceError> =>
         Effect.gen(function* () {
           const recordedAt = now();
-          const useAnsi = shouldUseAnsi(env, stream);
-          const plainTimestamp = timestamp(recordedAt);
+          const useAnsi = logStreamSupportsColor(env, stream);
+          const plainTimestamp = formatLogTimestamp(recordedAt);
           const renderedTimestamp = colorize(useAnsi, ANSI_DIM, plainTimestamp);
           const renderedLevel = colorize(useAnsi, colorForLevel(level), level);
           const renderedMessage = colorMessage(useAnsi, level, message);

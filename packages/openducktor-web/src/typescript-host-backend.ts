@@ -48,6 +48,7 @@ import {
   WebOperationError,
 } from "@openducktor/remote-host/effect/web-errors";
 import {
+  APP_SESSION_COOKIE_NAME,
   type BrowserPreviewProxies,
   createBrowserPreviewProxies,
 } from "./browser-tabs/browser-preview-proxy";
@@ -122,7 +123,6 @@ type TypescriptHostBackendServer = NodeFetchServer<HostWebSocketData>;
 const LOCALHOST = "127.0.0.1";
 const CONTROL_TOKEN_HEADER = "x-openducktor-control-token";
 const APP_TOKEN_HEADER = "x-openducktor-app-token";
-const APP_SESSION_COOKIE_NAME = "openducktor_web_session";
 const HOST_IDLE_TIMEOUT_SECONDS = 0;
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
 const SHUTDOWN_MESSAGE = "Browser backend is shutting down and is no longer accepting new work.";
@@ -851,7 +851,7 @@ export const startTypescriptHostBackendEffect = ({
               port,
               onError: onBackgroundFailure,
               onListening(server) {
-                const { browserUrl } = buildBrowserBackendUrl(
+                const browserUrl = buildBrowserBackendUrl(
                   basePath,
                   validatedFrontendOrigin,
                   validatedFrontendOrigin,

@@ -1,7 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import packageJson from "../package.json";
 import { createBrowserShellBridge } from "./browser-shell-bridge";
-import { validateExternalBrowserUrl } from "./browser-url-validation";
 
 describe("browser shell bridge", () => {
   let previousAppVersion: string | undefined;
@@ -38,52 +37,43 @@ describe("browser shell bridge", () => {
     expect(() => createBrowserShellBridge()).toThrow("OpenDucktor web build version is missing.");
   });
 
-  test("allows absolute http and https external URLs", () => {
-    expect(validateExternalBrowserUrl("https://example.com/path?q=1")).toBe(
-      "https://example.com/path?q=1",
-    );
-    expect(validateExternalBrowserUrl(" http://localhost:1420/kanban ")).toBe(
-      "http://localhost:1420/kanban",
-    );
-  });
+  describe("external URLs", () => {
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    // A browser returns null for a page that opens with noopener.
+    const open = mock((..._args: string[]) => null);
 
-  test("rejects non-http external URL schemes", () => {
-    expect(() => validateExternalBrowserUrl("javascript:alert(1)")).toThrow(
-      "OpenDucktor web can only open http or https URLs.",
-    );
-    expect(() => validateExternalBrowserUrl("file:///tmp/secret.txt")).toThrow(
-      "OpenDucktor web can only open http or https URLs.",
-    );
-  });
-
-  test("rejects malformed or relative external URLs", () => {
-    expect(() => validateExternalBrowserUrl("/relative/path")).toThrow(
-      "OpenDucktor web can only open absolute http or https URLs.",
-    );
-    expect(() => validateExternalBrowserUrl("not a url")).toThrow(
-      "OpenDucktor web can only open absolute http or https URLs.",
-    );
-  });
-
-  test("does not treat noopener window.open null results as blocked popups", async () => {
-    const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        open: () => null,
-      },
+    beforeEach(() => {
+      open.mockClear();
+      Object.defineProperty(globalThis, "window", { configurable: true, value: { open } });
     });
 
-    try {
-      await expect(
-        createBrowserShellBridge().openExternalUrl("https://example.com/docs"),
-      ).resolves.toBeUndefined();
-    } finally {
-      if (originalWindowDescriptor) {
-        Object.defineProperty(globalThis, "window", originalWindowDescriptor);
-      } else {
-        Reflect.deleteProperty(globalThis, "window");
-      }
-    }
+    afterEach(() => {
+      if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+      else Reflect.deleteProperty(globalThis, "window");
+    });
+
+    test("opens absolute http and https URLs in a separate tab", async () => {
+      const bridge = createBrowserShellBridge();
+
+      await bridge.openExternalUrl("https://example.com/path?q=1");
+      await bridge.openExternalUrl(" http://localhost:1420/kanban ");
+
+      expect(open.mock.calls).toEqual([
+        ["https://example.com/path?q=1", "_blank", "noopener,noreferrer"],
+        ["http://localhost:1420/kanban", "_blank", "noopener,noreferrer"],
+      ]);
+    });
+
+    test.each([
+      ["javascript:alert(1)", "Use an http or https external URL."],
+      ["file:///tmp/secret.txt", "Use an http or https external URL."],
+      ["/relative/path", "Use an absolute http or https external URL."],
+      ["not a url", "Use an absolute http or https external URL."],
+    ])("rejects %s", async (url, message) => {
+      const bridge = createBrowserShellBridge();
+
+      await expect(bridge.openExternalUrl(url)).rejects.toThrow(message);
+      expect(open).not.toHaveBeenCalled();
+    });
   });
 });

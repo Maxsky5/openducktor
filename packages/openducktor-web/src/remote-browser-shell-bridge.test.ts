@@ -7,6 +7,7 @@ import {
   TEST_HOST_ID,
   TEST_CONNECTION_TOKEN,
   savedTestAuthorization,
+  testJsonResponse,
 } from "../../host-client/src/remote/test-support/authorization";
 import { createClientQueryClient } from "@openducktor/frontend-core/connection/client-query-client";
 import { expect, test } from "bun:test";
@@ -18,10 +19,9 @@ import {
   decodeTerminalProtocolFrame,
   encodeTerminalProtocolFrame,
   type RemoteHostDescriptor,
-  type RemoteNegotiationResult,
   type TerminalServerMessage,
 } from "@openducktor/contracts";
-import type { RemoteHttpResponse, RemoteTransport } from "@openducktor/host-client/remote";
+import type { RemoteTransport } from "@openducktor/host-client/remote";
 import { openRemoteSocket } from "@openducktor/host-client/remote/socket";
 import { createFakeHostChannel } from "@openducktor/host-client/remote/test-support/host-channel";
 import { createTerminalTransportController } from "@openducktor/frontend-core/terminals/terminal-transport-controller";
@@ -51,16 +51,6 @@ test.each(["restored", "lost", "failure"])(
         { version: REMOTE_PROTOCOL_VERSION, capabilities: [...REMOTE_BASELINE_CAPABILITIES] },
       ],
     };
-    const json = (
-      value: RemoteHostDescriptor | RemoteNegotiationResult | null,
-      status = 200,
-    ): RemoteHttpResponse => ({
-      status,
-      headers: {},
-      body: (async function* () {
-        if (status !== 204) yield new TextEncoder().encode(JSON.stringify(value));
-      })(),
-    });
     const socketStarted = Promise.withResolvers<void>();
     const socketSetup = Promise.withResolvers<void>();
     const attachmentSent = Promise.withResolvers<void>();
@@ -77,9 +67,9 @@ test.each(["restored", "lost", "failure"])(
     });
     const transport: RemoteTransport = {
       async request(method, url, headers) {
-        if (method === "DELETE") return json(null, 204);
+        if (method === "DELETE") return testJsonResponse(null, 204);
         if (url.endsWith("/connections"))
-          return json({
+          return testJsonResponse({
             status: "accepted",
             connectionToken: TEST_CONNECTION_TOKEN,
             authorization: headers.authorization ? undefined : savedTestAuthorization(),
@@ -88,7 +78,7 @@ test.each(["restored", "lost", "failure"])(
             protocolVersion: REMOTE_PROTOCOL_VERSION,
             missingOptionalCapabilities: [],
           });
-        return json(host);
+        return testJsonResponse(host);
       },
       async openSocket(_url, protocol, headers, signal, onFrame, onClose) {
         if (protocol === HOST_CHANNEL_SUBPROTOCOL)

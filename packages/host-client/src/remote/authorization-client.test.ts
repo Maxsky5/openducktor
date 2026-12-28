@@ -8,7 +8,6 @@ import {
 import {
   createRemoteHostClient,
   type RemoteAuthorizationStore,
-  type RemoteHttpResponse,
   type RemoteTransport,
   type SavedRemoteAuthorization,
 } from "./index";
@@ -16,6 +15,7 @@ import {
   TEST_HOST_ID,
   TEST_CONNECTION_TOKEN,
   savedTestAuthorization,
+  testJsonResponse,
 } from "./test-support/authorization";
 import { createFakeHostChannel } from "./test-support/host-channel";
 import { openRemoteSocket } from "./socket";
@@ -27,7 +27,6 @@ const hello = {
   requiredCapabilities: [...REMOTE_BASELINE_CAPABILITIES],
   optionalCapabilities: [],
 };
-const encoder = new TextEncoder();
 const fixture = () => {
   const channel = createFakeHostChannel({
     invoke: (command) => ({ result: command === "system_get_platform" ? "linux" : null }),
@@ -51,13 +50,6 @@ const fixture = () => {
       { version: REMOTE_PROTOCOL_VERSION, capabilities: [...REMOTE_BASELINE_CAPABILITIES] },
     ],
   };
-  const json = <Value>(value: Value, status = 200): RemoteHttpResponse => ({
-    status,
-    headers: {},
-    body: (async function* () {
-      if (status !== 204) yield encoder.encode(JSON.stringify(value));
-    })(),
-  });
   const store: RemoteAuthorizationStore = {
     read: async () => saved,
     save: async (value) => {
@@ -72,10 +64,10 @@ const fixture = () => {
           ? remoteConnectionRequestSchema.parse(JSON.parse(body))
           : {};
       requests.push({ method, path, headers, body: input });
-      if (path === "/") return json(host);
+      if (path === "/") return testJsonResponse(host);
       if (path === "/connections") {
         if (headers.authorization && refuseSaved)
-          return json(
+          return testJsonResponse(
             {
               status: "rejected",
               failure: {
@@ -87,7 +79,7 @@ const fixture = () => {
             401,
           );
         if (!headers.authorization && input.pairingCode !== "123456")
-          return json(
+          return testJsonResponse(
             {
               status: "rejected",
               failure: {
@@ -98,7 +90,7 @@ const fixture = () => {
             },
             401,
           );
-        return json({
+        return testJsonResponse({
           status: "accepted",
           host,
           connectionId: crypto.randomUUID(),
@@ -108,7 +100,7 @@ const fixture = () => {
           authorization: headers.authorization ? undefined : savedTestAuthorization(),
         });
       }
-      return json(null, 204);
+      return testJsonResponse(null, 204);
     },
     openSocket: (url, protocol, headers, signal, onFrame, onClose) => {
       if (protocol !== HOST_CHANNEL_SUBPROTOCOL) {

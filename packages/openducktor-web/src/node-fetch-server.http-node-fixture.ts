@@ -5,13 +5,19 @@ import { gzipSync, gunzipSync } from "node:zlib";
 import { startNodeFetchServer } from "@openducktor/remote-host/node-fetch-server";
 import { request } from "./node-http-test-client";
 
+type ServerOptions = Parameters<typeof startNodeFetchServer>[0];
+
+const rethrow = (cause: unknown) => {
+  throw cause;
+};
+const startServer = (fetch: ServerOptions["fetch"], onError: ServerOptions["onError"] = rethrow) =>
+  startNodeFetchServer({ hostname: "127.0.0.1", port: 0, fetch, onError });
+
 const json = JSON.stringify({ content: "host read content\n".repeat(350) });
 
 test("negotiates gzip and preserves decoded JSON, errors, and CORS headers", async () => {
-  const server = await startNodeFetchServer({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: (incoming) =>
+  const server = await startServer(
+    (incoming) =>
       new Response(json, {
         status: incoming.headers.has("test-error") ? 403 : 200,
         headers: {
@@ -22,10 +28,7 @@ test("negotiates gzip and preserves decoded JSON, errors, and CORS headers", asy
           etag: '"json-tag"',
         },
       }),
-    onError: (cause) => {
-      throw cause;
-    },
-  });
+  );
   try {
     for (const encoding of ["gzip", "br, gzip;q=0.5", "GZip; Q=1", "*;q=0.5", "*;q=0, gzip;q=1"]) {
       const result = await request(server.port, "/", { "Accept-Encoding": encoding });
@@ -68,9 +71,6 @@ test("negotiates gzip and preserves decoded JSON, errors, and CORS headers", asy
     assert.equal(head.body.length, 0);
     assert.equal(head.headers["content-encoding"], "gzip");
     assert.equal(head.headers["content-length"], undefined);
-    console.log(
-      `JSON: identity ${Buffer.byteLength(json)} bytes, gzip ${failure.body.length} bytes`,
-    );
   } finally {
     await server.stop(true);
   }
@@ -84,34 +84,27 @@ test("keeps short bodies small and compresses larger bodies with or without a le
     { bytes: Buffer.from("é".repeat(512)), status: 200 },
     { bytes: Buffer.alloc(4096, "b"), status: 200 },
   ];
-  const server = await startNodeFetchServer({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: (incoming) => {
-      const index = Number(incoming.headers.get("test-case"));
-      const entry = cases[index];
-      assert.ok(entry);
-      const mode = incoming.headers.get("test-mode");
-      const headers = new Headers({ "content-type": "text/plain", etag: `"body-${index}"` });
-      if (mode === "known") headers.set("content-length", String(entry.bytes.length));
-      let offset = 0;
-      const body =
-        mode === "split"
-          ? new ReadableStream<Uint8Array>({
-              pull(controller) {
-                if (offset === entry.bytes.length) controller.close();
-                else {
-                  controller.enqueue(entry.bytes.subarray(offset, offset + 128));
-                  offset = Math.min(offset + 128, entry.bytes.length);
-                }
-              },
-            })
-          : new Uint8Array(entry.bytes);
-      return new Response(body, { status: entry.status, headers });
-    },
-    onError: (cause) => {
-      throw cause;
-    },
+  const server = await startServer((incoming) => {
+    const index = Number(incoming.headers.get("test-case"));
+    const entry = cases[index];
+    assert.ok(entry);
+    const mode = incoming.headers.get("test-mode");
+    const headers = new Headers({ "content-type": "text/plain", etag: `"body-${index}"` });
+    if (mode === "known") headers.set("content-length", String(entry.bytes.length));
+    let offset = 0;
+    const body =
+      mode === "split"
+        ? new ReadableStream<Uint8Array>({
+            pull(controller) {
+              if (offset === entry.bytes.length) controller.close();
+              else {
+                controller.enqueue(entry.bytes.subarray(offset, offset + 128));
+                offset = Math.min(offset + 128, entry.bytes.length);
+              }
+            },
+          })
+        : new Uint8Array(entry.bytes);
+    return new Response(body, { status: entry.status, headers });
   });
   try {
     for (const mode of ["known", "unknown", "split"]) {
@@ -150,10 +143,8 @@ test("keeps short bodies small and compresses larger bodies with or without a le
 
 test("ends unknown-length HEAD without reading a pending body", { timeout: 1000 }, async () => {
   const cancelled = Promise.withResolvers<void>();
-  const server = await startNodeFetchServer({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: () =>
+  const server = await startServer(
+    () =>
       new Response(
         new ReadableStream<Uint8Array>({
           cancel() {
@@ -162,10 +153,7 @@ test("ends unknown-length HEAD without reading a pending body", { timeout: 1000 
         }),
         { headers: { "content-type": "text/plain", etag: '"body-tag"' } },
       ),
-    onError: (cause) => {
-      throw cause;
-    },
-  });
+  );
   try {
     const head = await request(server.port, "/", { "Accept-Encoding": "gzip" }, "HEAD");
     assert.equal(head.body.length, 0);
@@ -180,27 +168,20 @@ test("ends unknown-length HEAD without reading a pending body", { timeout: 1000 
 
 test("preserves binary, encoded, partial, and no-transform responses", async () => {
   const encoded = gzipSync(json);
-  const server = await startNodeFetchServer({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: (incoming) => {
-      const mode = incoming.headers.get("test-mode");
-      const headers = new Headers({
-        "content-type": mode === "binary" ? "image/png" : "text/plain",
-        vary: "*",
-      });
-      if (mode === "encoded") headers.set("content-encoding", "gzip");
-      if (mode === "partial")
-        headers.set("content-range", `bytes 0-${json.length - 1}/${json.length}`);
-      if (mode === "no-transform") headers.set("cache-control", "private, no-transform");
-      return new Response(mode === "encoded" ? new Uint8Array(encoded) : json, {
-        status: mode === "partial" ? 206 : 200,
-        headers,
-      });
-    },
-    onError: (cause) => {
-      throw cause;
-    },
+  const server = await startServer((incoming) => {
+    const mode = incoming.headers.get("test-mode");
+    const headers = new Headers({
+      "content-type": mode === "binary" ? "image/png" : "text/plain",
+      vary: "*",
+    });
+    if (mode === "encoded") headers.set("content-encoding", "gzip");
+    if (mode === "partial")
+      headers.set("content-range", `bytes 0-${json.length - 1}/${json.length}`);
+    if (mode === "no-transform") headers.set("cache-control", "private, no-transform");
+    return new Response(mode === "encoded" ? new Uint8Array(encoded) : json, {
+      status: mode === "partial" ? 206 : 200,
+      headers,
+    });
   });
   try {
     for (const mode of ["binary", "encoded", "partial", "no-transform"]) {
@@ -222,10 +203,8 @@ test("starts a large response before its source closes", { timeout: 1000 }, asyn
   const prefix = Buffer.alloc(1024, "a");
   const tail = Buffer.from("last bytes");
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
-  const server = await startNodeFetchServer({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: () =>
+  const server = await startServer(
+    () =>
       new Response(
         new ReadableStream<Uint8Array>({
           start(stream) {
@@ -235,10 +214,7 @@ test("starts a large response before its source closes", { timeout: 1000 }, asyn
         }),
         { headers: { "content-type": "text/plain" } },
       ),
-    onError: (cause) => {
-      throw cause;
-    },
-  });
+  );
   const incoming = httpRequest({
     hostname: "127.0.0.1",
     port: server.port,
@@ -267,10 +243,8 @@ test("cancels a pending prefix read when the client disconnects", async () => {
   const started = Promise.withResolvers<void>();
   const cancelled = Promise.withResolvers<void>();
   const errors: unknown[] = [];
-  const server = await startNodeFetchServer({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: () =>
+  const server = await startServer(
+    () =>
       new Response(
         new ReadableStream<Uint8Array>({
           start(stream) {
@@ -283,8 +257,8 @@ test("cancels a pending prefix read when the client disconnects", async () => {
         }),
         { headers: { "content-type": "text/plain" } },
       ),
-    onError: (cause) => errors.push(cause),
-  });
+    (cause) => errors.push(cause),
+  );
   const incoming = httpRequest({
     hostname: "127.0.0.1",
     port: server.port,
@@ -314,10 +288,8 @@ test("cancels a pending prefix read when the client disconnects", async () => {
 test("reports a failed prefix read instead of sending a partial success", async () => {
   const failure = new Error("Body read failed.");
   const errors: unknown[] = [];
-  const server = await startNodeFetchServer({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: () =>
+  const server = await startServer(
+    () =>
       new Response(
         new ReadableStream<Uint8Array>({
           start(stream) {
@@ -327,8 +299,8 @@ test("reports a failed prefix read instead of sending a partial success", async 
         }),
         { headers: { "content-type": "text/plain" } },
       ),
-    onError: (cause) => errors.push(cause),
-  });
+    (cause) => errors.push(cause),
+  );
   try {
     const result = await request(server.port, "/", { "Accept-Encoding": "gzip" });
     assert.equal(result.status, 500);
@@ -346,10 +318,8 @@ test(
   async () => {
     let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
     const encoder = new TextEncoder();
-    const server = await startNodeFetchServer({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: () =>
+    const server = await startServer(
+      () =>
         new Response(
           new ReadableStream<Uint8Array>({
             start(stream) {
@@ -364,10 +334,7 @@ test(
             },
           },
         ),
-      onError: (cause) => {
-        throw cause;
-      },
-    });
+    );
     const incoming = httpRequest({
       hostname: "127.0.0.1",
       port: server.port,
@@ -380,11 +347,9 @@ test(
       assert.ok(controller);
       for (const id of [1, 2, 3]) {
         const frame = `id: ${id}\ndata: event ${id}\n\n`;
-        const started = performance.now();
         controller.enqueue(encoder.encode(frame));
         const received = await result.nextFrame();
         assert.equal(received, frame);
-        console.log(`SSE event ${id}: ${(performance.now() - started).toFixed(2)} ms`);
       }
       result.response.destroy();
     } finally {

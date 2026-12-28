@@ -34,6 +34,12 @@ test("reports malformed workspace arguments before opening the production config
   // Loading the CLI in a child process can take longer than the package test timeout.
 }, 5000);
 
+const expectRejected = (args: string[], message: string | RegExp): void => {
+  const parse = () => parseCliArgs(args);
+  expect(parse).toThrow(message);
+  expect(parse).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
+};
+
 describe("web CLI argument parsing", () => {
   test("uses OS-assigned ports for workspace development", () => {
     expect(parseCliArgs(["--workspace"])).toMatchObject({
@@ -96,36 +102,38 @@ describe("web CLI argument parsing", () => {
     });
   });
 
-  test("rejects invalid bind hosts and external URLs", () => {
-    const parseBadHost = () => parseCliArgs(["--host", "http://100.64.0.1:1420"]);
-    expect(parseBadHost).toThrow("Invalid --host value");
-    expect(parseBadHost).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
+  test.each([
+    "http://100.64.0.1:1420",
+    "0.0.0.0:1420",
+    "localhost:80",
+    "localhost/path",
+    "[invalid]",
+    "[::1]:1420",
+    "0:0:0:0:0:0:0:1",
+    "a[b",
+    "a]b",
+  ])("rejects invalid bind host %s", (host) => {
+    expectRejected(["--host", host], "Invalid --host value");
+  });
 
-    expect(() => parseCliArgs(["--host", "0.0.0.0:1420"])).toThrow("Invalid --host value");
-    expect(() => parseCliArgs(["--host", "localhost:80"])).toThrow("Invalid --host value");
-    expect(() => parseCliArgs(["--host", "[::1]:1420"])).toThrow("Invalid --host value");
-    expect(() => parseCliArgs(["--host", "0:0:0:0:0:0:0:1"])).toThrow("Invalid --host value");
-    expect(() => parseCliArgs(["--host", "a[b"])).toThrow("Invalid --host value");
-    expect(() => parseCliArgs(["--host", "a]b"])).toThrow("Invalid --host value");
+  test("rejects invalid external URLs", () => {
+    expectRejected(["--external-url", "ftp://100.64.0.1:1420"], "must use http or https");
+    expectRejected(["--external-url", "not a url"], "OpenDucktor web --external-url is invalid.");
+    expect(() => parseCliArgs(["--external-url", "not a url"])).not.toThrow(
+      "Start the app through",
+    );
+  });
+
+  test("accepts a bracketed IPv6 bind host and external URLs with a default port", () => {
     expect(parseCliArgs(["--host", "[0:0:0:0:0:0:0:1]"])).toMatchObject({
       host: "[::1]",
     });
-
-    const parseBadExternalUrl = () => parseCliArgs(["--external-url", "ftp://100.64.0.1:1420"]);
-    expect(parseBadExternalUrl).toThrow("must use http or https");
-    expect(parseBadExternalUrl).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
-
-    const parseMalformedExternalUrl = () => parseCliArgs(["--external-url", "not a url"]);
-    expect(parseMalformedExternalUrl).toThrow("OpenDucktor web --external-url is invalid.");
-    expect(parseMalformedExternalUrl).not.toThrow("Start the app through");
-
     expect(
       parseCliArgs(["--host", "0.0.0.0", "--external-url", "https://machine.ts.net:443"]),
     ).toMatchObject({
       host: "0.0.0.0",
       externalUrl: "https://machine.ts.net",
     });
-
     expect(parseCliArgs(["--external-url", "http://100.64.0.1"])).toMatchObject({
       externalUrl: "http://100.64.0.1",
     });
@@ -139,19 +147,14 @@ describe("web CLI argument parsing", () => {
       basePath: "/deep/nested/api",
     });
     expect(parseCliArgs(["--base-path", "/api/v1"])).toMatchObject({ basePath: "/api/v1" });
-
-    const parseNoLeadingSlash = () => parseCliArgs(["--base-path", "api"]);
-    expect(parseNoLeadingSlash).toThrow("Invalid --base-path value");
-    expect(parseNoLeadingSlash).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
-
-    const parseQuery = () => parseCliArgs(["--base-path", "/api?x=1"]);
-    expect(parseQuery).toThrow("Invalid --base-path value");
-    expect(parseQuery).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
-
-    const parseMissingBasePath = () => parseCliArgs(["--base-path"]);
-    expect(parseMissingBasePath).toThrow("Missing value for --base-path.");
-    expect(parseMissingBasePath).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
   });
+
+  test.each(["api", "/api?x=1", "/api#x", "/api//nested", "/", "/%61pi", "/api/.", "/foo/../api"])(
+    "rejects invalid base path %s",
+    (basePath) => {
+      expectRejected(["--base-path", basePath], `Invalid --base-path value: ${basePath}`);
+    },
+  );
 
   test.each(["/shutdown", "/channel/nested", "/local-attachment-preview", "/browser"])(
     "rejects backend namespace base path %s",
@@ -163,13 +166,8 @@ describe("web CLI argument parsing", () => {
   );
 
   test("rejects malformed port values instead of truncating trailing text", () => {
-    const parseBackendPort = () => parseCliArgs(["--backend-port", "14327abc"]);
-    expect(parseBackendPort).toThrow("Invalid --backend-port value: 14327abc");
-    expect(parseBackendPort).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
-
-    const parseFrontendPort = () => parseCliArgs(["--port", "14.20"]);
-    expect(parseFrontendPort).toThrow("Invalid --port value: 14.20");
-    expect(parseFrontendPort).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
+    expectRejected(["--backend-port", "14327abc"], "Invalid --backend-port value: 14327abc");
+    expectRejected(["--port", "14.20"], "Invalid --port value: 14.20");
   });
 
   test("accepts OS-assigned ports and rejects ports outside the TCP range", () => {
@@ -177,11 +175,7 @@ describe("web CLI argument parsing", () => {
       frontendPort: 0,
       backendPort: 0,
     });
-    const parseTooLargeBackendPort = () => parseCliArgs(["--backend-port", "65536"]);
-    expect(parseTooLargeBackendPort).toThrow("Invalid --backend-port value: 65536");
-    expect(parseTooLargeBackendPort).toThrow(
-      expect.objectContaining({ _tag: "WebValidationError" }),
-    );
+    expectRejected(["--backend-port", "65536"], "Invalid --backend-port value: 65536");
   });
 
   test("creates a fresh valid identity for each workspace launch", () => {
@@ -214,73 +208,31 @@ describe("web CLI argument parsing", () => {
       workspaceMode: true,
       workspaceRoot: path.resolve(packageRoot, "../.."),
     });
-    expect(options.developmentInstanceId).toMatch(/^browser-[a-f0-9]{12}$/u);
   });
 
-  test("rejects missing option values and unknown options", () => {
-    const parseMissingPort = () => parseCliArgs(["--port"]);
-    expect(parseMissingPort).toThrow("Missing value for --port.");
-    expect(parseMissingPort).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
-
-    const parseFlagAsPort = () => parseCliArgs(["--port", "--backend-port", "14328"]);
-    expect(parseFlagAsPort).toThrow("Missing value for --port.");
-    expect(parseFlagAsPort).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
-
-    const parseFlagAsBackendPort = () => parseCliArgs(["--backend-port", "--workspace"]);
-    expect(parseFlagAsBackendPort).toThrow("Missing value for --backend-port.");
-    expect(parseFlagAsBackendPort).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
-
-    const parseMissingHost = () => parseCliArgs(["--host"]);
-    expect(parseMissingHost).toThrow("Missing value for --host.");
-    expect(parseMissingHost).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
-
-    const parseMissingExternalUrl = () => parseCliArgs(["--external-url"]);
-    expect(parseMissingExternalUrl).toThrow("Missing value for --external-url.");
-    expect(parseMissingExternalUrl).toThrow(
-      expect.objectContaining({ _tag: "WebValidationError" }),
-    );
-
-    const parseUnknownOption = () => parseCliArgs(["--unexpected"]);
-    expect(parseUnknownOption).toThrow("Unknown option: --unexpected");
-    expect(parseUnknownOption).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
+  test.each([
+    [["--port"], "Missing value for --port."],
+    [["--port", "--backend-port", "14328"], "Missing value for --port."],
+    [["--backend-port", "--workspace"], "Missing value for --backend-port."],
+    [["--host"], "Missing value for --host."],
+    [["--external-url"], "Missing value for --external-url."],
+    [["--base-path"], "Missing value for --base-path."],
+    [["--unexpected"], "Unknown option: --unexpected"],
+  ])("rejects missing option values and unknown options: %j", (args, message) => {
+    expectRejected(args, message);
   });
 
-  test("rejects empty string values as invalid, not missing", () => {
-    const parseEmptyHost = () => parseCliArgs(["--host", ""]);
-    expect(parseEmptyHost).toThrow("Invalid --host value: .");
-    expect(parseEmptyHost).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
-
-    const parseEmptyExternalUrl = () => parseCliArgs(["--external-url", ""]);
-    expect(parseEmptyExternalUrl).toThrow(/must use http or https|is invalid/);
-    expect(parseEmptyExternalUrl).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
-
-    const parseEmptyBasePath = () => parseCliArgs(["--base-path", ""]);
-    expect(parseEmptyBasePath).toThrow("Invalid --base-path value: .");
-    expect(parseEmptyBasePath).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
-
-    const parseEmptyPort = () => parseCliArgs(["--port", ""]);
-    expect(parseEmptyPort).toThrow("Invalid --port value: .");
-    expect(parseEmptyPort).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
+  test.each([
+    ["--host", "Invalid --host value: ."],
+    ["--external-url", /must use http or https|is invalid/],
+    ["--base-path", "Invalid --base-path value: ."],
+    ["--port", "Invalid --port value: ."],
+  ])("rejects an empty %s value as invalid, not missing", (option, message) => {
+    expectRejected([option, ""], message);
   });
 
-  test("rejects unusable network values before launch", () => {
-    const parsePortZeroExternalUrl = () => parseCliArgs(["--external-url", "http://example.com:0"]);
-    expect(parsePortZeroExternalUrl).toThrow("must not use port 0");
-    expect(parsePortZeroExternalUrl).toThrow(
-      expect.objectContaining({ _tag: "WebValidationError" }),
-    );
-
-    const parseDotSegmentBasePath = () => parseCliArgs(["--base-path", "/api/."]);
-    expect(parseDotSegmentBasePath).toThrow("Invalid --base-path value: /api/.");
-    expect(parseDotSegmentBasePath).toThrow(
-      expect.objectContaining({ _tag: "WebValidationError" }),
-    );
-
-    const parseDotDotSegmentBasePath = () => parseCliArgs(["--base-path", "/foo/../api"]);
-    expect(parseDotDotSegmentBasePath).toThrow("Invalid --base-path value: /foo/../api");
-    expect(parseDotDotSegmentBasePath).toThrow(
-      expect.objectContaining({ _tag: "WebValidationError" }),
-    );
+  test("rejects external URL port 0 before launch", () => {
+    expectRejected(["--external-url", "http://example.com:0"], "must not use port 0");
   });
 
   test("returns help before launcher setup", async () => {

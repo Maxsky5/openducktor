@@ -1,4 +1,8 @@
-import { createRemoteHostClient, type RemoteAuthorizationStore } from "../index";
+import {
+  createRemoteHostClient,
+  type RemoteAuthorizationStore,
+  type RemoteHttpResponse,
+} from "../index";
 
 export const TEST_HOST_ID = "20000000-0000-4000-8000-000000000001";
 export const TEST_CLIENT_ID = "30000000-0000-4000-8000-000000000001";
@@ -16,6 +20,14 @@ export const savedTestAuthorizationStore = (hostId = TEST_HOST_ID): RemoteAuthor
     authorization: savedTestAuthorization(hostId),
   }),
   save: async () => {},
+});
+const encoder = new TextEncoder();
+export const testJsonResponse = <Value>(value: Value, status = 200): RemoteHttpResponse => ({
+  status,
+  headers: {},
+  body: (async function* () {
+    if (status !== 204) yield encoder.encode(JSON.stringify(value));
+  })(),
 });
 type ClientArgs = Parameters<typeof createRemoteHostClient>;
 /** A remote client that already has saved access to the test host. */

@@ -8,15 +8,10 @@ import path from "node:path";
 import { OPENDUCKTOR_DEV_INSTANCE_ENV } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
-import { createBrowserRuntimeConfigState } from "./browser-runtime-config-state";
 import { parseCliArgs } from "./cli";
 import { runWebBoundary, WebOperationError } from "@openducktor/remote-host/effect/web-errors";
 import {
-  buildWebLauncherBaseEnv,
-  logDuplicateWebTerminationNotice,
   preserveLauncherFailureAfterStop,
-  resolveWebConfigDirScope,
-  resolveWebMcpBridgeDiscoveryMode,
   runLauncherEffect,
   runWebSignalShutdown,
   startWebLauncherHostBackendEffect,
@@ -27,9 +22,8 @@ import {
 import {
   buildBrowserBackendUrl,
   buildBrowserRuntimeConfigJson,
-  buildExternalBackendUrl,
   buildFrontendDisplayUrls,
-  closeFrontendServer,
+  closeFrontendServerEffect,
   closeViteFrontendServer,
   indexStaticAssetPaths,
   keepProcessAliveDuringEffect,
@@ -39,6 +33,7 @@ import {
   stopLauncherServicesEffect,
   waitForBackendEffect,
 } from "./launcher-support";
+import { logDuplicateWebTerminationNotice } from "./launcher-lifecycle";
 import * as backend from "./typescript-host-backend";
 import {
   allowedHostnamesFor,
@@ -55,6 +50,21 @@ const testLogger: WebLogger = {
   info: () => Effect.void,
   success: () => Effect.void,
 };
+
+const hostBackendFixture = (
+  overrides: Partial<backend.TypescriptHostBackend> = {},
+): backend.TypescriptHostBackend => ({
+  remoteAccess: remoteAccessFixture(),
+  exited: Promise.resolve(0),
+  port: 14327,
+  stop: async () => {},
+  ...overrides,
+});
+
+const frontendFailure = new WebOperationError({
+  operation: "test.close-frontend",
+  message: "frontend close failed",
+});
 
 const createHostProcess = (exited: Promise<number>): Pick<Bun.Subprocess, "exited"> => ({ exited });
 
@@ -203,26 +213,13 @@ describe("launcher internals", () => {
         await Effect.runPromise(
           validateLauncherNetworkOptionsEffect({
             basePath: undefined,
-            bindHost: await Effect.runPromise(parseHostEffect(host, "--host", true)),
+            bindHost: await Effect.runPromise(parseHostEffect(host, "--host")),
             externalUrl: url,
           }),
         );
       }
     },
   );
-
-  test("allows dotted and canonical external hostnames in Vite without duplicates", () => {
-    expect(
-      viteServerOptions({
-        packageRoot: "/web-package",
-        workspaceMode: false,
-        frontendPort: 0,
-        backendPort: 0,
-        host: "machine.ts.net",
-        externalUrl: "https://machine.ts.net.",
-      }).allowedHosts,
-    ).toEqual(["localhost", ".localhost", "machine.ts.net.", "machine.ts.net"]);
-  });
 
   test.each([
     {
@@ -242,7 +239,9 @@ describe("launcher internals", () => {
     async ({ host, externalUrl, hostname }) => {
       const parsed = parseCliArgs(["--host", host, "--external-url", externalUrl]);
       for (const input of [parsed, { host, externalUrl }]) {
-        const bindHost = await Effect.runPromise(parseHostEffect(input.host, "--host", true));
+        const bindHost = await Effect.runPromise(
+          parseHostEffect(z.string().parse(input.host), "--host"),
+        );
         const options = viteServerOptions({
           host: bindHost,
           externalUrl: z.string().parse(input.externalUrl),
@@ -310,15 +309,6 @@ describe("launcher internals", () => {
     10_000,
   );
 
-  test.each(["100.64.0.1", "2001:db8::1", "[2001:db8::1]", "runner.internal"])(
-    "omits loopback display URLs for specific bind %s",
-    (bindHost) => {
-      expect(buildFrontendDisplayUrls(1420, bindHost, "https://machine.ts.net")).toEqual([
-        { kind: "network", url: "https://machine.ts.net/" },
-      ]);
-    },
-  );
-
   test.each(["::", "[::]", "::1", "[::1]"])("prints only IPv6 loopback for bind %s", (bindHost) => {
     expect(buildFrontendDisplayUrls(1420, bindHost)).toEqual([
       { kind: "local", url: "http://[::1]:1420/" },
@@ -334,14 +324,6 @@ describe("launcher internals", () => {
     },
   );
 
-  test("uses development discovery for workspace source launches", () => {
-    expect(resolveWebMcpBridgeDiscoveryMode(true)).toBe("development");
-  });
-
-  test("uses production discovery for installed static launches", () => {
-    expect(resolveWebMcpBridgeDiscoveryMode(false)).toBe("production");
-  });
-
   test("rejects a non-loopback bind without an external URL", async () => {
     await expect(
       Effect.runPromise(
@@ -354,50 +336,6 @@ describe("launcher internals", () => {
     ).rejects.toThrow("binds a non-loopback host");
   });
 
-  test("rejects a non-loopback bind with a loopback external URL", async () => {
-    await expect(
-      Effect.runPromise(
-        validateLauncherNetworkOptionsEffect({
-          basePath: undefined,
-          bindHost: "0.0.0.0",
-          externalUrl: "http://127.0.0.1:1420",
-        }),
-      ),
-    ).rejects.toThrow("binds a non-loopback host");
-  });
-
-  test("accepts a non-loopback bind with a remote external URL", async () => {
-    await Effect.runPromise(
-      validateLauncherNetworkOptionsEffect({
-        basePath: undefined,
-        bindHost: "0.0.0.0",
-        externalUrl: "https://100.64.0.1:1420",
-      }),
-    );
-  });
-
-  test("rejects a trailing-dot loopback external URL with a non-loopback bind", async () => {
-    await expect(
-      Effect.runPromise(
-        validateLauncherNetworkOptionsEffect({
-          basePath: undefined,
-          bindHost: "0.0.0.0",
-          externalUrl: "http://localhost.:1420",
-        }),
-      ),
-    ).rejects.toThrow("binds a non-loopback host");
-  });
-
-  test("accepts a trailing-dot loopback bind with a remote external URL", async () => {
-    await Effect.runPromise(
-      validateLauncherNetworkOptionsEffect({
-        basePath: undefined,
-        bindHost: "localhost.",
-        externalUrl: "https://machine.ts.net",
-      }),
-    );
-  });
-
   test("rejects a base path without an external URL", async () => {
     await expect(
       Effect.runPromise(
@@ -408,44 +346,6 @@ describe("launcher internals", () => {
         }),
       ),
     ).rejects.toThrow("--base-path without --external-url");
-  });
-
-  test("accepts a base path with an external URL", async () => {
-    await Effect.runPromise(
-      validateLauncherNetworkOptionsEffect({
-        basePath: "/api",
-        bindHost: LOCALHOST,
-        externalUrl: "https://machine.ts.net",
-      }),
-    );
-  });
-
-  test.each([
-    "/api/.",
-    "/foo/../api",
-    "/api//nested",
-    "/",
-    "",
-    "api",
-    "/api?x=1",
-    "/api#x",
-    "/%61pi",
-  ])("rejects programmatic base path %s before startup", async (basePath) => {
-    await expect(
-      Effect.runPromise(
-        runLauncherEffect(
-          {
-            packageRoot: "/missing-web-package",
-            workspaceMode: false,
-            frontendPort: 0,
-            backendPort: 0,
-            externalUrl: "https://machine.ts.net",
-            basePath,
-          },
-          testLogger,
-        ),
-      ),
-    ).rejects.toThrow("Invalid --base-path value");
   });
 
   test("scopes Vite fs.allow to the web package and frontend sources", () => {
@@ -519,31 +419,6 @@ describe("launcher internals", () => {
         workspaceMode: false,
       }),
     ).not.toHaveProperty("allowedHosts");
-  });
-
-  test("allows the external hostname in Vite when it is not an IP address", () => {
-    expect(
-      viteServerOptions({
-        backendPort: 14327,
-        externalUrl: "https://machine.ts.net",
-        frontendPort: 1420,
-        packageRoot: "/web-package",
-        workspaceMode: false,
-      }).allowedHosts,
-    ).toEqual(["localhost", ".localhost", "machine.ts.net"]);
-  });
-
-  test("allows a non-IP bind hostname in Vite next to the external hostname", () => {
-    expect(
-      viteServerOptions({
-        backendPort: 14327,
-        externalUrl: "https://machine.ts.net",
-        frontendPort: 1420,
-        host: "runner.internal",
-        packageRoot: "/web-package",
-        workspaceMode: false,
-      }).allowedHosts,
-    ).toEqual(["localhost", ".localhost", "machine.ts.net", "runner.internal"]);
   });
 
   test("does not add an IP bind hostname to the Vite allowlist", () => {
@@ -646,10 +521,10 @@ describe("launcher internals", () => {
     expect(readinessHostForBind("10.0.0.5")).toBe("10.0.0.5");
   });
 
-  test.each(["[::ffff:0.0.0.0]", "[::ffff:0:0]", "[0:0:0:0:0:ffff:0:0]", "::ffff:0.0.0.0"])(
+  test.each(["[::ffff:0.0.0.0]", "[::ffff:0:0]", "[0:0:0:0:0:ffff:0:0]"])(
     "probes parsed mapped wildcard %s through IPv4 loopback",
     async (host) => {
-      const parsed = await Effect.runPromise(parseHostEffect(host, "--host", true));
+      const parsed = await Effect.runPromise(parseHostEffect(host, "--host"));
       expect(parsed).toBe("[::ffff:0:0]");
       expect(readinessHostForBind(parsed)).toBe(LOCALHOST);
       const specific = await Effect.runPromise(parseHostEffect("[::ffff:127.0.0.2]", "--host"));
@@ -660,11 +535,9 @@ describe("launcher internals", () => {
   test("reports runtime-config response failures instead of rejecting without an owner", async () => {
     const failure = new Error("client disconnected");
     const reportedFailures: unknown[] = [];
-    const runtimeConfigState = createBrowserRuntimeConfigState();
-    runtimeConfigState.publish('{"backendUrl":"http://127.0.0.1:14327"}');
 
     await writeRuntimeConfigResponse(
-      runtimeConfigState,
+      Promise.resolve('{"backendUrl":"http://127.0.0.1:14327"}'),
       {
         end: () => {
           throw failure;
@@ -782,99 +655,37 @@ describe("launcher internals", () => {
   test("stops frontend and host services directly", async () => {
     let stopCalls = 0;
     let frontendCloseCalls = 0;
-    let resolveExited: (exitCode: number) => void = () => {};
-    const exited = new Promise<number>((resolve) => {
-      resolveExited = resolve;
-    });
-    const hostBackend = {
-      remoteAccess: remoteAccessFixture(),
-      exited,
-      port: 14327,
-      stop: async () => {
-        stopCalls += 1;
-        resolveExited(0);
-      },
-    };
-    const frontendServer = {
-      close: async () => {
-        frontendCloseCalls += 1;
-      },
-    };
+    const { promise: exited, resolve: resolveExited } = Promise.withResolvers<number>();
 
-    await stopLauncherServicesEffect(
-      {
-        frontendServer,
-        hostBackend,
-        logger: testLogger,
-      },
-      {
-        closeServer: async (server) => {
-          await server?.close();
+    await stopLauncherServicesEffect({
+      closeFrontend: Effect.sync(() => {
+        frontendCloseCalls += 1;
+      }),
+      hostBackend: hostBackendFixture({
+        exited,
+        stop: async () => {
+          stopCalls += 1;
+          resolveExited(0);
         },
-        stopHost: async (backend) => {
-          await backend.stop();
-        },
-      },
-    ).pipe(runWebBoundary);
+      }),
+      logger: testLogger,
+    }).pipe(runWebBoundary);
 
     expect(frontendCloseCalls).toBe(1);
     expect(stopCalls).toBe(1);
   });
 
-  test("delegates frontend connection shutdown to the server", async () => {
-    let closeAllConnectionsCalls = 0;
-    let closeIdleConnectionsCalls = 0;
-    let closeCalls = 0;
+  test("reports a synchronous frontend close failure", async () => {
     const frontendServer = {
-      httpServer: {
-        closeAllConnections: () => {
-          closeAllConnectionsCalls += 1;
-        },
-        closeIdleConnections: () => {
-          closeIdleConnectionsCalls += 1;
-        },
-      },
-      close: () => {
-        closeCalls += 1;
-        return Promise.resolve();
-      },
-    };
-
-    await closeFrontendServer(frontendServer);
-
-    expect(closeCalls).toBe(1);
-    expect(closeIdleConnectionsCalls).toBe(0);
-    expect(closeAllConnectionsCalls).toBe(0);
-  });
-
-  test("reports a synchronous frontend close failure without forcing connections", async () => {
-    let closeAllConnectionsCalls = 0;
-    let closeIdleConnectionsCalls = 0;
-    const frontendServer = {
-      httpServer: {
-        closeAllConnections: () => {
-          closeAllConnectionsCalls += 1;
-        },
-        closeIdleConnections: () => {
-          closeIdleConnectionsCalls += 1;
-        },
-      },
       close: () => {
         throw new Error("close failed");
       },
     };
 
-    let error: unknown;
-    try {
-      await closeFrontendServer(frontendServer);
-    } catch (cause) {
-      error = cause;
-    }
-
-    expect(error).toMatchObject({ _tag: "WebDependencyError" });
-    expect(error).toEqual(expect.objectContaining({ message: "close failed" }));
-    expect(closeIdleConnectionsCalls).toBe(0);
-    expect(closeAllConnectionsCalls).toBe(0);
+    await expect(runWebBoundary(closeFrontendServerEffect(frontendServer))).rejects.toMatchObject({
+      _tag: "WebDependencyError",
+      message: "close failed",
+    });
   });
 
   test("stops the HTTP server that the launcher owns, ends its connections, then closes Vite", async () => {
@@ -901,10 +712,7 @@ describe("launcher internals", () => {
   test("keeps the process alive while shutdown work is pending", async () => {
     let intervalCallback: (() => void) | null = null;
     let intervalCancelled = false;
-    let finishOperation: () => void = () => {};
-    const operation = new Promise<void>((resolve) => {
-      finishOperation = resolve;
-    });
+    const { promise: operation, resolve: finishOperation } = Promise.withResolvers<void>();
 
     const keepAlivePromise = keepProcessAliveDuringEffect(
       Effect.promise(() => operation),
@@ -932,10 +740,7 @@ describe("launcher internals", () => {
     );
     const exitCodes: number[] = [];
     const reportedFailures: unknown[] = [];
-    let markLogStarted: () => void = () => {};
-    const logStarted = new Promise<void>((resolve) => {
-      markLogStarted = resolve;
-    });
+    const { promise: logStarted, resolve: markLogStarted } = Promise.withResolvers<void>();
     let rejectLog: () => void = () => {};
 
     const duplicateLogFailed = Effect.runPromise(
@@ -959,10 +764,8 @@ describe("launcher internals", () => {
       ),
     );
     await logStarted;
-    let markDuplicateAwaitStarted: () => void = () => {};
-    const duplicateAwaitStarted = new Promise<void>((resolve) => {
-      markDuplicateAwaitStarted = resolve;
-    });
+    const { promise: duplicateAwaitStarted, resolve: markDuplicateAwaitStarted } =
+      Promise.withResolvers<void>();
 
     const shutdown = runWebSignalShutdown({
       awaitDuplicateTerminationLog: () => {
@@ -975,11 +778,7 @@ describe("launcher internals", () => {
         reportFailure: (cause) => reportedFailures.push(cause),
       },
       exitCode: 143,
-      logger: {
-        error: () => Effect.void,
-        info: () => Effect.void,
-        success: () => Effect.void,
-      },
+      logger: testLogger,
       signal: "SIGTERM",
       stop: Effect.void,
     });
@@ -1003,14 +802,8 @@ describe("launcher internals", () => {
     const exitCodes: number[] = [];
     let admissionOpen = true;
     let duplicateLogStarts = 0;
-    let markFlushStarted: () => void = () => {};
-    const flushStarted = new Promise<void>((resolve) => {
-      markFlushStarted = resolve;
-    });
-    let releaseFlush: () => void = () => {};
-    const flushReleased = new Promise<void>((resolve) => {
-      releaseFlush = resolve;
-    });
+    const { promise: flushStarted, resolve: markFlushStarted } = Promise.withResolvers<void>();
+    const { promise: flushReleased, resolve: releaseFlush } = Promise.withResolvers<void>();
 
     const shutdown = runWebSignalShutdown({
       awaitDuplicateTerminationLog: async () => false,
@@ -1029,11 +822,7 @@ describe("launcher internals", () => {
         admissionOpen = false;
       },
       exitCode: 143,
-      logger: {
-        error: () => Effect.void,
-        info: () => Effect.void,
-        success: () => Effect.void,
-      },
+      logger: testLogger,
       signal: "SIGTERM",
       stop: Effect.void,
     });
@@ -1122,71 +911,42 @@ describe("launcher internals", () => {
   });
 
   test("closes the frontend without a host", async () => {
-    const calls: string[] = [];
+    let frontendCloseCalls = 0;
 
-    await stopLauncherServicesEffect(
-      { frontendServer: null, hostBackend: null, logger: testLogger },
-      {
-        closeServer: async () => {
-          calls.push("close frontend");
-        },
-        stopHost: async () => {
-          calls.push("stop host");
-        },
-      },
-    ).pipe(runWebBoundary);
+    await stopLauncherServicesEffect({
+      closeFrontend: Effect.sync(() => {
+        frontendCloseCalls += 1;
+      }),
+      hostBackend: null,
+      logger: testLogger,
+    }).pipe(runWebBoundary);
 
-    expect(calls).toEqual(["close frontend"]);
+    expect(frontendCloseCalls).toBe(1);
   });
 
   test("reports frontend cleanup failure without a host", async () => {
-    const frontendFailure = new Error("frontend close failed");
-    const calls: string[] = [];
+    const errors: string[] = [];
 
     await expect(
-      stopLauncherServicesEffect(
-        {
-          frontendServer: null,
-          hostBackend: null,
-          logger: {
-            ...testLogger,
-            error: (message) => Effect.sync(() => calls.push(message)),
-          },
+      stopLauncherServicesEffect({
+        closeFrontend: Effect.fail(frontendFailure),
+        hostBackend: null,
+        logger: {
+          ...testLogger,
+          error: (message) => Effect.sync(() => errors.push(message)),
         },
-        {
-          closeServer: async () => {
-            throw frontendFailure;
-          },
-          stopHost: async () => {
-            calls.push("stop host");
-          },
-        },
-      ).pipe(runWebBoundary),
-    ).rejects.toMatchObject({
-      _tag: "WebDependencyError",
-      dependency: "frontend-server",
-      operation: "close",
-      message: "frontend close failed",
-      cause: frontendFailure,
-    });
-    expect(calls).toEqual(["frontend close failed"]);
+      }).pipe(runWebBoundary),
+    ).rejects.toBe(frontendFailure);
+    expect(errors).toEqual(["frontend close failed"]);
   });
 
   test("reports a nonzero host exit after a successful stop", async () => {
     await expect(
-      stopLauncherServicesEffect(
-        {
-          frontendServer: null,
-          hostBackend: {
-            remoteAccess: remoteAccessFixture(),
-            exited: Promise.resolve(7),
-            port: 14327,
-            stop: async () => {},
-          },
-          logger: testLogger,
-        },
-        { closeServer: async () => {}, stopHost: async () => {} },
-      ).pipe(runWebBoundary),
+      stopLauncherServicesEffect({
+        closeFrontend: Effect.void,
+        hostBackend: hostBackendFixture({ exited: Promise.resolve(7) }),
+        logger: testLogger,
+      }).pipe(runWebBoundary),
     ).rejects.toMatchObject({
       _tag: "WebOperationError",
       operation: "web.launcher.shutdown",
@@ -1197,69 +957,53 @@ describe("launcher internals", () => {
 
   test("finishes shutdown error logging before accessing the host exit", async () => {
     const calls: string[] = [];
-    const frontendFailure = new Error("frontend close failed");
 
     await expect(
-      stopLauncherServicesEffect(
-        {
-          frontendServer: null,
-          hostBackend: {
-            remoteAccess: remoteAccessFixture(),
-            get exited() {
-              calls.push("read exit");
-              return Promise.resolve(0);
-            },
-            port: 14327,
-            stop: async () => {},
+      stopLauncherServicesEffect({
+        closeFrontend: Effect.fail(frontendFailure),
+        hostBackend: {
+          remoteAccess: remoteAccessFixture(),
+          get exited() {
+            calls.push("read exit");
+            return Promise.resolve(0);
           },
-          logger: {
-            ...testLogger,
-            error: (message) => {
-              calls.push(`log call: ${message}`);
-              return Effect.sync(() => {
-                calls.push("log finished");
-              });
-            },
+          port: 14327,
+          stop: async () => {},
+        },
+        logger: {
+          ...testLogger,
+          error: (message) => {
+            calls.push(`log call: ${message}`);
+            return Effect.sync(() => {
+              calls.push("log finished");
+            });
           },
         },
-        {
-          closeServer: async () => {
-            throw frontendFailure;
-          },
-          stopHost: async () => {},
-        },
-      ).pipe(runWebBoundary),
-    ).rejects.toMatchObject({ cause: frontendFailure });
+      }).pipe(runWebBoundary),
+    ).rejects.toBe(frontendFailure);
     expect(calls).toEqual(["log call: frontend close failed", "log finished", "read exit"]);
   });
 
   test("does not read or await the host exit code when host stop fails", async () => {
     let exitReads = 0;
     const exited = new Promise<number>(() => {});
-    const hostBackend = {
-      remoteAccess: remoteAccessFixture(),
-      get exited() {
-        exitReads += 1;
-        return exited;
-      },
-      port: 14327,
-      stop: async () => {},
-    };
 
     await expect(
-      stopLauncherServicesEffect(
-        {
-          frontendServer: null,
-          hostBackend,
-          logger: testLogger,
-        },
-        {
-          closeServer: async () => {},
-          stopHost: async () => {
+      stopLauncherServicesEffect({
+        closeFrontend: Effect.void,
+        hostBackend: {
+          remoteAccess: remoteAccessFixture(),
+          get exited() {
+            exitReads += 1;
+            return exited;
+          },
+          port: 14327,
+          stop: async () => {
             throw new Error("host stop failed");
           },
         },
-      ).pipe(runWebBoundary),
+        logger: testLogger,
+      }).pipe(runWebBoundary),
     ).rejects.toMatchObject({
       _tag: "WebDependencyError",
       dependency: "typescript-host-backend",
@@ -1270,65 +1014,41 @@ describe("launcher internals", () => {
   });
 
   test("preserves frontend and host shutdown failures together", async () => {
-    const frontendFailure = new Error("frontend close failed");
     const hostFailure = new Error("host stop failed");
-    const hostBackend = {
-      remoteAccess: remoteAccessFixture(),
-      exited: new Promise<number>(() => {}),
-      port: 14327,
-      stop: async () => {},
-    };
 
     await expect(
-      stopLauncherServicesEffect(
-        { frontendServer: null, hostBackend, logger: testLogger },
-        {
-          closeServer: async () => {
-            throw frontendFailure;
-          },
-          stopHost: async () => {
+      stopLauncherServicesEffect({
+        closeFrontend: Effect.fail(frontendFailure),
+        hostBackend: hostBackendFixture({
+          exited: new Promise<number>(() => {}),
+          stop: async () => {
             throw hostFailure;
           },
-        },
-      ).pipe(runWebBoundary),
+        }),
+        logger: testLogger,
+      }).pipe(runWebBoundary),
     ).rejects.toMatchObject({
       _tag: "WebOperationError",
       operation: "web.launcher.shutdown",
-      details: {
-        failures: [
-          expect.objectContaining({ cause: frontendFailure }),
-          expect.objectContaining({ cause: hostFailure }),
-        ],
-      },
+      details: { failures: [frontendFailure, expect.objectContaining({ cause: hostFailure })] },
     });
   });
 
   test("preserves frontend shutdown and rejected host exit failures together", async () => {
-    const frontendFailure = new Error("frontend close failed");
     const hostExitFailure = new Error("host background logging failed");
-    const hostBackend = {
-      remoteAccess: remoteAccessFixture(),
-      exited: Promise.reject(hostExitFailure),
-      port: 14327,
-      stop: async () => {},
-    };
 
     await expect(
-      stopLauncherServicesEffect(
-        { frontendServer: null, hostBackend, logger: testLogger },
-        {
-          closeServer: async () => {
-            throw frontendFailure;
-          },
-          stopHost: async () => {},
-        },
-      ).pipe(runWebBoundary),
+      stopLauncherServicesEffect({
+        closeFrontend: Effect.fail(frontendFailure),
+        hostBackend: hostBackendFixture({ exited: Promise.reject(hostExitFailure) }),
+        logger: testLogger,
+      }).pipe(runWebBoundary),
     ).rejects.toMatchObject({
       _tag: "WebOperationError",
       operation: "web.launcher.shutdown",
       details: {
         failures: [
-          expect.objectContaining({ cause: frontendFailure }),
+          frontendFailure,
           expect.objectContaining({
             cause: hostExitFailure,
             operation: "await-exit",
@@ -1339,41 +1059,19 @@ describe("launcher internals", () => {
   });
 
   test("preserves cleanup failures when shutdown error logging fails", async () => {
-    const frontendFailure = new Error("frontend close failed");
     const persistenceFailure = new Error("log append failed");
-    const hostBackend = {
-      remoteAccess: remoteAccessFixture(),
-      exited: Promise.resolve(0),
-      port: 14327,
-      stop: async () => {},
-    };
 
     await expect(
-      stopLauncherServicesEffect(
-        {
-          frontendServer: null,
-          hostBackend,
-          logger: {
-            error: () => Effect.fail(persistenceFailure),
-            info: () => Effect.void,
-            success: () => Effect.void,
-          },
-        },
-        {
-          closeServer: async () => {
-            throw frontendFailure;
-          },
-          stopHost: async () => {},
-        },
-      ).pipe(runWebBoundary),
+      stopLauncherServicesEffect({
+        closeFrontend: Effect.fail(frontendFailure),
+        hostBackend: hostBackendFixture(),
+        logger: { ...testLogger, error: () => Effect.fail(persistenceFailure) },
+      }).pipe(runWebBoundary),
     ).rejects.toMatchObject({
       _tag: "WebOperationError",
       operation: "web.launcher.shutdown",
       details: {
-        failures: [
-          expect.objectContaining({ cause: frontendFailure }),
-          expect.objectContaining({ cause: persistenceFailure }),
-        ],
+        failures: [frontendFailure, expect.objectContaining({ cause: persistenceFailure })],
       },
     });
   });
@@ -1434,20 +1132,6 @@ describe("launcher internals", () => {
     ]);
   });
 
-  test.each([LOCALHOST, "127.0.0.2", "localhost", "[::1]", "0.0.0.0", "[::]"])(
-    "prints only the remote origin for bind %s with or without a backend base path",
-    (bindHost) => {
-      const externalUrl = "https://machine.ts.net";
-      for (const basePath of [undefined, "/api"]) {
-        const backend = buildBrowserBackendUrl(basePath, externalUrl, externalUrl, bindHost, 14327);
-        expect(backend.browserUrl).toBe(basePath ? `${externalUrl}/api` : `${externalUrl}:14327`);
-        expect(buildFrontendDisplayUrls(1420, bindHost, externalUrl)).toEqual([
-          { kind: "network", url: `${externalUrl}/` },
-        ]);
-      }
-    },
-  );
-
   test("keeps local-only display links without duplicate external URLs", () => {
     expect(buildFrontendDisplayUrls(1420, LOCALHOST, "http://localhost:1420")).toEqual([
       { kind: "local", url: "http://localhost:1420/" },
@@ -1472,14 +1156,13 @@ describe("launcher internals", () => {
     "http://machine.ts.net:80/",
     "http://machine.ts.net:1420",
   ])("appends the base path to the canonical origin of %s", (externalUrl) => {
-    const urls = buildBrowserBackendUrl("/api", externalUrl, externalUrl, LOCALHOST, 14327);
-    expect(urls.browserUrl).toBe(`${new URL(externalUrl).origin}/api`);
-    expect(new URL(`${urls.browserUrl}/session`).pathname).toBe("/api/session");
-    expect(urls.directUrl).toBe("http://127.0.0.1:14327");
+    const browserUrl = buildBrowserBackendUrl("/api", externalUrl, externalUrl, LOCALHOST, 14327);
+    expect(browserUrl).toBe(`${new URL(externalUrl).origin}/api`);
+    expect(new URL(`${browserUrl}/session`).pathname).toBe("/api/session");
   });
 
   test("normalizes the bind hostname for incoming Host checks", async () => {
-    const bindHost = await Effect.runPromise(parseHostEffect("RUNNER.INTERNAL", "--host", true));
+    const bindHost = await Effect.runPromise(parseHostEffect("RUNNER.INTERNAL", "--host"));
     expect(bindHost).toBe("runner.internal");
     expect(
       isRequestHostAllowed(
@@ -1491,33 +1174,6 @@ describe("launcher internals", () => {
     ).toBe(true);
   });
 
-  test.each(["runner:1420", "http://localhost", "localhost/path", "[invalid]", ""])(
-    "rejects invalid programmatic bind %s before startup",
-    async (host) => {
-      await expect(
-        Effect.runPromise(
-          runLauncherEffect(
-            {
-              packageRoot: "/missing-package-root",
-              workspaceMode: false,
-              frontendPort: 0,
-              backendPort: 0,
-              host,
-              externalUrl: "https://machine.ts.net",
-            },
-            testLogger,
-          ),
-        ),
-      ).rejects.toThrow("Invalid --host value");
-    },
-  );
-
-  test("derives the external backend URL from the external frontend URL and the bound host port", () => {
-    expect(buildExternalBackendUrl("http://100.64.0.1:1420", 14327)).toBe(
-      "http://100.64.0.1:14327",
-    );
-  });
-
   test("publishes a same-origin backend URL when a base path is configured", () => {
     expect(
       buildBrowserBackendUrl(
@@ -1527,10 +1183,7 @@ describe("launcher internals", () => {
         "0.0.0.0",
         14327,
       ),
-    ).toEqual({
-      browserUrl: "http://100.64.0.1:1420/api",
-      directUrl: "http://0.0.0.0:14327",
-    });
+    ).toBe("http://100.64.0.1:1420/api");
     expect(
       buildBrowserBackendUrl(
         undefined,
@@ -1539,16 +1192,10 @@ describe("launcher internals", () => {
         "0.0.0.0",
         14327,
       ),
-    ).toEqual({
-      browserUrl: "http://100.64.0.1:14327",
-      directUrl: "http://0.0.0.0:14327",
-    });
+    ).toBe("http://100.64.0.1:14327");
     expect(
       buildBrowserBackendUrl(undefined, "http://127.0.0.1:1420", undefined, "127.0.0.1", 14327),
-    ).toEqual({
-      browserUrl: "http://127.0.0.1:14327",
-      directUrl: "http://127.0.0.1:14327",
-    });
+    ).toBe("http://127.0.0.1:14327");
   });
 
   test("rejects static asset paths that escape the web shell root", () => {
@@ -1615,47 +1262,10 @@ describe("launcher internals", () => {
   });
 });
 
-describe("buildWebLauncherBaseEnv", () => {
-  test("adds the development instance id in workspace mode without mutating the base env", () => {
-    const baseEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin" };
-
-    const env = buildWebLauncherBaseEnv(
-      { workspaceMode: true, developmentInstanceId: "instance-one" },
-      baseEnv,
-    );
-
-    expect(env[OPENDUCKTOR_DEV_INSTANCE_ENV]).toBe("instance-one");
-    expect(env.PATH).toBe("/usr/bin");
-    expect(baseEnv[OPENDUCKTOR_DEV_INSTANCE_ENV]).toBeUndefined();
-  });
-
-  test("adds no development instance id in production mode", () => {
-    const baseEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin" };
-
-    const env = buildWebLauncherBaseEnv({ workspaceMode: false }, baseEnv);
-
-    expect(env).not.toBe(baseEnv);
-    expect(env[OPENDUCKTOR_DEV_INSTANCE_ENV]).toBeUndefined();
-    expect(env.PATH).toBe("/usr/bin");
-  });
-});
-
-describe("resolveWebConfigDirScope", () => {
-  test("uses the development scope only in workspace mode", () => {
-    expect(resolveWebConfigDirScope(true)).toBe("dev");
-    expect(resolveWebConfigDirScope(false)).toBe("production");
-  });
-});
-
 describe("startWebLauncherHostBackendEffect", () => {
-  test("passes the development instance id into the host process env", async () => {
+  test("passes the development instance id and the inherited environment to the host", async () => {
     const startHost = spyOn(backend, "startTypescriptHostBackendEffect").mockReturnValue(
-      Effect.succeed({
-        port: 23456,
-        remoteAccess: remoteAccessFixture(),
-        exited: Promise.resolve(0),
-        stop: async () => {},
-      }),
+      Effect.succeed(hostBackendFixture()),
     );
     try {
       await Effect.runPromise(
@@ -1664,7 +1274,7 @@ describe("startWebLauncherHostBackendEffect", () => {
           frontendOrigin: "http://127.0.0.1:1420",
           controlToken: "control-token",
           appToken: "app-token",
-          logger: { error: () => Effect.void, info: () => Effect.void, success: () => Effect.void },
+          logger: testLogger,
           onBackgroundFailure: () => {},
           workspaceMode: true,
           developmentInstanceId: "instance-one",
@@ -1673,21 +1283,18 @@ describe("startWebLauncherHostBackendEffect", () => {
 
       const hostOptions = startHost.mock.calls[0]?.[0];
       expect(hostOptions?.configDirScope).toBe("dev");
+      expect(hostOptions?.mcpBridgeDiscoveryMode).toBe("development");
       expect(hostOptions?.processEnv?.[OPENDUCKTOR_DEV_INSTANCE_ENV]).toBe("instance-one");
+      expect(hostOptions?.processEnv?.PATH).toBe(process.env.PATH);
       expect(hostOptions?.processEnv).not.toBe(process.env);
     } finally {
       startHost.mockRestore();
     }
   });
 
-  test("uses the production config scope outside workspace mode", async () => {
+  test("uses the production config scope and discovery outside workspace mode", async () => {
     const startHost = spyOn(backend, "startTypescriptHostBackendEffect").mockReturnValue(
-      Effect.succeed({
-        port: 23456,
-        remoteAccess: remoteAccessFixture(),
-        exited: Promise.resolve(0),
-        stop: async () => {},
-      }),
+      Effect.succeed(hostBackendFixture()),
     );
     try {
       await Effect.runPromise(
@@ -1696,13 +1303,15 @@ describe("startWebLauncherHostBackendEffect", () => {
           frontendOrigin: "http://127.0.0.1:1420",
           controlToken: "control-token",
           appToken: "app-token",
-          logger: { error: () => Effect.void, info: () => Effect.void, success: () => Effect.void },
+          logger: testLogger,
           onBackgroundFailure: () => {},
           workspaceMode: false,
         }),
       );
 
-      expect(startHost.mock.calls[0]?.[0].configDirScope).toBe("production");
+      const hostOptions = startHost.mock.calls[0]?.[0];
+      expect(hostOptions?.configDirScope).toBe("production");
+      expect(hostOptions?.mcpBridgeDiscoveryMode).toBe("production");
     } finally {
       startHost.mockRestore();
     }

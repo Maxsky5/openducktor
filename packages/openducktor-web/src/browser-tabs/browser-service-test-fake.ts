@@ -6,10 +6,8 @@ type BrowserService = EffectNodeHostCommandRouter["browserService"];
 const unexpected = (operation: string) => () =>
   Effect.die(new Error(`Unexpected browser service operation: ${operation}`));
 
-/** A browser service for web tests. Each operation that a test does not give fails the test. */
-export const createBrowserServiceFake = (
-  overrides: Partial<BrowserService> = {},
-): BrowserService => ({
+/** A browser service for web tests. An operation that changes or reads a tab fails the test. */
+export const createBrowserServiceFake = (): BrowserService => ({
   state: () => ({ kind: "ready", engine: "chrome_for_testing" }),
   listTabs: unexpected("listTabs"),
   openTab: unexpected("openTab"),
@@ -35,5 +33,4 @@ export const createBrowserServiceFake = (
   closeOwnerTabs: unexpected("closeOwnerTabs"),
   removeWorkspace: unexpected("removeWorkspace"),
   dispose: () => Effect.void,
-  ...overrides,
 });

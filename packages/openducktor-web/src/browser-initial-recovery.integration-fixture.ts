@@ -7,6 +7,7 @@ import {
   TEST_HOST_ID,
   TEST_CONNECTION_TOKEN,
   savedTestAuthorization,
+  testJsonResponse,
 } from "../../host-client/src/remote/test-support/authorization";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { spyOn } from "bun:test";
@@ -55,13 +56,6 @@ const waitUntil = async (condition: () => boolean) => {
     await new Promise((resolve) => setTimeout(resolve, 5));
   assert.ok(condition());
 };
-const json = <T>(value: T, status = 200) => ({
-  status,
-  headers: {},
-  body: (async function* () {
-    if (status !== 204) yield new TextEncoder().encode(JSON.stringify(value));
-  })(),
-});
 
 for (const { readFails, firstFailure, stopDuringReplay } of [
   { readFails: false, firstFailure: "remote_disabled", stopDuringReplay: false },
@@ -140,10 +134,10 @@ for (const { readFails, firstFailure, stopDuringReplay } of [
   });
   const transport: RemoteTransport = {
     async request(method, url, headers) {
-      if (method === "DELETE") return json(null, 204);
+      if (method === "DELETE") return testJsonResponse(null, 204);
       if (url.endsWith("/remote")) {
         if (!available)
-          return json(
+          return testJsonResponse(
             {
               status: "rejected",
               failure: {
@@ -154,10 +148,10 @@ for (const { readFails, firstFailure, stopDuringReplay } of [
             },
             503,
           );
-        return json(host);
+        return testJsonResponse(host);
       }
       if (url.endsWith("/connections"))
-        return json({
+        return testJsonResponse({
           status: "accepted",
           connectionToken: TEST_CONNECTION_TOKEN,
           authorization: headers.authorization ? undefined : savedTestAuthorization(),

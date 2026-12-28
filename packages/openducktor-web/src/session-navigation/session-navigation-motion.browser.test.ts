@@ -132,7 +132,17 @@ afterAll(() => {
   void app.stop();
 });
 
-/** Opens the list with `groups`, as the initial read, then records the frames of `change`. */
+/** Opens the list with `groups`, as the initial read. */
+const openGroups = async (groups: Groups, height?: number): Promise<void> => {
+  const url = new URL(app.url);
+  url.searchParams.set("groups", JSON.stringify(groups));
+  if (height !== undefined) url.searchParams.set("height", String(height));
+  await view.navigate(url.href);
+  // The fixture sets `setSessionGroups` when it renders the list.
+  await view.scrollTo('section[aria-label="Needs you"]', { timeout: 3_000 });
+};
+
+/** Opens the list with `groups`, then records the frames of `change`. */
 const sample = async (
   groups: Groups,
   title: string,
@@ -141,11 +151,7 @@ const sample = async (
   delayed?: { groups: Groups; after: number },
   prepare?: string,
 ): Promise<Frame[]> => {
-  const url = new URL(app.url);
-  url.searchParams.set("groups", JSON.stringify(groups));
-  await view.navigate(url.href);
-  // The fixture sets `setSessionGroups` when it renders the list.
-  await view.scrollTo('section[aria-label="Needs you"]', { timeout: 3_000 });
+  await openGroups(groups);
   if (prepare) await view.evaluate(prepare);
   return view.evaluate(
     `sample(${JSON.stringify(title)}, ${JSON.stringify(group)}, ${JSON.stringify(change)}, ${JSON.stringify(delayed ?? null)}, 700)`,
@@ -400,14 +406,12 @@ test("a new session of a task with a snoozed session fades in, and the snoozed r
 
 test("a focused session that moves out of view leaves the focus at its place and no scroll", async () => {
   const rows = Array.from({ length: 30 }, (_, index) => `row${index}`);
-  const url = new URL(app.url);
-  url.searchParams.set("groups", JSON.stringify({ recent: rows }));
-  url.searchParams.set("height", "500");
-  await view.navigate(url.href);
-  await view.scrollTo('section[aria-label="Needs you"]', { timeout: 3_000 });
-  const readMove = (script: string): Promise<{ before: number; after: number; focused: string }> =>
-    view.evaluate(script);
-  const result = await readMove(`(async () => {
+  await openGroups({ recent: rows }, 500);
+  const result = await view.evaluate<{
+    before: number;
+    after: number;
+    focused: string;
+  }>(`(async () => {
     const list = document.getElementById("fixture");
     const button = (title) =>
       [...list.querySelectorAll("li button")].find((item) =>
@@ -428,14 +432,12 @@ test("a focused session that moves out of view leaves the focus at its place and
 }, 20_000);
 
 test("the rows after a session that leaves move at once and cover its copy", async () => {
-  const url = new URL(app.url);
-  url.searchParams.set("groups", JSON.stringify({ recent: ["alpha", "beta", "gamma"] }));
-  await view.navigate(url.href);
-  await view.scrollTo('section[aria-label="Needs you"]', { timeout: 3_000 });
-  const readCover = (
-    script: string,
-  ): Promise<{ moved: number; covered: boolean; background: string }> => view.evaluate(script);
-  const result = await readCover(`(async () => {
+  await openGroups({ recent: ["alpha", "beta", "gamma"] });
+  const result = await view.evaluate<{
+    moved: number;
+    covered: boolean;
+    background: string;
+  }>(`(async () => {
     const row = (title) =>
       [...document.querySelectorAll("li")].find(
         (item) => !item.closest("[inert]") && item.querySelector("button")?.getAttribute("aria-label")?.startsWith(title + ","),
@@ -454,7 +456,6 @@ test("the rows after a session that leaves move at once and cover its copy", asy
     const y = Math.max(gamma.top, copy.top) + 1;
     const hit = document.elementFromPoint(gamma.left + gamma.width / 2, y);
     const moved = from - gamma.top;
-    if (hit?.closest("li") === copyItem) return { moved, covered: false, background };
     return { moved, covered: hit?.closest("li") === row("Chat gamma"), background };
   })()`);
   expect(result.moved).toBeGreaterThan(5);
@@ -464,10 +465,7 @@ test("the rows after a session that leaves move at once and cover its copy", asy
 }, 20_000);
 
 test("the copy of a session that leaves shows no list marker", async () => {
-  const url = new URL(app.url);
-  url.searchParams.set("groups", JSON.stringify({ recent: ["alpha", "beta", "gamma"] }));
-  await view.navigate(url.href);
-  await view.scrollTo('section[aria-label="Needs you"]', { timeout: 3_000 });
+  await openGroups({ recent: ["alpha", "beta", "gamma"] });
   const marker = await view.evaluate(`(async () => {
     setSessionGroups({ recent: ["alpha", "gamma"] });
     await new Promise((resolve) => setTimeout(resolve, 30));

@@ -6,14 +6,8 @@ import { type NodeServerSocket, startNodeFetchServer } from "./node-fetch-server
 describe("startNodeFetchServer", () => {
   test("does not report send failures of a peer that went away", async () => {
     const errors: unknown[] = [];
-    let open: (socket: NodeServerSocket<null>) => void = () => {};
-    const opened = new Promise<NodeServerSocket<null>>((resolve) => {
-      open = resolve;
-    });
-    let close: () => void = () => {};
-    const closed = new Promise<void>((resolve) => {
-      close = resolve;
-    });
+    const { promise: opened, resolve: open } = Promise.withResolvers<NodeServerSocket<null>>();
+    const { promise: closed, resolve: close } = Promise.withResolvers<void>();
     const server = await startNodeFetchServer<null>({
       hostname: "127.0.0.1",
       port: 0,
