@@ -332,7 +332,9 @@ export function useAgentChatRowWindow({
   const shouldTrimBottomAfterPrependRef = useRef(false);
   const shouldTrimTopAfterAppendRef = useRef(false);
   const lastScrollTopRef = useRef(0);
-  const expandOnNextPrependRef = useRef(false);
+  // The distance of the first row from the start of the scroll content when the user asked for
+  // earlier messages, or null without a request.
+  const requestedEarlierOffsetRef = useRef<number | null>(null);
 
   const prevEarlierWindowRef = useRef<{
     sessionKey: string | null;
@@ -349,7 +351,7 @@ export function useAgentChatRowWindow({
     pendingRowAnchorRef.current = null;
     shouldTrimBottomAfterPrependRef.current = false;
     shouldTrimTopAfterAppendRef.current = false;
-    expandOnNextPrependRef.current = false;
+    requestedEarlierOffsetRef.current = null;
   }, [displayedSessionKey]);
 
   // Keep imperative handlers current after each committed window.
@@ -534,8 +536,12 @@ export function useAgentChatRowWindow({
   }, [expandAfter]);
 
   const prepareExpandOnPrepend = useCallback(() => {
-    expandOnNextPrependRef.current = true;
-  }, []);
+    const container = messagesContainerRef.current;
+    const firstRowKey = latestInputsRef.current.rows[rangeRef.current.startRow]?.key;
+    const anchor = container && firstRowKey ? readRowAnchor(container, firstRowKey) : null;
+    requestedEarlierOffsetRef.current =
+      anchor && container ? anchor.top + container.scrollTop : null;
+  }, [messagesContainerRef]);
 
   // When earlier history prepends above a window parked at row 0 at the top edge (or after an
   // explicit Load earlier messages request), mount the newly prepended rows immediately above the
@@ -559,11 +565,21 @@ export function useAgentChatRowWindow({
     ) {
       return;
     }
-    const requestedEarlier = expandOnNextPrependRef.current;
-    expandOnNextPrependRef.current = false;
+    const requestedOffset = requestedEarlierOffsetRef.current;
+    requestedEarlierOffsetRef.current = null;
     const container = messagesContainerRef.current;
     if (!container) return;
-    if (container.scrollTop > (requestedEarlier ? CHAT_TURN_REVEAL_EDGE_THRESHOLD_PX : 1)) return;
+    const isRequested = requestedOffset !== null;
+    if (container.scrollTop > (isRequested ? CHAT_TURN_REVEAL_EDGE_THRESHOLD_PX : 1)) return;
+    if (isRequested) {
+      // This commit removed the control above the row, so the row already moved. Its place before
+      // the commit keeps the reader at the same row.
+      pendingRowAnchorRef.current = {
+        rowKey: currentFirstKey,
+        index: 0,
+        top: requestedOffset - lastScrollTopRef.current,
+      };
+    }
     expandBefore();
   }, [
     displayedSessionKey,

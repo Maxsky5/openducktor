@@ -113,6 +113,7 @@ export function projectWorkspaceSessionChatState({
             runtimeStatusMessage: session.runtimeStatusMessage,
             messages: session.messages,
             pendingQuestions: session.pendingQuestions,
+            historyPagination: session.historyPagination,
           }
         : null,
     transcriptTarget: identity

@@ -56,7 +56,7 @@ type CreateLoadAgentSessionHistoryArgs = {
   loadSettingsSnapshot?: LoadSettingsSnapshotForRuntimePolicy;
   loadWorkflowRole?: LoadWorkflowRoleForRuntimePolicy;
   historyReadGeneration: SessionHistoryReadGeneration;
-  resolveHistoryPaging?: () => SessionHistoryPagingOptions | null;
+  resolveHistoryPaging?: (identity: AgentSessionIdentity) => SessionHistoryPagingOptions | null;
 };
 
 const SESSION_HISTORY_LOAD_LIMIT = 600;
@@ -72,7 +72,7 @@ type LoadSessionHistoryIntoStoreArgs = {
   loadSystemPromptContext?: LoadSessionHistorySystemPromptContext;
   isStaleRepoOperation: () => boolean;
   historyReadGeneration: SessionHistoryReadGeneration;
-  resolveHistoryPaging?: () => SessionHistoryPagingOptions | null;
+  resolveHistoryPaging?: (identity: AgentSessionIdentity) => SessionHistoryPagingOptions | null;
 };
 
 type ResolvedHistoryRequestContext = {
@@ -202,7 +202,7 @@ export const loadSessionHistoryIntoStore = async ({
       return finishStaleHistoryLoad();
     }
 
-    const paging = resolveHistoryPaging?.() ?? null;
+    const paging = resolveHistoryPaging?.(identity) ?? null;
     const resolved = await resolveHistoryRequestContext({
       workspaceId,
       identity,
@@ -302,7 +302,7 @@ export const loadEarlierSessionHistoryIntoStore = async ({
     return null;
   }
 
-  const paging = resolveHistoryPaging?.() ?? null;
+  const paging = resolveHistoryPaging?.(identity) ?? null;
   if (!paging) {
     return readSessionSnapshot(identity);
   }

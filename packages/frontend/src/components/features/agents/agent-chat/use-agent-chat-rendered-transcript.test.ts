@@ -255,4 +255,62 @@ describe("getTurnActiveStreamingAssistantMessageId", () => {
     expect(harness.getLatest().renderedTurns[0]).toBe(initialFirstTurn);
     await harness.unmount();
   });
+
+  test("keeps the earlier messages control until a long earlier page shows its rows", async () => {
+    const questions = (page: string, count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        buildMessage("user", `${page} ${index}`, { id: `${page}-${index}` }),
+      );
+    const newest = questions("newest", 2);
+    const makeSession = (messages: typeof newest, version: number, loadingEarlier: boolean) => ({
+      ...buildSession({ externalSessionId: "session-earlier-page", status: "idle" }),
+      messages: createSessionMessagesState("session-earlier-page", messages, version),
+      historyPagination: {
+        hasEarlier: loadingEarlier,
+        nextBeforeMessageId: loadingEarlier ? "newest-0" : null,
+        loadingEarlier,
+        earlierError: null,
+      },
+    });
+    const messagesContainerRef = createRef<HTMLDivElement>();
+    const scrollToBottomOnSendRef: MutableRefObject<(() => void) | null> = { current: null };
+    const shown: { questions: number; loadingEarlier: boolean | undefined }[] = [];
+    const harness = createHookHarness(
+      ({ session }: { session: ReturnType<typeof makeSession> }) => {
+        const rendered = useAgentChatRenderedTranscript({
+          transcript: {
+            kind: "session",
+            session,
+            target: session,
+            workspaceId: "workspace-1",
+            displayedSessionKey: agentSessionIdentityKey(session),
+            shouldResetWindow: false,
+            notice: null,
+          },
+          runtimePresentation: RUNTIME_PRESENTATION,
+          messagesContainerRef,
+          scrollToBottomOnSendRef,
+          toolRunFolds,
+        });
+        shown.push({
+          questions: rendered.userMessageAnchors.length,
+          loadingEarlier: rendered.historyPagination?.loadingEarlier,
+        });
+        return rendered;
+      },
+      { session: makeSession(newest, 1, true) },
+      { wrapper: settingsWrapper },
+    );
+
+    await harness.mount();
+    // More messages than the transcript adds at once, so their rows show some frames later.
+    await harness.update({
+      session: makeSession([...questions("earlier", 1200), ...newest], 2, false),
+    });
+    await harness.waitFor((state) => state.userMessageAnchors.length === 1202);
+
+    expect(harness.getLatest().historyPagination?.loadingEarlier).toBe(false);
+    expect(shown).not.toContainEqual({ questions: 2, loadingEarlier: false });
+    await harness.unmount();
+  });
 });

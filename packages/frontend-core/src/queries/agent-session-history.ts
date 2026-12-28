@@ -33,12 +33,23 @@ import {
 } from "./agent-session-history-freshness-tracker";
 
 export const SESSION_HISTORY_STALE_TIME_MS = Number.POSITIVE_INFINITY;
-/** Default remote page bounds when a host advertises `history.compact_pages.v1`. */
-export const DEFAULT_REMOTE_HISTORY_PAGING = {
+/** Default page bounds of a chat that loads its history in pages. */
+export const DEFAULT_HISTORY_PAGING = {
   limit: 600,
   maxBytes: 1_536 * 1024,
   includeSystemPrompt: true,
 } as const;
+
+/**
+ * True for a runtime whose whole-history read keeps only the newest messages. A local host then
+ * reads the history in pages, so the user can reach every message.
+ */
+export const LOCAL_HISTORY_IN_PAGES = {
+  opencode: false,
+  codex: false,
+  claude: true,
+  antigravity: true,
+} as const satisfies Record<RuntimeKind, boolean>;
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 type SessionHistoryPagesInput = DistributiveOmit<

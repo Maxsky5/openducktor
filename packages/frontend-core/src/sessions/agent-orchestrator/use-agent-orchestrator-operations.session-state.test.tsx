@@ -1,7 +1,7 @@
 import "../../test-support/dom-environment";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { HostClient } from "@openducktor/host-client";
-import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
+import type { AgentSessionLiveEnvelope, RuntimeKind } from "@openducktor/contracts";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import { createAgentRuntimeServices } from "../agent-runtime-services";
 import { agentSessionQueryKeys } from "../../queries/agent-sessions";
@@ -33,6 +33,43 @@ interface ReceivedHistoryInputRefContract {
 interface ReceivedContextInputRefContract {
   current: Parameters<HostClient["agentSessionLiveLoadContext"]>[0] | null;
 }
+
+const historyReply = (text: string): AgentSessionHistoryMessage => ({
+  messageId: text,
+  role: "assistant",
+  timestamp: "2026-02-22T08:00:01.000Z",
+  text,
+  parts: [],
+});
+
+/** One saved build session of `runtimeKind` on the local `host`, which serves the history with `reads`. */
+const createLocalHistoryHarness = (
+  host: HostClient,
+  runtimeKind: RuntimeKind,
+  reads: Partial<
+    Pick<HostClient, "agentRuntimeLoadSessionHistory" | "agentRuntimeLoadSessionHistoryPage">
+  >,
+) => {
+  Object.assign(host, reads);
+  const record = { ...persistedSessionFixture, runtimeKind, selectedModel: null };
+  const dependencies = createTestDependencies(host, {
+    agentSessionsListForTasks: async () => [{ taskId: "task-1", agentSessions: [record] }],
+  });
+  const harness = createHookHarness({
+    activeRepo: "/tmp/repo",
+    tasks: [taskFixtureWithPersistedBuildSession],
+    refreshTaskData: async () => {},
+    agentEngine: createAgentRuntimeServices(host, dependencies.queryClient).agentEngine,
+    dependencies,
+  });
+  const identity = {
+    runnerId: TEST_RUNNER_ID,
+    runtimeKind,
+    externalSessionId: record.externalSessionId,
+    workingDirectory: record.workingDirectory,
+  };
+  return { harness, identity };
+};
 
 describe("use-agent-orchestrator-operations session state", () => {
   let host: HostClient;
@@ -643,6 +680,68 @@ describe("use-agent-orchestrator-operations session state", () => {
       host.agentRuntimeLoadSessionHistory = originalCodexLoadSessionHistory;
     }
   });
+
+  test.each(["claude", "antigravity"] as const)(
+    "reaches the first message of a long %s chat on a local host",
+    async (runtimeKind) => {
+      const { harness, identity } = createLocalHistoryHarness(host, runtimeKind, {
+        agentRuntimeLoadSessionHistoryPage: async ({ beforeMessageId }) =>
+          beforeMessageId === undefined
+            ? {
+                messages: [historyReply("newest")],
+                hasEarlier: true,
+                nextBeforeMessageId: "newest",
+                totalMessages: 2,
+              }
+            : { messages: [historyReply("first")], hasEarlier: false, totalMessages: 2 },
+      });
+
+      try {
+        await harness.mount();
+        await harness.waitFor((state) => listHarnessSessions(state).length === 1);
+        await harness.run(async () => {
+          await harness.getLatest().operations.loadAgentSessionHistory(identity);
+        });
+        const [opened] = listHarnessSessions(harness.getLatest());
+        expect(opened?.historyPagination?.hasEarlier).toBe(true);
+
+        await harness.run(async () => {
+          await harness.getLatest().operations.loadEarlierAgentSessionHistory(identity);
+        });
+        const [session] = listHarnessSessions(harness.getLatest());
+        expect(
+          session && sessionMessagesToArray(session).map((message) => message.content),
+        ).toEqual(["first", "newest"]);
+        expect(session?.historyPagination?.hasEarlier).toBe(false);
+      } finally {
+        await harness.unmount();
+      }
+    },
+  );
+
+  test.each(["codex", "opencode"] as const)(
+    "reads the whole history of a %s chat on a local host",
+    async (runtimeKind) => {
+      const { harness, identity } = createLocalHistoryHarness(host, runtimeKind, {
+        agentRuntimeLoadSessionHistory: async () => [historyReply("first"), historyReply("newest")],
+      });
+
+      try {
+        await harness.mount();
+        await harness.waitFor((state) => listHarnessSessions(state).length === 1);
+        await harness.run(async () => {
+          await harness.getLatest().operations.loadAgentSessionHistory(identity);
+        });
+        const [session] = listHarnessSessions(harness.getLatest());
+        expect(
+          session && sessionMessagesToArray(session).map((message) => message.content),
+        ).toEqual(["first", "newest"]);
+        expect(session?.historyPagination).toBeUndefined();
+      } finally {
+        await harness.unmount();
+      }
+    },
+  );
 
   test.each(["healthy", "missed-event", "pending-read"] as const)(
     "reattaches the selected observer with %s history continuity",

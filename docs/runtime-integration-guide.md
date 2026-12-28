@@ -301,6 +301,8 @@ Antigravity keeps a session for each text generation. This is the only exception
 | `history.exposesCompletionState` | History marks running and finished items |
 | `history.limitations` | Native limits that callers must know |
 
+A local host reads the whole history of an OpenCode or Codex chat. The Claude and Antigravity adapters keep only the newest messages of a limited read, so a local host reads their chats in the compact pages of a remote client: 600 messages or 1.5 MB at most for each page. The user loads older pages with **Load earlier messages**, and a tool detail loads when the user opens it. Set the choice for a new runtime in `LOCAL_HISTORY_IN_PAGES` in `packages/frontend-core/src/queries/agent-session-history.ts`.
+
 ### Approvals
 
 | Field | Meaning |
@@ -381,13 +383,14 @@ A prompt cannot mix a slash command and attachments because a slash command uses
 - A runtime without subagents has no subagent execution modes.
 - A runtime without goals cannot pause or resume a goal.
 
-Shared code reads runtime behavior from the descriptor or the host traits, never from the runtime kind. Clients read the descriptor. Only the host and its MCP server read `RUNTIME_HOST_TRAITS_BY_KIND`, so its fields stay out of the remote protocol. Set `sessionOwnsProcess` only when a release ends the process of the session and the native history keeps what the transcript shows. The host then releases a completed [subagent](external-mcp.md#subagent-tools).
+Shared code reads runtime behavior from the descriptor or the host traits, never from the runtime kind. Clients read the descriptor, and a table by runtime for a fact that only the client needs. Only the host and its MCP server read `RUNTIME_HOST_TRAITS_BY_KIND`, so its fields stay out of the remote protocol. Set `sessionOwnsProcess` only when a release ends the process of the session and the native history keeps what the transcript shows. The host then releases a completed [subagent](external-mcp.md#subagent-tools).
 
 | Field | Source | Meaning |
 |---|---|---|
 | `enableOnDiscovery` | Descriptor | A discovery that finds a valid executable turns the runtime on. When it is `false`, a discovery only fills the executable path. |
 | `sessionTitleSync` | Host traits | When the host pushes a Workspace Session title to the native session: `immediate`, `after_turn`, or `none` for a runtime without rename. |
 | `mcpCaller` | Host traits | How the managed MCP process names the calling session: `call_meta` with the `_meta` key of each call, `process_session` in `ODT_RUNTIME_SESSION_ID`, or `process_binding` in `ODT_RUNTIME_CALLER_BINDING_ID`. |
+| `LOCAL_HISTORY_IN_PAGES` | Frontend core | A local host reads the chats of the runtime in pages. It stays in the client, so it is not a part of the remote protocol. See [History](#history). |
 | `serverProcess` | Host traits | The program, subcommand, or option of the runtime process that serves another app. Process lists mark it as an agent runtime server. |
 
 `runtimeCapabilityKeyValues` defines product gates.

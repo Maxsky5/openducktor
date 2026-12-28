@@ -15,7 +15,7 @@ import {
 import { useCallback, useMemo, useState } from "react";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import {
-  DEFAULT_REMOTE_HISTORY_PAGING,
+  DEFAULT_HISTORY_PAGING,
   SESSION_HISTORY_STALE_TIME_MS,
   sessionHistoryPagesQueryOptions,
 } from "../../queries/agent-session-history";
@@ -112,10 +112,9 @@ type StableReadonlyChatMessagesState = {
 export const readonlyHistoryPageBounds = (
   options: SessionHistoryPagingOptions | null | undefined,
 ) => ({
-  limit: options?.limit ?? DEFAULT_REMOTE_HISTORY_PAGING.limit,
-  maxBytes: options?.maxBytes ?? DEFAULT_REMOTE_HISTORY_PAGING.maxBytes,
-  includeSystemPrompt:
-    options?.includeSystemPrompt ?? DEFAULT_REMOTE_HISTORY_PAGING.includeSystemPrompt,
+  limit: options?.limit ?? DEFAULT_HISTORY_PAGING.limit,
+  maxBytes: options?.maxBytes ?? DEFAULT_HISTORY_PAGING.maxBytes,
+  includeSystemPrompt: options?.includeSystemPrompt ?? DEFAULT_HISTORY_PAGING.includeSystemPrompt,
 });
 
 /** Loads a read-only transcript page by page from a remote host with compact history pagination. */

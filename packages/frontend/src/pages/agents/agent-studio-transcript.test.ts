@@ -53,6 +53,28 @@ describe("agent studio transcript", () => {
     ).toBe(BUFFERING_MESSAGE);
   });
 
+  test("tells the transcript that the session has earlier messages", () => {
+    const historyPagination = {
+      hasEarlier: true,
+      nextBeforeMessageId: "message-1",
+      loadingEarlier: false,
+      earlierError: null,
+    };
+    const session = createAgentSessionFixture({
+      externalSessionId: "session-long",
+      runtimeKind: "claude",
+      historyPagination,
+    });
+
+    expect(
+      toAgentStudioTranscriptSession({
+        identity: toAgentSessionIdentity(session),
+        activityState: "idle",
+        loadedSession: session,
+      })?.historyPagination,
+    ).toEqual(historyPagination);
+  });
+
   test("does not project a thread from a different runtime identity", () => {
     const selectedSession = createAgentSessionFixture({
       externalSessionId: "session-shared",

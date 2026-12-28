@@ -154,6 +154,13 @@ export const compactBrowserOutput = (output: string, markCut: () => void): strin
   return missingMarkers.length > 0 ? `${head}\n${missingMarkers.join("\n")}` : head;
 };
 
+/** Cuts a shell command but keeps its count of lines, because the row of the call shows the count. */
+const cutShellCommand = (command: string): string => {
+  const rest = command.slice(COMPACT_SHELL_COMMAND_LENGTH);
+  const lineBreaks = rest.replaceAll(/[^\n]/g, "");
+  return `${command.slice(0, COMPACT_SHELL_COMMAND_LENGTH)}${lineBreaks}${rest.endsWith("\n") ? "" : "…"}`;
+};
+
 export const compactToolInput = (
   input: AgentToolData,
   options: {
@@ -162,12 +169,16 @@ export const compactToolInput = (
     markCut: () => void;
   },
 ): AgentToolData | undefined => {
-  const shortenValue = (value: JSONType, maxLength: number): JSONType => {
+  const shortenValue = (
+    value: JSONType,
+    maxLength: number,
+    cut = (text: string): string => text.slice(0, maxLength),
+  ): JSONType => {
     // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Validated JSON value.
     if (typeof value === "string") {
       if (value.length <= maxLength) return value;
       options.markCut();
-      return value.slice(0, maxLength);
+      return cut(value);
     }
     if (Array.isArray(value)) {
       return value.map((item) => shortenValue(item, COMPACT_TOOL_STRING_LENGTH));
@@ -188,12 +199,13 @@ export const compactToolInput = (
       options.markCut();
       continue;
     }
-    const maxLen = options.inlineCardKeys?.has(key)
-      ? COMPACT_INLINE_CARD_INPUT_LENGTH
-      : SHELL_COMMAND_INPUT_KEYS.has(key)
-        ? COMPACT_SHELL_COMMAND_LENGTH
-        : COMPACT_INPUT_STRING_LENGTH;
-    result[key] = shortenValue(value, maxLen);
+    if (options.inlineCardKeys?.has(key)) {
+      result[key] = shortenValue(value, COMPACT_INLINE_CARD_INPUT_LENGTH);
+    } else if (SHELL_COMMAND_INPUT_KEYS.has(key)) {
+      result[key] = shortenValue(value, COMPACT_SHELL_COMMAND_LENGTH, cutShellCommand);
+    } else {
+      result[key] = shortenValue(value, COMPACT_INPUT_STRING_LENGTH);
+    }
     hasEntries = true;
   }
   return hasEntries ? result : undefined;

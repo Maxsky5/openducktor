@@ -1,4 +1,4 @@
-import { type RefObject, use, useLayoutEffect, useMemo, useRef } from "react";
+import { type RefObject, use, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { arraysEqual } from "@/lib/arrays-equal";
 import type { AgentChatThreadModel } from "./agent-chat.types";
 import type { AgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
@@ -9,6 +9,7 @@ import type {
   AgentChatTurnAnchor,
   AgentChatUserMessageAnchor,
 } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
+import type { SessionHistoryPaginationState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useAgentChatTranscriptModel } from "@openducktor/frontend-core/sessions/transcript/use-agent-chat-transcript-model";
 import type { AgentChatTranscriptNavigation } from "./use-agent-chat-transcript-navigation";
 import { useAgentChatWindow } from "./use-agent-chat-window";
@@ -204,6 +205,8 @@ type UseAgentChatRenderedTranscriptResult = {
   turnsRef: RefObject<HTMLDivElement | null>;
   renderedTurns: AgentChatRenderedTurn[];
   windowStart: number;
+  /** The earlier pages of the shown rows, or null for a transcript without pages. */
+  historyPagination: SessionHistoryPaginationState | null;
   /** The sessions that the transcript names, which its session chips read. */
   transcriptSessions: TranscriptSessions;
   view: AgentChatTranscriptView;
@@ -215,6 +218,24 @@ type UseAgentChatRenderedTranscriptResult = {
   toolRunActions: ToolRunActions;
   userMessageAnchors: AgentChatUserMessageAnchor[];
   navigation: AgentChatTranscriptNavigation;
+};
+
+/**
+ * The pagination that belongs to the shown rows. A long transcript can show its new rows some
+ * frames after its session changed. The control above the rows changes with them, so it does not
+ * leave alone and move them.
+ */
+const useShownHistoryPagination = (
+  sessionKey: string | null,
+  current: SessionHistoryPaginationState | null,
+  showsCurrentRows: boolean,
+): SessionHistoryPaginationState | null => {
+  const [shown, setShown] = useState({ sessionKey, pagination: current });
+  if (shown.sessionKey === sessionKey && (shown.pagination === current || !showsCurrentRows)) {
+    return shown.pagination;
+  }
+  setShown({ sessionKey, pagination: current });
+  return current;
 };
 
 export function useAgentChatRenderedTranscript({
@@ -232,6 +253,7 @@ export function useAgentChatRenderedTranscript({
   const {
     transcriptState: modelState,
     hasRowsForActiveSession,
+    hasCurrentRowsForActiveSession,
     isTranscriptModelMissing,
   } = useAgentChatTranscriptModel({
     session,
@@ -249,6 +271,11 @@ export function useAgentChatRenderedTranscript({
     workspaceId,
     loadKey: displayedSessionKey,
   });
+  const historyPagination = useShownHistoryPagination(
+    displayedSessionKey,
+    session?.historyPagination ?? null,
+    hasCurrentRowsForActiveSession && transcriptModelState.rows === modelState.rows,
+  );
   // Each tool run is one row of the row window, so the rows after a long run stay in reach.
   const classify = useToolRunClassifier(runtimePresentation);
   const windowRows = useMemo(
@@ -399,6 +426,7 @@ export function useAgentChatRenderedTranscript({
     turnsRef,
     renderedTurns,
     windowStart,
+    historyPagination,
     transcriptSessions,
     view,
     isNearBottom,

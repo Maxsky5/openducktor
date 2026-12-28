@@ -271,6 +271,8 @@ Rules:
 - Load history when state is `not_requested`, even if a live tail is visible.
 - Merge history with current messages. Do not erase live items.
 - A history read does not resume, discover pending input, change activity, set context, or drain events.
+- `use-agent-orchestrator-operations.ts` decides if the loader reads pages. A remote host decides with `history.compact_pages.v1`. A local host decides by runtime with `LOCAL_HISTORY_IN_PAGES`. The session keeps `historyPagination`, and each transcript projection of a session must pass it on, because the transcript shows **Load earlier messages** from it.
+- An earlier page goes in front of the messages and does not move the row that the user reads.
 - `support/subagent-messages.ts` owns subagent formatting and correlation.
 - A `call:` key names one tool call. Keep different call keys separate in live updates, history conversion, and history refresh, even when the calls share one child session.
 - Transcript data lives in `SessionMessagesState`.
