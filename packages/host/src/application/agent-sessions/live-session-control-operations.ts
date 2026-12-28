@@ -168,7 +168,7 @@ export const createLiveSessionControlOperations = ({
       ) =>
         Effect.gen(function* () {
           const adapter = engagement.trackControls(
-            yield* adapterRegistry.resolveControlForScope({ ...input, runtimeProfileId }),
+            yield* adapterRegistry.resolveForScope({ ...input, runtimeProfileId }),
           );
           // A handoff continues a named chat. Its first native prompt can contain private history.
           if (input.handoff) startedRoots.excludeHandoff(input);

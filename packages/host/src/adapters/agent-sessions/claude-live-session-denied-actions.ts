@@ -4,7 +4,7 @@ import type {
   AgentSessionLiveSnapshot,
 } from "@openducktor/contracts";
 import type { ClaudeLiveEvent, ClaudeSessionContext } from "../claude/claude-agent-sdk-types";
-import { liveSessionRefKey } from "./live-session-ref";
+import { liveSessionRefKey } from "../../application/agent-sessions/live-session-ref";
 
 export type ClaudeDeniedActionBeginOutcome =
   | "accepted"

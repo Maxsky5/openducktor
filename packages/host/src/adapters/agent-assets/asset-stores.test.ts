@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
-import type { AgentAssetOptions } from "@openducktor/contracts";
+import type { AgentAssetOptions, RuntimeKind } from "@openducktor/contracts";
 import type { ResolvedAgentAssetDraft } from "../../ports/runtime-agent-asset-port";
 import { createMarkdownAgentStore, createSkillFolderStore } from "./asset-stores";
 import { createConfigTableStore } from "./config-table-store";
@@ -70,6 +70,17 @@ const mcpDraft = (
   ...fields,
 });
 
+const userStore = (path: string, readers: RuntimeKind[]) => ({
+  level: "user" as const,
+  source: "user" as const,
+  path,
+  readers,
+  root: null,
+});
+
+/** The native part of a write that sets nothing. */
+const noNative = { nativeText: "", options: {}, model: null };
+
 describe("skill folder store", () => {
   test("keeps unknown front matter and other files when it edits and renames a skill", async () => {
     const root = await tempFolder();
@@ -79,13 +90,7 @@ describe("skill folder store", () => {
       "---\nname: review\ndescription: Old\n# keep this comment\nallowed-tools: Read\n---\n\nOld body\n",
     );
     await writeFile(join(root, "review", "helper.sh"), "echo hi\n");
-    const store = createSkillFolderStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["claude"],
-      root: null,
-    });
+    const store = createSkillFolderStore(userStore(root, ["claude"]));
     const [entry] = await run(store.list());
     expect(entry?.content).toEqual({
       kind: "skill",
@@ -123,13 +128,7 @@ describe("skill folder store", () => {
       join(root, "review", "SKILL.md"),
       "---\nname: review\ndescription: Reviews\nallowed-tools: Read, Grep\ncontext: fork\n---\n\nBody\n",
     );
-    const store = createSkillFolderStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["claude"],
-      root: null,
-    });
+    const store = createSkillFolderStore(userStore(root, ["claude"]));
     const [entry] = await run(store.list());
     expect(entry?.content).toMatchObject({
       native: { text: "", options: { "allowed-tools": "Read, Grep", context: "fork" } },
@@ -166,13 +165,7 @@ describe("skill folder store", () => {
       join(root, "review", "SKILL.md"),
       "---\nname: review\ndescription: Reviews\nmetadata:\n  short-description: Old\n  author: me\n---\n\nBody\n",
     );
-    const store = createSkillFolderStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["codex", "opencode"],
-      root: null,
-    });
+    const store = createSkillFolderStore(userStore(root, ["codex", "opencode"]));
     const [entry] = await run(store.list());
     expect(entry?.content).toMatchObject({
       native: {
@@ -219,23 +212,9 @@ describe("skill folder store", () => {
       join(root, "code-review", "SKILL.md"),
       "---\nname: review\ndescription: A\n---\nBody\n",
     );
-    const store = createSkillFolderStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["claude"],
-      root: null,
-    });
+    const store = createSkillFolderStore(userStore(root, ["claude"]));
     const [entry] = await run(store.list());
-    await run(
-      store.write({
-        previous: entry ?? null,
-        draft: skillDraft("review"),
-        nativeText: "",
-        options: {},
-        model: null,
-      }),
-    );
+    await run(store.write({ previous: entry ?? null, draft: skillDraft("review"), ...noNative }));
     expect(await readFile(join(root, "code-review", "SKILL.md"), "utf8")).toContain("Do the work.");
   });
 
@@ -246,13 +225,7 @@ describe("skill folder store", () => {
       join(root, "review", "SKILL.md"),
       "---\nname: review\ndescription: A\n---\nBody\n",
     );
-    const store = createSkillFolderStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["claude"],
-      root: null,
-    });
+    const store = createSkillFolderStore(userStore(root, ["claude"]));
     const [entry] = await run(store.list());
     const exit = await Effect.runPromiseExit(
       store.write({
@@ -285,13 +258,7 @@ describe("skill folder store", () => {
       });
       const [entry] = await run(store.list());
       const exit = await Effect.runPromiseExit(
-        store.write({
-          previous: entry ?? null,
-          draft: skillDraft("renamed"),
-          nativeText: "",
-          options: {},
-          model: null,
-        }),
+        store.write({ previous: entry ?? null, draft: skillDraft("renamed"), ...noNative }),
       );
       expect(exit._tag).toBe("Failure");
       expect(await readdir(repo)).toEqual(["review"]);
@@ -304,21 +271,13 @@ describe("skill folder store", () => {
     await mkdir(join(source, "scripts"));
     await writeFile(join(source, "scripts", "check.py"), "print('ok')\n");
     const root = await tempFolder();
-    const store = createSkillFolderStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["claude"],
-      root: null,
-    });
+    const store = createSkillFolderStore(userStore(root, ["claude"]));
     await run(
       store.write({
         previous: null,
         draft: skillDraft("lint"),
-        nativeText: "",
-        options: {},
-        model: null,
         sourceFile: join(source, "SKILL.md"),
+        ...noNative,
       }),
     );
     expect(await readFile(join(root, "lint", "scripts", "check.py"), "utf8")).toBe("print('ok')\n");
@@ -332,21 +291,13 @@ describe("skill folder store", () => {
     const skills = await tempFolder();
     await symlink(real, join(skills, "lint"), "junction");
     const root = await tempFolder();
-    const store = createSkillFolderStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["claude"],
-      root: null,
-    });
+    const store = createSkillFolderStore(userStore(root, ["claude"]));
     await run(
       store.write({
         previous: null,
         draft: skillDraft("lint"),
-        nativeText: "",
-        options: {},
-        model: null,
         sourceFile: join(skills, "lint", "SKILL.md"),
+        ...noNative,
       }),
     );
     expect((await lstat(join(root, "lint"))).isDirectory()).toBe(true);
@@ -361,13 +312,7 @@ describe("skill folder store", () => {
       join(root, "review", "SKILL.md"),
       "---\nname: review\ndescription: A\n---\nBody\n",
     );
-    const store = createSkillFolderStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["claude"],
-      root: null,
-    });
+    const store = createSkillFolderStore(userStore(root, ["claude"]));
     const [entry] = await run(store.list());
     await writeFile(
       join(root, "review", "SKILL.md"),
@@ -375,25 +320,13 @@ describe("skill folder store", () => {
     );
 
     const exit = await Effect.runPromiseExit(
-      store.write({
-        previous: entry ?? null,
-        draft: skillDraft("review"),
-        nativeText: "",
-        options: {},
-        model: null,
-      }),
+      store.write({ previous: entry ?? null, draft: skillDraft("review"), ...noNative }),
     );
     expect(exit._tag).toBe("Failure");
     expect(await readFile(join(root, "review", "SKILL.md"), "utf8")).toContain("description: B");
 
     const rename = await Effect.runPromiseExit(
-      store.write({
-        previous: entry ?? null,
-        draft: skillDraft("code-review"),
-        nativeText: "",
-        options: {},
-        model: null,
-      }),
+      store.write({ previous: entry ?? null, draft: skillDraft("code-review"), ...noNative }),
     );
     expect(rename._tag).toBe("Failure");
     expect(await readdir(root)).toEqual(["review"]);
@@ -404,13 +337,7 @@ describe("skill folder store", () => {
     await mkdir(join(root, "review"));
     const text = "---\nname: review\ndescription: Use it wisely ---\n---\n\nBody\n";
     await writeFile(join(root, "review", "SKILL.md"), text);
-    const store = createSkillFolderStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["claude"],
-      root: null,
-    });
+    const store = createSkillFolderStore(userStore(root, ["claude"]));
     const [entry] = await run(store.list());
     expect(entry).toMatchObject({ description: "Use it wisely ---" });
 
@@ -418,9 +345,7 @@ describe("skill folder store", () => {
       store.write({
         previous: entry ?? null,
         draft: { ...skillDraft("review", "Body\n"), description: "Use it wisely ---" },
-        nativeText: "",
-        options: {},
-        model: null,
+        ...noNative,
       }),
     );
     expect(await readFile(join(root, "review", "SKILL.md"), "utf8")).toContain(
@@ -430,22 +355,8 @@ describe("skill folder store", () => {
 
   test("creates a new skill and removes the whole folder on delete", async () => {
     const root = await tempFolder();
-    const store = createSkillFolderStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["codex"],
-      root: null,
-    });
-    await run(
-      store.write({
-        previous: null,
-        draft: skillDraft("lint"),
-        nativeText: "",
-        options: {},
-        model: null,
-      }),
-    );
+    const store = createSkillFolderStore(userStore(root, ["codex"]));
+    await run(store.write({ previous: null, draft: skillDraft("lint"), ...noNative }));
     const [entry] = await run(store.list());
     expect(entry?.name).toBe("lint");
     await writeFile(join(root, "lint", "extra.md"), "x");
@@ -457,13 +368,7 @@ describe("skill folder store", () => {
   });
 
   test("reports invalid native YAML and common keys as issues", () => {
-    const store = createSkillFolderStore({
-      level: "user",
-      source: "user",
-      path: "/none",
-      readers: ["claude"],
-      root: null,
-    });
+    const store = createSkillFolderStore(userStore("/none", ["claude"]));
     expect(store.validate(skillDraft("a"), "name: other\n", null, {})[0]?.field).toBe("nativeText");
     expect(store.validate(skillDraft("a"), "a: [\n", null, {})[0]?.field).toBe("nativeText");
     expect(store.validate(skillDraft("a"), "model: sonnet\n", null, {})).toEqual([]);
@@ -480,13 +385,7 @@ describe("skill invocation", () => {
       "interface:\n  display_name: Release\n",
     );
     const store = withCodexSkillPolicy(
-      createSkillFolderStore({
-        level: "user",
-        source: "user",
-        path: root,
-        readers: ["codex", "opencode", "antigravity"],
-        root: null,
-      }),
+      createSkillFolderStore(userStore(root, ["codex", "opencode", "antigravity"])),
     );
     const save = async (
       invocation: "user_only" | "agent_and_user",
@@ -548,23 +447,13 @@ describe("skill invocation", () => {
 
   test("a Codex policy file that holds only the policy goes away with it", async () => {
     const root = await tempFolder();
-    const store = withCodexSkillPolicy(
-      createSkillFolderStore({
-        level: "user",
-        source: "user",
-        path: root,
-        readers: ["codex"],
-        root: null,
-      }),
-    );
+    const store = withCodexSkillPolicy(createSkillFolderStore(userStore(root, ["codex"])));
     const policy = join(root, "lint", "agents", "openai.yaml");
     await run(
       store.write({
         previous: null,
         draft: { ...skillDraft("lint"), invocation: "user_only" },
-        nativeText: "",
-        options: {},
-        model: null,
+        ...noNative,
       }),
     );
     expect(await readFile(policy, "utf8")).toBe("policy:\n  allow_implicit_invocation: false\n");
@@ -573,9 +462,7 @@ describe("skill invocation", () => {
       store.write({
         previous: entry ?? null,
         draft: { ...skillDraft("lint"), invocation: "agent_and_user" },
-        nativeText: "",
-        options: {},
-        model: null,
+        ...noNative,
       }),
     );
     expect(await Bun.file(policy).exists()).toBe(false);
@@ -585,22 +472,14 @@ describe("skill invocation", () => {
 describe("subagent stores", () => {
   test("a new OpenCode agent is a subagent unless its native text sets the mode", async () => {
     const root = await tempFolder();
-    const store = createOpenCodeAgentStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["opencode"],
-      root: null,
-    });
+    const store = createOpenCodeAgentStore(userStore(root, ["opencode"]));
     const draft = (name: string) => ({
       kind: "subagent" as const,
       name,
       description: "Reviews",
       instructions: "Review.\n",
     });
-    await run(
-      store.write({ previous: null, draft: draft("a"), nativeText: "", options: {}, model: null }),
-    );
+    await run(store.write({ previous: null, draft: draft("a"), ...noNative }));
     await run(
       store.write({
         previous: null,
@@ -621,15 +500,7 @@ describe("subagent stores", () => {
       join(root, "file.md"),
       "---\nname: reviewer\ndescription: Reviews\n---\nPrompt\n",
     );
-    const store = createMarkdownAgentStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["claude"],
-      root: null,
-      nameFrom: "frontmatter",
-      model: CLAUDE_MODEL,
-    });
+    const store = createMarkdownAgentStore({ ...userStore(root, ["claude"]), model: CLAUDE_MODEL });
     expect(await run(store.list())).toMatchObject([
       { key: "file", name: "reviewer", description: "Reviews" },
     ]);
@@ -641,13 +512,7 @@ describe("subagent stores", () => {
       join(root, "review.md"),
       "---\ndescription: Review: commits\ndisabled: true\n---\nPrompt\n",
     );
-    const store = createOpenCodeAgentStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["opencode"],
-      root: null,
-    });
+    const store = createOpenCodeAgentStore(userStore(root, ["opencode"]));
     expect(await run(store.list())).toMatchObject([
       { key: "review", name: "review", description: "Review: commits", disabledInEntry: true },
     ]);
@@ -656,13 +521,7 @@ describe("subagent stores", () => {
   test("an OpenCode agent file with a name in its front matter takes that name", async () => {
     const root = await tempFolder();
     await writeFile(join(root, "review.md"), "---\nname: reviewer\n---\nPrompt\n");
-    const store = createOpenCodeAgentStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["opencode"],
-      root: null,
-    });
+    const store = createOpenCodeAgentStore(userStore(root, ["opencode"]));
     expect(await run(store.list())).toMatchObject([{ key: "review", name: "reviewer" }]);
   });
 
@@ -672,13 +531,7 @@ describe("subagent stores", () => {
       join(root, "reviewer.toml"),
       '# Reviewer role\nname = "reviewer"\ndescription = "Old"\nmodel = "gpt-5"\ndeveloper_instructions = """\nOld\n"""\n',
     );
-    const store = createCodexAgentStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["codex"],
-      root: null,
-    });
+    const store = createCodexAgentStore(userStore(root, ["codex"]));
     const [entry] = await run(store.list());
     expect(entry?.content).toEqual({
       kind: "subagent",
@@ -726,13 +579,7 @@ describe("subagent stores", () => {
       join(root, "reviewer.toml"),
       'name = "reviewer"\ndescription = "Reviews"\ndeveloper_instructions = "Review."\n\n[features]\nshell_tool = false\nweb_search = true\n',
     );
-    const store = createCodexAgentStore({
-      level: "user",
-      source: "user",
-      path: root,
-      readers: ["codex"],
-      root: null,
-    });
+    const store = createCodexAgentStore(userStore(root, ["codex"]));
     const [entry] = await run(store.list());
     expect(entry?.content).toMatchObject({
       native: {
@@ -897,9 +744,7 @@ describe("MCP table stores", () => {
       store.write({
         previous: docs ?? null,
         draft: mcpDraft({ transport: "remote", url: "https://b", command: "", args: [], env: [] }),
-        nativeText: "",
-        options: {},
-        model: null,
+        ...noNative,
       }),
     );
     expect(await readFile(file, "utf8")).toContain('"client_secret": "s3cret"');
@@ -934,9 +779,7 @@ describe("MCP table stores", () => {
           args: [],
           env: [],
         }),
-        nativeText: "",
-        options: {},
-        model: null,
+        ...noNative,
       }),
     );
     const text = await readFile(file, "utf8");
@@ -963,30 +806,14 @@ describe("MCP table stores", () => {
       dialect: claudeMcpDialect,
     });
     const created = await Effect.runPromise(
-      Effect.flip(
-        store.write({
-          previous: null,
-          draft: mcpDraft({}),
-          nativeText: "",
-          options: {},
-          model: null,
-        }),
-      ),
+      Effect.flip(store.write({ previous: null, draft: mcpDraft({}), ...noNative })),
     );
     expect(created).toMatchObject({ field: "name" });
 
     const [docs] = await run(store.list());
     await writeFile(file, '{ "mcpServers": { "docs": { "command": "b" } } }\n');
     const edited = await Effect.runPromise(
-      Effect.flip(
-        store.write({
-          previous: docs ?? null,
-          draft: mcpDraft({}),
-          nativeText: "",
-          options: {},
-          model: null,
-        }),
-      ),
+      Effect.flip(store.write({ previous: docs ?? null, draft: mcpDraft({}), ...noNative })),
     );
     expect(edited).toMatchObject({ field: "revision" });
   });

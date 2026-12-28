@@ -29,7 +29,7 @@ import type {
 import type { RuntimeQueryError } from "../../ports/runtime-query-error";
 import type { AgentSessionLiveAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import { SessionOperationError } from "../../ports/session-operation-error";
-import { sessionLiveRef } from "./agent-session-continuation-errors";
+import { toLiveSessionRef } from "./live-session-ref";
 import { runnerWorkspaceScopeOf } from "./runner-workspace-scope";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service";
 import { hasBlockingInput, hasForegroundTurn } from "./session-foreground-readiness";
@@ -222,7 +222,7 @@ export const createUsageLimitAutoResumeService = (
     root: AgentSessionAuthorizedRoot,
   ): Effect.Effect<void, HostError> =>
     Effect.gen(function* () {
-      const ref = sessionLiveRef(root);
+      const ref = toLiveSessionRef(root);
       if (stops.hasStop(ref)) return;
       const pending = stops.beginRestore(ref);
       yield* Effect.gen(function* () {

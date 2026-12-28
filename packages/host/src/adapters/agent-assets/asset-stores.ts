@@ -164,9 +164,10 @@ export const ownedIssues = (
   return settings.issues(fields, model);
 };
 
+const MARKDOWN_COMMON = ["name", "description"] as const;
+
 const markdownCodec = (input: {
   kind: FileCodec<MarkdownDocument>["kind"];
-  common: ReadonlyArray<"name" | "description">;
   settings: TextSettings;
   parse: (text: string, label: string) => MarkdownDocument;
   readsOff: boolean;
@@ -174,7 +175,7 @@ const markdownCodec = (input: {
   /** The keys that the form edits as options. */
   optionKeys: ReadonlyArray<string>;
 }): FileCodec<MarkdownDocument> => {
-  const owned = [...input.common, ...input.settings.keys];
+  const owned = [...MARKDOWN_COMMON, ...input.settings.keys];
   return {
     kind: input.kind,
     format: "yaml",
@@ -185,7 +186,7 @@ const markdownCodec = (input: {
       const options = readOptions(all, input.optionKeys);
       return {
         document,
-        name: input.common.includes("name") ? fields.name : undefined,
+        name: fields.name,
         description: fields.description,
         content: input.settings.content(all, document.body, {
           format: "yaml",
@@ -216,7 +217,7 @@ const markdownCodec = (input: {
       return renderMarkdownDocument({
         previous: current?.document.frontmatter ?? null,
         common: [
-          ...input.common.map((key) => [key, draft[key]] as const),
+          ...MARKDOWN_COMMON.map((key) => [key, draft[key]] as const),
           ...Object.entries(input.settings.fields(draft, model)),
           ...optionChanges(
             input.optionKeys,
@@ -334,7 +335,6 @@ export const createSkillFolderStore = (input: StoreBase & { path: string }): Age
     layout: foldersWith(SKILL_FILE),
     codec: markdownCodec({
       kind: "skill",
-      common: ["name", "description"],
       settings: skillSettings(input.readers),
       parse: parseMarkdownDocument,
       readsOff: false,
@@ -370,7 +370,6 @@ export const readSkillRealPaths = (stores: ReadonlyArray<AgentAssetStore>) =>
 export const createMarkdownAgentStore = (
   input: StoreBase & {
     path: string;
-    nameFrom: "frontmatter" | "file";
     entryFile?: string | undefined;
     parse?: (text: string, label: string) => MarkdownDocument;
     model: ModelDialect;
@@ -384,7 +383,6 @@ export const createMarkdownAgentStore = (
     section: input.entryFile,
     codec: markdownCodec({
       kind: "subagent",
-      common: input.nameFrom === "frontmatter" ? ["name", "description"] : ["description"],
       settings: subagentSettings(input.model),
       parse,
       readsOff: true,

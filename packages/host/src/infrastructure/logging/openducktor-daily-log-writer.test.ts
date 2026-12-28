@@ -120,10 +120,7 @@ describe("createOpenDucktorDailyLogWriter", () => {
   test("awaits an asynchronous append without blocking the caller", async () => {
     const configDirectory = createTemporaryConfigDirectory();
     const recordedAt = localDate(2026, 5, 13);
-    let markAppendStarted = () => {};
-    const appendStarted = new Promise<void>((resolve) => {
-      markAppendStarted = resolve;
-    });
+    const { promise: appendStarted, resolve: markAppendStarted } = Promise.withResolvers<void>();
     let releaseAppend = () => {};
     const writer = await Effect.runPromise(
       createOpenDucktorDailyLogWriterWithDependencies(
@@ -162,14 +159,10 @@ describe("createOpenDucktorDailyLogWriter", () => {
     const recordedAt = localDate(2026, 5, 13);
     const startedRecords: string[] = [];
     const releases: Array<() => void> = [];
-    let markFirstAppendStarted: () => void = () => {};
-    const firstAppendStarted = new Promise<void>((resolve) => {
-      markFirstAppendStarted = resolve;
-    });
-    let markSecondAppendStarted: () => void = () => {};
-    const secondAppendStarted = new Promise<void>((resolve) => {
-      markSecondAppendStarted = resolve;
-    });
+    const { promise: firstAppendStarted, resolve: markFirstAppendStarted } =
+      Promise.withResolvers<void>();
+    const { promise: secondAppendStarted, resolve: markSecondAppendStarted } =
+      Promise.withResolvers<void>();
     const writer = await Effect.runPromise(
       createOpenDucktorDailyLogWriterWithDependencies(
         {

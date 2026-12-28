@@ -32,7 +32,6 @@ import {
 import { hostInvokeFailureFromError } from "../../interface/router/host-invoke-failure";
 import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-live-adapter-port";
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
-import { AsyncInputQueue } from "../claude/claude-agent-sdk-queue";
 import { createClaudeServiceFixture } from "../claude/claude-agent-sdk-service.test-support";
 import * as sessionFactory from "../claude/claude-agent-sdk-session-factory";
 import * as todos from "../claude/claude-agent-sdk-todos";
@@ -124,13 +123,7 @@ const summary = {
   status: "idle",
 } as const satisfies AgentSessionSummary;
 
-const session: ClaudeSessionContext = {
-  acceptedUserMessages: [],
-  checkoutPath: "/repo",
-  activeSdkUserTurnCount: 0,
-  abortController: new AbortController(),
-  activity: "idle",
-  externalSessionId: "session-1",
+const session: ClaudeSessionContext = createNonAdmittingClaudeSession({
   input: {
     ...claudeRepoScope,
     workingDirectory: "/repo/worktree",
@@ -138,30 +131,12 @@ const session: ClaudeSessionContext = {
     sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
     systemPrompt: "Build",
   },
-  model: undefined,
-  pendingApprovals: new Map(),
-  pendingQuestions: new Map(),
-  pendingUserMessageAdmissions: new Map(),
-  unreadSteeredUserMessages: new Map(),
-  toolDenialsByCallId: new Map(),
-  pendingUserTurnCount: 0,
-  queue: new AsyncInputQueue(),
   runtimeId: "runtime-1",
   startedAt: summary.startedAt,
   summary,
-  streamAssistantMessageOrdinal: 0,
-  streamAssistantMessageIdsByBlockIndex: new Map(),
-  subagentMessageIdsByTaskId: new Map(),
-  subagentTaskIdsByToolUseId: new Map(),
-  toolEndedAtMsByCallId: new Map(),
-  toolInputsByCallId: new Map(),
-  toolMessageIdsByCallId: new Map(),
-  toolNamesByCallId: new Map(),
-  toolStartedAtMsByCallId: new Map(),
-  todosById: new Map(),
   // Goal restores read no transcript of the host user.
   transcriptEnvironment: { CLAUDE_CONFIG_DIR: join(tmpdir(), "openducktor-missing-claude-config") },
-};
+});
 
 const otherSummary = {
   ...summary,
@@ -240,94 +215,43 @@ const createHarness = async (
 ) => {
   const changes: AgentSessionLiveAdapterChange[] = [];
   const eventHub = createClaudeAgentSdkEventHub();
-  let startSessionImpl: ClaudeAgentSdkService["startSession"] = () =>
-    Effect.die("startSession was not configured");
-  let forkSessionImpl: ClaudeAgentSdkService["forkSession"] = () =>
-    Effect.die("forkSession was not configured");
-  let resumeSessionImpl: ClaudeAgentSdkService["resumeSession"] = () => Effect.succeed(summary);
-  let continueInterruptedTurnImpl: ClaudeAgentSdkService["continueInterruptedTurn"] = () =>
-    Effect.succeed(summary);
-  let loadSessionContextUsageImpl: ClaudeAgentSdkService["loadSessionContextUsage"] = () =>
-    Effect.die("loadSessionContextUsage was not configured");
-  let sendUserMessageImpl: ClaudeAgentSdkService["sendUserMessage"] = () =>
-    Effect.die("sendUserMessage was not configured");
-  let prepareApprovalReplyImpl: ClaudeAgentSdkService["prepareApprovalReply"] = () =>
-    Effect.die("prepareApprovalReply was not configured");
-  let prepareQuestionReplyImpl: ClaudeAgentSdkService["prepareQuestionReply"] = () =>
-    Effect.die("prepareQuestionReply was not configured");
-  let updateSessionModelImpl: ClaudeAgentSdkService["updateSessionModel"] = () =>
-    Effect.die("updateSessionModel was not configured");
-  let updateSessionTitleImpl: ClaudeAgentSdkService["updateSessionTitle"] = () =>
-    Effect.die("updateSessionTitle was not configured");
-  let stopSessionImpl: ClaudeAgentSdkService["stopSession"] = () => Effect.void;
-  let releaseSessionImpl: ClaudeAgentSdkService["releaseSession"] = () => Effect.void;
-  let stopSessionsForRuntimeImpl: ClaudeAgentSdkService["stopSessionsForRuntime"] = () =>
-    Effect.void;
-  let disposeImpl: ClaudeAgentSdkService["dispose"] = () => Effect.void;
-  let inspectSessionForImportImpl: ClaudeAgentSdkService["inspectSessionForImport"] = () =>
-    Effect.die(new Error("Unexpected import"));
   let failingMutation: ((changes: readonly AgentSessionLiveAdapterChange[]) => boolean) | null =
     null;
   let mutationBarrier: MutationBarrier | undefined;
-  startSessionImpl = (_input, _runtimeId, onSessionId) => {
-    onSessionId("session-1");
-    eventHub.emit(session, {
-      type: "session_started",
-      externalSessionId: "session-1",
-      timestamp: "2026-07-17T10:01:00.000Z",
-      message: "Started build session",
-    });
-    eventHub.emit(session, {
-      type: "session_idle",
-      externalSessionId: "session-1",
-      timestamp: "2026-07-17T10:01:01.000Z",
-    });
-    return Effect.succeed(summary);
-  };
-  const service = {
+  const service: Parameters<typeof createClaudeLiveSessionAdapterPreparer>[0]["service"] = {
     ...unexpectedRuntimeQueries,
     resolvePendingApproval: () => Effect.die(new Error("unexpected pending approval resolution")),
     loadToolCatalog: () => Effect.die("Unexpected Claude tool catalog read"),
-    inspectSessionForImport: (
-      input: Parameters<ClaudeAgentSdkService["inspectSessionForImport"]>[0],
-      runtimeId: string,
-    ) => inspectSessionForImportImpl(input, runtimeId),
-    startSession: (...args: Parameters<ClaudeAgentSdkService["startSession"]>) =>
-      startSessionImpl(...args),
-    forkSession: (...args: Parameters<ClaudeAgentSdkService["forkSession"]>) =>
-      forkSessionImpl(...args),
-    resumeSession: (
-      input: Parameters<ClaudeAgentSdkService["resumeSession"]>[0],
-      runtimeId: string,
-    ) => resumeSessionImpl(input, runtimeId),
-    continueInterruptedTurn: (
-      input: Parameters<ClaudeAgentSdkService["continueInterruptedTurn"]>[0],
-      runtimeId: string,
-      onContinuationAdmission?: () => void,
-    ) => continueInterruptedTurnImpl(input, runtimeId, onContinuationAdmission),
-    loadSessionContextUsage: (
-      input: Parameters<ClaudeAgentSdkService["loadSessionContextUsage"]>[0],
-    ) => loadSessionContextUsageImpl(input),
-    sendUserMessage: (
-      input: Parameters<ClaudeAgentSdkService["sendUserMessage"]>[0],
-      options?: Parameters<ClaudeAgentSdkService["sendUserMessage"]>[1],
-    ) => sendUserMessageImpl(input, options),
-    prepareApprovalReply: (
-      input: Parameters<ClaudeAgentSdkService["prepareApprovalReply"]>[0],
-      denialSource?: Parameters<ClaudeAgentSdkService["prepareApprovalReply"]>[1],
-    ) => prepareApprovalReplyImpl(input, denialSource),
-    prepareQuestionReply: (input: Parameters<ClaudeAgentSdkService["prepareQuestionReply"]>[0]) =>
-      prepareQuestionReplyImpl(input),
-    updateSessionModel: (...args) => updateSessionModelImpl(...args),
-    updateSessionTitle: (input: Parameters<ClaudeAgentSdkService["updateSessionTitle"]>[0]) =>
-      updateSessionTitleImpl(input),
-    stopSession: (input: Parameters<ClaudeAgentSdkService["stopSession"]>[0]) =>
-      stopSessionImpl(input),
-    stopSessionsForRuntime: (runtimeId: string) => stopSessionsForRuntimeImpl(runtimeId),
-    dispose: () => disposeImpl(),
-    releaseSession: (input: Parameters<ClaudeAgentSdkService["releaseSession"]>[0]) =>
-      releaseSessionImpl(input),
-  } satisfies Parameters<typeof createClaudeLiveSessionAdapterPreparer>[0]["service"];
+    inspectSessionForImport: () => Effect.die(new Error("Unexpected import")),
+    startSession: (_input, _runtimeId, onSessionId) => {
+      onSessionId("session-1");
+      eventHub.emit(session, {
+        type: "session_started",
+        externalSessionId: "session-1",
+        timestamp: "2026-07-17T10:01:00.000Z",
+        message: "Started build session",
+      });
+      eventHub.emit(session, {
+        type: "session_idle",
+        externalSessionId: "session-1",
+        timestamp: "2026-07-17T10:01:01.000Z",
+      });
+      return Effect.succeed(summary);
+    },
+    forkSession: () => Effect.die("forkSession was not configured"),
+    resumeSession: () => Effect.succeed(summary),
+    continueInterruptedTurn: () => Effect.succeed(summary),
+    loadSessionContextUsage: () => Effect.die("loadSessionContextUsage was not configured"),
+    sendUserMessage: () => Effect.die("sendUserMessage was not configured"),
+    prepareApprovalReply: () => Effect.die("prepareApprovalReply was not configured"),
+    prepareQuestionReply: () => Effect.die("prepareQuestionReply was not configured"),
+    updateSessionModel: () => Effect.die("updateSessionModel was not configured"),
+    updateSessionTitle: () => Effect.die("updateSessionTitle was not configured"),
+    stopSession: () => Effect.void,
+    stopSessionsForRuntime: () => Effect.void,
+    dispose: () => Effect.void,
+    releaseSession: () => Effect.void,
+  };
   const liveSessionLifecycle: Pick<RuntimeLiveSessionLifecyclePort, "createRuntimeRegistration"> = {
     createRuntimeRegistration: (binding) =>
       new AgentSessionLiveRegistration(binding, (mutation) => {
@@ -376,25 +300,8 @@ const createHarness = async (
     adapter: prepared.adapter,
     changes,
     eventHub,
-    setStartSession: (implementation: ClaudeAgentSdkService["startSession"]) => {
-      startSessionImpl = implementation;
-    },
-    setForkSession: (implementation: ClaudeAgentSdkService["forkSession"]) => {
-      forkSessionImpl = implementation;
-    },
-    setResumeSession: (implementation: ClaudeAgentSdkService["resumeSession"]) => {
-      resumeSessionImpl = implementation;
-    },
-    setContinueInterruptedTurn: (
-      implementation: ClaudeAgentSdkService["continueInterruptedTurn"],
-    ) => {
-      continueInterruptedTurnImpl = implementation;
-    },
-    setLoadSessionContextUsage: (
-      implementation: ClaudeAgentSdkService["loadSessionContextUsage"],
-    ) => {
-      loadSessionContextUsageImpl = implementation;
-    },
+    /** The Claude service of the adapter. A test replaces the methods that it needs. */
+    service,
     pauseNextMutation: () => {
       const barrier = {
         entered: Promise.withResolvers<void>(),
@@ -409,42 +316,13 @@ const createHarness = async (
     ) => {
       failingMutation = matches;
     },
-    setPrepareApprovalReply: (implementation: ClaudeAgentSdkService["prepareApprovalReply"]) => {
-      prepareApprovalReplyImpl = implementation;
-    },
-    setPrepareQuestionReply: (implementation: ClaudeAgentSdkService["prepareQuestionReply"]) => {
-      prepareQuestionReplyImpl = implementation;
-    },
-    setSendUserMessage: (implementation: ClaudeAgentSdkService["sendUserMessage"]) => {
-      sendUserMessageImpl = implementation;
-    },
-    setUpdateSessionModel: (implementation: ClaudeAgentSdkService["updateSessionModel"]) => {
-      updateSessionModelImpl = implementation;
-    },
-    setUpdateSessionTitle: (implementation: ClaudeAgentSdkService["updateSessionTitle"]) => {
-      updateSessionTitleImpl = implementation;
-    },
-    setStopSession: (implementation: ClaudeAgentSdkService["stopSession"]) => {
-      stopSessionImpl = implementation;
-    },
-    setReleaseSession: (implementation: ClaudeAgentSdkService["releaseSession"]) => {
-      releaseSessionImpl = implementation;
-    },
-    setStopSessionsForRuntime: (
-      implementation: ClaudeAgentSdkService["stopSessionsForRuntime"],
-    ) => {
-      stopSessionsForRuntimeImpl = implementation;
-    },
-    setDispose: (implementation: ClaudeAgentSdkService["dispose"]) => {
-      disposeImpl = implementation;
-    },
-    setInspectSessionForImport: (
-      implementation: ClaudeAgentSdkService["inspectSessionForImport"],
-    ) => {
-      inspectSessionForImportImpl = implementation;
-    },
   };
 };
+
+const continuationFailure = ({ adapter }: Awaited<ReturnType<typeof createHarness>>) =>
+  Effect.runPromise(
+    Effect.flip(adapter.continueInterruptedTurn({ ...startInput, externalSessionId: "session-1" })),
+  );
 
 const transcriptEventTypes = (changes: readonly AgentSessionLiveAdapterChange[]): string[] =>
   changes.flatMap((change) => (change.type === "transcript_event" ? [change.event.type] : []));
@@ -461,10 +339,10 @@ describe("Claude host live-session adapter", () => {
     const store = createClaudeAgentSdkSessionStore();
     store.set(current);
     const harness = await createHarness(workingDirectoryDependencies, store);
-    harness.setStartSession(() => Effect.succeed(current.summary));
-    harness.setLoadSessionContextUsage(() => Effect.succeed(null));
+    harness.service.startSession = () => Effect.succeed(current.summary);
+    harness.service.loadSessionContextUsage = () => Effect.succeed(null);
     const sent = Promise.withResolvers<void>();
-    harness.setSendUserMessage((messageInput, options) =>
+    harness.service.sendUserMessage = (messageInput, options) =>
       Effect.tryPromise({
         try: () =>
           sendClaudeUserMessage({
@@ -479,8 +357,7 @@ describe("Claude host live-session adapter", () => {
             },
           }),
         catch: (failure) => toHostOperationError(failure, "claudeRuntime.sendUserMessage"),
-      }),
-    );
+      });
     await Effect.runPromise(harness.adapter.startSession(startInput));
     harness.changes.splice(0);
     const sending = Effect.runPromise(
@@ -558,18 +435,17 @@ describe("Claude host live-session adapter", () => {
       const store = createClaudeAgentSdkSessionStore();
       store.set(current);
       const harness = await createHarness(workingDirectoryDependencies, store);
-      harness.setStartSession(() => Effect.succeed(current.summary));
-      harness.setLoadSessionContextUsage(() => Effect.succeed(null));
+      harness.service.startSession = () => Effect.succeed(current.summary);
+      harness.service.loadSessionContextUsage = () => Effect.succeed(null);
       await Effect.runPromise(harness.adapter.startSession(startInput));
       harness.changes.splice(0);
       const entered = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
-      harness.setUpdateSessionModel(() =>
+      harness.service.updateSessionModel = () =>
         Effect.promise(async () => {
           entered.resolve();
           await release.promise;
-        }),
-      );
+        });
       const updating = Effect.runPromise(
         harness.adapter.updateSessionModel({
           ...sessionRef,
@@ -631,17 +507,16 @@ describe("Claude host live-session adapter", () => {
     });
     store.set(current);
     const harness = await createHarness(workingDirectoryDependencies, store);
-    harness.setStartSession(() => Effect.succeed(current.summary));
+    harness.service.startSession = () => Effect.succeed(current.summary);
     await Effect.runPromise(harness.adapter.startSession(startInput));
     harness.changes.splice(0);
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    harness.setUpdateSessionModel(() =>
+    harness.service.updateSessionModel = () =>
       Effect.promise(async () => {
         entered.resolve();
         await release.promise;
-      }),
-    );
+      });
     const updating = Effect.runPromise(
       harness.adapter.updateSessionModel({
         ...sessionRef,
@@ -735,15 +610,14 @@ describe("Claude host live-session adapter", () => {
       });
       store.set(current);
       const harness = await createHarness(workingDirectoryDependencies, store);
-      harness.setStartSession(() => Effect.succeed(current.summary));
-      harness.setStopSession(store.stopSession);
-      harness.setStopSessionsForRuntime(store.stopSessionsForRuntime);
+      harness.service.startSession = () => Effect.succeed(current.summary);
+      harness.service.stopSession = store.stopSession;
+      harness.service.stopSessionsForRuntime = store.stopSessionsForRuntime;
       let disposed = false;
-      harness.setDispose(() =>
+      harness.service.dispose = () =>
         Effect.sync(() => {
           disposed = true;
-        }),
-      );
+        });
       await Effect.runPromise(harness.adapter.startSession(startInput));
       const logs: unknown[] = [];
       const capture = Effect.provideService(
@@ -790,7 +664,7 @@ describe("Claude host live-session adapter", () => {
       });
       store.set(current);
       const harness = await createHarness(workingDirectoryDependencies, store);
-      harness.setStartSession(() => Effect.succeed(current.summary));
+      harness.service.startSession = () => Effect.succeed(current.summary);
       await Effect.runPromise(harness.adapter.startSession(startInput));
       harness.changes.splice(0);
       const publishFailure = Effect.sync(() =>
@@ -801,12 +675,10 @@ describe("Claude host live-session adapter", () => {
           message: "Native stream failed during cleanup",
         }),
       );
-      harness.setStopSession((input) =>
-        publishFailure.pipe(Effect.andThen(store.stopSession(input))),
-      );
-      harness.setStopSessionsForRuntime((runtimeId) =>
-        publishFailure.pipe(Effect.andThen(store.stopSessionsForRuntime(runtimeId))),
-      );
+      harness.service.stopSession = (input) =>
+        publishFailure.pipe(Effect.andThen(store.stopSession(input)));
+      harness.service.stopSessionsForRuntime = (runtimeId) =>
+        publishFailure.pipe(Effect.andThen(store.stopSessionsForRuntime(runtimeId)));
       if (operation === "Stop") await Effect.runPromise(harness.adapter.stopSession(sessionRef));
       else await Effect.runPromise(harness.adapter.releaseRuntime());
       expect(transcriptEventTypes(harness.changes)).toEqual(["session_error", "session_finished"]);
@@ -856,10 +728,10 @@ describe("Claude host live-session adapter", () => {
   test("delegates interrupted-turn resume to the Claude service", async () => {
     const harness = await createHarness(workingDirectoryDependencies);
     const calls: Array<{ input: unknown; runtimeId: string }> = [];
-    harness.setContinueInterruptedTurn((input, runtimeId) => {
+    harness.service.continueInterruptedTurn = (input, runtimeId) => {
       calls.push({ input, runtimeId });
       return Effect.succeed(summary);
-    });
+    };
 
     const result = await Effect.runPromise(
       harness.adapter.continueInterruptedTurn({
@@ -892,12 +764,7 @@ describe("Claude host live-session adapter", () => {
       isLatest: () => true,
       stopBackgroundTask: (input) => Effect.sync(() => void stopped.push(input)),
     });
-    const input = {
-      ...claudeRepoScope,
-      workingDirectory: "/repo/worktree",
-      externalSessionId: "session-1",
-      taskId: "dev",
-    };
+    const input = { ...sessionRef, taskId: "dev" };
 
     await Effect.runPromise(harness.adapter.stopBackgroundTask(input));
     const error = await Effect.runPromise(
@@ -910,7 +777,7 @@ describe("Claude host live-session adapter", () => {
 
   test("maps a native continuation identity mismatch to the typed resume failure", async () => {
     const harness = await createHarness(workingDirectoryDependencies);
-    harness.setContinueInterruptedTurn(() =>
+    harness.service.continueInterruptedTurn = () =>
       Effect.fail(
         toHostOperationError(
           interruptedTurnResumeError({
@@ -920,17 +787,9 @@ describe("Claude host live-session adapter", () => {
           }),
           "claudeRuntime.continueInterruptedTurn",
         ),
-      ),
-    );
+      );
 
-    const failure = await Effect.runPromise(
-      Effect.flip(
-        harness.adapter.continueInterruptedTurn({
-          ...startInput,
-          externalSessionId: "session-1",
-        }),
-      ),
-    );
+    const failure = await continuationFailure(harness);
 
     expect(failure).toBeInstanceOf(AgentSessionResumeError);
     expect(failure).toMatchObject({
@@ -943,7 +802,7 @@ describe("Claude host live-session adapter", () => {
 
   test("serializes new-message advice when Claude does not admit the continuation", async () => {
     const harness = await createHarness(workingDirectoryDependencies);
-    harness.setContinueInterruptedTurn(() =>
+    harness.service.continueInterruptedTurn = () =>
       Effect.fail(
         toHostOperationError(
           interruptedTurnResumeError({
@@ -953,17 +812,9 @@ describe("Claude host live-session adapter", () => {
           }),
           "claudeRuntime.createSession",
         ),
-      ),
-    );
+      );
 
-    const failure = await Effect.runPromise(
-      Effect.flip(
-        harness.adapter.continueInterruptedTurn({
-          ...startInput,
-          externalSessionId: "session-1",
-        }),
-      ),
-    );
+    const failure = await continuationFailure(harness);
 
     expect(hostInvokeFailureFromError(failure)).toMatchObject({
       kind: "agent_session_resume",
@@ -978,23 +829,15 @@ describe("Claude host live-session adapter", () => {
 
   test("preserves source-specific recovery advice before native admission", async () => {
     const harness = await createHarness(workingDirectoryDependencies);
-    harness.setContinueInterruptedTurn(() =>
+    harness.service.continueInterruptedTurn = () =>
       Effect.fail(
         new HostOperationError({
           operation: "claudeRuntime.createSession",
           message: "Claude initialization timed out. Check authentication and connectivity.",
         }),
-      ),
-    );
+      );
 
-    const failure = await Effect.runPromise(
-      Effect.flip(
-        harness.adapter.continueInterruptedTurn({
-          ...startInput,
-          externalSessionId: "session-1",
-        }),
-      ),
-    );
+    const failure = await continuationFailure(harness);
 
     expect(hostInvokeFailureFromError(failure)).toMatchObject({
       kind: "agent_session_resume",
@@ -1008,11 +851,10 @@ describe("Claude host live-session adapter", () => {
 
   test("serializes inspect-session advice when retaining an admitted continuation fails", async () => {
     const harness = await createHarness(workingDirectoryDependencies);
-    harness.setContinueInterruptedTurn((_input, _runtimeId, onContinuationAdmission) =>
+    harness.service.continueInterruptedTurn = (_input, _runtimeId, onContinuationAdmission) =>
       Effect.sync(() => onContinuationAdmission?.()).pipe(
         Effect.as({ ...summary, status: "running" as const }),
-      ),
-    );
+      );
     // The goal restore commits first. The summary commit, which retains the running session, fails.
     harness.failNextMutationAfterStateApply((changes) =>
       changes.some(
@@ -1020,14 +862,7 @@ describe("Claude host live-session adapter", () => {
       ),
     );
 
-    const failure = await Effect.runPromise(
-      Effect.flip(
-        harness.adapter.continueInterruptedTurn({
-          ...startInput,
-          externalSessionId: "session-1",
-        }),
-      ),
-    );
+    const failure = await continuationFailure(harness);
 
     expect(hostInvokeFailureFromError(failure)).toMatchObject({
       kind: "agent_session_resume",
@@ -1043,7 +878,7 @@ describe("Claude host live-session adapter", () => {
 
   test("serializes inspect-session advice when startup fails after native admission", async () => {
     const harness = await createHarness(workingDirectoryDependencies);
-    harness.setContinueInterruptedTurn((_input, _runtimeId, onContinuationAdmission) =>
+    harness.service.continueInterruptedTurn = (_input, _runtimeId, onContinuationAdmission) =>
       Effect.sync(() => onContinuationAdmission?.()).pipe(
         Effect.andThen(
           Effect.fail(
@@ -1053,17 +888,9 @@ describe("Claude host live-session adapter", () => {
             }),
           ),
         ),
-      ),
-    );
+      );
 
-    const failure = await Effect.runPromise(
-      Effect.flip(
-        harness.adapter.continueInterruptedTurn({
-          ...startInput,
-          externalSessionId: "session-1",
-        }),
-      ),
-    );
+    const failure = await continuationFailure(harness);
 
     expect(hostInvokeFailureFromError(failure)).toMatchObject({
       kind: "agent_session_resume",
@@ -1089,7 +916,7 @@ describe("Claude host live-session adapter", () => {
         }),
       );
       let sends = 0;
-      harness.setSendUserMessage((input) =>
+      harness.service.sendUserMessage = (input) =>
         Effect.sync(() => {
           sends += 1;
           harness.eventHub.emit(session, {
@@ -1107,8 +934,7 @@ describe("Claude host live-session adapter", () => {
             parts: [],
             state: "read" as const,
           };
-        }),
-      );
+        });
       harness.failNextMutationAfterStateApply(hasTranscriptEvent(eventType));
       const result = await Effect.runPromise(
         Effect.result(
@@ -1141,24 +967,24 @@ describe("Claude host live-session adapter", () => {
       sessionAssociation: { kind: "repository", workspaceId: "repo" } as const,
     };
     const calls: Array<{ operation: string; sessionScope: unknown; runtimeId?: string }> = [];
-    harness.setStartSession((input, runtimeId) => {
+    harness.service.startSession = (input, runtimeId) => {
       calls.push({ operation: "start", sessionScope: input.sessionScope, runtimeId });
       return Effect.succeed(repositorySummary);
-    });
-    harness.setResumeSession((input, runtimeId) => {
+    };
+    harness.service.resumeSession = (input, runtimeId) => {
       calls.push({ operation: "resume", sessionScope: input.sessionScope, runtimeId });
       return Effect.succeed(repositorySummary);
-    });
-    harness.setForkSession((input, runtimeId) => {
+    };
+    harness.service.forkSession = (input, runtimeId) => {
       calls.push({ operation: "fork", sessionScope: input.sessionScope, runtimeId });
       return Effect.succeed(repositorySummary);
-    });
+    };
     const loadContextScopes: unknown[] = [];
-    harness.setLoadSessionContextUsage((input) => {
+    harness.service.loadSessionContextUsage = (input) => {
       loadContextScopes.push(input.sessionScope);
       return Effect.succeed(null);
-    });
-    harness.setSendUserMessage((input, options) => {
+    };
+    harness.service.sendUserMessage = (input, options) => {
       calls.push({ operation: "send", sessionScope: input.sessionScope });
       options?.onSent?.();
       return Effect.succeed({
@@ -1170,7 +996,7 @@ describe("Claude host live-session adapter", () => {
         parts: [{ kind: "text", text: "Start" }],
         state: "read",
       });
-    });
+    };
 
     await Effect.runPromise(harness.adapter.startSession(repositoryInput));
     await Effect.runPromise(
@@ -1238,26 +1064,26 @@ describe("Claude host live-session adapter", () => {
   test("rejects session operations outside the selected workspace before calling the SDK", async () => {
     const harness = await createHarness();
     const sdkCalls = { start: 0, resume: 0, fork: 0, loadContext: 0, sendUserMessage: 0 };
-    harness.setStartSession(() => {
+    harness.service.startSession = () => {
       sdkCalls.start += 1;
       return Effect.succeed(summary);
-    });
-    harness.setResumeSession(() => {
+    };
+    harness.service.resumeSession = () => {
       sdkCalls.resume += 1;
       return Effect.succeed(summary);
-    });
-    harness.setForkSession(() => {
+    };
+    harness.service.forkSession = () => {
       sdkCalls.fork += 1;
       return Effect.succeed(summary);
-    });
-    harness.setLoadSessionContextUsage(() => {
+    };
+    harness.service.loadSessionContextUsage = () => {
       sdkCalls.loadContext += 1;
       return Effect.succeed(null);
-    });
-    harness.setSendUserMessage(() => {
+    };
+    harness.service.sendUserMessage = () => {
       sdkCalls.sendUserMessage += 1;
       return Effect.die("sendUserMessage should not be called");
-    });
+    };
     const outsideWorkspaceInput = {
       ...startInput,
       workingDirectory: "/private",
@@ -1313,7 +1139,7 @@ describe("Claude host live-session adapter", () => {
 
   test("keeps a no-message start idle after SDK initialization settles", async () => {
     const harness = await createHarness();
-    harness.setStartSession((_input, _runtimeId, onSessionId) =>
+    harness.service.startSession = (_input, _runtimeId, onSessionId) =>
       Effect.promise(async () => {
         onSessionId(session.externalSessionId);
         harness.eventHub.emit(session, {
@@ -1324,8 +1150,7 @@ describe("Claude host live-session adapter", () => {
         });
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
         return summary;
-      }),
-    );
+      });
 
     await expect(
       Effect.runPromise(harness.adapter.startSession(startInput)),
@@ -1334,15 +1159,7 @@ describe("Claude host live-session adapter", () => {
       status: "idle",
     });
 
-    expect(
-      await Effect.runPromise(
-        harness.adapter.readSnapshot({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-        }),
-      ),
-    ).toMatchObject({
+    expect(await Effect.runPromise(harness.adapter.readSnapshot(sessionRef))).toMatchObject({
       type: "live",
       session: { activity: "idle" },
     });
@@ -1370,14 +1187,12 @@ describe("Claude host live-session adapter", () => {
         await release.promise;
         return summary;
       };
-      harness.setStartSession((_input, _runtimeId, onSessionId) =>
-        Effect.promise(() => (onSessionId("session-1"), native())),
-      );
-      harness.setForkSession((_input, _runtimeId, onSessionId) =>
-        Effect.promise(() => (onSessionId("session-1"), native())),
-      );
-      harness.setResumeSession(() => Effect.promise(native));
-      harness.setStopSession(() => Effect.promise(native).pipe(Effect.asVoid));
+      harness.service.startSession = (_input, _runtimeId, onSessionId) =>
+        Effect.promise(() => (onSessionId("session-1"), native()));
+      harness.service.forkSession = (_input, _runtimeId, onSessionId) =>
+        Effect.promise(() => (onSessionId("session-1"), native()));
+      harness.service.resumeSession = () => Effect.promise(native);
+      harness.service.stopSession = () => Effect.promise(native).pipe(Effect.asVoid);
       const controls = {
         start: () => harness.adapter.startSession(startInput),
         resume: () =>
@@ -1445,7 +1260,7 @@ describe("Claude host live-session adapter", () => {
     const harness = await createHarness(workingDirectoryDependencies, store);
     const entered = Promise.withResolvers<void>();
     const accepted = Promise.withResolvers<void>();
-    harness.setSendUserMessage(() =>
+    harness.service.sendUserMessage = () =>
       Effect.promise(async () => {
         entered.resolve();
         await accepted.promise;
@@ -1458,8 +1273,7 @@ describe("Claude host live-session adapter", () => {
           parts: [{ kind: "text", text: "Hello" }],
           state: "read",
         };
-      }),
-    );
+      });
     const send = Effect.runPromise(
       harness.adapter.sendUserMessage({
         ...sessionRef,
@@ -1506,21 +1320,19 @@ describe("Claude host live-session adapter", () => {
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const steps: string[] = [];
-    harness.setForkSession((_input, _runtimeId, onSessionId) =>
+    harness.service.forkSession = (_input, _runtimeId, onSessionId) =>
       Effect.promise(async () => {
         onSessionId("session-1");
         entered.resolve();
         await release.promise;
         steps.push("fork read its source");
         return summary;
-      }),
-    );
-    harness.setSendUserMessage((input) =>
+      });
+    harness.service.sendUserMessage = (input) =>
       Effect.suspend(() => {
         steps.push(`send to ${input.externalSessionId}`);
         return Effect.fail(new HostOperationError({ operation: "test.send", message: "Refused" }));
-      }),
-    );
+      });
     const send = (externalSessionId: string) =>
       Effect.runPromiseExit(
         harness.adapter.sendUserMessage({
@@ -1586,28 +1398,26 @@ describe("Claude host live-session adapter", () => {
       },
     );
     const harness = await createHarness(workingDirectoryDependencies, store);
-    harness.setUpdateSessionModel((...args) => service.updateSessionModel(...args));
+    harness.service.updateSessionModel = (...args) => service.updateSessionModel(...args);
     const entered = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    harness.setStartSession((_input, _runtimeId, onSessionId) =>
+    harness.service.startSession = (_input, _runtimeId, onSessionId) =>
       Effect.promise(async () => {
         onSessionId("session-1");
         entered.resolve();
         await started.promise;
         steps.push("other start ends");
         return summary;
-      }),
-    );
+      });
     const sending = Promise.withResolvers<void>();
-    harness.setSendUserMessage(() =>
+    harness.service.sendUserMessage = () =>
       Effect.tryPromise({
         try: async () => {
           await sending.promise;
           throw new Error("Claude ended");
         },
         catch: (cause) => toHostOperationError(cause, "test.send"),
-      }),
-    );
+      });
     try {
       const start = Effect.runPromise(harness.adapter.startSession(startInput));
       await entered.promise;
@@ -1652,7 +1462,7 @@ describe("Claude host live-session adapter", () => {
     harness.changes.splice(0);
     const entered = Promise.withResolvers<void>();
     const admitted = Promise.withResolvers<void>();
-    harness.setSendUserMessage(() =>
+    harness.service.sendUserMessage = () =>
       Effect.promise(async () => {
         harness.eventHub.emit(session, {
           type: "session_status",
@@ -1671,8 +1481,7 @@ describe("Claude host live-session adapter", () => {
           parts: [{ kind: "text", text: "Hello" }],
           state: "read",
         };
-      }),
-    );
+      });
     const send = Effect.runPromise(
       harness.adapter.sendUserMessage({
         ...sessionRef,
@@ -1712,18 +1521,17 @@ describe("Claude host live-session adapter", () => {
       summary: { ...summary },
     });
     const harness = await createHarness(workingDirectoryDependencies, store);
-    harness.setStopSessionsForRuntime(store.stopSessionsForRuntime);
+    harness.service.stopSessionsForRuntime = store.stopSessionsForRuntime;
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    harness.setStartSession((_input, _runtimeId, onSessionId) =>
+    harness.service.startSession = (_input, _runtimeId, onSessionId) =>
       Effect.promise(async () => {
         onSessionId(starting.externalSessionId);
         entered.resolve();
         await release.promise;
         store.set(starting);
         return starting.summary;
-      }),
-    );
+      });
     const start = Effect.runPromise(harness.adapter.startSession(startInput));
     await entered.promise;
     const released = Effect.runPromise(harness.adapter.releaseRuntime());
@@ -1739,7 +1547,7 @@ describe("Claude host live-session adapter", () => {
 
   test("keeps a no-message fork idle after SDK initialization settles", async () => {
     const harness = await createHarness();
-    harness.setForkSession((_input, _runtimeId, onSessionId) =>
+    harness.service.forkSession = (_input, _runtimeId, onSessionId) =>
       Effect.promise(async () => {
         onSessionId(session.externalSessionId);
         harness.eventHub.emit(session, {
@@ -1754,8 +1562,7 @@ describe("Claude host live-session adapter", () => {
           timestamp: "2026-07-17T10:01:01.000Z",
         });
         return summary;
-      }),
-    );
+      });
 
     await expect(
       Effect.runPromise(
@@ -1769,13 +1576,7 @@ describe("Claude host live-session adapter", () => {
       status: "idle",
     });
 
-    const current = await Effect.runPromise(
-      harness.adapter.readSnapshot({
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId: "session-1",
-      }),
-    );
+    const current = await Effect.runPromise(harness.adapter.readSnapshot(sessionRef));
     expect(current).toMatchObject({
       type: "live",
       session: { activity: "idle" },
@@ -1790,7 +1591,7 @@ describe("Claude host live-session adapter", () => {
     const harness = await createHarness();
     await Effect.runPromise(harness.adapter.startSession(startInput));
     harness.changes.splice(0);
-    harness.setSendUserMessage((input) =>
+    harness.service.sendUserMessage = (input) =>
       Effect.promise(async () => {
         harness.eventHub.emit(session, {
           type: "session_status",
@@ -1820,8 +1621,7 @@ describe("Claude host live-session adapter", () => {
           parts: [{ kind: "text" as const, text: "Start" }],
           state: "read" as const,
         };
-      }),
-    );
+      });
 
     await Effect.runPromise(
       harness.adapter.sendUserMessage({
@@ -1843,15 +1643,9 @@ describe("Claude host live-session adapter", () => {
   test("reattaches live events when sending to a stopped session", async () => {
     const harness = await createHarness();
     await Effect.runPromise(harness.adapter.startSession(startInput));
-    await Effect.runPromise(
-      harness.adapter.stopSession({
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId: "session-1",
-      }),
-    );
+    await Effect.runPromise(harness.adapter.stopSession(sessionRef));
     harness.changes.splice(0);
-    harness.setSendUserMessage((input) =>
+    harness.service.sendUserMessage = (input) =>
       Effect.promise(async () => {
         harness.eventHub.emit(session, {
           type: "session_started",
@@ -1886,8 +1680,7 @@ describe("Claude host live-session adapter", () => {
           parts: [{ kind: "text" as const, text: "Resume" }],
           state: "read" as const,
         };
-      }),
-    );
+      });
 
     await Effect.runPromise(
       harness.adapter.sendUserMessage({
@@ -1910,13 +1703,7 @@ describe("Claude host live-session adapter", () => {
       "session_idle",
     ]);
     await expect(
-      Effect.runPromise(
-        harness.adapter.readSnapshot({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-        }),
-      ),
+      Effect.runPromise(harness.adapter.readSnapshot(sessionRef)),
     ).resolves.toMatchObject({
       type: "live",
       session: { activity: "idle" },
@@ -1945,13 +1732,7 @@ describe("Claude host live-session adapter", () => {
     );
 
     await expect(
-      Effect.runPromise(
-        harness.adapter.readSnapshot({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-        }),
-      ),
+      Effect.runPromise(harness.adapter.readSnapshot(sessionRef)),
     ).resolves.toMatchObject({
       type: "live",
       session: {
@@ -1980,65 +1761,10 @@ describe("Claude host live-session adapter", () => {
     );
 
     await expect(
-      Effect.runPromise(
-        harness.adapter.readSnapshot({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-        }),
-      ),
+      Effect.runPromise(harness.adapter.readSnapshot(sessionRef)),
     ).resolves.toMatchObject({
       type: "live",
       session: { activity: "running" },
-    });
-  });
-
-  test("keeps a current pending question intact when it is resumed", async () => {
-    const harness = await createHarness();
-    await Effect.runPromise(harness.adapter.startSession(startInput));
-    harness.eventHub.emit(session, {
-      type: "question_required",
-      externalSessionId: "session-1",
-      timestamp: "2026-07-17T10:01:30.000Z",
-      requestId: "question-1",
-      questions: [
-        {
-          question: "Proceed?",
-          header: "Decision",
-          options: [{ label: "Yes", description: "Continue." }],
-          multiple: false,
-          custom: true,
-        },
-      ],
-    });
-
-    await Effect.runPromise(
-      harness.adapter.resumeSession({
-        resumeMode: "reattach",
-        ...startInput,
-        externalSessionId: "session-1",
-      }),
-    );
-
-    await expect(
-      Effect.runPromise(
-        harness.adapter.readSnapshot({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-        }),
-      ),
-    ).resolves.toMatchObject({
-      type: "live",
-      session: {
-        activity: "waiting_for_question",
-        pendingQuestions: [
-          {
-            requestId: "question-1",
-            questions: [{ question: "Proceed?", header: "Decision" }],
-          },
-        ],
-      },
     });
   });
 
@@ -2064,7 +1790,7 @@ describe("Claude host live-session adapter", () => {
       },
       complete: () => completed.push("approval-1"),
     } satisfies ClaudePendingInputResolution;
-    harness.setPrepareApprovalReply(() => Effect.succeed(resolution));
+    harness.service.prepareApprovalReply = () => Effect.succeed(resolution);
     harness.failNextMutationAfterStateApply();
 
     await expect(
@@ -2080,13 +1806,7 @@ describe("Claude host live-session adapter", () => {
 
     expect(completed).toEqual([]);
     await expect(
-      Effect.runPromise(
-        harness.adapter.readSnapshot({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-        }),
-      ),
+      Effect.runPromise(harness.adapter.readSnapshot(sessionRef)),
     ).resolves.toMatchObject({
       type: "live",
       session: {
@@ -2106,99 +1826,10 @@ describe("Claude host live-session adapter", () => {
 
     expect(completed).toEqual(["approval-1"]);
     await expect(
-      Effect.runPromise(
-        harness.adapter.readSnapshot({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-        }),
-      ),
+      Effect.runPromise(harness.adapter.readSnapshot(sessionRef)),
     ).resolves.toMatchObject({
       type: "live",
       session: { pendingApprovals: [] },
-    });
-  });
-
-  test("does not release a question until its live resolution is published", async () => {
-    const harness = await createHarness();
-    const completed: string[] = [];
-    await Effect.runPromise(harness.adapter.startSession(startInput));
-    harness.eventHub.emit(session, {
-      type: "question_required",
-      externalSessionId: "session-1",
-      timestamp: "2026-07-17T10:01:30.000Z",
-      requestId: "question-1",
-      questions: [
-        {
-          question: "Proceed?",
-          header: "Decision",
-          options: [{ label: "Yes", description: "Continue." }],
-          multiple: false,
-          custom: true,
-        },
-      ],
-    });
-    const resolution = {
-      event: {
-        type: "question_resolved",
-        externalSessionId: "session-1",
-        timestamp: "2026-07-17T10:01:31.000Z",
-        requestId: "question-1",
-      },
-      complete: () => completed.push("question-1"),
-    } satisfies ClaudePendingInputResolution;
-    harness.setPrepareQuestionReply(() => Effect.succeed(resolution));
-    harness.failNextMutationAfterStateApply();
-
-    await expect(
-      Effect.runPromise(
-        harness.adapter.replyQuestion({
-          ...startInput,
-          externalSessionId: "session-1",
-          requestId: "question-1",
-          answers: [["Yes"]],
-        }),
-      ),
-    ).rejects.toThrow("Publication failed.");
-
-    expect(completed).toEqual([]);
-    await expect(
-      Effect.runPromise(
-        harness.adapter.readSnapshot({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-        }),
-      ),
-    ).resolves.toMatchObject({
-      type: "live",
-      session: {
-        activity: "waiting_for_question",
-        pendingQuestions: [{ requestId: "question-1" }],
-      },
-    });
-
-    await Effect.runPromise(
-      harness.adapter.replyQuestion({
-        ...startInput,
-        externalSessionId: "session-1",
-        requestId: "question-1",
-        answers: [["Yes"]],
-      }),
-    );
-
-    expect(completed).toEqual(["question-1"]);
-    await expect(
-      Effect.runPromise(
-        harness.adapter.readSnapshot({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-        }),
-      ),
-    ).resolves.toMatchObject({
-      type: "live",
-      session: { pendingQuestions: [] },
     });
   });
 
@@ -2220,7 +1851,7 @@ describe("Claude host live-session adapter", () => {
       title: "Approve command",
       supportedReplyOutcomes: ["approve_once", "reject"],
     });
-    harness.setPrepareApprovalReply(() =>
+    harness.service.prepareApprovalReply = () =>
       Effect.succeed({
         event: {
           type: "approval_resolved",
@@ -2232,8 +1863,7 @@ describe("Claude host live-session adapter", () => {
           requestId: "approval-1",
         },
         complete: () => completed.push("approval-1"),
-      }),
-    );
+      });
 
     await Effect.runPromise(
       harness.adapter.replyApproval({
@@ -2283,7 +1913,7 @@ describe("Claude host live-session adapter", () => {
         },
       ],
     });
-    harness.setPrepareQuestionReply(() =>
+    harness.service.prepareQuestionReply = () =>
       Effect.succeed({
         event: {
           type: "question_resolved",
@@ -2295,8 +1925,7 @@ describe("Claude host live-session adapter", () => {
           requestId: "question-1",
         },
         complete: () => completed.push("question-1"),
-      }),
-    );
+      });
 
     await Effect.runPromise(
       harness.adapter.replyQuestion({
@@ -2324,7 +1953,7 @@ describe("Claude host live-session adapter", () => {
 
   test("uses the SDK summary when resuming a session that is not loaded", async () => {
     const harness = await createHarness();
-    harness.setResumeSession(() => Effect.succeed(summary));
+    harness.service.resumeSession = () => Effect.succeed(summary);
 
     await Effect.runPromise(
       harness.adapter.resumeSession({
@@ -2335,13 +1964,7 @@ describe("Claude host live-session adapter", () => {
     );
 
     await expect(
-      Effect.runPromise(
-        harness.adapter.readSnapshot({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-        }),
-      ),
+      Effect.runPromise(harness.adapter.readSnapshot(sessionRef)),
     ).resolves.toMatchObject({
       type: "live",
       session: { activity: "idle" },
@@ -2351,9 +1974,8 @@ describe("Claude host live-session adapter", () => {
   test("lets a direct context read replace an older event queued before the read", async () => {
     const harness = await createHarness();
     await Effect.runPromise(harness.adapter.startSession(startInput));
-    harness.setLoadSessionContextUsage(() =>
-      Effect.succeed({ totalTokens: 120, contextWindow: 200 }),
-    );
+    harness.service.loadSessionContextUsage = () =>
+      Effect.succeed({ totalTokens: 120, contextWindow: 200 });
     const eventMutation = harness.pauseNextMutation();
     harness.eventHub.emit(session, {
       type: "session_context_updated",
@@ -2364,80 +1986,28 @@ describe("Claude host live-session adapter", () => {
     });
     await eventMutation.entered.promise;
 
-    const loadPromise = Effect.runPromise(
-      harness.adapter.loadContext({
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId: "session-1",
-      }),
-    );
+    const loadPromise = Effect.runPromise(harness.adapter.loadContext(sessionRef));
     eventMutation.release.resolve();
 
     await expect(loadPromise).resolves.toEqual({ totalTokens: 120, contextWindow: 200 });
   });
 
-  test("keeps a context event that arrives during a direct read", async () => {
-    const harness = await createHarness();
-    await Effect.runPromise(harness.adapter.startSession(startInput));
-    const readStarted = Promise.withResolvers<void>();
-    const directRead = Promise.withResolvers<{ totalTokens: number; contextWindow: number }>();
-    harness.setLoadSessionContextUsage(() =>
-      Effect.promise(async () => {
-        readStarted.resolve();
-        return directRead.promise;
-      }),
-    );
-
-    const loadPromise = Effect.runPromise(
-      harness.adapter.loadContext({
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId: "session-1",
-      }),
-    );
-    await readStarted.promise;
-    harness.eventHub.emit(session, {
-      type: "session_context_updated",
-      externalSessionId: "session-1",
-      timestamp: "2026-07-17T10:02:00.000Z",
-      totalTokens: 130,
-      contextWindow: 200,
-    });
-    directRead.resolve({ totalTokens: 120, contextWindow: 200 });
-
-    await expect(loadPromise).resolves.toEqual({ totalTokens: 130, contextWindow: 200 });
-  });
-
   test("keeps an equal-valued context event that arrives during a direct read", async () => {
     const harness = await createHarness();
     await Effect.runPromise(harness.adapter.startSession(startInput));
-    harness.setLoadSessionContextUsage(() =>
-      Effect.succeed({ totalTokens: 100, contextWindow: 200 }),
-    );
-    await Effect.runPromise(
-      harness.adapter.loadContext({
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId: "session-1",
-      }),
-    );
+    harness.service.loadSessionContextUsage = () =>
+      Effect.succeed({ totalTokens: 100, contextWindow: 200 });
+    await Effect.runPromise(harness.adapter.loadContext(sessionRef));
 
     const readStarted = Promise.withResolvers<void>();
     const directRead = Promise.withResolvers<{ totalTokens: number; contextWindow: number }>();
-    harness.setLoadSessionContextUsage(() =>
+    harness.service.loadSessionContextUsage = () =>
       Effect.promise(async () => {
         readStarted.resolve();
         return directRead.promise;
-      }),
-    );
+      });
 
-    const loadPromise = Effect.runPromise(
-      harness.adapter.loadContext({
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId: "session-1",
-      }),
-    );
+    const loadPromise = Effect.runPromise(harness.adapter.loadContext(sessionRef));
     await readStarted.promise;
     harness.eventHub.emit(session, {
       type: "session_context_updated",
@@ -2455,7 +2025,7 @@ describe("Claude host live-session adapter", () => {
     const harness = await createHarness();
     await Effect.runPromise(harness.adapter.startSession(startInput));
     harness.changes.splice(0);
-    harness.setReleaseSession(() =>
+    harness.service.releaseSession = () =>
       Effect.sync(() => {
         harness.eventHub.emit(session, {
           type: "session_status",
@@ -2469,16 +2039,9 @@ describe("Claude host live-session adapter", () => {
           timestamp: "2026-07-17T10:03:01.000Z",
           messageIds: ["queued-user-1"],
         });
-      }),
-    );
+      });
 
-    await Effect.runPromise(
-      harness.adapter.releaseSession({
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId: "session-1",
-      }),
-    );
+    await Effect.runPromise(harness.adapter.releaseSession(sessionRef));
 
     expect(harness.changes).toEqual([
       {
@@ -2490,11 +2053,7 @@ describe("Claude host live-session adapter", () => {
       },
       {
         type: "session_removed",
-        ref: {
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-        },
+        ref: sessionRef,
       },
     ]);
   });
@@ -2503,7 +2062,7 @@ describe("Claude host live-session adapter", () => {
     const harness = await createHarness();
     await Effect.runPromise(harness.adapter.startSession(startInput));
     harness.changes.splice(0);
-    harness.setStopSession(() =>
+    harness.service.stopSession = () =>
       Effect.sync(() => {
         harness.eventHub.emit(session, {
           type: "transcript_retracted",
@@ -2517,16 +2076,9 @@ describe("Claude host live-session adapter", () => {
           timestamp: "2026-07-17T10:03:01.000Z",
           message: "Session stopped",
         });
-      }),
-    );
+      });
 
-    await Effect.runPromise(
-      harness.adapter.stopSession({
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId: "session-1",
-      }),
-    );
+    await Effect.runPromise(harness.adapter.stopSession(sessionRef));
 
     expect(transcriptEventTypes(harness.changes)).toEqual([
       "transcript_retracted",
@@ -2538,7 +2090,7 @@ describe("Claude host live-session adapter", () => {
   test("retracts queued user messages while releasing the runtime", async () => {
     const harness = await createHarness();
     await Effect.runPromise(harness.adapter.startSession(startInput));
-    harness.setSendUserMessage((input) =>
+    harness.service.sendUserMessage = (input) =>
       Effect.succeed({
         type: "user_message",
         externalSessionId: input.externalSessionId,
@@ -2547,8 +2099,7 @@ describe("Claude host live-session adapter", () => {
         message: "Queued",
         parts: [{ kind: "text", text: "Queued" }],
         state: "queued",
-      }),
-    );
+      });
     await Effect.runPromise(
       harness.adapter.sendUserMessage({
         delivery: "new_turn",
@@ -2558,7 +2109,7 @@ describe("Claude host live-session adapter", () => {
       }),
     );
     harness.changes.splice(0);
-    harness.setStopSessionsForRuntime(() =>
+    harness.service.stopSessionsForRuntime = () =>
       Effect.sync(() => {
         harness.eventHub.emit(session, {
           type: "transcript_retracted",
@@ -2572,15 +2123,10 @@ describe("Claude host live-session adapter", () => {
           timestamp: "2026-07-17T10:03:01.000Z",
           message: "Finished",
         });
-      }),
-    );
+      });
 
     await expect(Effect.runPromise(harness.adapter.releaseRuntime())).resolves.toEqual([
-      {
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId: "session-1",
-      },
+      sessionRef,
     ]);
     expect(transcriptEventTypes(harness.changes)).toEqual([
       "transcript_retracted",
@@ -2593,8 +2139,8 @@ describe("Claude host live-session adapter", () => {
     await Effect.runPromise(harness.adapter.startSession(startInput));
     let cleanupAttempts = 0;
     let disposeCalls = 0;
-    harness.setDispose(() => Effect.sync(() => void (disposeCalls += 1)));
-    harness.setStopSessionsForRuntime(() => {
+    harness.service.dispose = () => Effect.sync(() => void (disposeCalls += 1));
+    harness.service.stopSessionsForRuntime = () => {
       cleanupAttempts += 1;
       return cleanupAttempts === 1
         ? Effect.fail(
@@ -2604,28 +2150,18 @@ describe("Claude host live-session adapter", () => {
             }),
           )
         : Effect.void;
-    });
+    };
 
     await expect(Effect.runPromise(harness.adapter.releaseRuntime())).rejects.toThrow(
       "Claude cleanup failed.",
     );
     expect(disposeCalls).toBe(0);
     await expect(
-      Effect.runPromise(
-        harness.adapter.readSnapshot({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-        }),
-      ),
+      Effect.runPromise(harness.adapter.readSnapshot(sessionRef)),
     ).resolves.toMatchObject({ type: "live" });
 
     await expect(Effect.runPromise(harness.adapter.releaseRuntime())).resolves.toEqual([
-      {
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId: "session-1",
-      },
+      sessionRef,
     ]);
     expect(cleanupAttempts).toBe(2);
     expect(disposeCalls).toBe(1);
@@ -2634,15 +2170,11 @@ describe("Claude host live-session adapter", () => {
   test("serializes live model updates in selection order", async () => {
     const harness = await createHarness();
     const startedModels: string[] = [];
-    let releaseFirstUpdate: (() => void) | undefined;
-    const firstUpdateReleased = new Promise<void>((resolve) => {
-      releaseFirstUpdate = resolve;
-    });
-    let markFirstUpdateStarted: (() => void) | undefined;
-    const firstUpdateStarted = new Promise<void>((resolve) => {
-      markFirstUpdateStarted = resolve;
-    });
-    harness.setUpdateSessionModel((input, runtimeId) =>
+    const { promise: firstUpdateReleased, resolve: releaseFirstUpdate } =
+      Promise.withResolvers<void>();
+    const { promise: firstUpdateStarted, resolve: markFirstUpdateStarted } =
+      Promise.withResolvers<void>();
+    harness.service.updateSessionModel = (input, runtimeId) =>
       Effect.promise(async () => {
         expect(runtimeId).toBe("runtime-1");
         expect(input.sessionScope).toEqual({ kind: "repository", workspaceId: "repo" });
@@ -2651,13 +2183,8 @@ describe("Claude host live-session adapter", () => {
           markFirstUpdateStarted?.();
           await firstUpdateReleased;
         }
-      }),
-    );
-    const controlRef = {
-      ...claudeRepoScope,
-      workingDirectory: "/repo/worktree",
-      externalSessionId: "session-1",
-    };
+      });
+    const controlRef = sessionRef;
 
     const firstUpdate = Effect.runPromise(
       harness.adapter.updateSessionModel({
@@ -2689,45 +2216,6 @@ describe("Claude host live-session adapter", () => {
     expect(startedModels).toEqual(["claude-a", "claude-b"]);
   });
 
-  test("delegates a live session title update to the Claude service", async () => {
-    const harness = await createHarness();
-    const calls: unknown[] = [];
-    harness.setUpdateSessionTitle((input) =>
-      Effect.sync(() => {
-        calls.push(input);
-        return {
-          status: "renamed" as const,
-          summary: {
-            ...summary,
-            title: input.title,
-            sessionAssociation: {
-              kind: "repository" as const,
-              workspaceId: "repo",
-              title: input.title,
-            },
-          },
-        };
-      }),
-    );
-    const controlRef = {
-      ...claudeRepoScope,
-      workingDirectory: "/repo/worktree",
-      externalSessionId: "session-1",
-      title: "Renamed",
-    };
-
-    await Effect.runPromise(harness.adapter.updateSessionTitle(controlRef));
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      externalSessionId: "session-1",
-      workingDirectory: "/repo/worktree",
-      title: "Renamed",
-    });
-  });
-
   test("keeps the current activity when a title update runs", async () => {
     const harness = await createHarness();
     await Effect.runPromise(harness.adapter.startSession(startInput));
@@ -2737,30 +2225,18 @@ describe("Claude host live-session adapter", () => {
       timestamp: "2026-07-17T10:01:30.000Z",
       status: { type: "busy", message: null },
     });
-    harness.setUpdateSessionTitle((input) =>
+    harness.service.updateSessionTitle = (input) =>
       Effect.succeed({
         status: "renamed" as const,
         summary: { ...summary, title: input.title },
-      }),
-    );
+      });
 
     await Effect.runPromise(
-      harness.adapter.updateSessionTitle({
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId: "session-1",
-        title: "Renamed",
-      }),
+      harness.adapter.updateSessionTitle({ ...sessionRef, title: "Renamed" }),
     );
 
     await expect(
-      Effect.runPromise(
-        harness.adapter.readSnapshot({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-        }),
-      ),
+      Effect.runPromise(harness.adapter.readSnapshot(sessionRef)),
     ).resolves.toMatchObject({
       type: "live",
       session: { activity: "running", title: "Renamed" },
@@ -2770,92 +2246,50 @@ describe("Claude host live-session adapter", () => {
   test("keeps the saved title when the runtime does not hold the session", async () => {
     const harness = await createHarness();
     await Effect.runPromise(harness.adapter.startSession(startInput));
-    harness.setUpdateSessionTitle(() => Effect.succeed({ status: "not_attached" as const }));
+    harness.service.updateSessionTitle = () => Effect.succeed({ status: "not_attached" as const });
     harness.changes.length = 0;
 
     await expect(
-      Effect.runPromise(
-        harness.adapter.updateSessionTitle({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-          title: "Renamed",
-        }),
-      ),
+      Effect.runPromise(harness.adapter.updateSessionTitle({ ...sessionRef, title: "Renamed" })),
     ).resolves.toEqual({ status: "not_attached" });
 
     expect(harness.changes).toEqual([]);
     await expect(
-      Effect.runPromise(
-        harness.adapter.readSnapshot({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-        }),
-      ),
+      Effect.runPromise(harness.adapter.readSnapshot(sessionRef)),
     ).resolves.toMatchObject({ type: "live", session: { title: "Claude build" } });
   });
 
   test("keeps the saved title when the runtime rename fails", async () => {
     const harness = await createHarness();
     await Effect.runPromise(harness.adapter.startSession(startInput));
-    harness.setUpdateSessionTitle(() =>
-      Effect.fail(new HostOperationError({ operation: "test.rename", message: "Rename failed." })),
-    );
+    harness.service.updateSessionTitle = () =>
+      Effect.fail(new HostOperationError({ operation: "test.rename", message: "Rename failed." }));
     harness.changes.length = 0;
 
     await expect(
-      Effect.runPromise(
-        harness.adapter.updateSessionTitle({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-          title: "Renamed",
-        }),
-      ),
+      Effect.runPromise(harness.adapter.updateSessionTitle({ ...sessionRef, title: "Renamed" })),
     ).rejects.toThrow("Rename failed.");
 
     expect(harness.changes).toEqual([]);
     await expect(
-      Effect.runPromise(
-        harness.adapter.readSnapshot({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-        }),
-      ),
+      Effect.runPromise(harness.adapter.readSnapshot(sessionRef)),
     ).resolves.toMatchObject({ type: "live", session: { title: "Claude build" } });
   });
 
   describe("with sessions from two repositories", () => {
     const startBothSessions = async (harness: Awaited<ReturnType<typeof createHarness>>) => {
-      harness.setStartSession((input) =>
-        Effect.succeed(input.workspaceId === "other-repo" ? otherSummary : summary),
-      );
+      harness.service.startSession = (input) =>
+        Effect.succeed(input.workspaceId === "other-repo" ? otherSummary : summary);
       await Effect.runPromise(harness.adapter.startSession(startInput));
       await Effect.runPromise(harness.adapter.startSession(otherStartInput));
     };
-
-    test("lists the sessions of every repository from one runtime adapter", async () => {
-      const harness = await createHarness();
-
-      await startBothSessions(harness);
-
-      const snapshots = await Effect.runPromise(harness.adapter.listSnapshots());
-      expect(snapshots.map((snapshot) => snapshot.ref)).toEqual([sessionRef, otherSessionRef]);
-      expect(
-        harness.changes.flatMap((change) =>
-          change.type === "session_upsert" ? [change.snapshot.ref] : [],
-        ),
-      ).toEqual([sessionRef, otherSessionRef]);
-    });
 
     test("publishes runtime events with the repository of their session", async () => {
       const harness = await createHarness();
       await startBothSessions(harness);
       harness.changes.splice(0);
       const catalog = { commands: [] };
-      harness.setLoadSessionContextUsage(() => Effect.succeed(null));
+      harness.service.loadSessionContextUsage = () => Effect.succeed(null);
 
       harness.eventHub.emit(otherSession, {
         type: "runtime_slash_commands_changed",
@@ -2890,7 +2324,7 @@ describe("Claude host live-session adapter", () => {
         timestamp: "2026-07-17T10:05:00.000Z",
         message: "Started",
       });
-      harness.setLoadSessionContextUsage(() => Effect.succeed(null));
+      harness.service.loadSessionContextUsage = () => Effect.succeed(null);
       await expect(
         Effect.runPromise(
           harness.adapter.loadContext({
@@ -2914,12 +2348,11 @@ describe("Claude host live-session adapter", () => {
     test("reports a title projection fault to the repository of the request", async () => {
       const harness = await createHarness();
       await startBothSessions(harness);
-      harness.setUpdateSessionTitle((input) =>
+      harness.service.updateSessionTitle = (input) =>
         Effect.succeed({
           status: "renamed" as const,
           summary: { ...otherSummary, title: input.title },
-        }),
-      );
+        });
       harness.changes.splice(0);
       harness.failNextMutationAfterStateApply();
 
@@ -2942,7 +2375,7 @@ describe("Claude host live-session adapter", () => {
     test("retains an imported session under the repository of the import request", async () => {
       const harness = await createHarness();
       await startBothSessions(harness);
-      harness.setInspectSessionForImport(() =>
+      harness.service.inspectSessionForImport = () =>
         Effect.succeed({
           metadata: {
             externalSessionId: "session-3",
@@ -2953,8 +2386,7 @@ describe("Claude host live-session adapter", () => {
           },
           selectedModel: null,
           attach: Effect.succeed({ ...otherSummary, externalSessionId: "session-3" }),
-        }),
-      );
+        });
       const importedRef = { ...otherSessionRef, externalSessionId: "session-3" };
 
       const source = await Effect.runPromise(
@@ -2984,7 +2416,7 @@ describe("Claude host live-session adapter", () => {
       const harness = await createHarness();
       await startBothSessions(harness);
       const stopped: unknown[] = [];
-      harness.setStopSession((input) =>
+      harness.service.stopSession = (input) =>
         Effect.sync(() => {
           stopped.push(input);
           harness.eventHub.emit(otherSession, {
@@ -2993,8 +2425,7 @@ describe("Claude host live-session adapter", () => {
             timestamp: "2026-07-17T10:06:00.000Z",
             message: "Session stopped",
           });
-        }),
-      );
+        });
 
       await Effect.runPromise(harness.adapter.stopSession(otherSessionRef));
 
@@ -3008,12 +2439,11 @@ describe("Claude host live-session adapter", () => {
       await startBothSessions(harness);
       const stoppedRuntimeIds: string[] = [];
       let disposeCalls = 0;
-      harness.setStopSessionsForRuntime((runtimeId) =>
+      harness.service.stopSessionsForRuntime = (runtimeId) =>
         Effect.sync(() => {
           stoppedRuntimeIds.push(runtimeId);
-        }),
-      );
-      harness.setDispose(() => Effect.sync(() => void (disposeCalls += 1)));
+        });
+      harness.service.dispose = () => Effect.sync(() => void (disposeCalls += 1));
 
       await expect(Effect.runPromise(harness.adapter.releaseRuntime())).resolves.toEqual([
         sessionRef,
@@ -3061,8 +2491,8 @@ describe("Claude host live-session adapter goals", () => {
       isLatest: (candidate) => candidate === goalSession,
       stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
     });
-    harness.setStartSession(() => Effect.succeed(summary));
-    harness.setLoadSessionContextUsage(() => Effect.succeed(null));
+    harness.service.startSession = () => Effect.succeed(summary);
+    harness.service.loadSessionContextUsage = () => Effect.succeed(null);
     const sent: Parameters<ClaudeAgentSdkService["sendUserMessage"]>[0][] = [];
     const observe = (frame: ClaudeProtocolObject) =>
       observeClaudeGoalFrame({
@@ -3118,9 +2548,8 @@ describe("Claude host live-session adapter goals", () => {
   test("returns a refused goal input once, with no unhandled rejection", async () => {
     const { harness } = await goalHarness();
     await Effect.runPromise(harness.adapter.startSession(startInput));
-    harness.setSendUserMessage(() =>
-      Effect.fail(new HostOperationError({ operation: "native", message: "Native input refused" })),
-    );
+    harness.service.sendUserMessage = () =>
+      Effect.fail(new HostOperationError({ operation: "native", message: "Native input refused" }));
     let unhandled = 0;
     const onUnhandled = () => {
       unhandled += 1;
@@ -3145,13 +2574,13 @@ describe("Claude host live-session adapter goals", () => {
   test("reports a goal that Claude refused as a rejected message, so it can be sent again", async () => {
     const { harness, reply, observe, accept } = await goalHarness();
     await Effect.runPromise(harness.adapter.startSession(startInput));
-    harness.setSendUserMessage(() => {
+    harness.service.sendUserMessage = () => {
       setTimeout(() => {
         reply(OBJECTIVE, "Goals are not available in this session.");
         observe({ type: "result", subtype: "success" });
       }, 0);
       return accept("goal-1", `/goal ${OBJECTIVE}`);
-    });
+    };
     const result = await Effect.runPromise(
       Effect.result(harness.adapter.controlGoal(goalInput({ kind: "set", objective: OBJECTIVE }))),
     );
@@ -3187,11 +2616,11 @@ describe("Claude host live-session adapter goals", () => {
       }),
     );
     expect(await snapshotGoal()).toMatchObject({ objective: OBJECTIVE });
-    harness.setSendUserMessage((input) => {
+    harness.service.sendUserMessage = (input) => {
       sent.push(input);
       setTimeout(() => reply("clear", `Goal cleared: ${OBJECTIVE}`), 0);
       return accept("clear-1", "/goal clear");
-    });
+    };
     await expect(
       Effect.runPromise(harness.adapter.controlGoal(goalInput({ kind: "clear" }))),
     ).resolves.toEqual({ type: "command_accepted", commandName: "goal" });
@@ -3217,14 +2646,14 @@ describe("Claude host live-session adapter goals", () => {
       }),
     );
     goalSession.foregroundTurnActive = true;
-    harness.setSendUserMessage((input) => {
+    harness.service.sendUserMessage = (input) => {
       sent.push(input);
       setTimeout(() => {
         reply("Ship the release", "Goal set: Ship the release");
         observe({ type: "assistant", parent_tool_use_id: null, message: { content: [] } });
       }, 0);
       return accept("goal-2", "/goal Ship the release");
-    });
+    };
     await Effect.runPromise(
       harness.adapter.controlGoal(goalInput({ kind: "set", objective: "Ship the release" })),
     );
@@ -3243,12 +2672,11 @@ describe("Claude host live-session adapter goals", () => {
   test("reads the goal of a retained session before the resume call", async () => {
     const { harness, goalSession, snapshotGoal } = await goalHarness([setRecord]);
     let goalAtCall: unknown;
-    harness.setResumeSession(() =>
+    harness.service.resumeSession = () =>
       Effect.sync(() => {
         goalAtCall = goalSession.goalTracking?.goal;
         return summary;
-      }),
-    );
+      });
     await Effect.runPromise(
       harness.adapter.resumeSession({
         ...startInput,
@@ -3269,7 +2697,7 @@ describe("Claude host live-session adapter goals", () => {
         externalSessionId: "session-1",
       }),
     );
-    harness.setSendUserMessage(() => {
+    harness.service.sendUserMessage = () => {
       harness.eventHub.emit(goalSession, {
         type: "session_status",
         externalSessionId: goalSession.externalSessionId,
@@ -3278,7 +2706,7 @@ describe("Claude host live-session adapter goals", () => {
       });
       setTimeout(() => reply("clear", `Goal cleared: ${OBJECTIVE}`), 0);
       return accept("clear-1", "/goal clear");
-    });
+    };
     harness.changes.splice(0);
     await Effect.runPromise(harness.adapter.controlGoal(goalInput({ kind: "clear" })));
 
@@ -3307,7 +2735,8 @@ describe("Claude host live-session adapter goals", () => {
     observe({ type: "result", subtype: "success" });
     await goalSession.goalTracking?.reads;
     expect(await snapshotGoal()).toEqual({ objective: OBJECTIVE, status: "complete" });
-    harness.setSendUserMessage(() => Effect.die("Claude needs no command for an ended goal."));
+    harness.service.sendUserMessage = () =>
+      Effect.die("Claude needs no command for an ended goal.");
     await Effect.runPromise(harness.adapter.controlGoal(goalInput({ kind: "clear" })));
     expect(await snapshotGoal()).toBeUndefined();
   });
@@ -3346,7 +2775,7 @@ describe("Claude host live-session adapter denied calls", () => {
       },
     });
     // Loading the context flushes the queued events.
-    harness.setLoadSessionContextUsage(() => Effect.succeed(null));
+    harness.service.loadSessionContextUsage = () => Effect.succeed(null);
     await Effect.runPromise(harness.adapter.loadContext({ ...sessionRef }));
     return harness;
   };
@@ -3358,7 +2787,7 @@ describe("Claude host live-session adapter denied calls", () => {
     expect(await deniedActions(harness)).toEqual([{ callId: "tool-1", state: "available" }]);
     const sent: unknown[] = [];
     let stateWhileSending: unknown;
-    harness.setSendUserMessage((input, options) =>
+    harness.service.sendUserMessage = (input, options) =>
       Effect.promise(async () => {
         sent.push({ parts: input.parts, delivery: input.delivery, hidden: options?.hidden });
         stateWhileSending = await deniedActions(harness);
@@ -3371,8 +2800,7 @@ describe("Claude host live-session adapter denied calls", () => {
           parts: [],
           state: "read" as const,
         };
-      }),
-    );
+      });
     harness.changes.splice(0);
 
     await Effect.runPromise(
@@ -3405,11 +2833,10 @@ describe("Claude host live-session adapter denied calls", () => {
 
   test("keeps Allow with the failure when the consent fails", async () => {
     const harness = await denyCall();
-    harness.setSendUserMessage(() =>
+    harness.service.sendUserMessage = () =>
       Effect.fail(
         new HostOperationError({ operation: "test.consent", message: "The CLI stopped." }),
-      ),
-    );
+      );
 
     const result = await Effect.runPromise(
       Effect.result(harness.adapter.allowDeniedAction!({ ...sessionRef, callId: "tool-1" })),

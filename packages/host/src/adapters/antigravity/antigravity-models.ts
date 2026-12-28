@@ -106,12 +106,12 @@ export const readAntigravityModelCatalog = ({
   executablePath,
   env,
   cwd,
-  redact = (text) => text,
+  redact,
 }: {
   executablePath: string;
   env: NodeJS.ProcessEnv;
   cwd: string;
-  redact?: (text: string) => string;
+  redact: (text: string) => string;
 }): Promise<AgentModelCatalog> =>
   new Promise((resolve, reject) => {
     execFile(

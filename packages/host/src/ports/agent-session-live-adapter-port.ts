@@ -352,15 +352,12 @@ export type AgentSessionControlAdapterPort = {
 
 export type AgentSessionRuntimeAdapterPort = AgentSessionLiveAdapterBase &
   AgentSessionControlAdapterPort & {
-    readonly supportsSessionControl: true;
     readonly sideChatFork: (
       source: SideChatForkSource,
     ) => Effect.Effect<SideChatNativeFork | null, HostError>;
   };
 
-export type AgentSessionLiveAdapterPort =
-  | (AgentSessionLiveAdapterBase & { readonly supportsSessionControl: false })
-  | AgentSessionRuntimeAdapterPort;
+export type AgentSessionLiveAdapterPort = AgentSessionRuntimeAdapterPort;
 
 export type AgentSessionLiveAdapterRegistryPort = {
   readonly register: (adapter: AgentSessionLiveAdapterPort) => Effect.Effect<void, HostError>;
@@ -369,7 +366,4 @@ export type AgentSessionLiveAdapterRegistryPort = {
   readonly resolveForScope: (
     scope: AgentSessionLiveAdapterScope,
   ) => Effect.Effect<AgentSessionLiveAdapterPort, HostError>;
-  readonly resolveControlForScope: (
-    scope: AgentSessionLiveAdapterScope,
-  ) => Effect.Effect<AgentSessionRuntimeAdapterPort, HostError>;
 };

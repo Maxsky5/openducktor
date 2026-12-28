@@ -52,11 +52,10 @@ import {
   unsupportedGeneratedImageOperations,
   unsupportedGeneratedImageSource,
 } from "./generated-image-unsupported";
-import { toLiveSessionRef } from "./live-session-ref";
+import { toLiveSessionRef } from "../../application/agent-sessions/live-session-ref";
 import { createEffectRuntimeQueryAdapter } from "./runtime-query-adapter";
 
-type PreparedAntigravityLiveSessionAdapter = Omit<PreparedRuntimeLiveSessionAdapter, "adapter"> & {
-  readonly adapter: AgentSessionRuntimeAdapterPort;
+type PreparedAntigravityLiveSessionAdapter = PreparedRuntimeLiveSessionAdapter & {
   /** The ACP client of the runtime. The starter connects it to the `agy acp` process. */
   readonly acp: {
     readonly handlers: AntigravityClientHandlers;
@@ -65,14 +64,14 @@ type PreparedAntigravityLiveSessionAdapter = Omit<PreparedRuntimeLiveSessionAdap
 };
 
 type AntigravityLiveSessionAdapterPreparerOptions = {
-  readonly env?: NodeJS.ProcessEnv;
-  readonly redact?: (text: string) => string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly redact: (text: string) => string;
 };
 
 export type AntigravityLiveSessionAdapterPreparer = (
   runtime: RuntimeInstanceSummary,
   executablePath: string,
-  options?: AntigravityLiveSessionAdapterPreparerOptions,
+  options: AntigravityLiveSessionAdapterPreparerOptions,
 ) => Effect.Effect<PreparedAntigravityLiveSessionAdapter, HostError>;
 
 export type CreateAntigravityLiveSessionAdapterPreparerInput = {
@@ -114,7 +113,7 @@ export const createAntigravityLiveSessionAdapterPreparer =
     runtimeSessions,
     workflowsReadiness,
   }: CreateAntigravityLiveSessionAdapterPreparerInput): AntigravityLiveSessionAdapterPreparer =>
-  (runtime, executablePath, options) => {
+  (runtime, executablePath, { env, redact }) => {
     if (!runtime.runtimeProfileId) {
       return Effect.fail(
         new HostValidationError({
@@ -134,7 +133,6 @@ export const createAntigravityLiveSessionAdapterPreparer =
       });
       const projection = createAntigravityLiveSessionProjection({ runtimeId, binding });
       const fileSearch = createFileSearch();
-      const redact = options?.redact ?? ((text: string) => text);
       const redactCause = (cause: unknown): Error => redactError(cause, redact);
       const connection = new AntigravityAgentConnection(undefined, redact);
       const sessions = new AntigravitySessionRegistry();
@@ -220,16 +218,10 @@ export const createAntigravityLiveSessionAdapterPreparer =
         resolveSessionParent: () => Effect.succeed(null),
         loadRuntimeCatalog: (input) =>
           Effect.tryPromise(async () => {
-            const modelCatalogInput: Parameters<typeof readAntigravityModelCatalog>[0] = {
-              executablePath,
-              env: options?.env ?? readEnv(),
-              cwd: homedir(),
-            };
-            if (options?.redact) {
-              modelCatalogInput.redact = options.redact;
-            }
             const [models, slashCommands, skills] = await Promise.all([
-              readCatalogSurface(() => readAntigravityModelCatalog(modelCatalogInput)),
+              readCatalogSurface(() =>
+                readAntigravityModelCatalog({ executablePath, env, cwd: homedir(), redact }),
+              ),
               // Antigravity sends the command list only inside a session.
               readCatalogSurface(async () =>
                 projection.directorySlashCommands(input.workingDirectory),
@@ -283,7 +275,6 @@ export const createAntigravityLiveSessionAdapterPreparer =
         });
 
       const adapter: AgentSessionRuntimeAdapterPort = {
-        supportsSessionControl: true,
         sideChatFork: (source) =>
           Effect.sync(() => {
             if (!connection.supportsFork) return null;

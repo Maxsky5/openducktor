@@ -13,9 +13,9 @@ import {
 import { parseAdapterOutput as parseCodexLiveSessionOutput } from "../../effect/zod-output";
 import type { AgentSessionRuntimeAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import type { createCodexControlPolicyBinder } from "./codex-control-policy";
-import { refreshAfterAcceptedCodexMessage } from "./codex-live-session-acceptance";
+import { refreshAcceptedCodexMessage } from "./codex-live-session-acceptance";
 import type { CodexSessionController } from "./codex-live-session-adapter-contract";
-import { toLiveSessionRef } from "./live-session-ref";
+import { toLiveSessionRef } from "../../application/agent-sessions/live-session-ref";
 
 export const createCodexQuestionControls = ({
   runtimeId,
@@ -67,11 +67,9 @@ export const createCodexQuestionControls = ({
             ),
           ),
           Effect.flatMap((event) =>
-            refreshAfterAcceptedCodexMessage(
-              event,
-              toLiveSessionRef(input),
-              refreshProjection,
-            ).pipe(Effect.asVoid),
+            refreshAcceptedCodexMessage(event, toLiveSessionRef(input), refreshProjection).pipe(
+              Effect.asVoid,
+            ),
           ),
         )
       : Effect.tryPromise({

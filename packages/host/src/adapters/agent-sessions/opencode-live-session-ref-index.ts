@@ -1,4 +1,7 @@
-import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
+import {
+  liveSessionRefKey,
+  toLiveSessionRef,
+} from "../../application/agent-sessions/live-session-ref";
 import type { AgentSessionLiveRef } from "@openducktor/contracts";
 import { HostValidationError } from "../../effect/host-errors";
 

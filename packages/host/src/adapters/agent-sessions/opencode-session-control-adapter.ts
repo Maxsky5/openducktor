@@ -1,4 +1,7 @@
-import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
+import {
+  liveSessionRefKey,
+  toLiveSessionRef,
+} from "../../application/agent-sessions/live-session-ref";
 import { runnerWorkspaceScopeOf } from "../../application/agent-sessions/runner-workspace-scope";
 import type { OpencodeSessionRuntimeConnection } from "@openducktor/adapters-opencode-sdk";
 import type { AgentJsonGenerationInput } from "@openducktor/contracts";

@@ -224,10 +224,7 @@ export const claudeQueryWithMessages = (messages: SDKMessage[]): ClaudeSession["
   );
 
 export const openClaudeQueryWithMessages = (messages: SDKMessage[]) => {
-  let release!: () => void;
-  const openStream = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: openStream, resolve: release } = Promise.withResolvers<void>();
   const query = Object.assign(
     (async function* (): AsyncGenerator<SDKMessage> {
       yield* messages;

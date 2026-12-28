@@ -4,9 +4,11 @@ import { describe, expect, test } from "bun:test";
 import { agentSessionRefKey, type AgentEvent, type AgentSessionSummary } from "@openducktor/core";
 import { createSessionConditions } from "../../application/agent-sessions/agent-message-session-conditions";
 import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-live-adapter-port";
-import { AsyncInputQueue } from "../claude/claude-agent-sdk-queue";
 import { handleClaudeSdkMessage } from "../claude/claude-agent-sdk-events";
-import { emptyClaudeQuery } from "../claude/claude-agent-sdk-session-io.test-support";
+import {
+  createNonAdmittingClaudeSession,
+  emptyClaudeQuery,
+} from "../claude/claude-agent-sdk-session-io.test-support";
 import { claudeSdkMessageFixture } from "../claude/claude-agent-sdk-test-messages";
 import type {
   ClaudeNativeGoal,
@@ -36,14 +38,7 @@ const summary = {
   status: "idle",
 } as const satisfies AgentSessionSummary;
 
-const session: ClaudeSessionContext = {
-  acceptedUserMessages: [],
-  transcriptEnvironment: {},
-  checkoutPath: "/repo",
-  activeSdkUserTurnCount: 0,
-  abortController: new AbortController(),
-  activity: "idle",
-  externalSessionId: "session-1",
+const session: ClaudeSessionContext = createNonAdmittingClaudeSession({
   input: {
     ...claudeRepoScope,
     workingDirectory: "/repo/worktree",
@@ -51,34 +46,40 @@ const session: ClaudeSessionContext = {
     sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
     systemPrompt: "Build",
   },
-  model: undefined,
-  pendingApprovals: new Map(),
-  pendingQuestions: new Map(),
-  pendingUserMessageAdmissions: new Map(),
-  unreadSteeredUserMessages: new Map(),
-  toolDenialsByCallId: new Map(),
-  pendingUserTurnCount: 0,
-  queue: new AsyncInputQueue(),
   runtimeId: "runtime-1",
   startedAt: summary.startedAt,
   summary,
-  streamAssistantMessageOrdinal: 0,
-  streamAssistantMessageIdsByBlockIndex: new Map(),
-  subagentMessageIdsByTaskId: new Map(),
-  subagentTaskIdsByToolUseId: new Map(),
-  toolEndedAtMsByCallId: new Map(),
-  toolInputsByCallId: new Map(),
-  toolMessageIdsByCallId: new Map(),
-  toolNamesByCallId: new Map(),
-  toolStartedAtMsByCallId: new Map(),
-  todosById: new Map(),
-};
+});
 
 const ref = {
   ...claudeRepoScope,
   workingDirectory: "/repo/worktree",
   externalSessionId: "session-1",
 };
+
+type AssistantPartEvent = Extract<AgentEvent, { type: "assistant_part" }>;
+
+/** The card of the subagent `name` in the transcript of its parent session. */
+const subagentPart = (
+  parentExternalSessionId: string,
+  name: string,
+  {
+    status = "running",
+    messageId = "assistant",
+  }: { status?: "running" | "completed"; messageId?: string } = {},
+): AssistantPartEvent => ({
+  type: "assistant_part",
+  externalSessionId: parentExternalSessionId,
+  timestamp: "2026-07-17T10:02:00.000Z",
+  part: {
+    kind: "subagent",
+    messageId,
+    partId: `claude-subagent:${name}`,
+    correlationKey: name,
+    status,
+    externalSessionId: `${parentExternalSessionId}::claude-subagent::${name}`,
+  },
+});
 
 describe("Claude host live-session state", () => {
   test("projects the native goal from the session activity", () => {
@@ -151,19 +152,7 @@ describe("Claude host live-session state", () => {
     const setup = () => {
       const state = createClaudeLiveSessionState();
       state.applyControlSummary({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }, summary);
-      state.applyEvent(session, {
-        type: "assistant_part",
-        externalSessionId: ref.externalSessionId,
-        timestamp: "2026-11-21T10:00:00.000Z",
-        part: {
-          kind: "subagent",
-          messageId: "root-assistant",
-          partId: "claude-subagent:child-1",
-          correlationKey: "child-1",
-          status: "running",
-          externalSessionId: childExternalSessionId,
-        },
-      });
+      state.applyEvent(session, subagentPart(ref.externalSessionId, "child-1"));
       const report = (
         sessions: Extract<
           Parameters<typeof state.applyEvent>[1],
@@ -214,19 +203,10 @@ describe("Claude host live-session state", () => {
         { externalSessionId: ref.externalSessionId, tasks: [command], resultPending: false },
         { externalSessionId: childExternalSessionId, tasks: [command], resultPending: false },
       ]);
-      state.applyEvent(session, {
-        type: "assistant_part",
-        externalSessionId: ref.externalSessionId,
-        timestamp: "2026-11-21T10:00:02.000Z",
-        part: {
-          kind: "subagent",
-          messageId: "root-assistant",
-          partId: "claude-subagent:child-1",
-          correlationKey: "child-1",
-          status: "completed",
-          externalSessionId: childExternalSessionId,
-        },
-      });
+      state.applyEvent(
+        session,
+        subagentPart(ref.externalSessionId, "child-1", { status: "completed" }),
+      );
       expect(read(childRef)).toMatchObject({
         activity: "running",
         foregroundTurnActive: false,
@@ -537,32 +517,8 @@ describe("Claude host live-session state", () => {
     const childExternalSessionId = "session-1::claude-subagent::child-1";
     const grandchildExternalSessionId = `${childExternalSessionId}::claude-subagent::grandchild-1`;
 
-    state.applyEvent(session, {
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-07-17T10:02:00.000Z",
-      part: {
-        kind: "subagent",
-        messageId: "root-assistant",
-        partId: "claude-subagent:child-1",
-        correlationKey: "child-1",
-        status: "running",
-        externalSessionId: childExternalSessionId,
-      },
-    });
-    state.applyEvent(session, {
-      type: "assistant_part",
-      externalSessionId: childExternalSessionId,
-      timestamp: "2026-07-17T10:02:01.000Z",
-      part: {
-        kind: "subagent",
-        messageId: "child-assistant",
-        partId: "claude-subagent:grandchild-1",
-        correlationKey: "grandchild-1",
-        status: "running",
-        externalSessionId: grandchildExternalSessionId,
-      },
-    });
+    state.applyEvent(session, subagentPart("session-1", "child-1"));
+    state.applyEvent(session, subagentPart(childExternalSessionId, "grandchild-1"));
 
     expect(state.readSnapshot({ ...ref, externalSessionId: childExternalSessionId })).toMatchObject(
       {
@@ -684,19 +640,7 @@ describe("Claude host live-session state", () => {
     const childRef = { ...ref, externalSessionId: childExternalSessionId };
     const grandchildExternalSessionId = `${childExternalSessionId}::claude-subagent::grandchild-1`;
     const grandchildRef = { ...ref, externalSessionId: grandchildExternalSessionId };
-    state.applyEvent(session, {
-      type: "assistant_part",
-      externalSessionId: childExternalSessionId,
-      timestamp: "2026-07-17T10:02:00.000Z",
-      part: {
-        kind: "subagent",
-        messageId: "child-assistant",
-        partId: "grandchild-part",
-        correlationKey: "grandchild-1",
-        externalSessionId: grandchildExternalSessionId,
-        status: "running",
-      },
-    });
+    state.applyEvent(session, subagentPart(childExternalSessionId, "grandchild-1"));
     state.applyEvent(session, {
       type: "approval_required",
       externalSessionId: childExternalSessionId,
@@ -875,28 +819,6 @@ describe("Claude host live-session state", () => {
     expect(state.contextRevision(ref)).toBe(revision + 1);
   });
 
-  test("scopes context refresh errors to the affected session", () => {
-    const state = createClaudeLiveSessionState();
-
-    expect(
-      state.applyEvent(session, {
-        type: "session_context_error",
-        externalSessionId: "session-1",
-        timestamp: "2026-07-17T10:03:02.000Z",
-        message: "Context refresh timed out.",
-      }),
-    ).toEqual([
-      {
-        type: "fault",
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        operation: "claude-live-session.load-context",
-        message: "Context refresh timed out.",
-        ref,
-      },
-    ]);
-  });
-
   test("ignores late context refresh errors after session removal", () => {
     const state = createClaudeLiveSessionState();
     state.applyControlSummary({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }, summary);
@@ -976,45 +898,15 @@ describe("Claude host live-session state", () => {
     const retainedChildExternalSessionId = "session-1::claude-subagent::child-2";
     const retainedChildRef = { ...ref, externalSessionId: retainedChildExternalSessionId };
 
-    state.applyEvent(session, {
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-07-17T10:03:05.000Z",
-      part: {
-        kind: "subagent",
-        messageId: "assistant-with-subagent",
-        partId: "claude-subagent:child-1",
-        correlationKey: "child-1",
-        status: "running",
-        externalSessionId: childExternalSessionId,
-      },
-    });
-    state.applyEvent(session, {
-      type: "assistant_part",
-      externalSessionId: childExternalSessionId,
-      timestamp: "2026-07-17T10:03:05.000Z",
-      part: {
-        kind: "subagent",
-        messageId: "child-assistant",
-        partId: "claude-subagent:grandchild-1",
-        correlationKey: "grandchild-1",
-        status: "running",
-        externalSessionId: grandchildExternalSessionId,
-      },
-    });
-    state.applyEvent(session, {
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-07-17T10:03:05.000Z",
-      part: {
-        kind: "subagent",
-        messageId: "unrelated-assistant",
-        partId: "claude-subagent:child-2",
-        correlationKey: "child-2",
-        status: "running",
-        externalSessionId: retainedChildExternalSessionId,
-      },
-    });
+    state.applyEvent(
+      session,
+      subagentPart("session-1", "child-1", { messageId: "assistant-with-subagent" }),
+    );
+    state.applyEvent(session, subagentPart(childExternalSessionId, "grandchild-1"));
+    state.applyEvent(
+      session,
+      subagentPart("session-1", "child-2", { messageId: "unrelated-assistant" }),
+    );
     expect(state.readSnapshot(childRef)).toMatchObject({ type: "live" });
 
     expect(
@@ -1082,9 +974,7 @@ describe("Claude host live-session state", () => {
     };
 
     state.applyControlSummary({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }, summary);
-    state.applyControlSummary({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }, forkSummary, {
-      parentExternalSessionId: "session-1",
-    });
+    state.applyControlSummary({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }, forkSummary);
     state.applyEvent(session, {
       type: "approval_required",
       externalSessionId: childExternalSessionId,
@@ -1107,10 +997,7 @@ describe("Claude host live-session state", () => {
     expect(changes).toContainEqual({ type: "session_removed", ref });
     expect(changes).toContainEqual({ type: "session_removed", ref: childRef });
     expect(changes).not.toContainEqual({ type: "session_removed", ref: forkRef });
-    expect(state.readSnapshot(forkRef)).toMatchObject({
-      type: "live",
-      session: { parentExternalSessionId: "session-1" },
-    });
+    expect(state.readSnapshot(forkRef)).toMatchObject({ type: "live" });
     expect(
       state.applyEvent(forkSession, {
         type: "assistant_message",
@@ -1166,6 +1053,14 @@ describe("Claude host live-session state", () => {
       requestType: "command_execution",
       title: "Approve Bash",
     });
+    state.applyEvent(session, {
+      type: "question_required",
+      externalSessionId: "session-1",
+      timestamp: "2026-07-17T10:02:01.000Z",
+      requestId: "question-1",
+      questions: [],
+      blocking: false,
+    });
 
     state.applyControlSummary({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }, summary, {
       keepActivity: true,
@@ -1176,62 +1071,9 @@ describe("Claude host live-session state", () => {
       session: {
         activity: "waiting_for_permission",
         pendingApprovals: [{ requestId: "approval-1" }],
+        pendingQuestions: [{ requestId: "question-1" }],
       },
     });
-  });
-
-  test("publishes assistant duration through the normalized transcript", () => {
-    const state = createClaudeLiveSessionState();
-    state.applyControlSummary({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }, summary);
-
-    expect(
-      state.applyEvent(session, {
-        type: "assistant_message",
-        externalSessionId: "session-1",
-        timestamp: "2026-07-17T10:04:00.000Z",
-        messageId: "assistant-1",
-        message: "Done",
-        durationMs: 4_200,
-      }),
-    ).toContainEqual({
-      type: "transcript_event",
-      event: expect.objectContaining({
-        type: "assistant_message",
-        messageId: "assistant-1",
-        durationMs: 4_200,
-      }),
-    });
-  });
-
-  test("publishes the authoritative slash-command replacement catalog", () => {
-    const state = createClaudeLiveSessionState();
-    const catalog = {
-      commands: [
-        {
-          id: "review",
-          trigger: "review",
-          title: "review",
-          source: "command" as const,
-          hints: [],
-        },
-      ],
-    };
-
-    expect(
-      state.applyEvent(session, {
-        type: "runtime_slash_commands_changed",
-        externalSessionId: "session-1",
-        timestamp: "2026-07-17T10:05:00.000Z",
-        catalog,
-      }),
-    ).toEqual([
-      {
-        type: "slash_command_catalog_updated",
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree",
-        catalog,
-      },
-    ]);
   });
 
   describe("with sessions from two repositories", () => {

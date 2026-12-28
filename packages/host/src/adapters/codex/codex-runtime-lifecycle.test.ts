@@ -120,10 +120,7 @@ describe("Codex runtime lifecycle", () => {
       const runtimePidPath = join(root, "runtime.pid");
       const fatalMessagePath = join(root, "fatal.json");
       let handle: RuntimeHandle | null = null;
-      let allowCleanup = (): void => {};
-      const cleanupGate = new Promise<void>((resolve) => {
-        allowCleanup = resolve;
-      });
+      const { promise: cleanupGate, resolve: allowCleanup } = Promise.withResolvers<void>();
       let releaseCount = 0;
       let cleanupCount = 0;
       let failCleanup = cleanupFails;

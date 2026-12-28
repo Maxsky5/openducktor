@@ -4,7 +4,6 @@ import type {
 } from "@openducktor/adapters-opencode-sdk";
 import {
   type AgentSessionContextUsage,
-  type AgentSessionLiveRef,
   type AgentSessionLiveSnapshot,
   agentSessionContextUsageSchema,
   type RuntimeInstanceSummary,
@@ -28,32 +27,12 @@ export type OpenCodeRuntimeInstance = RuntimeInstanceSummary & {
   readonly runtimeRoute: { readonly type: "local_http"; readonly endpoint: string };
 };
 
-type OpenCodeRuntimeValidationDetails =
-  | {
-      readonly runtimeId: string;
-      readonly runtimeKind: Exclude<RuntimeInstanceSummary["kind"], "opencode">;
-    }
-  | {
-      readonly runtimeId: string;
-      readonly runtimeRoute: RuntimeInstanceSummary["runtimeRoute"]["type"];
-    }
-  | {
-      readonly runtimeId: string;
-    };
-
 const isOpenCodeRuntimeInstance = (
   runtime: RuntimeInstanceSummary,
 ): runtime is OpenCodeRuntimeInstance =>
   runtime.kind === "opencode" &&
   runtime.runtimeRoute.type === "local_http" &&
   runtime.runtimeProfileId !== undefined;
-
-export const refsEqual = (left: AgentSessionLiveRef, right: AgentSessionLiveRef): boolean =>
-  left.runnerId === right.runnerId &&
-  left.workspaceId === right.workspaceId &&
-  left.runtimeKind === right.runtimeKind &&
-  left.workingDirectory === right.workingDirectory &&
-  left.externalSessionId === right.externalSessionId;
 
 /** The directories of each loaded catalog, by `runnerWorkspaceKey` of the workspace checkout. */
 type OpenCodeCatalogDirectories = ReadonlyMap<
@@ -131,39 +110,16 @@ export const toContextUsage = (
 
 export const requireRuntime = (
   runtime: RuntimeInstanceSummary,
-): Effect.Effect<
-  OpenCodeRuntimeInstance,
-  HostValidationError<OpenCodeRuntimeValidationDetails>
-> => {
-  if (isOpenCodeRuntimeInstance(runtime)) {
-    return Effect.succeed(runtime);
-  }
-  if (runtime.kind !== "opencode") {
-    return Effect.fail(
-      new HostValidationError<OpenCodeRuntimeValidationDetails>({
-        field: "runtime.kind",
-        message: `OpenCode live-session adapter cannot prepare runtime kind '${runtime.kind}'.`,
-        details: { runtimeId: runtime.runtimeId, runtimeKind: runtime.kind },
-      }),
-    );
-  }
-  if (runtime.runtimeRoute.type !== "local_http") {
-    return Effect.fail(
-      new HostValidationError<OpenCodeRuntimeValidationDetails>({
-        field: "runtime.runtimeRoute",
-        message: `OpenCode live-session adapter requires a local_http runtime route, received '${runtime.runtimeRoute.type}'.`,
-        details: { runtimeId: runtime.runtimeId, runtimeRoute: runtime.runtimeRoute.type },
-      }),
-    );
-  }
-  return Effect.fail(
-    new HostValidationError<OpenCodeRuntimeValidationDetails>({
-      field: "runtime.runtimeProfileId",
-      message: `OpenCode runtime '${runtime.runtimeId}' is missing its runtime profile ID.`,
-      details: { runtimeId: runtime.runtimeId },
-    }),
-  );
-};
+): Effect.Effect<OpenCodeRuntimeInstance, HostValidationError<{ readonly runtimeId: string }>> =>
+  isOpenCodeRuntimeInstance(runtime)
+    ? Effect.succeed(runtime)
+    : Effect.fail(
+        new HostValidationError({
+          field: "runtime",
+          message: `OpenCode live-session adapter requires an OpenCode local_http runtime with a profile ID, received '${runtime.kind}/${runtime.runtimeRoute.type}'.`,
+          details: { runtimeId: runtime.runtimeId },
+        }),
+      );
 
 /** Runs a state step and keeps its validation errors. Other throws become operation errors. */
 export const stateEffect = <Value, Details extends object>(

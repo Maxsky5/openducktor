@@ -142,7 +142,6 @@ export const createRunnerRuntimeComposition = ({
       readRuntimeVersion: (profileId) =>
         Effect.runSync(orchestrator.status(profileId ?? defaultRuntimeProfileId("codex")))
           ?.version ?? null,
-      readEnv,
       prepareImageGenerations: runner.imageWorkers.prepareHistory,
       liveSessionLifecycle: liveState,
       codexAppServer,

@@ -49,7 +49,6 @@ const offFlag = (fields: JsonObject) => {
 export const createOpenCodeAgentStore = (input: StoreBase & { path: string }): AgentAssetStore => {
   const store = createMarkdownAgentStore({
     ...input,
-    nameFrom: "frontmatter",
     parse: parseOpenCodeMarkdownDocument,
     model: OPENCODE_MODEL,
     newEntryFields: { mode: "subagent" },

@@ -90,39 +90,26 @@ const fakeAdapter = (input: {
   const refreshSnapshots = input.refreshEffect
     ? { refreshSnapshots: () => input.refreshEffect?.() ?? Effect.void }
     : {};
-  const adapter = {
-    queries: unexpectedRuntimeQueries,
-    sessionImport: unexpectedSessionImport,
-    textGeneration: unexpectedTextGeneration,
-    agentAssets: unexpectedAgentAssets(),
-    supportsSessionControl: false,
-    beginGeneratedImageBatch: () => Effect.die(new Error("Unexpected beginGeneratedImageBatch")),
-    releaseGeneratedImageBatch: () =>
-      Effect.die(new Error("Unexpected releaseGeneratedImageBatch")),
-    describeGeneratedImages: () => Effect.die(new Error("Unexpected describeGeneratedImages")),
-    resolveGeneratedImageSource: () => Effect.die(new Error("Unexpected generated image read")),
-    binding: new AgentSessionLiveRegistration(
-      { runtimeId: input.runtimeId, runtimeKind, runtimeProfileId: runtimeKind },
-      (mutation) => Effect.map(mutation, ({ value }) => value),
-    ),
-    ...refreshSnapshots,
-    listSnapshots: () =>
-      input.listEffect ? input.listEffect() : Effect.succeed(input.snapshots()),
-    readSnapshot: (ref) => {
-      const snapshot = input
-        .snapshots()
-        .find((candidate) => candidate.ref.externalSessionId === ref.externalSessionId);
-      return Effect.succeed(
-        snapshot ? { type: "live" as const, session: snapshot } : { type: "missing" as const, ref },
-      );
+  return createAgentSessionRuntimeAdapterTestDouble(
+    { runtimeId: input.runtimeId, runtimeKind, runtimeProfileId: runtimeKind },
+    {
+      ...refreshSnapshots,
+      listSnapshots: () =>
+        input.listEffect ? input.listEffect() : Effect.succeed(input.snapshots()),
+      readSnapshot: (ref) => {
+        const snapshot = input
+          .snapshots()
+          .find((candidate) => candidate.ref.externalSessionId === ref.externalSessionId);
+        return Effect.succeed(
+          snapshot ? { type: "live", session: snapshot } : { type: "missing", ref },
+        );
+      },
+      loadContext: input.contextEffect ?? (() => Effect.succeed(null)),
+      replyApproval: () => Effect.void,
+      replyQuestion: () => Effect.void,
+      releaseRuntime: () => Effect.succeed(input.snapshots().map((snapshot) => snapshot.ref)),
     },
-    loadContext: input.contextEffect ?? (() => Effect.succeed(null)),
-    resolvePendingApproval: () => Effect.die(new Error("unexpected pending approval resolution")),
-    replyApproval: () => Effect.void,
-    replyQuestion: () => Effect.void,
-    releaseRuntime: () => Effect.succeed(input.snapshots().map((snapshot) => snapshot.ref)),
-  } satisfies AgentSessionLiveAdapterPort;
-  return adapter;
+  );
 };
 
 const titleControlAdapter = (
@@ -131,20 +118,7 @@ const titleControlAdapter = (
   ) => Effect.Effect<AgentSessionTitleUpdateOutcome, HostError>,
 ): AgentSessionRuntimeAdapterPort => ({
   ...fakeAdapter({ runtimeId: "runtime-1", snapshots: () => [liveSnapshot("session-1")] }),
-  queries: unexpectedRuntimeQueries,
-  supportsSessionControl: true,
-  sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
-  startSession: () => Effect.die(new Error("unexpected start")),
-  resumeSession: () => Effect.die(new Error("unexpected resume")),
-  continueInterruptedTurn: () => Effect.die(new Error("unexpected continue")),
-  forkSession: () => Effect.die(new Error("unexpected fork")),
-  sendUserMessage: () => Effect.die(new Error("unexpected send")),
-  updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-  controlGoal: () => Effect.die(new Error("unexpected goal action")),
   updateSessionTitle: updateTitle,
-  stopSession: () => Effect.die(new Error("unexpected stop")),
-  stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-  releaseSession: () => Effect.die(new Error("unexpected release")),
 });
 
 const mutationRegistrations = new WeakMap<
@@ -653,7 +627,6 @@ test("a launch failure stays in session snapshots and notifies once until an acc
     service.registerRuntimeAdapter({
       ...titleControlAdapter(() => Effect.die(new Error("unexpected title update"))),
       ...fakeAdapter({ runtimeId: "launch-runtime", snapshots: () => [current, other] }),
-      supportsSessionControl: true,
       sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
       binding,
       sendUserMessage: (input) =>
@@ -2208,7 +2181,6 @@ describe("createAgentSessionLiveStateService", () => {
       sessionImport: unexpectedSessionImport,
       textGeneration: unexpectedTextGeneration,
       agentAssets: unexpectedAgentAssets(),
-      supportsSessionControl: true,
       sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
       startSession: () => Effect.die(new Error("unexpected start")),
       resumeSession: (input) =>
@@ -2265,7 +2237,6 @@ describe("createAgentSessionLiveStateService", () => {
       sessionImport: unexpectedSessionImport,
       textGeneration: unexpectedTextGeneration,
       agentAssets: unexpectedAgentAssets(),
-      supportsSessionControl: true,
       sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
       startSession: () => Effect.die(new Error("unexpected start")),
       resumeSession: () => Effect.die(new Error("unexpected resume")),
@@ -2335,36 +2306,6 @@ describe("createAgentSessionLiveStateService", () => {
     });
   });
 
-  test("classifies a runtime without session control as unsupported", async () => {
-    const { service } = createHarness();
-    await Effect.runPromise(
-      service.registerRuntimeAdapter(
-        fakeAdapter({
-          runtimeId: "runtime-without-control",
-          runtimeKind: "opencode",
-          snapshots: () => [],
-        }),
-      ),
-    );
-
-    const failure = await expectHostFailure(
-      service.continueInterruptedTurn({
-        ...opencodeRepoScope,
-        workingDirectory: "/repo/persisted-session",
-        externalSessionId: "persisted-session",
-        sessionScope: { kind: "repository", workspaceId: "repo" },
-      }),
-    );
-
-    expect(failure).toMatchObject({
-      _tag: "HostOperationError",
-      reason: "unsupported",
-      operation: "agent-session.continue-interrupted-turn",
-      nextAction:
-        "Use a runtime that supports interrupted-turn resume, or send a new message to start new work.",
-    });
-  });
-
   test("routes unloaded session controls through the repository runtime scope", async () => {
     const { service } = createHarness();
     const calls: Array<{ operation: string; input: unknown }> = [];
@@ -2386,7 +2327,6 @@ describe("createAgentSessionLiveStateService", () => {
       sessionImport: unexpectedSessionImport,
       textGeneration: unexpectedTextGeneration,
       agentAssets: unexpectedAgentAssets(),
-      supportsSessionControl: true,
       sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
       startSession: () => Effect.die(new Error("unexpected start")),
       resumeSession: () => Effect.die(new Error("unexpected resume")),
@@ -2665,7 +2605,6 @@ test("rejects conflicting explicit runtimeProfileId for a persisted or started s
       createAgentSessionRuntimeAdapterTestDouble(
         { runtimeId: "rt-work", runtimeKind: "codex", runtimeProfileId: "codex-work" },
         {
-          supportsSessionControl: true,
           sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
           listSnapshots: () => Effect.succeed([]),
           resumeSession: (input) =>
@@ -2747,7 +2686,6 @@ test("publishes a pushed composer prediction without a notification, keeps it on
         runtimeKind: "claude",
         snapshots: () => [current],
       }),
-      supportsSessionControl: true,
       sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
       binding,
       resumeSession: () =>

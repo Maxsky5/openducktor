@@ -286,14 +286,10 @@ describe("createLocalAttachmentService", () => {
   });
   test("shares one stale index reload across concurrent relative resolves", async () => {
     let delayReadDirectory = false;
-    let markReadDirectoryStarted: () => void = () => {};
-    let releaseReadDirectory: () => void = () => {};
-    const readDirectoryStarted = new Promise<void>((resolve) => {
-      markReadDirectoryStarted = resolve;
-    });
-    const readDirectoryReleased = new Promise<void>((resolve) => {
-      releaseReadDirectory = resolve;
-    });
+    const { promise: readDirectoryStarted, resolve: markReadDirectoryStarted } =
+      Promise.withResolvers<void>();
+    const { promise: readDirectoryReleased, resolve: releaseReadDirectory } =
+      Promise.withResolvers<void>();
     const { calls, port, writeExternalFile } = createFakeLocalAttachmentPort({
       readDirectoryDelay: async () => {
         if (!delayReadDirectory) {
@@ -369,14 +365,10 @@ describe("createLocalAttachmentService", () => {
     );
   });
   test("shares one cold index load across concurrent relative resolves", async () => {
-    let markReadDirectoryStarted: () => void = () => {};
-    let releaseReadDirectory: () => void = () => {};
-    const readDirectoryStarted = new Promise<void>((resolve) => {
-      markReadDirectoryStarted = resolve;
-    });
-    const readDirectoryReleased = new Promise<void>((resolve) => {
-      releaseReadDirectory = resolve;
-    });
+    const { promise: readDirectoryStarted, resolve: markReadDirectoryStarted } =
+      Promise.withResolvers<void>();
+    const { promise: readDirectoryReleased, resolve: releaseReadDirectory } =
+      Promise.withResolvers<void>();
     const { calls, port } = createFakeLocalAttachmentPort({
       readDirectoryDelay: async () => {
         markReadDirectoryStarted();
@@ -404,14 +396,10 @@ describe("createLocalAttachmentService", () => {
     expect(calls.readDirectory).toBe(1);
   });
   test("merges attachments staged while a cold index load is in flight", async () => {
-    let markReadDirectoryStarted: () => void = () => {};
-    let releaseReadDirectory: () => void = () => {};
-    const readDirectoryStarted = new Promise<void>((resolve) => {
-      markReadDirectoryStarted = resolve;
-    });
-    const readDirectoryReleased = new Promise<void>((resolve) => {
-      releaseReadDirectory = resolve;
-    });
+    const { promise: readDirectoryStarted, resolve: markReadDirectoryStarted } =
+      Promise.withResolvers<void>();
+    const { promise: readDirectoryReleased, resolve: releaseReadDirectory } =
+      Promise.withResolvers<void>();
     const { calls, port } = createFakeLocalAttachmentPort({
       readDirectoryDelay: async () => {
         markReadDirectoryStarted();

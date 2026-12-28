@@ -3,7 +3,10 @@ import type {
   AgentSessionLiveRef,
   AgentSessionLiveSnapshot,
 } from "@openducktor/contracts";
-import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
+import {
+  liveSessionRefKey,
+  toLiveSessionRef,
+} from "../../application/agent-sessions/live-session-ref";
 import {
   openCodeLiveSnapshotsEqual,
   parseOpenCodeLiveSnapshot,

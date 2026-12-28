@@ -42,7 +42,6 @@ export const testRunnerLiveDeps = (
     remove: unserved("adapter remove"),
     list: () => [],
     resolveForScope: unserved("adapter resolveForScope"),
-    resolveControlForScope: unserved("adapter resolveControlForScope"),
   },
   runtimeAdmission: {
     admit: unserved("runtimeAdmission.admit"),

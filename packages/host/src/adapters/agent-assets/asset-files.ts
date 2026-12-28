@@ -19,7 +19,7 @@ import {
   type HostOperationErrorAggregate,
   isPathNotFoundError,
 } from "../../effect/host-errors";
-import { fileError, realDestination, requireInside } from "./asset-paths";
+import { fileError, orNullIfMissing, realDestination, requireInside } from "./asset-paths";
 
 export type AssetTextFile = { readonly text: string; readonly revision: string };
 
@@ -61,10 +61,7 @@ export const listAssetFolder = (
           if (!entry.isSymbolicLink()) {
             return { name: entry.name, isDirectory: entry.isDirectory(), isFile: entry.isFile() };
           }
-          const target = await stat(join(path, entry.name)).catch((cause: unknown) => {
-            if (isPathNotFoundError(cause)) return null;
-            throw cause;
-          });
+          const target = await orNullIfMissing(stat(join(path, entry.name)));
           return {
             name: entry.name,
             isDirectory: target?.isDirectory() ?? false,
@@ -152,14 +149,7 @@ export const moveAssetPath = (
     try: async () => {
       await requireInside(root, dirname(from));
       await requireInside(root, dirname(to));
-      const exists = await lstat(to).then(
-        () => true,
-        (cause: unknown) => {
-          if (isPathNotFoundError(cause)) return false;
-          throw cause;
-        },
-      );
-      if (exists) throw new Error(`${to} already exists.`);
+      if (await orNullIfMissing(lstat(to))) throw new Error(`${to} already exists.`);
       await mkdir(dirname(to), { recursive: true });
       await rename(from, to);
     },
@@ -192,14 +182,7 @@ export const copyAssetFolder = (input: {
 
 export const pathExists = (path: string): Effect.Effect<boolean, HostOperationErrorAggregate> =>
   Effect.tryPromise({
-    try: () =>
-      stat(path).then(
-        () => true,
-        (cause: unknown) => {
-          if (isPathNotFoundError(cause)) return false;
-          throw cause;
-        },
-      ),
+    try: async () => (await orNullIfMissing(stat(path))) !== null,
     catch: (cause) => fileError("check", path, cause, "Could not check the asset path"),
   });
 

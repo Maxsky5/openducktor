@@ -1,14 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
-import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-live-adapter-port";
-import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import {
-  createLifecycle,
   createRuntimeHarness,
-  createTestOpenCodeLiveSessionAdapterPreparer,
-  ignoreObservationLoss,
+  prepareAdapter,
   ref,
-  runtime,
 } from "./opencode-live-session-adapter.test-support";
 
 const sessionScope = {
@@ -18,19 +13,6 @@ const sessionScope = {
   role: "build" as const,
 };
 const activeGoal = { objective: "Ship the release", status: "active" as const };
-
-const prepareAdapter = async (harness = createRuntimeHarness()) => {
-  const changes: AgentSessionLiveAdapterChange[] = [];
-  const prepared = await Effect.runPromise(
-    createTestOpenCodeLiveSessionAdapterPreparer({
-      resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-      liveSessionLifecycle: createLifecycle(changes),
-      prepareRuntime: harness.prepareRuntime,
-    })(runtime, ignoreObservationLoss),
-  );
-  await Effect.runPromise(prepared.startForwarding());
-  return { adapter: prepared.adapter, harness, changes };
-};
 
 const readGoal = async (adapter: Awaited<ReturnType<typeof prepareAdapter>>["adapter"]) => {
   const read = await Effect.runPromise(adapter.readSnapshot(ref));

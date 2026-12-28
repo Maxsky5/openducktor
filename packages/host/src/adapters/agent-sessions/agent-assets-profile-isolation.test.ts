@@ -57,11 +57,11 @@ describe("agentAssets profile isolation", () => {
         return base;
       };
 
-      const codexRuntime: RuntimeInstanceSummary = {
-        kind: "codex",
+      const codexRuntime = {
+        kind: "codex" as const,
         runtimeProfileId: "codex-work",
         runtimeId: "codex-rt-work",
-        runtimeRoute: { type: "stdio", identity: "codex-rt-work" },
+        runtimeRoute: { type: "stdio" as const, identity: "codex-rt-work" },
         startedAt: "2026-12-06T00:00:00.000Z",
         descriptor: RUNTIME_DESCRIPTORS_BY_KIND.codex,
       };
@@ -92,11 +92,14 @@ describe("agentAssets profile isolation", () => {
         resolveMcpServerConfig: () => Effect.die("unused"),
         readRuntimeVersion: () => "1.0.0",
         createController,
-        readEnv: () => ({ HOME: homeDir }),
       });
 
       const prepared = await Effect.runPromise(
-        prepare(codexRuntime, { profile, loginFolder: workCodexHome }),
+        prepare(codexRuntime, {
+          profile,
+          loginFolder: workCodexHome,
+          profileEnv: { HOME: homeDir, CODEX_HOME: workCodexHome },
+        }),
       );
       const listed = await Effect.runPromise(
         prepared.adapter.agentAssets.list({ homeDir, repoRoot: null }),

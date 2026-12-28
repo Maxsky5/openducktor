@@ -540,10 +540,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
 
   test("aborts pending questions before closing a runtime session", async () => {
     const store = createClaudeAgentSdkSessionStore();
-    let resolveAbort!: (value: string) => void;
-    const aborted = new Promise<string>((resolve) => {
-      resolveAbort = resolve;
-    });
+    const { promise: aborted, resolve: resolveAbort } = Promise.withResolvers<string>();
     const session = createSession({
       activeSdkUserTurnCount: 1,
       activity: "running",

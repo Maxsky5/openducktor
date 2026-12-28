@@ -281,7 +281,7 @@ export const createAgentSessionLiveStateService = ({
   ) =>
     Effect.gen(function* () {
       const adapter = engagement.trackControls(
-        yield* adapterRegistry.resolveControlForScope({ ...scope, runtimeProfileId }),
+        yield* adapterRegistry.resolveForScope({ ...scope, runtimeProfileId }),
       );
       const result = yield* control(adapter);
       // A committed native change stays valid when the runtime detaches right after it.

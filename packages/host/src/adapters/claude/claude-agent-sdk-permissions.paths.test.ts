@@ -110,10 +110,7 @@ describe("Claude permission path routing", () => {
 
   test("routes Claude file paths through the session worktree", async () => {
     const events: AgentEvent[] = [];
-    let notifyApproval!: () => void;
-    const approvalPublished = new Promise<void>((resolve) => {
-      notifyApproval = resolve;
-    });
+    const { promise: approvalPublished, resolve: notifyApproval } = Promise.withResolvers<void>();
     const { canUseTool, session } = createClaudePermissionHarness(
       worktreeSession("/repo/fairnest", "/repo/fairnest-task-worktree"),
       {
@@ -148,10 +145,7 @@ describe("Claude permission path routing", () => {
   });
 
   test("preserves paths already rooted in a nested session worktree", async () => {
-    let notifyApproval!: () => void;
-    const approvalPublished = new Promise<void>((resolve) => {
-      notifyApproval = resolve;
-    });
+    const { promise: approvalPublished, resolve: notifyApproval } = Promise.withResolvers<void>();
     const { canUseTool, session } = createClaudePermissionHarness(
       worktreeSession("/repo/fairnest", "/repo/fairnest/.worktrees/task"),
       {

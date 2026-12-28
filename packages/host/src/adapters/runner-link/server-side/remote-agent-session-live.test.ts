@@ -103,7 +103,6 @@ const remoteLive = async ({
     sessionImport: unexpectedSessionImport,
     textGeneration: unexpectedTextGeneration,
     agentAssets: unexpectedAgentAssets(),
-    supportsSessionControl: true,
     beginGeneratedImageBatch: unexpected("beginGeneratedImageBatch"),
     releaseGeneratedImageBatch: unexpected("releaseGeneratedImageBatch"),
     describeGeneratedImages: unexpected("describeGeneratedImages"),

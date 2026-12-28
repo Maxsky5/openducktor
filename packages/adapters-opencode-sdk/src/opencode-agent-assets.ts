@@ -27,18 +27,16 @@ type OpenCodePolicyRule = {
   readonly effect: string;
 };
 
-export type OpenCodeConfigSource =
-  | {
-      readonly kind: "document";
-      readonly path: string | null;
-      readonly servers: ReadonlyArray<{ readonly name: string; readonly disabled: boolean }>;
-      /**
-       * The policy rules of the document in the order that OpenCode applies them in one document:
-       * `experimental.policies` before the top-level `policies`.
-       */
-      readonly policies: ReadonlyArray<OpenCodePolicyRule>;
-    }
-  | { readonly kind: "directory"; readonly path: string };
+/** A config document that OpenCode loads. */
+export type OpenCodeConfigSource = {
+  readonly path: string | null;
+  readonly servers: ReadonlyArray<{ readonly name: string; readonly disabled: boolean }>;
+  /**
+   * The policy rules of the document in the order that OpenCode applies them in one document:
+   * `experimental.policies` before the top-level `policies`.
+   */
+  readonly policies: ReadonlyArray<OpenCodePolicyRule>;
+};
 
 type OpenCodeMcpSignInResult =
   | { readonly outcome: "completed" }
@@ -52,7 +50,7 @@ type OpenCodeMcpSignIn = {
 export type OpenCodeAgentAssets = {
   listAgents(directory: string): Promise<OpenCodeAssetAgent[]>;
   listSkills(directory: string): Promise<OpenCodeAssetSkill[]>;
-  /** The config sources of a directory, in the order that OpenCode loads them. */
+  /** The config documents of a directory, in the order that OpenCode loads them. */
   listConfigSources(directory: string): Promise<OpenCodeConfigSource[]>;
   readMcpServers(directory: string, deadline: number): Promise<OpenCodeAssetMcpServer[]>;
   startMcpSignIn(directory: string, serverName: string): Promise<OpenCodeMcpSignIn>;
@@ -143,21 +141,22 @@ export const createOpenCodeAgentAssets = (
       }),
     listConfigSources: (directory) =>
       requester.request(identity(directory), "read config", async () =>
-        (await client.config.get(location(directory))).map((entry): OpenCodeConfigSource =>
+        (await client.config.get(location(directory))).flatMap((entry): OpenCodeConfigSource[] =>
           entry.type === "document"
-            ? {
-                kind: "document",
-                path: entry.path ?? null,
-                servers: Object.entries(entry.info.mcp?.servers ?? {}).map(([name, server]) => ({
-                  name,
-                  disabled: server.disabled === true,
-                })),
-                policies: [
-                  ...(entry.info.experimental?.policies ?? []),
-                  ...(entry.info.policies ?? []),
-                ].map(({ action, resource, effect }) => ({ action, resource, effect })),
-              }
-            : { kind: "directory", path: entry.path },
+            ? [
+                {
+                  path: entry.path ?? null,
+                  servers: Object.entries(entry.info.mcp?.servers ?? {}).map(([name, server]) => ({
+                    name,
+                    disabled: server.disabled === true,
+                  })),
+                  policies: [
+                    ...(entry.info.experimental?.policies ?? []),
+                    ...(entry.info.policies ?? []),
+                  ].map(({ action, resource, effect }) => ({ action, resource, effect })),
+                },
+              ]
+            : [],
         ),
       ),
     readMcpServers: (directory, deadline) =>

@@ -210,13 +210,9 @@ export const storesOf = (
   locations: AgentAssetLocations,
   runtimeKind: RuntimeKind,
   kind?: AgentAssetKind,
-  level?: AgentAssetLevel,
 ): ReadonlyArray<AgentAssetStore> =>
   locations.stores.filter(
-    (store) =>
-      store.readers.includes(runtimeKind) &&
-      (kind === undefined || store.kind === kind) &&
-      (level === undefined || store.level === level),
+    (store) => store.readers.includes(runtimeKind) && (kind === undefined || store.kind === kind),
   );
 
 const buildSameStoresOnce = (

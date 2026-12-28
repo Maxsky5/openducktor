@@ -1,4 +1,4 @@
-import { liveSessionRefKey } from "./live-session-ref";
+import { liveSessionRefKey } from "../../application/agent-sessions/live-session-ref";
 import { createOrderedLiveChangeQueue } from "./ordered-live-change-queue";
 import { upsertLiveSessionSnapshots } from "./live-session-snapshot-upserts";
 import { baselineLiveSessionChanges } from "../../application/agent-sessions/baseline-live-session-changes";
@@ -186,15 +186,6 @@ export const createCodexLiveSessionProjection = ({
 
   const parseMutation = (mutation: CodexLiveSessionMutation) =>
     Effect.gen(function* () {
-      if (mutation.runtimeId !== runtime.runtimeId) {
-        return yield* Effect.fail(
-          new HostValidationError({
-            field: "runtimeId",
-            message: `Codex mutation for runtime '${mutation.runtimeId}' cannot update runtime '${runtime.runtimeId}'.`,
-            details: { runtimeId: runtime.runtimeId, mutationRuntimeId: mutation.runtimeId },
-          }),
-        );
-      }
       const snapshots = yield* parseSnapshots(mutation.snapshots);
       const removedRefs =
         mutation.snapshotMode === "delta"
@@ -247,18 +238,11 @@ export const createCodexLiveSessionProjection = ({
     applyMutation,
     enqueueMutation: queue.enqueue,
     /** Lists the live sessions of every repository on this runtime. */
-    listSnapshots: () =>
-      Effect.forEach([...snapshotsByRef.values()], (snapshot) =>
-        parseProjectionValue(
-          agentSessionLiveSnapshotSchema,
-          snapshot,
-          "codex-live-session.clone-snapshot",
-        ),
-      ),
+    listSnapshots: () => Effect.sync(() => [...snapshotsByRef.values()]),
     readSnapshot: (ref: AgentSessionLiveRef) => {
       const snapshot = snapshotsByRef.get(liveSessionRefKey(ref));
       return Effect.succeed(
-        snapshot && refsEqual(snapshot.ref, ref)
+        snapshot
           ? ({ type: "live", session: snapshot } as const)
           : ({ type: "missing", ref } as const),
       );
@@ -283,6 +267,3 @@ export const createCodexLiveSessionProjection = ({
       }),
   };
 };
-
-const refsEqual = (left: AgentSessionLiveRef, right: AgentSessionLiveRef): boolean =>
-  liveSessionRefKey(left) === liveSessionRefKey(right);

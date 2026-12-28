@@ -1,13 +1,9 @@
-import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
-import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
-import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
-import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
+import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
 import { describe, expect, test } from "bun:test";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import { Cause, Effect, Exit } from "effect";
 import { HostDependencyError, HostOperationError } from "../../effect/host-errors";
-import type { AgentSessionLiveAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import {
   RuntimeExecutableIncompatibleError,
   type RuntimeExecutableProbePort,
@@ -113,29 +109,10 @@ const createLiveSessionDependencies = ({
   const calls = { discarded: 0, forwarded: 0, registered: 0, released: 0 };
   const executablePaths: string[] = [];
   let remainingReleaseFailures = releaseFailures;
-  const adapter: AgentSessionLiveAdapterPort = {
-    queries: unexpectedRuntimeQueries,
-    sessionImport: unexpectedSessionImport,
-    textGeneration: unexpectedTextGeneration,
-    agentAssets: unexpectedAgentAssets(),
-    supportsSessionControl: false,
-    beginGeneratedImageBatch: () => Effect.die(new Error("Unexpected beginGeneratedImageBatch")),
-    releaseGeneratedImageBatch: () =>
-      Effect.die(new Error("Unexpected releaseGeneratedImageBatch")),
-    describeGeneratedImages: () => Effect.die(new Error("Unexpected describeGeneratedImages")),
-    resolveGeneratedImageSource: () => Effect.die(new Error("Unexpected generated image read")),
-    binding: new AgentSessionLiveRegistration(
-      { runtimeId: "runtime-1", runtimeKind: "claude", runtimeProfileId: "claude" },
-      (mutation) => Effect.map(mutation, ({ value }) => value),
-    ),
-    listSnapshots: () => Effect.succeed([]),
-    readSnapshot: () => Effect.die("unused"),
-    loadContext: () => Effect.die("unused"),
-    resolvePendingApproval: () => Effect.die(new Error("unexpected pending approval resolution")),
-    replyApproval: () => Effect.die("unused"),
-    replyQuestion: () => Effect.die("unused"),
-    releaseRuntime: () => Effect.succeed([]),
-  };
+  const adapter = createAgentSessionRuntimeAdapterTestDouble(
+    { runtimeId: "runtime-1", runtimeKind: "claude", runtimeProfileId: "claude" },
+    {},
+  );
   const liveSessionLifecycle: RuntimeLiveSessionLifecyclePort = {
     registerRuntimeAdapter: () =>
       Effect.sync(() => {

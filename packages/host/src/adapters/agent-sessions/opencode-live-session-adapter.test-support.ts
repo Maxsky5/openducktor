@@ -5,15 +5,14 @@ import {
 } from "./opencode-live-session-adapter";
 import { createWorkflowDesignerApprovalLedger } from "../../application/mcp/workflows/designer-approval-ledger";
 import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
+import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 
-export const testAgentAssets = () => unexpectedAgentAssets();
 import { unexpectedNativeSessionImport } from "../../test-support/session-import-test-doubles";
 import { unexpectedNativeRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
 import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
 import type {
   OpencodeNativeApprovalReply,
   OpencodeNativeQuestionReply,
-  OpencodeRuntimeSnapshotFailure,
   OpencodeRuntimeSnapshotSource,
   OpencodeSessionRuntimeConnection,
   OpencodeSessionRuntimeSignal,
@@ -71,53 +70,27 @@ export const controlSummary = {
 
 export const acceptedMessageText = "Hello";
 
+type ControlMethods = {
+  start: "startSession";
+  resume: "resumeSession";
+  continue: "continueInterruptedTurn";
+  fork: "forkSession";
+  send: "sendUserMessage";
+  model: "updateSessionModel";
+  title: "updateSessionTitle";
+  stop: "stopSession";
+  stopTask: "stopBackgroundTask";
+  release: "releaseSession";
+  goal: "controlGoal";
+  generate: "generateText";
+};
+
 type ControlCall = {
-  [
-    Operation in
-      | "start"
-      | "resume"
-      | "continue"
-      | "fork"
-      | "send"
-      | "model"
-      | "title"
-      | "stop"
-      | "stopTask"
-      | "release"
-      | "goal"
-      | "generate"
-  ]: {
+  [Operation in keyof ControlMethods]: {
     operation: Operation;
-    input: Parameters<
-      OpencodeSessionRuntimeConnection[{
-        start: "startSession";
-        resume: "resumeSession";
-        continue: "continueInterruptedTurn";
-        fork: "forkSession";
-        send: "sendUserMessage";
-        model: "updateSessionModel";
-        title: "updateSessionTitle";
-        stop: "stopSession";
-        stopTask: "stopBackgroundTask";
-        release: "releaseSession";
-        goal: "controlGoal";
-        generate: "generateText";
-      }[Operation]]
-    >[0];
+    input: Parameters<OpencodeSessionRuntimeConnection[ControlMethods[Operation]]>[0];
   };
-}[
-  | "start"
-  | "resume"
-  | "continue"
-  | "fork"
-  | "send"
-  | "model"
-  | "title"
-  | "stop"
-  | "stopTask"
-  | "release"
-  | "goal"
-  | "generate"];
+}[keyof ControlMethods];
 
 type RuntimeHarness = {
   readonly prepareRuntime: PrepareOpencodeSessionRuntime;
@@ -138,7 +111,6 @@ export const createRuntimeHarness = (
     readonly onContinueInterruptedTurn?: () => void;
     readonly sendUserMessageBarrier?: Promise<void>;
     readonly onSendUserMessage?: () => void;
-    readonly sessionFailures?: OpencodeRuntimeSnapshotFailure[];
     readonly stopBackgroundTaskError?: Error;
     readonly sessionSources?: OpencodeRuntimeSnapshotSource[];
     readonly readSessionSources?: OpencodeSessionRuntimeConnection["readSessionSources"];
@@ -181,10 +153,7 @@ export const createRuntimeHarness = (
       if (options.readSessionSources) {
         return options.readSessionSources(workspace, roots);
       }
-      return {
-        sources: options.sessionSources ?? [],
-        failures: options.sessionFailures ?? [],
-      };
+      return { sources: options.sessionSources ?? [], failures: [] };
     },
     loadContextUsage: async (input) => {
       contextLoadCalls.push(input.externalSessionId);
@@ -339,7 +308,7 @@ export const createTestOpenCodeLiveSessionAdapterPreparer = ({
   const prepare = createOpenCodeLiveSessionAdapterPreparer({
     ...options,
     designerApprovals,
-    createAgentAssets: testAgentAssets,
+    createAgentAssets: unexpectedAgentAssets,
   });
   return (runtime: RuntimeInstanceSummary, observer = ignoreObservationLoss) =>
     prepare(runtime, observer, {
@@ -347,4 +316,25 @@ export const createTestOpenCodeLiveSessionAdapterPreparer = ({
       endpoint: runtime.runtimeRoute.type === "local_http" ? runtime.runtimeRoute.endpoint : "",
       authentication: { type: "basic", username: "opencode", password: "test-only" },
     });
+};
+
+/** Prepares the adapter of `runtime` with the built-in roles. `changes` receives its changes. */
+export const prepareTestAdapter = (
+  prepareRuntime: PrepareOpencodeSessionRuntime,
+  changes: AgentSessionLiveAdapterChange[] = [],
+) =>
+  Effect.runPromise(
+    createTestOpenCodeLiveSessionAdapterPreparer({
+      resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+      liveSessionLifecycle: createLifecycle(changes),
+      prepareRuntime,
+    })(runtime),
+  );
+
+/** Prepares an adapter that already forwards the events of its harness. */
+export const prepareAdapter = async (harness = createRuntimeHarness()) => {
+  const changes: AgentSessionLiveAdapterChange[] = [];
+  const { adapter, startForwarding } = await prepareTestAdapter(harness.prepareRuntime, changes);
+  await Effect.runPromise(startForwarding());
+  return { adapter, harness, changes };
 };

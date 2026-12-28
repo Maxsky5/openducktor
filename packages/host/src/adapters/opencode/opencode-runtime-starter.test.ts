@@ -1,7 +1,4 @@
-import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
-import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
-import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
-import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
+import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
@@ -12,7 +9,6 @@ import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { HostOperationError } from "../../effect/host-errors";
 import { terminateProcessTree } from "../../infrastructure/process/process-tree";
-import type { AgentSessionLiveAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
 import type { RuntimeStartInput } from "../../ports/runtime-registry-port";
 import type { SystemCommandPort } from "../../ports/system-command-port";
@@ -342,32 +338,15 @@ const crashFakeRuntime = async (connection: OpenCodeRuntimeConnection) => {
   expect(result.ok).toBe(true);
 };
 
-const createLiveAdapter = (runtime: RuntimeInstanceSummary): AgentSessionLiveAdapterPort => ({
-  queries: unexpectedRuntimeQueries,
-  sessionImport: unexpectedSessionImport,
-  textGeneration: unexpectedTextGeneration,
-  agentAssets: unexpectedAgentAssets(),
-  supportsSessionControl: false,
-  beginGeneratedImageBatch: () => Effect.die(new Error("Unexpected beginGeneratedImageBatch")),
-  releaseGeneratedImageBatch: () => Effect.die(new Error("Unexpected releaseGeneratedImageBatch")),
-  describeGeneratedImages: () => Effect.die(new Error("Unexpected describeGeneratedImages")),
-  resolveGeneratedImageSource: () => Effect.die(new Error("Unexpected generated image read")),
-  binding: new AgentSessionLiveRegistration(
+const createLiveAdapter = (runtime: RuntimeInstanceSummary) =>
+  createAgentSessionRuntimeAdapterTestDouble(
     {
       runtimeId: runtime.runtimeId,
       runtimeKind: runtime.kind,
       runtimeProfileId: runtime.runtimeProfileId ?? runtime.kind,
     },
-    (mutation) => Effect.map(mutation, ({ value }) => value),
-  ),
-  listSnapshots: () => Effect.succeed([]),
-  readSnapshot: (ref) => Effect.succeed({ type: "missing", ref }),
-  loadContext: () => Effect.succeed(null),
-  resolvePendingApproval: () => Effect.die(new Error("unexpected pending approval resolution")),
-  replyApproval: () => Effect.void,
-  replyQuestion: () => Effect.void,
-  releaseRuntime: () => Effect.succeed([]),
-});
+    {},
+  );
 
 describe("createOpenCodeRuntimeStarter", () => {
   test("starts one shared OpenCode runtime without workspace binding and stops it", async () => {

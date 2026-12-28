@@ -1,4 +1,4 @@
-import { liveSessionRefKey } from "./live-session-ref";
+import { liveSessionRefKey } from "../../application/agent-sessions/live-session-ref";
 import { agentSessionTranscriptEventSchema } from "@openducktor/contracts";
 import { toClientRepositoryScope } from "@openducktor/core";
 import { baselineLiveSessionChanges } from "../../application/agent-sessions/baseline-live-session-changes";

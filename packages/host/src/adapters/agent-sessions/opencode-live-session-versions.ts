@@ -1,4 +1,4 @@
-import { liveSessionRefKey } from "./live-session-ref";
+import { liveSessionRefKey } from "../../application/agent-sessions/live-session-ref";
 import type { AgentSessionLiveRef } from "@openducktor/contracts";
 
 /** The session versions when a runtime read starts. */

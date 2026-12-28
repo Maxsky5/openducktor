@@ -17,3 +17,8 @@ export const liveSessionRefKey = (ref: AgentSessionLiveRef): string =>
     ref.workingDirectory,
     ref.externalSessionId,
   ].join("\u0000");
+
+export const liveSessionRefsEqual = (
+  left: AgentSessionLiveRef,
+  right: AgentSessionLiveRef,
+): boolean => liveSessionRefKey(left) === liveSessionRefKey(right);

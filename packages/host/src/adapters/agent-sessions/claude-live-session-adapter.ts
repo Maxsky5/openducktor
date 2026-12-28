@@ -35,23 +35,19 @@ import type {
   AgentSessionLiveAdapterMutation,
   AgentSessionRuntimeAdapterPort,
 } from "../../ports/agent-session-live-adapter-port";
+import type { PreparedRuntimeLiveSessionAdapter } from "../../ports/runtime-live-session-lifecycle-port";
 import { createClaudeMessageControls } from "./claude-live-session-message-controls";
 import { beginClaudeGoalRestore } from "../claude/claude-agent-sdk-goals";
 import type { ClaudeLiveEvent, ClaudeSessionContext } from "../claude/claude-agent-sdk-types";
 import type {
   ClaudeRuntimeSessionAdapterPreparer,
   CreateClaudeLiveSessionAdapterPreparerInput,
-  PreparedClaudeLiveSessionAdapter,
 } from "./claude-live-session-adapter-contract";
-import {
-  createClaudeControlRunner,
-  createClaudeProjectionFailureReporter,
-} from "./claude-live-session-control-runner";
+import { createClaudeControlRunner } from "./claude-live-session-control-runner";
 import { createClaudeLiveSessionEventCoordinator } from "./claude-live-session-event-coordinator";
 import {
   requireClaudePolicy,
   stopClaudeBackgroundTask,
-  toClaudeContinueInput,
   toClaudeForkInput,
   toClaudeLoadContextInput,
   toClaudeReplyApprovalInput,
@@ -67,14 +63,10 @@ import {
   requireClaudeHostServiceRuntime,
   createClaudeRequiredSession,
 } from "./claude-live-session-runtime-guards";
-import { toLiveSessionRef } from "./live-session-ref";
+import { toLiveSessionRef } from "../../application/agent-sessions/live-session-ref";
 import { runnerWorkspaceScopeOf } from "../../application/agent-sessions/runner-workspace-scope";
 
 export { createClaudeAgentSdkEventHub } from "./claude-live-session-event-hub";
-export type {
-  ClaudeRuntimeSessionAdapterPreparer,
-  CreateClaudeLiveSessionAdapterPreparerInput,
-} from "./claude-live-session-adapter-contract";
 
 export const createClaudeLiveSessionAdapterPreparer =
   ({
@@ -186,7 +178,6 @@ export const createClaudeLiveSessionAdapterPreparer =
         removeSession: state.removeSession,
         commit,
         applyControlSummary: state.applyControlSummary,
-        reportProjectionFailure: createClaudeProjectionFailureReporter({ commit }),
       });
       const { runSummary, runTitleUpdate, runClosure } = controls;
 
@@ -232,7 +223,6 @@ export const createClaudeLiveSessionAdapterPreparer =
         queries: createClaudeRuntimeQueryAdapter(service),
         ...unsupportedGeneratedImageOperations,
         resolveGeneratedImageSource: unsupportedGeneratedImageSource,
-        supportsSessionControl: true,
         sideChatFork: (source) => {
           if (source.lastCompleted) return Effect.succeed({ forkPoint: source.lastCompleted });
           if (!source.active) return Effect.succeed({});
@@ -382,7 +372,7 @@ export const createClaudeLiveSessionAdapterPreparer =
                     service
                       .continueInterruptedTurn(
                         {
-                          ...toClaudeContinueInput(input),
+                          ...toClaudeResumeInput(input),
                           ...workStartOptionsOf(input),
                         },
                         runtime.runtimeId,
@@ -496,5 +486,5 @@ export const createClaudeLiveSessionAdapterPreparer =
         adapter,
         startForwarding: eventCoordinator.startForwarding,
         discard: () => adapter.releaseRuntime().pipe(Effect.asVoid),
-      } satisfies PreparedClaudeLiveSessionAdapter;
+      } satisfies PreparedRuntimeLiveSessionAdapter;
     });

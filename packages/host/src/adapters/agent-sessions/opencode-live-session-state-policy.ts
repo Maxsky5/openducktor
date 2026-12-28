@@ -1,4 +1,8 @@
-import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
+import {
+  liveSessionRefKey,
+  liveSessionRefsEqual,
+  toLiveSessionRef,
+} from "../../application/agent-sessions/live-session-ref";
 import {
   type AgentSessionActivity,
   type RuntimeSessionScope,
@@ -10,7 +14,6 @@ import type { AgentEvent } from "@openducktor/core";
 import type { z } from "zod";
 import { HostValidationError } from "../../effect/host-errors";
 import type { OpenCodeEarlyContext } from "./opencode-live-session-early-context";
-import { refsEqual } from "./opencode-live-session-normalization";
 
 export type OpenCodeLiveSession = {
   snapshot: AgentSessionLiveSnapshot;
@@ -26,7 +29,7 @@ export const requireOpenCodeLiveSession = (
   ref: AgentSessionLiveRef,
 ): OpenCodeLiveSession => {
   const session = sessionsByRef.get(liveSessionRefKey(ref));
-  if (!session || !refsEqual(session.snapshot.ref, ref)) {
+  if (!session) {
     throw new HostValidationError({
       field: "sessionRef",
       message: `OpenCode session '${ref.externalSessionId}' does not belong to runtime '${runtimeId}' with the supplied reference.`,
@@ -122,7 +125,7 @@ export const openCodeSessionTreeRefs = (
     for (const session of all)
       if (
         session.snapshot.parentExternalSessionId === parent.externalSessionId &&
-        !refs.some((candidate) => refsEqual(candidate, session.snapshot.ref))
+        !refs.some((candidate) => liveSessionRefsEqual(candidate, session.snapshot.ref))
       )
         refs.push(toLiveSessionRef(session.snapshot.ref));
   }

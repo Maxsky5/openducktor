@@ -1,5 +1,5 @@
 import type { AgentSessionContextUsage, AgentSessionLiveRef } from "@openducktor/contracts";
-import { liveSessionRefKey } from "./live-session-ref";
+import { liveSessionRefKey } from "../../application/agent-sessions/live-session-ref";
 
 export type OpenCodeEarlyContext = ReturnType<typeof createOpenCodeEarlyContext>;
 

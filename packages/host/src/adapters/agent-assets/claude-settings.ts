@@ -37,13 +37,12 @@ export const claudeToggleFile = (
 ): string | null => (level === "repository" ? paths.local : paths.user);
 
 export type SettingsFile = {
-  readonly label: "user" | "project" | "local";
   readonly path: string;
   readonly json: JsonObject;
 };
 
-export const readSettingsFile = (label: SettingsFile["label"], path: string) =>
-  readJsonSettings(path).pipe(Effect.map((json): SettingsFile => ({ label, path, json })));
+export const readSettingsFile = (path: string) =>
+  readJsonSettings(path).pipe(Effect.map((json): SettingsFile => ({ path, json })));
 
 export const stringList = (value: NativeValue | undefined): string[] => strings.parse(value);
 
@@ -184,35 +183,13 @@ export const withClaudeOffStateCleared = (
             concurrency: "unbounded",
           });
           if (lists.flat().some((other) => other.name === entry.name)) return;
-          const file = yield* readSettingsFile("user", path);
+          const file = yield* readSettingsFile(path);
           if (!decide([file], store.kind, entry.name)?.off) return;
           yield* writeClaudeToggle(path, store.root, { kind: store.kind, name: entry.name }, true);
         }),
       ),
     ),
 });
-
-const claudeNonFileSourceLabel = (source: AgentAssetSource): string | null => {
-  switch (source) {
-    case "cloud_connector":
-      return "Claude cloud connector";
-    case "managed":
-      return "Claude managed";
-    case "plugin":
-      return "Claude plugin";
-    case "bundled":
-      return "Claude bundled";
-    default:
-      return null;
-  }
-};
-
-const claudeNonFileLockedReason = (source: AgentAssetSource): string => {
-  const label = claudeNonFileSourceLabel(source);
-  return label
-    ? `${label} MCP servers cannot be toggled per session.`
-    : "This Claude MCP server cannot be toggled per session.";
-};
 
 export const decideClaudeSessionMcpOverride = (
   settings: {
@@ -221,13 +198,6 @@ export const decideClaudeSessionMcpOverride = (
   },
   record: AgentAssetRecord,
 ): SessionMcpOverrideDecision => {
-  if (record.origin !== "file") {
-    return {
-      lockedReason: claudeNonFileLockedReason(record.source),
-      settingsAction: null,
-      definition: null,
-    };
-  }
   const decision = decideMcp(settings.files, record.name, record.source);
   if (decision?.kind === "denied") {
     const lockedReason =
@@ -245,7 +215,8 @@ export const decideClaudeSessionMcpOverride = (
     };
   }
   if (decision?.kind === "disabled_mcpjson") {
-    return { lockedReason: null, settingsAction: null, definition: record.entry.rawEntry ?? null };
+    const definition = record.origin === "file" ? (record.entry.rawEntry ?? null) : null;
+    return { lockedReason: null, settingsAction: null, definition };
   }
   return { lockedReason: null, settingsAction: null, definition: null };
 };

@@ -1,13 +1,8 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
-import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
-import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
-import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
-import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
+import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import { describe, expect, test } from "bun:test";
 import type { RuntimeKind } from "@openducktor/contracts";
 import { Effect } from "effect";
-import type { AgentSessionLiveAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import { createLiveSessionAdapterRegistry } from "./live-session-adapter-registry";
 
 const codexRepoScope = {
@@ -20,28 +15,7 @@ const adapter = (
   runtimeId: string,
   runtimeKind: RuntimeKind = "codex",
   runtimeProfileId: string = runtimeKind,
-): AgentSessionLiveAdapterPort => ({
-  queries: unexpectedRuntimeQueries,
-  sessionImport: unexpectedSessionImport,
-  textGeneration: unexpectedTextGeneration,
-  agentAssets: unexpectedAgentAssets(),
-  supportsSessionControl: false,
-  beginGeneratedImageBatch: () => Effect.die(new Error("Unexpected beginGeneratedImageBatch")),
-  releaseGeneratedImageBatch: () => Effect.die(new Error("Unexpected releaseGeneratedImageBatch")),
-  describeGeneratedImages: () => Effect.die(new Error("Unexpected describeGeneratedImages")),
-  resolveGeneratedImageSource: () => Effect.die(new Error("Unexpected generated image read")),
-  binding: new AgentSessionLiveRegistration(
-    { runtimeId, runtimeKind, runtimeProfileId },
-    (mutation) => Effect.map(mutation, ({ value }) => value),
-  ),
-  listSnapshots: () => Effect.succeed([]),
-  readSnapshot: (candidate) => Effect.succeed({ type: "missing", ref: candidate }),
-  loadContext: () => Effect.succeed(null),
-  resolvePendingApproval: () => Effect.die(new Error("unexpected pending approval resolution")),
-  replyApproval: () => Effect.void,
-  replyQuestion: () => Effect.void,
-  releaseRuntime: () => Effect.succeed([]),
-});
+) => createAgentSessionRuntimeAdapterTestDouble({ runtimeId, runtimeKind, runtimeProfileId }, {});
 
 describe("createLiveSessionAdapterRegistry", () => {
   test("removes only the requested runtime", async () => {
@@ -53,20 +27,6 @@ describe("createLiveSessionAdapterRegistry", () => {
 
     await expect(Effect.runPromise(registry.remove("runtime-1"))).resolves.toBe(first);
     expect(registry.list()).toEqual([second]);
-  });
-
-  test("fails session-control resolution when a live-only adapter is registered", async () => {
-    const registry = createLiveSessionAdapterRegistry();
-    await Effect.runPromise(registry.register(adapter("runtime-1")));
-
-    await expect(
-      Effect.runPromise(
-        registry.resolveControlForScope({
-          ...codexRepoScope,
-          runtimeProfileId: "codex",
-        }),
-      ),
-    ).rejects.toThrow("does not provide session control");
   });
 
   test("resolves the shared adapter of a kind for every repository", async () => {

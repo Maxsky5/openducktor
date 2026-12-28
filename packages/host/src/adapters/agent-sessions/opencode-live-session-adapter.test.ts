@@ -1,11 +1,7 @@
+import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { unbatchedPublications } from "../../test-support/live-publication-test-double";
-import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
-import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
-import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
-import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
 import { describe, expect, test } from "bun:test";
 import { OpenCodeOperationError } from "@openducktor/adapters-opencode-sdk";
 import { AgentSessionMessageRefusedError } from "@openducktor/core";
@@ -26,20 +22,50 @@ import { agentSessionLiveEnvelopeSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { toAgentSessionLiveEnvelope } from "../../application/agent-sessions/agent-session-live-envelope";
 import { createAgentSessionLiveStateService } from "../../application/agent-sessions/agent-session-live-state-service";
-import type {
-  AgentSessionLiveAdapterChange,
-  AgentSessionLiveAdapterPort,
-} from "../../ports/agent-session-live-adapter-port";
+import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-live-adapter-port";
 import { createLiveSessionAdapterRegistry } from "./live-session-adapter-registry";
 import { createTestOpenCodeLiveSessionAdapterPreparer as createOpenCodeLiveSessionAdapterPreparer } from "./opencode-live-session-adapter.test-support";
 import {
   createLifecycle,
   createRuntimeHarness,
+  prepareTestAdapter,
   ref,
   runtime,
   ignoreObservationLoss,
 } from "./opencode-live-session-adapter.test-support";
 import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
+
+/** A running session source of a repository chat. */
+const sourceOf = (
+  sessionRef: AgentSessionLiveRef,
+  overrides: Partial<OpencodeRuntimeSnapshotSource> = {},
+): OpencodeRuntimeSnapshotSource => ({
+  ...sessionRef,
+  sessionAssociation: { kind: "repository", workspaceId: "repo" },
+  title: `Known ${sessionRef.externalSessionId}`,
+  startedAt: "2026-07-16T10:00:00.000Z",
+  runtimeActivity: "running",
+  pendingApprovals: [],
+  pendingQuestions: [],
+  ...overrides,
+});
+
+const emitApproval = (
+  harness: ReturnType<typeof createRuntimeHarness>,
+  externalSessionId = "session-1",
+) =>
+  harness.emit({
+    type: "session_event",
+    externalSessionId,
+    event: {
+      type: "approval_required",
+      externalSessionId,
+      timestamp: "2026-07-16T10:02:00.000Z",
+      requestId: "permission-1",
+      requestType: "file_change",
+      title: "Edit a file",
+    },
+  });
 
 describe("createOpenCodeLiveSessionAdapterPreparer", () => {
   test("returns the native model choice from reattachment through the host contract", async () => {
@@ -194,13 +220,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
         sendUserMessageBarrier: send.promise,
         onSendUserMessage: () => send.reject(error),
       });
-      const prepared = await Effect.runPromise(
-        createOpenCodeLiveSessionAdapterPreparer({
-          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-          liveSessionLifecycle: createLifecycle([]),
-          prepareRuntime: harness.prepareRuntime,
-        })(runtime, ignoreObservationLoss),
-      );
+      const prepared = await prepareTestAdapter(harness.prepareRuntime);
       try {
         const result = await Effect.runPromise(
           Effect.result(
@@ -325,13 +345,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
   test("replays completed subagent history without settling current live work", async () => {
     const harness = createRuntimeHarness();
     const changes: AgentSessionLiveAdapterChange[] = [];
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle(changes),
-        prepareRuntime: harness.prepareRuntime,
-      })(runtime),
-    );
+    const prepared = await prepareTestAdapter(harness.prepareRuntime, changes);
     const event = {
       type: "assistant_part" as const,
       externalSessionId: ref.externalSessionId,
@@ -402,18 +416,10 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
   for (const operation of ["stopSession", "releaseSession"] as const) {
     test(`starts native ${operation} while a root snapshot read is pending`, async () => {
       const harness = createRuntimeHarness();
-      let markReadStarted: () => void = () => undefined;
-      let finishRead: () => void = () => undefined;
-      let markControlStarted: () => void = () => undefined;
-      const readStarted = new Promise<void>((resolve) => {
-        markReadStarted = resolve;
-      });
-      const readGate = new Promise<void>((resolve) => {
-        finishRead = resolve;
-      });
-      const controlStarted = new Promise<void>((resolve) => {
-        markControlStarted = resolve;
-      });
+      const { promise: readStarted, resolve: markReadStarted } = Promise.withResolvers<void>();
+      const { promise: readGate, resolve: finishRead } = Promise.withResolvers<void>();
+      const { promise: controlStarted, resolve: markControlStarted } =
+        Promise.withResolvers<void>();
       const prepareRuntime: PrepareOpencodeSessionRuntime = async (input) => {
         const native = await harness.prepareRuntime(input);
         return {
@@ -432,13 +438,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
           },
         };
       };
-      const prepared = await Effect.runPromise(
-        createOpenCodeLiveSessionAdapterPreparer({
-          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-          liveSessionLifecycle: createLifecycle([]),
-          prepareRuntime,
-        })(runtime),
-      );
+      const prepared = await prepareTestAdapter(prepareRuntime);
       if (!prepared.adapter.refreshSnapshots) throw new Error("Expected snapshot support");
       const refresh = Effect.runPromise(
         prepared.adapter.refreshSnapshots(
@@ -463,14 +463,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
   }
   test("cancels native reads before waiting for a runtime snapshot lane on release", async () => {
     const harness = createRuntimeHarness();
-    let markReadStarted: () => void = () => undefined;
-    let finishRead: () => void = () => undefined;
-    const readStarted = new Promise<void>((resolve) => {
-      markReadStarted = resolve;
-    });
-    const readGate = new Promise<void>((resolve) => {
-      finishRead = resolve;
-    });
+    const { promise: readStarted, resolve: markReadStarted } = Promise.withResolvers<void>();
+    const { promise: readGate, resolve: finishRead } = Promise.withResolvers<void>();
     const prepareRuntime: PrepareOpencodeSessionRuntime = async (input) => {
       const native = await harness.prepareRuntime(input);
       return {
@@ -489,13 +483,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
         },
       };
     };
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle([]),
-        prepareRuntime,
-      })(runtime),
-    );
+    const prepared = await prepareTestAdapter(prepareRuntime);
     if (!prepared.adapter.refreshSnapshots) throw new Error("Expected snapshot support");
     const refresh = Effect.runPromise(
       prepared.adapter.refreshSnapshots(
@@ -518,17 +506,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     const changes: AgentSessionLiveAdapterChange[] = [];
     const harness = createRuntimeHarness({
       sessionSources: [
-        {
-          externalSessionId: ref.externalSessionId,
-          runnerId: ref.runnerId,
-          workspaceId: ref.workspaceId,
-          workingDirectory: ref.workingDirectory,
-          sessionAssociation: { kind: "repository", workspaceId: "repo" },
-          title: "Linked conversation",
-          startedAt: "2026-07-16T10:00:00.000Z",
+        sourceOf(ref, {
           runtimeActivity: "idle",
-          pendingApprovals: [],
-          pendingQuestions: [],
           queuedMessages: [
             {
               type: "user_message",
@@ -540,16 +519,10 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
               state: "queued",
             },
           ],
-        },
+        }),
       ],
     });
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle(changes),
-        prepareRuntime: harness.prepareRuntime,
-      })(runtime),
-    );
+    const prepared = await prepareTestAdapter(harness.prepareRuntime, changes);
     try {
       if (!prepared.adapter.refreshSnapshots) throw new Error("Expected snapshot support");
       await Effect.runPromise(
@@ -572,13 +545,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
   });
   test("invalidates old pending occurrences on reconnect even when native IDs stay the same", async () => {
     const harness = createRuntimeHarness();
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle([]),
-        prepareRuntime: harness.prepareRuntime,
-      })(runtime),
-    );
+    const prepared = await prepareTestAdapter(harness.prepareRuntime);
     try {
       await Effect.runPromise(
         prepared.adapter.resumeSession({
@@ -588,14 +555,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
         }),
       );
       await Effect.runPromise(prepared.startForwarding());
-      const source: OpencodeRuntimeSnapshotSource = {
-        runnerId: ref.runnerId,
-        workspaceId: ref.workspaceId,
-        externalSessionId: ref.externalSessionId,
-        workingDirectory: ref.workingDirectory,
-        sessionAssociation: { kind: "repository" as const, workspaceId: "repo" },
-        title: "Linked",
-        startedAt: "2026-07-16T10:00:00.000Z",
+      const source: OpencodeRuntimeSnapshotSource = sourceOf(ref, {
         runtimeActivity: "idle" as const,
         pendingApprovals: [
           {
@@ -618,7 +578,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
             questions: [{ header: "Check", question: "Continue?", options: [] }],
           },
         ],
-      };
+      });
       await harness.emit({ type: "session_source", source });
       const approval = (await Effect.runPromise(prepared.adapter.listSnapshots()))[0]
         ?.pendingApprovals[0];
@@ -668,15 +628,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
   test("loads every OpenCode session for task matching", async () => {
     const harness = createRuntimeHarness({
       sessionSources: [
-        {
-          runnerId: ref.runnerId,
-          workspaceId: ref.workspaceId,
-          externalSessionId: ref.externalSessionId,
-          workingDirectory: ref.workingDirectory,
+        sourceOf(ref, {
           sessionAssociation: { kind: "unbound" },
-          title: "Known builder",
-          startedAt: "2026-07-16T10:00:00.000Z",
-          runtimeActivity: "running",
           pendingApprovals: [
             {
               requestId: "permission-1",
@@ -684,17 +637,10 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
               title: "Edit a file",
             },
           ],
-          pendingQuestions: [],
-        },
+        }),
       ],
     });
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle([]),
-        prepareRuntime: harness.prepareRuntime,
-      })(runtime, ignoreObservationLoss),
-    );
+    const prepared = await prepareTestAdapter(harness.prepareRuntime);
 
     const refreshSnapshots = prepared.adapter.refreshSnapshots;
     if (!refreshSnapshots) {
@@ -721,33 +667,17 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       const grandchildRef = { ...ref, externalSessionId: "grandchild" };
       const siblingRef = { ...ref, externalSessionId: "sibling" };
       const healthyRef = { ...ref, externalSessionId: "healthy" };
-      const source = (
-        sessionRef: AgentSessionLiveRef,
-        parentExternalSessionId?: string,
-      ): OpencodeRuntimeSnapshotSource => {
-        const result: OpencodeRuntimeSnapshotSource = {
-          ...sessionRef,
-          sessionAssociation: { kind: "repository", workspaceId: "repo" },
-          title: `Known ${sessionRef.externalSessionId}`,
-          startedAt: "2026-07-16T10:00:00.000Z",
-          runtimeActivity: "running",
-          pendingApprovals: [],
-          pendingQuestions: [],
-        };
-        if (parentExternalSessionId) result.parentExternalSessionId = parentExternalSessionId;
-        return result;
-      };
       const sources = [
-        source(ref),
-        source(childRef, ref.externalSessionId),
+        sourceOf(ref),
+        sourceOf(childRef, { parentExternalSessionId: ref.externalSessionId }),
         {
-          ...source(grandchildRef, childRef.externalSessionId),
+          ...sourceOf(grandchildRef, { parentExternalSessionId: childRef.externalSessionId }),
           pendingApprovals: [
             { requestId: "child-permission", requestType: "file_change" as const, title: "Edit" },
           ],
         },
-        source(siblingRef, ref.externalSessionId),
-        source(healthyRef),
+        sourceOf(siblingRef, { parentExternalSessionId: ref.externalSessionId }),
+        sourceOf(healthyRef),
       ];
       let nextRead: OpencodeRuntimeSnapshotRead = { sources, failures: [] };
       let readGate: Promise<void> | undefined;
@@ -761,13 +691,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
         },
       });
       const changes: AgentSessionLiveAdapterChange[] = [];
-      const prepared = await Effect.runPromise(
-        createOpenCodeLiveSessionAdapterPreparer({
-          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-          liveSessionLifecycle: createLifecycle(changes),
-          prepareRuntime: harness.prepareRuntime,
-        })(runtime, ignoreObservationLoss),
-      );
+      const prepared = await prepareTestAdapter(harness.prepareRuntime, changes);
       try {
         const adapter = prepared.adapter;
         const refreshSnapshots = adapter.refreshSnapshots;
@@ -800,16 +724,19 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
         for (const sessionRef of [otherRepoRef, otherDirectoryRef])
           await harness.emit({
             type: "session_source",
-            source: source(sessionRef, ref.externalSessionId),
+            source: sourceOf(sessionRef, { parentExternalSessionId: ref.externalSessionId }),
           });
 
         const failedRef = failedAncestor === "root" ? ref : childRef;
         nextRead = {
           sources: [
             ...(failedAncestor === "child"
-              ? [source(ref), source(siblingRef, ref.externalSessionId)]
+              ? [
+                  sourceOf(ref),
+                  sourceOf(siblingRef, { parentExternalSessionId: ref.externalSessionId }),
+                ]
               : []),
-            { ...source(healthyRef), title: "Updated healthy root" },
+            { ...sourceOf(healthyRef), title: "Updated healthy root" },
           ],
           failures: [{ ...failedRef, message: "Native read failed." }],
         };
@@ -910,7 +837,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
           type: "missing",
           ref: grandchildRef,
         });
-        nextRead = { sources: [source(ref), source(healthyRef)], failures: [] };
+        nextRead = { sources: [sourceOf(ref), sourceOf(healthyRef)], failures: [] };
         await refresh();
         expect(
           (await Effect.runPromise(adapter.listSnapshots()))
@@ -926,13 +853,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
   test("removes current state when OpenCode deletes an owned session", async () => {
     const harness = createRuntimeHarness();
     const publishedChanges: AgentSessionLiveAdapterChange[] = [];
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle(publishedChanges),
-        prepareRuntime: harness.prepareRuntime,
-      })(runtime, ignoreObservationLoss),
-    );
+    const prepared = await prepareTestAdapter(harness.prepareRuntime, publishedChanges);
     await Effect.runPromise(
       prepared.adapter.resumeSession({
         resumeMode: "reattach",
@@ -951,13 +872,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
   test("owns strict snapshots, opaque replies, current context, and normalized signals", async () => {
     const harness = createRuntimeHarness();
     const publishedChanges: AgentSessionLiveAdapterChange[] = [];
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle(publishedChanges),
-        prepareRuntime: harness.prepareRuntime,
-      })(runtime, ignoreObservationLoss),
-    );
+    const prepared = await prepareTestAdapter(harness.prepareRuntime, publishedChanges);
     const adapter = prepared.adapter;
     await Effect.runPromise(
       adapter.resumeSession({
@@ -1118,13 +1033,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
   test("clears current pending input when a session errors", async () => {
     const harness = createRuntimeHarness();
     const publishedChanges: AgentSessionLiveAdapterChange[] = [];
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle(publishedChanges),
-        prepareRuntime: harness.prepareRuntime,
-      })(runtime, ignoreObservationLoss),
-    );
+    const prepared = await prepareTestAdapter(harness.prepareRuntime, publishedChanges);
     const adapter = prepared.adapter;
     await Effect.runPromise(
       adapter.resumeSession({
@@ -1134,18 +1043,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       }),
     );
     await Effect.runPromise(prepared.startForwarding());
-    await harness.emit({
-      type: "session_event",
-      externalSessionId: "session-1",
-      event: {
-        type: "approval_required",
-        externalSessionId: "session-1",
-        timestamp: "2026-07-16T10:02:00.000Z",
-        requestId: "permission-1",
-        requestType: "file_change",
-        title: "Edit a file",
-      },
-    });
+    await emitApproval(harness);
     const before = await Effect.runPromise(adapter.readSnapshot(ref));
     if (before.type !== "live") {
       throw new Error("Expected the OpenCode session to be current.");
@@ -1155,7 +1053,6 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       throw new Error("Expected a pending OpenCode approval.");
     }
 
-    await Effect.runPromise(prepared.startForwarding());
     await harness.emit({
       type: "session_event",
       externalSessionId: "session-1",
@@ -1200,31 +1097,13 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
   test("does not restore a released session when an earlier runtime refresh finishes", async () => {
     const harness = createRuntimeHarness({
       sessionSources: [
-        {
-          runnerId: ref.runnerId,
-          workspaceId: ref.workspaceId,
-          externalSessionId: ref.externalSessionId,
-          workingDirectory: ref.workingDirectory,
-          sessionAssociation: { kind: "unbound" },
-          title: "Known builder",
-          startedAt: "2026-07-16T10:00:00.000Z",
-          runtimeActivity: "idle",
-          pendingApprovals: [],
-          pendingQuestions: [],
-        },
+        sourceOf(ref, { sessionAssociation: { kind: "unbound" }, runtimeActivity: "idle" }),
       ],
     });
-    let markReadStarted: () => void = () => undefined;
-    let finishRead: () => void = () => undefined;
-    const readStarted = new Promise<void>((resolve) => {
-      markReadStarted = resolve;
-    });
-    const readGate = new Promise<void>((resolve) => {
-      finishRead = resolve;
-    });
-    const basePrepare = harness.prepareRuntime;
+    const { promise: readStarted, resolve: markReadStarted } = Promise.withResolvers<void>();
+    const { promise: readGate, resolve: finishRead } = Promise.withResolvers<void>();
     const prepareRuntime: PrepareOpencodeSessionRuntime = async (input) => {
-      const prepared = await basePrepare(input);
+      const prepared = await harness.prepareRuntime(input);
       return {
         ...prepared,
         connection: {
@@ -1237,13 +1116,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
         },
       };
     };
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle([]),
-        prepareRuntime,
-      })(runtime, ignoreObservationLoss),
-    );
+    const prepared = await prepareTestAdapter(prepareRuntime);
     await Effect.runPromise(
       prepared.adapter.resumeSession({
         resumeMode: "reattach",
@@ -1278,13 +1151,11 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
 
   test("keeps missing-context work demand-driven and shares one in-flight request", async () => {
     const harness = createRuntimeHarness();
-    let resolveContext: (value: { totalTokens: number }) => void = () => undefined;
-    const contextGate = new Promise<{ totalTokens: number }>((resolve) => {
-      resolveContext = resolve;
-    });
-    const originalPrepare = harness.prepareRuntime;
+    const { promise: contextGate, resolve: resolveContext } = Promise.withResolvers<{
+      totalTokens: number;
+    }>();
     const prepareRuntime: PrepareOpencodeSessionRuntime = async (input) => {
-      const prepared = await originalPrepare(input);
+      const prepared = await harness.prepareRuntime(input);
       return {
         ...prepared,
         connection: {
@@ -1296,13 +1167,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
         },
       };
     };
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle([]),
-        prepareRuntime,
-      })(runtime, ignoreObservationLoss),
-    );
+    const prepared = await prepareTestAdapter(prepareRuntime);
     const adapter = prepared.adapter;
 
     const first = Effect.runPromise(adapter.loadContext(ref));
@@ -1334,13 +1199,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
           },
         };
       };
-      const prepared = await Effect.runPromise(
-        createOpenCodeLiveSessionAdapterPreparer({
-          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-          liveSessionLifecycle: createLifecycle([]),
-          prepareRuntime,
-        })(runtime, ignoreObservationLoss),
-      );
+      const prepared = await prepareTestAdapter(prepareRuntime);
       try {
         await Effect.runPromise(
           prepared.adapter.resumeSession({
@@ -1376,27 +1235,13 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
   );
 
   test("restores native source usage and clears the old measurement after compaction", async () => {
-    const source: OpencodeRuntimeSnapshotSource = {
-      runnerId: ref.runnerId,
-      workspaceId: ref.workspaceId,
-      externalSessionId: ref.externalSessionId,
-      workingDirectory: ref.workingDirectory,
-      sessionAssociation: { kind: "repository", workspaceId: "repo" },
-      title: "Restored conversation",
+    const source: OpencodeRuntimeSnapshotSource = sourceOf(ref, {
       startedAt: "2026-07-16T10:02:00.000Z",
       runtimeActivity: "idle",
-      pendingApprovals: [],
-      pendingQuestions: [],
       contextUsage: { totalTokens: 3170, model: { providerId: "test", modelId: "test-model" } },
-    };
+    });
     const harness = createRuntimeHarness({ sessionSources: [source] });
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle([]),
-        prepareRuntime: harness.prepareRuntime,
-      })(runtime, ignoreObservationLoss),
-    );
+    const prepared = await prepareTestAdapter(harness.prepareRuntime);
     try {
       if (!prepared.adapter.refreshSnapshots) throw new Error("Expected snapshot support");
       await Effect.runPromise(
@@ -1434,13 +1279,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
 
   test("loads context for a persisted session without retaining a live snapshot", async () => {
     const harness = createRuntimeHarness();
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle([]),
-        prepareRuntime: harness.prepareRuntime,
-      })(runtime, ignoreObservationLoss),
-    );
+    const prepared = await prepareTestAdapter(harness.prepareRuntime);
 
     await expect(Effect.runPromise(prepared.adapter.loadContext(ref))).resolves.toEqual({
       totalTokens: 999,
@@ -1453,10 +1292,9 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
 
   test("keeps pending replies usable after context or native reply failures", async () => {
     const harness = createRuntimeHarness();
-    const originalPrepare = harness.prepareRuntime;
     let approvalAttempts = 0;
     const prepareRuntime: PrepareOpencodeSessionRuntime = async (input) => {
-      const prepared = await originalPrepare(input);
+      const prepared = await harness.prepareRuntime(input);
       return {
         ...prepared,
         connection: {
@@ -1464,8 +1302,6 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
           loadContextUsage: async () => {
             throw new Error("context endpoint unavailable");
           },
-          resolvePendingApproval: () =>
-            Effect.die(new Error("unexpected pending approval resolution")),
           replyApproval: async (reply) => {
             approvalAttempts += 1;
             if (approvalAttempts === 1) {
@@ -1476,13 +1312,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
         },
       };
     };
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle([]),
-        prepareRuntime,
-      })(runtime, ignoreObservationLoss),
-    );
+    const prepared = await prepareTestAdapter(prepareRuntime);
     const adapter = prepared.adapter;
     await Effect.runPromise(
       adapter.resumeSession({
@@ -1492,18 +1322,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       }),
     );
     await Effect.runPromise(prepared.startForwarding());
-    await harness.emit({
-      type: "session_event",
-      externalSessionId: "session-1",
-      event: {
-        type: "approval_required",
-        externalSessionId: "session-1",
-        timestamp: "2026-07-16T10:02:00.000Z",
-        requestId: "permission-1",
-        requestType: "file_change",
-        title: "Edit a file",
-      },
-    });
+    await emitApproval(harness);
 
     await expect(Effect.runPromise(adapter.loadContext(ref))).rejects.toThrow(
       "context endpoint unavailable",
@@ -1572,30 +1391,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     );
     await Effect.runPromise(first.startForwarding());
     await Effect.runPromise(second.startForwarding());
-    await firstHarness.emit({
-      type: "session_event",
-      externalSessionId: "session-1",
-      event: {
-        type: "approval_required",
-        externalSessionId: "session-1",
-        timestamp: "2026-07-16T10:02:00.000Z",
-        requestId: "permission-1",
-        requestType: "file_change",
-        title: "Edit a file",
-      },
-    });
-    await secondHarness.emit({
-      type: "session_event",
-      externalSessionId: "session-2",
-      event: {
-        type: "approval_required",
-        externalSessionId: "session-2",
-        timestamp: "2026-07-16T10:02:00.000Z",
-        requestId: "permission-1",
-        requestType: "file_change",
-        title: "Edit a file",
-      },
-    });
+    await emitApproval(firstHarness);
+    await emitApproval(secondHarness, "session-2");
     const firstSnapshot = await Effect.runPromise(firstAdapter.readSnapshot(ref));
     const secondSnapshot = await Effect.runPromise(secondAdapter.readSnapshot(secondRef));
     if (firstSnapshot.type !== "live" || secondSnapshot.type !== "live") {
@@ -1627,18 +1424,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
   test("releases only the owning adapter after an observation fault", async () => {
     const harness = createRuntimeHarness({
       sessionSources: [
-        {
-          runnerId: ref.runnerId,
-          workspaceId: ref.workspaceId,
-          externalSessionId: ref.externalSessionId,
-          workingDirectory: ref.workingDirectory,
-          sessionAssociation: { kind: "unbound" },
-          title: "Known builder",
-          startedAt: "2026-07-16T10:00:00.000Z",
-          runtimeActivity: "idle",
-          pendingApprovals: [],
-          pendingQuestions: [],
-        },
+        sourceOf(ref, { sessionAssociation: { kind: "unbound" }, runtimeActivity: "idle" }),
       ],
     });
     const envelopes: Array<{ type: string }> = [];
@@ -1677,34 +1463,19 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       pendingQuestions: [],
       contextUsage: null,
     };
-    const otherAdapter: AgentSessionLiveAdapterPort = {
-      queries: unexpectedRuntimeQueries,
-      sessionImport: unexpectedSessionImport,
-      textGeneration: unexpectedTextGeneration,
-      agentAssets: unexpectedAgentAssets(),
-      supportsSessionControl: false,
-      beginGeneratedImageBatch: () => Effect.die(new Error("Unexpected beginGeneratedImageBatch")),
-      releaseGeneratedImageBatch: () =>
-        Effect.die(new Error("Unexpected releaseGeneratedImageBatch")),
-      describeGeneratedImages: () => Effect.die(new Error("Unexpected describeGeneratedImages")),
-      resolveGeneratedImageSource: () => Effect.die(new Error("Unexpected generated image read")),
-      binding: new AgentSessionLiveRegistration(
-        { runtimeId: "runtime-2", runtimeKind: "codex", runtimeProfileId: "codex" },
-        (mutation) => Effect.map(mutation, ({ value }) => value),
-      ),
-      listSnapshots: () => Effect.succeed([otherSnapshot]),
-      readSnapshot: (candidate) =>
-        Effect.succeed(
-          candidate.externalSessionId === otherRef.externalSessionId
-            ? ({ type: "live", session: otherSnapshot } as const)
-            : ({ type: "missing", ref: candidate } as const),
-        ),
-      loadContext: () => Effect.succeed(null),
-      resolvePendingApproval: () => Effect.die(new Error("unexpected pending approval resolution")),
-      replyApproval: () => Effect.void,
-      replyQuestion: () => Effect.void,
-      releaseRuntime: () => Effect.succeed([otherRef]),
-    };
+    const otherAdapter = createAgentSessionRuntimeAdapterTestDouble(
+      { runtimeId: "runtime-2", runtimeKind: "codex", runtimeProfileId: "codex" },
+      {
+        listSnapshots: () => Effect.succeed([otherSnapshot]),
+        readSnapshot: (candidate) =>
+          Effect.succeed(
+            candidate.externalSessionId === otherRef.externalSessionId
+              ? { type: "live", session: otherSnapshot }
+              : { type: "missing", ref: candidate },
+          ),
+        releaseRuntime: () => Effect.succeed([otherRef]),
+      },
+    );
     await Effect.runPromise(service.registerRuntimeAdapter(otherAdapter));
     await Effect.runPromise(prepared.startForwarding());
     await Effect.runPromise(service.refresh({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }));
@@ -1727,20 +1498,12 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
   test("keeps a live event newer than an overlapping refresh", async () => {
     const harness = createRuntimeHarness();
     const nextRef = { ...ref, externalSessionId: "session-2" };
-    let markRefreshReadStarted: () => void = () => undefined;
-    let finishRefreshRead: () => void = () => undefined;
-    let markEventCommitStarted: () => void = () => undefined;
-    const refreshReadStarted = new Promise<void>((resolve) => {
-      markRefreshReadStarted = resolve;
-    });
-    const refreshReadGate = new Promise<void>((resolve) => {
-      finishRefreshRead = resolve;
-    });
-    const eventCommitStarted = new Promise<void>((resolve) => {
-      markEventCommitStarted = resolve;
-    });
+    const { promise: refreshReadStarted, resolve: markRefreshReadStarted } =
+      Promise.withResolvers<void>();
+    const { promise: refreshReadGate, resolve: finishRefreshRead } = Promise.withResolvers<void>();
+    const { promise: eventCommitStarted, resolve: markEventCommitStarted } =
+      Promise.withResolvers<void>();
     let blockRefresh = false;
-    const basePrepare = harness.prepareRuntime;
     const readSources = () => ({
       sources: [ref, nextRef].map((candidate) => ({
         runnerId: candidate.runnerId,
@@ -1757,7 +1520,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       failures: [],
     });
     const prepareRuntime: PrepareOpencodeSessionRuntime = async (input) => {
-      const prepared = await basePrepare(input);
+      const prepared = await harness.prepareRuntime(input);
       return {
         ...prepared,
         connection: {

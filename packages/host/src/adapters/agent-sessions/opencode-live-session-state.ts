@@ -1,4 +1,8 @@
-import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
+import {
+  liveSessionRefKey,
+  toLiveSessionRef,
+} from "../../application/agent-sessions/live-session-ref";
+import { pendingRequestOf } from "./pending-request-event";
 import { resolveOpenCodePendingApproval } from "./opencode-pending-approval-owner";
 import { assertApprovalAllowed } from "./opencode-approval-authorization";
 import { OpenCodeSessionRefIndex } from "./opencode-live-session-ref-index";
@@ -22,7 +26,7 @@ import type {
   AgentSessionLiveAdapterMutation,
 } from "../../ports/agent-session-live-adapter-port";
 import type { OpenCodeRuntimeInstance } from "./opencode-live-session-normalization";
-import { refsEqual, toContextUsage } from "./opencode-live-session-normalization";
+import { toContextUsage } from "./opencode-live-session-normalization";
 import {
   createOpenCodePendingRequestRouter,
   type OpenCodePendingRoute,
@@ -186,18 +190,9 @@ export const createOpenCodeLiveSessionState = ({
     });
     const ref = session.snapshot.ref;
     if (event.type === "approval_required") {
-      const {
-        type: _type,
-        externalSessionId: _externalSessionId,
-        timestamp: _timestamp,
-        parentExternalSessionId: _parentExternalSessionId,
-        childExternalSessionId: _childExternalSessionId,
-        subagentCorrelationKey: _subagentCorrelationKey,
-        ...nativeRequest
-      } = event;
       const staged = pendingRequests.stageApproval(
         ref,
-        nativeRequest,
+        pendingRequestOf(event),
         !!session.sessionScope?.subagent,
       );
       const next = {
@@ -220,16 +215,7 @@ export const createOpenCodeLiveSessionState = ({
       return commitStatus(next);
     }
     if (event.type === "question_required") {
-      const {
-        type: _type,
-        externalSessionId: _externalSessionId,
-        timestamp: _timestamp,
-        parentExternalSessionId: _parentExternalSessionId,
-        childExternalSessionId: _childExternalSessionId,
-        subagentCorrelationKey: _subagentCorrelationKey,
-        ...nativeRequest
-      } = event;
-      const staged = pendingRequests.stageQuestion(ref, nativeRequest);
+      const staged = pendingRequests.stageQuestion(ref, pendingRequestOf(event));
       const next = {
         ...session,
         snapshot: parseOpenCodeLiveSnapshot(
@@ -375,9 +361,7 @@ export const createOpenCodeLiveSessionState = ({
   const dropSession = (ref: AgentSessionLiveRef): AgentSessionLiveAdapterChange[] => {
     const key = liveSessionRefKey(ref);
     const session = sessionsByRef.get(key);
-    if (!session || !refsEqual(session.snapshot.ref, ref)) {
-      return [];
-    }
+    if (!session) return [];
     sessionsByRef.delete(key);
     refsByExternalSessionId.delete(ref);
     versions.removed(ref);

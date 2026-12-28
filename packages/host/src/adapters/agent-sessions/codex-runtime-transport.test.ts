@@ -12,6 +12,7 @@ import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { CodexAppServerRpcError } from "../../ports/codex-app-server-port";
 import { CodexSessionHistoryError } from "../../ports/codex-session-history-error";
+import { codexNativeResults, codexThreadStartResult } from "./codex-native-results.test-support";
 import { createCodexRuntimeTransport } from "./codex-runtime-transport";
 import { createRuntimeQueryAdapter } from "./runtime-query-adapter";
 import { createCodexAppServerTransportRegistry } from "../codex/codex-app-server-transport-registry";
@@ -289,66 +290,9 @@ const assertFreshWorkspaceQueries = async (method: "thread/read" | "thread/turns
     request: (input) => {
       nativeMethods.push(input.method);
       if (input.method === method && failHistoryRead) return Effect.fail(rpcError);
-      if (input.method === "initialize") {
-        return Effect.succeed({
-          codexHome: "/tmp/codex-home",
-          platformFamily: "unix",
-          platformOs: "macos",
-          userAgent: "codex_cli_rs/0.156.0-test",
-        });
-      }
-      if (input.method === "model/list") {
-        return Effect.succeed({
-          data: [
-            {
-              id: "gpt-5",
-              additionalSpeedTiers: [],
-              availabilityNux: null,
-              model: "gpt-5",
-              displayName: "GPT-5",
-              description: "GPT-5 model",
-              hidden: false,
-              supportedReasoningEfforts: [
-                { reasoningEffort: "medium", description: "Balanced reasoning" },
-              ],
-              defaultReasoningEffort: "medium",
-              defaultServiceTier: null,
-              inputModalities: ["text"],
-              modelSpecialty: null,
-              multiAgentVersion: null,
-              serviceTiers: [],
-              supportsPersonality: true,
-              isDefault: true,
-              upgrade: null,
-              upgradeInfo: null,
-            },
-          ],
-          nextCursor: null,
-        });
-      }
-      if (input.method === "thread/start") {
-        return Effect.succeed({
-          approvalPolicy: "on-request",
-          approvalsReviewer: "user",
-          activePermissionProfile: null,
-          cwd: "/repo",
-          instructionSources: [],
-          model: "gpt-5",
-          modelProvider: "openai",
-          multiAgentMode: "explicitRequestOnly",
-          reasoningEffort: "medium",
-          runtimeWorkspaceRoots: ["/repo"],
-          sandbox: {
-            type: "workspaceWrite",
-            excludeSlashTmp: false,
-            excludeTmpdirEnvVar: false,
-            networkAccess: false,
-            writableRoots: ["/repo"],
-          },
-          serviceTier: null,
-          thread,
-        });
-      }
+      if (input.method === "initialize") return Effect.succeed(codexNativeResults.initialize);
+      if (input.method === "model/list") return Effect.succeed(codexNativeResults["model/list"]);
+      if (input.method === "thread/start") return Effect.succeed(codexThreadStartResult(thread));
       if (input.method === "thread/read") return Effect.succeed({ thread });
       if (input.method === "thread/name/set") return Effect.succeed({});
       if (input.method === "thread/turns/list") {

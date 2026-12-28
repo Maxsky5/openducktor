@@ -3,22 +3,17 @@ import type {
   AgentSessionMcpStartOptions,
 } from "../../ports/agent-session-live-adapter-port";
 import type {
-  AcceptedAgentUserMessage,
   AgentSessionBackgroundTaskStopInput,
   AgentSessionControlForkInput,
-  AgentSessionControlResumeInput,
   AgentSessionControlSendInput,
   AgentSessionControlStartInput,
   AgentSessionLiveLoadContextInput,
   AgentSessionLiveReplyApprovalInput,
   AgentSessionLiveReplyQuestionInput,
-  AgentSessionUserMessagePart,
   RuntimeKind,
 } from "@openducktor/contracts";
 import type {
-  AgentEvent,
   AgentRuntimePolicyBinding,
-  AgentUserMessagePart,
   AgentWorkStartOptions,
   ForkAgentSessionInput,
   LoadAgentSessionHistoryInput,
@@ -30,6 +25,7 @@ import type {
 } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
+import { toAgentUserMessagePart } from "./agent-user-message-part";
 import type { ClaudeSessionStore } from "../claude/claude-agent-sdk-types";
 
 type ClaudeRuntimePolicyBinding = Extract<
@@ -150,29 +146,6 @@ export const toClaudeStartInput = (
 };
 
 export const toClaudeResumeInput = (
-  input: AgentSessionControlResumeInput & AgentSessionMcpStartOptions,
-): ResumeAgentSessionInput => {
-  const result: ResumeAgentSessionInput = {
-    runnerId: input.runnerId,
-    workspaceId: input.workspaceId,
-    workingDirectory: input.workingDirectory,
-    externalSessionId: input.externalSessionId,
-    sessionScope: input.sessionScope,
-    ...CLAUDE_RUNTIME_POLICY_BINDING,
-  };
-  if (input.model !== undefined) {
-    result.model = input.model;
-  }
-  if (input.systemPrompt !== undefined) {
-    result.systemPrompt = input.systemPrompt;
-  }
-  if (input.mcpPlan !== undefined) {
-    result.mcpPlan = input.mcpPlan;
-  }
-  return result;
-};
-
-export const toClaudeContinueInput = (
   input: AgentSessionControlContinueInterruptedTurnInput & AgentSessionMcpStartOptions,
 ): ResumeAgentSessionInput => {
   const result: ResumeAgentSessionInput = {
@@ -225,25 +198,6 @@ export const toClaudeForkInput = (
   return result;
 };
 
-const toClaudeUserMessagePart = (part: AgentSessionUserMessagePart): AgentUserMessagePart => {
-  if (part.kind !== "attachment") {
-    return part;
-  }
-  const attachment: Extract<AgentUserMessagePart, { kind: "attachment" }>["attachment"] = {
-    id: part.attachment.id,
-    path: part.attachment.path,
-    name: part.attachment.name,
-    kind: part.attachment.kind,
-  };
-  if (part.attachment.mime !== undefined) {
-    attachment.mime = part.attachment.mime;
-  }
-  return {
-    kind: "attachment",
-    attachment,
-  };
-};
-
 export const toClaudeSendInput = (
   input: AgentSessionControlSendInput & { notice?: true },
 ): SendAgentUserMessageInput => {
@@ -253,11 +207,8 @@ export const toClaudeSendInput = (
     workingDirectory: input.workingDirectory,
     externalSessionId: input.externalSessionId,
     sessionScope: input.sessionScope,
-    parts: input.parts.map(toClaudeUserMessagePart),
+    parts: input.parts.map(toAgentUserMessagePart),
     ...(input.notice && { notice: true }),
-    ...(input.resolvedQuestionRequestIds && {
-      resolvedQuestionRequestIds: input.resolvedQuestionRequestIds,
-    }),
     delivery: input.delivery,
     handoff: input.handoff,
     ...CLAUDE_RUNTIME_POLICY_BINDING,
@@ -267,27 +218,6 @@ export const toClaudeSendInput = (
   }
   if (input.submissionId !== undefined) {
     result.submissionId = input.submissionId;
-  }
-  return result;
-};
-
-export const toClaudeRuntimeUserMessageEvent = (
-  event: AcceptedAgentUserMessage,
-): Extract<AgentEvent, { readonly type: "user_message" }> => {
-  const result: Extract<AgentEvent, { readonly type: "user_message" }> = {
-    type: event.type,
-    externalSessionId: event.externalSessionId,
-    timestamp: event.timestamp,
-    messageId: event.messageId,
-    message: event.message,
-    parts: event.parts,
-    state: event.state,
-  };
-  if (event.model !== undefined) {
-    result.model = event.model;
-  }
-  if (event.submissionId !== undefined) {
-    result.submissionId = event.submissionId;
   }
   return result;
 };

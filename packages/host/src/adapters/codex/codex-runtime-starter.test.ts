@@ -599,14 +599,10 @@ describe("createCodexRuntimeStarter", () => {
       const runtimePidPath = join(root, "runtime.pid");
       const fatalMessagePath = join(root, "fatal.json");
       let runtimePid: number | null = null;
-      let finishRegistration = (): void => {};
-      let markRegistrationStarted = (): void => {};
-      const registrationGate = new Promise<void>((resolve) => {
-        finishRegistration = resolve;
-      });
-      const registrationStarted = new Promise<void>((resolve) => {
-        markRegistrationStarted = resolve;
-      });
+      const { promise: registrationGate, resolve: finishRegistration } =
+        Promise.withResolvers<void>();
+      const { promise: registrationStarted, resolve: markRegistrationStarted } =
+        Promise.withResolvers<void>();
       const registeredRuntimeIds = new Set<string>();
       let discardCount = 0;
       let releaseCount = 0;

@@ -10,14 +10,17 @@ export const fileError = (operation: string, path: string, cause: unknown, messa
     details: { path },
   });
 
+export const orNullIfMissing = <A>(read: Promise<A>): Promise<A | null> =>
+  read.catch((cause: unknown) => {
+    if (isPathNotFoundError(cause)) return null;
+    throw cause;
+  });
+
 export const realDestination = async (path: string): Promise<string> => {
   const missing: string[] = [];
   let current = path;
   for (;;) {
-    const real = await realpath(current).catch((cause: unknown) => {
-      if (isPathNotFoundError(cause)) return null;
-      throw cause;
-    });
+    const real = await orNullIfMissing(realpath(current));
     if (real) return join(real, ...missing.reverse());
     const parent = dirname(current);
     if (parent === current) return path;
@@ -25,10 +28,6 @@ export const realDestination = async (path: string): Promise<string> => {
     current = parent;
   }
 };
-
-class OutsideRootError extends Error {
-  override readonly name = "OutsideRootError";
-}
 
 const isInside = (root: string, path: string) => {
   const relation = relative(root, path);
@@ -40,7 +39,7 @@ export const requireInside = async (root: string | null, path: string): Promise<
   if (root === null) return destination;
   const realRoot = await realDestination(root);
   if (!isInside(realRoot, destination)) {
-    throw new OutsideRootError(
+    throw new Error(
       `${path} leads to ${destination}, outside the repository ${realRoot}. OpenDucktor changes repository assets only inside the repository. Remove the link or change the file there.`,
     );
   }

@@ -1,46 +1,8 @@
-import type {
-  AgentSessionLivePendingApprovalRequest,
-  AgentSessionLivePendingQuestionRequest,
-  AgentSessionLiveRef,
-  AgentSessionLiveSnapshot,
-} from "@openducktor/contracts";
+import type { AgentSessionLiveRef, AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import type { AgentEvent, AgentStreamPart } from "@openducktor/core";
 import { isClaudeSubagentTranscriptTarget } from "../claude/claude-agent-sdk-subagent-transcripts";
+import { pendingRequestOf } from "./pending-request-event";
 import type { ClaudeSessionContext } from "../claude/claude-agent-sdk-types";
-
-const toApproval = (
-  event: Extract<AgentEvent, { type: "approval_required" }>,
-): AgentSessionLivePendingApprovalRequest => {
-  const request: AgentSessionLivePendingApprovalRequest = {
-    requestId: event.requestId,
-    requestType: event.requestType,
-    title: event.title,
-  };
-  if (event.summary !== undefined) request.summary = event.summary;
-  if (event.details !== undefined) request.details = event.details;
-  if (event.affectedPaths !== undefined) request.affectedPaths = event.affectedPaths;
-  if (event.command !== undefined) request.command = event.command;
-  if (event.action !== undefined) request.action = event.action;
-  if (event.tool !== undefined) request.tool = event.tool;
-  if (event.mutation !== undefined) request.mutation = event.mutation;
-  if (event.supportedReplyOutcomes !== undefined) {
-    request.supportedReplyOutcomes = event.supportedReplyOutcomes;
-  }
-  return request;
-};
-
-const toQuestion = (
-  event: Extract<AgentEvent, { type: "question_required" }>,
-): AgentSessionLivePendingQuestionRequest => {
-  const request: AgentSessionLivePendingQuestionRequest = {
-    requestId: event.requestId,
-    questions: event.questions,
-  };
-  if (event.blocking !== undefined) request.blocking = event.blocking;
-  if (event.canCancel !== undefined) request.canCancel = event.canCancel;
-  if (event.unsupportedReason !== undefined) request.unsupportedReason = event.unsupportedReason;
-  return request;
-};
 
 export type ClaudePendingEvent = Extract<
   AgentEvent,
@@ -53,7 +15,12 @@ export const withPendingEvent = (
   event: ClaudePendingEvent,
 ): AgentSessionLiveSnapshot => {
   if (event.type === "approval_required") {
-    const request = toApproval(event);
+    // The live contract has no field for these two values.
+    const {
+      metadata: _metadata,
+      requestInstanceId: _instance,
+      ...request
+    } = pendingRequestOf(event);
     return {
       ...snapshot,
       pendingApprovals: [
@@ -65,7 +32,7 @@ export const withPendingEvent = (
     };
   }
   if (event.type === "question_required") {
-    const request = toQuestion(event);
+    const request = pendingRequestOf(event);
     return {
       ...snapshot,
       pendingQuestions: [
@@ -164,10 +131,4 @@ export const eventRef = (
 export const subagentStartedAt = (
   part: Pick<Extract<AgentStreamPart, { kind: "subagent" }>, "startedAtMs">,
   fallback: string,
-): string => {
-  if (part.startedAtMs === undefined) {
-    return fallback;
-  }
-  const startedAt = new Date(part.startedAtMs);
-  return Number.isNaN(startedAt.getTime()) ? fallback : startedAt.toISOString();
-};
+): string => (part.startedAtMs === undefined ? fallback : new Date(part.startedAtMs).toISOString());

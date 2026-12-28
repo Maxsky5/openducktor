@@ -139,10 +139,7 @@ const createStarter = (
     runtimeId: () => "runtime-1",
   });
   const exits: string[] = [];
-  let notifyExit = () => {};
-  const exited = new Promise<void>((resolve) => {
-    notifyExit = resolve;
-  });
+  const { promise: exited, resolve: notifyExit } = Promise.withResolvers<void>();
   const cleanups: Array<Effect.Effect<void, unknown>> = [];
   const start = starter.startRuntime({
     runtimeKind: "antigravity",
@@ -184,7 +181,7 @@ describeOnPosix("createAntigravityRuntimeStarter", () => {
       const handle = await Effect.runPromise(start);
       expect(handle.antigravitySessionFork).toBe(true);
       const adapter = registered[0];
-      if (!adapter?.supportsSessionControl) throw new Error("Expected a session adapter.");
+      if (!adapter) throw new Error("Expected a session adapter.");
       failure = await Effect.runPromise(
         Effect.flip(
           adapter.startSession({

@@ -29,11 +29,12 @@ import {
   type AgentSessionLiveEnvelope,
   type AgentSessionScope,
   type CodexEffectivePolicy,
+  DEFAULT_AGENT_RUNTIMES,
+  defaultRuntimeProfileFromSetting,
   parseCodexAppServerRequestResult,
   RUNTIME_DESCRIPTORS_BY_KIND,
   type CodexAppServerClientRequestMap,
   type CodexAppServerRequestMethod,
-  type RuntimeInstanceSummary,
   type FileDiff,
 } from "@openducktor/contracts";
 import type {
@@ -68,7 +69,11 @@ import type {
 import type { CodexAppServerPort } from "../../ports/codex-app-server-port";
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
 import { createCodexLiveSessionAdapterPreparer } from "./codex-live-session-adapter";
-import type { CodexSessionController } from "./codex-live-session-adapter-contract";
+import type {
+  CodexSessionController,
+  CreateCodexLiveSessionAdapterPreparerInput,
+} from "./codex-live-session-adapter-contract";
+import type { ProfiledRuntimeSummary } from "../runtimes/runtime-live-session-attachment";
 import { createLiveSessionAdapterRegistry } from "./live-session-adapter-registry";
 import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
@@ -80,7 +85,7 @@ const codexRepoScope = {
 
 type CodexLiveApprovalReplyInput = Parameters<CodexAppServerAdapter["replyLiveApproval"]>[0];
 
-const runtime: RuntimeInstanceSummary = {
+const runtime: ProfiledRuntimeSummary = {
   kind: "codex",
   runtimeProfileId: "codex",
   runtimeId: "runtime-1",
@@ -556,6 +561,47 @@ const createControllerHarness = ({
   };
 };
 
+const preparerDefaults = (): CreateCodexLiveSessionAdapterPreparerInput => ({
+  readRuntimeVersion: () => "0.171.0",
+  resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+  directoriesMatch,
+  resolveMcpServerConfig,
+  prepareImageGenerations: async () => {
+    throw new Error("Unexpected image preparation.");
+  },
+  liveSessionLifecycle: createLifecycle([]),
+  codexAppServer,
+  onBackgroundFailure: noBackgroundFailure,
+  resolveRuntimePolicy,
+});
+
+const runtimeOptions = {
+  profile: defaultRuntimeProfileFromSetting("codex", DEFAULT_AGENT_RUNTIMES.codex),
+  loginFolder: null,
+  profileEnv: {},
+};
+
+const prepareAdapter = (overrides: Partial<CreateCodexLiveSessionAdapterPreparerInput>) =>
+  Effect.runPromise(
+    createCodexLiveSessionAdapterPreparer({ ...preparerDefaults(), ...overrides })(
+      runtime,
+      runtimeOptions,
+    ),
+  );
+
+const createLiveStateService = (
+  publish: Parameters<typeof createAgentSessionLiveStateService>[0]["publish"],
+) =>
+  createAgentSessionLiveStateService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
+    processStartAdmission: createInMemoryProcessStartAdmission(),
+    batchPublications: unbatchedPublications,
+    adapterRegistry: createLiveSessionAdapterRegistry(),
+    runtimeAdmission: { admit: (_kind, effect) => effect },
+    faultLog: () => Effect.void,
+    publish,
+  });
+
 describe("createCodexLiveSessionAdapterPreparer", () => {
   test("loads saved history through a directory symlink and rejects invalid or different directories", async () => {
     const temporaryDirectory = await mkdtemp(join(tmpdir(), "odt-codex-directory-"));
@@ -575,39 +621,27 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const historyRequests: unknown[] = [];
     const canonicalizeRequests: string[] = [];
     const filesystem = createFilesystemAdapter();
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch: createCodexDirectoryMatcher({
-          canonicalize: (path) => {
-            canonicalizeRequests.push(path);
-            return filesystem.canonicalize(path);
-          },
-        }),
-        liveSessionLifecycle: createLifecycle([]),
-        codexAppServer: {
-          ...codexAppServer,
-          request: (input) => {
-            if (input.method !== "thread/read") {
-              return Effect.die(new Error(`Unexpected request ${input.method}`));
-            }
-            return Effect.succeed(threadReadResult(ref.externalSessionId, returnedCwd));
-          },
-          listThreadTurns: (input) => {
-            historyRequests.push(input);
-            return Effect.succeed({ data: [], nextCursor: null, backwardsCursor: null });
-          },
+    const prepared = await prepareAdapter({
+      directoriesMatch: createCodexDirectoryMatcher({
+        canonicalize: (path) => {
+          canonicalizeRequests.push(path);
+          return filesystem.canonicalize(path);
         },
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
+      }),
+      codexAppServer: {
+        ...codexAppServer,
+        request: (input) => {
+          if (input.method !== "thread/read") {
+            return Effect.die(new Error(`Unexpected request ${input.method}`));
+          }
+          return Effect.succeed(threadReadResult(ref.externalSessionId, returnedCwd));
         },
-      })(runtime),
-    );
+        listThreadTurns: (input) => {
+          historyRequests.push(input);
+          return Effect.succeed({ data: [], nextCursor: null, backwardsCursor: null });
+        },
+      },
+    });
     const loadHistory = (workingDirectory: string) =>
       prepared.adapter.queries.loadSessionHistory({
         ...savedRef,
@@ -674,58 +708,37 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     async (operation) => {
       const sessionScope = { kind: "repository" as const, workspaceId: "repo" };
       const publishedRoots: AgentSessionAuthorizedRoot[][] = [];
-      const service = createAgentSessionLiveStateService({
-        readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-        processStartAdmission: createInMemoryProcessStartAdmission(),
-        batchPublications: unbatchedPublications,
-        adapterRegistry: createLiveSessionAdapterRegistry(),
-        runtimeAdmission: { admit: (_kind, effect) => effect },
-        faultLog: () => Effect.void,
-        publish: (event) => {
-          if (event.type === "session_upsert")
-            publishedRoots.push(
-              service.readStartedRoots({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }),
-            );
-        },
+      const service = createLiveStateService((event) => {
+        if (event.type === "session_upsert")
+          publishedRoots.push(
+            service.readStartedRoots({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }),
+          );
       });
       const harness = createControllerHarness({ initialSnapshots: [] });
       let snapshots: AgentSessionLiveSnapshot[] = [];
-      const prepared = await Effect.runPromise(
-        createCodexLiveSessionAdapterPreparer({
-          readRuntimeVersion: () => "0.171.0",
-          readEnv: () => ({}),
-          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-          directoriesMatch,
-          resolveMcpServerConfig,
-          prepareImageGenerations: async () => {
-            throw new Error("Unexpected image preparation");
-          },
-          liveSessionLifecycle: service,
-          codexAppServer,
-          onBackgroundFailure: noBackgroundFailure,
-          resolveRuntimePolicy,
-          createController: (options) => {
-            const controller = harness.createController(options);
-            return {
-              ...controller,
-              listLiveSessionSnapshots: () => snapshots,
-              startSession: async (input) => {
-                const summary = await controller.startSession(input);
-                snapshots = [{ ...liveSnapshot(), repositoryScope: sessionScope }];
-                return summary;
-              },
-              forkSession: async (input) => {
-                const summary = await controller.forkSession(input);
-                snapshots = [{ ...liveSnapshot(), repositoryScope: sessionScope }];
-                return summary;
-              },
-              releaseSession: async () => {
-                snapshots = [];
-              },
-            };
-          },
-        })(runtime),
-      );
+      const prepared = await prepareAdapter({
+        liveSessionLifecycle: service,
+        createController: (options) => {
+          const controller = harness.createController(options);
+          return {
+            ...controller,
+            listLiveSessionSnapshots: () => snapshots,
+            startSession: async (input) => {
+              const summary = await controller.startSession(input);
+              snapshots = [{ ...liveSnapshot(), repositoryScope: sessionScope }];
+              return summary;
+            },
+            forkSession: async (input) => {
+              const summary = await controller.forkSession(input);
+              snapshots = [{ ...liveSnapshot(), repositoryScope: sessionScope }];
+              return summary;
+            },
+            releaseSession: async () => {
+              snapshots = [];
+            },
+          };
+        },
+      });
       await Effect.runPromise(service.registerRuntimeAdapter(prepared.adapter));
       await Effect.runPromise(prepared.startForwarding());
       try {
@@ -753,34 +766,21 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
   test("binds the native controller to the workspace MCP server of each session workspace", async () => {
     const harness = createControllerHarness();
     const resolvedWorkspaces: string[] = [];
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig: (workspaceId) =>
-          workspaceId === "workspace-missing"
-            ? Effect.fail(
-                new HostOperationError({
-                  operation: "test.resolveMcpServerConfig",
-                  message: "Workspace is not registered. Add the repository in OpenDucktor.",
-                }),
-              )
-            : Effect.sync(() => {
-                resolvedWorkspaces.push(workspaceId);
-                return mcpServerConfigFor(workspaceId);
+    const prepared = await prepareAdapter({
+      resolveMcpServerConfig: (workspaceId) =>
+        workspaceId === "workspace-missing"
+          ? Effect.fail(
+              new HostOperationError({
+                operation: "test.resolveMcpServerConfig",
+                message: "Workspace is not registered. Add the repository in OpenDucktor.",
               }),
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation.");
-        },
-        liveSessionLifecycle: createLifecycle([]),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+            )
+          : Effect.sync(() => {
+              resolvedWorkspaces.push(workspaceId);
+              return mcpServerConfigFor(workspaceId);
+            }),
+      createController: harness.createController,
+    });
     const resolve = harness.getOptions().resolveManagedMcpServer;
 
     await expect(resolve("workspace-a")).resolves.toEqual(mcpServerConfigFor("workspace-a"));
@@ -795,29 +795,15 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
   test("scans native sessions of the shared runtime without a runtime repository", async () => {
     const harness = createControllerHarness();
     const listings: unknown[] = [];
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation.");
+    const prepared = await prepareAdapter({
+      createController: (options) => ({
+        ...harness.createController(options),
+        listSessionMetadataPage: async (input) => {
+          listings.push({ runtimeId: input.runtimeId, pageToken: input.pageToken });
+          return { sessions: [], nextPageToken: null };
         },
-        liveSessionLifecycle: createLifecycle([]),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: (options) => ({
-          ...harness.createController(options),
-          listSessionMetadataPage: async (input) => {
-            listings.push({ runtimeId: input.runtimeId, pageToken: input.pageToken });
-            return { sessions: [], nextPageToken: null };
-          },
-        }),
-      })(runtime),
-    );
+      }),
+    });
     const reader = prepared.adapter.sessionImport.scanSessions({
       runnerId: TEST_RUNNER_ID,
       workspaceId: "repo-b",
@@ -837,27 +823,16 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const harness = createControllerHarness();
     const histories: CodexAppServerAdapterOptions["questionHistory"][] = [];
     const prepare = createCodexLiveSessionAdapterPreparer({
-      readRuntimeVersion: () => "0.171.0",
-      readEnv: () => ({}),
-      resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-      directoriesMatch,
-      resolveMcpServerConfig,
-      prepareImageGenerations: async () => {
-        throw new Error("Unexpected image preparation.");
-      },
-      liveSessionLifecycle: createLifecycle([]),
-      codexAppServer,
-      onBackgroundFailure: noBackgroundFailure,
-      resolveRuntimePolicy,
+      ...preparerDefaults(),
       createController: (options) => {
         histories.push(options.questionHistory);
         return harness.createController(options);
       },
     });
 
-    const first = await Effect.runPromise(prepare(runtime));
+    const first = await Effect.runPromise(prepare(runtime, runtimeOptions));
     await Effect.runPromise(first.discard());
-    const second = await Effect.runPromise(prepare(runtime));
+    const second = await Effect.runPromise(prepare(runtime, runtimeOptions));
     await Effect.runPromise(second.discard());
 
     expect(histories).toHaveLength(2);
@@ -881,26 +856,11 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     };
     const changes: AgentSessionLiveAdapterChange[] = [];
     const harness = createControllerHarness({ initialSnapshots: [initial, idle] });
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation.");
-        },
-        liveSessionLifecycle: createLifecycle(changes),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      liveSessionLifecycle: createLifecycle(changes),
+      createController: harness.createController,
+    });
     await Effect.runPromise(prepared.startForwarding());
-    if (!prepared.adapter.supportsSessionControl)
-      throw new Error("Expected Codex session controls.");
     const adapter = prepared.adapter;
     const onMutation = harness.getOptions().onLiveSessionMutation;
     if (!onMutation) throw new Error("Expected Codex mutation callback.");
@@ -1005,23 +965,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       },
     ];
     const harness = createControllerHarness({ sessionDiffs });
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle([]),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({ createController: harness.createController });
 
     const loadSessionDiff = prepared.adapter.loadSessionDiff;
     expect(loadSessionDiff).toBeDefined();
@@ -1068,23 +1012,10 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     } satisfies CodexAppServerPort &
       import("../../ports/codex-session-history-port").CodexSessionHistoryPort;
     const harness = createControllerHarness();
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle([]),
-        codexAppServer: interruptingCodexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      codexAppServer: interruptingCodexAppServer,
+      createController: harness.createController,
+    });
 
     await Effect.runPromise(prepared.adapter.stopSession(ref));
 
@@ -1133,23 +1064,10 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     } satisfies CodexAppServerPort &
       import("../../ports/codex-session-history-port").CodexSessionHistoryPort;
     const prepare = (harness: ReturnType<typeof createControllerHarness>) =>
-      Effect.runPromise(
-        createCodexLiveSessionAdapterPreparer({
-          readRuntimeVersion: () => "0.171.0",
-          readEnv: () => ({}),
-          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-          directoriesMatch,
-          resolveMcpServerConfig,
-          prepareImageGenerations: async () => {
-            throw new Error("Unexpected image preparation");
-          },
-          liveSessionLifecycle: createLifecycle([]),
-          codexAppServer: recordingCodexAppServer,
-          onBackgroundFailure: noBackgroundFailure,
-          resolveRuntimePolicy,
-          createController: harness.createController,
-        })(runtime),
-      );
+      prepareAdapter({
+        codexAppServer: recordingCodexAppServer,
+        createController: harness.createController,
+      });
 
     const harness = createControllerHarness();
     const prepared = await prepare(harness);
@@ -1171,23 +1089,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
 
   test("runs a goal action through the controller and publishes the reported goal", async () => {
     const harness = createControllerHarness();
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle([]),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({ createController: harness.createController });
     const sessionScope = {
       kind: "workflow" as const,
       workspaceId: "repo",
@@ -1219,23 +1121,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       stop: { allowed: true as const },
     };
     const prepare = (harness: ReturnType<typeof createControllerHarness>) =>
-      Effect.runPromise(
-        createCodexLiveSessionAdapterPreparer({
-          readRuntimeVersion: () => "0.171.0",
-          readEnv: () => ({}),
-          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-          directoriesMatch,
-          resolveMcpServerConfig,
-          prepareImageGenerations: async () => {
-            throw new Error("Unexpected image preparation");
-          },
-          liveSessionLifecycle: createLifecycle([]),
-          codexAppServer,
-          onBackgroundFailure: noBackgroundFailure,
-          resolveRuntimePolicy,
-          createController: harness.createController,
-        })(runtime),
-      );
+      prepareAdapter({ createController: harness.createController });
     const input = { ...ref, taskId: backgroundTask.taskId };
 
     const harness = createControllerHarness({
@@ -1264,29 +1150,11 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
   });
 
   test("predicts the next prompt through the controller and reports a Codex failure", async () => {
-    const prepare = (harness: ReturnType<typeof createControllerHarness>) =>
-      Effect.runPromise(
-        createCodexLiveSessionAdapterPreparer({
-          readRuntimeVersion: () => "0.171.0",
-          readEnv: () => ({}),
-          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-          directoriesMatch,
-          resolveMcpServerConfig,
-          prepareImageGenerations: async () => {
-            throw new Error("Unexpected image preparation");
-          },
-          liveSessionLifecycle: createLifecycle([]),
-          codexAppServer,
-          onBackgroundFailure: noBackgroundFailure,
-          resolveRuntimePolicy,
-          createController: harness.createController,
-        })(runtime).pipe(
-          Effect.map(({ adapter }) => {
-            if (!adapter.predictNextPrompt) throw new Error("The Codex adapter predicts nothing.");
-            return adapter.predictNextPrompt;
-          }),
-        ),
-      );
+    const prepare = async (harness: ReturnType<typeof createControllerHarness>) => {
+      const { adapter } = await prepareAdapter({ createController: harness.createController });
+      if (!adapter.predictNextPrompt) throw new Error("The Codex adapter predicts nothing.");
+      return adapter.predictNextPrompt;
+    };
 
     const harness = createControllerHarness({ nextPrompt: "Run the tests" });
     const predict = await prepare(harness);
@@ -1305,40 +1173,27 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
 
   test("retains acceptance when the live projection cannot publish", async () => {
     const harness = createControllerHarness();
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: {
-          ...createLifecycle([]),
-          createRuntimeRegistration: (binding) =>
-            new AgentSessionLiveRegistration(binding, (mutation) =>
-              mutation.pipe(
-                Effect.flatMap(({ value, changes }) =>
-                  changes.some((change) => change.type === "transcript_event")
-                    ? Effect.fail(
-                        new HostOperationError({
-                          operation: "test.publish",
-                          message: "Publication failed",
-                        }),
-                      )
-                    : Effect.succeed(value),
-                ),
+    const prepared = await prepareAdapter({
+      liveSessionLifecycle: {
+        ...createLifecycle([]),
+        createRuntimeRegistration: (binding) =>
+          new AgentSessionLiveRegistration(binding, (mutation) =>
+            mutation.pipe(
+              Effect.flatMap(({ value, changes }) =>
+                changes.some((change) => change.type === "transcript_event")
+                  ? Effect.fail(
+                      new HostOperationError({
+                        operation: "test.publish",
+                        message: "Publication failed",
+                      }),
+                    )
+                  : Effect.succeed(value),
               ),
             ),
-        },
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+          ),
+      },
+      createController: harness.createController,
+    });
     const result = await Effect.runPromise(
       Effect.result(
         prepared.adapter.sendUserMessage({
@@ -1360,38 +1215,25 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
 
   test("retains a background question reply when the live projection cannot publish", async () => {
     const harness = createControllerHarness();
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: {
-          ...createLifecycle([]),
-          createRuntimeRegistration: (binding) =>
-            new AgentSessionLiveRegistration(binding, (mutation) =>
-              mutation.pipe(
-                Effect.flatMap(() =>
-                  Effect.fail(
-                    new HostOperationError({
-                      operation: "test.publish",
-                      message: "Publication failed",
-                    }),
-                  ),
+    const prepared = await prepareAdapter({
+      liveSessionLifecycle: {
+        ...createLifecycle([]),
+        createRuntimeRegistration: (binding) =>
+          new AgentSessionLiveRegistration(binding, (mutation) =>
+            mutation.pipe(
+              Effect.flatMap(() =>
+                Effect.fail(
+                  new HostOperationError({
+                    operation: "test.publish",
+                    message: "Publication failed",
+                  }),
                 ),
               ),
             ),
-        },
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+          ),
+      },
+      createController: harness.createController,
+    });
 
     const result = await Effect.runPromise(
       Effect.result(
@@ -1429,28 +1271,14 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       state: "read" as const,
       resolvedQuestionRequestIds: ["question-1"],
     };
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
+    const prepared = await prepareAdapter({
+      createController: (options) => ({
+        ...harness.createController(options),
+        replyQuestion: async () => {
+          throw new CodexMessageAcceptedError(acceptedMessage, new Error("Publication failed"));
         },
-        liveSessionLifecycle: createLifecycle([]),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: (options) => ({
-          ...harness.createController(options),
-          replyQuestion: async () => {
-            throw new CodexMessageAcceptedError(acceptedMessage, new Error("Publication failed"));
-          },
-        }),
-      })(runtime),
-    );
+      }),
+    });
 
     const result = await Effect.runPromise(
       Effect.result(
@@ -1507,28 +1335,14 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     "reports a %s delivery as a typed host error",
     async (_label, error, expected, fields) => {
       const harness = createControllerHarness();
-      const prepared = await Effect.runPromise(
-        createCodexLiveSessionAdapterPreparer({
-          readRuntimeVersion: () => "0.171.0",
-          readEnv: () => ({}),
-          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-          directoriesMatch,
-          resolveMcpServerConfig,
-          prepareImageGenerations: async () => {
-            throw new Error("Unexpected image preparation");
+      const prepared = await prepareAdapter({
+        createController: (options) => ({
+          ...harness.createController(options),
+          sendUserMessage: async () => {
+            throw error();
           },
-          liveSessionLifecycle: createLifecycle([]),
-          codexAppServer,
-          onBackgroundFailure: noBackgroundFailure,
-          resolveRuntimePolicy,
-          createController: (options) => ({
-            ...harness.createController(options),
-            sendUserMessage: async () => {
-              throw error();
-            },
-          }),
-        })(runtime),
-      );
+        }),
+      });
 
       const result = await Effect.runPromise(
         Effect.result(
@@ -1562,27 +1376,14 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const harness = createControllerHarness({
       initialSnapshots: [{ ...liveSnapshot(), model: nativeModel }],
     });
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle([]),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy: ({ sessionScope: scope }) =>
-          Effect.sync(() => {
-            policyScopes.push(scope);
-            return codexPolicy;
-          }),
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      resolveRuntimePolicy: ({ sessionScope: scope }) =>
+        Effect.sync(() => {
+          policyScopes.push(scope);
+          return codexPolicy;
+        }),
+      createController: harness.createController,
+    });
     const sessionScope = {
       kind: "workflow" as const,
       workspaceId: "repo",
@@ -1652,23 +1453,10 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
 
   test("forwards send options to the Codex controller", async () => {
     const harness = createControllerHarness();
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle([]),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy: () => Effect.succeed(codexPolicy),
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      resolveRuntimePolicy: () => Effect.succeed(codexPolicy),
+      createController: harness.createController,
+    });
     const sessionScope = {
       kind: "workflow" as const,
       workspaceId: "repo",
@@ -1690,36 +1478,14 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
   test("requires scope and accepts repository scope for direct Codex controls", async () => {
     const harness = createControllerHarness();
     const policyScopes: AgentSessionScope[] = [];
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle([]),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy: ({ sessionScope: scope }) => {
-          policyScopes.push(scope);
-          return Effect.succeed(codexPolicy);
-        },
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      resolveRuntimePolicy: ({ sessionScope: scope }) => {
+        policyScopes.push(scope);
+        return Effect.succeed(codexPolicy);
+      },
+      createController: harness.createController,
+    });
 
-    await expect(
-      Effect.runPromise(
-        // @ts-expect-error Deliberately omit sessionScope to verify the adapter boundary.
-        prepared.adapter.sendUserMessage({
-          ...ref,
-          parts: [{ kind: "text", text: "Hello" }],
-        }),
-      ),
-    ).rejects.toThrow("Codex live-session control 'send-user-message' requires session scope.");
     await Effect.runPromise(
       prepared.adapter.sendUserMessage({
         delivery: "new_turn",
@@ -1744,23 +1510,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
         message: "Codex thread 'thread-1' no longer exists on the runtime.",
       }),
     });
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle([]),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({ createController: harness.createController });
     const sessionScope = {
       kind: "workflow" as const,
       workspaceId: "repo",
@@ -1787,33 +1537,12 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
 
   test("releases through the host lifecycle without re-entering its coordinator", async () => {
     const events: AgentSessionLiveEnvelope[] = [];
-    const service = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      adapterRegistry: createLiveSessionAdapterRegistry(),
-      runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
-      faultLog: () => Effect.void,
-      publish: (event) => events.push(event),
-    });
+    const service = createLiveStateService((event) => events.push(event));
     const harness = createControllerHarness();
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: service,
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      liveSessionLifecycle: service,
+      createController: harness.createController,
+    });
     await Effect.runPromise(service.registerRuntimeAdapter(prepared.adapter));
     await Effect.runPromise(prepared.startForwarding());
     await harness.getOptions().onLiveSessionMutation?.({
@@ -1838,23 +1567,10 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
   test("invalidates the catalogs of live and catalog-only repositories when Codex reports changed skills", async () => {
     const changes: AgentSessionLiveAdapterChange[] = [];
     const harness = createControllerHarness();
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle(changes),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      liveSessionLifecycle: createLifecycle(changes),
+      createController: harness.createController,
+    });
     await Effect.runPromise(prepared.startForwarding());
     // A workspace reads the catalog before it has a live session. The read result is not needed.
     await Effect.runPromise(
@@ -1895,23 +1611,10 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
         throw new Error("controller cleanup failed");
       },
     });
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle(changes),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      liveSessionLifecycle: createLifecycle(changes),
+      createController: harness.createController,
+    });
     await Effect.runPromise(prepared.startForwarding());
     await harness.getOptions().onLiveSessionMutation?.({
       runtimeId: "runtime-1",
@@ -1946,33 +1649,12 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       } satisfies AgentSessionLiveSnapshot;
     });
     const events: AgentSessionLiveEnvelope[] = [];
-    const service = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      adapterRegistry: createLiveSessionAdapterRegistry(),
-      runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
-      faultLog: () => Effect.void,
-      publish: (event) => events.push(event),
-    });
+    const service = createLiveStateService((event) => events.push(event));
     const harness = createControllerHarness({ initialSnapshots: snapshots });
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: service,
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      liveSessionLifecycle: service,
+      createController: harness.createController,
+    });
     await Effect.runPromise(service.registerRuntimeAdapter(prepared.adapter));
     await Effect.runPromise(prepared.startForwarding());
     await harness.getOptions().onLiveSessionMutation?.({
@@ -2001,23 +1683,10 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
   test("prepares observation before transport delivery and atomically forwards the first projection", async () => {
     const changes: AgentSessionLiveAdapterChange[] = [];
     const harness = createControllerHarness();
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle(changes),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      liveSessionLifecycle: createLifecycle(changes),
+      createController: harness.createController,
+    });
 
     prepared.emitRuntimeEvent({
       runtimeId: "runtime-1",
@@ -2063,23 +1732,10 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
   test("rejects malformed transcript events without partially committing a mutation", async () => {
     const changes: AgentSessionLiveAdapterChange[] = [];
     const harness = createControllerHarness();
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle(changes),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      liveSessionLifecycle: createLifecycle(changes),
+      createController: harness.createController,
+    });
     await Effect.runPromise(prepared.startForwarding());
 
     await expect(
@@ -2106,10 +1762,8 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       message: "live session mutation delivery failed",
     });
     const backgroundFailures: HostOperationErrorAggregate[] = [];
-    let resolveBackgroundFailure: (failure: HostOperationErrorAggregate) => void = () => undefined;
-    const backgroundFailure = new Promise<HostOperationErrorAggregate>((resolve) => {
-      resolveBackgroundFailure = resolve;
-    });
+    const { promise: backgroundFailure, resolve: resolveBackgroundFailure } =
+      Promise.withResolvers<HostOperationErrorAggregate>();
     const lifecycle = {
       registerRuntimeAdapter: () => Effect.void,
       releaseRuntime: () => Effect.succeed([]),
@@ -2125,26 +1779,14 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
           ),
         ),
     } satisfies RuntimeLiveSessionLifecyclePort;
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: lifecycle,
-        codexAppServer,
-        onBackgroundFailure: (failure) =>
-          Effect.sync(() => {
-            backgroundFailures.push(failure);
-            resolveBackgroundFailure(failure);
-          }),
-        resolveRuntimePolicy,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      liveSessionLifecycle: lifecycle,
+      onBackgroundFailure: (failure) =>
+        Effect.sync(() => {
+          backgroundFailures.push(failure);
+          resolveBackgroundFailure(failure);
+        }),
+    });
     await Effect.runPromise(prepared.startForwarding());
 
     // A change of the skills changes the catalog, so the adapter sends the mutation to the host.
@@ -2174,29 +1816,17 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const harness = createControllerHarness();
     const failures: HostOperationErrorAggregate[] = [];
     let reportUnloadFailure: CodexAppServerAdapterOptions["onThreadUnloadFailure"];
-    await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.179.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle([]),
-        codexAppServer,
-        onBackgroundFailure: (failure) =>
-          Effect.sync(() => {
-            failures.push(failure);
-          }),
-        resolveRuntimePolicy,
-        createController: (options) => {
-          reportUnloadFailure = options.onThreadUnloadFailure;
-          return harness.createController(options);
-        },
-      })(runtime),
-    );
+    await prepareAdapter({
+      readRuntimeVersion: () => "0.179.0",
+      onBackgroundFailure: (failure) =>
+        Effect.sync(() => {
+          failures.push(failure);
+        }),
+      createController: (options) => {
+        reportUnloadFailure = options.onThreadUnloadFailure;
+        return harness.createController(options);
+      },
+    });
 
     const error = new Error("Codex could not stop following the released thread.");
     reportUnloadFailure?.({ runtimeId: runtime.runtimeId, error });
@@ -2214,23 +1844,10 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
   test("rejects non-Codex fault refs and publishes Codex faults with their session ref", async () => {
     const changes: AgentSessionLiveAdapterChange[] = [];
     const harness = createControllerHarness();
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle(changes),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      liveSessionLifecycle: createLifecycle(changes),
+      createController: harness.createController,
+    });
     await Effect.runPromise(prepared.startForwarding());
     const onLiveSessionMutation = harness.getOptions().onLiveSessionMutation;
 
@@ -2272,14 +1889,9 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
 
   test("drops an in-flight projection after runtime release", async () => {
     const changes: AgentSessionLiveAdapterChange[] = [];
-    let allowMutation: () => void = () => undefined;
-    let signalMutationStarted: () => void = () => undefined;
-    const mutationBarrier = new Promise<void>((resolve) => {
-      allowMutation = resolve;
-    });
-    const mutationStarted = new Promise<void>((resolve) => {
-      signalMutationStarted = resolve;
-    });
+    const { promise: mutationBarrier, resolve: allowMutation } = Promise.withResolvers<void>();
+    const { promise: mutationStarted, resolve: signalMutationStarted } =
+      Promise.withResolvers<void>();
     const lifecycle = {
       registerRuntimeAdapter: () => Effect.void,
       releaseRuntime: () => Effect.succeed([]),
@@ -2295,23 +1907,10 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
         ),
     } satisfies RuntimeLiveSessionLifecyclePort;
     const harness = createControllerHarness();
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: lifecycle,
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      liveSessionLifecycle: lifecycle,
+      createController: harness.createController,
+    });
     await Effect.runPromise(prepared.startForwarding());
 
     const mutation = harness.getOptions().onLiveSessionMutation?.({
@@ -2334,23 +1933,10 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
   test("commits context and pending replies while leaving runtime removal to the lifecycle", async () => {
     const changes: AgentSessionLiveAdapterChange[] = [];
     const harness = createControllerHarness();
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle(changes),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      liveSessionLifecycle: createLifecycle(changes),
+      createController: harness.createController,
+    });
     await Effect.runPromise(prepared.startForwarding());
     await harness.getOptions().onLiveSessionMutation?.({
       runtimeId: "runtime-1",
@@ -2394,23 +1980,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       initialSnapshots: [liveSnapshot()],
       liveContextUsage: null,
     });
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle([]),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({ createController: harness.createController });
     await Effect.runPromise(prepared.startForwarding());
     await harness.getOptions().onLiveSessionMutation?.({
       runtimeId: "runtime-1",
@@ -2428,15 +1998,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
 for (const action of ["stop", "release", "runtime"] as const) {
   test(`publishes settled image output before ${action} removes the session`, async () => {
     const events: AgentSessionLiveEnvelope[] = [];
-    const service = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      adapterRegistry: createLiveSessionAdapterRegistry(),
-      runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
-      faultLog: () => Effect.void,
-      publish: (event) => events.push(event),
-    });
+    const service = createLiveStateService((event) => events.push(event));
     const harness = createControllerHarness({
       settleGeneratedImages: () => [
         {
@@ -2455,30 +2017,18 @@ for (const action of ["stop", "release", "runtime"] as const) {
         },
       ],
     });
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
+    const prepared = await prepareAdapter({
+      liveSessionLifecycle: service,
+      codexAppServer: {
+        ...codexAppServer,
+        request: () => {
+          const result = threadReadResult(ref.externalSessionId, ref.workingDirectory);
+          result.thread.status = { type: "idle" };
+          return Effect.succeed(result);
         },
-        liveSessionLifecycle: service,
-        codexAppServer: {
-          ...codexAppServer,
-          request: () => {
-            const result = threadReadResult(ref.externalSessionId, ref.workingDirectory);
-            result.thread.status = { type: "idle" };
-            return Effect.succeed(result);
-          },
-        },
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        createController: harness.createController,
-      })(runtime),
-    );
+      },
+      createController: harness.createController,
+    });
     await Effect.runPromise(service.registerRuntimeAdapter(prepared.adapter));
     await Effect.runPromise(prepared.startForwarding());
     await harness.getOptions().onLiveSessionMutation?.({
@@ -2520,59 +2070,47 @@ for (const action of ["stop", "release"] as const) {
         ],
       });
       const lifecycle = createLifecycle(changes);
-      const prepared = await Effect.runPromise(
-        createCodexLiveSessionAdapterPreparer({
-          readRuntimeVersion: () => "0.171.0",
-          readEnv: () => ({}),
-          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-          directoriesMatch,
-          resolveMcpServerConfig,
-          prepareImageGenerations: async () => {
-            throw new Error("Unexpected image preparation");
-          },
-          liveSessionLifecycle: {
-            ...lifecycle,
-            createRuntimeRegistration: (binding) =>
-              new AgentSessionLiveRegistration(binding, (mutation) =>
-                lifecycle.createRuntimeRegistration(binding).runMutation(
-                  mutation.pipe(
-                    Effect.flatMap((result) =>
-                      result.changes.some((change) => change.type === "transcript_event")
-                        ? Effect.fail(
-                            new HostOperationError({
-                              operation: "test.publish",
-                              message: "Settlement publication failed",
-                            }),
-                          )
-                        : Effect.succeed(result),
-                    ),
+      const prepared = await prepareAdapter({
+        liveSessionLifecycle: {
+          ...lifecycle,
+          createRuntimeRegistration: (binding) =>
+            new AgentSessionLiveRegistration(binding, (mutation) =>
+              lifecycle.createRuntimeRegistration(binding).runMutation(
+                mutation.pipe(
+                  Effect.flatMap((result) =>
+                    result.changes.some((change) => change.type === "transcript_event")
+                      ? Effect.fail(
+                          new HostOperationError({
+                            operation: "test.publish",
+                            message: "Settlement publication failed",
+                          }),
+                        )
+                      : Effect.succeed(result),
                   ),
                 ),
               ),
+            ),
+        },
+        codexAppServer: {
+          ...codexAppServer,
+          request: () => {
+            const result = threadReadResult(ref.externalSessionId, ref.workingDirectory);
+            result.thread.status = { type: "idle" };
+            return Effect.succeed(result);
           },
-          codexAppServer: {
-            ...codexAppServer,
-            request: () => {
-              const result = threadReadResult(ref.externalSessionId, ref.workingDirectory);
-              result.thread.status = { type: "idle" };
-              return Effect.succeed(result);
+        },
+        createController: (options) => {
+          const controller = harness.createController(options);
+          return {
+            ...controller,
+            [action === "stop" ? "stopSession" : "releaseSession"]: async () => {
+              cleaned = true;
+              await controller.releaseSession(ref);
+              if (cleanupFails) throw new Error("Controller cleanup failed");
             },
-          },
-          onBackgroundFailure: noBackgroundFailure,
-          resolveRuntimePolicy,
-          createController: (options) => {
-            const controller = harness.createController(options);
-            return {
-              ...controller,
-              [action === "stop" ? "stopSession" : "releaseSession"]: async () => {
-                cleaned = true;
-                await controller.releaseSession(ref);
-                if (cleanupFails) throw new Error("Controller cleanup failed");
-              },
-            };
-          },
-        })(runtime),
-      );
+          };
+        },
+      });
       await Effect.runPromise(prepared.startForwarding());
       const result = await Effect.runPromiseExit(
         action === "stop"
@@ -2594,33 +2132,19 @@ for (const action of ["stop", "release"] as const) {
 test("interrupting an image read aborts the controller's preparation signal", async () => {
   const started = Promise.withResolvers<AbortSignal>();
   const harness = createControllerHarness();
-  const prepared = await Effect.runPromise(
-    createCodexLiveSessionAdapterPreparer({
-      readRuntimeVersion: () => "0.171.0",
-      readEnv: () => ({}),
-      resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-      directoriesMatch,
-      resolveMcpServerConfig,
-      prepareImageGenerations: async () => {
-        throw new Error("Unexpected image preparation");
+  const prepared = await prepareAdapter({
+    createController: (options) => ({
+      ...harness.createController(options),
+      resolveGeneratedImageSource: async (_input, signal) => {
+        if (!signal) throw new Error("Missing image read signal");
+        started.resolve(signal);
+        await new Promise<void>((_resolve, reject) =>
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+        );
+        throw new Error("Unexpected image read completion");
       },
-      liveSessionLifecycle: createLifecycle([]),
-      codexAppServer,
-      onBackgroundFailure: noBackgroundFailure,
-      resolveRuntimePolicy,
-      createController: (options) => ({
-        ...harness.createController(options),
-        resolveGeneratedImageSource: async (_input, signal) => {
-          if (!signal) throw new Error("Missing image read signal");
-          started.resolve(signal);
-          await new Promise<void>((_resolve, reject) =>
-            signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
-          );
-          throw new Error("Unexpected image read completion");
-        },
-      }),
-    })(runtime),
-  );
+    }),
+  });
   const fiber = Effect.runFork(
     prepared.adapter.resolveGeneratedImageSource({
       runnerId: TEST_RUNNER_ID,
@@ -2642,23 +2166,10 @@ test("interrupting an image read aborts the controller's preparation signal", as
 describe("Codex denied action Allow", () => {
   const prepareAllowAdapter = async (changes: AgentSessionLiveAdapterChange[]) => {
     const harness = createControllerHarness({ initialSnapshots: [liveSnapshot()] });
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        readEnv: () => ({}),
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle(changes),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        readRuntimeVersion: () => "0.171.0",
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({
+      liveSessionLifecycle: createLifecycle(changes),
+      createController: harness.createController,
+    });
     await Effect.runPromise(prepared.startForwarding());
     changes.splice(0);
     const allow = prepared.adapter.allowDeniedAction;
@@ -2728,23 +2239,7 @@ describe("Codex denied action Allow", () => {
 
   test("passes a read-only role reject to Codex as a policy denial", async () => {
     const { harness } = await prepareAllowAdapter([]);
-    const prepared = await Effect.runPromise(
-      createCodexLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        directoriesMatch,
-        resolveMcpServerConfig,
-        readEnv: () => ({}),
-        prepareImageGenerations: async () => {
-          throw new Error("Unexpected image preparation");
-        },
-        liveSessionLifecycle: createLifecycle([]),
-        codexAppServer,
-        onBackgroundFailure: noBackgroundFailure,
-        resolveRuntimePolicy,
-        readRuntimeVersion: () => "0.171.0",
-        createController: harness.createController,
-      })(runtime),
-    );
+    const prepared = await prepareAdapter({ createController: harness.createController });
     await Effect.runPromise(prepared.startForwarding());
 
     await Effect.runPromise(

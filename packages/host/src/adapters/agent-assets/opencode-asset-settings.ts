@@ -69,8 +69,6 @@ export type OpenCodeAssetSettings = {
   readonly levelRoots: LevelRoots;
   readonly skills: ReadonlyArray<OpenCodeAssetSkill & { readonly realPath: string }> | null;
   readonly skillRealPaths: ReadonlyMap<string, string>;
-  /** The config files whose MCP and agent tables OpenDucktor edits. */
-  readonly configFiles: ReadonlyArray<string>;
 };
 
 export type Context = RuntimeAssetContext<OpenCodeAssetSettings>;
@@ -87,11 +85,10 @@ const MANAGED_PREFERENCES_DIR = "/Library/Managed Preferences";
 const isInside = (folder: string, path: string) => pathStartsWith(path, folder);
 
 export const configSourceLevel = (
-  source: { path: string | null; realPath: string | null },
+  source: { path: string; realPath: string },
   roots: LevelRoots,
 ): AgentAssetLevel | null => {
-  const within = (folder: string | null, path: string | null) =>
-    folder !== null && path !== null && isInside(folder, path);
+  const within = (folder: string | null, path: string) => folder !== null && isInside(folder, path);
   if (within(roots.repoRoot, source.path)) return "repository";
   if (within(roots.configDir, source.path)) return "user";
   if (within(roots.repoRealPath, source.realPath)) return "repository";
@@ -127,37 +124,32 @@ const readFileRules = (file: string) =>
     };
   });
 
-export const readOpenCodeSettings = (
-  input: Pick<OpenCodeAssetSettings, "sources" | "systemDir" | "toggleTargets" | "levelRoots">,
-): Effect.Effect<
-  Omit<OpenCodeAssetSettings, "agents" | "skills" | "skillRealPaths" | "configFiles">,
-  HostError
-> =>
-  Effect.gen(function* () {
-    const documents = [...input.sources].reverse().filter((source) => source.kind === "document");
-    const policies = yield* Effect.forEach(
-      documents,
-      (source) =>
-        Effect.gen(function* () {
-          const fromFile =
-            source.realPath !== null && !isManagedSource(source, input.systemDir)
-              ? yield* readFileRules(source.realPath)
-              : null;
-          const lists = fromFile ?? {
-            experimental: [],
-            rules: toPolicyRules(source.policies),
-          };
-          return {
-            file: source.path,
-            realPath: source.realPath,
-            ...lists,
-            resolved: fromFile === null,
-          } satisfies PolicyFile;
-        }),
-      { concurrency: "unbounded" },
-    );
-    return { ...input, policies };
-  });
+/** The policies of the config sources. The source that OpenCode loads last comes first. */
+export const readPolicies = (
+  sources: ReadonlyArray<OpenCodeSource>,
+  systemDir: string,
+): Effect.Effect<ReadonlyArray<PolicyFile>, HostError> =>
+  Effect.forEach(
+    [...sources].reverse(),
+    (source) =>
+      Effect.gen(function* () {
+        const fromFile =
+          source.realPath !== null && !isManagedSource(source, systemDir)
+            ? yield* readFileRules(source.realPath)
+            : null;
+        const lists = fromFile ?? {
+          experimental: [],
+          rules: toPolicyRules(source.policies),
+        };
+        return {
+          file: source.path,
+          realPath: source.realPath,
+          ...lists,
+          resolved: fromFile === null,
+        } satisfies PolicyFile;
+      }),
+    { concurrency: "unbounded" },
+  );
 
 export const parseConfig = (file: string, text: string) =>
   parseOrFix("config", file, () => parseJsonDocument(text, file));

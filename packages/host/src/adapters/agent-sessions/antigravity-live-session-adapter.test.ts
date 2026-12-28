@@ -33,6 +33,9 @@ const antigravityWorkspace1Scope = {
   runtimeKind: "antigravity",
 } as const;
 
+const directory = { ...antigravityWorkspace1Scope, workingDirectory: "/repo/worktree" };
+const refOf = (externalSessionId: string) => ({ ...directory, externalSessionId });
+
 const runtime: RuntimeInstanceSummary = {
   kind: "antigravity",
   runtimeProfileId: "antigravity",
@@ -102,7 +105,10 @@ const prepareAdapter = async ({
       }),
       readEnv: () => ({}),
       runtimeSessions,
-    })(runtime, "/bin/agy", redact ? { redact } : undefined),
+    })(runtime, "/bin/agy", {
+      env: {},
+      redact: redact ?? ((text) => text),
+    }),
   );
   const fake = createFakeAntigravityAgent();
   const connection = createAntigravityClientApp(prepared.acp.handlers).connect(fake.app);
@@ -128,12 +134,7 @@ const prepareAdapter = async ({
 };
 
 const startEffect = (adapter: Awaited<ReturnType<typeof prepareAdapter>>["adapter"]) =>
-  adapter.startSession({
-    ...antigravityWorkspace1Scope,
-    workingDirectory: "/repo/worktree",
-    sessionScope,
-    systemPrompt: "Help with the repository.",
-  });
+  adapter.startSession({ ...directory, sessionScope, systemPrompt: "Help with the repository." });
 
 const startSession = (adapter: Awaited<ReturnType<typeof prepareAdapter>>["adapter"]) =>
   Effect.runPromise(startEffect(adapter));
@@ -143,13 +144,18 @@ const resume = (
   externalSessionId: string,
 ) =>
   adapter.resumeSession({
-    ...antigravityWorkspace1Scope,
-    workingDirectory: "/repo/worktree",
-    externalSessionId,
+    ...refOf(externalSessionId),
     sessionScope,
     systemPrompt: "Help.",
     resumeMode: "reattach",
   });
+
+const catalogIds = async (adapter: Awaited<ReturnType<typeof prepareAdapter>>["adapter"]) => {
+  const { slashCommands } = await Effect.runPromise(adapter.queries.loadRuntimeCatalog(directory));
+  return slashCommands?.status === "available"
+    ? slashCommands.catalog.commands.map((command) => command.id)
+    : null;
+};
 
 describe("Antigravity live session adapter", () => {
   test("publishes a started session and prepares its file search", async () => {
@@ -169,11 +175,7 @@ describe("Antigravity live session adapter", () => {
   test("reports the prompt suggestion of a turn after its turn end", async () => {
     const { adapter, changes, fake } = await prepareAdapter();
     const { externalSessionId } = await startSession(adapter);
-    const ref = {
-      ...antigravityWorkspace1Scope,
-      workingDirectory: "/repo/worktree",
-      externalSessionId,
-    };
+    const ref = refOf(externalSessionId);
     await Effect.runPromise(
       adapter.sendUserMessage({
         ...ref,
@@ -211,12 +213,7 @@ describe("Antigravity live session adapter", () => {
   test("forks a side chat after the last tool and an ordinary session at the reply", async () => {
     const { adapter, fake } = await prepareAdapter();
     const { externalSessionId } = await startSession(adapter);
-    const target = {
-      ...antigravityWorkspace1Scope,
-      workingDirectory: "/repo/worktree",
-      externalSessionId,
-      sessionScope,
-    };
+    const target = { ...refOf(externalSessionId), sessionScope };
     const send = (text: string) =>
       Effect.runPromise(
         adapter.sendUserMessage({
@@ -310,9 +307,7 @@ describe("Antigravity live session adapter", () => {
     const summary = await startSession(adapter);
     const sent = Effect.runPromise(
       adapter.sendUserMessage({
-        ...antigravityWorkspace1Scope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId: summary.externalSessionId,
+        ...refOf(summary.externalSessionId),
         sessionScope,
         parts: [{ kind: "text", text: "Hello" }],
         delivery: "new_turn",
@@ -332,12 +327,7 @@ describe("Antigravity live session adapter", () => {
     prompt.respond({ stopReason: "end_turn" });
     await sent;
 
-    const commands = await Effect.runPromise(
-      adapter.queries.loadRuntimeCatalog({
-        ...antigravityWorkspace1Scope,
-        workingDirectory: "/repo/worktree",
-      }),
-    );
+    const commands = await Effect.runPromise(adapter.queries.loadRuntimeCatalog(directory));
     expect(commands.slashCommands).toEqual({
       status: "available",
       catalog: {
@@ -387,39 +377,20 @@ describe("Antigravity live session adapter", () => {
       });
       return Effect.runPromise(
         adapter.startSession({
-          ...antigravityWorkspace1Scope,
-          workingDirectory: "/repo/worktree",
+          ...directory,
           sessionScope,
           systemPrompt: "Help.",
           model: { runtimeKind: "antigravity", providerId: "antigravity", modelId: "gemini-pro" },
         }),
       );
     };
-    const catalogIds = async () => {
-      const catalog = await Effect.runPromise(
-        adapter.queries.loadRuntimeCatalog({
-          ...antigravityWorkspace1Scope,
-          workingDirectory: "/repo/worktree",
-        }),
-      );
-      const slashCommands = catalog.slashCommands;
-      return slashCommands?.status === "available"
-        ? slashCommands.catalog.commands.map((command) => command.id)
-        : null;
-    };
     await startWithCommands("first");
     const second = await startWithCommands("second");
-    expect(await catalogIds()).toEqual(["antigravity:second"]);
+    expect(await catalogIds(adapter)).toEqual(["antigravity:second"]);
 
-    await Effect.runPromise(
-      adapter.releaseSession({
-        ...antigravityWorkspace1Scope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId: second.externalSessionId,
-      }),
-    );
+    await Effect.runPromise(adapter.releaseSession(refOf(second.externalSessionId)));
 
-    expect(await catalogIds()).toEqual(["antigravity:first"]);
+    expect(await catalogIds(adapter)).toEqual(["antigravity:first"]);
   });
 
   test("lists the command list that Antigravity sends just after it reopens a session", async () => {
@@ -430,30 +401,10 @@ describe("Antigravity live session adapter", () => {
       availableCommands: [{ name: "goal", description: "Work toward a goal." }],
     });
 
-    await Effect.runPromise(
-      adapter.resumeSession({
-        ...antigravityWorkspace1Scope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId: "saved-1",
-        sessionScope,
-        systemPrompt: "Help.",
-        resumeMode: "reattach",
-      }),
-    );
+    await Effect.runPromise(resume(adapter, "saved-1"));
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    const catalog = await Effect.runPromise(
-      adapter.queries.loadRuntimeCatalog({
-        ...antigravityWorkspace1Scope,
-        workingDirectory: "/repo/worktree",
-      }),
-    );
-    const slashCommands = catalog.slashCommands;
-    expect(
-      slashCommands?.status === "available"
-        ? slashCommands.catalog.commands.map((command) => command.id)
-        : null,
-    ).toEqual(["antigravity:goal"]);
+    expect(await catalogIds(adapter)).toEqual(["antigravity:goal"]);
   });
 
   test("reports a failed publication as a fault of the session", async () => {
@@ -500,11 +451,7 @@ describe("Antigravity live session adapter", () => {
   test("closes a released session and releases the file search of its directory", async () => {
     const { adapter, fake, released } = await prepareAdapter();
     const summary = await startSession(adapter);
-    const ref = {
-      ...antigravityWorkspace1Scope,
-      workingDirectory: "/repo/worktree",
-      externalSessionId: summary.externalSessionId,
-    };
+    const ref = refOf(summary.externalSessionId);
 
     await Effect.runPromise(adapter.releaseSession(ref));
 
@@ -527,13 +474,7 @@ describe("Antigravity live session adapter", () => {
   test("reopens a session that got no message, which Antigravity does not list", async () => {
     const { adapter, fake } = await prepareAdapter();
     const { externalSessionId } = await startSession(adapter);
-    await Effect.runPromise(
-      adapter.releaseSession({
-        ...antigravityWorkspace1Scope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId,
-      }),
-    );
+    await Effect.runPromise(adapter.releaseSession(refOf(externalSessionId)));
 
     const reopened = await Effect.runPromise(resume(adapter, externalSessionId));
 
@@ -546,13 +487,7 @@ describe("Antigravity live session adapter", () => {
     const { adapter, fake, setting } = await prepareAdapter({ sessionMode: "accept-edits" });
     const { externalSessionId } = await startSession(adapter);
     setting.mode = "auto";
-    await Effect.runPromise(
-      adapter.releaseSession({
-        ...antigravityWorkspace1Scope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId,
-      }),
-    );
+    await Effect.runPromise(adapter.releaseSession(refOf(externalSessionId)));
     await Effect.runPromise(resume(adapter, externalSessionId));
 
     expect(fake.modes.map(({ sessionId, value }) => [sessionId, value])).toEqual([
@@ -566,9 +501,7 @@ describe("Antigravity live session adapter", () => {
     const { externalSessionId } = await startSession(adapter);
     const sent = Effect.runPromise(
       adapter.sendUserMessage({
-        ...antigravityWorkspace1Scope,
-        workingDirectory: "/repo/worktree",
-        externalSessionId,
+        ...refOf(externalSessionId),
         sessionScope,
         parts: [{ kind: "text", text: "Delete the build folder" }],
         delivery: "new_turn",
@@ -596,11 +529,7 @@ describe("Antigravity live session adapter", () => {
   test("runs a goal as /goal, shows its state, and clears it with the stop message", async () => {
     const { adapter, fake } = await prepareAdapter();
     const { externalSessionId } = await startSession(adapter);
-    const target = {
-      ...antigravityWorkspace1Scope,
-      workingDirectory: "/repo/worktree",
-      externalSessionId,
-    };
+    const target = refOf(externalSessionId);
     const goal = (command: Parameters<typeof adapter.controlGoal>[0]["command"]) =>
       Effect.runPromise(adapter.controlGoal({ ...target, sessionScope, command }));
     const snapshotGoal = async () =>
@@ -675,11 +604,7 @@ describe("Antigravity live session adapter", () => {
   test("stops and probes the sessions of the runtime by its runtime ID until it is released", async () => {
     const { adapter, fake, runtimeSessions } = await prepareAdapter();
     const summary = await startSession(adapter);
-    const target = {
-      ...antigravityWorkspace1Scope,
-      workingDirectory: "/repo/worktree",
-      externalSessionId: summary.externalSessionId,
-    };
+    const target = refOf(summary.externalSessionId);
     const sent = Effect.runPromise(
       adapter.sendUserMessage({
         ...target,
@@ -713,11 +638,7 @@ describe("Antigravity live session adapter", () => {
       redact: (text) => text.replaceAll(secret, "[REDACTED]"),
     });
     const summary = await startSession(adapter);
-    const target = {
-      ...antigravityWorkspace1Scope,
-      workingDirectory: "/repo/worktree",
-      externalSessionId: summary.externalSessionId,
-    };
+    const target = refOf(summary.externalSessionId);
 
     // 1. Start a turn, stream normal assistant text containing the secret, and reject a steer before admission.
     await Effect.runPromise(

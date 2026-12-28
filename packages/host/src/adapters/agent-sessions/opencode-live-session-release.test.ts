@@ -1,3 +1,4 @@
+import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { createWorkflowDesignerApprovalLedger } from "../../application/mcp/workflows/designer-approval-ledger";
 import { unbatchedPublications } from "../../test-support/live-publication-test-double";
@@ -14,7 +15,6 @@ import {
   ignoreObservationLoss,
   runtime,
   runtimeConnection,
-  testAgentAssets,
 } from "./opencode-live-session-adapter.test-support";
 import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
@@ -36,7 +36,7 @@ const setup = async (
   });
   const prepared = await Effect.runPromise(
     createOpenCodeLiveSessionAdapterPreparer({
-      createAgentAssets: testAgentAssets,
+      createAgentAssets: unexpectedAgentAssets,
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
       designerApprovals: createWorkflowDesignerApprovalLedger(),
       liveSessionLifecycle: {

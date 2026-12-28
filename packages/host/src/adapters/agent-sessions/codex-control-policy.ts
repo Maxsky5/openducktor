@@ -5,14 +5,11 @@ import { HostValidationError } from "../../effect/host-errors";
 import type { CreateCodexLiveSessionAdapterPreparerInput } from "./codex-live-session-adapter-contract";
 
 export const createCodexControlPolicyBinder =
-  (
-    runtimeId: string,
-    resolveRuntimePolicy: CreateCodexLiveSessionAdapterPreparerInput["resolveRuntimePolicy"],
-  ) =>
+  (resolveRuntimePolicy: CreateCodexLiveSessionAdapterPreparerInput["resolveRuntimePolicy"]) =>
   <
     Input extends {
       readonly runtimeKind: string;
-      readonly sessionScope?: RuntimeSessionScope;
+      readonly sessionScope: RuntimeSessionScope;
     },
   >(
     input: Input,
@@ -28,23 +25,13 @@ export const createCodexControlPolicyBinder =
         }),
       );
     }
-    const sessionScope = input.sessionScope;
-    if (!sessionScope) {
-      return Effect.fail(
-        new HostValidationError({
-          field: "sessionScope",
-          message: `Codex live-session control '${operation}' requires session scope.`,
-          details: { operation, runtimeId },
-        }),
-      );
-    }
-    return resolveRuntimePolicy({ sessionScope, externalSessionId }).pipe(
+    return resolveRuntimePolicy({ sessionScope: input.sessionScope, externalSessionId }).pipe(
       Effect.map((policy) => {
         const binding: Extract<AgentRuntimePolicyBinding, { runtimeKind: "codex" }> = {
           runtimeKind: "codex",
           runtimePolicy: { kind: "codex", policy },
         };
-        return { ...input, ...binding, sessionScope };
+        return { ...input, ...binding };
       }),
     );
   };

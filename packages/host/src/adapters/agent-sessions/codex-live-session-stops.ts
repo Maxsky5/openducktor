@@ -42,9 +42,7 @@ export const createCodexSessionStops = ({
           }),
         );
         const projection = yield* Effect.exit(refreshProjection());
-        const failures = Exit.asVoidAll([settlement, cleanup, projection]);
-        if (Exit.isFailure(failures)) return yield* Effect.failCause(failures.cause);
-        return yield* projection;
+        return yield* Exit.asVoidAll([settlement, cleanup, projection]);
       }),
     ),
   /** Codex answers after the terminal exits. The snapshot drops it when Codex reports its end. */

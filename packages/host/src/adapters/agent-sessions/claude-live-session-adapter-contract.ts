@@ -4,7 +4,6 @@ import type { ClaudeAgentSdkService } from "../../application/runtimes/claude-ag
 import type { RuntimeProfileLaunchSettings } from "../../domain/runtimes/runtime-profile-launch-fields";
 import type { RuntimeWorkingDirectoryDependencies } from "../../application/runtimes/runtime-working-directory";
 import type { HostError } from "../../effect/host-errors";
-import type { AgentSessionRuntimeAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import type { AgentTextGenerationPort } from "../../ports/agent-text-generation-port";
 import type {
   PreparedRuntimeLiveSessionAdapter,
@@ -14,13 +13,6 @@ import type { ClaudeSessionContext, ClaudeSessionStore } from "../claude/claude-
 import type { ClaudeSdkHelpers } from "../claude/claude-sdk-helper-client";
 import type { ClaudeAgentSdkEventHub } from "./claude-live-session-event-hub";
 
-export type PreparedClaudeLiveSessionAdapter = Omit<
-  PreparedRuntimeLiveSessionAdapter,
-  "adapter"
-> & {
-  readonly adapter: AgentSessionRuntimeAdapterPort;
-};
-
 export type ClaudeLiveSessionAdapterPreparer = (
   runtime: RuntimeInstanceSummary,
   executablePath: string,
@@ -29,7 +21,7 @@ export type ClaudeLiveSessionAdapterPreparer = (
 
 export type ClaudeRuntimeSessionAdapterPreparer = (
   runtime: RuntimeInstanceSummary,
-) => Effect.Effect<PreparedClaudeLiveSessionAdapter, HostError>;
+) => Effect.Effect<PreparedRuntimeLiveSessionAdapter, HostError>;
 
 export type CreateClaudeLiveSessionAdapterPreparerInput = {
   readonly eventHub: ClaudeAgentSdkEventHub;

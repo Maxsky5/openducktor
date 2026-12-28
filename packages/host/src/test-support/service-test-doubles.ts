@@ -40,7 +40,6 @@ export const createAgentSessionRuntimeAdapterTestDouble = <
   sessionImport: unexpectedSessionImport,
   textGeneration: unexpectedTextGeneration,
   agentAssets: unexpectedAgentAssets(),
-  supportsSessionControl: true,
   sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
   beginGeneratedImageBatch: unexpectedEffectCall("session adapter", "beginGeneratedImageBatch"),
   releaseGeneratedImageBatch: unexpectedEffectCall("session adapter", "releaseGeneratedImageBatch"),

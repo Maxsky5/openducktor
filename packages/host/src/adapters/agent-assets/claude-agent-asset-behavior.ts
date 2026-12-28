@@ -105,9 +105,6 @@ const stateOf = (
   };
 };
 
-const claudeSessionOverride = (context: Context, record: AgentAssetRecord) =>
-  decideClaudeSessionMcpOverride(context.settings, record);
-
 const setClaudeEnabled = (
   context: Context,
   record: Pick<AgentAssetRecord, "kind" | "name" | "level" | "source">,
@@ -259,7 +256,7 @@ const signInHint = (name: string) =>
 
 const subagentFolder = (level: AgentAssetLevel, path: string) =>
   ownStore(level, path, "claude", (base) =>
-    createMarkdownAgentStore({ ...base, nameFrom: "frontmatter", model: CLAUDE_MODEL }),
+    createMarkdownAgentStore({ ...base, model: CLAUDE_MODEL }),
   );
 
 const MCP_TABLE = { codec: jsonConfigCodec, dialect: claudeMcpDialect };
@@ -317,15 +314,15 @@ const createClaudeBehavior = (
       const repo = roots.repoRoot;
       const projectRoot = roots.sessionDirectory ?? repo;
       const paths = claudeSettingsPaths(homes.claudeConfigDir, repo, projectRoot);
-      const user = yield* readSettingsFile("user", paths.user);
+      const user = yield* readSettingsFile(paths.user);
       if (!repo || !paths.project || !paths.local) {
         return { files: [user], disabledMcpServers: [], paths };
       }
       const [project, local, userFile] = yield* Effect.all(
         [
-          readSettingsFile("project", paths.project),
-          readSettingsFile("local", paths.local),
-          readSettingsFile("user", homes.claudeUserFile),
+          readSettingsFile(paths.project),
+          readSettingsFile(paths.local),
+          readSettingsFile(homes.claudeUserFile),
         ],
         { concurrency: "unbounded" },
       );
@@ -408,7 +405,7 @@ const createClaudeBehavior = (
       return records;
     }),
   setEnabled: setClaudeEnabled,
-  sessionOverride: claudeSessionOverride,
+  sessionOverride: ({ settings }, record) => decideClaudeSessionMcpOverride(settings, record),
   mcpConnections: (roots) =>
     readClaudeMcpConnections(
       runtime,

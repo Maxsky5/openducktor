@@ -1,5 +1,5 @@
 import type { RuntimeInstanceSummary, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
-import { HostValidationError, toHostOperationError } from "../../effect/host-errors";
+import { HostValidationError } from "../../effect/host-errors";
 import { Effect } from "effect";
 import type { ClaudeLiveEvent, ClaudeSessionContext } from "../claude/claude-agent-sdk-types";
 import {
@@ -78,27 +78,17 @@ export const requireClaudeHostServiceRuntime = (
 };
 
 export const createClaudeRequiredSession =
-  (
-    store: import("./claude-live-session-adapter-contract").CreateClaudeLiveSessionAdapterPreparerInput["sessionStore"],
-    runtimeId: string,
-  ) =>
+  (store: CreateClaudeLiveSessionAdapterPreparerInput["sessionStore"], runtimeId: string) =>
   (externalSessionId: string) =>
-    Effect.try({
-      try: () => {
-        const session = store.get(externalSessionId);
-        if (!session)
-          throw new HostValidationError({
-            field: "externalSessionId",
-            message: `Unknown Claude session '${externalSessionId}'.`,
-            details: { externalSessionId, runtimeId },
-          });
-        return session;
-      },
-      catch: (cause) =>
-        cause instanceof HostValidationError
-          ? cause
-          : toHostOperationError(cause, "claude-live-session.require-session", {
-              runtimeId,
-              externalSessionId,
+    Effect.suspend(() => {
+      const session = store.get(externalSessionId);
+      return session
+        ? Effect.succeed(session)
+        : Effect.fail(
+            new HostValidationError({
+              field: "externalSessionId",
+              message: `Unknown Claude session '${externalSessionId}'.`,
+              details: { externalSessionId, runtimeId },
             }),
+          );
     });
