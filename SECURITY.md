@@ -1,24 +1,22 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+## Supported versions
 
-OpenDucktor is still early and does not have stable releases yet.
-
-At the moment, security fixes should be assumed to land on the default branch only:
+Security fixes go to the `main` branch and to the next release. Older releases do not get fixes.
 
 | Version | Supported |
 |---|---|
+| [Latest release](https://github.com/Maxsky5/openducktor/releases/latest) | Yes |
 | `main` | Yes |
-| Tagged releases | No stable support policy yet |
+| Older releases | No |
 
-## Reporting A Vulnerability
+This applies to the desktop app, to `@openducktor/web`, and to `@openducktor/mcp`. To get a fix, [update OpenDucktor](https://doc.openducktor.dev/install-and-update/).
 
-Please do not open public GitHub issues for security vulnerabilities.
+## Report a vulnerability
 
-At the time this policy was written, GitHub private vulnerability reporting was not enabled for this repository. Until that changes:
+Do not open a public issue for a vulnerability.
 
-1. Report the issue privately to the repository owner through GitHub.
-2. Include a clear description, impact, affected commit or branch, reproduction steps, and any suggested remediation.
-3. Give maintainers reasonable time to investigate and prepare a fix before public disclosure.
-
-If private vulnerability reporting is enabled later, use that channel instead of public issues.
+1. Open a [private vulnerability report](https://github.com/Maxsky5/openducktor/security/advisories/new) on GitHub. Only you and the maintainers can read it.
+2. Give the description, the impact, the affected version or commit, your operating system, and the steps to reproduce. If you know a fix, add it.
+3. Remove access tokens, pairing codes, and private paths from logs and screenshots.
+4. Give the maintainers time to publish a fix before you make the problem public.
