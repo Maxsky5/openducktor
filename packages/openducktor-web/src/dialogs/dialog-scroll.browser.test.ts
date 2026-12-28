@@ -107,6 +107,7 @@ async function openFixture(
   options?: {
     theme?: "light" | "dark";
     tall?: boolean;
+    resize?: boolean;
     width?: number;
     height?: number;
     targetBranch?: string | undefined;
@@ -123,6 +124,7 @@ async function openFixture(
     variant,
     theme: options?.theme ?? "light",
     tall: options?.tall,
+    resize: options?.resize,
     targetBranch: options?.targetBranch,
   });
   await view.evaluate(`(async () => {
@@ -182,8 +184,7 @@ async function measureDialogScroll(
       };
     };
     const before = snapshot();
-    const scroller = body.scrollHeight > body.clientHeight ? body : dialog;
-    scroller.scrollTop = Math.round((scroller.scrollHeight - scroller.clientHeight) / 2);
+    body.scrollTop = Math.round((body.scrollHeight - body.clientHeight) / 2);
     return { before, scrolled: snapshot() };
   })()`);
 }
@@ -199,8 +200,9 @@ test.each([
   async ({ variant, theme, padded, bleed }) => {
     const { before, scrolled } = await measureDialogScroll(variant, theme);
 
-    // Scrolling must actually move content without creating horizontal overflow.
-    expect(scrolled.dialogScrollTop + scrolled.bodyScrollTop).toBeGreaterThan(0);
+    // DialogBody owns scrolling while DialogContent stays fixed without horizontal overflow.
+    expect(scrolled.dialogScrollTop).toBe(0);
+    expect(scrolled.bodyScrollTop).toBeGreaterThan(0);
     expect(scrolled.bodyHorizontalOverflow).toBe(false);
 
     // No content shows above the header or below the footer while the dialog scrolls.
@@ -241,58 +243,62 @@ test.each([
 );
 
 test("padded bodies keep the same right inset with and without vertical overflow", async () => {
-  await openFixture("default-form", { theme: "light", tall: false });
-  const result = await view.evaluate<{
-    errors: string[];
-    fitting: InsetSnapshot;
-    overflowing: InsetSnapshot;
-    collapsed: InsetSnapshot;
-  }>(`(async () => {
-    const errors = [];
-    const onError = (event) => errors.push(String(event.message || event.error || "unknown"));
-    window.addEventListener("error", onError);
-    const measure = () => {
-      const dialog = document.querySelector('[data-slot="dialog-content"]');
-      const body = document.querySelector('[data-slot="dialog-body"]');
-      const footer = document.querySelector('[data-slot="dialog-footer"]');
-      const item = body.querySelector('[data-body-item="0"]');
-      const d = dialog.getBoundingClientRect();
-      const f = footer.getBoundingClientRect();
-      const i = item.getBoundingClientRect();
-      return {
-        insetLeft: Math.round(i.left - d.left),
-        insetRight: Math.round(d.right - i.right),
-        itemRight: Math.round(i.right),
-        footerRight: Math.round(f.right),
-        bodyOverflow: body.scrollHeight > body.clientHeight + 1,
+  // Check both resize=true (.t-resize sets scrollbar-gutter: stable) and resize=false so Chromium
+  // CI exercises live 0 -> gutter -> 0 observer transitions too.
+  for (const resize of [true, false]) {
+    await openFixture("default-form", { theme: "light", tall: false, resize });
+    const result = await view.evaluate<{
+      errors: string[];
+      fitting: InsetSnapshot;
+      overflowing: InsetSnapshot;
+      collapsed: InsetSnapshot;
+    }>(`(async () => {
+      const errors = [];
+      const onError = (event) => errors.push(String(event.message || event.error || "unknown"));
+      window.addEventListener("error", onError);
+      const measure = () => {
+        const dialog = document.querySelector('[data-slot="dialog-content"]');
+        const body = document.querySelector('[data-slot="dialog-body"]');
+        const footer = document.querySelector('[data-slot="dialog-footer"]');
+        const item = body.querySelector('[data-body-item="0"]');
+        const d = dialog.getBoundingClientRect();
+        const f = footer.getBoundingClientRect();
+        const i = item.getBoundingClientRect();
+        return {
+          insetLeft: Math.round(i.left - d.left),
+          insetRight: Math.round(d.right - i.right),
+          itemRight: Math.round(i.right),
+          footerRight: Math.round(f.right),
+          bodyOverflow: body.scrollHeight > body.clientHeight + 1,
+        };
       };
-    };
-    try {
-      const fitting = measure();
-      // Wait three frames: frame 1 layout/ResizeObserver queues the gutter sync rAF, frame 2 runs
-      // it, and frame 3 reflects the updated padding-right.
-      window.setTallContent?.(true);
-      await window.waitFrames(3);
-      const overflowing = measure();
-      window.setTallContent?.(false);
-      await window.waitFrames(3);
-      const collapsed = measure();
-      return { errors, fitting, overflowing, collapsed };
-    } finally {
-      window.removeEventListener("error", onError);
-    }
-  })()`);
+      try {
+        const fitting = measure();
+        // Wait three frames: frame 1 layout/ResizeObserver queues the gutter sync rAF, frame 2 runs
+        // it, and frame 3 reflects the updated padding-right.
+        window.setTallContent?.(true);
+        await window.waitFrames(3);
+        const overflowing = measure();
+        window.setTallContent?.(false);
+        await window.waitFrames(3);
+        const collapsed = measure();
+        return { errors, fitting, overflowing, collapsed };
+      } finally {
+        window.removeEventListener("error", onError);
+      }
+    })()`);
 
-  expect(result.errors).toEqual([]);
-  for (const [snapshot, expectOverflow] of [
-    [result.fitting, false],
-    [result.overflowing, true],
-    [result.collapsed, false],
-  ] as const) {
-    expect(snapshot.bodyOverflow).toBe(expectOverflow);
-    expect(snapshot.insetLeft).toBe(25);
-    expect(snapshot.insetRight).toBe(25);
-    expect(snapshot.itemRight).toBe(snapshot.footerRight);
+    expect(result.errors).toEqual([]);
+    for (const [snapshot, expectOverflow] of [
+      [result.fitting, false],
+      [result.overflowing, true],
+      [result.collapsed, false],
+    ] as const) {
+      expect(snapshot.bodyOverflow).toBe(expectOverflow);
+      expect(snapshot.insetLeft).toBe(25);
+      expect(snapshot.insetRight).toBe(25);
+      expect(snapshot.itemRight).toBe(snapshot.footerRight);
+    }
   }
 
   // Real FolderPickerDialogSession keeps its 28 px desktop inset (and 24 px mobile inset)
@@ -494,7 +500,7 @@ const FOOTER_CASES: FooterCase[] = [
   { variant: "git-conflict", width: 390, height: 680, singleRow: false, minBodyHeight: 100 },
   { variant: "git-conflict", width: 320, height: 600, singleRow: false, minBodyHeight: 80 },
   { variant: "discard-changes", width: 580, height: 480, singleRow: true, minBodyHeight: 20 },
-  { variant: "discard-changes", width: 390, height: 680, singleRow: true, minBodyHeight: 20 },
+  { variant: "discard-changes", width: 390, height: 680, singleRow: false, minBodyHeight: 20 },
   { variant: "discard-changes", width: 320, height: 600, singleRow: false, minBodyHeight: 20 },
 ];
 

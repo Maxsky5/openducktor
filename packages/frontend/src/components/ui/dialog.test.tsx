@@ -391,4 +391,127 @@ describe("DialogContent", () => {
       matchMedia.mockRestore();
     }
   });
+
+  test("tracks scrollbar gutter only for bleeding bodies, skips height-only resizes, and cleans up", () => {
+    const observers: Array<{
+      observer: ResizeObserver;
+      callback: ResizeObserverCallback;
+      target: Element | null;
+      disconnected: boolean;
+    }> = [];
+    globalThis.ResizeObserver = class implements ResizeObserver {
+      private readonly record: (typeof observers)[number];
+
+      constructor(callback: ResizeObserverCallback) {
+        this.record = { observer: this, callback, target: null, disconnected: false };
+        observers.push(this.record);
+      }
+
+      observe(target: Element) {
+        this.record.target = target;
+      }
+
+      unobserve() {}
+
+      disconnect() {
+        this.record.disconnected = true;
+      }
+    };
+
+    const scheduled = new Map<number, FrameRequestCallback>();
+    let nextFrameId = 1;
+    const rafSpy = spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
+      const id = nextFrameId++;
+      scheduled.set(id, cb);
+      return id;
+    });
+    const cancelSpy = spyOn(globalThis, "cancelAnimationFrame").mockImplementation((id) => {
+      scheduled.delete(id);
+    });
+
+    const flushFrame = () => {
+      const pending = [...scheduled.values()];
+      scheduled.clear();
+      for (const callback of pending) callback(0);
+    };
+
+    try {
+      const renderDialog = (bleed: boolean) => (
+        <Dialog open>
+          <DialogContent motion="instant">
+            <DialogTitle>Gutter test</DialogTitle>
+            <DialogBody bleed={bleed}>Content</DialogBody>
+          </DialogContent>
+        </Dialog>
+      );
+
+      // Non-bleeding bodies must not attach a ResizeObserver.
+      const view = render(renderDialog(false));
+      expect(observers).toHaveLength(0);
+
+      // Enabling bleed observes the body and subtracts horizontal borders from offsetWidth - clientWidth.
+      view.rerender(renderDialog(true));
+      expect(observers).toHaveLength(1);
+      const observerRecord = observers[0];
+      const body = document.querySelector<HTMLDivElement>('[data-slot="dialog-body"]');
+      if (!observerRecord || !body) throw new Error("Expected bleeding DialogBody and observer.");
+
+      let currentClientWidth = 400;
+      Object.defineProperties(body, {
+        offsetWidth: { configurable: true, get: () => 412 },
+        clientWidth: { configurable: true, get: () => currentClientWidth },
+      });
+      body.style.borderLeftWidth = "1px";
+      body.style.borderRightWidth = "1px";
+
+      const notifyInline = (borderInline: number, contentInline: number) => {
+        observerRecord.callback(
+          [
+            {
+              target: body,
+              borderBoxSize: [{ inlineSize: borderInline, blockSize: 200 }],
+              contentBoxSize: [{ inlineSize: contentInline, blockSize: 200 }],
+              contentRect: new DOMRect(0, 0, contentInline, 200),
+              devicePixelContentBoxSize: [],
+            },
+          ],
+          observerRecord.observer,
+        );
+      };
+
+      // Initial inline observation schedules one sync and sets gutter = 412 - 400 - 2 = 10px.
+      notifyInline(412, 362);
+      expect(rafSpy).toHaveBeenCalledTimes(1);
+      flushFrame();
+      expect(body.style.getPropertyValue("--dialog-scrollbar-gutter")).toBe("10px");
+
+      // Height-only resize with unchanged inline sizes must skip scheduling another rAF.
+      notifyInline(412, 362);
+      expect(rafSpy).toHaveBeenCalledTimes(1);
+
+      // Removing overflow changes content inline size and clears the custom property.
+      currentClientWidth = 410;
+      notifyInline(412, 372);
+      expect(rafSpy).toHaveBeenCalledTimes(2);
+      flushFrame();
+      expect(body.style.getPropertyValue("--dialog-scrollbar-gutter")).toBe("");
+
+      // Pending rAF and custom property are cleaned up when bleed turns off.
+      currentClientWidth = 400;
+      notifyInline(412, 362);
+      flushFrame();
+      expect(body.style.getPropertyValue("--dialog-scrollbar-gutter")).toBe("10px");
+      notifyInline(420, 370);
+      expect(scheduled.size).toBe(1);
+
+      view.rerender(renderDialog(false));
+      expect(observerRecord.disconnected).toBe(true);
+      expect(cancelSpy).toHaveBeenCalledTimes(1);
+      expect(scheduled.size).toBe(0);
+      expect(body.style.getPropertyValue("--dialog-scrollbar-gutter")).toBe("");
+    } finally {
+      rafSpy.mockRestore();
+      cancelSpy.mockRestore();
+    }
+  });
 });

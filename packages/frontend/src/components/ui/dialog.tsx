@@ -153,7 +153,7 @@ function DialogContent({
           data-motion={motion}
           ref={contentRef}
           className={cn(
-            "t-modal pointer-events-auto relative z-[70] flex outline-none w-full min-h-0 max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-hidden rounded-xl border border-overlay-border bg-dialog [--dialog-px:1.5rem] px-[var(--dialog-px)] py-6 shadow-xl",
+            "t-modal pointer-events-auto relative z-[70] flex outline-none w-full min-h-0 max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-hidden rounded-xl border border-overlay-border bg-dialog px-[var(--dialog-px,1.5rem)] py-6 shadow-xl",
             shouldResize && "t-resize",
             className,
           )}
@@ -180,7 +180,9 @@ function DialogBody({
 }: React.ComponentProps<"div"> & {
   /**
    * Bleeds the body scrollport to the edges of a padded `DialogContent` while keeping content
-   * aligned with the header and footer regardless of scrollbar gutter reservation.
+   * aligned with the header and footer regardless of scrollbar gutter reservation. Dialogs that
+   * customize `DialogContent` horizontal padding must override `--dialog-px` instead of `px-*`
+   * or `p-*` so the bleed matches the container inset.
    */
   bleed?: boolean;
 }) {
@@ -231,7 +233,7 @@ function DialogFooter({ className, style, ...props }: React.ComponentProps<"div"
     <div
       data-slot="dialog-footer"
       className={cn(
-        "mt-6 flex shrink-0 flex-col-reverse flex-wrap justify-between gap-2 bg-dialog [&_button]:min-h-11 sm:flex-row sm:[&_button]:min-h-9",
+        "mt-6 flex shrink-0 flex-col-reverse justify-between gap-2 bg-dialog [&_button]:min-h-11 sm:flex-row sm:[&_button]:min-h-9",
         className,
       )}
       {...props}

@@ -90,3 +90,25 @@ test("shows ready content at once and gives a reopened dialog its own loading in
   expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
   expect(screen.getByRole("alert").textContent).toContain("Retry the read");
 });
+
+test("adds px-6 while loading only for non-bleeding dialog bodies", () => {
+  const renderLoadingDialog = (bleed: boolean) => (
+    <Dialog open>
+      <DialogContent loading>
+        <DialogHeader>
+          <DialogTitle>Loading inset</DialogTitle>
+        </DialogHeader>
+        <DialogBody bleed={bleed}>Content</DialogBody>
+      </DialogContent>
+    </Dialog>
+  );
+
+  const view = render(renderLoadingDialog(false));
+  const body = document.querySelector('[data-slot="dialog-body"]');
+  expect(body?.className).toContain("px-6");
+  expect(body?.hasAttribute("data-dialog-bleed")).toBe(false);
+
+  view.rerender(renderLoadingDialog(true));
+  expect(body?.className).not.toContain("px-6");
+  expect(body?.hasAttribute("data-dialog-bleed")).toBe(true);
+});

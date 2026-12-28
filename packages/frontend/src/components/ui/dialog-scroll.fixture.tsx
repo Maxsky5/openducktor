@@ -33,6 +33,7 @@ const TEST_IMAGE_DATA_URL =
 
 type FixtureProps = {
   tall: boolean;
+  resize: boolean;
   targetBranch: string;
 };
 
@@ -99,9 +100,9 @@ function FolderPickerFixture() {
 }
 
 const FIXTURES = {
-  "default-form": ({ tall }: FixtureProps) => (
+  "default-form": ({ tall, resize }: FixtureProps) => (
     <Dialog open>
-      <DialogContent motion="instant" resize className="sm:max-w-2xl">
+      <DialogContent motion="instant" resize={resize} className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Start Builder session</DialogTitle>
           <DialogDescription>Configure the session before starting.</DialogDescription>
@@ -258,12 +259,14 @@ type FixtureSelection = {
   variant: Variant;
   theme?: "light" | "dark";
   tall?: boolean;
+  resize?: boolean;
   targetBranch?: string;
 };
 
 type FixtureState = {
   variant: Variant;
   tall: boolean;
+  resize: boolean;
   targetBranch: string;
   mountKey: number;
 };
@@ -281,6 +284,7 @@ function FixtureHost() {
   const [state, setState] = useState<FixtureState>({
     variant: "default-form",
     tall: true,
+    resize: true,
     targetBranch: DEFAULT_TARGET_BRANCH,
     mountKey: 0,
   });
@@ -292,6 +296,7 @@ function FixtureHost() {
         setState((previous) => ({
           variant: isVariant(next.variant) ? next.variant : "default-form",
           tall: next.tall ?? true,
+          resize: next.resize ?? true,
           targetBranch: next.targetBranch ?? DEFAULT_TARGET_BRANCH,
           mountKey: previous.mountKey + 1,
         })),
@@ -306,7 +311,14 @@ function FixtureHost() {
   }, []);
 
   const RenderFixture = FIXTURES[state.variant];
-  return <RenderFixture key={state.mountKey} tall={state.tall} targetBranch={state.targetBranch} />;
+  return (
+    <RenderFixture
+      key={state.mountKey}
+      tall={state.tall}
+      resize={state.resize}
+      targetBranch={state.targetBranch}
+    />
+  );
 }
 
 const container = document.getElementById("fixture");

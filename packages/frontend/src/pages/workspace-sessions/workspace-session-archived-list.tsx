@@ -50,7 +50,7 @@ export function ArchivedSessionList({
   return (
     // The list keeps its height while the user filters.
     <div
-      className="relative max-h-[60vh]"
+      className="relative min-h-0 max-h-[60vh]"
       style={{ height: Math.min(sessions.length * ROW_HEIGHT_PX, MAX_HEIGHT_PX) }}
     >
       <ul
