@@ -168,12 +168,11 @@ const blockCommandScript = (syntax: BlockSyntax, commandLines: TerminalCommandLi
   ].join("\n");
 
 // cmd reads each batch line when it runs it, so `%errorlevel%` holds the status of the line above.
-// `cmd /c` returns 1 for an `exit /b` inside an `if`, so the check ends the whole `cmd.exe`.
 const windowsCommandBatch = (commandLines: TerminalCommandLines): string =>
   [
     "@echo off",
     ...commandLines.flatMap((line) => [
       callBatchPrograms(line),
-      "if %errorlevel% neq 0 exit %errorlevel%",
+      "if %errorlevel% neq 0 exit /b %errorlevel%",
     ]),
   ].join("\r\n");

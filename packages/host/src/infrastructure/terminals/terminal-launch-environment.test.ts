@@ -226,9 +226,9 @@ test("runs command lines from a batch file that stops after the first failed lin
     windowsBatchScript: [
       "@echo off",
       "cd app",
-      "if %errorlevel% neq 0 exit %errorlevel%",
+      "if %errorlevel% neq 0 exit /b %errorlevel%",
       'echo "done" && exit /b 0',
-      "if %errorlevel% neq 0 exit %errorlevel%",
+      "if %errorlevel% neq 0 exit /b %errorlevel%",
     ].join("\r\n"),
   });
 });

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { Effect } from "effect";
 import type { TerminalCommandLines } from "../../application/terminals/terminal-command";
 import { createTerminalLaunchEnvironment } from "../../infrastructure/terminals/terminal-launch-environment";
@@ -17,14 +17,25 @@ const runLines = async (lines: TerminalCommandLines) => {
       createTerminalLaunchEnvironment({ readEnv: () => process.env }).command(lines),
     );
     const batch = await Effect.runPromise(prepareWindowsBatch(command.windowsBatchScript ?? ""));
+    // The search path finds the program, as it finds npm.
+    const pathName =
+      Object.keys(command.env).find((name) => name.toUpperCase() === "PATH") ?? "Path";
     const result = spawnSync(command.shell, [batch.commandLine], {
       cwd,
-      env: { ...command.env, STATUS: "0" },
+      env: {
+        ...command.env,
+        [pathName]: [cwd, command.env[pathName]].join(delimiter),
+        STATUS: "0",
+      },
       encoding: "utf8",
       windowsVerbatimArguments: true,
     });
     await Effect.runPromise(batch.dispose);
-    return { exitCode: result.status, output: result.stdout.trim().split(/\s*\r\n/u) };
+    return {
+      exitCode: result.status,
+      errors: result.stderr,
+      output: result.stdout.trim().split(/\s*\r\n/u),
+    };
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -48,6 +59,7 @@ test.skipIf(process.platform !== "win32")(
       ]),
     ).toEqual({
       exitCode: 0,
+      errors: "",
       output: [
         "step one",
         'step "two && 2"',
@@ -66,6 +78,7 @@ test.skipIf(process.platform !== "win32")(
   async () => {
     expect(await runLines(["step one", "set STATUS=3", "step two", "step never"])).toEqual({
       exitCode: 3,
+      errors: "",
       output: ["step one", "step two"],
     });
   },
