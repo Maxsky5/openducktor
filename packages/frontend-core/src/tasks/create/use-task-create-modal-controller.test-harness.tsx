@@ -6,10 +6,7 @@ import {
 } from "../../test-support/shared-test-fixtures";
 import type { ClientConnection } from "../../connection/client-connection";
 import { workflowQueryKeys, type WorkspaceWorkflows } from "../../queries/workflows";
-import {
-  builtinCompiledCatalogFixture,
-  builtinWorkspaceWorkflowsFixture,
-} from "../../test-support/workflow-fixtures";
+import { builtinWorkspaceWorkflowsFixture } from "../../test-support/workflow-fixtures";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import "../../test-support/dom-environment";
 import type { HostClient } from "@openducktor/host-client";
@@ -134,8 +131,22 @@ export const renderController = ({
   const destination =
     requestedDestination === undefined ? (task ? null : activeWorkspace) : requestedDestination;
   const feedback = createFeedbackFake();
-  const connection = providedConnection ?? createTestClientConnection({ feedback, client });
-  connection.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
+  const connection =
+    providedConnection ??
+    createTestClientConnection({
+      feedback,
+      client: {
+        // The form reads the workflows again when it opens, so the host returns the seeded ones.
+        workspaceWorkflowGet: async ({ workspaceId }) =>
+          structuredClone(
+            workspaceId === activeWorkspace.workspaceId
+              ? workspace.context
+              : builtinWorkspaceWorkflowsFixture.context,
+          ),
+        ...client,
+      },
+    });
+  connection.queryClient.setQueryData(workflowQueryKeys.catalog, workspace.catalog);
   connection.queryClient.setQueryData(workflowQueryKeys.workspace(activeWorkspace), workspace);
   connection.queryClient.setQueryData(
     workflowQueryKeys.workspace(otherWorkspace),

@@ -1,12 +1,11 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../test-support/rule-tester.ts";
 
 import { requireSafetyCommentForTypeAssertionRule } from "./require-safety-comment-for-type-assertion.ts";
 
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
 const error = { messageId: "missingSafetyComment" };
 
-tester.run(
-  "anti-slop/require-safety-comment-for-type-assertion",
+testRule(
+	"anti-slop/require-safety-comment-for-type-assertion",
   requireSafetyCommentForTypeAssertionRule,
   {
     valid: [
@@ -25,5 +24,4 @@ tester.run(
         errors: [error],
       },
     ],
-  },
-);
+  }, { extension: "ts" });

@@ -11,7 +11,7 @@ const packageManifestSchema = z.object({
 });
 
 const ROOT = path.resolve(import.meta.dir, "..");
-const PRELOAD_PATH = "../../tools/bun-test-preload.ts";
+const PRELOAD = path.join(ROOT, "tools/bun-test-preload.ts");
 
 const runFixtures = async (
   cwd: string,
@@ -53,11 +53,13 @@ describe("Bun test preload", () => {
       if (!testCommand?.startsWith("bun test")) {
         return [];
       }
-      const bunfigPath = path.join(path.dirname(packagePath), "bunfig.toml");
-      const commandLoadsPreload = testCommand.includes(`--preload ${PRELOAD_PATH}`);
+      const packageDirectory = path.dirname(packagePath);
+      const preloadPath = path.relative(packageDirectory, PRELOAD).replaceAll("\\", "/");
+      const bunfigPath = path.join(packageDirectory, "bunfig.toml");
+      const commandLoadsPreload = testCommand.includes(`--preload ${preloadPath}`);
       const bunfigLoadsPreload =
         existsSync(bunfigPath) &&
-        readFileSync(bunfigPath, "utf8").includes(`preload = ["${PRELOAD_PATH}"]`);
+        readFileSync(bunfigPath, "utf8").includes(`preload = ["${preloadPath}"]`);
       if (commandLoadsPreload || bunfigLoadsPreload) {
         return [];
       }

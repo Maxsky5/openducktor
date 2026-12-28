@@ -1,9 +1,8 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../test-support/rule-tester.ts";
 import { noForbiddenTermInSymbolNamesRule } from "./no-shape-in-symbol-names.ts";
 
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
 
-tester.run("anti-slop/no-shape-in-symbol-names", noForbiddenTermInSymbolNamesRule, {
+testRule("anti-slop/no-shape-in-symbol-names", noForbiddenTermInSymbolNamesRule, {
   valid: ["schema.shape", "schema?.shape"],
   invalid: [
     {
@@ -11,4 +10,4 @@ tester.run("anti-slop/no-shape-in-symbol-names", noForbiddenTermInSymbolNamesRul
       errors: [{ messageId: "forbiddenSymbolName" }],
     },
   ],
-});
+}, { extension: "ts" });

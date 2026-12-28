@@ -6,6 +6,8 @@ OpenDucktor is a Bun monorepo. It contains an Electron desktop app and a local b
 
 Use Bun and `bun run` for dependency installation and workspace commands. Use npm only in Trusted Publisher workflows that run `npm publish`. Do not use Yarn.
 
+Format with `bun fmt --no-script` and lint with `bun lint --no-script --threads=4`. Do not add another formatter or linter. Prettier formats only the Astro files.
+
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup and command details.
 
 ## Hard rules

@@ -1,11 +1,10 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../test-support/rule-tester.ts";
 
 import { noModuleMockingRule } from "./no-module-mocking.ts";
 
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
 const error = { messageId: "moduleMock" };
 
-tester.run("anti-slop/no-module-mocking", noModuleMockingRule, {
+testRule("anti-slop/no-module-mocking", noModuleMockingRule, {
   valid: [
     "const store = new InMemoryUserStore();",
     "vi.spyOn(store, 'save');",
@@ -25,4 +24,4 @@ tester.run("anti-slop/no-module-mocking", noModuleMockingRule, {
       errors: [error],
     },
   ],
-});
+}, { extension: "ts" });

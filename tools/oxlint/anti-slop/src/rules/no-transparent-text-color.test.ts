@@ -1,11 +1,10 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../test-support/rule-tester.ts";
 
 import { noTransparentTextColorRule } from "./no-transparent-text-color.ts";
 
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "tsx" } } });
 const error = (value: string) => ({ messageId: "zeroTextColor", data: { value } });
 
-tester.run("anti-slop/no-transparent-text-color", noTransparentTextColorRule, {
+testRule("anti-slop/no-transparent-text-color", noTransparentTextColorRule, {
   valid: [
     'const style = { color: "rgba(255, 255, 255, 0)" };',
     "const style = { color: theme.colors.label };",

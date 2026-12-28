@@ -1,4 +1,4 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../../test-support/rule-tester.ts";
 
 import { allowedImportsRule } from "./allowed-imports.ts";
 
@@ -15,7 +15,7 @@ const rootError = (source: string) => ({
 	data: { source, root: "packages/core", message },
 });
 
-new RuleTester().run("allowed-imports", allowedImportsRule, {
+testRule("architecture/allowed-imports", allowedImportsRule, {
 	valid: [
 		{ filename, code: 'import { useState } from "react";', options },
 		{ filename, code: 'import { thing } from "@scope/lib/sub/path";', options },

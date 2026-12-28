@@ -1685,7 +1685,11 @@ test.each([CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR])(
 
 test("workspace checks a new blocking question before submitting a staged attachment", async () => {
   const staging = Promise.withResolvers<{ path: string; mime: string }>();
-  const stage = mock(() => staging.promise);
+  const stagingStarted = Promise.withResolvers<void>();
+  const stage = mock(() => {
+    stagingStarted.resolve();
+    return staging.promise;
+  });
   const h = createPreparationScenario(
     { ...savedModel, variant: "removed" },
     createBrowserAttachmentStager(
@@ -1755,7 +1759,9 @@ test("workspace checks a new blocking question before submitting a staged attach
         "default",
       );
     });
-    await waitFor(() => expect(stage).toHaveBeenCalledTimes(1));
+    // Happy DOM reads the file on the real clock, which the fake clock of `waitFor` never reaches.
+    await act(() => stagingStarted.promise);
+    expect(stage).toHaveBeenCalledTimes(1);
     act(() => h.store.replaceSession({ ...h.session, pendingQuestions: [buildQuestionRequest()] }));
     await act(async () => {
       staging.resolve({ path: "/tmp/brief.pdf", mime: "application/pdf" });

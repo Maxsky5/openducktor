@@ -35,10 +35,11 @@
     "build": "bun run --workspaces build",
     "typecheck": "bun run --workspaces typecheck",
     "test": "test_status=0; bun run test:scripts || test_status=$?; bun run --workspaces --sequential --no-exit-on-error test || test_status=$?; exit \"$test_status\"",
-    "format": "oxfmt . && bun run --filter @openducktor/marketing-website format",
-    "format:check": "oxfmt --check . && bun run --filter @openducktor/marketing-website format:check",
+    "format": "bun fmt --no-script . && bun run --filter @openducktor/marketing-website format",
+    "format:check": "bun fmt --no-script --check . && bun run --filter @openducktor/marketing-website format:check",
+    "prelint": "bun run scripts/require-bun-version.ts",
     "lint": "bun run lint:js && bun run lint:rust",
-    "lint:js": "oxlint .",
+    "lint:js": "bun lint --no-script --threads=4 .",
     "lint:rust": "bun run --filter @openducktor/process-native lint:rust",
     "deps:unused:deps": "knip --workspace='@openducktor/*' --include dependencies",
     "deps:unused:exports": "knip --workspace='@openducktor/*' --include exports",
@@ -59,9 +60,7 @@
     "@types/node": "^26.6.12",
     "husky": "^9.1.7",
     "knip": "^6.56.2",
-    "oxfmt": "^0.83.0",
-    "oxlint": "^1.98.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
@@ -89,7 +88,7 @@
   "engines": {
     "node": ">=22.6.0"
   },
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "patchedDependencies": {
     "@shopify/flash-list@2.3.3": "patches/@shopify%2Fflash-list@2.3.3.patch"
   },

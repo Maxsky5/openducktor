@@ -32,7 +32,6 @@
     "build:mcp": "bun run scripts/build-mcp.ts",
     "typecheck": "bun check -p tsconfig.json",
     "test": "bun test --only-failures --timeout 1000",
-    "lint": "oxlint -c ../../.oxlintrc.json src scripts",
     "publish:dry-run": "npm publish --dry-run --access public",
     "worker:check": "cmp client/_headers dist/client/_headers && WRANGLER_SEND_METRICS=false wrangler deploy --dry-run --config wrangler.json"
   },
@@ -61,7 +60,7 @@
     "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.3.1",
-    "bun-types": "^1.4.5",
+    "bun-types": "^1.5.0",
     "effect": "4.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

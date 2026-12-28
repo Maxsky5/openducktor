@@ -824,7 +824,7 @@ describe("createTerminalTransportController", () => {
     releaseAck();
 
     await expect(acknowledging).resolves.toBeUndefined();
-    await Promise.resolve();
+    await nextTurn();
     expect(operations).toEqual(["attach", "ack:start", "ack:complete", "detach", "attach"]);
   });
 

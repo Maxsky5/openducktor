@@ -123,7 +123,7 @@ Without `--base-path`, the browser reaches the host on the backend port, so the 
 - `packages/remote-host` attaches the shared network work interface to either shell.
 - `packages/openducktor-web/src/browser-tabs` holds the browser tab routes, the preview proxy, and the browser part of the web shell bridge.
 
-Shared frontend code cannot import shell internals. `getShellBridge()` returns `ShellPlatform`, which has no host members, so production frontend code reaches the host only through its client connection. `bun run lint` checks the import boundaries with oxlint: `no-restricted-imports` for shell imports in the shared frontend, and `architecture/allowed-imports` for the frontend core.
+Shared frontend code cannot import shell internals. `getShellBridge()` returns `ShellPlatform`, which has no host members, so production frontend code reaches the host only through its client connection. `bun run lint` checks the import boundaries with two rules: `no-restricted-imports` for shell imports in the shared frontend, and `architecture/allowed-imports` for the frontend core.
 
 ### Host channel
 

@@ -1,11 +1,10 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../test-support/rule-tester.ts";
 
 import { noUnknownReturnsRule } from "./no-unknown-returns.ts";
 
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
 const error = { messageId: "unknownReturn" };
 
-tester.run("anti-slop/no-unknown-returns", noUnknownReturnsRule, {
+testRule("anti-slop/no-unknown-returns", noUnknownReturnsRule, {
   valid: [
     "type ImportedValue = unknown;",
     "function parse(): ImportedValue { return input; }",
@@ -30,4 +29,4 @@ tester.run("anti-slop/no-unknown-returns", noUnknownReturnsRule, {
     { code: "type UnknownValue = unknown; function load(): UnknownValue { return input; }", errors: [error] },
     { code: "type Item = unknown; type Fallback<Input> = Input extends infer Item ? string : () => Item;", errors: [error] },
   ],
-});
+}, { extension: "ts" });

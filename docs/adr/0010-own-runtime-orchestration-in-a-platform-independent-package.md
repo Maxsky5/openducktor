@@ -15,7 +15,7 @@ These rules first lived in the host under `adapters/runtimes`, next to Node proc
 
 Put the runtime orchestration in `packages/runtime-orchestration` (`@openducktor/runtime-orchestration`).
 
-- The package depends only on `@openducktor/contracts`, `@openducktor/core`, `@openducktor/path-support`, and `effect`. It imports no Node API and no host, frontend, or adapter code. Oxlint rules in `.oxlintrc.json` (`no-restricted-imports` and `max-lines`) enforce this rule.
+- The package depends only on `@openducktor/contracts`, `@openducktor/core`, `@openducktor/path-support`, and `effect`. It imports no Node API and no host, frontend, or adapter code. Lint rules in `.oxlintrc.json` (`no-restricted-imports` and `max-lines`) enforce this rule.
 - The package owns the domain rules (slot state, unavailable reasons, status log text, lifecycle plans, impact review and confirmations) and the application (`createRuntimeOrchestrator` with its registry and admission gate).
 - A runtime kind plugs in through one port, `RuntimeDriver`: descriptor, start, version probe, executable check, session stop, and session probe. The orchestrator keys slots by runtime profile ID (where each default profile uses the runtime kind as its ID) and never names a kind.
 - The package reads its other inputs through ports: `RuntimeSettingsSource`, `LiveSessionInventory`, and `RuntimeObserver`. The ports take the error type `E` of the platform, so platform errors pass through with their types.

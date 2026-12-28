@@ -38,7 +38,10 @@ export type WorkflowImportRoleChoice = "host" | "new";
 
 type ReadyPreview = Extract<WorkflowImportPreview, { outcome: "ready" }>;
 
-const workflowMatch = (file: WorkflowFile, state: WorkflowImportHostState): ReadyPreview["match"] =>
+const workflowMatch = (
+  file: WorkflowFile,
+  state: WorkflowImportHostState,
+): ReadyPreview["match"] =>
   file.workflow.id === state.builtinWorkflowId
     ? "builtin"
     : state.customWorkflows.has(file.workflow.id)

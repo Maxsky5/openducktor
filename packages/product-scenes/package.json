@@ -29,7 +29,6 @@
     "build:theme": "bun scripts/build-theme.ts",
     "typecheck": "bun check -p tsconfig.json && bun check -p video/tsconfig.json",
     "test": "bun test --only-failures --preload ../../tools/bun-test-preload.ts --preload ./src/test-support/gsap-window.ts --timeout 1000",
-    "lint": "oxlint -c ../../.oxlintrc.json src scripts video",
     "render:video": "bun video/render.ts",
     "preview:video": "vite video --host 127.0.0.1 --port 4410 --strictPort"
   },
@@ -44,7 +43,7 @@
     "@happy-dom/global-registrator": "^21.0.4",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "bun-types": "^1.4.5",
+    "bun-types": "^1.5.0",
     "playwright-core": "1.66.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

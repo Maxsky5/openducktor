@@ -1,11 +1,10 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../test-support/rule-tester.ts";
 
 import { noHexAlphaSuffixRule } from "./no-hex-alpha-suffix.ts";
 
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "tsx" } } });
 const error = (suffix: string) => ({ messageId: "hexAlphaSuffix", data: { suffix } });
 
-tester.run("anti-slop/no-hex-alpha-suffix", noHexAlphaSuffixRule, {
+testRule("anti-slop/no-hex-alpha-suffix", noHexAlphaSuffixRule, {
   valid: [
     "const color = withAlpha(theme.colors.tint, 0.25);",
     "const color = `${theme.colors.tint}`;",

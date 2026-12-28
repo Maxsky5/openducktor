@@ -1,11 +1,10 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../../test-support/rule-tester.ts";
 
 import { requirePageOccluderRule } from "./require-page-occluder.ts";
 
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "tsx" } } });
 const error = { messageId: "missingOccluder" };
 
-tester.run("architecture/require-page-occluder", requirePageOccluderRule, {
+testRule("architecture/require-page-occluder", requirePageOccluderRule, {
 	valid: [
 		"createPortal(<div data-page-occluder=''>tip</div>, document.body);",
 		"createPortal(<><span /><div data-page-occluder>tip</div></>, host);",

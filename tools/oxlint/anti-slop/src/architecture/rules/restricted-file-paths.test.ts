@@ -1,4 +1,4 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../../test-support/rule-tester.ts";
 
 import { restrictedFilePathsRule } from "./restricted-file-paths.ts";
 
@@ -7,7 +7,7 @@ const options = [
 	{ pattern: "/adapters/[^/]+\\.ts$", message: "Adapters live in named submodules." },
 ];
 
-new RuleTester().run("restricted-file-paths", restrictedFilePathsRule, {
+testRule("architecture/restricted-file-paths", restrictedFilePathsRule, {
 	valid: [
 		{ filename: "/repo/src/interface/commands/run.ts", code: "export {};", options },
 		{ filename: "/repo/src/adapters/git/git-port.ts", code: "export {};", options },

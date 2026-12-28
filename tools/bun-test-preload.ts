@@ -104,6 +104,9 @@ if (testRoot === frontendRoot) {
     setStandardsMode(globalThis.window.document);
   }
 
+  // Tests load no CSS, and the close timer of a dialog reads its duration from this token.
+  document.documentElement.style.setProperty("--modal-close-dur", "1ms");
+
   // The Web Animations spec marks the finished promise of a canceled animation as handled.
   // happy-dom does not, so a test reports an AbortError that a browser does not report.
   const cancelAnimation = Animation.prototype.cancel;

@@ -8,6 +8,8 @@ export default {
         ".agents/skills/pr-spotlight/scripts/render.ts",
         ".agents/skills/verify-openducktor/scripts/mcp-call.ts",
       ],
+      // Knip turns this plugin on for the oxlint package only, and `bun lint` reads the same file.
+      oxlint: { config: [".oxlintrc.json"] },
     },
     "apps/docs-website": {
       entry: ["app/**/*.{ts,tsx}", "scripts/*.ts", "tests/*.test.ts", "browser-tests/*.ts"],

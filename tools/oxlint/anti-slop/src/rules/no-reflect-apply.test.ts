@@ -1,11 +1,10 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../test-support/rule-tester.ts";
 
 import { noReflectApplyRule } from "./no-reflect-apply.ts";
 
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
 const error = { messageId: "reflectApply" };
 
-tester.run("anti-slop/no-reflect-apply", noReflectApplyRule, {
+testRule("anti-slop/no-reflect-apply", noReflectApplyRule, {
   valid: [
     "const value = operation.apply(owner, args);",
     "Reflect.get(owner, key);",
@@ -16,4 +15,4 @@ tester.run("anti-slop/no-reflect-apply", noReflectApplyRule, {
     { code: "const value = Reflect.apply(operation, owner, args);", errors: [error] },
     { code: "const value = Reflect['apply'](operation, owner, args);", errors: [error] },
   ],
-});
+}, { extension: "ts" });
