@@ -141,37 +141,33 @@ describe("SQLite Issue imports", () => {
   });
 
   test("keeps old Task rows readable after the migration", async () => {
-    const database = new Database(":memory:");
-    try {
-      for (const name of [
-        "0000_create_task_store_tables.sql",
-        "0001_soft_mauler.sql",
-        "0002_workspace_sessions.sql",
-        "0003_workspace_session_drafts.sql",
-      ])
-        database.exec(await Bun.file(new URL(`./drizzle/${name}`, import.meta.url)).text());
-      database.exec(
-        "INSERT INTO tasks (id,title,description,status,issue_type,priority,parent_id,qa_required,labels_json,agent_sessions_json,target_branch_json,pull_request_json,direct_merge_json,created_at_ms,updated_at_ms) VALUES ('old','Old',NULL,'open','task',2,NULL,1,'[]','[]',NULL,NULL,NULL,1,1)",
-      );
-      database.exec(
-        await Bun.file(new URL("./drizzle/0004_puzzling_bedlam.sql", import.meta.url)).text(),
-      );
-      expect(
-        database
-          .query(
-            "SELECT id, source_provider_id, source_scope, source_id, source_number, source_url FROM tasks WHERE id='old'",
-          )
-          .get(),
-      ).toEqual({
-        id: "old",
-        source_provider_id: null,
-        source_scope: null,
-        source_id: null,
-        source_number: null,
-        source_url: null,
-      });
-    } finally {
-      database.close();
-    }
+    using database = new Database(":memory:");
+    for (const name of [
+      "0000_create_task_store_tables.sql",
+      "0001_soft_mauler.sql",
+      "0002_workspace_sessions.sql",
+      "0003_workspace_session_drafts.sql",
+    ])
+      database.exec(await Bun.file(new URL(`./drizzle/${name}`, import.meta.url)).text());
+    database.exec(
+      "INSERT INTO tasks (id,title,description,status,issue_type,priority,parent_id,qa_required,labels_json,agent_sessions_json,target_branch_json,pull_request_json,direct_merge_json,created_at_ms,updated_at_ms) VALUES ('old','Old',NULL,'open','task',2,NULL,1,'[]','[]',NULL,NULL,NULL,1,1)",
+    );
+    database.exec(
+      await Bun.file(new URL("./drizzle/0004_puzzling_bedlam.sql", import.meta.url)).text(),
+    );
+    expect(
+      database
+        .query(
+          "SELECT id, source_provider_id, source_scope, source_id, source_number, source_url FROM tasks WHERE id='old'",
+        )
+        .get(),
+    ).toEqual({
+      id: "old",
+      source_provider_id: null,
+      source_scope: null,
+      source_id: null,
+      source_number: null,
+      source_url: null,
+    });
   });
 });

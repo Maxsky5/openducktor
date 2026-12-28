@@ -1,4 +1,5 @@
 import type { SystemOpenInToolId } from "@openducktor/contracts";
+import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 
 type OpenInLaunchStrategy = "open-directory" | "editor" | "jetbrains";
@@ -157,32 +158,30 @@ export const COMMAND_OPEN_IN_TOOL_CATALOG: CommandOpenInToolMetadata[] = [
   },
 ];
 
-export const macMetadataForTool = (toolId: SystemOpenInToolId): MacOpenInToolMetadata => {
+export const macMetadataForTool = (toolId: SystemOpenInToolId) => {
   const metadata = MAC_OPEN_IN_TOOL_CATALOG.find((candidate) => candidate.id === toolId);
-  if (!metadata) {
-    throw new HostValidationError({
-      field: "toolId",
-      message: `Unsupported Open In tool: ${toolId}`,
-      details: { toolId },
-    });
-  }
-  return metadata;
+  return metadata
+    ? Effect.succeed(metadata)
+    : Effect.fail(
+        new HostValidationError({
+          field: "toolId",
+          message: `Unsupported Open In tool: ${toolId}`,
+          details: { toolId },
+        }),
+      );
 };
 
-export const commandMetadataForTool = (
-  toolId: SystemOpenInToolId,
-  platform: NodeJS.Platform,
-): CommandOpenInToolMetadata => {
+export const commandMetadataForTool = (toolId: SystemOpenInToolId, platform: NodeJS.Platform) => {
   const metadata = COMMAND_OPEN_IN_TOOL_CATALOG.find(
     (candidate) => candidate.id === toolId && candidate.platforms.includes(platform),
   );
-  if (!metadata) {
-    throw new HostValidationError({
-      field: "toolId",
-      message: `Unsupported Open In tool ${toolId} on ${platform}.`,
-      details: { toolId, platform },
-    });
-  }
-
-  return metadata;
+  return metadata
+    ? Effect.succeed(metadata)
+    : Effect.fail(
+        new HostValidationError({
+          field: "toolId",
+          message: `Unsupported Open In tool ${toolId} on ${platform}.`,
+          details: { toolId, platform },
+        }),
+      );
 };

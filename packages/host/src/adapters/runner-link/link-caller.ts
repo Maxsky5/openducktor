@@ -10,9 +10,12 @@ import type {
 } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import {
+  HostResourceError,
+  keepOr,
   keepOrWrap,
   type ErrorOf,
   type HostOperationErrorAggregate,
+  type HostResourceErrorAggregate,
 } from "../../effect/host-errors";
 import type { LinkErrorClass } from "../../interface/runner-link/runner-link-error-codec";
 import type { RunnerPort } from "../../ports/runner-port";
@@ -26,6 +29,14 @@ type LinkFailure<Classes extends LinkErrors> = ErrorOf<Classes> | HostOperationE
 
 // A failure keeps the error of the other end when it is one of `errors`. Another failure, such as
 // a broken link, becomes a `HostOperationError` of the call, with the failure as its cause.
+
+/** A failed call that needs a runtime of the other end reports that the runtime is unavailable. */
+export const toUnavailable = (operation: string, failure: Error): HostResourceErrorAggregate =>
+  keepOr(
+    HostResourceError,
+    (cause) =>
+      new HostResourceError({ resource: "runtime", operation, message: cause.message, cause }),
+  )(failure);
 
 /** Calls the operations of a runner. */
 export const runnerCaller = <const Classes extends LinkErrors>(

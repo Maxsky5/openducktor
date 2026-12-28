@@ -70,12 +70,8 @@ const createTask = (title: string, workflow = BUILTIN_TASK_ASSIGNMENT, status = 
   );
 
 const sql = (query: string, ...params: (string | number | null)[]) => {
-  const database = new Database(harness.databasePath);
-  try {
-    database.run(query, params);
-  } finally {
-    database.close();
-  }
+  using database = new Database(harness.databasePath);
+  database.run(query, params);
 };
 
 /** Sets the default workflow, and offers the review workflow to the test workspace or not. */
@@ -219,8 +215,8 @@ describe("workflow library store", () => {
         }),
       ),
     );
-    const database = new Database(harness.databasePath, { readonly: true });
-    try {
+    {
+      using database = new Database(harness.databasePath, { readonly: true });
       const count = (query: string) => database.query<{ count: number }, []>(query).get()?.count;
       expect(count("SELECT count(*) AS count FROM global_prompt_overrides")).toBe(0);
       expect(count("SELECT count(*) AS count FROM workspace_role_defaults")).toBe(0);
@@ -235,8 +231,6 @@ describe("workflow library store", () => {
         )
         .get();
       expect(JSON.parse(policy!.policy)).toEqual({ defaults: {}, roleOverrides: { writer: {} } });
-    } finally {
-      database.close();
     }
     expect(rolePrompt).toContain("editor");
   });
@@ -275,17 +269,13 @@ describe("workflow library store", () => {
         ),
       );
     const overrides = () => {
-      const database = new Database(harness.databasePath, { readonly: true });
-      try {
-        const row = database
-          .query<{ policy: string }, []>(
-            "SELECT policy_json AS policy FROM agent_runtime_settings WHERE runtime_kind = 'codex'",
-          )
-          .get();
-        return JSON.parse(row!.policy).roleOverrides;
-      } finally {
-        database.close();
-      }
+      using database = new Database(harness.databasePath, { readonly: true });
+      const row = database
+        .query<{ policy: string }, []>(
+          "SELECT policy_json AS policy FROM agent_runtime_settings WHERE runtime_kind = 'codex'",
+        )
+        .get();
+      return JSON.parse(row!.policy).roleOverrides;
     };
     await saveEditor("read");
     expect(overrides()).toEqual({ editor: { sandboxMode: "read-only", model: "gpt" } });

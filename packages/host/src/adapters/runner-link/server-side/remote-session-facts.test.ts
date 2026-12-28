@@ -15,10 +15,6 @@ import { createSessionFactRunnerServices } from "../../../composition/node/runne
 import { openTestRunnerLink, type TestRunnerLink } from "../../../test-support/test-runner-link";
 import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
-import {
-  unservedRunnerOperations,
-  unservedServerRequests,
-} from "../../../test-support/runner-link-stubs";
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../../test-support/service-test-doubles";
 import { createRemoteSessionFacts } from "./remote-session-facts";
 import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
@@ -62,19 +58,11 @@ const openFactLink = async (
     log: () => Effect.void,
   });
   const link = await openTestRunnerLink({
-    runnerId: TEST_RUNNER_ID,
-    appVersion: "1.0.0",
     runnerSide: () => {
       if (runnerFacts === null) throw new Error("The runner is not ready.");
-      return {
-        operations: { ...unservedRunnerOperations(), ...runnerFacts.operations },
-        invokeCommand: () => Promise.reject(new Error("The test relays no command.")),
-      };
+      return { operations: runnerFacts.operations };
     },
     serverSide: () => ({
-      requests: unservedServerRequests(),
-      onHostEvent: () => {},
-      onHostEventBatch: () => {},
       applySessionFact: (fact) => gate(fact).pipe(Effect.andThen(consumer.apply(fact))),
     }),
     reportFailure: (cause) => {

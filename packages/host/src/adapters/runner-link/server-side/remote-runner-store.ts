@@ -77,10 +77,8 @@ export const createRemoteRunnerSettings = (runner: RunnerPort) => {
   const commitReviewed = ({ profileEdit, defaults, checkouts }: ReviewedRunnerSettingsCommit) =>
     call("runnerSettings.commitReviewed", {
       profileEdit: profileEdit && {
-        patch: profileEdit.patch,
+        ...profileEdit,
         agentRuntimesPatch: agentRuntimesInput(profileEdit.agentRuntimesPatch),
-        createdProfileIds: profileEdit.createdProfileIds,
-        reviewedProfiles: profileEdit.reviewedProfiles,
       },
       defaults: { ...defaults },
       checkouts: checkouts.map((item) => ({
@@ -109,15 +107,8 @@ export const createRemoteRunnerSettings = (runner: RunnerPort) => {
 export const createRemoteTaskBranchClaims = (runner: RunnerPort): TaskBranchClaimsPort => {
   const call = runnerCaller(runner, TASK_STORE_ERRORS);
   return {
-    claimUnderPrefix: ({ workspaceId, repoPath, taskIds, branchPrefix }) =>
-      call("branchClaims.claimUnderPrefix", {
-        workspaceId,
-        repoPath,
-        taskIds,
-        branchPrefix,
-      }).pipe(Effect.asVoid),
-    forgetTasks: ({ workspaceId, taskIds }) =>
-      call("branchClaims.forgetTasks", { workspaceId, taskIds }).pipe(Effect.asVoid),
+    claimUnderPrefix: (input) => call("branchClaims.claimUnderPrefix", input).pipe(Effect.asVoid),
+    forgetTasks: (input) => call("branchClaims.forgetTasks", input).pipe(Effect.asVoid),
     list: (input) => call("branchClaims.list", input),
   };
 };

@@ -96,6 +96,13 @@ describe("workspace checkouts", () => {
     expect(await run(checkouts.readPendingRemovalWorktree("two"))).toBeNull();
   });
 
+  test("revokes the trust of a checkout", async () => {
+    await run(checkouts.updateTrust("one", grant));
+    await run(checkouts.updateTrust("one", { kind: "revoke" }));
+
+    expect(await run(checkouts.readTrust("one"))).toBeNull();
+  });
+
   test("forgets one checkout with its trust", async () => {
     await run(checkouts.updateTrust("one", grant));
     await run(checkouts.forget("one"));

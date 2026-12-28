@@ -24,6 +24,7 @@ const approvalSchema = z.strictObject({
 });
 const identitySchema = z.strictObject({ version: z.literal(1), hostId: z.uuid() });
 const clientIdSchema = z.uuid();
+const HOST_PROFILE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const APPROVAL_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json$/;
 const readOptional = async (file: string): Promise<string | null> => {
   try {
@@ -88,27 +89,12 @@ export const createFilesystemRemoteApprovalStore = (
 ): RemoteApprovalStorePort => ({
   open: (owner) =>
     Effect.gen(function* () {
-      const parsed = yield* Effect.try({
-        try: () =>
-          z
-            .strictObject({
-              shell: z.enum(["electron", "web"]),
-              developmentInstanceId: z.string().optional(),
-              profile: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/),
-            })
-            .parse(owner),
-        catch: () =>
-          new HostOperationError({
-            operation: "remoteApproval.scope",
-            message: "OPENDUCKTOR_HOST_PROFILE must match [a-z0-9][a-z0-9_-]{0,63}.",
-          }),
-      });
-      if (parsed.developmentInstanceId) validateDevelopmentInstanceId(parsed.developmentInstanceId);
-      const key = JSON.stringify([
-        parsed.shell,
-        parsed.developmentInstanceId ?? null,
-        parsed.profile,
-      ]);
+      if (!HOST_PROFILE.test(owner.profile))
+        return yield* new HostOperationError({
+          operation: "remoteApproval.scope",
+          message: "OPENDUCKTOR_HOST_PROFILE must match [a-z0-9][a-z0-9_-]{0,63}.",
+        });
+      const key = JSON.stringify([owner.shell, owner.developmentInstanceId ?? null, owner.profile]);
       const directory = path.join(
         configRoot,
         "remote-access",

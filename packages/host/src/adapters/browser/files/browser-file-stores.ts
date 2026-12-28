@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import type { BrowserEngineKind } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -14,6 +14,7 @@ import {
   type BrowserTabStorePort,
   browserSavedTabsFileSchema,
 } from "../../../ports/browser-tab-store-port";
+import { writeFileAtomically } from "../../filesystem/atomic-file-write";
 
 const readJsonFile = <Schema extends z.ZodType>(
   file: string,
@@ -36,7 +37,6 @@ const readJsonFile = <Schema extends z.ZodType>(
     catch: (cause) => toHostOperationError(cause, operation, details),
   });
 
-/** Writes a temporary file, then renames it, so a reader never sees half a file. */
 const writeJsonFile = (
   file: string,
   value: BrowserSitePermissionFile | BrowserSavedTabsFile,
@@ -46,9 +46,7 @@ const writeJsonFile = (
   Effect.tryPromise({
     try: async () => {
       await mkdir(path.dirname(file), { recursive: true });
-      const temporary = `${file}.${process.pid}.tmp`;
-      await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-      await rename(temporary, file);
+      await writeFileAtomically(file, `${JSON.stringify(value, null, 2)}\n`);
     },
     catch: (cause) => toHostOperationError(cause, operation, details),
   });

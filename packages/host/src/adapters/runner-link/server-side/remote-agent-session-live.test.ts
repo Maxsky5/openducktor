@@ -372,19 +372,13 @@ describe("remote live sessions", () => {
   });
 
   test("fails a send that the server revoked while it ran on the runner", async () => {
-    let entered = () => {};
-    const sendStarted = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
-    let release = () => {};
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const sendStarted = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
     const { relay, remote } = await remoteLive({
       send: (_input, options) =>
         Effect.promise(() => {
-          entered();
-          return released;
+          sendStarted.resolve();
+          return released.promise;
         }).pipe(
           Effect.andThen(
             Effect.try({
@@ -407,10 +401,10 @@ describe("remote live sessions", () => {
     const sent = Effect.runPromise(
       Effect.flip(remote.sendUserMessage(sendInput, { assertCurrent })),
     );
-    await sendStarted;
+    await sendStarted.promise;
     current = false;
     await Effect.runPromise(relay.revokeStale());
-    release();
+    released.resolve();
 
     const failure = await sent;
     expect(failure).toBeInstanceOf(HostValidationError);
@@ -418,31 +412,22 @@ describe("remote live sessions", () => {
   });
 
   test("revokes on the runner the work start of a send whose server call ended", async () => {
-    let entered = () => {};
-    const sendStarted = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
-    let release = () => {};
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let checked = (_outcome: string) => {};
-    const runnerCheck = new Promise<string>((resolve) => {
-      checked = resolve;
-    });
+    const sendStarted = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
+    const runnerCheck = Promise.withResolvers<string>();
     const { remote } = await remoteLive({
       send: (_input, options) =>
         Effect.promise(() => {
-          entered();
-          return released;
+          sendStarted.resolve();
+          return released.promise;
         }).pipe(
           Effect.andThen(
             Effect.sync(() => {
               try {
                 options?.assertCurrent?.();
-                checked("current");
+                runnerCheck.resolve("current");
               } catch (cause) {
-                checked(cause instanceof Error ? cause.message : String(cause));
+                runnerCheck.resolve(cause instanceof Error ? cause.message : String(cause));
               }
             }),
           ),
@@ -451,11 +436,11 @@ describe("remote live sessions", () => {
     });
 
     const sent = Effect.runFork(remote.sendUserMessage(sendInput, { assertCurrent: () => {} }));
-    await sendStarted;
+    await sendStarted.promise;
     await Effect.runPromise(Fiber.interrupt(sent));
-    release();
+    released.resolve();
 
-    expect(await runnerCheck).toBe(
+    expect(await runnerCheck.promise).toBe(
       "OpenDucktor stopped this action before it started its work. Start the action again.",
     );
   });

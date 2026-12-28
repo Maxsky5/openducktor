@@ -16,9 +16,6 @@ export const iconsetRepresentationScore = (iconName: string): number | null => {
   const width = Number.parseInt(widthValue ?? "", 10);
   const height = Number.parseInt(heightValue ?? "", 10);
   const scale = scaleValue ? Number.parseInt(scaleValue, 10) : 1;
-  if (!Number.isFinite(width) || !Number.isFinite(height) || !Number.isFinite(scale)) {
-    return null;
-  }
 
   const effectiveWidth = width * scale;
   const effectiveHeight = height * scale;

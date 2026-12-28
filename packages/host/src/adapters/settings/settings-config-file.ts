@@ -213,21 +213,13 @@ const writeSettingsFile = (
     yield* Effect.tryPromise({
       try: () => mkdir(baseDir, { recursive: true }),
       catch: (cause) =>
-        toHostOperationError(cause, "settingsConfig.createConfigDirectory", {
-          path: baseDir,
+        new HostOperationError({
+          operation: "settingsConfig.createConfigDirectory",
+          message: `Failed creating config directory ${baseDir}: ${errorMessage(cause)}`,
+          cause,
+          details: { path: baseDir },
         }),
-    }).pipe(
-      Effect.asVoid,
-      Effect.mapError(
-        (error) =>
-          new HostOperationError({
-            operation: "settingsConfig.createConfigDirectory",
-            message: `Failed creating config directory ${baseDir}: ${error.message}`,
-            cause: error,
-            details: { path: baseDir },
-          }),
-      ),
-    );
+    });
 
     const now = yield* Clock.currentTimeMillis;
     const tempPath = path.join(baseDir, `.${path.basename(configPath)}.tmp-${process.pid}-${now}`);

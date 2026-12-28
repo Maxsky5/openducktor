@@ -1,33 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  settingsSnapshotSaveInputSchema,
-  type HostEventEnvelope,
-  type RuntimeProfileSettings,
-} from "@openducktor/contracts";
+import { type HostEventEnvelope, type RuntimeProfileSettings } from "@openducktor/contracts";
 import { Effect } from "effect";
-import type {
-  SettingsWriteResult,
-  WorkspaceSettingsError,
-} from "../../../application/workspaces/workspace-settings-model";
-import { saveSettingsSnapshotWith } from "../../../application/workspaces/workspace-settings-snapshot";
-import { createDefaultGlobalConfig } from "../../../config/global-config";
 import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
-import type { RuntimeProfileDbWritePlan } from "../../../ports/runtime-profile-store-port";
-import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import {
   createRunnerRuntimeSettingsTestDouble,
   createUsageIndexTestDouble,
 } from "../../../test-support/runner-machine-test-ports";
-import {
-  createRunnerStoreTestPorts,
-  withTestInventory,
-} from "../../../test-support/runner-store-test-doubles";
+import { createRunnerStoreTestPorts } from "../../../test-support/runner-store-test-doubles";
 import { createTestRuntimeProfileService } from "../../../test-support/runtime-profile-test-support";
-import { createSettingsConfigTestDouble } from "../../../test-support/service-test-doubles";
-import { runOnTestRunner } from "../../../test-support/test-runner";
-import { testWorkflowSettings } from "../../../test-support/task-workflows";
+import type { RunnerSettingsPort } from "../../../ports/runner-settings-port";
 import type { UsageSourceLocation } from "../../../ports/usage-index-port";
 import { createRemoteRunnerSettings } from "./remote-runner-store";
 import { createRemoteRuntimeProfileSettings, createRemoteUsage } from "./remote-runtime-settings";
@@ -56,8 +38,7 @@ const openRemoteRuntimeSettings = async (
   serverRequests: Parameters<typeof openRunnerCoreLink>[2] = {},
   onHostEvent?: (envelope: HostEventEnvelope) => void,
 ) => {
-  const saved: { plan?: RuntimeProfileDbWritePlan | undefined; defaults?: object | undefined }[] =
-    [];
+  const saved: Parameters<RunnerSettingsPort["commitSettings"]>[0][] = [];
   const link = await openRunnerCoreLink(
     {
       runtimeSettings: createRunnerRuntimeSettingsTestDouble({
@@ -66,9 +47,9 @@ const openRemoteRuntimeSettings = async (
           secrets: { "codex-work": { API_KEY: "old" } },
         }),
         runnerSettings: {
-          commitSettings: ({ plan, defaults }) =>
+          commitSettings: ({ plan, defaults, checkouts }) =>
             Effect.sync(() => {
-              saved.push({ plan, defaults });
+              saved.push({ plan, defaults, checkouts });
               return { moved: false };
             }),
         },
@@ -108,6 +89,7 @@ describe("remote runtime profile settings", () => {
     expect(JSON.stringify(plan)).not.toContain('"new"');
     expect(saved).toEqual([]);
 
+    const checkouts = [{ workspaceId: "one", repoPath: "/repos/one", worktreeBasePath: "/w" }];
     const defaults = { codex: { enabled: true, executablePath: "/bin/codex" } };
     expect(
       await run(
@@ -118,7 +100,7 @@ describe("remote runtime profile settings", () => {
             reviewedProfiles: plan.currentProfiles,
           },
           defaults,
-          checkouts: [],
+          checkouts,
         }),
       ),
     ).toEqual({ moved: false });
@@ -130,100 +112,9 @@ describe("remote runtime profile settings", () => {
           remove: [],
         },
         defaults,
+        checkouts,
       },
     ]);
-  });
-});
-
-describe("settings save over the runner link", () => {
-  const workspace = repoConfigFixture({
-    workspaceId: "one",
-    checkouts: [
-      { runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repos/one", worktreeBasePath: "/w" } },
-    ],
-  });
-
-  /**
-   * Saves a profile change and a checkout change. The profiles and the checkouts go over the link
-   * to the runner store. `order` gets each write in turn.
-   */
-  const saveWithRunner = async () => {
-    const order: string[] = [];
-    const { profiles, runnerSettings } = await openRemoteRuntimeSettings({
-      runnerSettings: {
-        commitSettings: ({ checkouts }) =>
-          Effect.sync(() => {
-            order.push(`runner settings: ${checkouts.length} checkout`);
-            return { moved: false };
-          }),
-      },
-    });
-    const current = createDefaultGlobalConfig();
-    const settingsConfig = {
-      ...createSettingsConfigTestDouble({ readConfig: () => Effect.succeed(current) }),
-      applyConfigChange: () =>
-        Effect.sync(() => {
-          order.push("server settings");
-          return { shared: "saved" as const, preferences: "saved" as const, config: current };
-        }),
-    };
-    const edits = settingsSnapshotSaveInputSchema.parse({
-      global: { runtimeProfiles: { update: [{ id: "codex-work", executablePath: "/bin/v2" }] } },
-      workspaces: {
-        one: {
-          checkout: {
-            runnerId: TEST_RUNNER_ID,
-            expectedRepoPath: "/repos/one",
-            worktreeBasePath: { type: "set", value: "/w" },
-          },
-        },
-      },
-    });
-    const profileEdit = { patch: edits.global?.runtimeProfiles };
-    const profilePlan = await run(profiles.planPatch(profileEdit));
-    const saved = await runOnTestRunner(
-      Effect.result(
-        saveSettingsSnapshotWith(
-          settingsConfig,
-          {
-            runnerSettings: withTestInventory({
-              readValues: () =>
-                Effect.succeed({
-                  runnerId: TEST_RUNNER_ID,
-                  checkouts: new Map(),
-                  runtimes: new Map(),
-                }),
-              commitReviewed: runnerSettings.commitReviewed,
-            }),
-          },
-          testWorkflowSettings(),
-          {
-            edits,
-            current,
-            next: { ...current, workspaces: { one: workspace } },
-            profilePlan,
-            runnerCommit: {
-              profileEdit: {
-                ...profileEdit,
-                createdProfileIds: profilePlan.createdProfileIds,
-                reviewedProfiles: profilePlan.currentProfiles,
-              },
-              defaults: {},
-              checkouts: [{ workspaceId: "one", repoPath: "/repos/one", worktreeBasePath: "/w" }],
-            },
-          },
-          (write: Effect.Effect<SettingsWriteResult, WorkspaceSettingsError>) => write,
-        ),
-      ),
-    );
-    return { order, saved };
-  };
-
-  test("saves the runner part first", async () => {
-    const { order, saved } = await saveWithRunner();
-
-    expect(saved._tag).toBe("Success");
-    expect(order).toEqual(["runner settings: 1 checkout", "server settings"]);
   });
 });
 

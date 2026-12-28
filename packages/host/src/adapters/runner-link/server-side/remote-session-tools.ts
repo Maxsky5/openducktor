@@ -9,24 +9,14 @@ import type {
 import {
   HOST_ERRORS,
   HostOperationError,
-  HostResourceError,
-  keepOr,
   type HostResourceErrorAggregate,
 } from "../../../effect/host-errors";
 import type { ClaudeSessionMetadataPort } from "../../../ports/claude-session-metadata-port";
 import type { ClaudeWorkingDirectoryRead } from "../../../ports/claude-session-metadata-port";
 import type { RuntimeAdmissionPort } from "../../../ports/runtime-admission-port";
 import type { RunnerPort } from "../../../ports/runner-port";
-import { runnerCaller } from "../link-caller";
+import { runnerCaller, toUnavailable } from "../link-caller";
 import { holdOverLink } from "../link-hold";
-
-/** A failed admission call is an unavailable runtime, which the runtime controls report. */
-const toUnavailable = (operation: string, failure: Error): HostResourceErrorAggregate =>
-  keepOr(
-    HostResourceError,
-    (cause) =>
-      new HostResourceError({ resource: "runtime", operation, message: cause.message, cause }),
-  )(failure);
 
 /**
  * The runtime admission of the runner. Each admission is one `runtimeAdmission.hold` call for the
@@ -42,24 +32,20 @@ export const createRemoteRuntimeAdmission = (runner: RunnerPort): RuntimeAdmissi
         const operation = "runtimeAdmission.hold";
         const cancelled = Deferred.makeUnsafe<never, HostResourceErrorAggregate>();
         const hold = yield* holdOverLink("runner", operation, (held: (value: void) => void) =>
-          runner
-            .invoke(
-              operation,
-              { runtimeProfileId },
-              {
-                onEvent: (event) => {
-                  if (event.type === "admitted") held();
-                  else
-                    Deferred.doneUnsafe(
-                      cancelled,
-                      Exit.fail(
-                        toUnavailable(operation, runner.readError(operation, event.failure)),
-                      ),
-                    );
-                },
+          runner.invoke(
+            operation,
+            { runtimeProfileId },
+            {
+              onEvent: (event) => {
+                if (event.type === "admitted") held();
+                else
+                  Deferred.doneUnsafe(
+                    cancelled,
+                    Exit.fail(toUnavailable(operation, runner.readError(operation, event.failure))),
+                  );
               },
-            )
-            .pipe(Effect.mapError((failure) => toUnavailable(operation, failure))),
+            },
+          ),
         ).pipe(Effect.mapError((failure) => toUnavailable(operation, failure)));
         // A cancel or a lost link interrupts the work. A cancel that comes after the work ended
         // does not change its result.
@@ -215,13 +201,7 @@ export const createRemoteClaudeSessionMetadata = (
 });
 
 /** The runner work of the server that reads the live session adapters or native session files. */
-export type ServerSessionToolLink = {
-  readonly runtimeAdmission: RuntimeAdmissionPort;
-  readonly sessionImports: WorkspaceSessionImportAdapters;
-  readonly claudeSessionMetadata: ClaudeSessionMetadataPort;
-};
-
-export const createServerSessionToolLink = (runner: RunnerPort): ServerSessionToolLink => ({
+export const createServerSessionToolLink = (runner: RunnerPort) => ({
   runtimeAdmission: createRemoteRuntimeAdmission(runner),
   sessionImports: createRemoteSessionImportAdapters(runner),
   claudeSessionMetadata: createRemoteClaudeSessionMetadata(runner),

@@ -9,14 +9,12 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import { runners, workspaces } from "./sqlite-host-settings-schema";
+import { runners, workspaceReference } from "./sqlite-host-settings-schema";
 
 export const workspaceSessions = sqliteTable(
   "workspace_sessions",
   {
-    workspaceId: text("workspace_id")
-      .notNull()
-      .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
+    workspaceId: workspaceReference(),
     id: text("id").notNull(),
     runtimeKind: text("runtime_kind").notNull(),
     runtimeProfileId: text("runtime_profile_id").notNull(),

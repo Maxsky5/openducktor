@@ -16,16 +16,12 @@ const createDatabasePath = async (): Promise<string> => {
 };
 
 const readJournalMode = (databasePath: string): string => {
-  const database = new Database(databasePath);
-  try {
-    const result = database.query<{ journal_mode: string }, []>("PRAGMA journal_mode;").get();
-    if (!result) {
-      throw new Error("Expected SQLite to return its journal mode.");
-    }
-    return result.journal_mode;
-  } finally {
-    database.close();
+  using database = new Database(databasePath);
+  const result = database.query<{ journal_mode: string }, []>("PRAGMA journal_mode;").get();
+  if (!result) {
+    throw new Error("Expected SQLite to return its journal mode.");
   }
+  return result.journal_mode;
 };
 
 afterEach(async () => {
@@ -348,14 +344,10 @@ test("after-commit effects see committed data and never run for rolled-back writ
           "test.setup",
         );
         const recordCommitted = Effect.sync(() => {
-          const observer = new Database(databasePath, { readonly: true });
-          try {
-            observed.push(
-              observer.query<{ value: number }, []>("SELECT value FROM counter").get()!.value,
-            );
-          } finally {
-            observer.close();
-          }
+          using observer = new Database(databasePath, { readonly: true });
+          observed.push(
+            observer.query<{ value: number }, []>("SELECT value FROM counter").get()!.value,
+          );
         });
         yield* Effect.result(
           connection.session.transaction("test.rollback", (transaction) =>

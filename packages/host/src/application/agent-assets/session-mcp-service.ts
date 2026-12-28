@@ -55,16 +55,16 @@ type Dependencies = {
 };
 
 export type StrictSessionMcpResolution = {
-  readonly effectiveOverrides: SessionMcpServerOverrides | undefined;
+  readonly effectiveOverrides?: SessionMcpServerOverrides | undefined;
   readonly notices: ReadonlyArray<SessionMcpNotice>;
-  readonly plan: AgentSessionMcpLaunchPlan | undefined;
+  readonly plan?: AgentSessionMcpLaunchPlan | undefined;
 };
 
 export type LenientSessionMcpResolution = {
-  readonly prunedOverrides: SessionMcpServerOverrides | undefined;
+  readonly prunedOverrides?: SessionMcpServerOverrides | undefined;
   readonly changed: boolean;
   readonly notices: ReadonlyArray<SessionMcpNotice>;
-  readonly plan: AgentSessionMcpLaunchPlan | undefined;
+  readonly plan?: AgentSessionMcpLaunchPlan | undefined;
 };
 
 const REMOVED_MCP_SERVER_NOTICE =

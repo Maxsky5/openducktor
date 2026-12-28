@@ -62,12 +62,7 @@ const toModel = (modelId: string, modelName: string, variants: string[]): AgentM
  * is one model without variants. This is the only place that reads Antigravity model IDs.
  */
 const groupAntigravityModels = (lines: AntigravityModelLine[]): AgentModelDescriptor[] => {
-  const linesByBaseId = new Map<string, AntigravityModelLine[]>();
-  for (const line of lines) {
-    const split = splitThinkingLevel(line);
-    if (!split) continue;
-    linesByBaseId.set(split.baseId, [...(linesByBaseId.get(split.baseId) ?? []), line]);
-  }
+  const linesByBaseId = Map.groupBy(lines, (line) => splitThinkingLevel(line)?.baseId);
   const models: AgentModelDescriptor[] = [];
   const grouped = new Set<string>();
   for (const line of lines) {

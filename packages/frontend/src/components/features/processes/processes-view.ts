@@ -85,12 +85,11 @@ const coversTerms = (texts: readonly string[], terms: readonly string[]): boolea
 /** The commands of a checkout: each process without a listed parent starts one. */
 const commandsOf = (rows: readonly WorkspaceProcessRow[]): ProcessCommandView[] => {
   const refs = new Set(rows.map((row) => row.processRef));
-  const children = new Map<string, WorkspaceProcessRow[]>();
-  for (const row of rows) {
-    if (row.parentRef === undefined || !refs.has(row.parentRef)) continue;
-    children.set(row.parentRef, [...(children.get(row.parentRef) ?? []), row]);
-  }
-  const roots = rows.filter((row) => row.parentRef === undefined || !refs.has(row.parentRef));
+  // The rows without a listed parent are under `undefined`.
+  const children = Map.groupBy(rows, ({ parentRef }) =>
+    parentRef !== undefined && refs.has(parentRef) ? parentRef : undefined,
+  );
+  const roots = children.get(undefined) ?? [];
   return roots.map((root) => {
     const members: ProcessMember[] = [];
     const visited = new Set<string>();

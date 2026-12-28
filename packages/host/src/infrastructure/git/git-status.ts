@@ -68,7 +68,8 @@ export const listBranchRefsUnchecked = (runner: GitCommandRunner, workingDirecto
 
 export const listBranchesUnchecked = (runner: GitCommandRunner, workingDirectory: string) =>
   Effect.map(listBranchRefsUnchecked(runner, workingDirectory), ({ branches }) => branches);
-export const parseRemoteNames = (output: string): string[] =>
+/** The trimmed lines of a Git output, without the empty ones. */
+export const nonEmptyLines = (output: string): string[] =>
   output
     .split(/\r?\n/)
     .map((line) => line.trim())

@@ -15,7 +15,7 @@ import {
   runGit,
   runGitAllowFailure,
 } from "./git-command-runner";
-import { getCurrentBranchUnchecked, parseRemoteNames } from "./git-status";
+import { getCurrentBranchUnchecked, nonEmptyLines } from "./git-status";
 import {
   normalizeMergeRef,
   resolveFallbackRemoteRefForBranch,
@@ -115,7 +115,7 @@ const listRemoteNames = (runner: GitCommandRunner, workingDirectory: string) =>
         ),
       );
     }
-    return new Set(parseRemoteNames(result.stdout));
+    return new Set(nonEmptyLines(result.stdout));
   });
 const pushUniqueRemote = (remotes: string[], seen: Set<string>, remote: string): void => {
   if (!seen.has(remote)) {

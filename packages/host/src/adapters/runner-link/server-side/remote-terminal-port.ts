@@ -8,7 +8,7 @@ import type { RunnerPort } from "../../../ports/runner-port";
 import { holdOverLink } from "../link-hold";
 
 /** The terminals of the runner that server use cases reach: activity checks and cleanups. */
-export type RemoteTerminalPort = Pick<
+type RemoteTerminalPort = Pick<
   TerminalService,
   "inspectWorkspaceActivity" | "acquireTaskCleanup" | "acquireWorkspaceSessionCleanup"
 >;

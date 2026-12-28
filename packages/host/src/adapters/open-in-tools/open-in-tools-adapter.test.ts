@@ -472,41 +472,40 @@ describe("createOpenInToolsAdapter", () => {
     ]);
   });
 
-  test("discovers and launches Windows command-script tools through the real command runner", async () => {
-    if (process.platform !== "win32") {
-      return;
-    }
+  test.skipIf(process.platform !== "win32")(
+    "discovers and launches Windows command-script tools through the real command runner",
+    async () => {
+      await withTempDir(async (root) => {
+        const toolDirectory = join(root, "tool dir");
+        const targetDirectory = join(root, "repo with spaces");
+        const markerPath = join(root, "opened.txt");
+        await mkdir(toolDirectory);
+        await mkdir(targetDirectory);
+        await writeFile(
+          join(toolDirectory, "code.CMD"),
+          "@echo off\r\necho %~1>%ODT_OPEN_IN_MARKER%\r\n",
+        );
+        const systemCommands = createSystemCommandRunner({
+          platform: "win32",
+          readEnv: () => ({
+            PATH: toolDirectory,
+            PATHEXT: ".CMD",
+            ODT_OPEN_IN_MARKER: markerPath,
+            ComSpec: process.env.ComSpec,
+          }),
+        });
+        const port = createOpenInToolsAdapter({ platform: "win32", systemCommands });
 
-    await withTempDir(async (root) => {
-      const toolDirectory = join(root, "tool dir");
-      const targetDirectory = join(root, "repo with spaces");
-      const markerPath = join(root, "opened.txt");
-      await mkdir(toolDirectory);
-      await mkdir(targetDirectory);
-      await writeFile(
-        join(toolDirectory, "code.CMD"),
-        "@echo off\r\necho %~1>%ODT_OPEN_IN_MARKER%\r\n",
-      );
-      const systemCommands = createSystemCommandRunner({
-        platform: "win32",
-        readEnv: () => ({
-          PATH: toolDirectory,
-          PATHEXT: ".CMD",
-          ODT_OPEN_IN_MARKER: markerPath,
-          ComSpec: process.env.ComSpec,
-        }),
+        await expect(Effect.runPromise(port.discoverOpenInTools())).resolves.toContainEqual({
+          toolId: "vscode",
+          iconDataUrl: null,
+        });
+        await Effect.runPromise(port.openDirectoryInTool(targetDirectory, "vscode"));
+
+        await expect(readFile(markerPath, "utf8")).resolves.toBe(`${targetDirectory}\r\n`);
       });
-      const port = createOpenInToolsAdapter({ platform: "win32", systemCommands });
-
-      await expect(Effect.runPromise(port.discoverOpenInTools())).resolves.toContainEqual({
-        toolId: "vscode",
-        iconDataUrl: null,
-      });
-      await Effect.runPromise(port.openDirectoryInTool(targetDirectory, "vscode"));
-
-      await expect(readFile(markerPath, "utf8")).resolves.toBe(`${targetDirectory}\r\n`);
-    });
-  });
+    },
+  );
 
   test("rejects selected command tools that disappear before launch", async () => {
     const { systemCommands } = createSystemCommands({

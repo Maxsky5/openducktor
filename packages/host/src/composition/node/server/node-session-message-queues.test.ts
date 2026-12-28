@@ -105,14 +105,12 @@ test.each(["pause", "dispatch"] as const)(
         }),
       );
       await run(delivery.initialize());
-      const database = new Database(fixture.databasePath);
-      try {
+      {
+        using database = new Database(fixture.databasePath);
         database.exec(`
           CREATE TRIGGER reject_queue_write BEFORE UPDATE ON session_message_queues
           BEGIN SELECT RAISE(ABORT, 'queue write unavailable'); END
         `);
-      } finally {
-        database.close();
       }
 
       await run(

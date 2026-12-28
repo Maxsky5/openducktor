@@ -29,32 +29,15 @@ export const readMcpBridgeRequestBody = (
   request: Readable,
   command: string,
 ): Effect.Effect<JSONType, HostOperationErrorAggregate> =>
-  Effect.callback<JSONType, HostOperationErrorAggregate>((resume, signal) => {
+  Effect.callback<JSONType, HostOperationErrorAggregate>((resume) => {
     const maxBodyBytes = maxBodyBytesForCommand(command);
     let body = "";
     let receivedBytes = 0;
-    let settled = false;
     const finish = (effect: Effect.Effect<JSONType, HostOperationErrorAggregate>): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      signal.removeEventListener("abort", abort);
       request.off("data", onData);
       request.off("end", onEnd);
       request.off("error", onError);
       resume(effect);
-    };
-    const abort = (): void => {
-      finish(
-        Effect.fail(
-          new HostOperationError({
-            operation: "mcpHostBridge.readRequestBody",
-            message: "MCP host bridge request body read was aborted.",
-          }),
-        ),
-      );
-      request.destroy();
     };
     const onData = (chunk: string): void => {
       receivedBytes += Buffer.byteLength(chunk);
@@ -94,12 +77,10 @@ export const readMcpBridgeRequestBody = (
       finish(Effect.fail(toHostOperationError(error, "mcpHostBridge.readRequestBody")));
 
     request.setEncoding("utf8");
-    signal.addEventListener("abort", abort, { once: true });
-    if (signal.aborted) {
-      abort();
-      return;
-    }
     request.on("data", onData);
     request.on("end", onEnd);
     request.on("error", onError);
+    return Effect.sync(() => {
+      request.destroy();
+    });
   });

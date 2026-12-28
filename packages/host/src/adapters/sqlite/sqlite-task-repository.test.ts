@@ -288,15 +288,11 @@ describe("createSqliteTaskRepository SQLite integration", () => {
     }
 
     await Effect.runPromise(store.deleteTask({ ...scope, taskId: task.id }));
-    const verification = new Database(databasePath);
-    try {
-      const row = verification
-        .query<{ count: number }, []>("SELECT count(*) AS count FROM task_assets")
-        .get();
-      expect(row?.count).toBe(0);
-    } finally {
-      verification.close();
-    }
+    using verification = new Database(databasePath);
+    const row = verification
+      .query<{ count: number }, []>("SELECT count(*) AS count FROM task_assets")
+      .get();
+    expect(row?.count).toBe(0);
   });
 
   test("generates hash-based task ids with a workspace prefix", async () => {
@@ -338,16 +334,12 @@ describe("createSqliteTaskRepository SQLite integration", () => {
       }),
     );
     const stored = () => {
-      const database = new Database(databasePath, { readonly: true });
-      try {
-        return database
-          .query<{ value: number | null }, [string]>(
-            "SELECT remove_worktree_on_close AS value FROM tasks WHERE id = ?",
-          )
-          .get(created.id)?.value;
-      } finally {
-        database.close();
-      }
+      using database = new Database(databasePath, { readonly: true });
+      return database
+        .query<{ value: number | null }, [string]>(
+          "SELECT remove_worktree_on_close AS value FROM tasks WHERE id = ?",
+        )
+        .get(created.id)?.value;
     };
     const update = (removeWorktreeOnClose: boolean | null) =>
       Effect.runPromise(
@@ -450,13 +442,11 @@ describe("createSqliteTaskRepository SQLite integration", () => {
         task: { title: "Task", issueType: "task", priority: 2 },
       }),
     );
-    const database = new Database(databasePath);
-    try {
+    {
+      using database = new Database(databasePath);
       database
         .query("UPDATE tasks SET target_branch = 'main', target_remote = 'origin' WHERE id = ?")
         .run(task.id);
-    } finally {
-      database.close();
     }
 
     const targetBranch = { remote: "origin", branch: "main" };
@@ -469,11 +459,9 @@ describe("createSqliteTaskRepository SQLite integration", () => {
   test("wraps raw SQLite execution failures as operation errors", async () => {
     const { databasePath, scope, store } = await createRepositoryHarness();
     await mkdir(path.dirname(databasePath), { recursive: true });
-    const database = new Database(databasePath);
-    try {
+    {
+      using database = new Database(databasePath);
       database.exec("create table tasks (id text primary key);");
-    } finally {
-      database.close();
     }
 
     const failure = await expectFailureTag(store.listTasks(scope), "HostOperationError");

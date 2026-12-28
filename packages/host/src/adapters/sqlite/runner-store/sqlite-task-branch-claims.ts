@@ -47,85 +47,62 @@ export const createSqliteTaskBranchClaims = (
   release: ({ workspaceId, branchNames }) =>
     branchNames.length === 0
       ? Effect.void
-      : store.withRunnerStore("runnerStore.releaseTaskBranchClaims", (session) =>
-          session
-            .execute(
-              (db) =>
-                db
-                  .delete(taskBranchClaims)
-                  .where(
-                    and(
-                      eq(taskBranchClaims.workspaceId, workspaceId),
-                      inArray(taskBranchClaims.branchName, sqliteValues(branchNames)),
-                    ),
-                  ),
-              "runnerStore.releaseTaskBranchClaims",
-            )
-            .pipe(Effect.asVoid),
-        ),
-  forgetTasks: ({ workspaceId, taskIds }) =>
-    taskIds.length === 0
-      ? Effect.void
-      : store.withRunnerStore("runnerStore.forgetTaskBranchClaims", (session) =>
-          session
-            .execute(
-              (db) =>
-                db
-                  .delete(taskBranchClaims)
-                  .where(
-                    and(
-                      eq(taskBranchClaims.workspaceId, workspaceId),
-                      inArray(taskBranchClaims.taskId, sqliteValues(taskIds)),
-                    ),
-                  ),
-              "runnerStore.forgetTaskBranchClaims",
-            )
-            .pipe(Effect.asVoid),
-        ),
-  readTask: ({ workspaceId, taskId }) =>
-    store.withRunnerStore("runnerStore.readTaskBranchClaims", (session) =>
-      session
-        .execute(
-          (db) =>
+      : store
+          .query("runnerStore.releaseTaskBranchClaims", (db) =>
             db
-              .select({ branchName: taskBranchClaims.branchName })
-              .from(taskBranchClaims)
+              .delete(taskBranchClaims)
               .where(
                 and(
                   eq(taskBranchClaims.workspaceId, workspaceId),
-                  eq(taskBranchClaims.taskId, taskId),
+                  inArray(taskBranchClaims.branchName, sqliteValues(branchNames)),
                 ),
-              )
-              .orderBy(taskBranchClaims.branchName),
-          "runnerStore.readTaskBranchClaims",
-        )
-        .pipe(Effect.map((rows) => rows.map(({ branchName }) => branchName))),
-    ),
-  list: ({ workspaceId }) =>
-    store.withRunnerStore("runnerStore.listTaskBranchClaims", (session) =>
-      session
-        .execute(
-          (db) =>
+              ),
+          )
+          .pipe(Effect.asVoid),
+  forgetTasks: ({ workspaceId, taskIds }) =>
+    taskIds.length === 0
+      ? Effect.void
+      : store
+          .query("runnerStore.forgetTaskBranchClaims", (db) =>
             db
-              .select({ taskId: taskBranchClaims.taskId, branchName: taskBranchClaims.branchName })
-              .from(taskBranchClaims)
-              .where(eq(taskBranchClaims.workspaceId, workspaceId))
-              .orderBy(taskBranchClaims.taskId, taskBranchClaims.branchName),
-          "runnerStore.listTaskBranchClaims",
-        )
-        .pipe(
-          Effect.map((rows) => {
-            const byTask = new Map<string, string[]>();
-            for (const { taskId, branchName } of rows) {
-              const claims = byTask.get(taskId);
-              if (claims) claims.push(branchName);
-              else byTask.set(taskId, [branchName]);
-            }
-            return [...byTask].map(([taskId, branchClaims]): TaskBranchClaims => ({
+              .delete(taskBranchClaims)
+              .where(
+                and(
+                  eq(taskBranchClaims.workspaceId, workspaceId),
+                  inArray(taskBranchClaims.taskId, sqliteValues(taskIds)),
+                ),
+              ),
+          )
+          .pipe(Effect.asVoid),
+  readTask: ({ workspaceId, taskId }) =>
+    store
+      .query("runnerStore.readTaskBranchClaims", (db) =>
+        db
+          .select({ branchName: taskBranchClaims.branchName })
+          .from(taskBranchClaims)
+          .where(
+            and(eq(taskBranchClaims.workspaceId, workspaceId), eq(taskBranchClaims.taskId, taskId)),
+          )
+          .orderBy(taskBranchClaims.branchName),
+      )
+      .pipe(Effect.map((rows) => rows.map(({ branchName }) => branchName))),
+  list: ({ workspaceId }) =>
+    store
+      .query("runnerStore.listTaskBranchClaims", (db) =>
+        db
+          .select({ taskId: taskBranchClaims.taskId, branchName: taskBranchClaims.branchName })
+          .from(taskBranchClaims)
+          .where(eq(taskBranchClaims.workspaceId, workspaceId))
+          .orderBy(taskBranchClaims.taskId, taskBranchClaims.branchName),
+      )
+      .pipe(
+        Effect.map((rows) =>
+          [...Map.groupBy(rows, ({ taskId }) => taskId)].map(
+            ([taskId, claims]): TaskBranchClaims => ({
               taskId,
-              branchClaims,
-            }));
-          }),
+              branchClaims: claims.map(({ branchName }) => branchName),
+            }),
+          ),
         ),
-    ),
+      ),
 });

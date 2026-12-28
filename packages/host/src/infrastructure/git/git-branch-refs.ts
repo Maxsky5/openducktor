@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import type { GitBranchRefs } from "../../ports/git-port";
 import { type GitCommandRunner, runGit } from "./git-command-runner";
-import { listBranchRefsUnchecked, parseRemoteNames } from "./git-status";
+import { listBranchRefsUnchecked, nonEmptyLines } from "./git-status";
 
 /** A HEAD without a local branch row is detached, or names a branch without commits. */
 const readHeadWithoutBranchRow = (runner: GitCommandRunner, repoPath: string) =>
@@ -28,7 +28,7 @@ export const readBranchRefs = (runner: GitCommandRunner, repoPath: string) =>
       ? { kind: "branch", name: current.name }
       : yield* readHeadWithoutBranchRow(runner, repoPath);
     return {
-      remotes: parseRemoteNames(remoteOutput),
+      remotes: nonEmptyLines(remoteOutput),
       branches,
       remoteHeads,
       head,

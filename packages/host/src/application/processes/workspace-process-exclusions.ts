@@ -37,14 +37,10 @@ export const parentOf = (
 /** The children of each parent PID. */
 const childrenByParent = (processes: readonly LiveProcess[]) => {
   const byPid = new Map(processes.map((process) => [process.pid, process]));
-  const children = new Map<number, LiveProcess[]>();
-  for (const process of processes) {
-    if (byPid.has(process.parentPid) && !parentOf(byPid, process)) continue;
-    const siblings = children.get(process.parentPid) ?? [];
-    siblings.push(process);
-    children.set(process.parentPid, siblings);
-  }
-  return children;
+  return Map.groupBy(
+    processes.filter((process) => !byPid.has(process.parentPid) || parentOf(byPid, process)),
+    (process) => process.parentPid,
+  );
 };
 
 /**

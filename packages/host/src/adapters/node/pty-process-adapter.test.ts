@@ -9,6 +9,22 @@ import { createNodePtyPort } from "./pty-process-adapter";
 /** Waits until output that the adapter holds for its coalescing window goes out. */
 const waitForOutputWindow = (): Promise<void> => Bun.sleep(PTY_OUTPUT_WINDOW_MS + 2);
 
+type SpawnedPty = ReturnType<
+  NonNullable<NonNullable<Parameters<typeof createNodePtyPort>[0]>["nodePty"]>["spawn"]
+>;
+
+/** A process that does nothing. A test passes only the members that it watches. */
+const fakeNodePty = (overrides: Partial<SpawnedPty> = {}): SpawnedPty => ({
+  pid: 42,
+  onData: () => ({ dispose: () => undefined }),
+  onExit: () => ({ dispose: () => undefined }),
+  write: () => undefined,
+  resize: () => undefined,
+  pause: () => undefined,
+  resume: () => undefined,
+  ...overrides,
+});
+
 const startScriptedPty = async () => {
   let dataListener: (data: Buffer) => void = () => undefined;
   let exitListener: (event: { exitCode: number; signal: number }) => void = () => undefined;
@@ -16,21 +32,17 @@ const startScriptedPty = async () => {
   const port = createNodePtyPort({
     processTreeTerminator: () => Effect.void,
     nodePty: {
-      spawn: () => ({
-        pid: 42,
-        onData: (listener) => {
-          dataListener = listener;
-          return { dispose: () => undefined };
-        },
-        onExit: (listener) => {
-          exitListener = listener;
-          return { dispose: () => undefined };
-        },
-        write: () => undefined,
-        resize: () => undefined,
-        pause: () => undefined,
-        resume: () => undefined,
-      }),
+      spawn: () =>
+        fakeNodePty({
+          onData: (listener) => {
+            dataListener = listener;
+            return { dispose: () => undefined };
+          },
+          onExit: (listener) => {
+            exitListener = listener;
+            return { dispose: () => undefined };
+          },
+        }),
     },
   });
   const exited = Promise.withResolvers<void>();
@@ -147,18 +159,14 @@ describe("createNodePtyPort", () => {
             terminatedPids.push(pid);
           }),
         nodePty: {
-          spawn: () => ({
-            pid,
-            onData: () => ({ dispose: () => undefined }),
-            onExit: (listener) => {
-              exitListener = listener;
-              return { dispose: () => undefined };
-            },
-            write: () => undefined,
-            resize: () => undefined,
-            pause: () => undefined,
-            resume: () => undefined,
-          }),
+          spawn: () =>
+            fakeNodePty({
+              pid,
+              onExit: (listener) => {
+                exitListener = listener;
+                return { dispose: () => undefined };
+              },
+            }),
         },
       });
       const handle = await Effect.runPromise(
@@ -199,18 +207,12 @@ describe("createNodePtyPort", () => {
           spawnedArgs.push(args);
           const batchPath = /""(.+)""$/u.exec(String(args))?.[1];
           if (batchPath) spawnedScripts.push(readFileSync(batchPath, "utf8"));
-          return {
-            pid: 42,
-            onData: () => ({ dispose: () => undefined }),
+          return fakeNodePty({
             onExit: (listener) => {
               exitListener = listener;
               return { dispose: () => undefined };
             },
-            write: () => undefined,
-            resize: () => undefined,
-            pause: () => undefined,
-            resume: () => undefined,
-          };
+          });
         },
       },
     });
@@ -248,17 +250,12 @@ describe("createNodePtyPort", () => {
     const port = createNodePtyPort({
       processTreeTerminator: () => Effect.void,
       nodePty: {
-        spawn: () => ({
-          pid: 42,
-          onData: () => ({ dispose: () => undefined }),
-          onExit: () => ({ dispose: () => undefined }),
-          write: () => undefined,
-          resize: () => {
-            throw new Error("ioctl(2) failed, EBADF");
-          },
-          pause: () => undefined,
-          resume: () => undefined,
-        }),
+        spawn: () =>
+          fakeNodePty({
+            resize: () => {
+              throw new Error("ioctl(2) failed, EBADF");
+            },
+          }),
       },
     });
     const handle = await Effect.runPromise(
@@ -375,24 +372,21 @@ describe("createNodePtyPort", () => {
           exitListener({ exitCode: 0, signal: 15 });
         }),
       nodePty: {
-        spawn: () => ({
-          pid: 42,
-          onData: () => ({ dispose: () => undefined }),
-          onExit: (listener) => {
-            exitListener = listener;
-            return { dispose: () => undefined };
-          },
-          write: () => undefined,
-          resize: () => undefined,
-          pause: () => {
-            paused = true;
-            calls.push("pause");
-          },
-          resume: () => {
-            paused = false;
-            calls.push("resume");
-          },
-        }),
+        spawn: () =>
+          fakeNodePty({
+            onExit: (listener) => {
+              exitListener = listener;
+              return { dispose: () => undefined };
+            },
+            pause: () => {
+              paused = true;
+              calls.push("pause");
+            },
+            resume: () => {
+              paused = false;
+              calls.push("resume");
+            },
+          }),
       },
     });
     const handle = await Effect.runPromise(
@@ -425,17 +419,12 @@ describe("createNodePtyPort", () => {
           await finish.promise;
         }),
       nodePty: {
-        spawn: () => ({
-          pid: 42,
-          onData: () => ({ dispose: () => undefined }),
-          onExit: () => ({ dispose: () => undefined }),
-          write: () => undefined,
-          resize: () => undefined,
-          pause: () => undefined,
-          resume: () => {
-            resumeCount += 1;
-          },
-        }),
+        spawn: () =>
+          fakeNodePty({
+            resume: () => {
+              resumeCount += 1;
+            },
+          }),
       },
     });
     const handle = await Effect.runPromise(
@@ -470,15 +459,11 @@ describe("createNodePtyPort", () => {
           }
         }),
       nodePty: {
-        spawn: () => ({
-          pid: 42,
-          onData: () => ({ dispose: () => undefined }),
-          onExit: () => ({ dispose: () => undefined }),
-          write: () => ioCalls.push("write"),
-          resize: () => ioCalls.push("resize"),
-          pause: () => undefined,
-          resume: () => undefined,
-        }),
+        spawn: () =>
+          fakeNodePty({
+            write: () => ioCalls.push("write"),
+            resize: () => ioCalls.push("resize"),
+          }),
       },
     });
     const handle = await Effect.runPromise(
@@ -541,25 +526,23 @@ describe("createNodePtyPort", () => {
             exitListener({ exitCode: 0, signal: 15 });
           }),
         nodePty: {
-          spawn: () => ({
-            pid: 42,
-            onData: (listener) => {
-              dataListener = listener;
-              return { dispose: () => undefined };
-            },
-            onExit: (listener) => {
-              exitListener = listener;
-              return { dispose: () => undefined };
-            },
-            write: () => undefined,
-            resize: () => undefined,
-            pause: () => {
-              paused = true;
-            },
-            resume: () => {
-              paused = false;
-            },
-          }),
+          spawn: () =>
+            fakeNodePty({
+              onData: (listener) => {
+                dataListener = listener;
+                return { dispose: () => undefined };
+              },
+              onExit: (listener) => {
+                exitListener = listener;
+                return { dispose: () => undefined };
+              },
+              pause: () => {
+                paused = true;
+              },
+              resume: () => {
+                paused = false;
+              },
+            }),
         },
       });
       const handle = await Effect.runPromise(
@@ -604,18 +587,13 @@ describe("createNodePtyPort", () => {
           calls.push(`terminate-tree:${input.pid}`);
         }),
       nodePty: {
-        spawn: () => ({
-          pid: 42,
-          onData: (listener: (data: string | Buffer) => void) => {
-            dataListener = listener;
-            return { dispose: () => undefined };
-          },
-          onExit: () => ({ dispose: () => undefined }),
-          write: () => undefined,
-          resize: () => undefined,
-          pause: () => undefined,
-          resume: () => undefined,
-        }),
+        spawn: () =>
+          fakeNodePty({
+            onData: (listener: (data: string | Buffer) => void) => {
+              dataListener = listener;
+              return { dispose: () => undefined };
+            },
+          }),
       },
     });
     const failures: string[] = [];

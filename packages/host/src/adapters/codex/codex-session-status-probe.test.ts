@@ -105,7 +105,8 @@ describe("probeCodexSessionStatus", () => {
               return Effect.fail(
                 new HostOperationError({
                   operation: "codexAppServer.request",
-                  message: "thread not found",
+                  message:
+                    "Codex app-server request thread/read failed for runtime runtime-1: thread not found",
                   details: { method: "thread/read" },
                 }),
               );

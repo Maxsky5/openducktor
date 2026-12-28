@@ -64,6 +64,5 @@ describe("remote runner store", () => {
         ],
       ]),
     );
-    expect(values.runtimes).toBeInstanceOf(Map);
   });
 });

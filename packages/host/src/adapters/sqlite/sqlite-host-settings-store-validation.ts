@@ -2,6 +2,7 @@ import { type JsonValue, jsonValuesEqual } from "@openducktor/contracts";
 import type { ServerConfig } from "../../ports/settings-config-port";
 import { Effect } from "effect";
 import {
+  errorMessage,
   HostValidationError,
   type HostOperationErrorAggregate,
   type HostValidationErrorAggregate,
@@ -12,7 +13,7 @@ export const settingsWriteOperation = "hostSettings.write";
 
 export type HostSettingsChanges = {
   changed: boolean;
-  /** True when a workspace was added, removed, or moved to another repository path. */
+  /** True when a workspace was added or removed. */
   membershipChanged: boolean;
 };
 
@@ -40,7 +41,7 @@ export const validateHostSettings = <A>(read: () => A, context: string) =>
     try: read,
     catch: (cause) =>
       new HostValidationError({
-        message: `Invalid host database settings for ${context}. Restore a valid database or correct this record: ${cause instanceof Error ? cause.message : String(cause)}`,
+        message: `Invalid host database settings for ${context}. Restore a valid database or correct this record: ${errorMessage(cause)}`,
         cause,
       }),
   });

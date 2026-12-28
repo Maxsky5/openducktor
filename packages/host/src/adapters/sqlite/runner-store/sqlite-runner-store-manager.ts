@@ -5,12 +5,13 @@ import {
   type HostValidationErrorAggregate,
 } from "../../../effect/host-errors";
 import { createSerialLane } from "../../../effect/serial-gate";
+import type { SqliteDrizzleExecutor } from "../../../infrastructure/sqlite/sqlite-drizzle-client";
 import {
   openRunnerStoreConnection,
   resolveRunnerStorePath,
   type ManagedRunnerStoreConnection,
 } from "./sqlite-runner-store-connection";
-import type { RunnerStoreSession } from "./sqlite-runner-store-schema";
+import type { RunnerStoreSession, runnerStoreSchema } from "./sqlite-runner-store-schema";
 
 /** The failures of the runner store: its open, migration, and statements. */
 type RunnerStoreError = HostOperationErrorAggregate | HostValidationErrorAggregate;
@@ -22,10 +23,14 @@ type SqliteRunnerStoreProvider = <A, E>(
 
 /** The runner store of one runner: one connection that its operations share in order. */
 export type SqliteRunnerStoreManager = {
-  readonly storePath: string;
   /** The ID of the runner. The first read opens the store. */
   readonly runnerId: () => Effect.Effect<string, RunnerStoreError>;
   readonly withRunnerStore: SqliteRunnerStoreProvider;
+  /** Runs one statement of the runner store. */
+  readonly query: <A>(
+    operation: string,
+    run: (db: SqliteDrizzleExecutor<typeof runnerStoreSchema>) => PromiseLike<A>,
+  ) => Effect.Effect<A, RunnerStoreError>;
   readonly dispose: () => Effect.Effect<void, HostOperationErrorAggregate>;
 };
 
@@ -52,9 +57,10 @@ export const createSqliteRunnerStoreManager = ({
       .run(Effect.flatMap(current, (open) => use(open.session)))
       .pipe(Effect.withSpan(operation));
   return {
-    storePath,
     runnerId: () => operations.run(Effect.map(current, (open) => open.runnerId)),
     withRunnerStore,
+    query: (operation, run) =>
+      withRunnerStore(operation, (session) => session.execute(run, operation)),
     dispose: () =>
       operations.run(
         Effect.gen(function* () {

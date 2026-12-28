@@ -12,26 +12,31 @@ import {
 import type { RunnerLinkResponder, RunnerLinkServerSide } from "../ports/runner-link-channel-port";
 import { TEST_RUNNER_ID } from "./runner-id";
 import {
+  ignoreSessionFacts,
+  unservedRunnerOperations,
+  unservedServerRequests,
+} from "./runner-link-stubs";
+import {
   operationResponder,
   refuseUnknownCommand,
   type OperationHandlers,
 } from "../interface/runner-link/runner-link-operations";
 import type { HostChannelReply } from "../ports/runner-link-channel-port";
 
-/** The handlers of the runner end of a test link. */
+/** The handlers of the runner end of a test link. The defaults refuse every call. */
 type TestRunnerSide = {
-  operations: OperationHandlers<typeof RUNNER_OPERATIONS>;
+  operations?: Partial<OperationHandlers<typeof RUNNER_OPERATIONS>>;
   /** Runs a client command that the server relays. */
-  invokeCommand(
+  invokeCommand?(
     command: string,
     args: HostCommandInputRecord,
     signal: AbortSignal,
   ): Promise<HostChannelReply>;
 };
 
-/** The handlers of the server end of a test link. */
-type TestServerSide = Omit<RunnerLinkServerSide, "responder"> & {
-  requests: OperationHandlers<typeof SERVER_REQUESTS>;
+/** The handlers of the server end of a test link. The defaults refuse requests and drop events. */
+type TestServerSide = Partial<Omit<RunnerLinkServerSide, "responder">> & {
+  requests?: Partial<OperationHandlers<typeof SERVER_REQUESTS>>;
 };
 
 export type TestRunnerLink = EmbeddedRunnerLink;
@@ -41,29 +46,40 @@ export type TestRunnerLink = EmbeddedRunnerLink;
  * request, as in the host process.
  */
 export const openTestRunnerLink = async ({
-  runnerSide,
-  serverSide,
-  ...link
+  runnerSide = () => ({}),
+  serverSide = () => ({}),
+  reportFailure = (cause) => {
+    throw cause;
+  },
 }: {
-  runnerId: string;
-  appVersion: string;
-  runnerSide: () => TestRunnerSide;
-  serverSide: () => TestServerSide;
-  reportFailure(cause: unknown): void;
+  runnerSide?: () => TestRunnerSide;
+  serverSide?: () => TestServerSide;
+  reportFailure?(cause: unknown): void;
 }): Promise<TestRunnerLink> =>
   openEmbeddedRunnerLink({
-    ...link,
+    runnerId: TEST_RUNNER_ID,
+    appVersion: "1.0.0",
+    reportFailure,
     runnerSide: () => {
-      const side = runnerSide();
-      return operationResponder(RUNNER_OPERATIONS, side.operations, (command, args, signal) =>
-        side.invokeCommand(command, args, signal),
+      const { operations, invokeCommand } = runnerSide();
+      return operationResponder(
+        RUNNER_OPERATIONS,
+        { ...unservedRunnerOperations(), ...operations },
+        invokeCommand ?? (() => Promise.reject(new Error("The test relays no command."))),
       );
     },
     serverSide: () => {
-      const side = serverSide();
+      const { requests, ...side } = serverSide();
       return {
+        onHostEvent: () => {},
+        onHostEventBatch: () => {},
+        applySessionFact: ignoreSessionFacts,
         ...side,
-        responder: operationResponder(SERVER_REQUESTS, side.requests, refuseUnknownCommand),
+        responder: operationResponder(
+          SERVER_REQUESTS,
+          { ...unservedServerRequests(), ...requests },
+          refuseUnknownCommand,
+        ),
       };
     },
   });

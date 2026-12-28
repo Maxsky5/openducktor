@@ -4,6 +4,7 @@ import path from "node:path";
 import { taskAssetIdSchema } from "@openducktor/contracts";
 import { Effect, Exit } from "effect";
 import { TaskAssetError } from "../../effect/task-asset-error";
+import { isPathInside } from "../../infrastructure/path-containment";
 import type { OpenDucktorConfigDirScope } from "../../config/openducktor-config-dir";
 import type { TaskAssetFilePort, TaskAssetQuarantine } from "../../ports/task-asset-file-port";
 import {
@@ -453,8 +454,7 @@ export const createNodeTaskAssetFilePort = (
               realpath(taskRoot),
               realpath(file),
             ]);
-            const relative = path.relative(realTaskRoot, realFile);
-            if (relative.startsWith("..") || path.isAbsolute(relative)) {
+            if (!isPathInside(realTaskRoot, realFile)) {
               return null;
             }
             return new Uint8Array(await readFile(realFile));

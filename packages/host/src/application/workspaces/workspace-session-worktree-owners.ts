@@ -50,17 +50,14 @@ function outsideChatFamily(
   workspaceId: string,
   sourceId: string,
 ) {
-  const children = new Map<string, string[]>();
-  for (const chat of sessions) {
-    if (chat.workspaceId !== workspaceId || !chat.sideChatParentKey) continue;
-    const ids = children.get(chat.sideChatParentKey) ?? [];
-    ids.push(chat.id);
-    children.set(chat.sideChatParentKey, ids);
-  }
+  const children = Map.groupBy(
+    sessions.filter((chat) => chat.workspaceId === workspaceId),
+    (chat) => chat.sideChatParentKey,
+  );
   const family = new Set([sourceId]);
   for (const sessionId of family) {
     const key = handoffChatKey({ kind: "workspace_session", workspaceId, sessionId });
-    for (const id of children.get(key) ?? []) family.add(id);
+    for (const { id } of children.get(key) ?? []) family.add(id);
   }
   return sessions.filter((chat) => chat.workspaceId !== workspaceId || !family.has(chat.id));
 }

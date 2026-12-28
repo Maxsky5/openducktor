@@ -1,6 +1,7 @@
 import { jsonValuesEqual, resolveRuntimeProfileId } from "@openducktor/contracts";
 import type { ServerRepoConfig } from "../../ports/settings-config-port";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import type { AnySQLiteColumn, AnySQLiteTable } from "drizzle-orm/sqlite-core";
 import { canonicalGitlabInstanceUrl } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
@@ -23,7 +24,12 @@ export const saveWorkspace = (
 ) =>
   Effect.gen(function* () {
     const workspaceId = config.workspaceId;
-    const actionsChanged = !jsonValuesEqual(previous?.actions.items, config.actions.items);
+    /** Deletes the rows of this workspace. */
+    const clear = (table: AnySQLiteTable & { workspaceId: AnySQLiteColumn }) =>
+      session.execute(
+        (db) => db.delete(table).where(eq(table.workspaceId, workspaceId)),
+        operation,
+      );
     const values = workspaceValues(config);
     if (!previous) {
       yield* session.execute((db) => db.insert(schema.workspaces).values(values), operation);
@@ -38,14 +44,7 @@ export const saveWorkspace = (
       );
     const defaultModel = config.defaultModel;
     if (!jsonValuesEqual(previous?.defaultModel, defaultModel)) {
-      if (previous?.defaultModel)
-        yield* session.execute(
-          (db) =>
-            db
-              .delete(schema.workspaceDefaultModels)
-              .where(eq(schema.workspaceDefaultModels.workspaceId, workspaceId)),
-          operation,
-        );
+      if (previous?.defaultModel) yield* clear(schema.workspaceDefaultModels);
       if (defaultModel)
         yield* session.execute(
           (db) =>
@@ -82,14 +81,7 @@ export const saveWorkspace = (
               .onConflictDoUpdate({ target: schema.workspaceNamingModels.workspaceId, set: row }),
           operation,
         );
-      } else
-        yield* session.execute(
-          (db) =>
-            db
-              .delete(schema.workspaceNamingModels)
-              .where(eq(schema.workspaceNamingModels.workspaceId, workspaceId)),
-          operation,
-        );
+      } else yield* clear(schema.workspaceNamingModels);
     }
     const variables = settingsKeyChanges(previous?.environment, config.environment);
     const environment = schema.workspaceEnvironment;
@@ -165,14 +157,7 @@ export const saveWorkspace = (
     if (
       !jsonValuesEqual(previous?.hooks.beforeWorktreeRemoval, config.hooks.beforeWorktreeRemoval)
     ) {
-      if (previous)
-        yield* session.execute(
-          (db) =>
-            db
-              .delete(schema.workspaceBeforeWorktreeRemovalCommands)
-              .where(eq(schema.workspaceBeforeWorktreeRemovalCommands.workspaceId, workspaceId)),
-          operation,
-        );
+      if (previous) yield* clear(schema.workspaceBeforeWorktreeRemovalCommands);
       const commands = config.hooks.beforeWorktreeRemoval.map((command, position) => ({
         workspaceId,
         position,
@@ -184,15 +169,8 @@ export const saveWorkspace = (
           operation,
         );
     }
-    if (actionsChanged) {
-      if (previous)
-        yield* session.execute(
-          (db) =>
-            db
-              .delete(schema.workspaceActions)
-              .where(eq(schema.workspaceActions.workspaceId, workspaceId)),
-          operation,
-        );
+    if (!jsonValuesEqual(previous?.actions.items, config.actions.items)) {
+      if (previous) yield* clear(schema.workspaceActions);
       const actions = config.actions.items.map(({ id: actionId, ...action }, position) => ({
         workspaceId,
         actionId,
@@ -203,14 +181,7 @@ export const saveWorkspace = (
         yield* session.execute((db) => db.insert(schema.workspaceActions).values(rows), operation);
     }
     if (!jsonValuesEqual(previous?.worktreeCopyPaths, config.worktreeCopyPaths)) {
-      if (previous)
-        yield* session.execute(
-          (db) =>
-            db
-              .delete(schema.workspaceCopyPaths)
-              .where(eq(schema.workspaceCopyPaths.workspaceId, workspaceId)),
-          operation,
-        );
+      if (previous) yield* clear(schema.workspaceCopyPaths);
       const paths = config.worktreeCopyPaths.map((path, position) => ({
         workspaceId,
         position,
@@ -224,14 +195,7 @@ export const saveWorkspace = (
     }
     const overrideKeys = config.sharedSettingOverrides ?? [];
     if (!jsonValuesEqual(previous?.sharedSettingOverrides ?? [], overrideKeys)) {
-      if (previous?.sharedSettingOverrides?.length)
-        yield* session.execute(
-          (db) =>
-            db
-              .delete(workspaceSharedSettingOverrides)
-              .where(eq(workspaceSharedSettingOverrides.workspaceId, workspaceId)),
-          operation,
-        );
+      if (previous?.sharedSettingOverrides?.length) yield* clear(workspaceSharedSettingOverrides);
       const overrides = overrideKeys.map((settingKey) => ({
         workspaceId,
         settingKey,
@@ -309,14 +273,7 @@ export const saveWorkspace = (
     });
     const removal = config.removal;
     if (!jsonValuesEqual(previous?.removal, removal)) {
-      if (previous?.removal)
-        yield* session.execute(
-          (db) =>
-            db
-              .delete(schema.workspaceRemovals)
-              .where(eq(schema.workspaceRemovals.workspaceId, workspaceId)),
-          operation,
-        );
+      if (previous?.removal) yield* clear(schema.workspaceRemovals);
       if (removal)
         yield* session.execute(
           (db) => db.insert(schema.workspaceRemovals).values({ workspaceId, ...removal }),
@@ -325,14 +282,7 @@ export const saveWorkspace = (
     }
     const provider = config.git.provider;
     if (jsonValuesEqual(previous?.git.provider, provider)) return;
-    if (previous)
-      yield* session.execute(
-        (db) =>
-          db
-            .delete(schema.workspaceGitConfig)
-            .where(eq(schema.workspaceGitConfig.workspaceId, workspaceId)),
-        operation,
-      );
+    if (previous) yield* clear(schema.workspaceGitConfig);
     if (provider) {
       yield* session.execute(
         (db) =>

@@ -6,7 +6,7 @@ import type {
 
 export type SystemCommandRunOptions = {
   cwd?: string;
-  env?: Record<string, string>;
+  env?: NodeJS.ProcessEnv | undefined;
   timeoutMs?: number;
   stdoutEncoding?: "utf8" | "base64";
   maxStdoutBytes?: number;

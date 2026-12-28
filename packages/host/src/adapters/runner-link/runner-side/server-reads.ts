@@ -19,12 +19,7 @@ import {
   type ServerCatalogSnapshot,
 } from "../../../ports/settings-config-port";
 import type { RunnerWorkspaceCheckoutsPort } from "../../../ports/workspace-checkouts-port";
-import {
-  TASK_STORE_ERRORS,
-  type TaskOwnershipReader,
-  type TaskReader,
-  type TaskStoreError,
-} from "../../../ports/task-repository-ports";
+import { TASK_STORE_ERRORS, type TaskOwnershipReader } from "../../../ports/task-repository-ports";
 import type { WorkspaceSessionStorePort } from "../../../ports/workspace-session-store-port";
 import { serverCaller } from "../link-caller";
 
@@ -182,19 +177,11 @@ export const createServerAgentRuntimesReader = (
 /** The task reads of the runner services. */
 export const createServerTaskReads = (
   server: ServerRequestPort,
-): Pick<TaskOwnershipReader, "listTaskDirectoriesForWorktreeOwnership"> & {
-  /** Fails with the task store error of the server when the workspace has no such task. */
-  requireTask(input: Parameters<TaskReader["getTask"]>[0]): Effect.Effect<void, TaskStoreError>;
-} => ({
+): Pick<TaskOwnershipReader, "listTaskDirectoriesForWorktreeOwnership"> => ({
   listTaskDirectoriesForWorktreeOwnership: (input) =>
     serverCaller(server, TASK_STORE_ERRORS)("tasks.worktreeOwnershipRead", {
       workspaces: workspaceRefsOf(input),
     }),
-  requireTask: (input) =>
-    serverCaller(server, TASK_STORE_ERRORS)("tasks.ownerCheck", {
-      workspaceId: input.workspaceId,
-      taskId: input.taskId,
-    }).pipe(Effect.asVoid),
 });
 
 /** The saved Workspace Session reads of the runner services. */

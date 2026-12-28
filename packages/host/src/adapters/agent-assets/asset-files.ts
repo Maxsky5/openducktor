@@ -1,17 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
-import {
-  chmod,
-  cp,
-  lstat,
-  mkdir,
-  readdir,
-  readFile,
-  realpath,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { cp, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Effect } from "effect";
 import {
@@ -19,6 +7,7 @@ import {
   type HostOperationErrorAggregate,
   isPathNotFoundError,
 } from "../../effect/host-errors";
+import { writeFileAtomically } from "../filesystem/atomic-file-write";
 import { fileError, orNullIfMissing, realDestination, requireInside } from "./asset-paths";
 
 export type AssetTextFile = { readonly text: string; readonly revision: string };
@@ -103,15 +92,7 @@ export const writeAssetText = (input: {
         const target = await requireInside(input.root, input.path);
         const mode = current ? (await stat(target)).mode & 0o777 : newFileMode(input.path);
         await mkdir(dirname(target), { recursive: true });
-        const temporary = join(dirname(target), `.${randomUUID()}.odt-tmp`);
-        try {
-          await writeFile(temporary, input.text, { encoding: "utf8", flag: "wx", mode: 0o600 });
-          await chmod(temporary, mode);
-          await rename(temporary, target);
-        } catch (cause) {
-          await rm(temporary, { force: true });
-          throw cause;
-        }
+        await writeFileAtomically(target, input.text, mode);
       },
       catch: (cause) => fileError("write", input.path, cause, "Could not write the asset file"),
     });

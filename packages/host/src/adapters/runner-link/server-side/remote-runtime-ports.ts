@@ -2,7 +2,7 @@ import type { RunnerOperationInput, RunnerOperationName } from "@openducktor/con
 import { Effect } from "effect";
 import type { WorktreeGates } from "../../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import { normalizePathForComparison } from "../../../domain/path-comparison";
-import { HOST_ERRORS, HostResourceError, keepOr } from "../../../effect/host-errors";
+import { HOST_ERRORS, keepOr } from "../../../effect/host-errors";
 import type { RunnerPort } from "../../../ports/runner-port";
 import type { RuntimeRegistryCallsPort } from "../../../ports/runtime-registry-port";
 import type {
@@ -14,7 +14,7 @@ import {
   runtimeQueryError,
   type RuntimeQueryIdentity,
 } from "../../../ports/runtime-query-error";
-import { runnerCaller } from "../link-caller";
+import { runnerCaller, toUnavailable } from "../link-caller";
 import { holdOverLink } from "../link-hold";
 
 /** The shared runtimes of the runner for the server. Each call is a `runtime.*` operation. */
@@ -25,20 +25,9 @@ const createRemoteRuntimeRegistry = (runner: RunnerPort): RuntimeRegistryCallsPo
     status: (runtimeProfileId) =>
       runner.invoke("runtime.status", { runtimeProfileId }).pipe(Effect.orDie),
     requireReady: (runtimeProfileId) =>
-      runner.invoke("runtime.requireReady", { runtimeProfileId }).pipe(
-        Effect.mapError(
-          keepOr(
-            HostResourceError,
-            (failure) =>
-              new HostResourceError({
-                resource: "runtime",
-                operation: "runtime.requireReady",
-                message: failure.message,
-                cause: failure,
-              }),
-          ),
-        ),
-      ),
+      runner
+        .invoke("runtime.requireReady", { runtimeProfileId })
+        .pipe(Effect.mapError((failure) => toUnavailable("runtime.requireReady", failure))),
     probeSessionStatus: (target) => call("runtime.probeSessionStatus", { target }),
     stopSession: (target) => call("runtime.stopSession", { target }).pipe(Effect.asVoid),
   };
@@ -156,14 +145,7 @@ export const createRemoteWorktreeGates = (runner: RunnerPort): WorktreeGates => 
 };
 
 /** The runtimes of the runner for the server composition. */
-export type ServerRuntimeLink = {
-  readonly registry: RuntimeRegistryCallsPort;
-  readonly queryReads: RuntimeQueryReadPort;
-  /** The worktree gates of the runner, which each server hold keeps for the life of its call. */
-  readonly worktreeGates: WorktreeGates;
-};
-
-export const createServerRuntimeLink = (runner: RunnerPort): ServerRuntimeLink => ({
+export const createServerRuntimeLink = (runner: RunnerPort) => ({
   registry: createRemoteRuntimeRegistry(runner),
   queryReads: createRemoteRuntimeQueryReads(runner),
   worktreeGates: createRemoteWorktreeGates(runner),

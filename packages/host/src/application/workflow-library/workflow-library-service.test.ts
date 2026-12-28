@@ -226,16 +226,14 @@ describe("workflow library service", () => {
 
     expect((await run(service.library())).workflows.map(({ id }) => id)).not.toContain(workflowId);
     expect((await fail(service.document({ workflowId }))).message).toContain("does not exist");
-    const database = new Database(harness.databasePath);
-    try {
+    {
+      using database = new Database(harness.databasePath);
       const kept = database
         .query<{ versions: number }, [string]>(
           "select count(*) as versions from workflow_versions where workflow_id = ?",
         )
         .get(workflowId);
       expect(kept?.versions).toBe(1);
-    } finally {
-      database.close();
     }
     expect((await run(service.create({ name: "Design flow" }))).workflowId).not.toBe(workflowId);
   });

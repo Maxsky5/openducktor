@@ -81,13 +81,9 @@ describe("saved session snoozes", () => {
   };
   /** Runs SQL with foreign keys on, as the host connection does. */
   const execute = (statement: string) => {
-    const database = new Database(h.databasePath);
-    try {
-      database.run("PRAGMA foreign_keys = ON");
-      database.run(statement);
-    } finally {
-      database.close();
-    }
+    using database = new Database(h.databasePath);
+    database.run("PRAGMA foreign_keys = ON");
+    database.run(statement);
   };
 
   test("saves, replaces, lists, and removes the snoozes of task and chat conversations", async () => {

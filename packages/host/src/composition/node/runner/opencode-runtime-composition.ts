@@ -115,7 +115,6 @@ export const createOpenCodeRuntimeComposition = ({
       connections.delete(runtimeId);
     },
     toolDiscovery,
-    readEnv,
     readMcpBridgeUrl,
     launchDirectory,
     liveSessionLifecycle,

@@ -8,14 +8,11 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
 import { Effect } from "effect";
 import {
+  commitsAgainstTargetOrDefault,
   readRebasingBranch,
   resolveTrackedUpstreamReference,
 } from "../../infrastructure/git/git-upstream";
-import {
-  HostOperationError,
-  HostValidationError,
-  toHostOperationError,
-} from "../../effect/host-errors";
+import { HostOperationError, toHostOperationError } from "../../effect/host-errors";
 import { readFileTreeContext } from "../../infrastructure/git/git-file-tree-context";
 import { createGitReadCapture } from "../../infrastructure/git/git-read-capture";
 import type { GitReadContext, GitCurrentBranch } from "@openducktor/contracts";
@@ -26,6 +23,7 @@ import {
   type GitCommandRunner,
   type ResolveGitCommand,
   referenceExists,
+  requireNonEmptyEffect,
   runGit,
   runGitAllowFailure,
 } from "../../infrastructure/git/git-command-runner";
@@ -49,9 +47,8 @@ import { restoreWorktreeToReference } from "../../infrastructure/git/git-reset";
 import {
   getCurrentBranchUnchecked,
   getStatusUnchecked,
-  parseAheadBehind,
   listBranchesUnchecked,
-  parseRemoteNames,
+  nonEmptyLines,
   readLocalChangesStatusPorcelain,
 } from "../../infrastructure/git/git-status";
 import {
@@ -106,27 +103,16 @@ const parseMaterializedGitFiles = (
       if (tag === "S") {
         continue;
       }
-      if (tag === "K") {
-        const path = entry.slice(2);
-        const isDirectory = path.endsWith("/");
-        const normalizedPath = isDirectory ? path.slice(0, -1) : path;
+      if (tag === "K" || tag === "?") {
+        const isDirectory = entry.endsWith("/");
+        const path = entry.slice(2, isDirectory ? -1 : undefined);
         const worktreeKind = isDirectory ? "directory" : "file";
-        const listedEntry = filesByPath.get(normalizedPath);
-        filesByPath.set(normalizedPath, {
-          kind: listedEntry?.kind ?? worktreeKind,
-          path: normalizedPath,
-          worktreeKind,
-        });
-        continue;
-      }
-      if (tag === "?") {
-        const path = entry.slice(2);
-        const isDirectory = path.endsWith("/");
-        const normalizedPath = isDirectory ? path.slice(0, -1) : path;
-        filesByPath.set(normalizedPath, {
-          kind: isDirectory ? "directory" : "file",
-          path: normalizedPath,
-        });
+        filesByPath.set(
+          path,
+          tag === "K"
+            ? { kind: filesByPath.get(path)?.kind ?? worktreeKind, path, worktreeKind }
+            : { kind: worktreeKind, path },
+        );
         continue;
       }
       const stagedEntry = /^(\d{6}) [0-9a-f]+ \d\t(.+)$/su.exec(entry.slice(2));
@@ -257,11 +243,11 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
       return referenceExists(runner, workingDir, reference);
     },
     listRemoteNames(workingDirectory) {
-      return runGit(runner, workingDirectory, ["remote"]).pipe(Effect.map(parseRemoteNames));
+      return runGit(runner, workingDirectory, ["remote"]).pipe(Effect.map(nonEmptyLines));
     },
     listRemotes(workingDirectory) {
       return Effect.gen(function* () {
-        const remoteNames = parseRemoteNames(yield* runGit(runner, workingDirectory, ["remote"]));
+        const remoteNames = nonEmptyLines(yield* runGit(runner, workingDirectory, ["remote"]));
         const remotes: Git.GitRemote[] = [];
 
         for (const name of remoteNames) {
@@ -281,13 +267,13 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
     },
     listRemoteEndpoints(workingDirectory) {
       return Effect.gen(function* () {
-        const remoteNames = parseRemoteNames(yield* runGit(runner, workingDirectory, ["remote"]));
+        const remoteNames = nonEmptyLines(yield* runGit(runner, workingDirectory, ["remote"]));
         const remotes: Git.GitRemoteEndpoint[] = [];
         for (const name of remoteNames) {
-          const fetchUrls = parseRemoteUrls(
+          const fetchUrls = nonEmptyLines(
             yield* runGit(runner, workingDirectory, ["remote", "get-url", "--all", name]),
           );
-          const pushUrls = parseRemoteUrls(
+          const pushUrls = nonEmptyLines(
             yield* runGit(runner, workingDirectory, ["remote", "get-url", "--push", "--all", name]),
           );
           if (fetchUrls.length === 0 || pushUrls.length === 0) {
@@ -406,33 +392,9 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
       return restoreWorktreeToReference(runner, workingDirectory, reference);
     },
     commitsAheadBehind(workingDirectory, targetBranch) {
-      return Effect.gen(function* () {
-        const target = targetBranch.trim();
-        if (!target) {
-          return yield* Effect.fail(
-            new HostValidationError({
-              field: "targetBranch",
-              message: "target branch is required",
-            }),
-          );
-        }
-
-        const range = `${target}...HEAD`;
-        const output = yield* runGit(runner, workingDirectory, [
-          "rev-list",
-          "--count",
-          "--left-right",
-          "--end-of-options",
-          range,
-        ]);
-        return yield* Effect.try({
-          try: () => parseAheadBehind(output),
-          catch: (cause) =>
-            cause instanceof HostValidationError
-              ? cause
-              : toHostOperationError(cause, "git.parseAheadBehind"),
-        });
-      });
+      return requireNonEmptyEffect(targetBranch, "target branch").pipe(
+        Effect.flatMap((target) => commitsAgainstTargetOrDefault(runner, workingDirectory, target)),
+      );
     },
     resolveFetchRemotes(workingDirectory, targetBranch) {
       return resolveFetchRemotes(runner, workingDirectory, targetBranch);
@@ -478,9 +440,3 @@ function* regionCommands(regions: string[]): Generator<string[]> {
   }
   if (args.length > FILE_LIST_ARGS.length) yield args;
 }
-
-const parseRemoteUrls = (output: string): string[] =>
-  output
-    .split(/\r?\n/u)
-    .map((url) => url.trim())
-    .filter(Boolean);

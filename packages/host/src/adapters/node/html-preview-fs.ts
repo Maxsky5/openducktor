@@ -1,25 +1,8 @@
 import { Buffer } from "node:buffer";
 import { constants as fsConstants } from "node:fs";
 import { lstat, open, type FileHandle } from "node:fs/promises";
-import path from "node:path";
 import { Effect } from "effect";
 import { readBoundedFileBytes } from "../filesystem/bounded-file-read";
-
-export const isPathWithinRoot = (
-  candidate: string,
-  root: string,
-  options: { allowEqual?: boolean } = {},
-): boolean => {
-  const normalizedCandidate = path.resolve(candidate);
-  const normalizedRoot = path.resolve(root);
-  if (normalizedCandidate === normalizedRoot) {
-    return options.allowEqual === true;
-  }
-  const prefix = normalizedRoot.endsWith(path.sep)
-    ? normalizedRoot
-    : `${normalizedRoot}${path.sep}`;
-  return normalizedCandidate.startsWith(prefix);
-};
 
 export type ReadRegularFileResult =
   | { kind: "ok"; bytes: Buffer; size: number }

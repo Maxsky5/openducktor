@@ -13,11 +13,6 @@ import {
   createWorkspaceCheckoutsTestDouble,
 } from "../../../test-support/runner-store-test-doubles";
 import {
-  unservedRunnerOperations,
-  ignoreSessionFacts,
-  unservedServerRequests,
-} from "../../../test-support/runner-link-stubs";
-import {
   createServerAgentRuntimesReader,
   createServerSettingsConfigReads,
   createServerTaskReads,
@@ -147,23 +142,7 @@ afterEach(() => {
 
 /** The server port of a runner whose server serves the server reads. */
 const openServer = async (requests = serverReads) => {
-  const link = await openTestRunnerLink({
-    runnerId: TEST_RUNNER_ID,
-    appVersion: "1.0.0",
-    runnerSide: () => ({
-      operations: unservedRunnerOperations(),
-      invokeCommand: () => Promise.reject(new Error("The test relays no command.")),
-    }),
-    serverSide: () => ({
-      requests: { ...unservedServerRequests(), ...requests },
-      onHostEvent: () => {},
-      onHostEventBatch: () => {},
-      applySessionFact: ignoreSessionFacts,
-    }),
-    reportFailure: (cause) => {
-      throw cause;
-    },
-  });
+  const link = await openTestRunnerLink({ serverSide: () => ({ requests }) });
   links.push(link);
   return link.runnerEnd.server;
 };

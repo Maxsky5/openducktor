@@ -24,6 +24,17 @@ const target = {
 const probe = (store: ClaudeSessionStore) => Effect.runPromise(store.probeSessionStatus(target));
 
 describe("createClaudeAgentSdkSessionStore", () => {
+  test("refuses to stop an unknown session", async () => {
+    const error = await Effect.runPromise(
+      Effect.flip(createClaudeAgentSdkSessionStore().stopSession(target)),
+    );
+
+    expect(error).toMatchObject({
+      _tag: "HostValidationError",
+      message: "Unknown Claude session 'session-1'.",
+    });
+  });
+
   test("runtime shutdown settles other sessions when one query and a close listener fail", async () => {
     const queryError = new Error("query close failed");
     const listenerError = new Error("close listener failed");

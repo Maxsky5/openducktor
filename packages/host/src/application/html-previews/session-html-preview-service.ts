@@ -94,18 +94,17 @@ export const createSessionHtmlPreviewService = ({
       }
 
       const previewId = crypto.randomUUID();
-      const saved = yield* store.save({
+      yield* store.save({
         workspaceId: repoConfig.workspaceId,
         previewId,
         html: inlinedHtml,
-        byteSize,
       });
 
       return {
         htmlPreview: {
-          previewId: saved.previewId,
+          previewId,
           title,
-          byteSize: saved.byteSize,
+          byteSize,
         },
       };
     }),

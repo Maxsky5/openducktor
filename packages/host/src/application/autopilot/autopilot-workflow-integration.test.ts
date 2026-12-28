@@ -541,12 +541,8 @@ const createWorkflowHarness = async ({
       throw new Error(`Expected ${count} Autopilot outcomes, received ${outcomes.length}`);
     },
     executeSql: (sql: string) => {
-      const database = new Database(fixture.databasePath);
-      try {
-        database.run(sql);
-      } finally {
-        database.close();
-      }
+      using database = new Database(fixture.databasePath);
+      database.run(sql);
     },
   };
 };

@@ -146,14 +146,10 @@ export const findClaudeRootTranscript = async (
 export const listClaudeSessionTranscripts = async (
   environment: NodeJS.ProcessEnv,
 ): Promise<Map<string, string[]>> => {
-  const transcripts = new Map<string, string[]>();
-  for (const path of await findRootTranscripts(environment, (folder) =>
+  const paths = await findRootTranscripts(environment, (folder) =>
     findTranscripts(folder, (filename) => filename.endsWith(".jsonl"), false),
-  )) {
-    const sessionId = basename(path, ".jsonl");
-    transcripts.set(sessionId, [...(transcripts.get(sessionId) ?? []), path]);
-  }
-  return transcripts;
+  );
+  return Map.groupBy(paths, (path) => basename(path, ".jsonl"));
 };
 
 const resolveTranscriptPaths = (

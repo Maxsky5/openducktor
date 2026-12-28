@@ -42,8 +42,6 @@ afterEach(() => {
   for (const link of links.splice(0)) link.close();
 });
 
-type LiveOverrides = Parameters<typeof testRunnerLiveDeps>[0];
-
 const binding = {
   runtimeId: "runtime-1",
   runtimeKind: "codex" as const,
@@ -55,10 +53,7 @@ const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo", runtimeKind: "cod
  * A runner core with a real adapter registry and runtime admission gate. The server serves the
  * workspace config of a checkout at `/repo`.
  */
-const openRunner = async (
-  overrides: Partial<LiveOverrides> = {},
-  machine: Parameters<typeof openRunnerCoreLink>[0] = {},
-) => {
+const openRunner = async (machine: Parameters<typeof openRunnerCoreLink>[0] = {}) => {
   const registry = createLiveSessionAdapterRegistry();
   const gate = createTestRuntimeAdmissionGate();
   const live = createAgentSessionLiveStateService({
@@ -92,7 +87,6 @@ const openRunner = async (
           deniedToolParts: createDeniedToolPartRecords(),
           resolveSessionProfileId,
         }),
-        ...overrides,
       }),
     {
       "settings.agentRuntimesRead": () => Effect.succeed({}),
@@ -377,23 +371,20 @@ describe("session import reads", () => {
 
 describe("Claude session metadata", () => {
   test("reads each session on the runner and keeps the failure of one read", async () => {
-    const { link } = await openRunner(
-      {},
-      {
-        sessionTools: createRunnerSessionToolsTestDouble({
-          claudeSessionMetadata: createClaudeSessionMetadataTestDouble((id) =>
-            id === "broken"
-              ? Effect.fail(
-                  new HostOperationError({
-                    operation: "claude.session.metadata.readWorkingDirectory",
-                    message: "Cannot read metadata for Claude session 'broken'.",
-                  }),
-                )
-              : Effect.succeed(id === "none" ? null : "/repo"),
-          ),
-        }),
-      },
-    );
+    const { link } = await openRunner({
+      sessionTools: createRunnerSessionToolsTestDouble({
+        claudeSessionMetadata: createClaudeSessionMetadataTestDouble((id) =>
+          id === "broken"
+            ? Effect.fail(
+                new HostOperationError({
+                  operation: "claude.session.metadata.readWorkingDirectory",
+                  message: "Cannot read metadata for Claude session 'broken'.",
+                }),
+              )
+            : Effect.succeed(id === "none" ? null : "/repo"),
+        ),
+      }),
+    });
 
     const reads = await run(
       createRemoteClaudeSessionMetadata(link.runner).readWorkingDirectories([

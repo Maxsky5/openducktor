@@ -150,17 +150,7 @@ export const createNodePtyPort = ({
                 stopTimeoutMs: 500,
                 // A shell that runs one command is not interactive, so SIGTERM ends it.
                 ...(!plan.runsCommand && { interactiveShell: [plan.shell, ...plan.args] }),
-              }).pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new TerminalPtyError({
-                      code: "operation_failed",
-                      operation: "terminate",
-                      message: "node-pty process-tree termination failed.",
-                      cause,
-                    }),
-                ),
-              );
+              });
             const ensureProcessTreeTerminated = (): Effect.Effect<void, TerminalPtyError> =>
               Effect.tryPromise({
                 try: () => {

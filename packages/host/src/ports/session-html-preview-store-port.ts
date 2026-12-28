@@ -13,7 +13,6 @@ type SessionHtmlPreviewStoreScope = {
 type SaveSessionHtmlPreviewInput = SessionHtmlPreviewStoreScope & {
   previewId: string;
   html: string;
-  byteSize: number;
 };
 
 type ReadSessionHtmlPreviewInput = SessionHtmlPreviewStoreScope & {
@@ -28,9 +27,7 @@ export type SessionHtmlPreviewStoreReadError =
 
 /** Persists published session HTML previews in a dedicated workspace-scoped folder on disk. */
 export type SessionHtmlPreviewStorePort = {
-  save(
-    input: SaveSessionHtmlPreviewInput,
-  ): Effect.Effect<SessionHtmlPreviewReadResult, SessionHtmlPreviewStoreWriteError>;
+  save(input: SaveSessionHtmlPreviewInput): Effect.Effect<void, SessionHtmlPreviewStoreWriteError>;
   read(
     input: ReadSessionHtmlPreviewInput,
   ): Effect.Effect<SessionHtmlPreviewReadResult, SessionHtmlPreviewStoreReadError>;

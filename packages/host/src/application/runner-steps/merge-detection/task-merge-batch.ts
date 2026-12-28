@@ -93,13 +93,10 @@ export const checkMovedTasks = ({
     const counted: CountedTask[] = known
       .filter((task) => task.ownCommit === "none")
       .map((task) => ({ ...task, unmergedCommitCount: 0 }));
-    const byTarget = new Map<string, KnownTask[]>();
-    for (const task of known) {
-      if (task.ownCommit === "none") continue;
-      const tasks = byTarget.get(task.targetTip.oid);
-      if (tasks) tasks.push(task);
-      else byTarget.set(task.targetTip.oid, [task]);
-    }
+    const byTarget = Map.groupBy(
+      known.filter((task) => task.ownCommit !== "none"),
+      (task) => task.targetTip.oid,
+    );
     yield* Effect.forEach(
       byTarget,
       ([targetOid, tasks]) =>

@@ -20,11 +20,11 @@ import {
   acquireOpenCodeStandalone,
   resolveOpenCodeGlobalConfigDirectory,
   toOpenCodePathError,
-  type OpenCodeStandaloneOptions,
+  type OpenCodeProcessOptions,
 } from "./opencode-standalone-process";
 
-export type CreateOpenCodeRuntimeStarterInput = OpenCodeStandaloneOptions & {
-  toolDiscovery: ToolDiscoveryPort;
+export type CreateOpenCodeRuntimeStarterInput = OpenCodeProcessOptions & {
+  toolDiscovery: Pick<ToolDiscoveryPort, "validateToolPath">;
   liveSessionLifecycle: RuntimeLiveSessionLifecyclePort;
   prepareLiveSessionAdapter: OpenCodeLiveSessionAdapterPreparer;
   runtimeProfileService: Pick<RuntimeProfileLaunchResolver, "resolveLaunchSettings">;

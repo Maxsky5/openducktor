@@ -21,8 +21,7 @@ export const createRemoteGitPort = (
 ): GitPort => {
   const call = runnerCaller(runner, GIT_PORT_ERRORS);
   return {
-    readPublicationTarget: ({ repoPath, sourceRef, remote, targetRef }) =>
-      call("git.readPublicationTarget", { repoPath, sourceRef, remote, targetRef }),
+    readPublicationTarget: (target) => call("git.readPublicationTarget", target),
     // The real path of a folder is a filesystem read, so it uses the filesystem operation.
     canonicalizePath: (path) => runnerCaller(runner, [])("filesystem.canonicalize", { path }),
     isGitRepository: (path) => call("git.isGitRepository", { path }),

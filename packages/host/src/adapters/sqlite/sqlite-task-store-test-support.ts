@@ -288,71 +288,55 @@ export const readWorkflowArtifactCount = (
   taskId: string,
   code: string,
 ): number => {
-  const database = new Database(databasePath, { readonly: true });
-  try {
-    const row = useStatement(
-      database,
-      "select count(*) as count from task_artifacts where task_id = ? and classification = 'workflow' and code = ?",
-      (statement) => statement.get(taskId, code),
-    );
-    const parsed = artifactCountRowSchema.safeParse(row);
-    return parsed.success ? parsed.data.count : 0;
-  } finally {
-    database.close();
-  }
+  using database = new Database(databasePath, { readonly: true });
+  const row = useStatement(
+    database,
+    "select count(*) as count from task_artifacts where task_id = ? and classification = 'workflow' and code = ?",
+    (statement) => statement.get(taskId, code),
+  );
+  const parsed = artifactCountRowSchema.safeParse(row);
+  return parsed.success ? parsed.data.count : 0;
 };
 
 export const readTableNames = (databasePath: string): string[] => {
-  const database = new Database(databasePath, { readonly: true });
-  try {
-    const rows = useStatement(
-      database,
-      "select name from sqlite_master where type = 'table'",
-      (statement) => statement.all(),
-    );
-    return rows.flatMap((row) => {
-      const parsed = tableNameRowSchema.safeParse(row);
-      return parsed.success ? [parsed.data.name] : [];
-    });
-  } finally {
-    database.close();
-  }
+  using database = new Database(databasePath, { readonly: true });
+  const rows = useStatement(
+    database,
+    "select name from sqlite_master where type = 'table'",
+    (statement) => statement.all(),
+  );
+  return rows.flatMap((row) => {
+    const parsed = tableNameRowSchema.safeParse(row);
+    return parsed.success ? [parsed.data.name] : [];
+  });
 };
 
 export const readDrizzleMigrationRows = (databasePath: string): Array<{ hash: string }> => {
-  const database = new Database(databasePath, { readonly: true });
-  try {
-    const rows = useStatement(
-      database,
-      "select hash from __drizzle_migrations order by id",
-      (statement) => statement.all(),
-    );
-    return rows.flatMap((row) => {
-      const parsed = migrationRowSchema.safeParse(row);
-      return parsed.success ? [parsed.data] : [];
-    });
-  } finally {
-    database.close();
-  }
+  using database = new Database(databasePath, { readonly: true });
+  const rows = useStatement(
+    database,
+    "select hash from __drizzle_migrations order by id",
+    (statement) => statement.all(),
+  );
+  return rows.flatMap((row) => {
+    const parsed = migrationRowSchema.safeParse(row);
+    return parsed.success ? [parsed.data] : [];
+  });
 };
 
 export const readTaskColumnNullability = (
   databasePath: string,
   columnName: string,
 ): boolean | undefined => {
-  const database = new Database(databasePath, { readonly: true });
-  try {
-    const rows = useStatement(database, "PRAGMA table_info(tasks)", (statement) => statement.all());
-    for (const row of rows) {
-      const parsed = taskColumnRowSchema.safeParse(row);
-      if (parsed.success && parsed.data.name === columnName) {
-        return parsed.data.notnull === 0;
-      }
+  using database = new Database(databasePath, { readonly: true });
+  const rows = useStatement(database, "PRAGMA table_info(tasks)", (statement) => statement.all());
+  for (const row of rows) {
+    const parsed = taskColumnRowSchema.safeParse(row);
+    if (parsed.success && parsed.data.name === columnName) {
+      return parsed.data.notnull === 0;
     }
-    return undefined;
-  } finally {
-    database.close();
   }
+  return undefined;
 };
 
 export const insertRawTask = ({
@@ -370,41 +354,37 @@ export const insertRawTask = ({
   readonly taskId: string;
   readonly workspaceId?: string;
 }): void => {
-  const database = new Database(databasePath);
-  try {
-    const timestampMs = Date.parse("2026-06-10T10:00:00.000Z");
+  using database = new Database(databasePath);
+  const timestampMs = Date.parse("2026-06-10T10:00:00.000Z");
+  database.run(
+    "insert into tasks (workspace_id,id,title,description,status,issue_type,priority,created_at_ms,updated_at_ms) values (?,?,'Task','',?,?,2,?,?)",
+    [workspaceId, taskId, status, issueType, timestampMs, timestampMs],
+  );
+  const sessions = agentSessionRecordSchema.array().parse(JSON.parse(agentSessionsJson));
+  for (const [position, session] of sessions.entries()) {
+    const model = session.selectedModel;
     database.run(
-      "insert into tasks (workspace_id,id,title,description,status,issue_type,priority,created_at_ms,updated_at_ms) values (?,?,'Task','',?,?,2,?,?)",
-      [workspaceId, taskId, status, issueType, timestampMs, timestampMs],
+      "insert into task_sessions (workspace_id,task_id,position,external_session_id,role,started_at_ms,last_activity_at_ms,runtime_kind,runtime_profile_id,runner_id,working_directory,model_runtime_kind,model_provider_id,model_id,model_variant,model_profile_id,model_speed) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      [
+        workspaceId,
+        taskId,
+        position,
+        session.externalSessionId,
+        session.role,
+        Date.parse(session.startedAt),
+        session.lastActivityAt ?? null,
+        session.runtimeKind,
+        session.runtimeProfileId ?? session.runtimeKind,
+        session.runnerId,
+        session.workingDirectory,
+        model?.runtimeKind ?? null,
+        model?.providerId ?? null,
+        model?.modelId ?? null,
+        model?.variant ?? null,
+        model?.profileId ?? null,
+        model?.speed ?? null,
+      ],
     );
-    const sessions = agentSessionRecordSchema.array().parse(JSON.parse(agentSessionsJson));
-    for (const [position, session] of sessions.entries()) {
-      const model = session.selectedModel;
-      database.run(
-        "insert into task_sessions (workspace_id,task_id,position,external_session_id,role,started_at_ms,last_activity_at_ms,runtime_kind,runtime_profile_id,runner_id,working_directory,model_runtime_kind,model_provider_id,model_id,model_variant,model_profile_id,model_speed) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        [
-          workspaceId,
-          taskId,
-          position,
-          session.externalSessionId,
-          session.role,
-          Date.parse(session.startedAt),
-          session.lastActivityAt ?? null,
-          session.runtimeKind,
-          session.runtimeProfileId ?? session.runtimeKind,
-          session.runnerId,
-          session.workingDirectory,
-          model?.runtimeKind ?? null,
-          model?.providerId ?? null,
-          model?.modelId ?? null,
-          model?.variant ?? null,
-          model?.profileId ?? null,
-          model?.speed ?? null,
-        ],
-      );
-    }
-  } finally {
-    database.close();
   }
 };
 
@@ -414,24 +394,20 @@ export const createLegacyTaskStore = async (
   migrationCount: number,
 ): Promise<void> => {
   await mkdir(path.dirname(databasePath), { recursive: true });
-  const database = new Database(databasePath);
-  try {
-    database.exec("PRAGMA synchronous = OFF");
-    database.exec(
-      "PRAGMA foreign_keys = ON; CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY, hash TEXT NOT NULL, created_at NUMERIC)",
-    );
-    const migrations = readMigrationFiles({
-      migrationsFolder: legacyMigrationsFolder,
-    });
-    for (const migration of migrations.slice(0, migrationCount)) {
-      for (const statement of migration.sql) database.exec(statement);
-      database.run("INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)", [
-        migration.hash,
-        migration.folderMillis,
-      ]);
-    }
-  } finally {
-    database.close();
+  using database = new Database(databasePath);
+  database.exec("PRAGMA synchronous = OFF");
+  database.exec(
+    "PRAGMA foreign_keys = ON; CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY, hash TEXT NOT NULL, created_at NUMERIC)",
+  );
+  const migrations = readMigrationFiles({
+    migrationsFolder: legacyMigrationsFolder,
+  });
+  for (const migration of migrations.slice(0, migrationCount)) {
+    for (const statement of migration.sql) database.exec(statement);
+    database.run("INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)", [
+      migration.hash,
+      migration.folderMillis,
+    ]);
   }
 };
 
@@ -451,17 +427,13 @@ export const insertLegacyTask = ({
   readonly status?: string;
   readonly taskId: string;
 }): void => {
-  const database = new Database(databasePath);
-  try {
-    const timestampMs = Date.parse("2026-06-10T10:00:00.000Z");
-    database.run(
-      `insert into tasks (
+  using database = new Database(databasePath);
+  const timestampMs = Date.parse("2026-06-10T10:00:00.000Z");
+  database.run(
+    `insert into tasks (
           id, title, description, status, issue_type, priority, parent_id, qa_required,
           labels_json, agent_sessions_json, created_at_ms, updated_at_ms
         ) values (?, 'Task', '', ?, ?, 2, ?, ?, '[]', '[]', ?, ?)`,
-      [taskId, status, issueType, parentId, qaRequired, timestampMs, timestampMs],
-    );
-  } finally {
-    database.close();
-  }
+    [taskId, status, issueType, parentId, qaRequired, timestampMs, timestampMs],
+  );
 };

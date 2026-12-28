@@ -49,7 +49,7 @@ export const discoverToolFresh = (port: ToolDiscoveryPort, toolId: ToolDiscovery
   port.discoverTool(toolId);
 
 export const validateExactToolPath = (
-  port: ToolDiscoveryPort,
+  port: Pick<ToolDiscoveryPort, "validateToolPath">,
   toolId: ToolDiscoveryId,
   executablePath: string,
 ) => port.validateToolPath(toolId, executablePath);

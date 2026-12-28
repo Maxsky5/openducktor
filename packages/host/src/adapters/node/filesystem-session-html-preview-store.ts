@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import {
   ODT_HTML_PREVIEW_MAX_STORED_BYTES,
@@ -12,12 +11,9 @@ import {
   HostResourceError,
   HostValidationError,
 } from "../../effect/host-errors";
-import type {
-  SessionHtmlPreviewStorePort,
-  SessionHtmlPreviewStoreReadError,
-  SessionHtmlPreviewStoreWriteError,
-} from "../../ports/session-html-preview-store-port";
-import { isPathWithinRoot, readRegularFileNoFollow } from "./html-preview-fs";
+import type { SessionHtmlPreviewStorePort } from "../../ports/session-html-preview-store-port";
+import { writeFileAtomically } from "../filesystem/atomic-file-write";
+import { readRegularFileNoFollow } from "./html-preview-fs";
 
 const SESSION_HTML_PREVIEWS_DIR = "session-html-previews";
 
@@ -33,16 +29,7 @@ const resolveWorkspaceDir = (
       }),
     );
   }
-  const workspaceDir = path.resolve(previewsRoot, workspaceId);
-  if (!isPathWithinRoot(workspaceDir, previewsRoot)) {
-    return Effect.fail(
-      new HostValidationError({
-        field: "workspaceId",
-        message: "HTML preview workspace path escapes the storage directory.",
-      }),
-    );
-  }
-  return Effect.succeed(workspaceDir);
+  return Effect.succeed(path.resolve(previewsRoot, workspaceId));
 };
 
 const resolvePreviewFilePath = (
@@ -58,14 +45,7 @@ const resolvePreviewFilePath = (
         message: "Invalid previewId for HTML preview storage.",
       });
     }
-    const filePath = path.resolve(workspaceDir, `${previewId}.html`);
-    if (!isPathWithinRoot(filePath, workspaceDir)) {
-      return yield* new HostValidationError({
-        field: "previewId",
-        message: "HTML preview file path escapes the workspace storage directory.",
-      });
-    }
-    return { workspaceDir, filePath };
+    return { workspaceDir, filePath: path.resolve(workspaceDir, `${previewId}.html`) };
   });
 
 /**
@@ -81,29 +61,17 @@ export const createNodeSessionHtmlPreviewStore = ({
   const previewsRoot = path.resolve(configDir, SESSION_HTML_PREVIEWS_DIR);
 
   return {
-    save: (
-      input,
-    ): Effect.Effect<
-      { previewId: string; html: string; byteSize: number },
-      SessionHtmlPreviewStoreWriteError
-    > =>
+    save: (input) =>
       Effect.gen(function* () {
         const { workspaceDir, filePath } = yield* resolvePreviewFilePath(
           previewsRoot,
           input.workspaceId,
           input.previewId,
         );
-        const tempPath = path.join(workspaceDir, `.tmp-${randomUUID()}.html`);
         yield* Effect.tryPromise({
           try: async () => {
             await mkdir(workspaceDir, { recursive: true, mode: 0o700 });
-            try {
-              await writeFile(tempPath, input.html, { encoding: "utf8", mode: 0o600 });
-              await rename(tempPath, filePath);
-            } catch (cause) {
-              await unlink(tempPath).catch(() => {});
-              throw cause;
-            }
+            await writeFileAtomically(filePath, input.html);
           },
           catch: (cause) =>
             new HostOperationError({
@@ -112,19 +80,9 @@ export const createNodeSessionHtmlPreviewStore = ({
               cause,
             }),
         });
-        return {
-          previewId: input.previewId,
-          html: input.html,
-          byteSize: input.byteSize,
-        };
       }),
 
-    read: (
-      input,
-    ): Effect.Effect<
-      { previewId: string; html: string; byteSize: number },
-      SessionHtmlPreviewStoreReadError
-    > =>
+    read: (input) =>
       Effect.gen(function* () {
         const { filePath } = yield* resolvePreviewFilePath(
           previewsRoot,
@@ -143,17 +101,10 @@ export const createNodeSessionHtmlPreviewStore = ({
           });
         }
         if (opened.kind !== "ok" || opened.size <= 0) {
-          const message = `Failed to read HTML preview '${input.previewId}': stored HTML preview file is unreadable or exceeds size limits.`;
-          if (opened.kind === "unreadable" && opened.cause !== undefined) {
-            return yield* new HostOperationError({
-              operation: "sessionHtmlPreviewStore.read",
-              message,
-              cause: opened.cause,
-            });
-          }
           return yield* new HostOperationError({
             operation: "sessionHtmlPreviewStore.read",
-            message,
+            message: `Failed to read HTML preview '${input.previewId}': stored HTML preview file is unreadable or exceeds size limits.`,
+            cause: opened.kind === "unreadable" ? opened.cause : undefined,
           });
         }
         return {

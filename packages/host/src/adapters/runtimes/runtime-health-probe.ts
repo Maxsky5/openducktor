@@ -12,19 +12,6 @@ import { type ToolDiscoveryPort, validateExactToolPath } from "../../ports/tool-
 // The shared version command keeps the output plain. This timeout limits a slow version read.
 const VERSION_TIMEOUT_MS = 2_000;
 
-const toStringEnvRecord = (
-  env: NodeJS.ProcessEnv | undefined,
-): Record<string, string> | undefined => {
-  if (!env) return undefined;
-  const record: Record<string, string> = {};
-  for (const [key, value] of Object.entries(env)) {
-    if (value !== undefined) {
-      record[key] = value;
-    }
-  }
-  return record;
-};
-
 const runtimeHealth = (
   kind: RuntimeKind,
   executablePath: string,
@@ -45,16 +32,13 @@ export const createRuntimeHealthProbe = (
 ): RuntimeHealthPort => {
   // A failed version read only leaves the version unknown. The protocol probe or the runtime
   // start reports whether the executable works.
-  const readVersion: RuntimeHealthPort["readVersion"] = (executablePath, options) => {
-    const env = toStringEnvRecord(options?.env);
-    return systemCommands
-      .versionCommand(
-        executablePath,
-        ["--version"],
-        env ? { timeoutMs: VERSION_TIMEOUT_MS, env } : { timeoutMs: VERSION_TIMEOUT_MS },
-      )
+  const readVersion: RuntimeHealthPort["readVersion"] = (executablePath, options) =>
+    systemCommands
+      .versionCommand(executablePath, ["--version"], {
+        timeoutMs: VERSION_TIMEOUT_MS,
+        env: options?.env,
+      })
       .pipe(Effect.orElseSucceed(() => null));
-  };
   return {
     readVersion,
     getRuntimeHealth(

@@ -1587,11 +1587,9 @@ describe("host-owned Workspace Session lifecycle", () => {
       }),
     );
     // A chat saved before targets existed has no saved target.
-    const sqlite = new Database(database.databasePath);
-    try {
+    {
+      using sqlite = new Database(database.databasePath);
       sqlite.run("UPDATE workspace_sessions SET target_branch = NULL, target_remote = NULL");
-    } finally {
-      sqlite.close();
     }
     h.config.defaultTargetBranch = { branch: "@{upstream}" };
     h.calls.length = 0;

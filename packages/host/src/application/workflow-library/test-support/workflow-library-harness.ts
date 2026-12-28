@@ -44,15 +44,11 @@ export const createWorkflowLibraryHarness = async () => {
   });
   /** Adds a task of the harness workspace on a workflow version. */
   const insertTask = (taskId: string, status: string, workflowId: string, version: number) => {
-    const connection = new Database(database.databasePath);
-    try {
-      connection.run(
-        "insert into tasks (workspace_id,id,title,description,status,issue_type,priority,created_at_ms,updated_at_ms,workflow_id,workflow_version) values (?,?,?,'',?,'task',2,0,0,?,?)",
-        [database.workspaceId, taskId, `Task ${taskId}`, status, workflowId, version],
-      );
-    } finally {
-      connection.close();
-    }
+    using connection = new Database(database.databasePath);
+    connection.run(
+      "insert into tasks (workspace_id,id,title,description,status,issue_type,priority,created_at_ms,updated_at_ms,workflow_id,workflow_version) values (?,?,?,'',?,'task',2,0,0,?,?)",
+      [database.workspaceId, taskId, `Task ${taskId}`, status, workflowId, version],
+    );
   };
   return { database, service, running, movedPublications, libraryEvents, draftWrites, insertTask };
 };
@@ -104,24 +100,16 @@ export const createWorkflowLibraryTestKit = async () => {
     return result.failure;
   };
   const deleteTask = (taskId: string) => {
-    const database = new Database(harness.databasePath);
-    try {
-      database.run("delete from tasks where id = ?", [taskId]);
-    } finally {
-      database.close();
-    }
+    using database = new Database(harness.databasePath);
+    database.run("delete from tasks where id = ?", [taskId]);
   };
   const taskVersion = (taskId: string) => {
-    const database = new Database(harness.databasePath);
-    try {
-      return database
-        .query<{ workflow_version: number | null }, [string]>(
-          "select workflow_version from tasks where id = ?",
-        )
-        .get(taskId)?.workflow_version;
-    } finally {
-      database.close();
-    }
+    using database = new Database(harness.databasePath);
+    return database
+      .query<{ workflow_version: number | null }, [string]>(
+        "select workflow_version from tasks where id = ?",
+      )
+      .get(taskId)?.workflow_version;
   };
   /** A new workflow whose draft binds a role. */
   const draftWithRole = async (roleId: string) => {
