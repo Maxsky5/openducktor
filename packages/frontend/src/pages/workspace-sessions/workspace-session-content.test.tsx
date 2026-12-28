@@ -946,7 +946,7 @@ test("a detached HEAD change gets a new preview branch identity", () => {
   }
 });
 
-test("a tool edit refreshes the workspace and the external image open in the bottom panel", async () => {
+test("a file edit refreshes file queries while the tools panel is closed", async () => {
   function Preview() {
     return <div />;
   }
@@ -959,30 +959,19 @@ test("a tool edit refreshes the workspace and the external image open in the bot
     },
   );
   const queryClient = newQueryClient();
-  const image = { rootPath: "/exports", relativePath: "story.jpg", access: "local" as const };
-  const view = renderClosedSession(queryClient, "main", undefined, record, image);
+  const view = renderClosedSession(queryClient, "main");
   try {
     const textKey = filesystemQueryKeys.textFile(TEST_RUNNER_ID, "/repo", "file.ts");
     const treeKey = filesystemQueryKeys.tree(TEST_RUNNER_ID, "/repo");
-    const imageKey = filesystemQueryKeys.image(TEST_RUNNER_ID, image.rootPath, image.relativePath, {
-      kind: "local",
-    });
-    const closedKey = filesystemQueryKeys.image(TEST_RUNNER_ID, image.rootPath, "closed.jpg", {
-      kind: "local",
-    });
     queryClient.setQueryData(textKey, "old text");
     queryClient.setQueryData(treeKey, "old tree");
-    queryClient.setQueryData(imageKey, "old image");
-    queryClient.setQueryData(closedKey, "other image");
 
     act(() => finishEdit());
 
     await waitFor(() => {
       expect(queryClient.getQueryState(textKey)?.isInvalidated).toBe(true);
       expect(queryClient.getQueryState(treeKey)?.isInvalidated).toBe(true);
-      expect(queryClient.getQueryState(imageKey)?.isInvalidated).toBe(true);
     });
-    expect(queryClient.getQueryState(closedKey)?.isInvalidated).toBe(false);
   } finally {
     view.unmount();
     chat.mockRestore();

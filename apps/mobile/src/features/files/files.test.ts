@@ -7,6 +7,7 @@ import {
   textLineCount,
 } from "./file-content-model";
 import { fileIcon, fileIconToken } from "./file-icons";
+import { resolveFileScreenLink } from "./file-scope";
 import {
   buildFileTreeIndex,
   directoryRows,
@@ -43,6 +44,24 @@ const entries = [
 
 const names = (rows: ReturnType<typeof directoryRows>) =>
   rows.map((row) => `${row.name}${row.kind === "directory" ? "/" : ""}`);
+
+test("waits for the task worktree before classifying an absolute link", () => {
+  const path = "/repo/task/out/story.jpg";
+  const pending = { workingDirectory: null, workingDirectoryPending: true };
+  expect(resolveFileScreenLink(path, "task", pending)).toBeNull();
+  expect(
+    resolveFileScreenLink(path, "task", { ...pending, workingDirectory: "/repo/task" }),
+  ).toEqual({
+    kind: "file",
+    file: { rootPath: "/repo/task", relativePath: "out/story.jpg" },
+  });
+  expect(
+    resolveFileScreenLink(path, "task", { ...pending, workingDirectoryPending: false }),
+  ).toEqual({
+    kind: "file",
+    file: { rootPath: "/repo/task/out", relativePath: "story.jpg", access: "local" },
+  });
+});
 
 describe("file tree", () => {
   const index = buildFileTreeIndex(entries);

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import type { AgentSessionLiveEnvelope, AgentSessionLiveSnapshot } from "@openducktor/contracts";
-import { QueryClient, type QueryKey } from "@tanstack/react-query";
+import { QueryClient, type QueryKey, QueryObserver } from "@tanstack/react-query";
 import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
+import { createTestClientConnection } from "../test-support/test-client-connection";
 import { createAgentTurnGitSync, TOOL_CHANGE_SETTLE_MS } from "./agent-turn-git-sync";
+import { workspaceFilePreviewQueryOptions } from "./filesystem";
 import { gitQueryKeys } from "./git";
 import { testWorkspaceCheckout } from "../test-support/runner-fixture";
 
@@ -169,6 +171,57 @@ describe("createAgentTurnGitSync", () => {
       if (provenance) envelope.provenance = provenance;
       return envelope;
     };
+
+    test("refreshes active external previews on the same runner after shell commands and at turn end", async () => {
+      let revision = "first";
+      const { queryClient: client } = createTestClientConnection({
+        client: {
+          filesystemReadTextFile: async (input) => ({
+            ...input,
+            kind: "image",
+            mime: "image/jpeg",
+            base64: "AAAA",
+            size: 3,
+            mtimeMs: 1,
+            revision,
+          }),
+        },
+      });
+      const sync = createAgentTurnGitSync(client);
+      const preview = (runnerId: string, name: string) =>
+        workspaceFilePreviewQueryOptions(runnerId, "/exports", name, { kind: "local" });
+      const image = new QueryObserver(client, preview(REPO.runnerId, "story.jpg"));
+      const other = new QueryObserver(client, preview(crypto.randomUUID(), "story.jpg"));
+      const closed = preview(REPO.runnerId, "closed.jpg");
+      const stopImage = image.subscribe(() => {});
+      const stopOther = other.subscribe(() => {});
+      try {
+        await client.fetchQuery(closed);
+        await settle();
+        expect(image.getCurrentResult().data).toMatchObject({ revision: "first" });
+        sync.observe({ type: "session_upsert", session: session("running") });
+        revision = "second";
+        jest.useFakeTimers();
+        sync.observe(toolCall("bash", "completed"));
+        jest.advanceTimersByTime(TOOL_CHANGE_SETTLE_MS);
+        jest.useRealTimers();
+        await settle();
+        expect(image.getCurrentResult().data).toMatchObject({ revision: "second" });
+
+        revision = "third";
+        sync.observe(toolCall("file_edit", "completed"));
+        sync.observe({ type: "session_upsert", session: session("idle") });
+        await settle();
+        expect(image.getCurrentResult().data).toMatchObject({ revision: "third" });
+        expect(other.getCurrentResult().data).toMatchObject({ revision: "first" });
+        expect(client.getQueryState(closed.queryKey)?.isInvalidated).toBe(false);
+      } finally {
+        stopImage();
+        stopOther();
+        sync.dispose();
+        client.clear();
+      }
+    });
 
     test("reads the directory once after a burst of edits and commands", async () => {
       jest.useFakeTimers();

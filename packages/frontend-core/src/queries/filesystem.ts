@@ -23,8 +23,8 @@ import {
 import { normalizePathForComparison } from "@openducktor/path-support";
 import {
   mutationOptions,
-  partialMatchKey,
   type QueryClient,
+  type QueryFilters,
   type QueryKey,
   queryOptions,
 } from "@tanstack/react-query";
@@ -35,7 +35,7 @@ import {
   workspaceRefreshMode,
 } from "./workspace-refresh";
 import { connectionHost, connectionOf } from "../connection/client-connection";
-import type { ChatLinkedFile } from "../sessions/messages/chat-file-link";
+import type { FileActionTarget } from "../files/file-actions";
 import { runImagePreview } from "../lib/image-preview-queue";
 import { recordCachedImageBytes } from "./image-cache-budget";
 import "./query-meta";
@@ -125,23 +125,39 @@ const invalidateWorkspaceLocalImages = (
   });
 };
 
-/** Each text file key also covers that file's image and media previews. */
+const refreshFilePreviews = async (
+  queryClient: QueryClient,
+  filters: QueryFilters,
+): Promise<void> => {
+  // Invalidation alone reuses a pending first read, which can return the previous revision.
+  await queryClient.cancelQueries(filters);
+  await queryClient.invalidateQueries(filters);
+};
+
+export const refreshLinkedFilePreview = (
+  queryClient: QueryClient,
+  target: FileActionTarget,
+): void => {
+  if (target.scope?.kind !== "local") return;
+  const { rootPath, relativePath } = target.file;
+  void refreshFilePreviews(queryClient, {
+    queryKey: filesystemQueryKeys.textFile(target.runnerId, rootPath, relativePath, target.scope),
+  });
+};
+
+/** The workspace refresh already covers the session directory. */
 export const refreshExternalFilePreviews = (
   queryClient: QueryClient,
   runnerId: RunnerId,
-  files: readonly ChatLinkedFile[],
-): void => {
-  const prefixes = files
-    .filter((file) => file.access === "local")
-    .map(({ rootPath, relativePath }) =>
-      filesystemQueryKeys.textFile(runnerId, rootPath, relativePath, { kind: "local" }),
-    );
-  if (!prefixes.length) return;
-  void queryClient.invalidateQueries({
-    queryKey: filesystemQueryKeys.all,
-    predicate: ({ queryKey }) => prefixes.some((prefix) => partialMatchKey(queryKey, prefix)),
+  workingDirectory: string,
+): Promise<void> =>
+  refreshFilePreviews(queryClient, {
+    type: "active",
+    predicate: ({ meta }) => {
+      const file = meta?.externalPreview;
+      return file?.runnerId === runnerId && file.rootPath !== workingDirectory;
+    },
   });
-};
 
 export const refreshWorkspaceFileQueries = (
   queryClient: QueryClient,
@@ -381,6 +397,7 @@ const fileReadOptions = (
   scope?: WorkspaceFileScope,
   mediaPreview = false,
 ) => ({
+  ...(scope?.kind === "local" && { meta: { externalPreview: { runnerId, rootPath } } }),
   queryFn: async ({
     client,
     signal,

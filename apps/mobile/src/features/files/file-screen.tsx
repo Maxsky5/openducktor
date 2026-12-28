@@ -1,4 +1,3 @@
-import { resolveChatFilePath } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import { Stack, useLocalSearchParams } from "expo-router";
 import type { ReactElement } from "react";
 import { WorkHeaderTitle } from "@/features/work-owner/work-header-title";
@@ -7,7 +6,7 @@ import { EmptyState, LoadingState } from "@/ui/states";
 import { fileActionTarget } from "@openducktor/frontend-core/files/file-actions";
 import { FileMenuButton } from "./file-menu";
 import { FileViewer } from "./file-viewer";
-import { fileScopeOf } from "./file-scope";
+import { fileScopeOf, resolveFileScreenLink } from "./file-scope";
 
 const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1) || path;
 
@@ -31,15 +30,9 @@ export function FileScreen(): ReactElement {
             />
           );
         }
-        const rootPath = owner.git.workingDirectory;
-        const link = resolveChatFilePath(
-          path,
-          rootPath,
-          owner.ref.kind === "task" ? "task" : "workspace",
-        );
+        const link = resolveFileScreenLink(path, owner.ref.kind, owner.git);
+        if (!link) return <LoadingState label="Resolving the task worktree" />;
         if (link.kind !== "file") {
-          if (!rootPath && owner.git.workingDirectoryPending)
-            return <LoadingState label="Resolving the task worktree" />;
           return (
             <EmptyState
               icon="folder-x"

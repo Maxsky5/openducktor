@@ -48,7 +48,6 @@ import {
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useAgentSessionReadModelState, useWorkspaceBranchState } from "@/state/app-state-provider";
 import { windowReturnVisibility } from "@/lib/window-return-visibility";
-import { useStableCallback } from "@/lib/use-stable-callback";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { useRequiredWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import type { WorkspaceConflictChatActions } from "./use-workspace-conflict-chat-actions";
@@ -68,10 +67,7 @@ import {
   sessionWorkFolder,
 } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
-import {
-  refreshExternalFilePreviews,
-  refreshWorkspaceFileQueries,
-} from "@openducktor/frontend-core/queries/filesystem";
+import { refreshWorkspaceFileQueries } from "@openducktor/frontend-core/queries/filesystem";
 import { invalidateGitWorkingDirectoryQueries } from "@openducktor/frontend-core/queries/git";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { WorkspaceSessionChatPane } from "./workspace-session-chat-pane";
@@ -167,7 +163,7 @@ export function WorkspaceSessionContent({
     if (workingDirectory) refreshFolderQueries(queryClient, checkout, workingDirectory);
   }, [checkout, isPanelOpen, queryClient, refreshBranch, workingDirectory]);
   const isNarrow = useNarrowWindow();
-  const { open: openFile, openFiles } = panels.files;
+  const openFile = panels.files.open;
   // A chat link keeps focus in the chat, so the user can keep reading.
   const onSelectLinkedFile = useCallback(
     (file: TaskExecutionSelectedFile) => openFile(file, { focus: false }),
@@ -177,10 +173,7 @@ export function WorkspaceSessionContent({
     (file: TaskExecutionSelectedFile) => openFile(file, { focus: true }),
     [openFile],
   );
-  const onToolRefresh = useStableCallback(() => {
-    refreshAfterChange();
-    refreshExternalFilePreviews(queryClient, checkout.runnerId, openFiles);
-  });
+  const onToolRefresh = refreshAfterChange;
   const owner = useMemo(() => ({ workspaceId, sessionId }), [workspaceId, sessionId]);
   const chat = useMemo(
     () =>

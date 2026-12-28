@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { taskWorktreeQueryOptions } from "@openducktor/frontend-core/queries/build-runtime";
 import {
-  refreshExternalFilePreviews,
+  refreshLinkedFilePreview,
   resolvedPathQueryOptions,
 } from "@openducktor/frontend-core/queries/filesystem";
 import { ChatFileLinkContext, type ChatFileLinkOwner } from "./agent-chat-file-link-context";
@@ -150,7 +150,7 @@ export function ChatFileLinkProvider({
         try {
           const target = await resolveLink(href, () => request === generation.current);
           if (!target) return;
-          refreshExternalFilePreviews(queryClient, target.runnerId, [target.file]);
+          refreshLinkedFilePreview(queryClient, target);
           onSelectFile(target.file, trigger);
         } catch (error) {
           if (request === generation.current)

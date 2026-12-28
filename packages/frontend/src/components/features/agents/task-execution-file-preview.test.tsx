@@ -532,47 +532,59 @@ describe("TaskExecutionSelectedFilePreview", () => {
     });
   }
 
-  previewTest("clicking the same link reloads the external image in the visible tab", async () => {
-    hostClient = {
-      gitCanonicalizePath: async (_runnerId, path) => path,
-      filesystemResolvePath: async () => "C:/repo/task",
-      filesystemReadTextFile: readTextFileMock,
-    };
-    const first = {
-      kind: "image" as const,
-      rootPath: "D:/reports",
-      relativePath: "story.jpg",
-      mime: "image/jpeg",
-      base64: "b2xk",
-      revision: "first",
-      width: 1080,
-      height: 1920,
-      size: 3,
-      mtimeMs: 1,
-    };
-    readTextFileMock.mockResolvedValueOnce(first).mockResolvedValueOnce({
-      ...first,
-      revision: "second",
-      base64: "bmV3",
-      width: 1280,
-      height: 720,
-    });
-    const view = render(
-      <PreviewTestProviders>
-        <WindowsTranscriptPreview scope="workspace" href="file:///D:/reports/story.jpg" />
-      </PreviewTestProviders>,
+  for (const phase of ["during", "after"] as const) {
+    previewTest(
+      `clicking the same link ${phase} the initial read reloads the external image`,
+      async () => {
+        hostClient = {
+          gitCanonicalizePath: async (_runnerId, path) => path,
+          filesystemResolvePath: async () => "C:/repo/task",
+          filesystemReadTextFile: readTextFileMock,
+        };
+        const first: WorkspaceTextFileReadResult = {
+          kind: "image",
+          rootPath: "D:/reports",
+          relativePath: "story.jpg",
+          mime: "image/jpeg",
+          base64: "b2xk",
+          revision: "first",
+          width: 1080,
+          height: 1920,
+          size: 3,
+          mtimeMs: 1,
+        };
+        const pending = Promise.withResolvers<WorkspaceTextFileReadResult>();
+        readTextFileMock.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({
+          ...first,
+          revision: "second",
+          base64: "bmV3",
+          width: 1280,
+          height: 720,
+        });
+        const view = render(
+          <PreviewTestProviders>
+            <WindowsTranscriptPreview scope="workspace" href="file:///D:/reports/story.jpg" />
+          </PreviewTestProviders>,
+        );
+        try {
+          const link = screen.getByRole("link", { name: "outside file" });
+          await act(async () => fireEvent.click(link));
+          expect(readTextFileMock).toHaveBeenCalledTimes(1);
+          if (phase === "after") {
+            pending.resolve(first);
+            await screen.findByText(/1080 × 1920/);
+          }
+          await act(async () => fireEvent.click(link));
+          if (phase === "during") await act(async () => pending.resolve(first));
+          expect(readTextFileMock).toHaveBeenCalledTimes(2);
+          await screen.findByText(/1280 × 720/);
+        } finally {
+          pending.resolve(first);
+          view.unmount();
+        }
+      },
     );
-    try {
-      const link = screen.getByRole("link", { name: "outside file" });
-      fireEvent.click(link);
-      await screen.findByText(/1080 × 1920/);
-      await act(async () => fireEvent.click(link));
-      expect(readTextFileMock).toHaveBeenCalledTimes(2);
-      await screen.findByText(/1280 × 720/);
-    } finally {
-      view.unmount();
-    }
-  });
+  }
 
   previewTest(
     "bounds image reads and shows the cached external image while checking its revision on return",

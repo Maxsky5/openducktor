@@ -11,6 +11,8 @@ declare module "@tanstack/react-query" {
        * host and for reads that report their own failures.
        */
       skipHostRecovery?: true;
+      /** An external preview can change when an agent works in a different directory. */
+      externalPreview?: { readonly runnerId: RunnerId; readonly rootPath: string };
       /** A runner-owned host file that workspace file refreshes invalidate when under its root. */
       localFile?: {
         readonly runnerId: RunnerId;
