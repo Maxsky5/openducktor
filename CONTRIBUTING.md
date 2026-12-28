@@ -134,7 +134,7 @@ Use `bun run format` to format the repository with `bun fmt`. The `format:check`
 
 `bun lint` reads `.oxlintrc.json`, and `bun fmt` reads `.oxfmtrc.json`. Pass `--no-script` to both commands, and pass `--threads=4` to `bun lint` to limit its memory use. To lint one folder, run `bun lint --no-script --threads=4 packages/host/src` from the repository root. `scripts/toolchain-contract.test.ts` rejects retired tools, nested configurations, missing flags, and other Bun version pins.
 
-`bun run typecheck` runs `bun check -p tsconfig.json` in each standalone TypeScript workspace and both configurations in MCP. The marketing website keeps `astro check --minimumFailingSeverity warning` and its local TypeScript 6 dependency. TypeScript `7.1.2` remains available for declaration builds and editors. See [Type checking](docs/typechecking.md) for configuration coverage, Bun compiler limits, cache behavior, and upgrade checks.
+`bun run typecheck` runs `bun check --incremental --threads=2 -p tsconfig.json` in each standalone TypeScript workspace and both configurations in MCP. The marketing website keeps `astro check --minimumFailingSeverity warning` and its local TypeScript 6 dependency. TypeScript `7.1.2` remains available for declaration builds and editors. See [Type checking](docs/typechecking.md) for configuration coverage, Bun compiler limits, cache behavior, and upgrade checks.
 
 Useful focused commands:
 
