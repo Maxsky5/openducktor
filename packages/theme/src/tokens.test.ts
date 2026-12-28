@@ -35,7 +35,15 @@ const STATUS_FAMILIES = [
 ];
 
 /** The families whose surface has its own text color. */
-const SURFACE_TEXT_FAMILIES = ["destructive", "success", "warning", "info", "pending", "cancelled"];
+const SURFACE_TEXT_FAMILIES = [
+  "destructive",
+  "rejected",
+  "success",
+  "warning",
+  "info",
+  "pending",
+  "cancelled",
+];
 
 /** The status families of a task status badge. */
 const BADGE_FAMILIES = [
@@ -98,6 +106,7 @@ const TEXT_ON_SURFACES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["selected-control-foreground", ["selected-control"]],
   ["board-action-foreground", ["board-action"]],
   ["board-action-secondary-foreground", ["board-action-secondary"]],
+  ["studio-chrome-foreground", ["studio-chrome"]],
   ["attention-foreground", ["attention"]],
   ["running-chip-foreground", ["running-chip"]],
   ["running-chip-status", ["running-chip"]],

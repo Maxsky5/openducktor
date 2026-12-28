@@ -111,6 +111,7 @@
   --destructive-muted: oklch(0.56 0.22 16); /* ~rose-600 */
   --destructive-accent: oklch(0.586 0.237 15.439); /* ~rose-500 */
   --rejected-surface: oklch(0.969 0.015 12.422); /* ~rose-50 */
+  --rejected-surface-foreground: oklch(0.258 0.092 16.935); /* ~rose-900 */
   --rejected-border: oklch(0.747 0.146 18.625); /* ~rose-300 */
   --rejected-muted: var(--destructive-muted);
   --rejected-ring: oklch(0.712 0.169 22.216); /* ~rose-400 */
@@ -219,6 +220,7 @@
   --cancelled-border: oklch(0.762 0.163 59.571); /* ~orange-300 */
   --cancelled-muted: oklch(0.535 0.157 37.304); /* ~orange-700 */
   --cancelled-accent: oklch(0.646 0.222 41.116); /* ~orange-500 */
+  --cancelled-ring: oklch(0.638 0.186 39.201); /* ~orange-400 */
 
   /* chrome */
   --border: oklch(0.929 0.013 255.508); /* ~slate-200 */
@@ -282,6 +284,11 @@
   --status-unread: var(--foreground);
   --status-input-read: color-mix(in oklch, var(--warning-accent) 30%, var(--warning-surface));
   --status-input-unread: var(--warning-accent);
+
+  /* The app does not read these two, --cancelled-ring, and --rejected-surface-foreground. A saved
+     HTML page can: the mobile app gives a page every color of its theme. */
+  --studio-chrome: oklch(0.446 0.043 257.281); /* ~slate-600 */
+  --studio-chrome-foreground: oklch(0.968 0.007 247.896); /* ~slate-50 */
 
   /* runtime accents and model speeds */
   --odt-runtime-accent-opencode: #000;
@@ -446,6 +453,7 @@
   --destructive-muted: oklch(0.712 0.194 13.428); /* ~rose-400 */
   --destructive-accent: oklch(0.586 0.237 15.439); /* ~rose-500 */
   --rejected-surface: transparent;
+  --rejected-surface-foreground: oklch(0.835 0.065 13.793); /* ~rose-200 */
   --rejected-border: oklch(0.645 0.246 16.439 / 0.45); /* ~rose-500 */
   --rejected-ring: oklch(0.586 0.237 15.439); /* ~rose-500 */
 
@@ -500,6 +508,7 @@
   --cancelled-border: oklch(0.705 0.213 47.604 / 0.45); /* ~orange-500 */
   --cancelled-muted: oklch(0.72 0.17 42); /* a redder orange than the amber warning */
   --cancelled-accent: oklch(0.646 0.222 41.116); /* ~orange-500 */
+  --cancelled-ring: oklch(0.646 0.222 41.116); /* same as accent in dark */
 
   /* A thin light film, so an edge is as faint on the page as on a card or a dialog. */
   --border: #ffffff17;
@@ -516,6 +525,7 @@
   --sidebar-accent: var(--selected-surface);
   --sidebar-accent-foreground: #f7f8f8;
 
+  --studio-chrome: #25272c;
   --odt-runtime-accent-opencode: #fff;
   --odt-runtime-accent-codex: oklch(0.723 0.219 149.579); /* ~green-500 */
   --odt-runtime-accent-claude: #c86649; /* Claude Code orange, dark-theme adjusted */
@@ -714,6 +724,8 @@
   --scrim: rgb(0 0 0 / 0.7);
   --overlay-border: #ffffff1f;
 
+  --studio-chrome-foreground: #f5f5f5;
+
   --terminal-surface: oklch(0.2 0 0);
   --terminal-tab-active: oklch(0.11 0 0);
   --terminal-tab-inactive: oklch(0.24 0 0);
@@ -824,6 +836,7 @@
   --sidebar-border: oklch(0.279 0.041 260.031);
   --sidebar-accent: oklch(0.968 0.007 247.896);
   --sidebar-accent-foreground: oklch(0.145 0.017 265.755);
+  --studio-chrome: oklch(0.332 0.038 260.912);
   --chart-cache-read: oklch(0.704 0.04 256.788); /* ~slate-400 */
 
   /* Theme recipes: icon tiles keep a tint with no edge, and a colored chip is a deep fill of its hue

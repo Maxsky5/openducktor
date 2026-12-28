@@ -77,6 +77,7 @@
   --destructive-muted: oklch(0.56 0.22 16);
   --destructive-accent: oklch(0.586 0.237 15.439);
   --rejected-surface: oklch(0.969 0.015 12.422);
+  --rejected-surface-foreground: oklch(0.258 0.092 16.935);
   --rejected-border: oklch(0.747 0.146 18.625);
   --rejected-muted: var(--destructive-muted);
   --rejected-ring: oklch(0.712 0.169 22.216);
@@ -170,6 +171,7 @@
   --cancelled-border: oklch(0.762 0.163 59.571);
   --cancelled-muted: oklch(0.535 0.157 37.304);
   --cancelled-accent: oklch(0.646 0.222 41.116);
+  --cancelled-ring: oklch(0.638 0.186 39.201);
   --border: oklch(0.929 0.013 255.508);
   --input: oklch(0.869 0.022 252.894);
   --button-border: var(--input);
@@ -218,6 +220,8 @@
   --status-unread: var(--foreground);
   --status-input-read: color-mix(in oklch, var(--warning-accent) 30%, var(--warning-surface));
   --status-input-unread: var(--warning-accent);
+  --studio-chrome: oklch(0.446 0.043 257.281);
+  --studio-chrome-foreground: oklch(0.968 0.007 247.896);
   --odt-runtime-accent-opencode: #000;
   --odt-runtime-accent-codex: oklch(0.596 0.145 163.225);
   --odt-runtime-accent-claude: #d97757;

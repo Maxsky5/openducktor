@@ -79,6 +79,8 @@ describe("createTaskWorkflow", () => {
         'Apply the changes that human review requested for task task-7 "Add goals":\n\nRename the button.\n\nThe goal is met',
       ),
     });
+    for (const objective of Object.values(goals))
+      expect(objective).toMatch(/Change only what the \w+ needs?\. Stop and ask the user when /);
   });
 
   test("rejects a default goal with a placeholder other than the task ID and title", () => {

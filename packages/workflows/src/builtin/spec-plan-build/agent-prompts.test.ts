@@ -122,6 +122,45 @@ describe("buildAgentSystemPrompt", () => {
     }
   });
 
+  const READ_ONLY =
+    "You operate in read-only mode for repository mutation. Never modify files, git state, or environment.";
+  const LISTED_TOOLS_ONLY =
+    "Never invent ODT tool names or call ODT workflow tools outside the allowed list.";
+  const REPORT_FAILED_SAVE = "If saving fails, report the failure instead of claiming completion.";
+  test.each([
+    [
+      "spec",
+      [
+        READ_ONLY,
+        LISTED_TOOLS_ONLY,
+        REPORT_FAILED_SAVE,
+        "The user owns product decisions.",
+        "ask a concise question in chat and wait for the answer",
+      ],
+    ],
+    [
+      "planner",
+      [
+        READ_ONLY,
+        LISTED_TOOLS_ONLY,
+        REPORT_FAILED_SAVE,
+        "Ask the user when a choice would change required product behavior, scope, or a fixed constraint.",
+      ],
+    ],
+    [
+      "build",
+      [
+        LISTED_TOOLS_ONLY,
+        "Get user approval before changing required scope, design contracts, or security posture",
+        "ask the user to choose whether to expand this task, create a separate task, or decline it",
+        "create a meaningful Conventional Commit before you send build-completed",
+      ],
+    ],
+    ["qa", [READ_ONLY, LISTED_TOOLS_ONLY]],
+  ])("the system prompt of %s keeps the rules that protect the user", (role, rules) => {
+    expectPromptToContainAll(systemPromptForRole(role), rules);
+  });
+
   test("override template always wins even with stale baseVersion", () => {
     const result = specPlanBuildWorkflow.prompts.systemPrompt({
       role: "spec",
@@ -318,7 +357,7 @@ describe("kickoff and permission prompts", () => {
     ).toThrow('Prompt placeholder "humanFeedback" must not be empty.');
   });
 
-  test("pull request kickoff names the base branch without its remote, and the task", () => {
+  test("pull request kickoff names the base branch without its remote, and the task, and keeps the edits of other authors", () => {
     const result = specPlanBuildWorkflow.prompts.kickoffPrompt({
       role: "build",
       launchActionId: "pull_request",
@@ -336,6 +375,7 @@ describe("kickoff and permission prompts", () => {
     expectPromptToContainAll(prompt, [
       "Pull request base:\nrelease/2026.04",
       "After the pull request exists, call odt_set_pull_request with taskId task-1 and the pull request number.",
+      "Preserve useful context, links, media, and edits from other authors.",
     ]);
     expect(prompt).not.toContain("origin/release/2026.04");
   });
@@ -436,6 +476,8 @@ describe("kickoff and permission prompts", () => {
       "- src/main.ts",
       "- src/lib.ts",
       "Use taskId task-1 for any task-bound odt_* tool calls.",
+      "preserve compatible changes, and avoid unrelated edits",
+      "Do not abort the git operation unless explicitly asked.",
     ]);
     expect(prompt).not.toContain("CONFLICT (content)");
   });
