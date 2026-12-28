@@ -217,6 +217,7 @@ describe("web CLI argument parsing", () => {
     [["--host"], "Missing value for --host."],
     [["--external-url"], "Missing value for --external-url."],
     [["--base-path"], "Missing value for --base-path."],
+    [["--remote-endpoint"], "--remote-endpoint requires a complete work endpoint."],
     [["--unexpected"], "Unknown option: --unexpected"],
   ])("rejects missing option values and unknown options: %j", (args, message) => {
     expectRejected(args, message);
