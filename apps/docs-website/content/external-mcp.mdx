@@ -1,10 +1,10 @@
 ---
 icon: Plug
 title: External MCP
-description: Let another MCP client create, find, and update OpenDucktor tasks.
+description: Let another MCP client create, find, and update OpenDucktor tasks, and read and message sessions.
 ---
 
-Connect another agent, such as Claude Code or Codex, to OpenDucktor through MCP. It can then create, find, read, and update your tasks.
+Connect another agent, such as Claude Code or Codex, to OpenDucktor through MCP. It can then create, find, read, and update your tasks. It can also read your sessions and send messages to them.
 
 <ProductDemo id="mcp" />
 
@@ -75,19 +75,19 @@ claude mcp add openducktor_external -- bunx @openducktor/mcp --workspace-id fiel
 </Step>
 </Steps>
 
-The agent can still give another `workspaceId`. To keep it in the default workspace, also set `ODT_FORBID_WORKSPACE_ID_INPUT` to `true`.
+The agent can still give another `workspaceId`. To keep it on the tasks of the default workspace, also set `ODT_FORBID_WORKSPACE_ID_INPUT` to `true`. The [server options](#options) tell you how to limit the sessions too.
 
 ## Server options [#options]
 
 Give an option after `@openducktor/mcp`, or set its environment variable in the MCP config of your client. The option wins over the variable.
 
 - **Default workspace**: `--workspace-id <id>`, or `ODT_WORKSPACE_ID`. The agent can leave out `workspaceId`. The server stops if OpenDucktor has no workspace with this ID. See [Set a default workspace](#default-workspace).
-- **One workspace only**: `ODT_FORBID_WORKSPACE_ID_INPUT` set to `true` or `1`. With a default workspace, it removes `workspaceId` from every tool, so the agent can use only that workspace.
-- **Tools**: `ODT_ALLOWED_TOOLS`, with tool names separated by commas, such as `odt_search_tasks,odt_read_task`. The server offers only these tools. The default is the [task tools](#task-tools).
+- **One workspace only**: `ODT_FORBID_WORKSPACE_ID_INPUT` set to `true` or `1`. With a default workspace, it removes `workspaceId` from every tool except `odt_list_sessions`, so the agent works only on the tasks of that workspace. It can still list and message the sessions of other workspaces. To prevent this, leave the [session tools](#session-tools) out of `ODT_ALLOWED_TOOLS`.
+- **Tools**: `ODT_ALLOWED_TOOLS`, with tool names separated by commas, such as `odt_search_tasks,odt_read_task`. The server offers only these tools. The default is the [task tools](#task-tools) and the [session tools](#session-tools).
 - **Address**: `--host-url <url>`, or `ODT_HOST_URL`. The server connects to this address of OpenDucktor, and not to the address that it found.
 - **Token**: `--host-token <token>`, `ODT_HOST_TOKEN`, or `ODT_HOST_TOKEN_FILE` with the path of a file that holds the token. Use it with the address.
 
-For example, this entry keeps a client in the workspace `fieldnotes`:
+For example, this entry keeps a client on the tasks of the workspace `fieldnotes`:
 
 ```json title="MCP config of your client"
 {
@@ -116,7 +116,7 @@ File an OpenDucktor bug: moving a note drops its tags. Priority P1.
 
 Approve the `odt_create_task` call if the client asks. The card shows in the <Status of="open" /> lane, with the **Bug** and **P1** badges.
 
-## Task tools
+## Task tools [#task-tools]
 
 | Tool | What it does |
 |---|---|
@@ -131,6 +131,17 @@ Approve the `odt_create_task` call if the client asks. The card shows in the <St
 | `odt_delete_task_artifact` | Deletes an artifact that is not a workflow artifact. |
 
 The server also lists `odt_apply_workflow_event` and `odt_set_pull_request`. In [Spec, Plan, Build](/tasks-and-workflows/spec-plan-build/#lanes), the Builder uses `odt_apply_workflow_event` to send the events `build-blocked`, `build-resumed`, and `build-completed`, which change the status of a task. `build-blocked` requires a note. The Builder uses `odt_set_pull_request` to save the pull request of a task. Your client can call both tools too.
+
+## Session tools [#session-tools]
+
+| Tool | What it does |
+|---|---|
+| `odt_list_sessions` | Lists the task sessions, workspace sessions, and side chats of a workspace, newest activity first. |
+| `odt_read_session` | Reads the messages of a session. It does not change the session. |
+| `odt_send_session_message` | Sends a message to a session. The message starts a turn, or waits in the queue while the agent works. The transcript shows that it came through OpenDucktor tools. |
+| `odt_wait_session_reply` | Waits up to 30 seconds for the reply to a sent message. |
+
+The session keeps its own role, model, and permissions. A message never changes the lane of a task. The sessions of a closed task accept no messages.
 
 ## Fix connection problems
 

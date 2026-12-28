@@ -45,7 +45,7 @@ Select <Action>Allow notifications</Action>, then allow them in the browser requ
 
 Each event uses one **Delivery**: **In-app**, **System**, or **Both**. An in-app message shows in the corner of OpenDucktor for 10 seconds. Select <Action>Open</Action> to go to the session or task.
 
-<Screenshot id="notification-toast" alt='An in-app notification in the corner of OpenDucktor: the role and task, Spec - Pin notebooks to the sidebar, the request "Codex wants to run a shell command: node --version", a close button, and Open.' />
+<Screenshot id="notification-toast" alt='An in-app notification in the corner of OpenDucktor: the role and task, Spec - Sort notes inside a notebook, the question "Which sort options should a notebook offer? +2 more questions", a close button, and Open.' />
 
 By default, system notifications show only when OpenDucktor does not have focus (**When unfocused**). Sounds do not play while OpenDucktor has focus (**Mute when focused**). To change this, set **System notifications** to **Always** and **Notification sounds** to **Always play**.
 
@@ -53,7 +53,7 @@ By default, system notifications show only when OpenDucktor does not have focus 
 
 Each event has a rule. Turn on its **Enabled** switch, then choose its **Delivery** and its **Sound**.
 
-<Screenshot id="settings-notification-rules" alt="The Agent activity rules: Permission request, Question, Session error, Session started, and Session idle, each with a Delivery choice, a Sound menu, and an Enabled switch." />
+<Screenshot id="settings-notification-rules" alt="The Agent activity rules: Permission request, Question, Session error, Session started, Session idle, and Snooze ended, each with a Delivery choice, a Sound menu, and an Enabled switch." />
 
 | Event | When it shows | Default |
 |---|---|---|
@@ -72,7 +72,7 @@ Each event has a rule. Turn on its **Enabled** switch, then choose its **Deliver
 
 Keep **Permission request** and **Question** on, because the agent waits until you reply.
 
-The end or the failure of a [subagent](/coding-sessions/#delegate) sends no notification, because its parent reads the result. **Session idle** shows once for the parent, after the last result and its last reply. It shows earlier when a subagent needs you before the parent can continue.
+The end or the failure of a [subagent](/coding-sessions/subagents/#delegate) sends no notification, because its parent reads the result. **Session idle** shows once for the parent, after the last result and its last reply. It shows earlier when a subagent needs you before the parent can continue.
 
 **Snooze ended** shows only for a session with a wake time. It does not show in these cases:
 
@@ -81,9 +81,7 @@ The end or the failure of a [subagent](/coding-sessions/#delegate) sends no noti
 - You snoozed the session with <Action>Indefinitely</Action>.
 - You archive the session before its wake time.
 
-An older host does not have snoozes, so the settings do not show **Snooze ended**.
-
-**Session not archived** shows when a failure first happens. While the same failure repeats, it does not show again. After OpenDucktor restarts, a repeated failure shows once more. An older host does not link pull requests to workspace sessions, so the settings do not show **Session archived** and **Session not archived**.
+**Session not archived** shows when a failure first happens. While the same failure repeats, it does not show again. After OpenDucktor restarts, a repeated failure shows once more.
 
 A rule with no sound in the table uses **Use global sound**. It plays the **Default sound**, which is **Success** at 30% volume until you change it.
 

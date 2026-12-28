@@ -10,13 +10,13 @@ The **Tasks** tab shows the board of a workspace. Tap a card to open the task.
 
 <AnnotatedScreenshot
   id="phone-tasks-board"
-  alt="The Tasks tab of the workspace fieldnotes on the Backlog lane. The lane switcher shows Backlog 4, Spec ready 4, Ready for dev 2, In progress 2, and Blocked 0. Each card shows its title, type, priority, ID, the Start Spec button, and a menu chevron."
+  alt="The Tasks tab of the workspace fieldnotes on the Backlog lane. The lane switcher shows Backlog 4, Spec ready 3, Ready for dev 2, and In progress 2. The first card is amber, with the button Spec, Waiting input. The other three show their title, labels, type, priority, and ID, the Start Builder or Start Spec button, and a menu chevron."
   parts={[
     { at: "workspace", title: "Workspace", text: "Tap it to choose the workspace. The choice changes only this phone, and the Sessions tab uses it too." },
     { at: "more-and-search", title: "More and Search", text: "More holds Refresh Tasks and the import of issues. Search finds the cards whose title, ID, or labels contain each word." },
     { at: "lanes", title: "Lanes", text: "One lane shows at a time. Tap a lane, or swipe the board to the next one. Each lane shows its count." },
     { at: "filters", title: "Filters", text: "Filter the cards by Labels, Type, and Priority. While a filter is on, a strip shows Clear." },
-    { at: "a-card", title: "A card", text: "The title, the type, the priority, the ID, and the next step, such as Start Spec. The chevron holds the other actions." },
+    { at: "a-card", title: "A card", text: "The title, the labels, the type, the priority, the ID, and the next step, such as Start Spec. The chevron holds the other actions." },
   ]}
 />
 
@@ -24,13 +24,11 @@ A card turns blue while an agent works on the task, and amber while it waits for
 
 ## Create a task [#create-a-task]
 
-<Screenshot id="phone-new-task" alt="The Create task sheet at the Details step, with the Workspace field set to fieldnotes, the Feature type, the title, the priority, Remove worktree on close, the description editor, and the Create task button.">
+<Screenshot id="phone-new-task" alt="The Create task sheet at the Details step, with the Workspace field set to fieldnotes, the Feature type with the Spec, Plan, Build workflow, the title, the priority, Remove worktree on close, the description editor, and the Create task button.">
 
 <Steps>
-<Step>Tap <Action>+</Action> in the tab bar, then <Action>New Task</Action>.</Step>
-<Step>Keep the current **Workspace**, or tap it to choose another open workspace.</Step>
-<Step>Choose the type: **Feature**, **Bug**, or **Task**.</Step>
-<Step>When more than one workflow takes the type, choose the **Workflow**. Each card shows the path of a new task.</Step>
+<Step>Tap <Action>+</Action> in the tab bar, then <Action>New Task</Action>. To use another open workspace, tap **Workspace**.</Step>
+<Step>Choose the type: **Feature**, **Bug**, or **Task**. When more than one workflow takes the type, also choose the **Workflow**.</Step>
 <Step>Type the **Title**. Set the **Priority**, the **Labels**, and **Remove worktree on close**.</Step>
 <Step>Write the **Description** in Markdown. To add a picture, use **Photo library** or **Files**.</Step>
 <Step>Tap <Action>Create task</Action>. The sheet closes immediately, and the task shows in **Backlog**.</Step>
@@ -46,10 +44,10 @@ To import the issues of your Git provider, tap <Action>+</Action>, then <Action>
 
 <AnnotatedScreenshot
   id="phone-task-details"
-  alt="The task details of Show the notebook count in the sidebar header: the ID, AI review, Task, P2, and Detect PR, then the workflow steps with Builder active, the Edit and Request QA Review buttons, and the Description, Sessions, and Work cards."
+  alt="The task details of Show the notebook count in the sidebar header: the ID, AI review, Task, P3, the label ui, and Detect PR, then the workflow steps with Builder done, the Edit and Request QA Review buttons, and the Description, Sessions, and Work cards."
   parts={[
     { at: "more-actions", title: "More actions", text: "The other steps, and Reset Task, Close Task, Remove Worktree, Unlink PR, and Delete Task." },
-    { at: "summary", title: "Summary", text: "The title, the ID, the status, the type, and the priority. Detect PR links the pull request of the branch." },
+    { at: "summary", title: "Summary", text: "The title, the ID, the status, the type, the priority, and the labels. Detect PR links the pull request of the branch." },
     { at: "workflow-steps", title: "Workflow steps", text: "Spec, Planner, Builder, and QA, with the current step." },
     { at: "actions", title: "Actions", text: "Edit changes the task fields, the Spec, and the Plan. The main button starts the next step." },
     { at: "sessions", title: "Sessions", text: "The sessions of the task and their status. Tap one to open it." },
@@ -67,11 +65,12 @@ Tap the next step on a card, in the task details, or in **Quick actions** of a s
 
 - **Session mode**, when the step can continue a session: **Start fresh**, **Reuse existing**, or **Fork existing**.
 - **Existing session**, for **Reuse existing** and **Fork existing**.
-- **Target branch**, **Runtime and model**, **Effort**, and **Speed**.
+- **Target branch**, **Runtime and model**, **Effort**, **Speed**, and **Agent** for OpenCode.
+- **MCP servers**: turn a server on or off for this session.
 - **Customize first message** lets you change the message that starts the agent.
-- **Goal mode**, for the Builder: the agent gets a **Goal** instead of a first message, and works until it is met. <Action>Generate goal</Action> writes the goal for you. See [Work toward a goal](/coding-sessions/#goal-mode).
+- **Goal mode**, for the Builder: the agent gets a **Goal** instead of a first message, and works until it is met. <Action>Generate goal</Action> writes the goal for you. See [Work toward a goal](/coding-sessions/goals/).
 
-Tap <Action>Start session</Action> to start and open the session. <Action>Run in background</Action> starts it and keeps you where you are. When the host takes long to prepare the session, a card shows the progress, with <Action>View progress</Action> and <Action>Open session</Action>. If the preparation fails, tap <Action>Retry preparation</Action> or <Action>Edit choices</Action>.
+Tap <Action>Start session</Action> to start and open the session. <Action>Run in background</Action> starts it and keeps you where you are. When the host takes long to prepare the session, a card shows the progress, with <Action>Open session</Action> when it is ready. If the start fails, tap <Action>Retry</Action> or <Action>Edit choices</Action>.
 
 ## Approve or send back the work [#approve]
 

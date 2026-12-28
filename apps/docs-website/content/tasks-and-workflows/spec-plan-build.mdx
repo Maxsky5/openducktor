@@ -14,9 +14,9 @@ The workflow has four agent steps, then your approval. Each step saves an artifa
 
 | Role | Works in | Reads | Saves |
 |---|---|---|---|
-| **Spec** | The repository, read-only | The task and the code. It asks you about open decisions. | The **Specification** |
-| **Planner** | The repository, read-only | The Specification and the code | The **Implementation Plan** |
-| **Builder** | The [task worktree](/git-and-pull-requests/#task-worktrees), with write access | The Specification and the Implementation Plan | Commits on the task branch. It can also update the spec and the plan. It also writes the pull request. |
+| **Spec** | The [task worktree](/git-and-pull-requests/#task-worktrees), read-only | The task and the code. It asks you about open decisions. | The **Specification** |
+| **Planner** | The task worktree, read-only | The Specification and the code | The **Implementation Plan** |
+| **Builder** | The task worktree, with write access | The Specification and the Implementation Plan | Commits on the task branch. It can also update the spec and the plan. It also writes the pull request. |
 | **QA** | The task worktree, read-only | The Specification, the Implementation Plan, and the build | The **QA Report**, with the verdict **Approved** or **Rejected** |
 
 ## The workflow in action [#workflow-demo]
@@ -34,7 +34,7 @@ The workflow has four agent steps, then your approval. Each step saves an artifa
 
 <Steps>
   <Step>On the card in <Status of="open" />, select <Action>Start Spec</Action>, then <Action>Start session</Action>.</Step>
-  <Step>[Answer the questions](/coding-sessions/#answer-a-question) of the Spec agent. When it saves the **Specification**, the task moves to <Status of="spec_ready" />.</Step>
+  <Step>[Answer the questions](/coding-sessions/answers/#answer-a-question) of the Spec agent. When it saves the **Specification**, the task moves to <Status of="spec_ready" />.</Step>
   <Step>Read the **Specification** in the **Artifacts** tab. To change it, ask the Spec agent in its session, or [edit it](/tasks-and-workflows/#artifacts).</Step>
   <Step>Select <Action>Start Planner</Action>. When the Planner saves the **Implementation Plan**, the task moves to <Status of="ready_for_dev" />.</Step>
   <Step>Read the **Implementation Plan**, then select <Action>Start Builder</Action>. On the session page, this button shows <Action>Start Implementation</Action>.</Step>
@@ -44,7 +44,7 @@ The workflow has four agent steps, then your approval. Each step saves an artifa
 
 A later save of the spec or the plan does not move the task.
 
-To let the Builder work until a goal is met, turn on **Goal mode** in the start dialog. See [Work toward a goal](/coding-sessions/#goal-mode).
+To let the Builder work until a goal is met, turn on **Goal mode** in the start dialog. See [Work toward a goal](/coding-sessions/goals/).
 
 ## Build [#build]
 
@@ -76,14 +76,14 @@ QA review is optional. To skip it, open the menu next to the main button, then s
 
 <Steps>
   <Step>Select <Action>Address QA Feedbacks</Action>.</Step>
-  <Step>In the dialog, select **Reuse existing** to continue the Builder session, or **Start fresh**. You can also turn on [Goal mode](/coding-sessions/#goal-mode).</Step>
+  <Step>In the dialog, select **Reuse existing** to continue the Builder session, or **Start fresh**. You can also turn on [Goal mode](/coding-sessions/goals/).</Step>
 </Steps>
 
 The Builder fixes the findings. Then the task goes back to <Status of="ai_review" />.
 
 ## Human review [#human-review]
 
-In <Status of="human_review" />, read the changes in the **Diffs** tab and the QA Report in the **Artifacts** tab. To comment on a line of the diff, see [Review the work](/coding-sessions/#inspect-work).
+In <Status of="human_review" />, read the changes in the **Diffs** tab and the QA Report in the **Artifacts** tab. To comment on a line of the diff, see [Review the work](/coding-sessions/files/#inspect-work).
 
 <Screenshot id="human-review-diffs" alt="The QA session of the task Open search with a keyboard shortcut in Human Review. All four steps show a check, the transcript shows the collapsed Approve QA card, the Diffs tab shows the branch changes with an open diff, and Generate Pull Request shows at the top right." />
 
@@ -98,7 +98,7 @@ You can request changes in <Status of="ai_review" /> or <Status of="human_review
 <Steps>
   <Step>Select <Action>Request Changes</Action>. If the main button shows another action, open the menu next to it.</Step>
   <Step>In **Your feedback**, describe the changes, then select <Action>Request changes</Action>.</Step>
-  <Step>In the dialog, select **Reuse existing** to continue the Builder session, or **Start fresh**. You can also turn on [Goal mode](/coding-sessions/#goal-mode).</Step>
+  <Step>In the dialog, select **Reuse existing** to continue the Builder session, or **Start fresh**. You can also turn on [Goal mode](/coding-sessions/goals/).</Step>
 </Steps>
 
 When you reuse a Builder without Goal mode, the task goes back to <Status of="in_progress" /> when OpenDucktor queues the feedback. A running Builder receives it after the current turn. If OpenDucktor refuses the feedback before it enters the queue, the task stays in review. If you cancel the session start, the form keeps your feedback.

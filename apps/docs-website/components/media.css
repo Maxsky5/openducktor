@@ -46,8 +46,9 @@
     0 2px 6px -1px rgb(0 0 0 / 0.35);
 }
 
-/* A box around a part of the screenshot, with its number on the top left corner. A click on the
-   box goes to the capture under it, which opens at full size. */
+/* A box around a part of the screenshot, with its number beside the top left corner, or beside
+   another side of the box. A click on the box goes to the capture under it, which opens at full
+   size. */
 .docs-part-box {
   position: absolute;
   z-index: 1;
@@ -60,7 +61,29 @@
   position: absolute;
   top: 0;
   left: 0;
-  translate: -40% -40%;
+  translate: -80% -50%;
+}
+
+.docs-part-box[data-pin="left"] .docs-part-pin {
+  top: 50%;
+  translate: calc(-100% + 0.25rem) -50%;
+}
+
+.docs-part-box[data-pin="right"] .docs-part-pin {
+  top: 50%;
+  left: 100%;
+  translate: -0.25rem -50%;
+}
+
+.docs-part-box[data-pin="top"] .docs-part-pin {
+  left: 50%;
+  translate: -50% calc(-100% + 0.25rem);
+}
+
+.docs-part-box[data-pin="bottom"] .docs-part-pin {
+  top: 100%;
+  left: 50%;
+  translate: -50% -0.25rem;
 }
 
 /* On a phone the screenshot shows small, so the numbers on the boxes shrink to cover less of it. */

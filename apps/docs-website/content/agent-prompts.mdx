@@ -73,7 +73,7 @@ Each prompt is separate. If a repository overrides **Builder Kickoff**, its othe
 
 <AnnotatedScreenshot
   id="settings-prompts"
-  alt="The first screen of System prompts. Under the search field and the Changed only button, Agent roles lists Spec, Planner, Builder, and QA. The Builder row has the Overridden badge. Workflows lists Spec, Plan, Build with 13 prompts."
+  alt="The first screen of System prompts. Under the search field and the Changed only button, Agent roles lists Spec, Planner, Builder, and QA. The Builder row has the Overridden badge. Workflows lists Spec, Plan, Build with 13 prompts, and Bug triage with 12 prompts."
   parts={[
     { at: "search-all-prompts", title: "Search all prompts", text: "Finds prompts and workflows by name." },
     { at: "changed-only", title: "Changed only", text: "Shows only the prompts that you changed, with their number." },
@@ -186,7 +186,7 @@ An override of **Builder Kickoff After Human Changes** must keep `{{humanFeedbac
 
 ## Goal Writer [#goal-writer]
 
-**Goal Writer** tells a model how to write the goal of a step in [Goal mode](/coding-sessions/#goal-mode). <Action>Generate goal</Action> in the start dialog sends it to the [Default model](/settings-reference/#repository-agents-default-model) of the repository, with the task material and the default goal.
+**Goal Writer** tells a model how to write the goal of a step in [Goal mode](/coding-sessions/goals/). <Action>Generate goal</Action> in the start dialog sends it to the [Default model](/settings-reference/#repository-agents-default-model) of the repository, with the task material and the default goal.
 
 Goal Writer can fill only the placeholders that work in all prompts. A change applies the next time that you select <Action>Generate goal</Action>.
 

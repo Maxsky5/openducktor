@@ -16,7 +16,7 @@ OpenDucktor shows the progress of each step from the workflow. When a review rej
 
 ## Create a workflow [#create]
 
-<Screenshot id="workflows-library" alt="The Workflows page. Spec, Plan, Build shows Built-in, Default, and Read-only. Bug triage shows Version 1, Published. Docs update shows Draft. Below the list, Workflow roles shows Spec, Planner, Builder, and QA, and the workflows that use each role." />
+<Screenshot id="workflows-library" alt="The Workflows page. Spec, Plan, Build shows Built-in, Default, and Read-only. Bug triage shows Unpublished changes on Version 1, a Publish button, and the fable-api workspace under Repositories. Docs update shows Draft. Below the list, Workflow roles shows Spec, Planner, Builder, and QA, and the workflows that use each role." />
 
 <Steps>
 <Step>At the bottom of the expanded sidebar, select **Workflows**, the workflow icon after the chart icon of Usage. You can also run **Go to Workflows** in the [command palette](/command-palette/).</Step>
@@ -29,7 +29,7 @@ OpenDucktor shows the progress of each step from the workflow. When a review rej
 
 <AnnotatedScreenshot
   id="workflow-editor-overview"
-  alt="The workflow editor of Bug triage, version 2, published. The left panel lists the states and the transitions. The canvas shows the states and their transitions. The right panel shows the details of the selected state, Needs repro."
+  alt="The workflow editor of Bug triage, version 1 with unpublished changes. The left panel lists the states and the transitions. The canvas shows the states and their transitions. The right panel shows the details of the selected state, Needs repro."
   parts={[
     { at: "version", title: "Version", text: "The published version, or the draft. Your edits save in a draft by themselves." },
     { at: "elements", title: "Workflow elements", text: "Every state, transition, button, role, step, and artifact. Select one to edit it." },
@@ -43,7 +43,7 @@ OpenDucktor shows the progress of each step from the workflow. When a review rej
 <Step>To add a lane, select <Action>Add a state</Action> on the canvas, type its name, then select <Action>Create</Action>.</Step>
 <Step>To connect two states, drag from the dot of a state onto the other state. This adds a transition.</Step>
 <Step>The new transition opens in the details. Under **Triggers**, select <Action>Add a button</Action> to show a button on the task, or pick an agent under **Agents** to let the agent move the task.</Step>
-<Step>Select <Action>Publish</Action>, then <Action>Publish</Action> in the dialog.</Step>
+<Step>Select <Action>Publish</Action>, then <Action>Publish</Action> in the dialog. A draft without problems also has <Action>Publish</Action> in its row on the Workflows page.</Step>
 </Steps>
 
 <ProductDemo id="workflow-editor" />
@@ -55,6 +55,8 @@ Under **Advanced**, a workflow also sets its Autopilot signals and automations. 
 ## Design a workflow with an agent [#workflow-designer]
 
 The built-in **Workflow designer** role creates, changes, tests, and publishes workflows for you.
+
+<ProductDemo id="workflow-designer" />
 
 <Steps>
 <Step>Open a workflow in the editor, then select <Action>Show right panel</Action>, or press <kbd>Cmd</kbd>+<kbd>L</kbd> on macOS or <kbd>Ctrl</kbd>+<kbd>L</kbd> on Windows and Linux.</Step>
@@ -91,7 +93,7 @@ A version never changes. Each task keeps the version that it started with, until
 <Step>Select <Action>Save</Action>.</Step>
 </Steps>
 
-New tasks use the default workflow, which has the **Default** badge. To change it, select <Action>Make it the default</Action> in the menu of another workflow. That workflow needs a published version and **All repositories**.
+New tasks use the default workflow, which has the **Default** badge. To change it, select <Action>Make it the default</Action> in the menu of another workflow. That workflow needs a published version. When only some repositories can use it, OpenDucktor asks first, then makes it available to all repositories.
 
 ## Choose a workflow for a new task [#new-task]
 

@@ -1,0 +1,62 @@
+---
+icon: Blocks
+title: Agent assets
+description: See and change the MCP servers, skills, and subagents of every harness on one page.
+---
+
+Each harness keeps its MCP servers, skills, and subagents in its own files and its own format. The Agent assets page shows all of them in one table, and writes each change in the format of each harness.
+
+<ProductDemo id="agent-assets" />
+
+## Open the page [#open]
+
+At the bottom of the expanded sidebar, select **Agent assets**, the icon with four squares. You can also run **Go to Agent assets** in the [command palette](/command-palette/). The page has three tabs: **MCP servers**, **Skills**, and **Subagents**.
+
+<Screenshot id="agent-assets-list" alt="The MCP servers tab of Agent assets. Each row is a server, and each harness has a column with a switch and the state of the connection, or a plus button when the harness does not have the server." />
+
+| In the table | What it means |
+|---|---|
+| A switch | The harness has this asset. Turn it on or off here. |
+| <Action>+</Action> | The harness does not have it. Select it to add a copy. |
+| A lock | You cannot change this copy here, for example because a plugin owns it. Point to the lock to read the reason. |
+| **Connected**, **Not started**, **Failed** | The state of the MCP server in this harness. |
+| <Action>Sign in</Action> or **Needs sign-in** | The MCP server needs your sign-in. With Codex and OpenCode, select <Action>Sign in</Action>. For Claude Code, point to **Needs sign-in** to see the command to run in a terminal. |
+
+The table shows the assets of your user account and of the open workspace. Open a row to see where each copy is.
+
+## Add an asset to several harnesses [#create]
+
+<Steps>
+<Step>Open the tab of the asset, then select <Action>New MCP server</Action>, <Action>New skill</Action>, or <Action>New subagent</Action>.</Step>
+<Step>Under **Level**, choose **User** for every workspace, or **Repository** for this workspace only. Under **Runtimes**, check the harnesses that get it.</Step>
+<Step>Enter the **Name** and the other fields. For a skill or a subagent, also open **Instructions** and write its text. Under **Runtime options**, each harness has a page for its own fields, such as the model of a subagent.</Step>
+<Step>Select the create button. OpenDucktor writes the asset in the files of each harness.</Step>
+</Steps>
+
+<Screenshot id="agent-assets-form" alt="The New MCP server form. The left side lists the General page and one page for each harness. General shows the Level, with User selected, the Runtimes Claude, Codex, and OpenCode, the Name product-docs, the Transport, with Remote URL selected, and the URL." />
+
+To change or delete an asset, open its row, then select <Action>Edit</Action> or <Action>Delete</Action>. One file can serve two harnesses, for example Claude Code and OpenCode. The delete dialog tells you which harnesses lose it.
+
+## When a change applies [#when-it-applies]
+
+New sessions use the change. A running session can keep the old version. The page changes the default profile of each harness.
+
+OpenDucktor saves a repository asset in your main checkout and does not commit it. A task worktree gets it when you commit it, or when you add it to the [files copied to worktrees](/customize-openducktor/#copy-files-to-worktrees).
+
+## What you can turn off [#turn-off]
+
+| Harness | Skills | Subagents | MCP servers |
+|---|---|---|---|
+| OpenCode | Yes | Yes | Yes |
+| Codex | Only the skills of your user account | No | Yes |
+| Claude Code | Yes | Yes | Yes |
+| Antigravity | No | No | Yes |
+
+To turn an MCP server on or off for one session only, see [Choose the MCP servers of a session](/coding-sessions/#mcp-servers).
+
+## Next [#next]
+
+<Cards>
+  <Card title="Harnesses" href="/harnesses/">See what each harness supports.</Card>
+  <Card title="Messages" href="/coding-sessions/messages/#references">Use a skill in a message with $.</Card>
+</Cards>

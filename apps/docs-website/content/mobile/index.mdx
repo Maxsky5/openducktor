@@ -6,6 +6,8 @@ description: Follow and control the agents of your host from an iOS or Android p
 
 The mobile app is a client of your [host](/#key-terms). The agents, Git, the files, and the terminals stay on the host. The phone shows them and sends your actions, also while you are away from your desk.
 
+<ProductDemo id="anywhere" />
+
 <Cards>
   <Card title="Sessions" href="/mobile/sessions/">Answer the agents, send and steer messages, and start new sessions.</Card>
   <Card title="Tasks" href="/mobile/tasks/">Create tasks, start each workflow step, and approve the work.</Card>
@@ -119,7 +121,7 @@ The app sends no notifications. Check the badge on the **Sessions** tab.
 
 ## Hosts [#hosts]
 
-<Screenshot id="phone-host" alt="The Host tab. Current host shows 192.168.1.9 as Connected. Other hosts is empty, with Add host. Health shows the Diagnostics row as Healthy.">
+<Screenshot id="phone-host" alt="The Host tab. Current host shows 192.168.1.9 as Connected. Other hosts is empty, with Add host. Demo has Try demo. Health shows the Diagnostics row as Healthy.">
 
 The app connects to one host at a time. The **Host** tab lists your hosts.
 
@@ -129,7 +131,7 @@ The app connects to one host at a time. The **Host** tab lists your hosts.
 
 </Screenshot>
 
-<Screenshot id="phone-diagnostics" alt="The Diagnostics screen with the Host group, the Agent runtimes and Tools and services cards, and the Workspace group.">
+<Screenshot id="phone-diagnostics" alt="The Diagnostics screen with the message Everything is working. In the Host group, Agent runtimes shows OpenCode, Codex, and Claude as Ready and Antigravity as Disabled. Tools and services shows PATH, Git, and the OpenDucktor MCP bridge. The Workspace group follows.">
 
 Tap **Diagnostics** to check the connected host:
 
@@ -145,21 +147,26 @@ Tap the refresh button to run the checks again.
 
 The app reconnects by itself, also when the network changes. In the background, it closes the connection after 60 seconds, and it connects again when you open it.
 
+<Screenshot id="phone-offline" alt="The Sessions tab without a connection. A banner shows Can't reach the host, Showing saved content, Actions are paused, and Retry. The last session list stays under it.">
+
 - While the host is out of reach, a banner shows `Can't reach the host`, `Reconnecting…`, or `You're offline`, with <Action>Retry</Action>. The app shows the last content that it loaded. The controls that change work on the host stay off until the connection is back. You can still write drafts.
 - A screen with no content yet shows **Can't reach your host**, with <Action>Retry connection</Action> and <Action>Choose another host</Action>. Other failures, such as an old host version, show **Connection failed** with the reason.
 - If an action shows **Result not confirmed**, the connection dropped before the host replied. The host may have run the action, and the app does not send it again. Check the session, task, or terminal before you do it again.
 - If the host removes the phone, the app shows **Pair with host**. Type a new code from **Add device**.
 
+</Screenshot>
+
 For more, see [Mobile](/troubleshooting/#mobile) in Troubleshooting.
 
 ## Settings [#settings]
 
-<Screenshot id="phone-settings" alt="The Settings tab. Appearance shows Theme with System selected. Sessions shows the Show Thinking Messages switch off.">
+<Screenshot id="phone-settings" alt="The Settings tab. Appearance shows Theme with System selected, then Light, Dark, and Midnight. Sessions shows Show Thinking Messages off, and Group Tool Calls and Collapse Finished Tool Calls on.">
 
 The **Settings** tab holds only the [preferences of this phone](/settings-reference/#clients):
 
-- **Theme**: **System**, **Light**, or **Dark**.
+- **Theme**: **System**, **Light**, **Dark**, or **Midnight**.
 - **Show Thinking Messages**: shows the thinking of the agents in the transcript. It is off by default.
+- **Group Tool Calls** and **Collapse Finished Tool Calls**: fold the tool calls of a transcript, as [on the desktop](/settings-reference/#chat-group-tool-calls). They are on by default.
 
 You change the settings of the host on the desktop.
 

@@ -39,7 +39,7 @@ Turn on system notifications for your platform. See [System permission](/notific
 
 ### Choose the default model [#choose-the-default-model]
 
-<Screenshot id="onboarding-models" alt="The Models step. The Default model is Opus 5.5 with high effort, the Naming model is empty, and each role in Role defaults uses the workspace default." />
+<Screenshot id="onboarding-models" alt="The Models step. The Default model is Opus 5.6 with high effort, the Naming model is empty, and each role in Role defaults uses the workspace default." />
 
 <Steps>
 <Step>Check the **Default model**. The step fills it with a recommended model of your harnesses.</Step>
@@ -51,7 +51,7 @@ Turn on system notifications for your platform. See [System permission](/notific
 
 Start with a small, clear change, such as a typo fix. In the built-in Spec, Plan, Build workflow, the Builder can start a **Task** or a **Bug** immediately. A **Feature** first gets a spec and a plan. See [Issue types](/tasks-and-workflows/spec-plan-build/#issue-types).
 
-<Screenshot id="new-task-type" alt="The first step of the Create task dialog. The title reads Create task in fieldnotes, and the workspace name opens a menu of the open workspaces. Below are three issue types: Feature, Bug, and Task, each with a short description." />
+<Screenshot id="new-task-type" alt="The first step of the Create task dialog. The title reads Create task in fieldnotes, and the workspace name opens a menu of the open workspaces. The steps are Issue type, Workflow, and Task details. Below are three issue types: Feature, Bug, and Task, each with a short description." />
 
 <Steps>
   <Step>In the sidebar, select <Action>New task</Action>, then **Task**. If a **Workflow** step shows, select **Spec, Plan, Build**.</Step>
@@ -60,14 +60,14 @@ Start with a small, clear change, such as a typo fix. In the built-in Spec, Plan
 
 ## Start the Builder [#start-the-builder]
 
-<Screenshot id="start-builder-dialog" alt="The Start Builder session dialog with Target branch main, and one model button that shows Haiku 5.5 with low effort. The Goal mode and Customize first message switches are off." />
+<Screenshot id="start-builder-dialog" alt="The Start Builder session dialog with Target branch main, and one model button that shows Haiku 5.5 with low effort. MCP servers shows 1 of 1 enabled. The Goal mode and Customize first message switches are off." />
 
 <Steps>
   <Step>On the task card in <Status of="open" />, select <Action>Start Builder</Action>.</Step>
   <Step>Check the **Target branch**, the branch that the change merges into, then select <Action>Start session</Action>.</Step>
 </Steps>
 
-OpenDucktor opens the session page of the Builder. The Builder works in a separate [worktree](/git-and-pull-requests/#task-worktrees), so your checkout stays the same. If it asks a question, [answer it](/coding-sessions/#answer-pending-input). When it finishes, the task moves to <Status of="ai_review" />.
+OpenDucktor opens the session page of the Builder. The Builder works in a separate [worktree](/git-and-pull-requests/#task-worktrees), so your checkout stays the same. If it asks a question, [answer it](/coding-sessions/answers/). When it finishes, the task moves to <Status of="ai_review" />.
 
 ## Review and merge [#review-and-merge]
 

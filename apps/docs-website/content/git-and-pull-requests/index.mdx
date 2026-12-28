@@ -16,7 +16,7 @@ The task branch is named from the task title, such as `odt/fieldnotes-170l-show-
 
 The target branch is the branch that the work merges into. You choose it when the Builder starts.
 
-<Screenshot id="start-builder-dialog" alt="The Start Builder session dialog with Target branch main, and one model button that shows Haiku 5.5 with low effort. The Goal mode and Customize first message switches are off." />
+<Screenshot id="start-builder-dialog" alt="The Start Builder session dialog with Target branch main, and one model button that shows Haiku 5.5 with low effort. MCP servers shows 1 of 1 enabled. The Goal mode and Customize first message switches are off." />
 
 To change the folder, the branch prefix, or the default target branch, see [Repository configuration](/settings-reference/#repository-configuration).
 
@@ -36,11 +36,11 @@ OpenDucktor calls them pull requests for every provider. On GitLab, they are mer
 
 ## Sync the task branch [#view-changes]
 
-The top of the **Diffs** tab keeps the task branch in sync with its remote and its target branch. To read the changes, see [Review the work](/coding-sessions/#inspect-work).
+The top of the **Diffs** tab keeps the task branch in sync with its remote and its target branch. To read the changes, see [Review the work](/coding-sessions/files/#inspect-work).
 
 <AnnotatedScreenshot
   id="task-git-header"
-  alt="The top of the Diffs tab. The task branch odt/fieldnotes-170l-show-the-notebook-count points to the target branch main, with 1 commit ahead and 0 behind. Under it are the Refresh, Rebase onto target, Pull, and Push branch icons, with 1 on Push, and Detect PR. Rebase and Pull are off because the worktree has uncommitted changes."
+  alt="The top of the Diffs tab. The task branch odt/fieldnotes-170l-show-the-notebook-count-in-the-sidebar-h points to the target branch main, with 1 commit ahead and 0 behind. Under it are the Refresh, Rebase onto target, Pull, and Push branch icons, with 1 on Push, and Detect PR. Rebase and Pull are off because the worktree has uncommitted changes."
   parts={[
     { at: "branches", title: "Branches", text: "The task branch, then the target branch. Select the target to change it. Green counts the commits to push. Red counts the target commits that the task branch does not have." },
     { at: "sync-buttons", title: "Sync buttons", text: "Refresh, rebase, pull, and push. See the list under the screenshot." },

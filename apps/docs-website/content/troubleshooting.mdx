@@ -252,7 +252,7 @@ Cause: the task store of the workspace does not work. The **Health** and **Datab
 Cause: the repository moved, or it is no longer a Git repository.
 
 1. Select **Settings**, then **Repositories**, then your repository. Open the **Configuration** tab.
-2. Select <Action>Change folder</Action> beside **Repository path**, and choose the current folder. The workspace ID stays the same.
+2. Select <Action>Change folder</Action> beside **Repository folder**, and choose the current folder. The workspace ID stays the same.
 
 </Accordion>
 <Accordion id="tasks-could-not-load" title="The sidebar shows Tasks could not load">
@@ -276,6 +276,15 @@ Cause: a command of the [Before worktree removal script](/settings-reference/#re
 
 1. Fix the cause in the output, or fix the command in **Settings**, **Repositories**, your repository, **Scripts**.
 2. Run the action again, for example <Action>Close Task</Action> or <Action>Remove Worktree</Action>.
+
+</Accordion>
+<Accordion id="leftover-task-folder" title="Git no longer tracks the task folder.">
+
+Cause: OpenDucktor could not finish an earlier removal of the worktree, for example because a program on Windows used a file in it. The dialog shows how many files stay in the folder.
+
+1. Close the programs that use the folder.
+2. Copy the files that you want to keep to another folder.
+3. Confirm the dialog. OpenDucktor deletes the folder. To keep it when you close the task, turn off **Remove worktree and branch**.
 
 </Accordion>
 <Accordion id="session-failed-to-start" title="A new workspace session shows Could not start session">
@@ -403,7 +412,7 @@ Cause: the host could not start its MCP bridge. The row gives the reason. The ho
 
 Cause: the value of `--workspace-id` or `ODT_WORKSPACE_ID` is wrong.
 
-1. In **Settings**, select **Repositories**, then your repository. Copy the **Workspace ID** from the **Configuration** tab.
+1. In **Settings**, select **Repositories**, then your repository. Copy the **ID** from the **Configuration** tab.
 2. Use it as the value of `--workspace-id` or `ODT_WORKSPACE_ID`. To name the workspace in each call instead, remove the option.
 3. Restart the MCP server.
 
@@ -467,6 +476,14 @@ Cause: the browser runner needs Node.js 24.14 or later.
 Cause: another program uses port 1420 or 14327.
 
 1. Start the runner with free ports, for example `npx @openducktor/web --port 1520 --backend-port 14427`.
+
+</Accordion>
+<Accordion id="host-connection-lost" title="Connection to host lost, or The host restarted.">
+
+Cause: the runner stopped or started again while the page was open.
+
+1. If the runner stopped, start it again.
+2. Select <Action>Reload</Action> in the message.
 
 </Accordion>
 <Accordion id="non-loopback-without-external-url" title="OpenDucktor web binds a non-loopback host without a remote --external-url.">
@@ -563,16 +580,17 @@ Cause: the host removed this device, or its saved access is not valid.
 </Accordion>
 <Accordion id="no-secure-pairing" title="This host does not support secure pairing.">
 
-Cause: the host does not use the remote protocol of this client. It is older or newer than this client.
+Cause: the host is too old for this client.
 
-1. Update OpenDucktor on the host and on the client to the same stable release. To update app.openducktor.dev, reload its tab.
+1. Update OpenDucktor on the host, then connect again.
 
 </Accordion>
 <Accordion id="client-host-version-mismatch" title="A client cannot read a host result, or asks you to update">
 
-Cause: the client and the host do not use the same remote protocol. The message names the app version and the protocol of each side, and the side to update.
+Cause: the client and the host do not use the same remote protocol.
 
-1. Update OpenDucktor on the host and on the client to the same stable release. To update app.openducktor.dev, reload its tab.
+1. Update OpenDucktor on the side that the message names. To update app.openducktor.dev, reload its tab.
+2. If the message names no side, update both to the latest release.
 
 </Accordion>
 </Accordions>

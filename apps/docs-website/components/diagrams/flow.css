@@ -27,6 +27,8 @@
    * most 1. CSS cannot divide a length by a length, but the tangent of their angle is their ratio.
    */
   --docs-flow-scale: min(1, tan(atan2(100cqi, var(--docs-flow-width))));
+  /* The diagram sits on the page. The dark theme of React Flow gives its canvas another gray. */
+  --xy-background-color: transparent;
   --xy-edge-stroke: color-mix(in oklch, var(--color-fd-muted-foreground) 70%, transparent);
   --xy-edge-stroke-width: 1.5;
   position: relative;

@@ -1,0 +1,96 @@
+---
+icon: Split
+title: Subagents and side chats
+description: Delegate work to a model of another harness, ask a question on the side, and follow every subagent of a session.
+---
+
+A session can do more than one thing at a time. Give a part of the work to a subagent, or ask a question in a side chat. The agent of the session keeps its own work going.
+
+| Use | When |
+|---|---|
+| Subagent | The agent must get the result, such as a review of its changes. |
+| Side chat | You want an answer, and the agent does not need to know. |
+
+## Delegate work to a subagent [#delegate]
+
+A Codex Builder can ask a Claude model for a review, for example. The subagent works in the same checkout, so it sees the uncommitted changes.
+
+<ProductDemo id="delegate" />
+
+<Steps>
+<Step>In the composer, type `@` and a model name, such as `@opus`. To narrow the list, add a harness or a profile, such as `@opus:opencode`.</Step>
+<Step>Select the model. It shows as a chip, and the session keeps its own model. To remove the chip, put the cursor after it and press <kbd>Backspace</kbd>.</Step>
+<Step>Say what to delegate, for example "to review the uncommitted changes in src/search", then send the message.</Step>
+</Steps>
+
+The agent writes the prompt of the subagent, and it gets the result automatically. If the model has effort levels, you can name one in your message, such as "with high effort".
+
+An OpenCode or Codex agent can get the result during its turn. A Claude Code or Antigravity agent gets it when its turn ends, and then starts a new turn.
+
+The dot on the card shows the state: blue while the subagent runs, green when it is done, and red when it failed.
+
+- Select the card to open the subagent in a panel tab. You can read its work, answer its requests, and send it a message.
+- Point to the card, or focus it with the keyboard, to see its model, its profile, and, after a failure, the cause and the **Next step**.
+- In the tab of the subagent, select <Action>Run details</Action> to read each prompt and result. When a prompt names a model, **Show original** shows the exact text that the agent sent.
+- When a subagent needs your approval or a private answer, the session moves to **Needs you**. The agent can answer an ordinary question itself when the task or your instructions already give the answer.
+
+### What a subagent can do [#permissions]
+
+A subagent keeps the role limits and the allowed tools of its parent. When the parent is read-only, the subagent is read-only too. In a session that can edit, a subagent can edit too, also when you ask only for a review.
+
+The harness of the subagent uses its own [permission settings](/harnesses/#permissions). When OpenCode asks Codex for a review, Codex decides when to ask you.
+
+Only [enabled models](/models/#model-availability) show in the list. If a model becomes unavailable, your draft keeps the chip. Remove it, then choose another model.
+
+### Stop a subagent [#stop]
+
+The square <Action>Stop subagent</Action> button on the card stops that subagent and its own subagents. <Action>Stop session</Action> in the parent stops all of them. If you close a tab, nothing stops.
+
+The changed files stay in the checkout.
+
+If the card shows **Delivery unknown** or **Delivery failed**, read both transcripts before you act. <Action>Resend result</Action> can send the result a second time.
+
+## Find the subagents of a session [#subagents]
+
+Open the session details at the top right, then select <Action>Open Subagents tab</Action>. You can also select <Action>+</Action> at the end of the tabs of a panel, then **Subagents**.
+
+<Screenshot id="subagents-tab" alt="The session Review the search code, with the Subagents tab open. Three subagents are done, two of Claude and one of Codex. Each row shows the state, the harness, the task, and the run time. The last reply in the transcript gives their results: missed matches, slow code, and missing tests." />
+
+The tab shows each subagent of the session, and its own subagents below it. Select a row to open it. To move the tab of a subagent to the other panel, drag it, or right-click it and select **Move to bottom panel** or **Move to right panel**.
+
+Some harnesses also start subagents by themselves. They show in the same list, and you answer their requests in the parent session. When you point to the card of such a subagent in the transcript, it shows **Native subagent**.
+
+The subagents of older Codex sessions show no run time.
+
+## Ask in a side chat [#side-chat]
+
+Ask a question about the work without stopping the agent, and without adding to its context.
+
+<ProductDemo id="side-chat" />
+
+<Steps>
+<Step>After the first message of the session, type `/side` and your question, such as `/side Which tests cover this change?`. To open an empty side chat, type `/side` alone.</Step>
+<Step>Read the answer in the new tab. The agent of the session continues.</Step>
+<Step>If the agent needs the answer, select <Action>Mention in parent</Action>. A reference goes in the composer of the session, and you send it.</Step>
+</Steps>
+
+The side chat uses the same checkout, role, model, and permissions, and it knows the conversation so far. You can change its model.
+
+When the harness cannot fork the session at that point, the side chat uses a copy of the conversation, and a notice tells you. The copy can omit older messages.
+
+To hide a side chat, close its tab. To open it again, select <Action>+</Action> at the end of the tabs of the right panel, or use the session details. An empty side chat goes away when you close it.
+
+When you archive or restore the session, its side chats follow it.
+
+## Fork from a reply [#fork]
+
+To try another way from an earlier point, select <Action>Fork from this reply</Action> under a reply. A new session of the same role starts with the conversation up to that reply. The first session does not change.
+
+With Antigravity, the action shows only when the installed version supports forks. It is always on the newest reply while the session is idle, and on an earlier reply only when Antigravity can fork from it.
+
+## Next [#next]
+
+<Cards>
+  <Card title="Models" href="/models/">Choose the models that you can delegate to.</Card>
+  <Card title="Answer the agent" href="/coding-sessions/answers/">Reply to questions and permission requests.</Card>
+</Cards>

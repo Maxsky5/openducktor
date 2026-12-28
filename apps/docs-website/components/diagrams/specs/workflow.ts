@@ -139,14 +139,14 @@ export const workflow = defineDiagram({
   // it, so the line goes down into the artifact and up into the next step. The lane of the task
   // shows under each artifact.
   wide: pathLayout({
-    width: 905,
+    width: 911,
     height: 356,
     start: { x: 15, y: 4, w: 110, h: 32 },
     step: (index) => ({ x: index * 170, y: 76, w: 140, h: 136 }),
-    artifact: (index) => ({ x: 85 + index * 170, y: 250, w: 140, h: 56 }),
+    artifact: (index) => ({ x: 79 + index * 170, y: 250, w: 152, h: 56 }),
     lane: (index) => ({ x: 85 + index * 170, y: 318, w: 140, h: 34 }),
     row: true,
-    handoff: { stepOut: 110, stepIn: 25, artifactIn: 25, artifactOut: 110 },
+    handoff: { stepOut: 110, stepIn: 25, artifactIn: 31, artifactOut: 116 },
     skip: ["start.r", "builder.t", { ...SKIP, offset: 20, labelAt: { x: 140, y: 0 } }],
     loop: {
       ports: {

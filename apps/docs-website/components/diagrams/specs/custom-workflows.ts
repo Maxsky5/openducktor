@@ -95,8 +95,10 @@ export const workflowParts = defineDiagram({
       step: { x: 20, y: 592, w: 290, h: 60 },
       artifact: { x: 20, y: 712, w: 290, h: 60 },
     },
+    // The line goes down the middle of the column, which is left of the middle of the triggers.
+    ports: { triggers: [{ id: "down", side: "bottom", at: 165 }] },
     edges: [
-      ["triggers.b", "transition.t", { label: "Starts" }],
+      ["triggers.down", "transition.t", { label: "Starts" }],
       ["transition.b", "states.t", { label: "Moves the task" }],
       ["role.b", "step.t", { label: "Runs" }],
       ["step.b", "artifact.t", { label: "Saves" }],
