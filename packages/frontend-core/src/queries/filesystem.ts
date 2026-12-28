@@ -34,6 +34,7 @@ import {
   workspaceRefreshMode,
 } from "./workspace-refresh";
 import { connectionHost, connectionOf } from "../connection/client-connection";
+import type { ChatLinkedFile } from "../sessions/messages/chat-file-link";
 import { runImagePreview } from "../lib/image-preview-queue";
 import { recordCachedImageBytes } from "./image-cache-budget";
 import "./query-meta";
@@ -121,6 +122,19 @@ const invalidateWorkspaceLocalImages = (
       return candidate === normalizedRoot || candidate.startsWith(prefix);
     },
   });
+};
+
+/** The text file key also covers the image and media previews of this one external file. */
+export const refreshExternalFilePreview = (
+  queryClient: QueryClient,
+  runnerId: RunnerId,
+  file: ChatLinkedFile,
+): void => {
+  if (file.access !== "local") return;
+  const queryKey = filesystemQueryKeys.textFile(runnerId, file.rootPath, file.relativePath, {
+    kind: "local",
+  });
+  void queryClient.invalidateQueries({ queryKey });
 };
 
 export const refreshWorkspaceFileQueries = (
@@ -349,9 +363,8 @@ const imageReadOptions = (
         }
         return result;
       }),
-    // Workspace file refreshes invalidate panel image previews so overwritten files reload, while
-    // unchanged images stay cached across tab and session switches within the inactive byte budget.
-    staleTime: Number.POSITIVE_INFINITY,
+    // Workspace refreshes cannot see external changes. Recheck local files when the view returns.
+    staleTime: scope?.kind === "local" ? 0 : Number.POSITIVE_INFINITY,
   };
 };
 

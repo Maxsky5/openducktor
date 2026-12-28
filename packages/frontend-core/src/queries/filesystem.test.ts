@@ -386,6 +386,10 @@ describe("workspace session file context", () => {
 
       const first = await queryClient.fetchQuery(panelOptions);
       expect(first).toMatchObject({ kind: "image", base64: "AAAA", revision: "rev-1" });
+      const external = workspaceFilePreviewQueryOptions(TEST_RUNNER_ID, "/exports", "story.jpg", {
+        kind: "local",
+      });
+      expect(await queryClient.fetchQuery(external)).toMatchObject({ revision: "rev-1" });
       await queryClient.fetchQuery({
         queryKey: inRootLocalKey,
         queryFn: async () => "in",
@@ -400,11 +404,13 @@ describe("workspace session file context", () => {
       });
 
       revision = 2;
+      expect(await queryClient.fetchQuery(panelOptions)).toBe(first);
       await refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo", "incremental");
 
       expect(queryClient.getQueryState(panelOptions.queryKey)?.isInvalidated).toBe(true);
       expect(queryClient.getQueryState(inRootLocalKey)?.isInvalidated).toBe(true);
       expect(queryClient.getQueryState(outsideRootLocalKey)?.isInvalidated).toBe(false);
+      expect(await queryClient.fetchQuery(external)).toMatchObject({ revision: "rev-2" });
       expect(await queryClient.fetchQuery(panelOptions)).toMatchObject({
         kind: "image",
         base64: "BBBB",

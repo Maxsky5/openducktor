@@ -3,7 +3,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { taskWorktreeQueryOptions } from "@openducktor/frontend-core/queries/build-runtime";
-import { resolvedPathQueryOptions } from "@openducktor/frontend-core/queries/filesystem";
+import {
+  refreshExternalFilePreview,
+  resolvedPathQueryOptions,
+} from "@openducktor/frontend-core/queries/filesystem";
 import { ChatFileLinkContext, type ChatFileLinkOwner } from "./agent-chat-file-link-context";
 import { canonicalPathQueryOptions } from "@openducktor/frontend-core/queries/git";
 import {
@@ -146,14 +149,16 @@ export function ChatFileLinkProvider({
       void (async () => {
         try {
           const target = await resolveLink(href, () => request === generation.current);
-          if (target) onSelectFile(target.file, trigger);
+          if (!target) return;
+          refreshExternalFilePreview(queryClient, target.runnerId, target.file);
+          onSelectFile(target.file, trigger);
         } catch (error) {
           if (request === generation.current)
             toast.error(`Cannot open file: ${href}`, { description: errorMessage(error) });
         }
       })();
     },
-    [identity, onSelectFile, resolveLink],
+    [identity, onSelectFile, queryClient, resolveLink],
   );
   const [linkMenu, setLinkMenu] = useState<LinkMenu | null>(null);
   const openMenu = useCallback(

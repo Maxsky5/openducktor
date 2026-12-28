@@ -225,7 +225,11 @@ Keep these values outside TanStack Query:
 
 ## Local images and panel image previews
 
-`state/queries/local-images.ts` keys each host image by its runner ID and absolute path. `filesystemQueryKeys.image` keys panel image previews by runner ID, root path, relative path, and optional file scope. Both reads use `staleTime: Infinity` and stay cached under the default 10-minute inactive lifetime, bounded by a shared 64 MiB inactive LRU budget in `packages/frontend-core/src/queries/image-cache-budget.ts`. Active queries are never evicted.
+`state/queries/local-images.ts` keys each host image by its runner ID and absolute path. `filesystemQueryKeys.image` keys panel image previews by runner ID, root path, relative path, and optional file scope. Both reads use `staleTime: Infinity` except for panel previews with the `local` scope. These previews use `staleTime: 0` so they show the cached image and read the file again when the view returns.
+
+After a tool edit, the workspace session refreshes its open external files. A click on a chat link also refreshes the external file if its preview is already visible.
+
+The default inactive lifetime is 10 minutes. Both reads share a 64 MiB inactive LRU budget in `packages/frontend-core/src/queries/image-cache-budget.ts`. Active queries are never evicted.
 
 The desktop and web renderer decodes each cached base64 payload once into a shared `blob:` URL through `lib/image-object-url.ts` and revokes that URL when the owning payload is replaced or evicted from `QueryCache`. Workspace file refreshes invalidate panel image previews and local image entries under the refreshed root, including mobile resource-file local images.
 

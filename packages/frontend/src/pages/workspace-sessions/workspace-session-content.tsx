@@ -67,7 +67,10 @@ import {
   sessionWorkFolder,
 } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
-import { refreshWorkspaceFileQueries } from "@openducktor/frontend-core/queries/filesystem";
+import {
+  refreshExternalFilePreview,
+  refreshWorkspaceFileQueries,
+} from "@openducktor/frontend-core/queries/filesystem";
 import { invalidateGitWorkingDirectoryQueries } from "@openducktor/frontend-core/queries/git";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { WorkspaceSessionChatPane } from "./workspace-session-chat-pane";
@@ -173,7 +176,11 @@ export function WorkspaceSessionContent({
     (file: TaskExecutionSelectedFile) => openFile(file, { focus: true }),
     [openFile],
   );
-  const onToolRefresh = refreshAfterChange;
+  const { openFiles } = panels.files;
+  const onToolRefresh = useCallback(() => {
+    refreshAfterChange();
+    for (const file of openFiles) refreshExternalFilePreview(queryClient, checkout.runnerId, file);
+  }, [checkout.runnerId, openFiles, queryClient, refreshAfterChange]);
   const owner = useMemo(() => ({ workspaceId, sessionId }), [workspaceId, sessionId]);
   const chat = useMemo(
     () =>
