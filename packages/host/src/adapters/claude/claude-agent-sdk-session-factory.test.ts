@@ -7,7 +7,6 @@ import {
   ODT_WORKFLOWS_MCP_SERVER_NAME,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createArtifactRuntimeDistribution } from "../runtimes/runtime-distribution";
 import { claudeSubagentEventSession } from "./claude-agent-sdk-event-session";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
 import { createEventTestSession } from "./claude-agent-sdk-events.test-support";
@@ -70,9 +69,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -158,9 +154,6 @@ describe("createClaudeAgentSdkSession", () => {
           onBackgroundFailure: () => Effect.void,
           resolveCheckoutPath: () => Effect.succeed(process.cwd()),
           resolveMcpBridgeConnection: () => Effect.die("unused"),
-          runtimeDistribution: createArtifactRuntimeDistribution({
-            mcpLauncher: { kind: "executable", executablePath: process.execPath },
-          }),
           sessionStore,
           toolDiscovery: createToolDiscovery(),
         };
@@ -268,9 +261,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -393,9 +383,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -495,9 +482,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -596,9 +580,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -709,9 +690,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -818,9 +796,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -947,9 +922,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -1053,9 +1025,6 @@ describe("createClaudeAgentSdkSession", () => {
         onBackgroundFailure: () => Effect.void,
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -1170,9 +1139,6 @@ describe("createClaudeAgentSdkSession", () => {
           onBackgroundFailure: () => Effect.void,
           resolveCheckoutPath: () => Effect.succeed(process.cwd()),
           resolveMcpBridgeConnection: () => Effect.die("unused"),
-          runtimeDistribution: createArtifactRuntimeDistribution({
-            mcpLauncher: { kind: "executable", executablePath: process.execPath },
-          }),
           sessionStore,
           toolDiscovery: createToolDiscovery(),
         };
@@ -1273,9 +1239,6 @@ describe("createClaudeAgentSdkSession", () => {
         redact: (text) => text.replaceAll(secret, "[REDACTED]"),
         resolveCheckoutPath: () => Effect.succeed(process.cwd()),
         resolveMcpBridgeConnection: () => Effect.die("unused"),
-        runtimeDistribution: createArtifactRuntimeDistribution({
-          mcpLauncher: { kind: "executable", executablePath: process.execPath },
-        }),
         sessionStore,
         toolDiscovery: createToolDiscovery(),
       };
@@ -1395,9 +1358,6 @@ describe("createClaudeAgentSdkSession for a Workflow designer session", () => {
           onBackgroundFailure: () => Effect.void,
           resolveCheckoutPath: () => Effect.succeed(process.cwd()),
           resolveMcpBridgeConnection: () => Effect.die("unused"),
-          runtimeDistribution: createArtifactRuntimeDistribution({
-            mcpLauncher: { kind: "executable", executablePath: process.execPath },
-          }),
           sessionStore,
           toolDiscovery: createToolDiscovery(),
         },

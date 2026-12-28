@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { RunnersListResult } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createSourceRuntimeDistribution } from "../../adapters/runtimes/runtime-distribution";
 import { createSqliteJournalStore } from "../../adapters/sqlite/runner-store/sqlite-journal-store";
 import { createSqliteRunnerStoreManager } from "../../adapters/sqlite/runner-store/sqlite-runner-store-manager";
 import { insertRawTask } from "../../adapters/sqlite/sqlite-task-store-test-support";
@@ -37,9 +36,6 @@ const machineInput = (configRoot: string, failures: string[], logged: string[] =
   mcpBridgeDiscoveryMode: "production" as const,
   onBackgroundFailure: (failure: Error) => Effect.sync(() => void failures.push(failure.message)),
   processEnv: { ...process.env, OPENDUCKTOR_CONFIG_DIR: configRoot },
-  runtimeDistribution: createSourceRuntimeDistribution(
-    path.resolve(import.meta.dir, "../../../../.."),
-  ),
   runtimeStarter: { startRuntime: unexpected },
   terminalPty: { start: unexpected },
   processNativeDirectory: "/missing-process-native",

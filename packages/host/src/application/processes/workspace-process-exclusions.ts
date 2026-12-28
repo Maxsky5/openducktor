@@ -100,7 +100,6 @@ const UNKNOWN_CHANNEL: WorkspaceProcessIssue = {
 export const readExclusions = (
   dependencies: ExclusionDependencies,
   processes: readonly LiveProcess[],
-  hostLaunchPaths: readonly string[],
 ) =>
   Effect.gen(function* () {
     const children = childrenByParent(processes);
@@ -122,16 +121,6 @@ export const readExclusions = (
         runtimes.add(process.pid);
         excluded.add(process.pid);
       }
-    // A runtime starts the OpenDucktor MCP server, so only its launch path identifies it.
-    for (const process of processes) {
-      const launchedByHost = hostLaunchPaths.some(
-        (path) => process.executable === path || process.arguments?.includes(path) === true,
-      );
-      if (launchedByHost) {
-        excluded.add(process.pid);
-        infrastructure.push(process.pid);
-      }
-    }
     // A runtime runs a command of the agent through a shell, a sandbox wrapper, or directly, as
     // Codex does. It talks to its tools, such as MCP and language servers, over their standard
     // input, as the stdio transports of both protocols require. The host runs its terminals

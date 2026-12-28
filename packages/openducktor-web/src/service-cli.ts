@@ -24,7 +24,6 @@ import { formatHost, isLoopbackHost } from "@openducktor/remote-host/http-origin
 import { errorMessage } from "@openducktor/remote-host/effect/web-errors";
 import webPackage from "../package.json";
 import { parseServiceOptions } from "./service-options";
-import { resolveWebRuntimeDistributionEffect } from "./web-runtime-distribution";
 import { resolveWebProvidedToolPathsEffect } from "./web-tool-discovery";
 import { gitProviderFetch, trustSystemCertificates } from "./system-trust-store";
 
@@ -133,10 +132,6 @@ export const runServiceCli = async (args: string[], packageRoot: string) => {
           configDirScope: "production" as const,
           processEnv,
           providedToolPaths: yield* resolveWebProvidedToolPathsEffect(),
-          runtimeDistribution: yield* resolveWebRuntimeDistributionEffect({
-            packageRoot,
-            workspaceMode: false,
-          }),
           secretKeyFile: options.secretKeyFile && resolve(options.secretKeyFile),
           lifecycleLogger: logger,
           onBackgroundFailure: (error: Error) => Effect.sync(() => reportFailure(error)),

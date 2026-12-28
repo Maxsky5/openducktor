@@ -28,7 +28,6 @@ import { normalizePathForComparison } from "@openducktor/path-support";
 import { Effect } from "effect";
 import { z } from "zod";
 import type { HostOperationErrorAggregate } from "../../effect/host-errors";
-import { createArtifactRuntimeDistribution } from "../runtimes/runtime-distribution";
 import {
   buildClaudeAgentSdkBaseOptions,
   buildClaudeAgentSdkOptions,
@@ -154,12 +153,6 @@ const createServiceInput = (events?: {
     PATH: "/usr/bin",
     VITE_ODT_BROWSER_AUTH_TOKEN: "browser-control-secret",
   },
-  runtimeDistribution: createArtifactRuntimeDistribution({
-    mcpLauncher: {
-      kind: "executable",
-      executablePath: process.execPath,
-    },
-  }),
   toolDiscovery: {
     discoverTool: () => Effect.die("unused"),
     resolveTool: () => Effect.die("unused"),

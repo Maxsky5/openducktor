@@ -104,7 +104,7 @@ export const createRunnerRuntimeComposition = ({
     runtimeHealth,
     toolDiscovery,
   } = machine;
-  const { runtimeDistribution, userEnvironment, readEnv } = environment;
+  const { userEnvironment, readEnv } = environment;
   const { runtimeProfiles: runtimeProfileService, agentRuntimes } = runtimeInputs;
   const directoriesMatch = createCodexDirectoryMatcher(machine.filesystem);
   const mcpServerConfigFor = (runtimeKind: RuntimeKind) =>
@@ -123,7 +123,6 @@ export const createRunnerRuntimeComposition = ({
       Effect.runSync(orchestrator.status(profileId ?? defaultRuntimeProfileId("claude")))
         ?.version ?? null,
     runtimeExecutableProbe: runtimeExecutableProbes.claude,
-    runtimeDistribution,
     runtimeProfileService,
     toolDiscovery,
     workingDirectoryDependencies,

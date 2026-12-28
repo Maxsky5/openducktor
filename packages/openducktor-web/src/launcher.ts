@@ -62,7 +62,6 @@ import {
   type TypescriptHostBackend,
   type TypescriptHostBackendOptions,
 } from "./typescript-host-backend";
-import { resolveWebRuntimeDistributionEffect } from "./web-runtime-distribution";
 import { resolveWebProvidedToolPathsEffect } from "./web-tool-discovery";
 
 type CommonLauncherOptions = {
@@ -736,15 +735,6 @@ export const runLauncherEffect = (
           }),
       ),
     );
-    const runtimeDistributionInput: Parameters<typeof resolveWebRuntimeDistributionEffect>[0] = {
-      packageRoot: options.packageRoot,
-      workspaceMode: options.workspaceMode,
-    };
-    if (options.workspaceRoot) {
-      runtimeDistributionInput.workspaceRoot = options.workspaceRoot;
-    }
-    const runtimeDistribution =
-      yield* resolveWebRuntimeDistributionEffect(runtimeDistributionInput);
     const providedToolPaths = yield* resolveWebProvidedToolPathsEffect();
     const hostDiscoveryOptions = options.workspaceMode
       ? {
@@ -817,7 +807,6 @@ export const runLauncherEffect = (
             appToken,
             onBackgroundFailure: defaultWebSignalProcessBoundary.reportFailure,
             providedToolPaths,
-            runtimeDistribution,
             logger,
             ...hostDiscoveryOptions,
           }),

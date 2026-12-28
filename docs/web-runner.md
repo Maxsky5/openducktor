@@ -329,7 +329,7 @@ The local browser shell requires a backend URL and automatic app token. The remo
 The published `@openducktor/web` package contains:
 
 - `dist/cli.js` for the launcher and TypeScript host.
-- Shared `dist/*.js` chunks, `dist/generated-image-worker.js`, and `dist/openducktor-mcp.js`.
+- Shared `dist/*.js` chunks and `dist/generated-image-worker.js`.
 - `dist/drizzle/**`, `dist/drizzle-host/**` and `dist/drizzle-runner/**` for the SQLite migrations.
 - `dist/web-shell/**` for the built browser UI.
 - `dist/client/**` for the standalone static browser client.

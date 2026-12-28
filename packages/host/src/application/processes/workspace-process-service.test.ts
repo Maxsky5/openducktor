@@ -10,7 +10,7 @@ import { createTaskBranchClaimsTestDouble } from "../../test-support/task-store-
 import { Effect } from "effect";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
 import { createDefaultGlobalConfig } from "../../config/global-config";
-import { HostDependencyError, HostPathAccessError } from "../../effect/host-errors";
+import { HostPathAccessError } from "../../effect/host-errors";
 import type { ManagedProcess } from "../../ports/process-inspector-port";
 import type {
   LiveProcess,
@@ -31,7 +31,6 @@ import {
   createWorkspaceSettingsServiceTestDouble,
 } from "../../test-support/service-test-doubles";
 import { removeTestDirectory } from "../../test-support/temp-directory";
-import type { AssignmentDependencies } from "./workspace-process-assignment";
 import {
   createWorkspaceProcessService,
   type WorkspaceProcessService,
@@ -194,7 +193,6 @@ const createService = (
   options: {
     managed?: ReadonlyMap<number, ManagedProcess>;
     open?: boolean;
-    hostLaunchPaths?: AssignmentDependencies["hostLaunchPaths"];
     /** A path whose read fails as a permission error does. */
     unreadablePath?: string;
     git?: typeof git;
@@ -275,8 +273,6 @@ const createService = (
     pathPlatform: testPathPlatform,
     hostProcessIds: () => [104],
     managedProcesses: () => options.managed ?? new Map(),
-    hostLaunchPaths:
-      options.hostLaunchPaths ?? Effect.succeed(["/opt/openducktor/openducktor-mcp.js"]),
     stopForcesExit: false,
     stopTimeoutMs: 1_000,
   });
@@ -317,8 +313,6 @@ const fixtureProcesses = (): LiveProcess[] => [
     arguments: ["python3", "-m", "http.server", "8000"],
   }),
   process(114, tmpdir(), { name: "elsewhere" }),
-  process(115, taskWorktree, { arguments: ["node", "/opt/openducktor/openducktor-mcp.js"] }),
-  process(116, taskWorktree, { name: "mcp-helper", parentPid: 115 }),
   process(117, staleWorktree, { name: "stale" }),
   process(118, trailingSpaceDirectory, { name: "lookalike" }),
   {
@@ -530,43 +524,6 @@ describe("workspace process service", () => {
     // A newer process took the PID of the exited parent, so it did not start the host.
     const newer = process(98, repoPath, { identity: "999999999" });
     expect(await rows([newer, host])).toEqual([98]);
-  });
-
-  test("turns Stop off when the MCP servers of the agents are unknown", async () => {
-    const { inspector, stops } = createInspector({
-      processes: fixtureProcesses,
-      listeners,
-      inputs: fixtureInputs,
-    });
-    const service = createService(inspector, {
-      managed,
-      hostLaunchPaths: Effect.fail(
-        new HostDependencyError({
-          dependency: "bun",
-          operation: "test.hostLaunchPaths",
-          message: "Bun is missing.",
-        }),
-      ),
-    });
-    const result = await Effect.runPromise(service.list());
-    expect(result.issues).toContainEqual({
-      message:
-        "OpenDucktor cannot identify the MCP servers of its agents, so Stop is off in this list. Bun is missing.",
-      nextAction: "Check the runtime settings, then refresh.",
-    });
-    const rows = result.groups.flatMap((group) => group.processes);
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every((row) => !row.stop.allowed)).toBe(true);
-    const [row] = rows;
-    if (!row) throw new Error("The list has no rows.");
-    expect(
-      await stopOne(service, {
-        workspaceId: "repo",
-        checkoutPath: repoPath,
-        processRef: row.processRef,
-      }),
-    ).toMatchObject({ kind: "out_of_date" });
-    expect(stops).toEqual([]);
   });
 
   test("hides the tools of the host and keeps the commands of its terminals", async () => {

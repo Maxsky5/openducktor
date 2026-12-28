@@ -60,7 +60,6 @@ npx @openducktor/web --port 1420 --backend-port 14327
 The npm package must include:
 
 - `dist/cli.js` and its shared `dist/*.js` chunks
-- `dist/openducktor-mcp.js`
 - `dist/generated-image-worker.js`
 - `dist/drizzle/**`
 - `dist/drizzle-host/**`

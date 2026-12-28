@@ -32,7 +32,6 @@ import {
   resolveOpenDucktorLogDirectory,
   type EffectHostCommandRouter,
   type EffectNodeHostCommandRouter,
-  type HostRuntimeDistribution,
 } from "@openducktor/host";
 import { Effect, Result } from "effect";
 import type {
@@ -104,7 +103,6 @@ import {
   createElectronStartupWindows,
   startupErrorMessage,
 } from "./electron-startup-windows";
-import { resolveElectronRuntimeDistribution } from "./electron-runtime-distribution";
 import { createElectronNotificationRuntime } from "./electron-notification-runtime";
 import {
   readMacosNotificationAuthorizationStatus,
@@ -330,7 +328,7 @@ const onHostDatabaseImport = createDataUpgradeWindowHook({
 const readShellProcessIds = (): readonly number[] =>
   app.getAppMetrics().map((metric) => metric.pid);
 
-const createElectronHostCommandRouter = (runtimeDistribution: HostRuntimeDistribution) =>
+const createElectronHostCommandRouter = () =>
   createElectronEffectHostCommandRouter({
     gitProviderFetch: (input, init) =>
       electron.net.fetch(input instanceof URL ? input.href : input, init),
@@ -352,31 +350,10 @@ const createElectronHostCommandRouter = (runtimeDistribution: HostRuntimeDistrib
           ),
         ),
     },
-    runtimeDistribution,
     terminalPty: createNodePtyPort(),
     processNativeDirectory,
     shellProcessIds: readShellProcessIds,
     browserEngine: () => Effect.succeed(browserRuntime.engine),
-  });
-
-const resolveRuntimeDistributionEffect = (): Effect.Effect<
-  HostRuntimeDistribution,
-  ElectronLifecycleError
-> =>
-  Effect.try({
-    try: () =>
-      resolveElectronRuntimeDistribution({
-        platform: process.platform,
-        isPackaged: app.isPackaged,
-        resourcesPath: process.resourcesPath,
-        workspaceRoot,
-      }),
-    catch: (cause) =>
-      new ElectronLifecycleError({
-        operation: "electron.main.resolve-runtime-distribution",
-        message: errorMessage(cause),
-        cause,
-      }),
   });
 
 const prepareElectronPreReadyRuntimeEffect = (): Effect.Effect<
@@ -417,8 +394,7 @@ const prepareElectronPreReadyRuntimeEffect = (): Effect.Effect<
           errorMessage(cause),
         ),
     });
-    const runtimeDistribution = yield* resolveRuntimeDistributionEffect();
-    const router = yield* createElectronHostCommandRouter(runtimeDistribution).pipe(
+    const router = yield* createElectronHostCommandRouter().pipe(
       Effect.mapError((cause) =>
         mapStartupPreparationError(cause, "electron.main.create-host-router", errorMessage(cause)),
       ),

@@ -239,7 +239,7 @@ source "$SCRIPT_DIR/lib/runner.sh"
 
 mcp_call() {
   OPENDUCKTOR_CONFIG_DIR="$CONFIG_DIR" OPENDUCKTOR_CHANNEL=dev OPENDUCKTOR_DEV_INSTANCE="$INSTANCE_ID" \
-    bun "$SCRIPT_DIR/mcp-call.ts" "$WEB_DIR/dist/openducktor-mcp.js" "$1" ${2+"$2"}
+    bun "$SCRIPT_DIR/mcp-call.ts" "$REPO_ROOT/packages/openducktor-mcp/src/index.ts" "$1" ${2+"$2"}
 }
 
 cmd_launch() {

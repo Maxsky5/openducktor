@@ -29,7 +29,6 @@ import {
   hostCommandFailure,
   type EffectHostCommandRouter,
   type EffectNodeHostCommandRouter,
-  type HostRuntimeDistribution,
   type McpBridgeDiscoveryMode,
   type OpenDucktorConfigDirScope,
   resolveDevelopmentInstanceIdFromEnvironment,
@@ -93,7 +92,6 @@ export type TypescriptHostBackendOptions = {
   mcpBridgeDiscoveryMode: McpBridgeDiscoveryMode;
   onBackgroundFailure(cause: unknown): void;
   processEnv?: NodeJS.ProcessEnv;
-  runtimeDistribution: HostRuntimeDistribution;
   providedToolPaths?: Partial<Record<ToolDiscoveryId, string>>;
 };
 
@@ -637,7 +635,6 @@ export const startTypescriptHostBackendEffect = ({
   onBackgroundFailure,
   processEnv,
   providedToolPaths,
-  runtimeDistribution,
 }: TypescriptHostBackendOptions): Effect.Effect<TypescriptHostBackend, WebOperationError> =>
   Effect.gen(function* () {
     const configRoot = path.resolve(
@@ -701,7 +698,6 @@ export const startTypescriptHostBackendEffect = ({
             ),
           ),
       },
-      runtimeDistribution,
       terminalPty: createNodePtyPort(),
       // The build copies the native process modules beside the bundle, in `dist/native`.
       processNativeDirectory: path.join(path.dirname(fileURLToPath(import.meta.url)), "native"),

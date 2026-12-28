@@ -1,8 +1,6 @@
-import path from "node:path";
 import type { HostMcpBridgeStatus } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createLocalAttachmentAdapter } from "../adapters/attachments/local-attachment-adapter";
-import { createSourceRuntimeDistribution } from "../adapters/runtimes/runtime-distribution";
 import type { NodeRunnerBrowserPorts } from "../composition/node/runner/browser-runner-services";
 import type { NodeRunnerLifecyclePorts } from "../composition/node/runner/create-node-runner-core";
 import type { NodeRunnerLocalTools } from "../composition/node/runner/local-tool-runner-commands";
@@ -74,9 +72,6 @@ export const createRunnerLocalToolsTestDouble = (
     readStandardInputs: unexpectedEffectCall("process inspector", "readStandardInputs"),
   },
   // The source checkout of this repository.
-  runtimeDistribution: createSourceRuntimeDistribution(
-    path.resolve(import.meta.dir, "../../../.."),
-  ),
   shellProcessIds: () => [],
   systemCommands: {
     resolveCommandPath: unexpectedEffectCall("system commands", "resolveCommandPath"),

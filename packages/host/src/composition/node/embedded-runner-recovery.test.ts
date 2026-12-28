@@ -7,7 +7,6 @@ import { type GlobalConfig, repositoryWorkflowId } from "@openducktor/contracts"
 import type { SessionFact } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import type { McpHostBridgeServer } from "../../adapters/mcp/mcp-host-bridge-server";
-import { createSourceRuntimeDistribution } from "../../adapters/runtimes/runtime-distribution";
 import { createSqliteJournalStore } from "../../adapters/sqlite/runner-store/sqlite-journal-store";
 import { createSqliteRunnerStoreManager } from "../../adapters/sqlite/runner-store/sqlite-runner-store-manager";
 import { createSqliteSideChatStore } from "../../adapters/sqlite/sqlite-side-chat-store";
@@ -82,9 +81,6 @@ const start = async (
       onBackgroundFailure: (failure) => Effect.sync(() => failures.push(failure.message)),
       processEnv: { ...process.env, OPENDUCKTOR_CONFIG_DIR: configRoot },
       taskEventPublicationReporter: { report: () => Effect.void },
-      runtimeDistribution: createSourceRuntimeDistribution(
-        path.resolve(import.meta.dir, "../../../../.."),
-      ),
       terminalPty: { start: unexpected },
       processNativeDirectory: "/missing-process-native",
       browserEngine: () => Effect.succeed(createBrowserEngineTestDouble().engine),

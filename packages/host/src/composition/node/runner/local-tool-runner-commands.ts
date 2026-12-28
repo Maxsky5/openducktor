@@ -1,4 +1,3 @@
-import { createOpenDucktorMcpLaunchPaths } from "../../../adapters/mcp/openducktor-mcp-command";
 import {
   createServerSettingsConfigReads,
   createServerTaskReads,
@@ -30,7 +29,6 @@ export type NodeRunnerLocalTools = Pick<
   NodeHostDefaultPorts,
   | "openInTools"
   | "processInspector"
-  | "runtimeDistribution"
   | "shellProcessIds"
   | "systemCommands"
   | "toolDiscovery"
@@ -77,7 +75,6 @@ export const createLocalToolRunnerCommandHandlers = (
       // The host process and its shell never show in the view.
       hostProcessIds: () => [process.pid, ...tools.shellProcessIds()],
       managedProcesses: readManagedProcesses,
-      hostLaunchPaths: createOpenDucktorMcpLaunchPaths(tools),
     }),
   ),
 });

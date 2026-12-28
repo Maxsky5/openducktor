@@ -20,7 +20,6 @@ import type {
 } from "../../../adapters/claude/claude-agent-sdk-types";
 import { createClaudeRuntimeStarter } from "../../../adapters/claude/claude-runtime-starter";
 import { createClaudeSdkHelperClient } from "../../../adapters/claude/claude-sdk-helper-client";
-import type { HostRuntimeDistribution } from "../../../adapters/runtimes/runtime-distribution";
 import type { ClaudeRuntimeSessionOperationsPort } from "../../../adapters/runtimes/runtime-session-operations";
 import type { RuntimeWorkingDirectoryDependencies } from "../../../application/runtimes/runtime-working-directory";
 import type { HostOperationErrorAggregate } from "../../../effect/host-errors";
@@ -44,7 +43,6 @@ export type CreateClaudeRuntimeCompositionInput = {
   /** The composer prediction setting of the runner. */
   composerPredictionsEnabled: () => boolean;
   runtimeExecutableProbe: RuntimeExecutableProbePort;
-  runtimeDistribution: HostRuntimeDistribution;
   runtimeProfileService: Pick<RuntimeProfileService, "resolveLaunchSettings">;
   launchPolicy: ClaudeLaunchPolicyPort;
   toolDiscovery: ToolDiscoveryPort;
@@ -66,7 +64,6 @@ export const createClaudeRuntimeComposition = ({
   resolveWorkflowRolePolicy,
   composerPredictionsEnabled,
   runtimeExecutableProbe,
-  runtimeDistribution,
   runtimeProfileService,
   launchPolicy,
   toolDiscovery,
@@ -113,7 +110,6 @@ export const createClaudeRuntimeComposition = ({
       resolveMcpBridgeConnection,
       resolveWorkflowRolePolicy,
       composerPredictionsEnabled,
-      runtimeDistribution,
       sessionStore,
       toolDiscovery,
     };

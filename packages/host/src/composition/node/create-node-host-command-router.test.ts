@@ -20,7 +20,6 @@ import {
 } from "@openducktor/contracts";
 import { Cause, Deferred, Effect } from "effect";
 import type { McpHostBridgeServer } from "../../adapters/mcp/mcp-host-bridge-server";
-import { createSourceRuntimeDistribution } from "../../adapters/runtimes/runtime-distribution";
 import { HostOperationError } from "../../effect/host-errors";
 import { parseJson } from "../../effect/json";
 import type { HostEventBusPort } from "../../events/host-event-bus";
@@ -59,9 +58,6 @@ import { embeddedRunnerId } from "../../test-support/embedded-runner";
 import { Database } from "bun:sqlite";
 import { resolveRunnerStorePath } from "../../adapters/sqlite/runner-store/sqlite-runner-store-connection";
 import { resolveSqliteHostDatabasePath } from "../../infrastructure/sqlite/sqlite-host-database-path";
-
-const createRuntimeDistribution = () =>
-  createSourceRuntimeDistribution(path.resolve(import.meta.dir, "../../../../.."));
 
 type FakeRuntimeStarter = RuntimeStarterPort & {
   starts: RuntimeStartInput[];
@@ -166,11 +162,8 @@ const createFailingRouterInput = (): CreateNodeHostCommandRouterInput => ({
   mcpBridgeDiscoveryMode: "production",
   onBackgroundFailure: () => Effect.void,
   processEnv: process.env,
-  runtimeDistribution: {
-    ...createRuntimeDistribution(),
-    get mode(): "source" {
-      throw new Error("Default port setup failed");
-    },
+  get providedToolPaths(): never {
+    throw new Error("Default port setup failed");
   },
   taskEventPublicationReporter: { report: () => Effect.void },
   terminalPty,
@@ -187,7 +180,6 @@ const createAssemblyFailingRouterInput = (): CreateNodeHostCommandRouterInput =>
   mcpBridgeDiscoveryMode: "production",
   onBackgroundFailure: () => Effect.void,
   processEnv: process.env,
-  runtimeDistribution: createRuntimeDistribution(),
   runtimeStarter: unusedRuntimeStarter,
   taskEventPublicationReporter: { report: () => Effect.void },
   taskStore: createTaskStoreTestDouble({}),
@@ -223,7 +215,6 @@ const createRouter = async (input: {
     onBackgroundFailure: input.onBackgroundFailure ?? (() => Effect.void),
     processEnv: { ...process.env, OPENDUCKTOR_CONFIG_DIR: configRoot },
     taskEventPublicationReporter: { report: () => Effect.void },
-    runtimeDistribution: createRuntimeDistribution(),
     runtimeHealth,
     runtimeStarter: input.runtimeStarter ?? unusedRuntimeStarter,
     taskStore: createTaskStoreTestDouble({}),
@@ -388,7 +379,6 @@ describe("createNodeEffectHostCommandRouter", () => {
         configDirScope: "test",
         eventBus: createEventBus(),
         processEnv: { ...process.env, OPENDUCKTOR_CONFIG_DIR: configRoot },
-        runtimeDistribution: createRuntimeDistribution(),
         lifecycleLogger: createLogger().logger,
         onBackgroundFailure: () => Effect.void,
         taskEventPublicationReporter: { report: () => Effect.void },
@@ -1019,7 +1009,6 @@ describe("createNodeEffectHostCommandRouter", () => {
         mcpHostBridge: createMcpHostBridge(),
         onBackgroundFailure: () => Effect.void,
         processEnv: { ...process.env, OPENDUCKTOR_CONFIG_DIR: path.join(root, "config") },
-        runtimeDistribution: createRuntimeDistribution(),
         runtimeHealth,
         runtimeStarter: unusedRuntimeStarter,
         taskEventPublicationReporter: { report: () => Effect.void },
@@ -1194,7 +1183,6 @@ describe("createNodeEffectHostCommandRouter", () => {
         mcpBridgeDiscoveryMode: "production",
         onBackgroundFailure: () => Effect.void,
         processEnv: { OPENDUCKTOR_CONFIG_DIR: "" },
-        runtimeDistribution: createRuntimeDistribution(),
         taskEventPublicationReporter: { report: () => Effect.void },
         terminalPty,
         processInspector,
@@ -1252,7 +1240,6 @@ describe("createNodeEffectHostCommandRouter", () => {
           OPENDUCKTOR_CONFIG_DIR: configDir,
           OPENDUCKTOR_DEV_INSTANCE: "browser-0123456789ab",
         },
-        runtimeDistribution: createRuntimeDistribution(),
         runtimeStarter: unusedRuntimeStarter,
         taskEventPublicationReporter: { report: () => Effect.void },
         taskStore: createTaskStoreTestDouble({}),

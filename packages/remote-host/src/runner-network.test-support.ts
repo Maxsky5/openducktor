@@ -1,6 +1,6 @@
 import { onTestFinished } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Effect } from "effect";
 import { type RunnerSummary } from "@openducktor/contracts";
@@ -8,7 +8,6 @@ import {
   type TerminalPtyPort,
   createNodeHeadlessServer,
   createNodeStandaloneRunner,
-  createSourceRuntimeDistribution,
 } from "@openducktor/host";
 import { HostDependencyError } from "../../host/src/effect/host-errors";
 import { createBrowserEngineTestDouble } from "../../host/src/test-support/browser-engine-test-double";
@@ -84,7 +83,6 @@ export const createRunnerFixture = async () => {
       GIT_ALLOW_PROTOCOL: "file",
       OPENDUCKTOR_CONFIG_DIR: join(root, directory),
     },
-    runtimeDistribution: createSourceRuntimeDistribution(resolve(import.meta.dir, "../../..")),
     lifecycleLogger: { info: () => Effect.void, error: () => Effect.void },
     onBackgroundFailure: (error: Error) => Effect.sync(() => report("host")(error)),
   });

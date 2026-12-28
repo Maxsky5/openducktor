@@ -1,7 +1,6 @@
 import type { WorkspaceProcessIssue } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { CanonicalPathPlatform } from "@openducktor/path-support";
-import type { HostError } from "../../effect/host-errors";
 import type { LiveProcess, ProcessInspectorPort } from "../../ports/process-inspector-port";
 import type { GitEntryWalk } from "./git-entry-walk";
 import { parentDirectory, pathKey } from "./process-path-keys";
@@ -16,17 +15,6 @@ import { encodeProcessRef, isIdleInteractiveShell } from "./workspace-process-ru
 export type AssignmentDependencies = ExclusionDependencies & {
   inspector: Pick<ProcessInspectorPort, "listProcesses">;
   pathPlatform: CanonicalPathPlatform;
-  /**
-   * The executables or scripts of host infrastructure that runtimes start, such as the OpenDucktor
-   * MCP server. A process with one of them, and its descendants, never shows.
-   */
-  hostLaunchPaths: Effect.Effect<readonly string[], HostError>;
-};
-
-const UNKNOWN_LAUNCH_PATHS: WorkspaceProcessIssue = {
-  message:
-    "OpenDucktor cannot identify the MCP servers of its agents now, so it does not stop any process.",
-  nextAction: "Check the runtime settings, then refresh.",
 };
 
 /** A process and the evidence that ties it to its checkout. */
@@ -135,15 +123,8 @@ export const createProcessAssigner = (dependencies: AssignmentDependencies) => {
   /** Lists the processes of the covered checkouts and the candidates that the host cannot verify. */
   const readAssignedProcesses = (coverage: CheckoutCoverage, walk: GitEntryWalk) =>
     Effect.gen(function* () {
-      const [processes, launchPaths] = yield* Effect.all(
-        [dependencies.inspector.listProcesses(), dependencies.hostLaunchPaths.pipe(Effect.result)],
-        { concurrency: 2 },
-      );
-      const { excluded, stopBlocked, runtimes } = yield* readExclusions(
-        dependencies,
-        processes,
-        launchPaths._tag === "Success" ? launchPaths.success : [],
-      );
+      const processes = yield* dependencies.inspector.listProcesses();
+      const { excluded, stopBlocked, runtimes } = yield* readExclusions(dependencies, processes);
       // Most processes of the machine run far from every checkout, so a key match drops them
       // before any file read.
       const eligible = processes.filter(
@@ -157,15 +138,12 @@ export const createProcessAssigner = (dependencies: AssignmentDependencies) => {
         (process) => assign(process, coverage, walk),
         { concurrency: 8 },
       );
-      // Without the launch paths, an MCP server of an agent can look like a project command.
-      const blockedBy = (pid: number) =>
-        launchPaths._tag === "Failure" ? UNKNOWN_LAUNCH_PATHS : stopBlocked.get(pid);
       const assigned: AssignedProcess[] = [];
       const unverified = new Set<string>();
       assignments.forEach((assignment, index) => {
         const process = eligible[index];
         if (assignment.kind === "assigned") {
-          const blocked = blockedBy(assignment.entry.process.pid);
+          const blocked = stopBlocked.get(assignment.entry.process.pid);
           assigned.push(
             blocked === undefined
               ? assignment.entry
@@ -180,11 +158,6 @@ export const createProcessAssigner = (dependencies: AssignmentDependencies) => {
           message: `OpenDucktor cannot verify the checkout of ${unverified.size === 1 ? "1 process" : `${unverified.size} processes`}, so the list hides ${unverified.size === 1 ? "it" : "them"}.`,
           nextAction:
             "Check that Git can read the checkouts and that this account can read the processes, then refresh.",
-        });
-      if (launchPaths._tag === "Failure")
-        issues.push({
-          message: `OpenDucktor cannot identify the MCP servers of its agents, so Stop is off in this list. ${launchPaths.failure.message}`,
-          nextAction: "Check the runtime settings, then refresh.",
         });
       return { processes, assigned, unverified, issues, runtimes };
     });

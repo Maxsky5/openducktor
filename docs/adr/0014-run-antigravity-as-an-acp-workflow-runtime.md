@@ -39,7 +39,7 @@ Add Antigravity as the runtime kind `antigravity`. It is an exception to ADR 000
 
 The system prompt extension is not in the public Antigravity documentation. If a release stops advertising it, the runtime start fails with an update action, and Antigravity sessions are unavailable until the user updates.
 
-The managed MCP process starts before `session/new` returns the session ID, so the MCP server names a caller binding instead of the session. The live adapter resolves the binding for each tool call that needs the calling session.
+The runtime connects to the managed MCP server before `session/new` returns the session ID, so the settings of the server name a caller binding instead of the session. The live adapter resolves the binding for each tool call that needs the calling session.
 
 Read-only roles always run in native `default` mode, so Antigravity asks before each action. The adapter refuses edit, delete, and move requests. It approves other requests when the policy mode is `auto` or `bypass-permissions`, so a shell command of a read-only role can still change files.
 

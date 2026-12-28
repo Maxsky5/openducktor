@@ -8,7 +8,6 @@ Electron and the web runner bundle the shared frontend and host from workspace s
 | --- | --- | --- |
 | Electron | Main process, preload, workers, shared chunks | Bun, Node target |
 | Electron | Renderer | Vite |
-| Electron | Standalone MCP sidecar | Bun, compiled executable |
 | Web runner | CLI, workers, shared chunks | Bun, Node target |
 | Web runner | Browser UI | Vite |
 | Web runner | MCP entrypoint | Bun, Node target |
@@ -93,10 +92,10 @@ bun run --filter @openducktor/web build
 bun run scripts/prepare-web-publish-packages.ts 1.0.0-beta.2
 ```
 
-Use the actual release version for the second command. Pack the web workspace with `bun pm pack --ignore-scripts`, install that tarball in an isolated directory, and verify its Node CLI and MCP startup. The isolated package must work without workspace source or workspace dependencies.
+Use the actual release version for the second command. Pack the web workspace with `bun pm pack --ignore-scripts`, install that tarball in an isolated directory, and verify its Node CLI startup. The isolated package must work without workspace source or workspace dependencies.
 
-The local macOS arm64 package check verifies the compiled MCP sidecar and native file search after packaging. The worker bundle tests cover the worker protocol under Node, Bun, and Electron. Windows, Linux, notarization, live agent sessions, and visual browser behavior still need their own platform or runtime checks.
+The local macOS arm64 package check verifies native file search after packaging. The worker bundle tests cover the worker protocol under Node, Bun, and Electron. Windows, Linux, notarization, live agent sessions, and visual browser behavior still need their own platform or runtime checks.
 
 ## Remaining costs
 
-The shared frontend still includes syntax grammars for the supported file viewers, Mermaid diagram modules, and editor extensions. Removing those assets would need a separate decision about supported content. The desktop app also includes the Electron framework and a Bun runtime in its standalone MCP sidecar. Replacing the sidecar runtime would change its launch, signing, and platform contracts.
+The shared frontend still includes syntax grammars for the supported file viewers, Mermaid diagram modules, and editor extensions. Removing those assets would need a separate decision about supported content. The desktop app also includes the Electron framework.

@@ -2,21 +2,15 @@ import type { ToolExecutableSourceCategory } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import type { HostDependencyError, HostValidationError } from "../effect/host-errors";
 
-export const TOOL_DISCOVERY_IDS = [
-  "antigravity",
-  "bun",
-  "claude",
-  "codex",
-  "git",
-  "githubCli",
-  "node",
-  "opencode",
-] as const;
-
-export type ToolDiscoveryId = (typeof TOOL_DISCOVERY_IDS)[number];
-
-export const isToolDiscoveryId = (value: string): value is ToolDiscoveryId =>
-  TOOL_DISCOVERY_IDS.some((toolId) => toolId === value);
+export type ToolDiscoveryId =
+  | "antigravity"
+  | "bun"
+  | "claude"
+  | "codex"
+  | "git"
+  | "githubCli"
+  | "node"
+  | "opencode";
 
 export type ToolDiscoveryDetails = {
   readonly directories?: readonly string[];

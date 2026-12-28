@@ -18,7 +18,6 @@ const readPackageManifest = (manifestPath: string): PackageManifest =>
 // The native process modules of `.github/workflows/build-process-native.yml`.
 const expectedPackageFiles = [
   "dist/cli.js",
-  "dist/openducktor-mcp.js",
   "dist/web-shell/index.html",
   "dist/native/process-native.darwin-arm64.node",
   "dist/native/process-native.darwin-x64.node",
