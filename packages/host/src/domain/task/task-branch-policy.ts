@@ -16,13 +16,6 @@ export const normalizeApprovalTargetBranch = (targetBranch: GitTargetBranch): Gi
   return remote ? { remote, branch } : { branch };
 };
 
-export const publishTargetFromTargetBranch = (
-  targetBranch: GitTargetBranch,
-): GitTargetBranch | undefined => {
-  const normalized = normalizeApprovalTargetBranch(targetBranch);
-  return normalized.remote ? normalized : undefined;
-};
-
 const slugifyTitle = (value: string): string => {
   let slug = "";
   for (const character of value) {

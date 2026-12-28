@@ -77,7 +77,7 @@ export const toAgentSessionResumeError = (
       sessionRef,
       operation,
       message: cause.message,
-      cause: cause.resumeCause ?? cause,
+      cause: cause.cause ?? cause,
     };
     if (cause.nativeOutcome) input.nativeOutcome = cause.nativeOutcome;
     const nextAction = nextActionOverrides[reason];

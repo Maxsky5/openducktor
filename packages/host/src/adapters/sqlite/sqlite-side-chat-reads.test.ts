@@ -268,7 +268,6 @@ describe("reads that separate chats from side chats", () => {
         Effect.gen(function* () {
           const { session } = yield* openSqliteDrizzleConnection({
             databasePath: h.databasePath,
-            configureWal: false,
             config: {
               schema: hostDatabaseSchema,
               logger: { logQuery: (sql, params) => void queries.push({ sql, params }) },

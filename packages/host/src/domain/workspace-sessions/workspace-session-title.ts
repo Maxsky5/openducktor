@@ -15,17 +15,12 @@ import {
 
 export const runtimeTitle = (
   session: Pick<WorkspaceSession, "generatedTitle" | "manualTitle">,
-): string | null => chooseTitle(session.manualTitle, session.generatedTitle);
+): string | null => session.manualTitle?.trim() || session.generatedTitle || null;
 
 /** The title that the host shows for a chat: its runtime title, or "Untitled session". */
 export const displayTitle = (
   session: Pick<WorkspaceSession, "generatedTitle" | "manualTitle">,
 ): string => runtimeTitle(session) ?? "Untitled session";
-
-export const runtimeTitleWithManualTitle = (
-  session: Pick<WorkspaceSession, "generatedTitle">,
-  manualTitle: string | null,
-): string | null => chooseTitle(manualTitle, session.generatedTitle);
 
 /**
  * Plans the runtime rename for a Workspace Session title change.
@@ -50,9 +45,6 @@ export const acceptedMessageInput = (message: AcceptedAgentUserMessage): Accepte
     occurredAt: Date.parse(message.timestamp),
   };
 };
-
-export const buildWorkspaceSessionTitle = (input: AcceptedUserInput): string | null =>
-  shortenWorkspaceSessionTitle(input.text);
 
 type VisiblePart = AgentSessionUserMessagePart | AcceptedAgentUserMessage["parts"][number];
 
@@ -135,9 +127,4 @@ export const shortenWorkspaceSessionTitle = (rawText: string): string | null => 
   const lastSpace = prefix.lastIndexOf(" ");
   if (lastSpace > 0 && text[prefix.length] !== " ") prefix = prefix.slice(0, lastSpace);
   return `${prefix.trimEnd()}…`;
-};
-
-const chooseTitle = (manualTitle: string | null, generatedTitle: string | null): string | null => {
-  const title = manualTitle?.trim() || generatedTitle;
-  return title ? title : null;
 };

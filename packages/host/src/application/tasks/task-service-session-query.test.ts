@@ -115,7 +115,6 @@ describe("single-task session queries", () => {
             const queries: LoggedQuery[] = [];
             const connection = yield* openSqliteDrizzleConnection({
               databasePath: harness.databasePath,
-              configureWal: false,
               config: {
                 schema: hostDatabaseSchema,
                 logger: {

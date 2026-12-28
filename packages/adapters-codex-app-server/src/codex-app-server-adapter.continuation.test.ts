@@ -129,7 +129,7 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
     await expect(adapter.continueInterruptedTurn(continuationInput())).rejects.toMatchObject({
       reason: "identity_mismatch",
       message: cause.message,
-      resumeCause: cause,
+      cause,
     });
     expect(methodsOf(calls)).not.toContain("thread/resume");
     expect(methodsOf(calls)).not.toContain("turn/start");

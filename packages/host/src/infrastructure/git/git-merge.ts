@@ -10,7 +10,12 @@ import {
   runGit,
   runGitAllowFailure,
 } from "./git-command-runner";
-import { getCurrentBranchUnchecked, getStatusUnchecked, listBranchesUnchecked } from "./git-status";
+import {
+  getCurrentBranchUnchecked,
+  getStatusUnchecked,
+  listBranchesUnchecked,
+  nonEmptyLines,
+} from "./git-status";
 
 const gitOperationError = (message: string, operation: string): HostOperationError =>
   new HostOperationError({ message, operation });
@@ -81,10 +86,7 @@ export const suggestedSquashCommitMessage = (
         ),
       );
     }
-    const oldestCommit = revListResult.stdout
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .find(Boolean);
+    const [oldestCommit] = nonEmptyLines(revListResult.stdout);
     if (!oldestCommit) {
       return undefined;
     }
@@ -121,7 +123,7 @@ const finishMergeBranchResult = (
       output,
     };
   });
-const mergeConflictOrError = (
+export const mergeConflictOrError = (
   runner: GitCommandRunner,
   workingDirectory: string,
   commandName: string,
@@ -210,12 +212,7 @@ const mergeBranchWithSquash = (
         ),
       );
     }
-    const mergedOutput =
-      output.length === 0
-        ? commitOutput
-        : commitOutput.length === 0
-          ? output
-          : `${output}\n${commitOutput}`;
+    const mergedOutput = combineOptionalOutput(output, commitOutput);
     return yield* finishMergeBranchResult(
       runner,
       workingDirectory,
@@ -264,12 +261,7 @@ const mergeBranchWithRebase = (
         ),
       );
     }
-    const output =
-      rebaseOutput.length === 0
-        ? fastForwardOutput
-        : fastForwardOutput.length === 0
-          ? rebaseOutput
-          : `${rebaseOutput}\n${fastForwardOutput}`;
+    const output = combineOptionalOutput(rebaseOutput, fastForwardOutput);
     return yield* finishMergeBranchResult(runner, workingDirectory, beforeHead, output, onApplied);
   });
 export const mergeBranch = (
@@ -364,12 +356,10 @@ export const switchBranch = (
 export const isMergeIncluded = (
   runner: GitCommandRunner,
   repoPath: string,
-  sourceBranch: string,
   targetOid: string,
   appliedTargetOid?: string,
 ) =>
   Effect.gen(function* () {
-    yield* requireNonEmptyEffect(sourceBranch, "recorded source branch");
     if (!/^[a-f0-9]{40,64}$/.test(targetOid))
       return yield* gitValidationError(
         "The recovery target has no valid commit. Refresh approval context.",

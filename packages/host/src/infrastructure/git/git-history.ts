@@ -13,6 +13,7 @@ import {
   runGit,
   runGitAllowFailure,
 } from "./git-command-runner";
+import { nonEmptyLines } from "./git-status";
 import { readRebasingBranch } from "./git-upstream";
 
 export const GIT_HISTORY_PAGE_SIZE = 100;
@@ -30,12 +31,6 @@ const REF_KINDS = [
   ["refs/tags/", "tag"],
 ] as const;
 const REF_ORDER = { local: 0, remote: 1, tag: 2 } satisfies Record<GitHistoryRef["kind"], number>;
-
-const splitLines = (output: string): string[] =>
-  output
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter(Boolean);
 
 const resolveTargetTip = (runner: GitCommandRunner, workingDirectory: string, reference: string) =>
   Effect.gen(function* () {
@@ -104,7 +99,7 @@ const confirmUnbornHead = (runner: GitCommandRunner, workingDirectory: string) =
       "--format=%(refname)",
       branchRef,
     ]);
-    const exists = splitLines(refs.stdout).includes(branchRef);
+    const exists = nonEmptyLines(refs.stdout).includes(branchRef);
     if (!refs.ok || exists || refs.stderr.trim()) {
       return yield* Effect.fail(
         unreadableHead(
@@ -125,7 +120,7 @@ const readBoundary = (runner: GitCommandRunner, workingDirectory: string, tips: 
       "--end-of-options",
       ...tips,
     ]);
-    if (result.ok) return splitLines(result.stdout);
+    if (result.ok) return nonEmptyLines(result.stdout);
     // Exit 1 without output means that the commits share no ancestor.
     if (result.exitCode === 1 && !result.stdout.trim() && !result.stderr.trim()) return [];
     return yield* Effect.fail(
@@ -170,9 +165,10 @@ const readSides = (
       ],
       { concurrency: "unbounded" },
     );
-    const current = new Set(splitLines(currentSide));
+    const current = new Set(nonEmptyLines(currentSide));
     const sides = new Map<string, "current" | "target">();
-    for (const oid of splitLines(inRange)) sides.set(oid, current.has(oid) ? "current" : "target");
+    for (const oid of nonEmptyLines(inRange))
+      sides.set(oid, current.has(oid) ? "current" : "target");
     return sides;
   });
 
@@ -207,7 +203,7 @@ const readRefs = (runner: GitCommandRunner, workingDirectory: string) =>
       "refs/tags",
     ]);
     const refsByCommit = new Map<string, GitHistoryRef[]>();
-    for (const line of splitLines(output)) {
+    for (const line of nonEmptyLines(output)) {
       const [object = "", peeled = "", refname = "", head = "", symref = ""] = line.split(FIELD);
       const kind = REF_KINDS.find(([prefix]) => refname.startsWith(prefix));
       if (!kind || symref) continue;
@@ -328,7 +324,7 @@ export const readHistoryPage = (
         shallow: shallow.trim() === "true",
       };
     }
-    const excludedParents = splitLines(
+    const excludedParents = nonEmptyLines(
       // Merge base output holds only object IDs, so no argument can read as an option.
       yield* runGit(runner, workingDirectory, [
         "rev-parse",

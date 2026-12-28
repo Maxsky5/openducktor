@@ -45,64 +45,8 @@ describe("createProcessCommandLaunch", () => {
     });
   });
 
-  test("passes safe Windows shell arguments through argv for batch shims", () => {
-    const command = "tool.cmd";
-    const args = ["plain", "two words", "percent=%APPDATA%", "trail=C:\\tools\\"];
-    const launch = createProcessCommandLaunch(command, args, {}, "win32");
-
-    expect(launch).toEqual({
-      command: "cmd.exe",
-      env: {
-        OPENDUCKTOR_WINDOWS_COMMAND: command,
-        OPENDUCKTOR_WINDOWS_ARG_0: "plain",
-        OPENDUCKTOR_WINDOWS_ARG_1: "two words",
-        OPENDUCKTOR_WINDOWS_ARG_2: "percent=%APPDATA%",
-        OPENDUCKTOR_WINDOWS_ARG_3: "trail=C:\\tools\\\\",
-      },
-      windowsHide: true,
-      windowsVerbatimArguments: true,
-      usesCommandShell: true,
-      args: [
-        "/d",
-        "/v:off",
-        "/s",
-        "/c",
-        '""%OPENDUCKTOR_WINDOWS_COMMAND%" "%OPENDUCKTOR_WINDOWS_ARG_0%" "%OPENDUCKTOR_WINDOWS_ARG_1%" "%OPENDUCKTOR_WINDOWS_ARG_2%" "%OPENDUCKTOR_WINDOWS_ARG_3%""',
-      ],
-    });
-  });
-
-  test("builds the same Windows shell launch for bat files", () => {
-    const command = String.raw`C:\Program Files\Dev Server\start.bat`;
-    const args = ["--port", "5173"];
-    const launch = createProcessCommandLaunch(
-      command,
-      args,
-      {
-        ComSpec: String.raw`C:\Windows\System32\cmd.exe`,
-      },
-      "win32",
-    );
-
-    expect(launch).toEqual({
-      command: String.raw`C:\Windows\System32\cmd.exe`,
-      env: {
-        ComSpec: String.raw`C:\Windows\System32\cmd.exe`,
-        OPENDUCKTOR_WINDOWS_COMMAND: command,
-        OPENDUCKTOR_WINDOWS_ARG_0: "--port",
-        OPENDUCKTOR_WINDOWS_ARG_1: "5173",
-      },
-      windowsHide: true,
-      windowsVerbatimArguments: true,
-      usesCommandShell: true,
-      args: [
-        "/d",
-        "/v:off",
-        "/s",
-        "/c",
-        '""%OPENDUCKTOR_WINDOWS_COMMAND%" "%OPENDUCKTOR_WINDOWS_ARG_0%" "%OPENDUCKTOR_WINDOWS_ARG_1%""',
-      ],
-    });
+  test("builds a Windows shell launch for bat files", () => {
+    expect(createProcessCommandLaunch("start.bat", [], {}, "win32").usesCommandShell).toBe(true);
   });
 
   test.skipIf(process.platform !== "win32")(

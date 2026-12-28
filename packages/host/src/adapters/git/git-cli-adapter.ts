@@ -55,18 +55,16 @@ import {
   abortConflict,
   commitAll,
   pullBranch,
-  pushBranch,
   rebaseAbort,
   rebaseBranch,
-  resolveFetchRemotes,
-} from "../../infrastructure/git/git-sync";
+} from "../../infrastructure/git/git-branch-sync";
+import { pushBranch, resolveFetchRemotes } from "../../infrastructure/git/git-remote-sync";
 import {
   createWorktree,
   deleteLocalBranch,
   removeWorktree,
   restoreDeletedBranch,
 } from "../../infrastructure/git/git-worktree";
-import { renameCheckedOutBranch } from "../../infrastructure/git/git-branch-rename";
 import { configureBranchUpstream } from "../../infrastructure/git/git-branch-upstream";
 import { deleteOwnedReference } from "../../infrastructure/git/git-refs";
 import { buildWorktreeStatusData } from "../../infrastructure/git/git-worktree-status";
@@ -361,9 +359,6 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
     removeWorktree(repoPath, worktreePath, force) {
       return removeWorktree(runner, repoPath, worktreePath, force);
     },
-    renameCheckedOutBranch(workingDirectory, expectedBranch, branch) {
-      return renameCheckedOutBranch(runner, workingDirectory, expectedBranch, branch);
-    },
     deleteLocalBranch(repoPath, branch, force, onDeleting) {
       return deleteLocalBranch(runner, repoPath, branch, force, onDeleting);
     },
@@ -379,8 +374,8 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
     suggestedSquashCommitMessage(workingDirectory, sourceBranch, targetBranch) {
       return suggestedSquashCommitMessage(runner, workingDirectory, sourceBranch, targetBranch);
     },
-    isMergeIncluded(repoPath, sourceBranch, targetOid, appliedTargetOid) {
-      return isMergeIncluded(runner, repoPath, sourceBranch, targetOid, appliedTargetOid);
+    isMergeIncluded(repoPath, targetOid, appliedTargetOid) {
+      return isMergeIncluded(runner, repoPath, targetOid, appliedTargetOid);
     },
     mergeBranch(workingDirectory, request) {
       return mergeBranch(runner, workingDirectory, request);

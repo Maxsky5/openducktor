@@ -37,10 +37,7 @@ const remoteNameFromTrackingRef = (targetRef: string): string | undefined => {
   return remainder && slash >= 0 ? remainder.slice(0, slash) : undefined;
 };
 const isNonFastForwardPushRejection = (output: string): boolean =>
-  output
-    .split(/\r?\n/)
-    .some((line) => line.includes("[rejected]") && line.includes("non-fast-forward")) ||
-  (output.includes("rejected") && output.includes("non-fast-forward"));
+  output.includes("rejected") && output.includes("non-fast-forward");
 const resolvePushTrackingSyncRefs = (
   runner: GitCommandRunner,
   workingDirectory: string,
@@ -117,81 +114,35 @@ const listRemoteNames = (runner: GitCommandRunner, workingDirectory: string) =>
     }
     return new Set(nonEmptyLines(result.stdout));
   });
-const pushUniqueRemote = (remotes: string[], seen: Set<string>, remote: string): void => {
-  if (!seen.has(remote)) {
-    seen.add(remote);
-    remotes.push(remote);
-  }
-};
-const pushFallbackRemoteForBranch = (
-  runner: GitCommandRunner,
-  workingDirectory: string,
-  branchName: string,
-  remotes: string[],
-  seen: Set<string>,
-) =>
-  Effect.gen(function* () {
-    const fallbackRemoteRef = yield* resolveFallbackRemoteRefForBranch(
-      runner,
-      workingDirectory,
-      branchName,
-    );
-    if (!fallbackRemoteRef) {
-      return false;
-    }
-    const remote = remoteNameFromTrackingRef(fallbackRemoteRef);
-    if (!remote) {
-      return false;
-    }
-    pushUniqueRemote(remotes, seen, remote);
-    return true;
-  });
+/** The upstream remote of the current branch, or the remote that has a branch of this name. */
 const resolveCurrentBranchFetchRemote = (
   runner: GitCommandRunner,
   workingDirectory: string,
   currentBranchName: string | undefined,
   availableRemotes: Set<string>,
-  remotes: string[],
-  seen: Set<string>,
 ) =>
   Effect.gen(function* () {
+    if (!currentBranchName) return undefined;
     const upstreamTarget = yield* resolveUpstreamTargetConfigForBranch(
       runner,
       workingDirectory,
       currentBranchName,
     );
-    if (upstreamTarget) {
-      if (upstreamTarget.remote !== ".") {
-        if (!availableRemotes.has(upstreamTarget.remote)) {
-          return yield* Effect.fail(
-            gitValidationError(
-              `Cannot refresh changes because the current branch upstream uses unknown remote \`${upstreamTarget.remote}\``,
-              "remote",
-            ),
-          );
-        }
-        pushUniqueRemote(remotes, seen, upstreamTarget.remote);
-        return true;
+    if (upstreamTarget && upstreamTarget.remote !== ".") {
+      if (!availableRemotes.has(upstreamTarget.remote)) {
+        return yield* gitValidationError(
+          `Cannot refresh changes because the current branch upstream uses unknown remote \`${upstreamTarget.remote}\``,
+          "remote",
+        );
       }
-      return currentBranchName
-        ? yield* pushFallbackRemoteForBranch(
-            runner,
-            workingDirectory,
-            currentBranchName,
-            remotes,
-            seen,
-          )
-        : false;
+      return upstreamTarget.remote;
     }
-    return currentBranchName
-      ? yield* pushFallbackRemoteForBranch(
-          runner,
-          workingDirectory,
-          currentBranchName,
-          remotes,
-          seen,
-        )
-      : false;
+    const fallbackRemoteRef = yield* resolveFallbackRemoteRefForBranch(
+      runner,
+      workingDirectory,
+      currentBranchName,
+    );
+    return fallbackRemoteRef ? remoteNameFromTrackingRef(fallbackRemoteRef) : undefined;
   });
 const resolveTargetRemoteName = (
   targetBranch: string,
@@ -201,13 +152,8 @@ const resolveTargetRemoteName = (
     return undefined;
   }
   if (targetBranch.startsWith("refs/remotes/")) {
-    const remainder = targetBranch.slice("refs/remotes/".length);
-    const slash = remainder.indexOf("/");
-    if (slash < 0) {
-      return undefined;
-    }
-    const remote = remainder.slice(0, slash);
-    if (availableRemotes.has(remote)) {
+    const remote = remoteNameFromTrackingRef(targetBranch);
+    if (remote === undefined || availableRemotes.has(remote)) {
       return remote;
     }
     throw gitValidationError(
@@ -235,17 +181,13 @@ export const resolveFetchRemotes = (
     const target = yield* requireNonEmptyEffect(targetBranch, "target branch");
     const currentBranch = yield* getCurrentBranchUnchecked(runner, workingDirectory);
     const availableRemotes = yield* listRemoteNames(runner, workingDirectory);
-    const remotes: string[] = [];
-    const seen = new Set<string>();
-    const hasCurrentBranchRemote = yield* resolveCurrentBranchFetchRemote(
+    const currentRemote = yield* resolveCurrentBranchFetchRemote(
       runner,
       workingDirectory,
       currentBranch.name,
       availableRemotes,
-      remotes,
-      seen,
     );
-    if (target === upstreamTargetBranch && !hasCurrentBranchRemote && availableRemotes.size > 0) {
+    if (target === upstreamTargetBranch && !currentRemote && availableRemotes.size > 0) {
       return yield* Effect.fail(
         gitValidationError(
           "Cannot refresh changes because compare target `@{upstream}` requires an upstream remote for the current branch",
@@ -260,10 +202,7 @@ export const resolveFetchRemotes = (
           ? cause
           : gitOperationError(String(cause), "git.resolve-target-remote"),
     });
-    if (targetRemote) {
-      pushUniqueRemote(remotes, seen, targetRemote);
-    }
-    return remotes;
+    return [...new Set([currentRemote, targetRemote])].filter((remote) => remote !== undefined);
   });
 export const pushBranch = (
   runner: GitCommandRunner,

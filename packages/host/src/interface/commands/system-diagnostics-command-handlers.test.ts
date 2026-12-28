@@ -1,4 +1,7 @@
-import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import {
+  createTestHostCommandRouter,
+  invokeHostCommand,
+} from "../../test-support/invoke-host-command";
 import { describe, expect, mock, test } from "bun:test";
 import type { GitCheck, PathCheck, TaskStoreCheck, WorkspaceRef } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -6,18 +9,10 @@ import type {
   SystemDiagnosticsService,
   TaskStoreDiagnosticsService,
 } from "../../application/diagnostics/system-diagnostics-service";
-import {
-  type CreateHostCommandRouterInput,
-  createEffectHostCommandRouter,
-  toPromiseHostCommandRouter,
-} from "../router/host-command-router";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 import { createSystemDiagnosticsCommandHandlers } from "./system-diagnostics-command-handlers";
 import { createTaskStoreCheckCommandHandlers } from "./task-store-check-command-handlers";
-
-const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 const pathCheckResult = { ok: true, error: null } satisfies PathCheck;
 const gitCheckResult = {
@@ -55,7 +50,7 @@ const diagnosticsHandlers = (diagnostics: ReturnType<typeof createDiagnosticsSer
 describe("createSystemDiagnosticsCommandHandlers", () => {
   test("routes diagnostics commands to the service", async () => {
     const diagnostics = createDiagnosticsService();
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: diagnosticsHandlers(diagnostics),
     });
     await expect(
@@ -73,7 +68,7 @@ describe("createSystemDiagnosticsCommandHandlers", () => {
   });
   test("requires a workspace for workspace-scoped diagnostics", async () => {
     const diagnostics = createDiagnosticsService();
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: diagnosticsHandlers(diagnostics),
     });
     await expect(invokeHostCommand(router, "task_store_check", {})).rejects.toThrow(

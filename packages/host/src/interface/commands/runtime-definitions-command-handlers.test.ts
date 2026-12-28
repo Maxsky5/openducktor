@@ -1,17 +1,11 @@
-import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import {
+  createTestHostCommandRouter,
+  invokeHostCommand,
+} from "../../test-support/invoke-host-command";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import type { RuntimeDefinitionsService } from "../../application/runtimes/runtime-definitions-service";
-import {
-  type CreateHostCommandRouterInput,
-  createEffectHostCommandRouter,
-  toPromiseHostCommandRouter,
-} from "../router/host-command-router";
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 import { createRuntimeDefinitionsCommandHandlers } from "./runtime-definitions-command-handlers";
-
-const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 describe("createRuntimeDefinitionsCommandHandlers", () => {
   test.each([undefined, {}])("lists runtime definitions with args %p", async (args) => {
@@ -20,7 +14,7 @@ describe("createRuntimeDefinitionsCommandHandlers", () => {
         return [RUNTIME_DESCRIPTORS_BY_KIND.opencode];
       },
     };
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createRuntimeDefinitionsCommandHandlers(service),
     });
     await expect(
@@ -28,7 +22,7 @@ describe("createRuntimeDefinitionsCommandHandlers", () => {
     ).resolves.toMatchObject([{ kind: "opencode" }]);
   });
   describe("invalid arguments", () => {
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createRuntimeDefinitionsCommandHandlers({
         listRuntimeDefinitions() {
           throw new Error("should not call runtime definitions service");

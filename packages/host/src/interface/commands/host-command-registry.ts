@@ -1,11 +1,11 @@
 import { HOST_COMMAND_NAMES, type HostCommandName } from "@openducktor/contracts";
 import { HostValidationError } from "../../effect/host-errors";
 
-export { HOST_COMMAND_NAMES, type HostCommandName };
+export type { HostCommandName };
 
 const hostCommandNameSet = new Set<string>(HOST_COMMAND_NAMES);
 
-export const isHostCommandName = (value: string): value is HostCommandName =>
+const isHostCommandName = (value: string): value is HostCommandName =>
   hostCommandNameSet.has(value);
 
 export const parseHostCommandName = (value: string): HostCommandName => {

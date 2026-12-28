@@ -182,17 +182,16 @@ describe("createGitCliAdapter", () => {
           " M src/unstaged.ts",
           "A  src/staged.ts",
           "?? src/new.ts",
-          "!! dist/ignored.js",
           "UU src/conflict.ts",
           "AA src/add-add-conflict.ts",
-        ].join("\n"),
+          "",
+        ].join("\0"),
       }),
     });
     await expect(Effect.runPromise(git.getStatus("/repo"))).resolves.toEqual([
       { path: "src/unstaged.ts", status: "modified", staged: false },
       { path: "src/staged.ts", status: "added", staged: true },
       { path: "src/new.ts", status: "untracked", staged: false },
-      { path: "dist/ignored.js", status: "ignored", staged: false },
       { path: "src/conflict.ts", status: "unmerged", staged: true },
       { path: "src/add-add-conflict.ts", status: "unmerged", staged: true },
     ]);
@@ -356,7 +355,7 @@ describe("createGitCliAdapter", () => {
         "branch --show-current": "feature/electron\n",
         "rev-parse HEAD": "abc123\n",
         "for-each-ref --format=%(refname) refs/remotes": "",
-        "status --porcelain=v1 -z --untracked-files=all --find-renames": " M src/main.ts\n",
+        "status --porcelain=v1 -z --untracked-files=all --find-renames": " M src/main.ts\0",
         "merge-base --end-of-options origin/main HEAD": "base123\n",
         "diff --numstat -z --end-of-options base123": "2\t0\tsrc/main.ts\x00",
         "diff --src-prefix=a/ --dst-prefix=b/ --end-of-options base123": fullDiff,
@@ -682,10 +681,7 @@ describe("createGitCliAdapter", () => {
           stdout:
             {
               "branch --show-current": "feature/electron\n",
-              "rev-parse HEAD":
-                calls.filter((call) => call === "rev-parse HEAD").length <= 2
-                  ? "before\n"
-                  : "after\n",
+              "rev-parse HEAD": "before\n",
               "config --get branch.feature/electron.remote": "origin\n",
               "config --get branch.feature/electron.merge": "refs/heads/feature/electron\n",
               "for-each-ref --format=%(upstream) refs/heads/feature/electron":
@@ -734,7 +730,7 @@ describe("createGitCliAdapter", () => {
               "for-each-ref --format=%(upstream) refs/heads/feature/electron":
                 "refs/remotes/origin/main\n",
               "status --porcelain=v1 -z --untracked-files=all --find-renames": rebaseFailed
-                ? "UU src/main.ts\n"
+                ? "UU src/main.ts\0"
                 : "",
               "fetch --prune -- origin +refs/heads/main:refs/remotes/origin/main":
                 "Fetched origin\n",
@@ -960,7 +956,7 @@ describe("createGitCliAdapter", () => {
               "for-each-ref --format=%(if)%(HEAD)%(then)1%(else)0%(end)%00%(refname:short)%00%(refname)%00%(worktreepath)%00%(symref)%00 refs/heads refs/remotes":
                 "1\0main\0refs/heads/main\0/repo\0\n0\0odt/task-1\0refs/heads/odt/task-1\0\0\n",
               "status --porcelain=v1 -z --untracked-files=all --find-renames": mergeFailed
-                ? "UU src/main.ts\n"
+                ? "UU src/main.ts\0"
                 : "",
               "switch --end-of-options main": "",
               "branch --show-current": "main\n",
@@ -1008,7 +1004,7 @@ describe("createGitCliAdapter", () => {
               "branch --show-current": "feature/electron\n",
               "rev-parse HEAD": "abc123\n",
               "status --porcelain=v1 -z --untracked-files=all --find-renames": rebaseFailed
-                ? "AA src/main.ts\n"
+                ? "AA src/main.ts\0"
                 : "",
             }[command] ?? "",
           stderr: "",

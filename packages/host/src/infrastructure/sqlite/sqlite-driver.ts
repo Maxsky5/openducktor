@@ -8,10 +8,8 @@ import {
   toHostOperationError,
 } from "../../effect/host-errors";
 import {
-  sqliteRowSchema,
   sqliteRunResultSchema,
   sqliteValueRowSchema,
-  type SqliteRow,
   type SqliteRunResult,
   type SqliteValue,
   type SqliteValueRow,
@@ -19,12 +17,10 @@ import {
 
 export type { SqliteValue, SqliteValueRow } from "./sqlite-driver-values";
 
-export type SqliteDriverRuntime = "bun" | "node";
+type SqliteDriverRuntime = "bun" | "node";
 
 export type SqliteStatement = {
-  all(...params: SqliteValue[]): Effect.Effect<SqliteRow[], HostOperationErrorAggregate>;
   close(): Effect.Effect<void, HostOperationErrorAggregate>;
-  get(...params: SqliteValue[]): Effect.Effect<SqliteRow | null, HostOperationErrorAggregate>;
   run(...params: SqliteValue[]): Effect.Effect<SqliteRunResult, HostOperationErrorAggregate>;
   values(...params: SqliteValue[]): Effect.Effect<SqliteValueRow[], HostOperationErrorAggregate>;
 };
@@ -46,13 +42,9 @@ type NodeSqliteStatement = ReturnType<NodeSqliteDatabase["prepare"]>;
 
 type NodeSqliteModule = typeof import("node:sqlite");
 
-const bunSqliteModuleSpecifier = "bun:sqlite";
-const nodeSqliteModuleSpecifier = "node:sqlite";
-const sqliteRowsSchema = z.compile(z.array(sqliteRowSchema));
-const optionalSqliteRowSchema = z.compile(sqliteRowSchema.nullish());
 const sqliteValueRowsSchema = z.compile(z.array(sqliteValueRowSchema));
 
-export const currentSqliteDriverRuntime = (): SqliteDriverRuntime =>
+const currentSqliteDriverRuntime = (): SqliteDriverRuntime =>
   "Bun" in globalThis ? "bun" : "node";
 
 export const openSqliteDatabase = (
@@ -64,51 +56,26 @@ export const openSqliteDatabase = (
     ? openBunSqliteDatabase(databasePath, options.readonly ?? false)
     : openNodeSqliteDatabase(databasePath, options.readonly ?? false);
 
-const unsupportedSqliteResult = (operation: string, cause: z.ZodError): HostOperationError =>
-  new HostOperationError({
-    operation,
-    message: "SQLite returned an unsupported result.",
-    cause,
-  });
-
-const parseOptionalSqliteRow = (
+const parseSqliteResult = <Result>(
   operation: string,
-  result: z.ZodSafeParseResult<SqliteRow | null | undefined>,
-): Effect.Effect<SqliteRow | null, HostOperationError> => {
-  if (!result.success) return Effect.fail(unsupportedSqliteResult(operation, result.error));
-  return Effect.succeed(result.data ?? null);
-};
-
-const parseSqliteRows = (
-  operation: string,
-  result: z.ZodSafeParseResult<SqliteRow[]>,
-): Effect.Effect<SqliteRow[], HostOperationError> =>
+  result: z.ZodSafeParseResult<Result>,
+): Effect.Effect<Result, HostOperationError> =>
   result.success
     ? Effect.succeed(result.data)
-    : Effect.fail(unsupportedSqliteResult(operation, result.error));
-
-const parseSqliteValueRows = (
-  operation: string,
-  result: z.ZodSafeParseResult<SqliteValueRow[]>,
-): Effect.Effect<SqliteValueRow[], HostOperationError> =>
-  result.success
-    ? Effect.succeed(result.data)
-    : Effect.fail(unsupportedSqliteResult(operation, result.error));
-
-const parseSqliteRunResult = (
-  operation: string,
-  result: z.ZodSafeParseResult<SqliteRunResult>,
-): Effect.Effect<SqliteRunResult, HostOperationError> =>
-  result.success
-    ? Effect.succeed(result.data)
-    : Effect.fail(unsupportedSqliteResult(operation, result.error));
+    : Effect.fail(
+        new HostOperationError({
+          operation,
+          message: "SQLite returned an unsupported result.",
+          cause: result.error,
+        }),
+      );
 
 const loadBunSqliteModule = (): Effect.Effect<BunSqliteModule, HostOperationErrorAggregate> =>
   Effect.tryPromise({
     try: () => import("bun:sqlite"),
     catch: (cause) =>
       toHostOperationError(cause, "sqlite.importRuntimeModule", {
-        specifier: bunSqliteModuleSpecifier,
+        specifier: "bun:sqlite",
       }),
   });
 
@@ -117,7 +84,7 @@ const loadNodeSqliteModule = (): Effect.Effect<NodeSqliteModule, HostOperationEr
     try: () => import("node:sqlite"),
     catch: (cause) =>
       toHostOperationError(cause, "sqlite.importRuntimeModule", {
-        specifier: nodeSqliteModuleSpecifier,
+        specifier: "node:sqlite",
       }),
   });
 
@@ -175,54 +142,27 @@ const runSqliteOperation = <A>(
   });
 
 const adaptBunStatement = (statement: BunSqliteStatement): SqliteStatement => ({
-  all: (...params) =>
-    runSqliteOperation("sqlite.bunStatement.all", () => statement.all(...params)).pipe(
-      Effect.flatMap((value) =>
-        parseSqliteRows("sqlite.bunStatement.all", sqliteRowsSchema.safeParse(value)),
-      ),
-    ),
   close: () => runSqliteOperation("sqlite.bunStatement.finalize", () => statement.finalize()),
-  get: (...params) =>
-    runSqliteOperation("sqlite.bunStatement.get", () => statement.get(...params)).pipe(
-      Effect.flatMap((value) =>
-        parseOptionalSqliteRow("sqlite.bunStatement.get", optionalSqliteRowSchema.safeParse(value)),
-      ),
-    ),
   run: (...params) =>
     runSqliteOperation("sqlite.bunStatement.run", () => statement.run(...params)).pipe(
       Effect.flatMap((value) =>
-        parseSqliteRunResult("sqlite.bunStatement.run", sqliteRunResultSchema.safeParse(value)),
+        parseSqliteResult("sqlite.bunStatement.run", sqliteRunResultSchema.safeParse(value)),
       ),
     ),
   values: (...params) =>
     runSqliteOperation("sqlite.bunStatement.values", () => statement.values(...params)).pipe(
       Effect.flatMap((value) =>
-        parseSqliteValueRows("sqlite.bunStatement.values", sqliteValueRowsSchema.safeParse(value)),
+        parseSqliteResult("sqlite.bunStatement.values", sqliteValueRowsSchema.safeParse(value)),
       ),
     ),
 });
 
 const adaptNodeStatement = (statement: NodeSqliteStatement): SqliteStatement => ({
-  all: (...params) =>
-    runSqliteOperation("sqlite.nodeStatement.all", () => statement.all(...params)).pipe(
-      Effect.flatMap((value) =>
-        parseSqliteRows("sqlite.nodeStatement.all", sqliteRowsSchema.safeParse(value)),
-      ),
-    ),
   close: () => Effect.void,
-  get: (...params) =>
-    runSqliteOperation("sqlite.nodeStatement.get", () => statement.get(...params)).pipe(
-      Effect.flatMap((value) =>
-        parseOptionalSqliteRow(
-          "sqlite.nodeStatement.get",
-          optionalSqliteRowSchema.safeParse(value),
-        ),
-      ),
-    ),
   run: (...params) =>
     runSqliteOperation("sqlite.nodeStatement.run", () => statement.run(...params)).pipe(
       Effect.flatMap((value) =>
-        parseSqliteRunResult("sqlite.nodeStatement.run", sqliteRunResultSchema.safeParse(value)),
+        parseSqliteResult("sqlite.nodeStatement.run", sqliteRunResultSchema.safeParse(value)),
       ),
     ),
   values: (...params) =>
@@ -235,7 +175,7 @@ const adaptNodeStatement = (statement: NodeSqliteStatement): SqliteStatement => 
       }
     }).pipe(
       Effect.flatMap((value) =>
-        parseSqliteValueRows("sqlite.nodeStatement.values", sqliteValueRowsSchema.safeParse(value)),
+        parseSqliteResult("sqlite.nodeStatement.values", sqliteValueRowsSchema.safeParse(value)),
       ),
     ),
 });

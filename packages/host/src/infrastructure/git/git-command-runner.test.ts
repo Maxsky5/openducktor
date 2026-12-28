@@ -39,7 +39,6 @@ describe("createDefaultGitRunner", () => {
     await withFakeGitCommand(async (root, command) => {
       const runner = createDefaultGitRunner(() => process.env, {
         command,
-        platform: process.platform,
       });
 
       await expect(Effect.runPromise(runner(root, ["one", "two words"]))).resolves.toMatchObject({
@@ -56,7 +55,6 @@ describe("createDefaultGitRunner", () => {
     await withFakeGitCommand(async (root, command) => {
       let resolveCount = 0;
       const runner = createDefaultGitRunner(() => process.env, {
-        platform: process.platform,
         resolveCommand: () =>
           Effect.sync(() => {
             resolveCount += 1;

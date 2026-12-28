@@ -4,7 +4,6 @@ import {
   canonicalTargetBranch,
   ensureCleanTaskWorktree,
   normalizeApprovalTargetBranch,
-  publishTargetFromTargetBranch,
 } from "../../../domain/task";
 import { requireCheckout } from "../../../domain/workspace-checkout";
 import { HostValidationError } from "../../../effect/host-errors";
@@ -36,7 +35,7 @@ export const loadLiveApprovalPreparation = (
       Effect.gen(function* () {
         const liveTarget = yield* loadTaskTargetBranch(repoConfig, { repoPath, task: current });
         const targetBranch = normalizeApprovalTargetBranch(liveTarget.branch);
-        const publishTarget = publishTargetFromTargetBranch(liveTarget.branch);
+        const publishTarget = targetBranch.remote ? targetBranch : undefined;
         return { targetBranch, publishTarget, targetRef: canonicalTargetBranch(targetBranch) };
       }),
     );

@@ -36,7 +36,7 @@ export const completeTaskPublication = (
       );
     const verifyMerge = (sourceOid: string) =>
       git
-        .isMergeIncluded(repoPath, merge.sourceBranch, sourceOid, appliedTargetOid)
+        .isMergeIncluded(repoPath, sourceOid, appliedTargetOid)
         .pipe(
           Effect.flatMap((included) =>
             included

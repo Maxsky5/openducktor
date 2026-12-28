@@ -1,6 +1,6 @@
 import type { TaskApprovalContext } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { normalizeApprovalTargetBranch, publishTargetFromTargetBranch } from "../../../domain/task";
+import { normalizeApprovalTargetBranch } from "../../../domain/task";
 import { loadDefaultMergeMethod } from "../support/task-workflow-helpers";
 import { requireApprovalAvailable } from "../support/task-workflow-events";
 import { findMergedCloseTarget } from "../support/task-worktree-cleanup";
@@ -53,7 +53,7 @@ export const createTaskApprovalContextUseCase = ({
           taskStatus: current.status,
           sourceBranch: directMerge.sourceBranch,
           targetBranch,
-          publishTarget: publishTargetFromTargetBranch(targetBranch),
+          publishTarget: targetBranch.remote ? targetBranch : undefined,
           defaultMergeMethod,
           hasUncommittedChanges: false,
           uncommittedFileCount: 0,

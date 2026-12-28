@@ -157,7 +157,9 @@ test("refuses a socket without the renderer origin, loopback host, token, or rou
 
 test("answers an authorized socket and disposes its task subscription on stop", async () => {
   const hostSubscriptionId = crypto.randomUUID();
+  const epoch = crypto.randomUUID();
   const taskEvents = createTaskEventStream({
+    epochFactory: () => epoch,
     reporter: { report: () => {} },
     subscriptionIdFactory: () => hostSubscriptionId,
   });
@@ -200,7 +202,7 @@ test("answers an authorized socket and disposes its task subscription on stop", 
     gaps: [],
   });
 
-  const cursor = taskEvents.cursor();
+  const cursor = { epoch, sequence: 0 };
   const subscribed = receiveResult(1, taskEventLeaseSchema);
   socket.send(
     encodeHostChannelFrame({

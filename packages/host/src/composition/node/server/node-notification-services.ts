@@ -53,8 +53,7 @@ export const createNodeNotificationServices = (
       });
       service = notifications;
       const unsubscribe = eventBus.subscribe("openducktor://workspace-session-updated", (event) => {
-        if (event.channel === "openducktor://workspace-session-updated")
-          notifications.acceptWorkspaceSession(event.payload.workspaceId, event.payload.session);
+        notifications.acceptWorkspaceSession(event.payload.workspaceId, event.payload.session);
       });
       return {
         ...notifications,

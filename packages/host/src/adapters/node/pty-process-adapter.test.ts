@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { access } from "node:fs/promises";
-import { assertTerminalPtyConformance } from "../../testing/terminal-pty-conformance";
 import { Effect } from "effect";
 import { PTY_OUTPUT_WINDOW_MS } from "./pty-output-coalescer";
 import { createNodePtyPort } from "./pty-process-adapter";
@@ -343,17 +342,13 @@ describe("createNodePtyPort", () => {
     expect(await Effect.runPromise(handle.hasChildProcesses())).toBe(true);
     await Effect.runPromise(handle.terminate());
     expect(output).toEqual([[1, 2]]);
+    expect(eventOrder).toEqual(["output", "exit"]);
     expect(exits).toEqual([{ exitCode: 0, signal: "15" }]);
     expect(calls).toContain("write:A");
     expect(calls).toContain("resize:120x40");
     expect(calls).toContain("pause");
     expect(calls).toContain("resume");
     expect(calls).toContain("inspect-tree:42");
-    assertTerminalPtyConformance({
-      output,
-      eventOrder,
-      operations: calls,
-    });
     expect(calls).toContain("terminate-tree:42:/bin/zsh -l");
   });
 

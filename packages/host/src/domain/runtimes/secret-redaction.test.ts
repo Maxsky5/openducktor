@@ -106,9 +106,9 @@ describe("secret-redaction", () => {
     if (redactedResume instanceof InterruptedTurnResumeError) {
       expect(redactedResume.reason).toBe("continuation_failed");
       expect(redactedResume.nativeOutcome).toBe("refused");
-      expect(
-        redactedResume.resumeCause instanceof Error ? redactedResume.resumeCause.message : "",
-      ).toBe("token [REDACTED]");
+      expect(redactedResume.cause instanceof Error ? redactedResume.cause.message : "").toBe(
+        "token [REDACTED]",
+      );
     }
   });
 });

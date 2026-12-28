@@ -31,7 +31,7 @@ import {
 import { Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
-import { runtimeTitleWithManualTitle } from "../../domain/workspace-sessions/workspace-session-title";
+import { runtimeTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
@@ -191,7 +191,7 @@ export const createWorkspaceSessionService = (
                   message: "Restore this Workspace Session before renaming it.",
                   field: "sessionId",
                 });
-              const nextTitle = runtimeTitleWithManualTitle(session, input.manualTitle);
+              const nextTitle = runtimeTitle({ ...session, manualTitle: input.manualTitle });
               if (session.externalSessionId !== null && nextTitle === null) {
                 return yield* new HostValidationError({
                   message:

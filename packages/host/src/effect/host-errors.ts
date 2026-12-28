@@ -1,4 +1,8 @@
-import { runtimeOperationFailureSchema, type HostErrorResponse } from "@openducktor/contracts";
+import {
+  runtimeOperationFailureSchema,
+  type HostErrorResponse,
+  type RuntimeOperationFailure,
+} from "@openducktor/contracts";
 import { Cause, Data, Option } from "effect";
 import { z } from "zod";
 
@@ -285,14 +289,8 @@ export function toHostOperationError<Details extends object>(
   operation: string,
   details?: HostErrorDetails<Details>,
 ): HostOperationError<Details> | HostOperationErrorAggregate {
-  if (isHostError(cause)) {
-    if (cause instanceof HostOperationError) {
-      return cause;
-    }
-    if (details === undefined) {
-      return new HostOperationError({ operation, message: cause.message, cause });
-    }
-    return new HostOperationError({ operation, message: cause.message, cause, details });
+  if (cause instanceof HostOperationError) {
+    return cause;
   }
 
   const message = errorMessage(cause);
@@ -319,12 +317,7 @@ export const causeToHostBoundaryError = <Failure>(
 
 export const readRuntimeOperationFailure = (
   cause: unknown,
-):
-  | {
-      kind: "runtime_operation";
-      runtimeOperationFailure: import("@openducktor/contracts").RuntimeOperationFailure;
-    }
-  | undefined => {
+): { kind: "runtime_operation"; runtimeOperationFailure: RuntimeOperationFailure } | undefined => {
   const parsed = z
     .object({
       failure: z.object({

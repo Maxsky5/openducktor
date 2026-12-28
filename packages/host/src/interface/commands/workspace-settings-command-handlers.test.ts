@@ -1,4 +1,7 @@
-import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import {
+  createTestHostCommandRouter,
+  invokeHostCommand,
+} from "../../test-support/invoke-host-command";
 import { createHostRuntimeServiceTestDouble } from "../../test-support/host-runtime-service-test-double";
 import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
 import {
@@ -8,36 +11,28 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { HostRuntimeService } from "../../application/runtimes/host-runtime-service";
-import {
-  type CreateHostCommandRouterInput,
-  createEffectHostCommandRouter,
-  toPromiseHostCommandRouter,
-} from "../router/host-command-router";
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 import { createWorkspaceSettingsCommandHandlers } from "./workspace-settings-command-handlers";
 
-const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
+const settingsSnapshot = settingsSnapshotSchema.parse({
+  theme: "light",
+  git: DEFAULT_GLOBAL_GIT_CONFIG,
+  appearance: { sidebarSessionGrouping: "none" },
+  workspaces: {},
+  globalPromptOverrides: {},
+  globalPromptAppends: {},
+});
 
 describe("createWorkspaceSettingsCommandHandlers", () => {
   test("validates sidebar grouping before dispatch and returns the saved mode", async () => {
-    const snapshot = settingsSnapshotSchema.parse({
-      theme: "light",
-      git: DEFAULT_GLOBAL_GIT_CONFIG,
-      appearance: { sidebarSessionGrouping: "none" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
-    });
     const calls: SidebarSessionGrouping[] = [];
     const service = createWorkspaceSettingsServiceTestDouble({
       updateSidebarSessionGrouping(grouping) {
         calls.push(grouping);
-        return Effect.succeed(snapshot.appearance.sidebarSessionGrouping);
+        return Effect.succeed(settingsSnapshot.appearance.sidebarSessionGrouping);
       },
     });
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createWorkspaceSettingsCommandHandlers(
         service,
         createHostRuntimeServiceTestDouble(),
@@ -47,7 +42,7 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
       await invokeHostCommand(router, "workspace_update_sidebar_session_grouping", {
         grouping: "none",
       }),
-    ).toEqual(snapshot.appearance.sidebarSessionGrouping);
+    ).toEqual(settingsSnapshot.appearance.sidebarSessionGrouping);
     await expect(
       invokeHostCommand(router, "workspace_update_sidebar_session_grouping", { grouping: "role" }),
     ).rejects.toThrow(/expected one of/);
@@ -58,7 +53,7 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
   });
 
   test("rejects malformed settings command arguments", async () => {
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createWorkspaceSettingsCommandHandlers(
         createWorkspaceSettingsServiceTestDouble({}),
         createHostRuntimeServiceTestDouble(),
@@ -115,7 +110,7 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
     };
     const previewed: Parameters<HostRuntimeService["previewSettings"]>[0][] = [];
     const saved: Parameters<HostRuntimeService["saveSettings"]>[0][] = [];
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createWorkspaceSettingsCommandHandlers(
         createWorkspaceSettingsServiceTestDouble({}),
         createHostRuntimeServiceTestDouble({

@@ -159,7 +159,6 @@ export const openHostDatabaseTestConnection: OpenHostDatabaseConnection = (datab
     return yield* Effect.gen(function* () {
       const connection = yield* openSqliteDrizzleConnection({
         databasePath,
-        configureWal: false,
         config: { schema: hostDatabaseSchema },
       });
       // Disposable fixtures need real SQLite transactions, but no power-loss durability.

@@ -1,7 +1,6 @@
 import { HostValidationError } from "../../effect/host-errors";
 
 const WINDOWS_SHELL_NEWLINE_PATTERN = /[\r\n]/u;
-const WINDOWS_BATCH_ENV_NAME_PATTERN = /^[A-Z_][A-Z0-9_]*$/iu;
 
 export const assertNoWindowsShellNewlines = (
   value: string,
@@ -25,43 +24,14 @@ export const assertSafeWindowsBatchValue = (value: string, field: "argument" | "
   }
 };
 
-const windowsBatchEnvReference = (name: string): string => {
-  if (!WINDOWS_BATCH_ENV_NAME_PATTERN.test(name)) {
-    throw new HostValidationError({
-      field: "argument",
-      message: `Windows shell environment variable name '${name}' is invalid.`,
-    });
-  }
-  return `"%${name}%"`;
-};
+const windowsBatchEnvReference = (name: string): string => `"%${name}%"`;
 
-export const escapeWindowsQuotedArgumentValue = (value: string): string => {
-  let escaped = "";
-  let backslashCount = 0;
-
-  // The value is expanded inside an existing "%VAR%" pair. Use the Windows argv
-  // escaping rule for embedded quotes and for backslashes before the closing quote.
-  for (const character of value) {
-    if (character === "\\") {
-      backslashCount += 1;
-      continue;
-    }
-
-    if (character === `"`) {
-      escaped += "\\".repeat(backslashCount * 2 + 1);
-      escaped += character;
-      backslashCount = 0;
-      continue;
-    }
-
-    escaped += "\\".repeat(backslashCount);
-    escaped += character;
-    backslashCount = 0;
-  }
-
-  escaped += "\\".repeat(backslashCount * 2);
-  return escaped;
-};
+/**
+ * Escapes a value that `cmd.exe` expands inside an existing "%VAR%" pair. The program reads a
+ * backslash before the closing quote as an escape, so each trailing backslash is doubled.
+ */
+export const escapeWindowsQuotedArgumentValue = (value: string): string =>
+  value.replace(/\\+$/u, "$&$&");
 
 export const buildWindowsBatchEnvCommandLine = (
   commandEnvName: string,

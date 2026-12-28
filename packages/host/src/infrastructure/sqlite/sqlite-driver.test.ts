@@ -72,11 +72,6 @@ test("openSqliteDatabase supports the Node runtime adapter", async () => {
         if (values.length !== 1 || values[0]?.[0] !== "alpha" || values[0]?.[1] !== 7) {
           throw new Error(\`unexpected array row payload: \${JSON.stringify(values)}\`);
         }
-
-        const row = await Effect.runPromise(select.get());
-        if (row?.label !== "alpha" || row.value !== 7) {
-          throw new Error(\`unexpected object row payload: \${JSON.stringify(row)}\`);
-        }
       } finally {
         await Effect.runPromise(database.close());
       }

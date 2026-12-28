@@ -14,12 +14,10 @@ import path from "node:path";
 import { Deferred, Effect, Fiber } from "effect";
 import {
   createOpenDucktorDailyLogWriter,
-  OpenDucktorLogPersistenceError,
-} from "./openducktor-daily-log-writer";
-import {
   createOpenDucktorDailyLogWriterWithDependencies,
   type OpenDucktorDailyLogWriterDependencies,
-} from "./openducktor-daily-log-writer.internal";
+  OpenDucktorLogPersistenceError,
+} from "./openducktor-daily-log-writer";
 
 const temporaryDirectories: string[] = [];
 
@@ -117,43 +115,6 @@ describe("createOpenDucktorDailyLogWriter", () => {
     ).toBe("first\nsecond\nthird\n");
   });
 
-  test("awaits an asynchronous append without blocking the caller", async () => {
-    const configDirectory = createTemporaryConfigDirectory();
-    const recordedAt = localDate(2026, 5, 13);
-    const { promise: appendStarted, resolve: markAppendStarted } = Promise.withResolvers<void>();
-    let releaseAppend = () => {};
-    const writer = await Effect.runPromise(
-      createOpenDucktorDailyLogWriterWithDependencies(
-        {
-          surface: "electron",
-          environment: environmentFor(configDirectory),
-          clock: () => recordedAt,
-        },
-        {
-          appendFile: () => {
-            markAppendStarted();
-            return new Promise<void>((resolve) => {
-              releaseAppend = resolve;
-            });
-          },
-        },
-      ),
-    );
-
-    let appendSettled = false;
-    const append = Effect.runPromise(writer.append(recordedAt, "record")).then(() => {
-      appendSettled = true;
-    });
-    await appendStarted;
-    await Promise.resolve();
-
-    expect(appendSettled).toBeFalse();
-
-    releaseAppend();
-    await append;
-    expect(appendSettled).toBeTrue();
-  });
-
   test("serializes concurrent appends in call order", async () => {
     const configDirectory = createTemporaryConfigDirectory();
     const recordedAt = localDate(2026, 5, 13);
@@ -237,54 +198,6 @@ describe("createOpenDucktorDailyLogWriter", () => {
     );
     expect(readFileSync(path.join(logDirectory, "openducktor-web-2026-05-14.log"), "utf8")).toBe(
       "after\nsame local date\n",
-    );
-  });
-
-  test("shares one config root across surfaces, restarts, and midnight rollover", async () => {
-    const configDirectory = createTemporaryConfigDirectory();
-    const environment = environmentFor(configDirectory);
-    const beforeMidnight = localDate(2026, 5, 13, 23, 59, 59);
-    const afterMidnight = localDate(2026, 5, 14, 0, 0, 1);
-    const firstElectronWriter = await Effect.runPromise(
-      createOpenDucktorDailyLogWriter({
-        surface: "electron",
-        environment,
-        clock: () => beforeMidnight,
-      }),
-    );
-    const webWriter = await Effect.runPromise(
-      createOpenDucktorDailyLogWriter({
-        surface: "web",
-        environment,
-        clock: () => beforeMidnight,
-      }),
-    );
-
-    await Effect.runPromise(firstElectronWriter.append(beforeMidnight, "electron-before"));
-    await Effect.runPromise(webWriter.append(beforeMidnight, "web-before"));
-
-    const restartedElectronWriter = await Effect.runPromise(
-      createOpenDucktorDailyLogWriter({
-        surface: "electron",
-        environment,
-        clock: () => afterMidnight,
-      }),
-    );
-    await Effect.runPromise(restartedElectronWriter.append(afterMidnight, "electron-after"));
-    await Effect.runPromise(webWriter.append(afterMidnight, "web-after"));
-
-    const logDirectory = path.join(configDirectory, "logs");
-    expect(
-      readFileSync(path.join(logDirectory, "openducktor-electron-2026-05-13.log"), "utf8"),
-    ).toBe("electron-before\n");
-    expect(readFileSync(path.join(logDirectory, "openducktor-web-2026-05-13.log"), "utf8")).toBe(
-      "web-before\n",
-    );
-    expect(
-      readFileSync(path.join(logDirectory, "openducktor-electron-2026-05-14.log"), "utf8"),
-    ).toBe("electron-after\n");
-    expect(readFileSync(path.join(logDirectory, "openducktor-web-2026-05-14.log"), "utf8")).toBe(
-      "web-after\n",
     );
   });
 

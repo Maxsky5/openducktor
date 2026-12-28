@@ -4,12 +4,22 @@ import type {
   HostCommandName,
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
-import type {
-  EffectHostCommandRouter,
-  HostCommandHandlerError,
-  HostCommandResult,
-  HostCommandRouter,
+import {
+  type CreateHostCommandRouterInput,
+  createEffectHostCommandRouter,
+  type EffectHostCommandRouter,
+  type HostCommandHandlerError,
+  type HostCommandResult,
+  type HostCommandRouter,
+  toPromiseHostCommandRouter,
 } from "../interface/router/host-command-router";
+import { TEST_RUNNER_ID } from "./runner-id";
+
+/** A command router of the test runner with these handlers, which returns promises. */
+export const createTestHostCommandRouter = (
+  input: Omit<CreateHostCommandRouterInput, "runnerId">,
+) =>
+  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 /**
  * Runs a host command of a test. The compiler checks the args of a runner command against its

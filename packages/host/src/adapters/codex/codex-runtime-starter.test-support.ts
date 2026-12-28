@@ -10,7 +10,7 @@ import type { SystemCommandPort } from "../../ports/system-command-port";
 import { writeFakeRuntimeCommand } from "../../test-support/fake-runtime-command";
 import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
-import type { PreparedCodexLiveSessionAdapter } from "../agent-sessions/codex-live-session-adapter";
+import type { PreparedCodexLiveSessionAdapter } from "../agent-sessions/codex-live-session-adapter-contract";
 import { createToolDiscoveryAdapter } from "../system/tool-discovery";
 import {
   type CreateCodexRuntimeStarterInput,

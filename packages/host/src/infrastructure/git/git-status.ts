@@ -135,10 +135,6 @@ const parsePorcelainRecord = (line: string): PorcelainEntry[] => {
 };
 
 export const parsePorcelainEntries = (output: string): PorcelainEntry[] => {
-  if (!output.includes("\0")) {
-    return output.split(/\r?\n/).flatMap(parsePorcelainRecord);
-  }
-
   const records = output.split("\0");
   const entries: PorcelainEntry[] = [];
   for (let index = 0; index < records.length; index += 1) {
@@ -165,10 +161,8 @@ export const statusFromEntry = ({
   const status = (value: string, staged: boolean): GitFileStatus =>
     originalPath ? { path, status: value, staged, originalPath } : { path, status: value, staged };
   if (index === "?" && worktree === "?") return status("untracked", false);
-  if (index === "!" && worktree === "!") return status("ignored", false);
   if (isUnmergedStatusPair(index, worktree)) return status("unmerged", true);
   if (worktree === "D" || worktree === "T") return status(porcelainCharToStatus(worktree), false);
-  if (index !== " " && worktree === " ") return status(porcelainCharToStatus(index), true);
   if (index === " " && worktree !== " ") return status(porcelainCharToStatus(worktree), false);
   return status(porcelainCharToStatus(index), true);
 };
@@ -179,20 +173,12 @@ const parseStatusPorcelain = (output: string): GitFileStatus[] =>
 export const getCurrentBranchUnchecked = (runner: GitCommandRunner, workingDirectory: string) =>
   Effect.gen(function* () {
     const output = yield* runGit(runner, workingDirectory, ["branch", "--show-current"]);
-    const name = output
-      .split(/\r?\n/)
-      .find((line) => line.trim().length > 0)
-      ?.trim();
+    const name = output.trim() || undefined;
     const revisionResult = yield* runGitAllowFailure(runner, workingDirectory, [
       "rev-parse",
       "HEAD",
     ]);
-    const revision = revisionResult.ok
-      ? revisionResult.stdout
-          .split(/\r?\n/)
-          .find((line) => line.trim().length > 0)
-          ?.trim()
-      : undefined;
+    const revision = revisionResult.ok ? revisionResult.stdout.trim() || undefined : undefined;
     return {
       detached: name === undefined,
       name,

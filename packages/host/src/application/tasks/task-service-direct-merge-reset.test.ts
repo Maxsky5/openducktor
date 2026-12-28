@@ -292,9 +292,9 @@ describe("task completion recovery and reset", () => {
               },
             });
           },
-          isMergeIncluded: (_cwd, source, target, evidence) => {
+          isMergeIncluded: (_cwd, target, evidence) => {
             verifiedEvidence.push(evidence);
-            return isMergeIncluded(runner, repo, source, target, evidence);
+            return isMergeIncluded(runner, repo, target, evidence);
           },
         });
         harness.allowCleanup();

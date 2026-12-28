@@ -29,7 +29,6 @@ test("reads large ID sets and writes large label sets within the Node parameter 
         Effect.gen(function* () {
           const connection = yield* openSqliteDrizzleConnection({
             databasePath: harness.databasePath,
-            configureWal: false,
             config: {
               schema: hostDatabaseSchema,
               logger: {

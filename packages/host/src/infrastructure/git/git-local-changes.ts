@@ -65,7 +65,6 @@ const classifyStatusEntries = (entries: PorcelainEntry[]) => {
   const staged: GitFileStatus[] = [];
   const conflicted: GitFileStatus[] = [];
   for (const entry of entries) {
-    if (entry.index === "!") continue;
     if (isUnmergedStatusPair(entry.index, entry.worktree)) {
       conflicted.push({ path: entry.path, status: "unmerged", staged: false });
       continue;

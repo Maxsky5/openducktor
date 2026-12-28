@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { z } from "zod";
 import { HostOperationError, toHostOperationError } from "../../effect/host-errors";
 import { type GitCommandRunner, runGit, runGitAllowFailure } from "./git-command-runner";
+import { nonEmptyLines } from "./git-status";
 
 const enoentErrorSchema = z.object({ code: z.literal("ENOENT") });
 const isEnoent = (cause: unknown): boolean => enoentErrorSchema.safeParse(cause).success;
@@ -55,12 +56,6 @@ export const readFileTreeContext = (
     } satisfies WorkspaceFileTreeContext;
   });
 
-const splitNonEmptyLines = (output: string): string[] =>
-  output
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-
 const readRepoPathsAndBranch = (runner: GitCommandRunner, root: string) =>
   Effect.gen(function* () {
     const combined = yield* runGitAllowFailure(runner, root, [
@@ -76,7 +71,7 @@ const readRepoPathsAndBranch = (runner: GitCommandRunner, root: string) =>
       "HEAD",
     ]);
     if (combined.ok) {
-      const lines = splitNonEmptyLines(combined.stdout);
+      const lines = nonEmptyLines(combined.stdout);
       const [gitDir, indexPath, sparsePath, headRevision, symbolic] = lines;
       if (gitDir && indexPath && sparsePath && headRevision) {
         const branchName = symbolic?.startsWith("refs/heads/")
@@ -101,14 +96,14 @@ const readRepoPathsAndBranch = (runner: GitCommandRunner, root: string) =>
       ],
       { concurrency: "unbounded" },
     );
-    const [gitDir, indexPath, sparsePath] = splitNonEmptyLines(pathsOutput);
+    const [gitDir, indexPath, sparsePath] = nonEmptyLines(pathsOutput);
     if (!gitDir || !indexPath || !sparsePath) {
       return yield* new HostOperationError({
         operation: "git.fileTreeContext",
         message: "Git rev-parse did not return repository paths.",
       });
     }
-    const branchName = splitNonEmptyLines(branchOutput)[0];
+    const branchName = nonEmptyLines(branchOutput)[0];
     return { gitDir, indexPath, sparsePath, branchName, headRevision: undefined };
   });
 

@@ -75,11 +75,7 @@ const resolveTerminalShell = ({
 }): string | null => {
   if (platform === "win32") {
     const configuredShell = environment.ComSpec ?? environment.COMSPEC;
-    if (configuredShell && isAbsolute(configuredShell)) {
-      return configuredShell;
-    }
-    const accountShell = readUserShell();
-    return accountShell && isAbsolute(accountShell) ? accountShell : null;
+    return configuredShell && isAbsolute(configuredShell) ? configuredShell : null;
   }
 
   return resolveUserLoginShell(environment, readUserShell);

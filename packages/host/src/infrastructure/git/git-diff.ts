@@ -212,10 +212,7 @@ export const resolveBranchDiffBase = (
         ),
       );
     }
-    const mergeBase = result.stdout
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .find(Boolean);
+    const mergeBase = result.stdout.trim();
     if (!mergeBase) {
       return yield* Effect.fail(
         gitResourceError(

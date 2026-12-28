@@ -16,7 +16,7 @@ import type { GitProviderCapabilityError, GitProviderRepositoryError } from "./g
 import type { PullRequestReviewProviderPort } from "./pull-request-review-provider-port";
 import type { GitProviderReadScope, GitProviderWorkspace } from "./git-provider-workspace";
 
-export type GitProviderRepositoryMapping<
+type GitProviderRepositoryMapping<
   Repository extends GitProviderRepository = GitProviderRepository,
 > = {
   repository: Repository;
@@ -44,7 +44,7 @@ export type GitProviderHealthPort = {
   getStatus(repoConfig: GitProviderReadScope): Effect.Effect<GitProviderHealth, HostError>;
 };
 
-export type PullRequestProviderInput = {
+type PullRequestProviderInput = {
   repoConfig: GitProviderWorkspace;
 };
 
@@ -59,21 +59,21 @@ export type ProviderPullRequest = {
   headOid?: string;
 };
 
-export type PullRequestBranchInput = PullRequestProviderInput & {
+type PullRequestBranchInput = PullRequestProviderInput & {
   sourceBranch: string;
 };
 
-export type GetPullRequestByNumberInput = PullRequestProviderInput & {
+type GetPullRequestByNumberInput = PullRequestProviderInput & {
   number: number;
 };
 
-export type UpsertPullRequestInput = PullRequestProviderInput & {
+type UpsertPullRequestInput = PullRequestProviderInput & {
   approval: TaskApprovalContext;
   title: string;
   body: string;
 };
 
-export type RefreshPullRequestInput = PullRequestProviderInput & {
+type RefreshPullRequestInput = PullRequestProviderInput & {
   linkedPullRequest: PullRequest;
 };
 

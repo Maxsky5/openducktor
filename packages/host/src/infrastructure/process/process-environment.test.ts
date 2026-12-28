@@ -207,22 +207,14 @@ describe("createProcessEnvironment", () => {
     },
   );
 
-  test("falls back to the inherited SHELL when the account shell is a nologin shell", async () => {
+  test.each([
+    ["is a nologin shell", shells.nologin],
+    ["does not exist", path.join(fixtureRoot, "missing-shell")],
+  ])("falls back to the inherited SHELL when the account shell %s", async (_case, accountShell) => {
     const env = await resolveProcessEnvironment({
       baseEnv: { SHELL: shells.configured, PATH: "/usr/bin:/bin" },
       platform: "linux",
-      readUserShell: () => shells.nologin,
-      readLoginShellPath: loginShellPath("/usr/bin:/bin"),
-    });
-
-    expect(env.SHELL).toBe(shells.configured);
-  });
-
-  test("falls back to the inherited SHELL when the account shell does not exist", async () => {
-    const env = await resolveProcessEnvironment({
-      baseEnv: { SHELL: shells.configured, PATH: "/usr/bin:/bin" },
-      platform: "linux",
-      readUserShell: () => path.join(fixtureRoot, "missing-shell"),
+      readUserShell: () => accountShell,
       readLoginShellPath: loginShellPath("/usr/bin:/bin"),
     });
 
@@ -372,56 +364,24 @@ describe("createProcessEnvironment", () => {
     }
   });
 
-  testIfPosixShellIsAvailable(
-    "returns a typed diagnostic and removes the GUI PATH when the probe exits non-zero",
-    async () => {
-      const root = await mkdtemp(path.join(tmpdir(), "odt-failed-login-shell-"));
-      const shellPath = shells.failing;
-      try {
-        const resolution = await Effect.runPromise(
-          createProcessEnvironment({
-            baseEnv: { HOME: root, PATH: "/gui/bin:/usr/bin" },
-            platform: "linux",
-            readUserShell: () => shellPath,
-          }),
-        );
+  testIfPosixShellIsAvailable.each([
+    ["the probe exits non-zero", shells.failing, "unexpected_exit", "exit code 17"],
+    ["the shell output has no PATH", shells.noPath, "invalid_output", "returned no PATH"],
+    ["shell startup output is too large", shells.largeOutput, "output_limit", "startup output"],
+  ])(
+    "returns a typed diagnostic and removes the GUI PATH when %s",
+    async (_case, shell, reason, message) => {
+      const resolution = await Effect.runPromise(
+        createProcessEnvironment({
+          baseEnv: { HOME: fixtureRoot, PATH: "/gui/bin:/usr/bin" },
+          platform: "linux",
+          readUserShell: () => shell,
+        }),
+      );
 
-        expect(resolution.error).toMatchObject({
-          _tag: "ProcessEnvironmentError",
-          reason: "unexpected_exit",
-          shell: shellPath,
-        });
-        expect(resolution.error?.message).toContain("exit code 17");
-        expect(resolution.environment.PATH).toBeUndefined();
-      } finally {
-        await rm(root, { force: true, recursive: true });
-      }
-    },
-  );
-
-  testIfPosixShellIsAvailable(
-    "returns a typed diagnostic when the shell output has no PATH",
-    async () => {
-      const root = await mkdtemp(path.join(tmpdir(), "odt-invalid-login-shell-"));
-      const shellPath = shells.noPath;
-      try {
-        const resolution = await Effect.runPromise(
-          createProcessEnvironment({
-            baseEnv: { HOME: root, PATH: "/gui/bin:/usr/bin" },
-            platform: "linux",
-            readUserShell: () => shellPath,
-          }),
-        );
-
-        expect(resolution.error).toMatchObject({
-          _tag: "ProcessEnvironmentError",
-          reason: "invalid_output",
-          shell: shellPath,
-        });
-        expect(resolution.environment.PATH).toBeUndefined();
-      } finally {
-        await rm(root, { force: true, recursive: true });
-      }
+      expect(resolution.error).toMatchObject({ _tag: "ProcessEnvironmentError", reason, shell });
+      expect(resolution.error?.message).toContain(message);
+      expect(resolution.environment.PATH).toBeUndefined();
     },
   );
 
@@ -497,32 +457,6 @@ describe("createProcessEnvironment", () => {
     },
     // The shell may run for 3 s, and the test then waits for its child to stop.
     15_000,
-  );
-
-  testIfPosixShellIsAvailable(
-    "returns a typed diagnostic when shell startup output is too large",
-    async () => {
-      const root = await mkdtemp(path.join(tmpdir(), "odt-large-login-shell-"));
-      const shellPath = shells.largeOutput;
-      try {
-        const resolution = await Effect.runPromise(
-          createProcessEnvironment({
-            baseEnv: { HOME: root, PATH: "/gui/bin:/usr/bin" },
-            platform: "linux",
-            readUserShell: () => shellPath,
-          }),
-        );
-
-        expect(resolution.error).toMatchObject({
-          _tag: "ProcessEnvironmentError",
-          reason: "output_limit",
-          shell: shellPath,
-        });
-        expect(resolution.environment.PATH).toBeUndefined();
-      } finally {
-        await rm(root, { force: true, recursive: true });
-      }
-    },
   );
 
   testIfPosixShellIsAvailable("times out and stops child jobs", async () => {

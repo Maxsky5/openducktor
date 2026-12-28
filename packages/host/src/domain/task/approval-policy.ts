@@ -24,19 +24,9 @@ export const directMergeConflict = (
   conflictedFiles: string[],
   output: string,
 ): GitConflict => {
-  if (method === "merge_commit") {
+  if (method !== "rebase") {
     return {
-      operation: "direct_merge_merge_commit",
-      currentBranch: checkoutBranch(approval.targetBranch),
-      targetBranch: canonicalTargetBranch(approval.targetBranch),
-      conflictedFiles,
-      output,
-      workingDir: repoPath,
-    };
-  }
-  if (method === "squash") {
-    return {
-      operation: "direct_merge_squash",
+      operation: method === "merge_commit" ? "direct_merge_merge_commit" : "direct_merge_squash",
       currentBranch: checkoutBranch(approval.targetBranch),
       targetBranch: canonicalTargetBranch(approval.targetBranch),
       conflictedFiles,

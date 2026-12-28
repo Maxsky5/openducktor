@@ -326,15 +326,6 @@ export type MachineGitPort = {
     worktreePath: string,
     force: boolean,
   ): Effect.Effect<void, GitPortError>;
-  /**
-   * Renames the branch that a worktree has checked out, without force. Fails when the worktree has
-   * another branch checked out or when the new branch exists.
-   */
-  renameCheckedOutBranch(
-    workingDirectory: string,
-    expectedBranch: string,
-    branch: string,
-  ): Effect.Effect<void, GitPortError>;
   deleteLocalBranch(
     repoPath: string,
     branch: string,
@@ -357,7 +348,6 @@ export type MachineGitPort = {
   ): Effect.Effect<string | undefined, GitPortError>;
   isMergeIncluded(
     repoPath: string,
-    sourceBranch: string,
     targetOid: string,
     appliedTargetOid?: string,
   ): Effect.Effect<boolean, GitPortError>;

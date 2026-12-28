@@ -1,4 +1,7 @@
-import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import {
+  createTestHostCommandRouter,
+  invokeHostCommand,
+} from "../../test-support/invoke-host-command";
 import { describe, expect, test } from "bun:test";
 import {
   type HostMcpBridgeStatus,
@@ -12,18 +15,10 @@ import { Effect } from "effect";
 import type { TaskSessionStopService } from "../../application/tasks/task-session-stop-service";
 import { createHostRuntimeServiceTestDouble } from "../../test-support/host-runtime-service-test-double";
 import {
-  type CreateHostCommandRouterInput,
-  createEffectHostCommandRouter,
-  toPromiseHostCommandRouter,
-} from "../router/host-command-router";
-import {
   createRuntimeCommandHandlers,
   createRuntimeLifecycleCommandHandlers,
 } from "./runtime-command-handlers";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-
-const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 const runtime = {
   kind: "opencode",
@@ -107,7 +102,7 @@ const createHarness = () => {
         return { type: "completed" as const, status };
       }),
   });
-  const router = createHostCommandRouter({
+  const router = createTestHostCommandRouter({
     handlers: {
       ...createRuntimeCommandHandlers(orchestrator),
       // The runner adds the status of its MCP host bridge to the runtime snapshot.

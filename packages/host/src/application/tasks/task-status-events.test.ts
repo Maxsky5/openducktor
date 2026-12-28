@@ -63,8 +63,6 @@ const createServices = (
     taskService: base,
     mergeDetection: noMergeDetection,
     taskEventStream: {
-      cursor: () => ({ epoch: "11111111-1111-4111-8111-111111111111", sequence: events.length }),
-      reset: () => ({ epoch: "11111111-1111-4111-8111-111111111111", sequence: events.length }),
       publish: (event) => {
         events.push(event);
         return { epoch: "11111111-1111-4111-8111-111111111111", sequence: events.length };

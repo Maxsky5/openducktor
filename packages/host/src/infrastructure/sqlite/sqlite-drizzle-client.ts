@@ -15,10 +15,8 @@ import {
   toHostOperationError,
 } from "../../effect/host-errors";
 import {
-  currentSqliteDriverRuntime,
   openSqliteDatabase,
   type SqliteDatabase,
-  type SqliteDriverRuntime,
   type SqliteStatement,
   type SqliteValue,
   type SqliteValueRow,
@@ -35,8 +33,6 @@ export type SqliteDrizzleSession<
   TSchema extends Record<string, AnySQLiteTable>,
   TransactionError = never,
 > = {
-  readonly database: SqliteDrizzleExecutor<TSchema>;
-  readonly transactionKind: "read" | "write" | null;
   readonly afterCommit: (
     effect: Effect.Effect<void>,
   ) => Effect.Effect<void, HostOperationErrorAggregate>;
@@ -57,31 +53,26 @@ export type SqliteDrizzleSession<
 
 export type SqliteDrizzleConnection<TSchema extends Record<string, AnySQLiteTable>> = {
   readonly close: Effect.Effect<void, HostOperationErrorAggregate>;
-  readonly database: SqliteRemoteDatabase<TSchema>;
   readonly session: SqliteDrizzleSession<TSchema>;
 };
 
 export type OpenSqliteDrizzleConnectionInput<TSchema extends Record<string, AnySQLiteTable>> = {
   readonly config: DrizzleConfig<TSchema>;
-  readonly configureWal: boolean;
   readonly configureHostDatabase?: boolean;
   readonly databasePath: string;
-  readonly runtime?: SqliteDriverRuntime;
 };
 
 export const openSqliteDrizzleConnection = <TSchema extends Record<string, AnySQLiteTable>>({
   config,
-  configureWal,
   configureHostDatabase = false,
   databasePath,
-  runtime = currentSqliteDriverRuntime(),
 }: OpenSqliteDrizzleConnectionInput<TSchema>): Effect.Effect<
   SqliteDrizzleConnection<TSchema>,
   HostOperationErrorAggregate,
   Scope.Scope
 > =>
   Effect.gen(function* () {
-    const sqlite = yield* openSqliteDatabase(databasePath, runtime);
+    const sqlite = yield* openSqliteDatabase(databasePath);
     const statementCache = createSqliteStatementCache(sqlite);
     const closeCompletion = yield* Deferred.make<void, HostOperationErrorAggregate>();
     let closeStarted = false;
@@ -112,7 +103,7 @@ export const openSqliteDrizzleConnection = <TSchema extends Record<string, AnySQ
         ),
       ),
     );
-    yield* configureDatabase(sqlite, configureWal, configureHostDatabase);
+    yield* configureDatabase(sqlite, configureHostDatabase);
 
     let activeSignal: AbortSignal | undefined;
     const database = drizzle(
@@ -133,11 +124,7 @@ export const openSqliteDrizzleConnection = <TSchema extends Record<string, AnySQ
             ? toHostOperationError(cause, operation)
             : toHostOperationError(cause, operation, details),
       });
-    return {
-      close,
-      database,
-      session: makeSession(database, execute, sqlite),
-    };
+    return { close, session: makeSession(execute, sqlite) };
   });
 
 /**
@@ -162,7 +149,6 @@ export const openManagedSqliteConnection = <TSchema extends Record<string, AnySQ
       Effect.gen(function* () {
         const connection = yield* openSqliteDrizzleConnection<TSchema>({
           databasePath,
-          configureWal: false,
           configureHostDatabase: true,
           config: { schema },
         }).pipe(Scope.provide(scope));
@@ -323,17 +309,10 @@ const makeRemoteCallback =
 
 const configureDatabase = (
   database: SqliteDatabase,
-  configureWal: boolean,
   configureHostDatabase: boolean,
 ): Effect.Effect<void, HostOperationErrorAggregate> =>
   database.exec("PRAGMA busy_timeout = 0; PRAGMA foreign_keys = ON;").pipe(
-    Effect.andThen(
-      configureHostDatabase
-        ? configureHostJournal(database)
-        : configureWal
-          ? database.exec("PRAGMA journal_mode = WAL;")
-          : Effect.void,
-    ),
+    Effect.andThen(configureHostDatabase ? configureHostJournal(database) : Effect.void),
     Effect.mapError((cause) => toHostOperationError(cause, "sqlite.configureDatabase")),
   );
 
@@ -356,7 +335,6 @@ const configureHostJournal = (
   });
 
 const makeSession = <TSchema extends Record<string, AnySQLiteTable>>(
-  database: SqliteDrizzleExecutor<TSchema>,
   execute: SqliteDrizzleSession<TSchema>["execute"],
   native: SqliteDatabase,
   transactionKind: "read" | "write" | null = null,
@@ -388,14 +366,7 @@ const makeSession = <TSchema extends Record<string, AnySQLiteTable>>(
       return Effect.suspend(() => {
         let committed = false;
         const afterCommit: Effect.Effect<void>[] = [];
-        const transaction = makeSession(
-          database,
-          execute,
-          native,
-          kind,
-          currentTransaction,
-          afterCommit,
-        );
+        const transaction = makeSession(execute, native, kind, currentTransaction, afterCommit);
         return Effect.uninterruptibleMask((restore) =>
           restore(native.exec(kind === "write" ? "BEGIN IMMEDIATE" : "BEGIN")).pipe(
             Effect.andThen(
@@ -435,9 +406,7 @@ const makeSession = <TSchema extends Record<string, AnySQLiteTable>>(
     });
   };
   const session: SqliteDrizzleSession<TSchema> = {
-    database,
     execute,
-    transactionKind,
     afterCommit: (effect) =>
       Effect.flatMap(currentTransaction, (current) => {
         if (current !== null && current !== session) return current.afterCommit(effect);

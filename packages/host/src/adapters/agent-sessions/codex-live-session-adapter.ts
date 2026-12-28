@@ -48,11 +48,6 @@ import { createCodexLiveSessionProjection } from "./codex-live-session-projectio
 import { createCodexApprovalControls } from "./codex-live-session-approvals";
 import { createCodexQuestionControls } from "./codex-live-session-questions";
 import { toLiveSessionRef } from "../../application/agent-sessions/live-session-ref";
-export type {
-  CodexLiveSessionAdapterPreparer,
-  CreateCodexLiveSessionAdapterPreparerInput,
-  PreparedCodexLiveSessionAdapter,
-};
 
 const defaultCreateController = (options: CodexAppServerAdapterOptions): CodexSessionController =>
   new CodexAppServerAdapter(options);

@@ -1,18 +1,13 @@
-import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import {
+  createTestHostCommandRouter,
+  invokeHostCommand,
+} from "../../test-support/invoke-host-command";
 import { Effect } from "effect";
 import type { OpenInToolsService } from "../../application/system/open-in-tools-service";
 import { HostOperationError } from "../../effect/host-errors";
-import {
-  type CreateHostCommandRouterInput,
-  createEffectHostCommandRouter,
-  toPromiseHostCommandRouter,
-} from "../router/host-command-router";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 import { createOpenInToolsCommandHandlers } from "./open-in-tools-command-handlers";
-
-const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 const createRecordingService = () => {
   const calls: Array<{
@@ -64,7 +59,7 @@ const createRecordingService = () => {
 describe("createOpenInToolsCommandHandlers", () => {
   test("routes open-in system commands to the service", async () => {
     const { calls, service } = createRecordingService();
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createOpenInToolsCommandHandlers(service),
     });
     await expect(

@@ -211,7 +211,6 @@ export const createAgentRuntimeQueryCommandHandlers = (
   }) satisfies HostCommandHandlerDefinitions;
 
 const identitySchema = z.object({
-  repoPath: z.string().optional().catch(undefined),
   runtimeKind: runtimeKindSchema.optional().catch(undefined),
   workingDirectory: z.string().optional().catch(undefined),
   externalSessionId: z.string().optional().catch(undefined),

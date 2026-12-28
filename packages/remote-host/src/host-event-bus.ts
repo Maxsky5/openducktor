@@ -3,10 +3,8 @@ import {
   type HostEventChannel,
   type HostEventEnvelope,
   hostEventStreamEventName,
-  parseHostEventChannel,
 } from "@openducktor/contracts";
 import type { HostEventBusPort, HostEventListener, HostEventUnsubscribe } from "@openducktor/host";
-import { WebResourceError } from "./effect/web-errors";
 
 /** A host event, retained as the host channel frame that every channel sends. */
 export type BufferedHostEvent = {
@@ -170,62 +168,34 @@ export class BufferedHostEventStream {
 export class BufferedHostEventBus implements HostEventBusPort {
   private readonly eventStream = new BufferedHostEventStream();
   private readonly listenersByChannel = new Map<HostEventChannel, Set<HostEventListener>>();
-  private readonly failureListeners = new Set<BufferedHostEventDeliveryReporter["report"]>();
 
   constructor(private readonly deliveryReporter: BufferedHostEventDeliveryReporter) {}
 
-  subscribeDeliveryFailures(
-    listener: BufferedHostEventDeliveryReporter["report"],
-  ): HostEventUnsubscribe {
-    this.failureListeners.add(listener);
-    return () => {
-      this.failureListeners.delete(listener);
-    };
-  }
-
-  private reportDeliveryFailure(failure: { channel: HostEventChannel; cause: unknown }): void {
-    for (const listener of this.failureListeners) listener(failure);
-    this.deliveryReporter.report(failure);
-  }
-
   publish(envelope: HostEventEnvelope): void {
     this.eventStream.emit(envelope, (cause) =>
-      this.reportDeliveryFailure({ channel: envelope.channel, cause }),
+      this.deliveryReporter.report({ channel: envelope.channel, cause }),
     );
     deliverToListeners(this.listenersByChannel.get(envelope.channel), envelope, (cause) =>
-      this.reportDeliveryFailure({ channel: envelope.channel, cause }),
+      this.deliveryReporter.report({ channel: envelope.channel, cause }),
     );
   }
 
-  subscribe(channel: string, listener: HostEventListener): HostEventUnsubscribe {
-    const hostChannel = this.requireChannel(channel);
-    const listeners = this.listenersByChannel.get(hostChannel) ?? new Set<HostEventListener>();
+  subscribe<Channel extends HostEventChannel>(
+    channel: Channel,
+    listener: HostEventListener<Channel>,
+  ): HostEventUnsubscribe;
+  // `publish` gives a listener only the envelopes of its channel, so the map needs no channel type.
+  subscribe(channel: HostEventChannel, listener: HostEventListener): HostEventUnsubscribe {
+    const listeners = this.listenersByChannel.get(channel) ?? new Set<HostEventListener>();
     listeners.add(listener);
-    this.listenersByChannel.set(hostChannel, listeners);
+    this.listenersByChannel.set(channel, listeners);
 
     return () => {
       listeners.delete(listener);
-      if (listeners.size === 0) {
-        this.listenersByChannel.delete(hostChannel);
-      }
     };
   }
 
   stream(): BufferedHostEventStream {
     return this.eventStream;
-  }
-
-  private requireChannel(channel: string): HostEventChannel {
-    try {
-      return parseHostEventChannel(channel);
-    } catch (cause) {
-      throw new WebResourceError({
-        resource: "host-event-channel",
-        operation: "host-event-bus.require-channel",
-        message: cause instanceof Error ? cause.message : String(cause),
-        cause,
-        details: { channel },
-      });
-    }
   }
 }

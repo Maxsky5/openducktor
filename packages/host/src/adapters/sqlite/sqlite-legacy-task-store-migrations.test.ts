@@ -29,7 +29,6 @@ const normalizeLegacyStore = (databasePath: string, deleteTaskId?: string) =>
         const connection = yield* openSqliteDrizzleConnection({
           databasePath,
           config: { schema: legacyTaskStoreSchema },
-          configureWal: false,
         });
         yield* ensureLegacySchema(connection.session, databasePath);
         if (deleteTaskId)

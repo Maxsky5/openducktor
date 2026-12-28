@@ -1,18 +1,12 @@
-import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import {
+  createTestHostCommandRouter,
+  invokeHostCommand,
+} from "../../test-support/invoke-host-command";
 import { Effect } from "effect";
 import type { TaskWorktreeService } from "../../application/tasks/worktrees/task-worktree-service";
 import { HostOperationError } from "../../effect/host-errors";
-import {
-  type CreateHostCommandRouterInput,
-  createEffectHostCommandRouter,
-  toPromiseHostCommandRouter,
-} from "../router/host-command-router";
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 import { createTaskWorktreeCommandHandlers } from "./task-worktree-command-handlers";
-
-const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 describe("createTaskWorktreeCommandHandlers", () => {
   test("routes task_worktree_get to the service", async () => {
@@ -33,7 +27,7 @@ describe("createTaskWorktreeCommandHandlers", () => {
         });
       },
     };
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createTaskWorktreeCommandHandlers(service),
     });
     await expect(
@@ -64,7 +58,7 @@ describe("createTaskWorktreeCommandHandlers", () => {
         });
       },
     };
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createTaskWorktreeCommandHandlers(service),
     });
     await expect(

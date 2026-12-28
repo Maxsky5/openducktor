@@ -164,14 +164,9 @@ export const acceptRunnerLink = ({
 }): ServerRunnerLink => {
   let runnerId: string | null = null;
   const capabilities = new Set<string>();
-  let resolveWelcomed: (runnerId: string) => void = () => {};
-  let rejectWelcomed: (cause: unknown) => void = () => {};
-  const welcomed = new Promise<string>((resolve, reject) => {
-    resolveWelcomed = resolve;
-    rejectWelcomed = reject;
-  });
+  const helloResult = Promise.withResolvers<string>();
   const refuseHello = (failure: RemoteFailure) => {
-    rejectWelcomed(new Error(`${failure.message} ${failure.nextAction}`));
+    helloResult.reject(new Error(`${failure.message} ${failure.nextAction}`));
     // The refusal goes out before the link closes.
     setImmediate(() => end.close(new Error(failure.message)));
     return refusal(failure);
@@ -228,7 +223,7 @@ export const acceptRunnerLink = ({
           }),
       };
       onWelcome?.(request, welcome);
-      resolveWelcomed(runnerId);
+      helloResult.resolve(runnerId);
       return { result: welcome };
     },
     onHostEvent: (body) => {
@@ -252,12 +247,12 @@ export const acceptRunnerLink = ({
       link.onStream?.(header, body);
     },
     onClose: (cause) => {
-      rejectWelcomed(cause);
+      helloResult.reject(cause);
       onClose?.(cause);
     },
   });
   return {
-    welcomed,
+    welcomed: helloResult.promise,
     end: {
       ...end,
       request(request, options) {

@@ -16,7 +16,6 @@ export type InterruptedTurnResumeFailureReason =
  */
 export class InterruptedTurnResumeError extends Error {
   readonly reason: InterruptedTurnResumeFailureReason;
-  readonly resumeCause: unknown;
   readonly nativeOutcome: "accepted" | "uncertain" | "refused" | "not_issued" | undefined;
 
   constructor(detail: {
@@ -25,10 +24,9 @@ export class InterruptedTurnResumeError extends Error {
     cause?: unknown;
     nativeOutcome?: "accepted" | "uncertain" | "refused" | "not_issued";
   }) {
-    super(detail.message);
+    super(detail.message, { cause: detail.cause });
     this.name = "InterruptedTurnResumeError";
     this.reason = detail.reason;
-    this.resumeCause = detail.cause;
     this.nativeOutcome = detail.nativeOutcome;
   }
 }

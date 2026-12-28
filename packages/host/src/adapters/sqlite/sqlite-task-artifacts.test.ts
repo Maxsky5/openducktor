@@ -75,7 +75,6 @@ const normalizeLegacyArtifacts = (databasePath: string) =>
       const connection = yield* openSqliteDrizzleConnection({
         databasePath,
         config: { schema: legacyTaskStoreSchema },
-        configureWal: false,
       });
       yield* ensureLegacySchema(connection.session, databasePath);
     }),
@@ -378,7 +377,6 @@ describe("task artifact repository", () => {
         Effect.gen(function* () {
           const connection = yield* openSqliteDrizzleConnection({
             databasePath,
-            configureWal: false,
             config: {
               schema: hostDatabaseSchema,
               logger: {

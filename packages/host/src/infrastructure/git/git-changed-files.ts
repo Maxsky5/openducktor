@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import type { GitChangedFile } from "../../ports/git-port";
 import type { GitCommandRunner } from "./git-command-runner";
-import { requireNonEmptyEffect, runGit } from "./git-command-runner";
+import { runGit } from "./git-command-runner";
 import { resolveBranchDiffBase } from "./git-diff";
 
 const nameStatusToFileStatus = (value: string): string => {
@@ -47,8 +47,7 @@ export const loadChangedFiles = (
   targetBranch: string,
 ) =>
   Effect.gen(function* () {
-    const target = yield* requireNonEmptyEffect(targetBranch, "target branch");
-    const diffBase = yield* resolveBranchDiffBase(runner, workingDirectory, target);
+    const diffBase = yield* resolveBranchDiffBase(runner, workingDirectory, targetBranch);
     const output = yield* runGit(runner, workingDirectory, [
       "diff",
       "--name-status",

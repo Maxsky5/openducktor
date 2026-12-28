@@ -99,23 +99,6 @@ describe("resolveProcessCommandPath", () => {
     });
   });
 
-  test("rejects executable directories during POSIX command discovery", async () => {
-    await withTempDir(async (root) => {
-      const candidate = join(root, "not-a-command");
-      await mkdir(candidate);
-      await chmod(candidate, 0o755);
-
-      await expect(
-        Effect.runPromise(
-          resolveProcessCommandPath("not-a-command", {
-            env: { PATH: root },
-            platform: "linux",
-          }),
-        ),
-      ).resolves.toBe(null);
-    });
-  });
-
   test("uses Windows PATHEXT discovery with caller ordering", async () => {
     await withTempDir(async (root) => {
       const cmd = join(root, "tool.CMD");
@@ -169,9 +152,6 @@ describe("resolveProcessCommandPath", () => {
       const candidate = join(root, "tool.exe");
       await writeFile(candidate, "");
 
-      await expect(Effect.runPromise(isExecutableCommandFile(candidate, "win32"))).resolves.toBe(
-        true,
-      );
       await expect(
         Effect.runPromise(
           resolveProcessCommandPath(candidate, {

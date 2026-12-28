@@ -12,8 +12,8 @@ import { Effect, Exit, FiberSet, Scope } from "effect";
 import {
   acceptedMessageInput,
   type AcceptedUserInput,
-  buildWorkspaceSessionTitle,
   runtimeTitle,
+  shortenWorkspaceSessionTitle,
 } from "../../domain/workspace-sessions/workspace-session-title";
 import {
   repositoryScopeForSession,
@@ -194,7 +194,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
     Effect.sync(() => {
       const input: Parameters<WorkspaceSessionStorePort["recordAcceptedMessage"]>[0] = {
         ...known.ref,
-        generatedTitle: buildWorkspaceSessionTitle(accepted),
+        generatedTitle: shortenWorkspaceSessionTitle(accepted.text),
         occurredAt: accepted.occurredAt,
       };
       // Only a runtime that takes a title at once renames on an accepted message.

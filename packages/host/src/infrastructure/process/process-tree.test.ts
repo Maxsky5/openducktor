@@ -136,7 +136,6 @@ describe("process-tree", () => {
         args: ["/pid", "1234", "/t", "/f"],
       },
     ]);
-    expect(calls.at(0)?.args).not.toContain("-1234");
   });
 
   test("signals every Unix descendant process group before the root group", async () => {

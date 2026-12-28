@@ -351,15 +351,19 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     expect(forks).toEqual([forkInput]);
   });
 
-  test("rejects workflow scope from the generic start command", async () => {
+  test.each([
+    [
+      "workflow scope",
+      { sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" } },
+    ],
+    ["native routing fields", { runtimeId: "native-runtime" }],
+    ["runtime-specific policy", { runtimePolicy: { kind: "opencode" } }],
+  ])("rejects %s from the generic start command", async (_case, fields) => {
     const { router, starts } = await createHarness();
 
     await expect(
       Effect.runPromise(
-        router.dispatch("agent_session_control_start", {
-          ...startInput,
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        }),
+        router.dispatch("agent_session_control_start", { ...startInput, ...fields }),
       ),
     ).rejects.toThrow();
     expect(starts).toEqual([]);
@@ -409,34 +413,6 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     ).rejects.toThrow();
 
     expect(backgroundTaskStops).toEqual([{ ...target, taskId: "shell-1" }]);
-  });
-
-  test("rejects native routing fields before invoking an adapter", async () => {
-    const { router, starts } = await createHarness();
-
-    await expect(
-      Effect.runPromise(
-        router.dispatch("agent_session_control_start", {
-          ...startInput,
-          runtimeId: "native-runtime",
-        }),
-      ),
-    ).rejects.toThrow();
-    expect(starts).toEqual([]);
-  });
-
-  test("rejects runtime-specific policy before invoking an adapter", async () => {
-    const { router, starts } = await createHarness();
-
-    await expect(
-      Effect.runPromise(
-        router.dispatch("agent_session_control_start", {
-          ...startInput,
-          runtimePolicy: { kind: "opencode" },
-        }),
-      ),
-    ).rejects.toThrow();
-    expect(starts).toEqual([]);
   });
 
   test("passes attachment intent to the host delivery owner", async () => {

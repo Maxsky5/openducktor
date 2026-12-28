@@ -85,7 +85,6 @@ export const createGitPortTestDouble = <Overrides extends Partial<MachineGitPort
   readCheckout: unexpectedEffectCall("Git port", "readCheckout"),
   abortConflict: unexpectedEffectCall("Git port", "abortConflict"),
   canonicalizePath: unexpectedEffectCall("Git port", "canonicalizePath"),
-  renameCheckedOutBranch: unexpectedEffectCall("Git port", "renameCheckedOutBranch"),
   changeSelection: unexpectedEffectCall("Git port", "changeSelection"),
   commitAll: unexpectedEffectCall("Git port", "commitAll"),
   commitStaged: unexpectedEffectCall("Git port", "commitStaged"),
