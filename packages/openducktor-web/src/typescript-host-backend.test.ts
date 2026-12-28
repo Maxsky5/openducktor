@@ -312,7 +312,6 @@ const createProductionCookieTestHarness = () => {
         configDirScope: "test",
         mcpBridgeDiscoveryMode: "production",
         runtimeDistribution: { mode: "source", workspaceRoot: "/repo" },
-        deferRemoteStartup: true,
         logger: testLogger,
         onBackgroundFailure: (failure) => failures.push(failure),
         ...options,
@@ -408,7 +407,6 @@ describe("TypeScript web host backend", () => {
       configDirScope: "test",
       mcpBridgeDiscoveryMode: "production",
       runtimeDistribution: { mode: "source", workspaceRoot: "/repo" },
-      deferRemoteStartup: true,
       logger: testLogger,
       onBackgroundFailure: (failure) => failures.push(failure),
     });

@@ -1,6 +1,9 @@
+import type { RemoteAccessSettings } from "@openducktor/contracts";
+import { createRemoteAccessOperator, type RemoteAccessController } from "@openducktor/remote-host";
 import { Effect, Stream } from "effect";
-import type { RemoteAccessController } from "@openducktor/remote-host";
-export const remoteAccessFixture = (): RemoteAccessController => ({
+import type { TypescriptHostBackend } from "./typescript-host-backend";
+
+const createController = (): RemoteAccessController => ({
   readState: () =>
     Effect.succeed({
       status: "disabled",
@@ -54,3 +57,23 @@ export const remoteAccessFixture = (): RemoteAccessController => ({
   close: () => Effect.void,
   handleSharedRequest: () => null,
 });
+
+/** A controller that starts no listener. `saved` is what the last run left in the settings file. */
+export const remoteAccessFixture = (
+  saved: RemoteAccessSettings = { enabled: false, configuration: null },
+): TypescriptHostBackend["remoteAccess"] => {
+  const controller = createController();
+  const { restore } = createRemoteAccessOperator(
+    controller,
+    {
+      readRemoteAccessSettings: () => Effect.succeed(saved),
+      saveRemoteAccessSettings: () => Effect.die("The launcher saves no remote control settings."),
+    },
+    {
+      reportFailure: (cause) => {
+        throw cause;
+      },
+    },
+  );
+  return Object.assign(controller, { restore });
+};

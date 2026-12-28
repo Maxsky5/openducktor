@@ -6,6 +6,7 @@
     "url": "git+https://github.com/Maxsky5/openducktor.git"
   },
   "bin": {
+    "openducktor": "dist/cli.js",
     "openducktor-web": "dist/cli.js",
     "web": "dist/cli.js"
   },

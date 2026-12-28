@@ -133,6 +133,19 @@ export const createRemoteAccessController = (
     ...admission.view(next.status === "available", connected),
     connectedClients: connected.size,
   });
+  /** The controls that correct a bind failure: options of `openducktor server`, or Settings. */
+  const nextActions = options.headless
+    ? {
+        port: "Choose another port with --port, or close the app that uses this port.",
+        address: "Set --host to an address of this computer.",
+        listener: "Check --host, --port and --remote-endpoint, then start the server again.",
+      }
+    : {
+        port: "Select Use another port, or close the app that uses this port.",
+        address: "Choose a network, then enable remote control again.",
+        listener:
+          "Check the listening address and port, correct the endpoint, then enable remote access again.",
+      };
   /** A bind failure names the port or the address that the operator can change. */
   const listenerFailure = (cause: unknown, listenHost: string, port: number): RemoteAccessError => {
     const code = cause instanceof Error && "code" in cause ? cause.code : undefined;
@@ -141,7 +154,7 @@ export const createRemoteAccessController = (
         failure: {
           code: "port_in_use",
           message: `Port ${port} is in use by another app.`,
-          nextAction: "Select Use another port, or close the app that uses this port.",
+          nextAction: nextActions.port,
         },
       });
     if (code === "EADDRNOTAVAIL")
@@ -149,7 +162,7 @@ export const createRemoteAccessController = (
         failure: {
           code: "unavailable",
           message: `The address ${listenHost} is not on this computer now.`,
-          nextAction: "Choose a network, then enable remote control again.",
+          nextAction: nextActions.address,
         },
       });
     return toFailure(cause);
@@ -159,8 +172,7 @@ export const createRemoteAccessController = (
       failure: {
         code: "unavailable",
         message: `Remote access failed: ${cause instanceof Error ? cause.message : String(cause)}`,
-        nextAction:
-          "Check the listening address and port, correct the endpoint, then enable remote access again.",
+        nextAction: nextActions.listener,
       },
     });
   const stop = (): Effect.Effect<void, RemoteAccessError> =>

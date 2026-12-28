@@ -1,11 +1,23 @@
-import { expect, onTestFinished, spyOn, test } from "bun:test";
+import { expect, mock, onTestFinished, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LibSecretPersistence } from "@azure/msal-node-extensions";
 import { createHeadlessSecrets, recordExists } from "./headless-secret-store";
 import { openOsSecurePersistence } from "./os-secure-store";
+
+// The extensions load keytar, which needs libsecret. A Linux machine without libsecret, such as a CI
+// runner, has no keytar to restore later, so these tests give it an empty one.
+const extensionsRequire = createRequire(
+  Bun.resolveSync("@azure/msal-node-extensions", import.meta.dir),
+);
+try {
+  extensionsRequire("keytar");
+} catch {
+  mock.module(extensionsRequire.resolve("keytar"), () => ({ default: {} }));
+}
+const { LibSecretPersistence } = await import("@azure/msal-node-extensions");
 
 const unixTest = test.skipIf(process.platform === "win32");
 

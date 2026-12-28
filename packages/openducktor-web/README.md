@@ -10,6 +10,24 @@ The runner needs Node.js 24.14 or later. It uses Node and `node-pty` for the hos
 
 Production session cookie names include a hash of the resolved configuration root and browser backend endpoint, including its base path. Runners on one hostname can use separate ports or base paths without replacing each other's cookie. A restart at the same root and endpoint reuses the name with a fresh token. Reload the browser page to establish the new session. A change to the root or endpoint can leave an old cookie, which the runner does not clear.
 
+## Run a solo server and a runner
+
+The package also installs `openducktor` and `openducktor-web`. Use `openducktor --help` for all options. A server needs no frontend. The default listener uses loopback. Configure an HTTPS proxy for other devices.
+
+```sh
+openducktor server --remote-endpoint https://host.example/work
+```
+
+From a second terminal on the server, run `openducktor server pair` for a client code or `openducktor server token create` for a runner token. You can also select **Connect runner** in **Settings** under **Runners**. Keep codes and tokens private.
+
+```sh
+openducktor runner --profile laptop --server https://host.example/work
+```
+
+Run the command on the runner computer with the server address. Paste the token at the hidden prompt. For automation without a terminal, supply `--token <token>` with `--server`.
+
+Restart with `openducktor runner --profile laptop`. Use a different profile for each runner. Read the [setup guide](https://github.com/Maxsky5/openducktor/blob/main/docs/web-runner.md#run-a-solo-server) for proxy setup, recovery and Linux key files.
+
 ## Development
 
 From the OpenDucktor repository root:
@@ -46,6 +64,8 @@ The npm package must include:
 - `dist/generated-image-worker.js`
 - `dist/drizzle/**`
 - `dist/drizzle-host/**`
+- `dist/drizzle-runner/**`
+- `dist/client/**`
 - `dist/web-shell/**`
 
 The release workflow builds the CLI and web shell, verifies package contents, dry-runs npm packaging, and publishes `@openducktor/web` with its Node runtime dependencies.

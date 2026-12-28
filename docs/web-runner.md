@@ -21,6 +21,99 @@ Both commands start a loopback-only host and serve the shared frontend. The laun
 
 Select Settings, Remote control to let clients reach this host. Use the host icon at the bottom of the workspace rail, left of Settings, to choose the host this client uses. Sharing is off until you turn it on. Changes take effect without a restart. The host keeps the setting, so sharing that is on starts again at the same address when the host restarts.
 
+## Run a solo server
+
+Use the `openducktor` command from `@openducktor/web`. You can also run `npx @openducktor/web server` or `npx @openducktor/web runner` with the same options. Without a subcommand, the CLI starts the local browser app with an embedded runner.
+
+The server needs no frontend or embedded runner. It serves the workspace list, tasks, saved session records and runner controls even when no runner is online. Each client connects to one server at a time.
+
+### Start the server and pair a client
+
+1. Choose a server config directory. Before you upgrade an existing installation, make a [matched backup](host-database.md#backup-and-downgrade).
+2. Start the server. It listens on `127.0.0.1:14328` by default. Use `--port 0` to let the OS choose a port. The command prints the listen address, public endpoint and instance ID.
+3. For other devices, configure a [reverse proxy](remote-host-protocol.md#web-entry-points-and-proxies) with HTTPS. Use the complete public URL, including its path, in `--remote-endpoint`. Clients need a network address even if the proxy and server share a machine.
+
+This example uses a proxy that forwards the work routes under `/work`.
+
+```sh
+openducktor server --config-dir /srv/odt/server --host 127.0.0.1 --port 14328 --remote-endpoint https://host.example/work
+```
+
+In a second terminal on the server, use the same OS account and server directory. If several servers use that directory, add `--instance <id>` to each operator command.
+
+```sh
+openducktor server pair --config-dir /srv/odt/server
+```
+
+In Host connection on desktop, the web client or the mobile app, enter the printed address and six-digit code. Pair only devices that you trust with all your work. The code admits one client. Pairing stops after five minutes, five incorrect codes or a successful connection. Use `openducktor server stop-pairing --config-dir /srv/odt/server` to close the window early. A paired client saves its access for the next connection.
+
+### Connect a runner
+
+Use Settings, Runners on a local or paired client to create a registration token. For a desktop or browser host, first enable Remote control. You can also run this command on the server.
+
+```sh
+openducktor server token create --config-dir /srv/odt/server
+```
+
+The server shows the token once. Keep the token private. It admits one runner within 15 minutes. To cancel an unused token, use its token ID with `openducktor server token revoke <token-id> --config-dir /srv/odt/server`.
+
+Run this command on the machine that will run Git, terminals and agents. Replace the placeholder with the token. Keep the token out of command history and service logs.
+
+```sh
+openducktor runner --profile laptop --server https://host.example/work --token "<token>"
+```
+
+The runner opens an outbound WebSocket. It needs no public port. Use HTTPS. HTTP exposes the credential, code and work to anyone who can read the connection. Outside loopback, use `--allow-http` only at registration if you accept this risk on a protected network. The runner saves consent only for that address.
+
+Use a separate profile for each runner on a machine. Each profile has its own local ports, runner credential, store and runtime profiles. The default root is `<config-root>/runners/default`. Use `--profile <name>` to change `default` or `--config-dir <root>` to specify the entire runner directory. Keep it separate from the server directory and other runner directories.
+
+Stop the running process before you restart the same profile or directory. Omit the token and URL. The runner uses its saved credential and reconnects only to the same server and endpoint.
+
+```sh
+openducktor runner --profile laptop
+```
+
+### Configure agent profiles
+
+In **Settings** > **Agent runtimes**, select the runner. Changes to a runtime profile apply only to that runner.
+
+The default profile uses the account that is signed in to the runtime on that machine. Run the runner as the operating system user who signed in. To use a different Codex or Claude account, add a profile and set its login folder.
+
+### Restore the same runner
+
+If registration stops before the runner confirms it saved the credential, check the runner ID in Settings, Runners. If the ID is registered, revoke it and create a token for that specific ID. Use the original runner directory, server URL and new token for registration. A different runner with the same name cannot take over its tasks. If registration did not reach the server, cancel the unused token and create a new one.
+
+```sh
+openducktor server token create --runner <revoked-id> --config-dir /srv/odt/server
+```
+
+Revocation blocks access and closes the links. It preserves files, assignments and session records. Tasks wait and native history stays unavailable until you restore the runner. Check processes on the runner itself. A disconnected process can continue to run.
+
+### Protect secrets on headless Linux
+
+Use the OS keychain when available. On Linux without Secret Service, create a private key file once, outside the config directory. Use a separate key for each service. The following example creates a new directory and file as the service user. If the directory exists, stop and locate the original key.
+
+```sh
+umask 077
+mkdir "$HOME/odt-server-key" && openssl rand -out "$HOME/odt-server-key/key" 32
+```
+
+Add `--secret-key-file "$HOME/odt-server-key/key"` to each server start. Use the runner's own key file for each runner start, including registration. The file must contain 32 raw bytes. Only its owner can have access. Do not use a symbolic or hard link.
+
+This option protects new runner credentials and runtime profile secrets on the runner and new GitLab and Azure DevOps secrets on the server. For GitHub, use `gh auth login` as the server user. Keep existing OS credentials in their original store. The key file cannot replace an OS credential.
+
+OpenDucktor checks that Secret Service is available before it saves the first credential there. If the check fails, nothing is saved and you can start again with `--secret-key-file`. A runner checks its credential store before it sends the registration token, so a store that cannot open does not use the token.
+
+For an unreadable encrypted record, restore its original key and the matching [credential files](host-database.md#backup-and-downgrade). Never generate a replacement key for existing data.
+
+### Use a workspace on two machines
+
+1. In workspace setup, select an online runner and an existing folder or clone a provider repository to a new folder. Git uses the credentials of the runner user. Keep secrets out of clone URLs.
+2. In Settings, attach a folder or clone the configured repository on the other runner. Each runner can have one checkout of that workspace.
+3. When you open a checkout, review its settings, commands, environment and workflows. Trust only files that you have checked. You can continue without trust and review them later. Each checkout has separate trust and overrides.
+4. Check the runner, branch, profile and model when you start a session. The client remembers the runner of the last successful manual launch for that workspace. Without an existing selection, it prefers an online embedded runner, then the first online runner with a checkout. If all are offline, it shows the first eligible runner and waits for a connection.
+5. Keep assigned tasks and their side chats on their original runner. If it disconnects, wait for [session recovery](remote-host-protocol.md#session-facts-and-recovery) before you decide whether to resend a message. Draft text and new attachments stay on your device until you send or queue them.
+
 ## Test a standalone client
 
 ```sh
@@ -79,7 +172,7 @@ Restrict access before you start the runner:
 
 - Keep the HTTP listeners on `127.0.0.1` when an HTTPS proxy forwards requests to them.
 - Or allow only the Tailscale subnet in the firewall, for example `ufw allow from 100.64.0.0/10`.
-- Keep the runner off the public internet. Anyone who can reach the remote work listener can negotiate full host work access.
+- Keep the listener on a protected network. A paired client can control the server and its runners.
 
 The production static frontend and the backend accept only requests whose `Host` header is a loopback host, the bind host, or the `--external-url` host. Requests with any other `Host` header get a `403` response. This check protects against DNS rebinding.
 
@@ -177,7 +270,7 @@ The published `@openducktor/web` package contains:
 
 - `dist/cli.js` for the launcher and TypeScript host.
 - Shared `dist/*.js` chunks, `dist/generated-image-worker.js`, and `dist/openducktor-mcp.js`.
-- `dist/drizzle/**` for the SQLite task-store migration files.
+- `dist/drizzle/**`, `dist/drizzle-host/**` and `dist/drizzle-runner/**` for the SQLite migrations.
 - `dist/web-shell/**` for the built browser UI.
 - `dist/client/**` for the standalone static browser client.
 

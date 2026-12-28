@@ -2,7 +2,11 @@ import type { CommittedChange } from "../../ports/server-instance-port";
 import { createConnection, createServer, type Socket } from "node:net";
 import { Effect } from "effect";
 import { z } from "zod";
-import { toHostOperationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
+import {
+  isPathNotFoundError,
+  toHostOperationError,
+  type HostOperationErrorAggregate,
+} from "../../effect/host-errors";
 import { localEndpointDirectory, localSockets, socketPath } from "./local-endpoint";
 import {
   type LocalRequest,
@@ -14,10 +18,10 @@ import {
 
 const serverPrefix = "server-";
 const maxMessage = 16 * 1024;
-const readMessage = (socket: Socket) =>
+const readMessage = (socket: Socket, timeoutMs = 5000) =>
   new Promise<unknown>((resolve, reject) => {
     let message = "";
-    socket.setTimeout(5000, () =>
+    socket.setTimeout(timeoutMs, () =>
       socket.destroy(new Error("Local server did not reply. Check its status.")),
     );
     socket.setEncoding("utf8");
@@ -28,6 +32,7 @@ const readMessage = (socket: Socket) =>
       if (message.length > maxMessage)
         return socket.destroy(new Error("Invalid local server message size."));
       if (!message.includes("\n")) return;
+      socket.setTimeout(0);
       socket.off("data", receive);
       try {
         resolve(JSON.parse(message));
@@ -51,7 +56,10 @@ const send = async (directory: string, id: string, request: LocalRequest) => {
     socket.write(JSON.stringify(request) + "\n");
   });
   try {
-    const reply = localReplySchema.parse(await readMessage(socket));
+    // Issuance includes the token write and publication of the updated runner list.
+    const reply = localReplySchema.parse(
+      await readMessage(socket, request.type === "token-create" ? 30_000 : undefined),
+    );
     if (reply.type === "error") throw new Error(reply.message);
     return reply;
   } catch (cause) {
@@ -77,7 +85,10 @@ export const runServerOwnerCommand = (
   Effect.tryPromise({
     try: async () => {
       const request = localRequestSchema.parse(command);
-      const directory = await localEndpointDirectory(root);
+      const directory = await localEndpointDirectory(root).catch((cause: unknown) => {
+        if (!isPathNotFoundError(cause)) throw cause;
+        throw new Error(`The config directory ${root} does not exist. Check --config-dir.`);
+      });
       const candidates = instanceId ? [z.uuid().parse(instanceId)] : await instances(directory);
       const replies = await Promise.all(
         candidates.map((id) => send(directory, id, { type: "identify" })),
@@ -132,7 +143,20 @@ export const createLocalServer = (
     socket.on("error", () => socket.destroy());
     socket.on("close", () => sockets.delete(socket));
     const reply = (value: LocalReply) => {
-      if (!socket.destroyed && !socket.writableEnded) socket.end(JSON.stringify(value) + "\n");
+      if (!socket.destroyed && !socket.writableEnded) {
+        socket.end(JSON.stringify(value) + "\n");
+      } else if (value.type === "issued") {
+        // The CLI left before it could receive the only copy of the token.
+        Effect.runFork(
+          handler
+            .command({ type: "token-revoke", tokenId: value.issued.tokenId })
+            .pipe(
+              Effect.catch((error) =>
+                report(toHostOperationError(error, "server.revokeUndeliveredToken")),
+              ),
+            ),
+        );
+      }
     };
     void respond(socket).then(reply, () => {
       reply({ type: "error", message: "Local server request failed. Check the server logs." });

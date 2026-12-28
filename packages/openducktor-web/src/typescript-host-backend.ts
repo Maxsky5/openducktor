@@ -81,7 +81,6 @@ import { buildBrowserBackendUrl } from "./launcher-support";
 
 export type TypescriptHostBackendOptions = {
   port: number;
-  deferRemoteStartup?: boolean;
   frontendOrigin: string;
   remoteFrontendOrigin?: string;
   frontendPort?: number;
@@ -116,7 +115,8 @@ export type TypescriptHostBackend = {
   exited: Promise<number>;
   port: number;
   stop(): Promise<void>;
-  remoteAccess: RemoteAccessController;
+  /** The listener, and the restore of the listener that the last run left on. */
+  remoteAccess: RemoteAccessController & Pick<RemoteAccessOperator, "restore">;
 };
 
 type TypescriptHostBackendServer = NodeFetchServer<HostWebSocketData>;
@@ -638,7 +638,6 @@ export const startTypescriptHostBackendEffect = ({
   processEnv,
   providedToolPaths,
   runtimeDistribution,
-  deferRemoteStartup,
 }: TypescriptHostBackendOptions): Effect.Effect<TypescriptHostBackend, WebOperationError> =>
   Effect.gen(function* () {
     const configRoot = path.resolve(
@@ -678,6 +677,7 @@ export const startTypescriptHostBackendEffect = ({
       resolveExited = resolve;
     });
     const routerInput: Parameters<typeof createNodeEffectHostCommandRouter>[0] = {
+      clientVersion: webPackage.version,
       configDirScope,
       eventBus,
       gitProviderFetch,
@@ -916,9 +916,8 @@ export const startTypescriptHostBackendEffect = ({
           Effect.onInterrupt(cleanupStartedServerEffect),
         );
 
-        if (!deferRemoteStartup) yield* remoteAccessOperator.restore(processEnv ?? process.env);
         return {
-          remoteAccess,
+          remoteAccess: { ...remoteAccess, restore: remoteAccessOperator.restore },
           exited,
           port: server.port,
           stop,

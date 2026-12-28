@@ -65,7 +65,7 @@ Use [withViteTestServer](../packages/openducktor-web/src/vite-test-server.ts) fo
 - `bun run test` runs the complete local suite without sharding. It runs the root script tests and then runs the workspaces in sequence. Each suite streams its logs, warnings, errors, and timeouts and prints its own counts. Bun's `--only-failures` hides passing case names. The tests of the custom lint rules run each rule through `bun lint`, with a five-second timeout.
 - To see every case in a Bun suite, run `bun test` from its workspace directory. Keep the flags from that workspace's test script, except `--only-failures`.
 - Use `bun run --filter <workspace> test <file>` to run a selected workspace test file. A file selection that matches no tests returns an error.
-- `bun run test:scripts` discovers tests in `scripts/`. Pass a file path to run one of them. Run `bun run test:post-build` after a build to check the built SQLite import workers.
+- `bun run test:scripts` discovers tests in `scripts/`. Pass a file path to run one of them. Run `bun run test:post-build` after a build to check the built SQLite import workers and a CLI whose terminal closes. On macOS, its runner case needs `ODT_OS_SECURE_STORE_TESTS=1`, because a runner saves its credential in the Keychain.
 - Each CI test job runs one suite and installs only the workspaces that the suite needs: the frontend, the host, `core` (the frontend core and the native process module), `shells` (the desktop app, the web runner, the remote host, the MCP server, and the worker bundle test of the host, which needs Electron), or `others` (the root scripts and every other workspace). A new workspace runs in `others`.
 - Windows splits the frontend and host suites with Bun's `--shard` flag. Linux and macOS do not shard, and one of their jobs runs several of the small suites. The macOS test jobs, the Platform Checks job, and the Build job fit within the limit of five concurrent macOS jobs.
 - The `Checks (Linux)` job checks the format, the lint rules, and the types once, because they do not depend on the platform. The `Platform Checks` jobs lint and test the native process module and bundle the mobile app on each platform.
@@ -124,6 +124,12 @@ The session list motion test uses `Bun.WebView` in the same way. It measures eac
 
 ```sh
 bun run --filter @openducktor/web test src/session-navigation/session-navigation-motion.browser.test.ts
+```
+
+The draft file test uses `Bun.WebView` for the IndexedDB of a real browser. It checks that `browserDraftFiles` keeps the bytes of an attachment across a page reload and reports missing or damaged bytes.
+
+```sh
+bun run --filter @openducktor/web test src/draft-files/browser-draft-files.browser.test.ts
 ```
 
 - Use `agent-browser` against the live app and the real OpenDucktor backend.

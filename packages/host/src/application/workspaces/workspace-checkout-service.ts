@@ -8,7 +8,11 @@ import type { GitPort } from "../../ports/git-port";
 import type { WorkspaceCheckoutsPort } from "../../ports/workspace-checkouts-port";
 import type { RunnerSettingsReadPort } from "../../ports/runner-settings-port";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
-import { HostValidationError, toHostOperationError } from "../../effect/host-errors";
+import {
+  hasNestedNodeErrorCode,
+  HostValidationError,
+  toHostOperationError,
+} from "../../effect/host-errors";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 
 const invalid = (message: string) => new HostValidationError({ field: "source", message });
@@ -17,7 +21,15 @@ type CheckoutGit = Pick<GitPort, "readCheckout" | "canonicalizePath">;
 
 export const requireCheckoutRoot = (git: CheckoutGit, path: string) =>
   Effect.gen(function* () {
-    const repoPath = yield* git.canonicalizePath(path);
+    const repoPath = yield* git
+      .canonicalizePath(path)
+      .pipe(
+        Effect.mapError((error) =>
+          hasNestedNodeErrorCode(error, "ENOENT")
+            ? invalid(`The folder ${path} does not exist on this runner. Check the path.`)
+            : error,
+        ),
+      );
     const checkout = yield* git.readCheckout(repoPath);
     if (!checkout || checkout.root !== repoPath)
       return yield* invalid("Choose the Git repository root on this runner.");

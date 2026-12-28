@@ -17,7 +17,7 @@ import {
   type MachineEdits,
   type RunnersListResult,
 } from "@openducktor/contracts";
-import type { LinkTransportEnd } from "@openducktor/host";
+import { type LinkTransportEnd, runServerOwnerCommand } from "@openducktor/host";
 import { createRunnerConnector } from "./runner-connector";
 import { MAX_NEGOTIATION_BYTES } from "./limited-json";
 import {
@@ -332,6 +332,42 @@ test("checks HTTP consent before sending a proof and keeps a proxy path", async 
     expect(await refusal(connector.endpoint(invalid, true))).toContain("HTTPS");
   }
 });
+
+test("local commands select one instance and a sibling revokes a link without borrowing it", async () => {
+  const { server, start, root, launch, wait, configuration } = await createRunnerFixture();
+  const command = (input: Parameters<typeof runServerOwnerCommand>[1], id?: string) =>
+    run(runServerOwnerCommand(join(root, "server"), input, id));
+  expect(await command({ type: "pair" })).toMatchObject({
+    type: "pairing",
+    serverUrl: configuration.publicEndpoint,
+    code: expect.stringMatching(/^\d{6}$/),
+  });
+  expect(await command({ type: "stop-pairing" })).toEqual({ type: "done" });
+  const sibling = await start();
+  const observed: string[] = [];
+  const unsubscribe = sibling.runners.subscribe((list) =>
+    observed.push(...list.runners.map((row) => row.status)),
+  );
+  try {
+    await expect(command({ type: "pair" })).rejects.toThrow("--instance");
+    const result = await command({ type: "token-create" }, server.hostInstanceId);
+    if (result.type !== "issued") throw new Error("Expected one token");
+    const { runnerId } = await launch("alpha", result.issued.token);
+    await wait(runnerId, "online");
+    expect(observed).toContain("offline");
+    expect(await refusal(sibling.dispatch("system_get_platform", { runnerId }))).toContain(
+      "offline",
+    );
+    await run(sibling.runners.api.revoke(runnerId));
+    const [revoked] = (await run(server.runners.api.list())).runners;
+    expect(revoked).toMatchObject({ runnerId, status: "revoked", instanceId: null });
+    expect(await refusal(server.dispatch("system_get_platform", { runnerId }))).toContain(
+      "revoked",
+    );
+  } finally {
+    unsubscribe();
+  }
+}, 15000);
 
 test("a runner override stays local and a trust decision applies only to the reviewed checkout", async () => {
   const { server, root, connect } = await createRunnerFixture();

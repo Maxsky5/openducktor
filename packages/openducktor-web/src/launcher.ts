@@ -1,4 +1,3 @@
-import { enableRemoteAccessFromEnvironment as importRemoteStartup } from "@openducktor/remote-host";
 import { createServer as createPortReservation } from "node:net";
 import type { ServerOptions as ViteServerOptions } from "vite";
 import { randomUUID } from "node:crypto";
@@ -14,6 +13,7 @@ import {
 import { Effect } from "effect";
 import { z } from "zod";
 import { parseBasePathEffect } from "./browser-url-validation";
+import { isClosedTerminalError } from "./closed-terminal";
 import {
   type BrowserRuntimeConfigState,
   createBrowserRuntimeConfigState,
@@ -183,15 +183,15 @@ export const writeRuntimeConfigResponse = (
     .catch(reportFailure);
 };
 
+const flushOutput = (output: NodeJS.WriteStream): Promise<void> =>
+  new Promise((resolve, reject) =>
+    output.write("", (error) =>
+      error && !isClosedTerminalError(error) ? reject(error) : resolve(),
+    ),
+  );
+
 const flushProcessOutput = async (): Promise<void> => {
-  await Promise.all([
-    new Promise<void>((resolve, reject) =>
-      process.stdout.write("", (error) => (error ? reject(error) : resolve())),
-    ),
-    new Promise<void>((resolve, reject) =>
-      process.stderr.write("", (error) => (error ? reject(error) : resolve())),
-    ),
-  ]);
+  await Promise.all([flushOutput(process.stdout), flushOutput(process.stderr)]);
 };
 
 type WebSignalProcessBoundary = {
@@ -802,7 +802,6 @@ export const runLauncherEffect = (
         yield* writeWebLogEffect(logger, "info", "Starting OpenDucktor TypeScript host...");
         const hostBackendExit = yield* Effect.exit(
           startWebLauncherHostBackendEffect({
-            deferRemoteStartup: true,
             port: networkBrowser ? 0 : options.backendPort,
             host: networkBrowser ? LOCALHOST : bindHost,
             ...(!networkBrowser &&
@@ -916,7 +915,7 @@ export const runLauncherEffect = (
                   : yield* allocateRemotePortEffect()
                 : options.remotePort,
             );
-          yield* importRemoteStartup(hostBackend.remoteAccess, environment);
+          yield* hostBackend.remoteAccess.restore(environment);
         }
         return yield* runStartedLauncherEffect({
           appToken,

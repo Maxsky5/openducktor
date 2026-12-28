@@ -47,7 +47,7 @@ export const openRunnerRegistration = (
       return yield* new HostValidationError({
         field: "token",
         message:
-          "Register a runner with --server <url> --token <token>. To reconnect, start its original profile without a token.",
+          "In Settings, open Runners and select Connect runner. Run the command and paste the token at the prompt. To reconnect, start the original profile without a token.",
       });
     const endpoint = yield* connector.endpoint(
       url,
@@ -80,7 +80,7 @@ export const openRunnerRegistration = (
           (error) =>
             new HostOperationError({
               operation: "runner.register",
-              message: `${error.message} Check runner ${runnerId} in Settings before trying again. If it was registered, revoke it and issue a token for the same ID.`,
+              message: `${error.message} Check runner ${runnerId} in Settings before trying again. If it was registered, revoke its access and select Reconnect for the same ID.`,
             }),
         ),
       );
@@ -91,7 +91,7 @@ export const openRunnerRegistration = (
             new HostOperationError({
               operation: "runner.saveRegistration",
               cause: error,
-              message: `Registration reached the server for runner ${runnerId}. ${error.message} Revoke this ID and use a token for this runner with the original profile.`,
+              message: `Registration reached the server for runner ${runnerId}. ${error.message} Revoke this ID and select Reconnect. Use the original runner profile.`,
             }),
         ),
       );

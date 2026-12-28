@@ -60,6 +60,55 @@ test("a dropped or oversized request does not stop the local server", () =>
     }
   }));
 
+test("revokes a registration token if the CLI has disconnected before issuance", () =>
+  useLocalDirectory(async (root, directory) => {
+    const id = randomUUID();
+    const server = createLocalServer(root, id, Effect.die);
+    const tokenId = randomUUID();
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const revoked = Promise.withResolvers<string>();
+    await Effect.runPromise(
+      server.start({
+        change: () => Effect.void,
+        command: (request) =>
+          Effect.gen(function* () {
+            if (request.type === "token-revoke") {
+              revoked.resolve(request.tokenId);
+              return { type: "done" } as const;
+            }
+            started.resolve();
+            yield* Effect.promise(() => finish.promise);
+            return {
+              type: "issued",
+              issued: {
+                tokenId,
+                token: "x".repeat(43),
+                expiresAtMs: 100,
+                serverUrl: "https://example.test",
+              },
+            } as const;
+          }),
+      }),
+    );
+    const client = createConnection(socketPath(directory, "server-" + id));
+    try {
+      client.write(JSON.stringify({ type: "token-create" }) + "\n");
+      await started.promise;
+      await new Promise<void>((resolve) => {
+        client.once("close", resolve);
+        client.resume();
+        client.end();
+      });
+      finish.resolve();
+      expect(await revoked.promise).toBe(tokenId);
+    } finally {
+      finish.resolve();
+      client.destroy();
+      await Effect.runPromise(server.stop());
+    }
+  }));
+
 test.skipIf(process.platform === "win32")(
   "concurrent account writes recover a guard left by an exited process",
   () =>
@@ -86,3 +135,14 @@ test.skipIf(process.platform === "win32")(
       expect(peak).toBe(1);
     }),
 );
+
+test("an operator command names a config directory that does not exist", async () => {
+  const root = join(tmpdir(), `odt-missing-${randomUUID()}`);
+  const result = await Effect.runPromise(
+    Effect.result(runServerOwnerCommand(root, { type: "pair" })),
+  );
+  if (result._tag === "Success") throw new Error("A missing directory has no server.");
+  expect(result.failure.message).toBe(
+    `The config directory ${root} does not exist. Check --config-dir.`,
+  );
+});

@@ -156,7 +156,7 @@ jobs:
           path: packages/process-native/target
           key: ${{ steps.cargo.outputs.cache-primary-key }}
 
-      - name: Test the built SQLite import workers
+      - name: Test the built CLI and SQLite import workers
         run: bun run test:post-build
 
       # Dry run of the release deploy, which runs on Linux. It needs no Cloudflare credentials.

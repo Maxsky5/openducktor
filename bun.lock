@@ -452,6 +452,7 @@
       "name": "@openducktor/web",
       "version": "1.4.1",
       "bin": {
+        "openducktor": "dist/cli.js",
         "openducktor-web": "dist/cli.js",
         "web": "dist/cli.js",
       },
