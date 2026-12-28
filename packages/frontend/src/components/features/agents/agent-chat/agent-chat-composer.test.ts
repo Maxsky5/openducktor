@@ -338,7 +338,6 @@ describe("AgentChatComposer", () => {
       createElement(AgentChatComposer, {
         model: {
           ...base,
-          supportsProfiles: false,
           selectedModelSelection: buildCodexModelSelectionWithoutProfile(),
           modelPicker: {
             ...base.modelPicker,
@@ -755,7 +754,6 @@ describe("AgentChatComposer", () => {
         model: {
           ...buildModel(),
           selectedModelSelection: buildCodexModelSelectionWithoutProfile(),
-          supportsProfiles: false,
           accentColor: "var(--odt-runtime-accent-codex)",
           isSessionWorking: true,
         },

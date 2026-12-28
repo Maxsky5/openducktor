@@ -12,7 +12,6 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { toRightPanelStorageKey } from "@/pages/agents/agents-page-selection";
 import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
 import { withMockedToast } from "@/test-utils/mock-toast";
 import { OpenInMenu } from "./open-in-menu";
@@ -66,7 +65,6 @@ describe("OpenInMenu", () => {
     );
     const onOpenInTool = mock(async () => {});
     host.systemListOpenInTools = systemListOpenInTools;
-    const storageKey = toRightPanelStorageKey();
 
     rendered = render(
       <QueryProvider connection={connectionForHost()}>
@@ -116,7 +114,6 @@ describe("OpenInMenu", () => {
     expect(screen.getByTestId("agent-studio-git-open-in-default-button").textContent).toContain(
       "Finder",
     );
-    expect(globalThis.localStorage.getItem(storageKey)).toBeNull();
     expect(systemListOpenInTools).toHaveBeenCalledTimes(1);
   });
 
@@ -338,9 +335,7 @@ describe("OpenInMenu", () => {
   });
 
   test("uses the Settings preference as the default action and keeps only alternatives in the menu", async () => {
-    const storageKey = toRightPanelStorageKey();
     system = { preferredOpenInToolId: "zed" };
-    globalThis.localStorage.setItem(storageKey, JSON.stringify({ openInToolId: "terminal" }));
     host.systemListOpenInTools = mock(
       async () =>
         [
@@ -386,9 +381,7 @@ describe("OpenInMenu", () => {
   });
 
   test("falls back from an absent persisted tool to the first discovered tool without launching", async () => {
-    const storageKey = toRightPanelStorageKey();
     system = { preferredOpenInToolId: "zed" };
-    globalThis.localStorage.setItem(storageKey, JSON.stringify({ openInToolId: "terminal" }));
     host.systemListOpenInTools = mock(
       async () =>
         [

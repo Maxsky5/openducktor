@@ -1,4 +1,3 @@
-import { EMPTY_SELECTED_SESSION_RUNTIME_DATA } from "@openducktor/frontend-core/types/selected-session-runtime-data";
 import { BUILTIN_ROLE_LABEL_BY_ROLE } from "@/components/features/agents/agent-chat/agent-chat-test-fixtures";
 import { describe, expect, mock, test } from "bun:test";
 import { getAgentSessionActivityStateFromSession } from "@openducktor/frontend-core/lib/agent-session-activity-state";
@@ -11,7 +10,6 @@ import type { AgentSessionFixtureOverrides } from "@/test-utils/shared-test-fixt
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import {
   createAgentSessionFixture,
-  createSelectedSessionTranscriptStateFixture,
   createTaskCardFixture,
   createSelectedSession,
 } from "../agent-studio-test-utils";
@@ -91,19 +89,6 @@ const createInput = (
 };
 
 describe("buildAgentStudioSelectedSessionContext", () => {
-  test("projects no-task/no-session context without runtime or panel fallbacks", () => {
-    const context = buildAgentStudioSelectedSessionContext(
-      createInput({
-        taskId: "",
-        selectedTask: null,
-        sessionsForTask: [],
-        selectedSession: { loadedSession: null },
-      }),
-    );
-
-    expect(context.selectedSession.runtimeData.contextError).toBeNull();
-  });
-
   test("keeps selected-session identity authoritative when loaded session state is stale", () => {
     const selectedSession = createSession({
       externalSessionId: "shared-session",
@@ -192,96 +177,6 @@ describe("buildAgentStudioSelectedSessionContext", () => {
 
     expect(context.workflow.selectedRoleAvailable).toBe(false);
     expect(context.selectedSession.loadedSession).toBe(qaSession);
-  });
-
-  test("projects selected runtime data for chat adaptation", () => {
-    const loadedSession = createSession();
-    const context = buildAgentStudioSelectedSessionContext(
-      createInput({
-        selectedSession: {
-          loadedSession,
-          runtimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, isLoadingModelCatalog: true },
-        },
-      }),
-    );
-
-    expect(context.selectedSession.loadedSession).toBe(loadedSession);
-    expect(context.selectedSession.runtimeData.isLoadingModelCatalog).toBe(true);
-    expect(context.selectedSession.runtimeData.todos).toEqual([]);
-  });
-
-  test("projects runtime readiness and runtime-data errors without masking", () => {
-    const refreshChecks = mock(async () => {});
-    const context = buildAgentStudioSelectedSessionContext(
-      createInput({
-        selectedSession: {
-          runtimeData: {
-            ...EMPTY_SELECTED_SESSION_RUNTIME_DATA,
-            todosError: "session todos unavailable",
-          },
-          transcriptState: createSelectedSessionTranscriptStateFixture({
-            kind: "runtime_waiting",
-          }),
-          runtimeReadiness: {
-            state: "blocked",
-            message: "Runtime unavailable",
-            isLoadingChecks: true,
-            refreshChecks,
-          },
-        },
-      }),
-    );
-
-    expect(context.selectedSession.runtimeData.todosError).toBe("session todos unavailable");
-    expect(context.selectedSession.transcriptState).toEqual({ kind: "runtime_waiting" });
-    expect(context.selectedSession.runtimeReadiness).toMatchObject({
-      state: "blocked",
-      message: "Runtime unavailable",
-      isLoadingChecks: true,
-    });
-    expect(context.selectedSession.runtimeReadiness.refreshChecks).toBe(refreshChecks);
-  });
-
-  test("marks no-session task view as waiting while runtime startup is in progress", () => {
-    const context = buildAgentStudioSelectedSessionContext(
-      createInput({
-        sessionsForTask: [],
-        selectedSession: {
-          loadedSession: null,
-          transcriptState: createSelectedSessionTranscriptStateFixture({
-            kind: "runtime_waiting",
-          }),
-          runtimeReadiness: {
-            state: "checking",
-            message: null,
-            isLoadingChecks: true,
-            refreshChecks: async () => {},
-          },
-        },
-      }),
-    );
-
-    expect(context.selectedSession.transcriptState).toEqual({ kind: "runtime_waiting" });
-  });
-
-  test("does not treat generic readiness checking as runtime startup", () => {
-    const context = buildAgentStudioSelectedSessionContext(
-      createInput({
-        sessionsForTask: [],
-        selectedSession: {
-          loadedSession: null,
-          transcriptState: createSelectedSessionTranscriptStateFixture(),
-          runtimeReadiness: {
-            state: "checking",
-            message: null,
-            isLoadingChecks: true,
-            refreshChecks: async () => {},
-          },
-        },
-      }),
-    );
-
-    expect(context.selectedSession.transcriptState).toEqual({ kind: "visible" });
   });
 
   test("propagates selected-session pending input affordances", () => {

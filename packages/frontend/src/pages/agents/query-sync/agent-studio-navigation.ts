@@ -2,8 +2,6 @@ import { type WorkspaceAgentStudioState } from "@openducktor/contracts";
 import { TASK_SESSION_QUERY_KEYS } from "@/features/session-navigation/sessions-route";
 import { type WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 
-const AGENT_STUDIO_RIGHT_PANEL_STORAGE_KEY = "openducktor:agent-studio:right-panel";
-
 export const AGENT_STUDIO_QUERY_KEYS = TASK_SESSION_QUERY_KEYS;
 
 const REMOVED_QUERY_KEYS = ["autostart", "start", "runtimeKind", "workingDirectory"] as const;
@@ -26,9 +24,6 @@ export type AgentStudioNavigationState = {
   keepSessionless?: boolean;
 };
 
-const isRole = (value: string | null): value is AgentRole =>
-  value != null && value.trim().length > 0;
-
 const readOptionalString = (value: string | null | undefined): string | undefined => {
   if (value === null || value === undefined) {
     return undefined;
@@ -40,13 +35,11 @@ const readOptionalString = (value: string | null | undefined): string | undefine
 export const parseNavigationStateFromSearchParams = (
   searchParams: URLSearchParams,
 ): AgentStudioNavigationState => {
-  const roleValue = readOptionalString(searchParams.get(AGENT_STUDIO_QUERY_KEYS.agent)) ?? null;
-
   return {
     taskId: readOptionalString(searchParams.get(AGENT_STUDIO_QUERY_KEYS.task)) ?? "",
     sessionExternalId:
       readOptionalString(searchParams.get(AGENT_STUDIO_QUERY_KEYS.session)) ?? null,
-    role: isRole(roleValue) ? roleValue : null,
+    role: readOptionalString(searchParams.get(AGENT_STUDIO_QUERY_KEYS.agent)) ?? null,
   };
 };
 
@@ -97,8 +90,7 @@ export const applyQueryUpdateToNavigationState = (
   }
 
   if (AGENT_STUDIO_QUERY_KEYS.agent in updates) {
-    const roleValue = readOptionalString(updates.agent) ?? null;
-    const role = isRole(roleValue) ? roleValue : null;
+    const role = readOptionalString(updates.agent) ?? null;
     if (role !== next.role) {
       next.role = role;
       hasChanged = true;
@@ -137,42 +129,19 @@ export const isSameNavigationState = (
   );
 };
 
-export const clearAgentStudioNavigationState = (
-  current: AgentStudioNavigationState,
-): AgentStudioNavigationState => {
-  return {
-    ...current,
-    taskId: "",
-    sessionExternalId: null,
-    role: null,
-  };
-};
-
 export const hasAgentStudioNavigationSelection = (
   navigation: AgentStudioNavigationState,
 ): boolean => {
   return Boolean(navigation.taskId || navigation.sessionExternalId || navigation.role);
 };
 
+/** Fills a navigation that has no selection with the saved selection of the workspace. */
 export const restoreNavigationFromWorkspaceState = (
   current: AgentStudioNavigationState,
-  state: WorkspaceAgentStudioState,
-): AgentStudioNavigationState => {
-  const activeTask = state.activeTask;
-  const role = current.role ?? (activeTask?.role ? activeTask.role : null);
-  const taskId = current.taskId || activeTask?.taskId || "";
-  const sessionExternalId =
-    current.sessionExternalId ??
-    (!current.taskId || activeTask?.taskId === current.taskId
-      ? (activeTask?.externalSessionId ?? null)
-      : null);
-
-  return {
-    ...current,
-    taskId,
-    sessionExternalId,
-    role,
-  };
-};
-
-export const toRightPanelStorageKey = (): string => AGENT_STUDIO_RIGHT_PANEL_STORAGE_KEY;
+  { activeTask }: WorkspaceAgentStudioState,
+): AgentStudioNavigationState => ({
+  ...current,
+  taskId: activeTask?.taskId ?? "",
+  sessionExternalId: activeTask?.externalSessionId ?? null,
+  role: activeTask?.role ?? null,
+});

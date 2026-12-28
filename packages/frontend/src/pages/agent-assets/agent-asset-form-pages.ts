@@ -5,7 +5,6 @@ import { runtimeLabel } from "./agent-asset-labels";
 /** A page of the form: the common fields, the instructions, or the options of one runtime. */
 export type FormPage = "general" | "instructions" | RuntimeKind;
 
-const INSTRUCTION_FIELDS: readonly AgentAssetField[] = ["instructions"];
 const RUNTIME_FIELDS: readonly AgentAssetField[] = ["nativeText", "model"];
 
 /** The pages of the form, in the order of the sidebar. */
@@ -36,12 +35,9 @@ export const pageOfIssue = (issue: AgentAssetIssue, runtimes: readonly RuntimeKi
  */
 export const pageHasIssues = (form: SectionProps["form"], page: FormPage): boolean => {
   const issues = form.meta.issues;
-  if (page === "general") {
-    return issues.some(
-      (issue) => !INSTRUCTION_FIELDS.includes(issue.field) && !RUNTIME_FIELDS.includes(issue.field),
-    );
+  if (page === "general" || page === "instructions") {
+    return issues.some((issue) => pageOfIssue(issue, form.state.runtimes) === page);
   }
-  if (page === "instructions") return issues.some((issue) => issue.field === "instructions");
   const sharing = new Set(
     form.meta.sections.find((section) => section.runtimes.includes(page))?.runtimes,
   );

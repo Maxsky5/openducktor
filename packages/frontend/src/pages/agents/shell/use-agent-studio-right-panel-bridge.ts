@@ -3,39 +3,10 @@ import { useMemo } from "react";
 import type { AgentStudioOrchestrationSelectionContext } from "../use-agent-studio-orchestration-controller";
 import type { UseAgentsPageRightPanelModelArgs } from "../right-panel/use-agents-page-right-panel-model";
 
-type AgentStudioRightPanelBridgeSelection = Pick<AgentStudioOrchestrationSelectionContext, "view">;
-
-type UseAgentStudioRightPanelBridgeArgs = {
-  activeWorkspace: UseAgentsPageRightPanelModelArgs["activeWorkspace"];
-  buildTools: UseAgentsPageRightPanelModelArgs["buildTools"];
-  selection: AgentStudioRightPanelBridgeSelection;
-  panel: UseAgentsPageRightPanelModelArgs["panel"];
-  pullRequestReviewUnavailableReason: string | null;
-  documentsModel: UseAgentsPageRightPanelModelArgs["documentsModel"];
-  fileContext: UseAgentsPageRightPanelModelArgs["fileContext"];
-  files: UseAgentsPageRightPanelModelArgs["files"];
-  setTaskTargetBranch: NonNullable<UseAgentsPageRightPanelModelArgs["setTaskTargetBranch"]>;
-  detectingPullRequestTaskIds: UseAgentsPageRightPanelModelArgs["detectingPullRequestTaskIds"];
-  onDetectPullRequest: UseAgentsPageRightPanelModelArgs["onDetectPullRequest"];
-  gitProviderContext?: UseAgentsPageRightPanelModelArgs["gitProviderContext"];
-  gitProviderReadError?: UseAgentsPageRightPanelModelArgs["gitProviderReadError"];
-};
-
-type AgentStudioRightPanelRuntimeModel = {
-  activeWorkspace: UseAgentsPageRightPanelModelArgs["activeWorkspace"];
-  buildTools: UseAgentsPageRightPanelModelArgs["buildTools"];
-  selectedView: UseAgentsPageRightPanelModelArgs["selectedView"];
-  panel: UseAgentsPageRightPanelModelArgs["panel"];
-  pullRequestReviewUnavailableReason: UseAgentsPageRightPanelModelArgs["pullRequestReviewUnavailableReason"];
-  documentsModel: UseAgentsPageRightPanelModelArgs["documentsModel"];
-  fileContext: UseAgentsPageRightPanelModelArgs["fileContext"];
-  files: UseAgentsPageRightPanelModelArgs["files"];
-  setTaskTargetBranch: NonNullable<UseAgentsPageRightPanelModelArgs["setTaskTargetBranch"]>;
-  detectingPullRequestTaskIds: UseAgentsPageRightPanelModelArgs["detectingPullRequestTaskIds"];
-  onDetectPullRequest: UseAgentsPageRightPanelModelArgs["onDetectPullRequest"];
-  gitProviderContext?: UseAgentsPageRightPanelModelArgs["gitProviderContext"];
-  gitProviderReadError: string | null;
-};
+type UseAgentStudioRightPanelBridgeArgs = Omit<UseAgentsPageRightPanelModelArgs, "selectedView"> &
+  Required<Pick<UseAgentsPageRightPanelModelArgs, "setTaskTargetBranch">> & {
+    selection: Pick<AgentStudioOrchestrationSelectionContext, "view">;
+  };
 
 export type AgentStudioBuildWorktreeRefreshModel = {
   isPanelOpen: boolean;
@@ -55,7 +26,7 @@ export type AgentStudioSelectedFileRefreshModel = {
 
 export type AgentStudioRightPanelBridgeModel = {
   buildWorktreeRefresh: AgentStudioBuildWorktreeRefreshModel;
-  rightPanel: AgentStudioRightPanelRuntimeModel;
+  rightPanel: UseAgentsPageRightPanelModelArgs;
 };
 
 export type AgentStudioRightPanelShellModel = {

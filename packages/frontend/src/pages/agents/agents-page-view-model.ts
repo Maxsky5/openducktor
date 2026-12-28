@@ -7,7 +7,7 @@ import type { WorkflowRailStep } from "@openducktor/frontend-core/tasks/presenta
 import type { AgentRoleOption, AgentStudioHeaderModel } from "@/components/features/agents";
 import type { ComboboxGroup } from "@/components/ui/combobox";
 import type { AgentStudioQuickActionOption } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
-import type { SessionCreateOption } from "./agents-page-session-tabs";
+import type { AgentSessionCreateOption } from "@/components/features/agents/agent-studio-header.types";
 
 export const buildRoleLabelByRole = (roleOptions: AgentRoleOption[]): Record<AgentRole, string> => {
   return Object.fromEntries(roleOptions.map(({ role, label }) => [role, label]));
@@ -31,8 +31,8 @@ export const buildAgentStudioHeaderModel = (args: {
   sessionSelectorGroups: ComboboxGroup[];
   agentStudioReady: boolean;
   sessionsForTaskLength: number;
-  sessionCreateOptions: SessionCreateOption[];
-  onPrepareMessageFirstSession: (option: SessionCreateOption) => void;
+  sessionCreateOptions: AgentSessionCreateOption[];
+  onPrepareMessageFirstSession: (option: AgentSessionCreateOption) => void;
   quickActions: AgentStudioQuickActionOption[];
   primaryQuickAction: AgentStudioQuickActionOption | null;
   onQuickAction: (option: AgentStudioQuickActionOption) => void;

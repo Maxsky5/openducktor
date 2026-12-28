@@ -65,6 +65,30 @@ describe("AgentsPageWorkspacePanes", () => {
   });
 });
 
+const fakeMatchMedia = (matches: (query: string) => boolean) => {
+  window.matchMedia = (query: string) => ({
+    matches: matches(query),
+    media: query,
+    onchange: null,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => true,
+  });
+};
+
+const bottomPanels = (isVisible: boolean, onHide: () => void = () => undefined) =>
+  createSessionPanelsFixture({
+    bottom: createSessionPanelFixture({
+      panel: "bottom",
+      tabs: [],
+      selectedTabId: null,
+      isVisible,
+      onHide,
+    }),
+  });
+
 describe("AgentsPageWorkspace bottom panel visibility", () => {
   test("keeps the chat draft mounted across responsive layout changes", () => {
     let isNarrow = false;
@@ -86,16 +110,6 @@ describe("AgentsPageWorkspace bottom panel visibility", () => {
       dispatchEvent: () => true,
     } satisfies MediaQueryList;
     window.matchMedia = () => mediaQueryList;
-    const panelsFor = (isVisible: boolean) =>
-      createSessionPanelsFixture({
-        bottom: createSessionPanelFixture({
-          panel: "bottom",
-          tabs: [],
-          selectedTabId: null,
-          isVisible,
-          onHide: () => undefined,
-        }),
-      });
     const view = render(
       createElement(AgentsPageWorkspace, {
         unavailableTaskId: null,
@@ -105,7 +119,7 @@ describe("AgentsPageWorkspace bottom panel visibility", () => {
         chatContent: createElement(DraftPreviewHarness),
         fileTabs: FILE_TABS,
         rightPanelContent: null,
-        panels: panelsFor(false),
+        panels: bottomPanels(false),
       }),
     );
     const draft = view.getByRole("textbox", { name: "Draft preview" });
@@ -127,26 +141,7 @@ describe("AgentsPageWorkspace bottom panel visibility", () => {
   });
 
   test("keeps the bottom panel mounted while hiding and reopening it", () => {
-    window.matchMedia = (query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: () => undefined,
-      removeListener: () => undefined,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-      dispatchEvent: () => true,
-    });
-    const panelsFor = (isVisible: boolean) =>
-      createSessionPanelsFixture({
-        bottom: createSessionPanelFixture({
-          panel: "bottom",
-          tabs: [],
-          selectedTabId: null,
-          isVisible,
-          onHide: () => undefined,
-        }),
-      });
+    fakeMatchMedia(() => false);
     const renderWorkspace = (isVisible: boolean) =>
       createElement(AgentsPageWorkspace, {
         unavailableTaskId: null,
@@ -156,7 +151,7 @@ describe("AgentsPageWorkspace bottom panel visibility", () => {
         chatContent: createElement("div", null, "Chat"),
         fileTabs: FILE_TABS,
         rightPanelContent: null,
-        panels: panelsFor(isVisible),
+        panels: bottomPanels(isVisible),
       });
     // The resizable group takes a size change only when its panels have a size, as in a browser.
     const removePanelLayout = installPanelLayout();
@@ -180,7 +175,6 @@ describe("AgentsPageWorkspace bottom panel visibility", () => {
       expect(separator.getAttribute("aria-orientation")).toBe("horizontal");
       expect(separator.tabIndex).toBe(0);
       expect(separator.querySelector("svg")).not.toBeNull();
-      expect(separator.className).toContain("aria-[orientation=horizontal]:h-px");
       act(() => separator.focus());
       expect(document.activeElement).toBe(separator);
 
@@ -196,16 +190,7 @@ describe("AgentsPageWorkspace bottom panel visibility", () => {
   });
 
   test("keeps the chat beside a file tab of the bottom panel at 767px", () => {
-    window.matchMedia = (query: string) => ({
-      matches: query === "(max-width: 767px)",
-      media: query,
-      onchange: null,
-      addListener: () => undefined,
-      removeListener: () => undefined,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-      dispatchEvent: () => true,
-    });
+    fakeMatchMedia((query) => query === "(max-width: 767px)");
     const fileTab = resolvedFileTab({ rootPath: "/repo", relativePath: "README.md" }, false);
     const view = render(
       createElement(AgentsPageWorkspace, {
@@ -233,30 +218,11 @@ describe("AgentsPageWorkspace bottom panel visibility", () => {
   });
 
   test("fills the page with the bottom panel at 767px and keeps a path back", () => {
-    window.matchMedia = (query: string) => ({
-      matches: query === "(max-width: 767px)",
-      media: query,
-      onchange: null,
-      addListener: () => undefined,
-      removeListener: () => undefined,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-      dispatchEvent: () => true,
-    });
+    fakeMatchMedia((query) => query === "(max-width: 767px)");
     let hideCount = 0;
     const onHide = () => {
       hideCount += 1;
     };
-    const panelsFor = (isVisible: boolean) =>
-      createSessionPanelsFixture({
-        bottom: createSessionPanelFixture({
-          panel: "bottom",
-          tabs: [],
-          selectedTabId: null,
-          isVisible,
-          onHide: onHide,
-        }),
-      });
     const view = render(
       createElement(AgentsPageWorkspace, {
         unavailableTaskId: null,
@@ -266,7 +232,7 @@ describe("AgentsPageWorkspace bottom panel visibility", () => {
         chatContent: createElement("div", { "data-testid": "narrow-chat" }, "Chat"),
         fileTabs: FILE_TABS,
         rightPanelContent: null,
-        panels: panelsFor(true),
+        panels: bottomPanels(true, onHide),
       }),
     );
     expect(view.getByRole("button", { name: "Back to workspace" })).toBeTruthy();

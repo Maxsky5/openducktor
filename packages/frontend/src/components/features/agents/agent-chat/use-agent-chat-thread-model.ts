@@ -1,4 +1,3 @@
-import type { RuntimeApprovalReplyOutcome } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentSessionTodoItem } from "@openducktor/core";
 import { type MutableRefObject, type RefObject, useCallback, useMemo, useState } from "react";
 import type {
@@ -10,24 +9,15 @@ import type {
   AgentChatInterruptedTurnResumeModel,
   AgentChatRuntimePresentation,
 } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
+import type {
+  PendingApprovalActions,
+  PendingQuestionActions,
+} from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-interactions";
 import type { AgentChatThreadModel } from "./agent-chat.types";
 import type { AgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
 
 const EMPTY_SUBAGENT_PENDING_APPROVAL_COUNTS = Object.freeze<Record<string, number>>({});
 const EMPTY_SUBAGENT_PENDING_QUESTION_COUNTS = Object.freeze<Record<string, number>>({});
-
-export type AgentChatPendingQuestionActions = {
-  canSubmit: boolean;
-  isSubmittingByRequestId: Record<string, boolean>;
-  onSubmit: (requestId: string, answers: string[][]) => Promise<void>;
-};
-
-export type AgentChatPendingApprovalActions = {
-  canReply: boolean;
-  isSubmittingByRequestId: Record<string, boolean>;
-  errorByRequestId: Record<string, string>;
-  onReply: (requestId: string, outcome: RuntimeApprovalReplyOutcome) => Promise<void>;
-};
 
 type AgentChatThreadComposerActivity = {
   isStarting: boolean;
@@ -47,8 +37,8 @@ type UseAgentChatThreadModelArgs = {
   pendingQuestionRequests: readonly AgentQuestionRequest[];
   todos: readonly AgentSessionTodoItem[];
   sessionAccentColor?: string | undefined;
-  pendingQuestions: AgentChatPendingQuestionActions;
-  approvals: AgentChatPendingApprovalActions;
+  pendingQuestions: PendingQuestionActions;
+  approvals: PendingApprovalActions;
   interruptedTurnResume?: AgentChatInterruptedTurnResumeModel | undefined;
   subagentPendingApprovalCountBySessionKey: Record<string, number> | undefined;
   subagentPendingQuestionCountBySessionKey: Record<string, number> | undefined;

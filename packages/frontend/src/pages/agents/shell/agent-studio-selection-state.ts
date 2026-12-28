@@ -54,7 +54,6 @@ export const createAgentStudioRouteSelectionState = ({
   isWorkspaceRestorePending,
   taskIdParam,
   sessionExternalIdParam,
-  hasExplicitRoleParam,
   roleFromQuery,
   routeSessionIdentity = null,
   keepSessionlessParam = false,
@@ -62,7 +61,6 @@ export const createAgentStudioRouteSelectionState = ({
   isWorkspaceRestorePending: boolean;
   taskIdParam: string;
   sessionExternalIdParam: string | null;
-  hasExplicitRoleParam: boolean;
   roleFromQuery: AgentRole | null;
   routeSessionIdentity?: AgentSessionIdentity | null;
   keepSessionlessParam?: boolean;
@@ -75,8 +73,8 @@ export const createAgentStudioRouteSelectionState = ({
     taskId: taskIdParam,
     sessionExternalId: sessionExternalIdParam,
     sessionIdentity: routeSessionIdentity,
-    role: hasExplicitRoleParam || sessionExternalIdParam ? roleFromQuery : null,
-    hasExplicitRoleSelection: hasExplicitRoleParam,
+    role: roleFromQuery,
+    hasExplicitRoleSelection: roleFromQuery !== null,
     keepSessionless: keepSessionlessParam,
   };
 };
@@ -110,14 +108,13 @@ export const toAgentStudioSessionlessRoleSelection = ({
 export const buildAgentStudioSelectionQueryUpdateFromState = (
   selection: AgentStudioSelectionState,
 ): AgentStudioQueryUpdate => {
-  const update: AgentStudioQueryUpdate = {
+  return {
     [AGENT_STUDIO_QUERY_KEYS.task]: selection.taskId || undefined,
     [AGENT_STUDIO_QUERY_KEYS.session]:
       agentStudioSelectionSessionExternalId(selection) ?? undefined,
     [AGENT_STUDIO_QUERY_KEYS.agent]: selection.hasExplicitRoleSelection
       ? (selection.role ?? undefined)
       : undefined,
+    keepSessionless: selection.keepSessionless,
   };
-  update.keepSessionless = selection.keepSessionless;
-  return update;
 };

@@ -76,7 +76,6 @@ function TaskSideChatContent({
     sessions: [summary],
     taskIdParam: task.id,
     sessionExternalIdParam: summary.externalSessionId,
-    hasExplicitRoleParam: true,
     roleFromQuery: summary.role,
     selectionState: toAgentStudioSessionSelection(summary),
     repoSettings: controller.repoSettings,

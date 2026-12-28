@@ -16,10 +16,7 @@ import type {
   SessionStartFlowRequest,
   SessionStartLaunchRequest,
 } from "@openducktor/frontend-core/sessions/start/session-start-orchestration";
-import type {
-  SessionStartPostAction,
-  SessionStartWorkflowResult,
-} from "@openducktor/frontend-core/sessions/start/session-start-workflow";
+import type { SessionStartWorkflowResult } from "@openducktor/frontend-core/sessions/start/session-start-workflow";
 import { buildSessionStartModalRequest } from "@openducktor/frontend-core/sessions/start/session-start-orchestration";
 import { useSessionStartModalRunner } from "@openducktor/frontend-core/sessions/start/use-session-start-modal-runner";
 import { useWorkspaceSessionStartGate } from "@openducktor/frontend-core/sessions/start/use-workspace-session-start-gate";
@@ -208,15 +205,9 @@ export function useAgentStudioSessionStartFlow({
 
   const runGatedSessionStartRequest = useCallback(
     (request: AgentStudioSessionStartRequest): Promise<SessionStartWorkflowResult | undefined> => {
-      const startKeyParams: Parameters<typeof buildSessionStartKey>[0] = {
-        workspaceId,
-        taskId: request.taskId,
-        role: request.role,
-        launchActionId: request.launchActionId,
-      };
-
-      const startKey = buildSessionStartKey(startKeyParams);
-      return sessionStartGate.run(startKey, () => runSessionStartRequest(request));
+      return sessionStartGate.run(buildSessionStartKey({ workspaceId, ...request }), () =>
+        runSessionStartRequest(request),
+      );
     },
     [runSessionStartRequest, sessionStartGate, workspaceId],
   );
@@ -234,78 +225,40 @@ export function useAgentStudioSessionStartFlow({
     [runWorkflow, sessionStartGate, workspaceId],
   );
 
-  const runSessionStart = useCallback(
-    async (params: {
-      postStartAction: SessionStartPostAction;
-    }): Promise<SessionStartWorkflowResult | undefined> => {
-      if (!role || !launchActionId || !canStartRole(role)) {
-        return undefined;
-      }
-
-      const request: AgentStudioSessionStartRequest = {
-        taskId,
-        role,
-        launchActionId,
-        postStartAction: params.postStartAction,
-        initialTargetBranch: selectedTask?.targetBranch ?? null,
-        initialTargetBranchError: selectedTask?.targetBranchError ?? null,
-      };
-
-      return runGatedSessionStartRequest(request);
-    },
-    [
-      canStartRole,
-      launchActionId,
-      role,
-      runGatedSessionStartRequest,
-      selectedTask?.targetBranch,
-      selectedTask?.targetBranchError,
-      taskId,
-    ],
-  );
-
-  const startSessionRequest = useCallback(
-    async (
-      request: AgentStudioSessionStartRequest,
-    ): Promise<SessionStartWorkflowResult | undefined> => {
-      return runSessionStartRequest(request);
-    },
-    [runSessionStartRequest],
-  );
-
   const { humanReviewFeedbackModal, openHumanReviewFeedback } =
     useAgentStudioHumanReviewFeedbackFlow({
       workspaceId,
       taskId,
       sessionsForTask,
       selectedTask,
-      startSessionRequest,
+      startSessionRequest: runSessionStartRequest,
     });
 
   const startLaunchKickoff = useCallback(async (): Promise<void> => {
-    if (!role || !launchActionId || !canStartRole(role)) {
+    if (!role || !launchActionId || !selectedTask || !canStartRole(role)) {
       return;
     }
-    if (
-      selectedTask &&
-      selectedTask.taskWorkflow.launchDefinition(launchActionId).context === "human_feedback"
-    ) {
+    const launch = selectedTask.taskWorkflow.launchDefinition(launchActionId);
+    if (launch.context === "human_feedback") {
       openHumanReviewFeedback(launchActionId);
       return;
     }
 
-    const workflow = await runSessionStart({
-      postStartAction:
-        selectedTask &&
-        launchSessionCommand(selectedTask.taskWorkflow.launchDefinition(launchActionId)) ===
-          "send_message"
-          ? "send_message"
-          : "kickoff",
+    await runGatedSessionStartRequest({
+      taskId,
+      role,
+      launchActionId,
+      postStartAction: launchSessionCommand(launch),
     });
-    if (!workflow) {
-      return;
-    }
-  }, [canStartRole, openHumanReviewFeedback, launchActionId, role, runSessionStart, selectedTask]);
+  }, [
+    canStartRole,
+    launchActionId,
+    openHumanReviewFeedback,
+    role,
+    runGatedSessionStartRequest,
+    selectedTask,
+    taskId,
+  ]);
 
   const handleQuickAction = useCallback(
     (option: AgentStudioSessionQuickActionOption): void => {
@@ -348,7 +301,7 @@ export function useAgentStudioSessionStartFlow({
     isStarting,
     sessionStartModal,
     humanReviewFeedbackModal,
-    startSessionRequest,
+    startSessionRequest: runSessionStartRequest,
     startPreparedSession,
     startLaunchKickoff,
     handleQuickAction,

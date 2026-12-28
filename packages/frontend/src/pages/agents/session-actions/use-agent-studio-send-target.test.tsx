@@ -386,7 +386,10 @@ describe("useAgentStudioSendTarget", () => {
     },
   );
 
-  test("blocks a goal command without a selected session", async () => {
+  test.each([
+    [createGoalDraft, "/goal requires an existing selected session."],
+    [createCompactionDraft, "/compact requires an existing selected session."],
+  ])("blocks a system command without a selected session: %#", async (createCommand, message) => {
     const sendAgentMessage = mock(async () => null);
     const runSessionStartWorkflow = mock(createBaseArgs().startPreparedSession);
     const harness = createTaskHarness({
@@ -398,31 +401,7 @@ describe("useAgentStudioSendTarget", () => {
 
     await harness.mount();
     await harness.run(async (state) => {
-      await expect(state.onSend(createGoalDraft(), "default")).rejects.toThrow(
-        "/goal requires an existing selected session.",
-      );
-    });
-
-    expect(sendAgentMessage).not.toHaveBeenCalled();
-    expect(runSessionStartWorkflow).not.toHaveBeenCalled();
-    await harness.unmount();
-  });
-
-  test("blocks system compaction without a selected session", async () => {
-    const sendAgentMessage = mock(async () => null);
-    const runSessionStartWorkflow = mock(createBaseArgs().startPreparedSession);
-    const harness = createTaskHarness({
-      ...createBaseArgs(),
-      selectedSessionIdentity: null,
-      sendAgentMessage,
-      startPreparedSession: runSessionStartWorkflow,
-    });
-
-    await harness.mount();
-    await harness.run(async (state) => {
-      await expect(state.onSend(createCompactionDraft(), "default")).rejects.toThrow(
-        "/compact requires an existing selected session.",
-      );
+      await expect(state.onSend(createCommand(), "default")).rejects.toThrow(message);
     });
 
     expect(sendAgentMessage).not.toHaveBeenCalled();

@@ -216,8 +216,7 @@ const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => {
     sessions: [],
     taskIdParam: "task-1",
     sessionExternalIdParam: null,
-    hasExplicitRoleParam: false,
-    roleFromQuery: "spec",
+    roleFromQuery: null,
     repoSettings,
     isLoadingRepoSettings: false,
     ...argOverrides,
@@ -230,7 +229,6 @@ const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => {
         isWorkspaceRestorePending: baseArgs.isWorkspaceRestorePending,
         taskIdParam: baseArgs.taskIdParam,
         sessionExternalIdParam: baseArgs.sessionExternalIdParam,
-        hasExplicitRoleParam: baseArgs.hasExplicitRoleParam,
         roleFromQuery: baseArgs.roleFromQuery,
       }),
   };
@@ -249,7 +247,7 @@ describe("useAgentStudioSelectionController", () => {
         activeWorkspaceId: "workspace-1",
         sessions,
         sessionExternalIdParam: session.externalSessionId,
-        hasExplicitRoleParam: true,
+        roleFromQuery: "spec",
       });
     const harness = createHookHarness(args([session]));
     try {
@@ -287,9 +285,8 @@ describe("useAgentStudioSelectionController", () => {
         kind: "pending",
         sessionExternalId: "session-2",
       });
-      expect(latest.taskId).toBe("");
-      expect(latest.selectedTask).toBeNull();
-      expect(latest.resolvedRouteSession).toBeNull();
+      expect(latest.view.taskId).toBe("");
+      expect(latest.view.selectedTask).toBeNull();
       expect(latest.view.selectedSession.loadedSession).toBeNull();
     } finally {
       await harness.unmount();
@@ -349,7 +346,6 @@ describe("useAgentStudioSelectionController", () => {
         tasks: [createTask("task-1"), createTask("task-2")],
         sessions: [],
         taskIdParam: "task-1",
-        hasExplicitRoleParam: false,
       }),
       {
         sessionReadModelLoadState: loadingAgentSessionReadModelLoadState(activeWorkspaceId),
@@ -377,7 +373,6 @@ describe("useAgentStudioSelectionController", () => {
           tasks: [createTask("task-1"), createTask("task-2")],
           sessions: [loadedSession],
           taskIdParam: "task-1",
-          hasExplicitRoleParam: false,
         }),
       );
 
@@ -400,7 +395,6 @@ describe("useAgentStudioSelectionController", () => {
         sessions: [],
         taskIdParam: "task-1",
         sessionExternalIdParam: "session-reloaded",
-        hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
       {
@@ -440,7 +434,6 @@ describe("useAgentStudioSelectionController", () => {
         sessions: [codexSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: codexSession.externalSessionId,
-        hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
       {
@@ -484,7 +477,6 @@ describe("useAgentStudioSelectionController", () => {
         sessions: [codexSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: codexSession.externalSessionId,
-        hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
       {
@@ -530,7 +522,6 @@ describe("useAgentStudioSelectionController", () => {
         sessions: [],
         taskIdParam: "task-1",
         sessionExternalIdParam: null,
-        hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
       {
@@ -580,7 +571,6 @@ describe("useAgentStudioSelectionController", () => {
         sessions: [],
         taskIdParam: "task-1",
         sessionExternalIdParam: null,
-        hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
       {
@@ -616,7 +606,6 @@ describe("useAgentStudioSelectionController", () => {
         sessions: [],
         taskIdParam: "task-1",
         sessionExternalIdParam: null,
-        hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
       {
@@ -653,7 +642,6 @@ describe("useAgentStudioSelectionController", () => {
         sessions: [],
         taskIdParam: "task-1",
         sessionExternalIdParam: "session-reloaded",
-        hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
       {
@@ -848,7 +836,6 @@ describe("useAgentStudioSelectionController", () => {
         sessions: [specSession, plannerSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: specSession.externalSessionId,
-        hasExplicitRoleParam: true,
         roleFromQuery: "spec",
         selectionState: toAgentStudioSessionSelection(plannerSession),
       }),
@@ -865,7 +852,6 @@ describe("useAgentStudioSelectionController", () => {
         kind: "found",
         session: specSession,
       });
-      expect(latest.resolvedRouteSession).toEqual(specSession);
     } finally {
       await harness.unmount();
     }
@@ -883,8 +869,6 @@ describe("useAgentStudioSelectionController", () => {
         sessions: [buildSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: null,
-        hasExplicitRoleParam: false,
-        roleFromQuery: "spec",
         selectionState: toAgentStudioSessionlessRoleSelection({
           taskId: "task-1",
           role: "build",
@@ -922,7 +906,6 @@ describe("useAgentStudioSelectionController", () => {
         sessions: [],
         taskIdParam: "task-1",
         sessionExternalIdParam: staleSessionIdentity.externalSessionId,
-        hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
       {
@@ -970,7 +953,6 @@ describe("useAgentStudioSelectionController", () => {
         sessions: [],
         taskIdParam: "task-1",
         sessionExternalIdParam: staleSessionIdentity.externalSessionId,
-        hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
     );
@@ -983,8 +965,8 @@ describe("useAgentStudioSelectionController", () => {
         kind: "missing",
         sessionExternalId: staleSessionIdentity.externalSessionId,
       });
-      expect(latest.taskId).toBe("task-1");
-      expect(latest.selectedTask?.id).toBe("task-1");
+      expect(latest.view.taskId).toBe("task-1");
+      expect(latest.view.selectedTask?.id).toBe("task-1");
       expect(latest.view.selectedSession.identity).toBeNull();
       expect(latest.view.selectedSession.loadedSession).toBeNull();
       expect(latest.view.selectedSession.transcriptState).toEqual({
@@ -1014,7 +996,6 @@ describe("useAgentStudioSelectionController", () => {
         sessions: [buildSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: buildSession.externalSessionId,
-        hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
       {
@@ -1075,7 +1056,6 @@ describe("useAgentStudioSelectionController", () => {
         sessions: [activeSession, viewSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: activeSession.externalSessionId,
-        hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
       { readSessionTodos, runtimeDefinitionsContext: { loadRepoRuntimeCatalog } },
@@ -1104,7 +1084,6 @@ describe("useAgentStudioSelectionController", () => {
           sessions: [activeSession, viewSession],
           taskIdParam: "task-1",
           sessionExternalIdParam: activeSession.externalSessionId,
-          hasExplicitRoleParam: true,
           roleFromQuery: "build",
           selectionState: taskSelectionFixture("task-2"),
         }),
@@ -1144,7 +1123,6 @@ describe("useAgentStudioSelectionController", () => {
         sessions: [staleSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: staleSession.externalSessionId,
-        hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
       {
@@ -1159,11 +1137,9 @@ describe("useAgentStudioSelectionController", () => {
       await harness.mount();
 
       const latest = harness.getLatest();
-      expect(latest.selectedSessionFromRoute).toBeNull();
-      expect(latest.taskId).toBe("");
-      expect(latest.selectedTask).toBeNull();
-      expect(latest.resolvedRouteSession).toBeNull();
+      expect(latest.routeSessionResolution).toEqual({ kind: "none" });
       expect(latest.view.taskId).toBe("");
+      expect(latest.view.selectedTask).toBeNull();
       expect(latest.view.selectedSession.loadedSession).toBeNull();
       expect(loadRepoRuntimeCatalog).toHaveBeenCalledTimes(0);
       expect(readSessionTodos).toHaveBeenCalledTimes(0);
@@ -1189,7 +1165,6 @@ describe("useAgentStudioSelectionController", () => {
         activeWorkspaceId,
         sessions: [sessionTaskOne, sessionTaskTwo],
         taskIdParam: "task-1",
-        hasExplicitRoleParam: false,
       }),
     );
 
@@ -1204,7 +1179,6 @@ describe("useAgentStudioSelectionController", () => {
           activeWorkspaceId,
           sessions: [sessionTaskOne, sessionTaskTwo],
           taskIdParam: "task-1",
-          hasExplicitRoleParam: false,
           selectionState: taskSelectionFixture("task-2"),
         }),
       );
@@ -1232,7 +1206,6 @@ describe("useAgentStudioSelectionController", () => {
         activeWorkspaceId,
         sessions: [specSession],
         taskIdParam: "task-1",
-        hasExplicitRoleParam: false,
       }),
     );
 
@@ -1273,8 +1246,6 @@ describe("useAgentStudioSelectionController", () => {
         sessions: [buildSession, qaSession],
         taskIdParam: "task-1",
         sessionExternalIdParam: null,
-        hasExplicitRoleParam: false,
-        roleFromQuery: "qa",
       }),
     );
 
@@ -1288,8 +1259,6 @@ describe("useAgentStudioSelectionController", () => {
           sessions: [buildSession, qaSession],
           taskIdParam: "task-1",
           sessionExternalIdParam: null,
-          hasExplicitRoleParam: false,
-          roleFromQuery: "qa",
           selectionState: taskSelectionFixture("task-2"),
         }),
       );
@@ -1307,8 +1276,6 @@ describe("useAgentStudioSelectionController", () => {
           sessions: [buildSession, qaSession],
           taskIdParam: "task-2",
           sessionExternalIdParam: null,
-          hasExplicitRoleParam: false,
-          roleFromQuery: "qa",
         }),
       );
 

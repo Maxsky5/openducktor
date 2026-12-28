@@ -16,11 +16,8 @@ import type {
   AgentModelCatalog,
   AgentModelSelection,
   AgentSessionTodoItem,
-  AgentSkillCatalog,
   AgentSkillReference,
   AgentSlashCommand,
-  AgentSlashCommandCatalog,
-  AgentSubagentCatalog,
   AgentSubagentReference,
 } from "@openducktor/core";
 import type { MutableRefObject, RefObject } from "react";
@@ -60,8 +57,8 @@ export type AgentChatThreadModel = {
   isSending: boolean;
   pendingApprovalRequests: readonly AgentApprovalRequest[];
   pendingQuestionRequests: readonly AgentQuestionRequest[];
-  subagentPendingApprovalCountBySessionKey?: Record<string, number>;
-  subagentPendingQuestionCountBySessionKey?: Record<string, number>;
+  subagentPendingApprovalCountBySessionKey?: Record<string, number> | undefined;
+  subagentPendingQuestionCountBySessionKey?: Record<string, number> | undefined;
   todos: readonly AgentSessionTodoItem[];
   sessionAccentColor?: string | undefined;
   canSubmitQuestionAnswers: boolean;
@@ -127,24 +124,20 @@ export type AgentChatComposerModel = {
   /** Null when no speed control is available. */
   speed: SpeedControlModel | null;
   selectedModelDescriptor?: AgentModelCatalog["models"][number] | null;
-  supportsProfiles?: boolean;
   supportsAttachments: boolean;
   supportsSlashCommands: boolean;
   supportsFileSearch: boolean;
   supportsSkillReferences: boolean;
   supportsSubagentReferences: boolean;
-  slashCommandCatalog: AgentSlashCommandCatalog | null;
   slashCommands: AgentSlashCommand[];
   slashCommandsError: string | null;
   isSlashCommandsLoading: boolean;
   isMcpPromptsLoading: boolean;
   retrySlashCommands: (() => void) | null;
-  skillCatalog: AgentSkillCatalog | null;
   skills: AgentSkillReference[];
   skillsError: string | null;
   isSkillsLoading: boolean;
   retrySkills: (() => void) | null;
-  subagentCatalog: AgentSubagentCatalog | null;
   subagents: AgentSubagentReference[];
   subagentsError: string | null;
   isSubagentsLoading: boolean;

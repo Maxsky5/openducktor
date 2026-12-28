@@ -4,12 +4,6 @@ import {
   type ResolvedTaskCard as TaskCard,
   taskSessionHistory,
 } from "@openducktor/workflows";
-export {
-  coerceVisibleSelectionToCatalog,
-  isSameSelection,
-  pickDefaultVisibleSelectionForCatalog,
-} from "@openducktor/core";
-
 import { isAgentSessionActivityActive } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 import {
   agentSessionIdentityKey,
@@ -27,8 +21,6 @@ import type {
   AgentSessionState,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { AgentSessionReadModelLoadState } from "@openducktor/frontend-core/types/agent-session-read-model";
-
-export { toRightPanelStorageKey } from "./query-sync/agent-studio-navigation";
 
 type AgentStudioViewSessionSelection = {
   role: AgentRole | null;
@@ -59,28 +51,12 @@ export const resolveAgentStudioSessionSelection = ({
   sessionSummary: AgentSessionSummary | null;
   role: AgentRole | null;
 } => {
-  const activeSessionSummary =
-    sessionsForTask.reduce<AgentSessionSummary | null>((latest, session) => {
-      if (!isActiveSessionSelectionCandidate(session)) {
-        return latest;
-      }
-      if (!latest || compareAgentSessionRecency(session, latest) < 0) {
-        return session;
-      }
-      return latest;
-    }, null) ?? null;
-
-  const latestSessionByRole = (role: AgentRole | null): AgentSessionSummary | null => {
-    return sessionsForTask.reduce<AgentSessionSummary | null>((latest, session) => {
-      if (session.role !== role) {
-        return latest;
-      }
-      if (!latest || compareAgentSessionRecency(session, latest) < 0) {
-        return session;
-      }
-      return latest;
-    }, null);
-  };
+  const latestSession = (
+    matches: (session: AgentSessionSummary) => boolean,
+  ): AgentSessionSummary | null =>
+    sessionsForTask.filter(matches).toSorted(compareAgentSessionRecency)[0] ?? null;
+  const latestSessionByRole = (role: AgentRole | null) =>
+    latestSession((session) => session.role === role);
 
   const toSelection = (role: AgentRole | null, session: AgentSessionSummary | null) => {
     return {
@@ -105,6 +81,7 @@ export const resolveAgentStudioSessionSelection = ({
     return toSelection(roleFromQuery, latestSessionByRole(roleFromQuery));
   }
 
+  const activeSessionSummary = latestSession(isActiveSessionSelectionCandidate);
   if (activeSessionSummary) {
     return toSelection(activeSessionSummary.role, activeSessionSummary);
   }
@@ -114,25 +91,13 @@ export const resolveAgentStudioSessionSelection = ({
   }
 
   const defaultRole = resolveAgentStudioDefaultRoleForTask(selectedTask);
-  const mostRecentSession = sessionsForTask.reduce<AgentSessionSummary | null>(
-    (latest, session) => {
-      if (!latest || compareAgentSessionRecency(session, latest) < 0) {
-        return session;
-      }
-      return latest;
-    },
-    null,
-  );
-
-  const withRoleFallback = (session: AgentSessionSummary | null) =>
-    toSelection(session?.role ?? defaultRole ?? roleFromQuery, session);
-
   const history = taskSessionHistory(selectedTask);
   for (const role of history.roles) {
     const preferred = latestSessionByRole(role);
     if (preferred) return toSelection(role, preferred);
   }
-  return withRoleFallback(history.latest ? mostRecentSession : null);
+  const fallbackSession = history.latest ? latestSession(() => true) : null;
+  return toSelection(fallbackSession?.role ?? defaultRole ?? roleFromQuery, fallbackSession);
 };
 
 export type AgentStudioRouteSessionResolution =
@@ -198,51 +163,6 @@ export const resolveAgentStudioRouteSession = ({
   return { kind: "missing", sessionExternalId };
 };
 
-export const groupSessionsByTaskId = (
-  sessions: AgentSessionSummary[],
-): Map<string, AgentSessionSummary[]> => {
-  const grouped = new Map<string, AgentSessionSummary[]>();
-  for (const session of sessions) {
-    const current = grouped.get(session.taskId);
-    if (current) {
-      current.push(session);
-    } else {
-      grouped.set(session.taskId, [session]);
-    }
-  }
-
-  for (const [taskId, taskSessions] of grouped) {
-    grouped.set(taskId, taskSessions.toSorted(compareAgentSessionRecency));
-  }
-
-  return grouped;
-};
-
-const findViewSessionCandidateByIdentity = (
-  candidates: AgentSessionSummary[],
-  sessionIdentity: AgentSessionIdentity,
-): AgentSessionSummary | null => {
-  return (
-    candidates.find((candidate) => matchesAgentSessionIdentity(candidate, sessionIdentity)) ?? null
-  );
-};
-
-const resolveViewSessionExternalId = ({
-  sessionExternalId,
-  candidates,
-}: {
-  sessionExternalId: string | null;
-  candidates: AgentSessionSummary[];
-}): string | null => {
-  if (!sessionExternalId) {
-    return null;
-  }
-  const belongsToVisibleSession = candidates.some(
-    (candidate) => candidate.externalSessionId === sessionExternalId,
-  );
-  return belongsToVisibleSession ? sessionExternalId : null;
-};
-
 export const resolveAgentStudioViewSessionSelection = ({
   sessionSummaries,
   sessionExternalId,
@@ -261,7 +181,9 @@ export const resolveAgentStudioViewSessionSelection = ({
   keepExplicitRoleSessionless?: boolean;
 }): AgentStudioViewSessionSelection => {
   if (sessionIdentity) {
-    const matchingCandidate = findViewSessionCandidateByIdentity(sessionSummaries, sessionIdentity);
+    const matchingCandidate =
+      sessionSummaries.find((summary) => matchesAgentSessionIdentity(summary, sessionIdentity)) ??
+      null;
     return {
       role: matchingCandidate?.role ?? roleFromQuery,
       sessionIdentity,
@@ -269,24 +191,13 @@ export const resolveAgentStudioViewSessionSelection = ({
     };
   }
 
-  const resolvedSessionExternalId = resolveViewSessionExternalId({
-    sessionExternalId,
-    candidates: sessionSummaries,
-  });
-  if (sessionExternalId && !resolvedSessionExternalId) {
-    return {
-      role: roleFromQuery,
-      sessionIdentity: null,
-      sessionSummary: null,
-    };
-  }
   const selection = resolveAgentStudioSessionSelection({
     sessionsForTask: sessionSummaries,
-    sessionExternalId: resolvedSessionExternalId,
+    sessionExternalId,
     hasExplicitRoleParam,
     roleFromQuery,
     selectedTask,
-    keepExplicitRoleSessionless: keepExplicitRoleSessionless && resolvedSessionExternalId === null,
+    keepExplicitRoleSessionless,
   });
   return {
     role: selection.role,
@@ -310,10 +221,6 @@ export const resolveAgentStudioBuilderSessionsForTask = ({
   role: string;
   candidateSessions: Array<AgentSessionSummary | AgentSessionState | null>;
 }): AgentSessionSummary[] => {
-  if (!taskId) {
-    return [];
-  }
-
   const seenSessionKeys = new Set<string>();
   const sessions: AgentSessionSummary[] = [];
 

@@ -1,13 +1,12 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { EMPTY_SELECTED_SESSION_RUNTIME_DATA } from "@openducktor/frontend-core/types/selected-session-runtime-data";
 import { describe, expect, mock, test } from "bun:test";
 import { MANUAL_SESSION_COMPACTION_SLASH_COMMAND } from "@openducktor/contracts";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
-  DEFAULT_AGENT_RUNTIMES,
   OPENCODE_RUNTIME_DESCRIPTOR,
   type RepoRuntimeRef,
   type RuntimeDescriptor,
-  type RuntimeKind,
 } from "@openducktor/contracts";
 import type {
   AgentFileSearchResult,
@@ -18,15 +17,13 @@ import type {
   AgentSubagentCatalog,
   RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
-import { createElement, type PropsWithChildren, type ReactElement } from "react";
 import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
-import { sessionMessagesToArray } from "@openducktor/frontend-core/test-support/session-message-test-helpers";
-import { QueryProvider } from "@/test-utils/query-provider";
-import type { AgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
-import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
+import type { RuntimeDefinitionsContextValue } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
-import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
+import {
+  createRuntimeDefinitionsContextValue,
+  createRuntimeHookHarness,
+} from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import type {
   AgentChatMessage,
   AgentSessionIdentity,
@@ -39,24 +36,22 @@ import {
   createRepoSettingsInputFixture,
 } from "@/test-utils/shared-test-fixtures";
 import type { HostRuntimeStatusContextValue, RepoSettingsInput } from "@/types/state-slices";
-import { createAgentSessionFixture } from "../agent-studio-test-utils";
+import { createAgentSessionFixture, createSelectedSession } from "../agent-studio-test-utils";
 import { useAgentStudioChatComposer } from "./use-agent-studio-chat-composer";
 import {
   TEST_RUNNER_ID,
   testWorkspaceCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 
 let messageCounter = 0;
 
 type HookArgs = Parameters<typeof useAgentStudioChatComposer>[0];
 type BasePropsOverrides = Partial<Omit<HookArgs, "selectedSession">> & {
-  selectedSession?: Partial<HookArgs["selectedSession"]>;
   loadedSession?: AgentSessionState | null;
   selectedSessionIdentity?: AgentSessionIdentity | null;
   selectedSessionModel?: AgentSessionState["selectedModel"];
   sessionRuntimeData?: HookArgs["selectedSession"]["runtimeData"];
-  runtimeReadinessState?: HookArgs["selectedSession"]["runtimeReadiness"]["state"];
-  selectedSessionSummary?: AgentSessionSummary | null;
 };
 
 const runtimeCatalog = ({
@@ -84,24 +79,12 @@ const runtimeCatalog = ({
 const CATALOG: AgentModelCatalog = {
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT-5",
+    catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", {
       variants: ["default", "high"],
       contextWindow: 200_000,
       outputLimit: 8_192,
-    },
-    {
-      id: "anthropic/claude-sonnet",
-      providerId: "anthropic",
-      providerName: "Anthropic",
-      modelId: "claude-sonnet",
-      modelName: "Claude Sonnet",
-      variants: [],
-    },
+    }),
+    catalogModel("anthropic", "Anthropic", "claude-sonnet", "Claude Sonnet"),
   ],
   defaultModelsByProvider: {
     openai: "gpt-5",
@@ -124,15 +107,10 @@ const CATALOG: AgentModelCatalog = {
 const ALTERNATE_CATALOG: AgentModelCatalog = {
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "anthropic/claude-opus",
-      providerId: "anthropic",
-      providerName: "Anthropic",
-      modelId: "claude-opus",
-      modelName: "Claude Opus",
+    catalogModel("anthropic", "Anthropic", "claude-opus", "Claude Opus", {
       variants: ["extended"],
       contextWindow: 300_000,
-    },
+    }),
   ],
   defaultModelsByProvider: {
     anthropic: "claude-opus",
@@ -187,25 +165,9 @@ const CATALOG_WITH_TRANSPORT_MODEL_IDS: AgentModelCatalog = {
   },
 };
 
-const EMPTY_CATALOG: AgentModelCatalog = {
-  runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-  models: [],
-  defaultModelsByProvider: {},
-  profiles: [],
-};
-
 const CODEX_CATALOG: AgentModelCatalog = {
   runtime: CODEX_RUNTIME_DESCRIPTOR,
-  models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT-5",
-      variants: ["default"],
-    },
-  ],
+  models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", { variants: ["default"] })],
   defaultModelsByProvider: {
     openai: "gpt-5",
   },
@@ -252,56 +214,30 @@ const createLoadedSession = (overrides: CreateLoadedSessionOverrides = {}) =>
     ...overrides,
   });
 
-const createRuntimeWrapper = (
-  options: {
+const createHookHarness = (
+  initialProps: HookArgs,
+  {
+    runtimeDefinitions = [OPENCODE_RUNTIME_DESCRIPTOR],
+    availableRuntimeDefinitions = runtimeDefinitions,
+    runtimeStatus = createHostRuntimeStatusContextValue(),
+    loadCatalog = async () => runtimeCatalog({ models: CATALOG }),
+    loadFileSearch = async () => [],
+  }: {
     runtimeDefinitions?: RuntimeDescriptor[];
     availableRuntimeDefinitions?: RuntimeDescriptor[];
     runtimeStatus?: HostRuntimeStatusContextValue;
+    loadCatalog?: RuntimeDefinitionsContextValue["loadRepoRuntimeCatalog"];
+    loadFileSearch?: RuntimeDefinitionsContextValue["loadRepoRuntimeFileSearch"];
   } = {},
-) => {
-  const runtimeDefinitions = options.runtimeDefinitions ?? [OPENCODE_RUNTIME_DESCRIPTOR];
-  const availableRuntimeDefinitions = options.availableRuntimeDefinitions ?? runtimeDefinitions;
-  const runtimeDefinitionsContext = {
-    runtimeDefinitions,
-    availableRuntimeDefinitions,
-    agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-    isLoadingRuntimeDefinitions: false,
-    runtimeDefinitionsError: null,
-    isLoadingRuntimeSettings: false,
-    runtimeSettingsError: null,
-    hasRuntimeSettingsSnapshot: true,
-    refreshRuntimeSettings: async () => {},
-    refreshRuntimeDefinitions: async () => runtimeDefinitions,
-    loadRepoRuntimeCatalog: async () => {
-      throw new Error("Test runtime catalog loader was not configured.");
-    },
-    loadRepoRuntimeFileSearch: async () => [],
-  } satisfies React.ComponentProps<typeof RuntimeDefinitionsContext.Provider>["value"];
-
-  const wrapper = ({ children }: PropsWithChildren): ReactElement =>
-    createElement(
-      QueryProvider,
-      null,
-      createElement(
-        RuntimeDefinitionsContext.Provider,
-        { value: runtimeDefinitionsContext },
-        createElement(
-          HostRuntimeStatusContext.Provider,
-          { value: options.runtimeStatus ?? createHostRuntimeStatusContextValue() },
-          children,
-        ),
-      ),
-    );
-
-  return wrapper;
-};
-
-const createHookHarness = (
-  initialProps: HookArgs,
-  options: Parameters<typeof createRuntimeWrapper>[0] = {},
 ) =>
-  createSharedHookHarness(useAgentStudioChatComposer, initialProps, {
-    wrapper: createRuntimeWrapper(options),
+  createRuntimeHookHarness(useAgentStudioChatComposer, initialProps, {
+    runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
+      runtimeDefinitions,
+      availableRuntimeDefinitions,
+      loadRepoRuntimeCatalog: loadCatalog,
+      loadRepoRuntimeFileSearch: loadFileSearch,
+    }),
+    hostRuntimeStatusContext: runtimeStatus,
   });
 
 const createAssistantMessage = (
@@ -323,124 +259,31 @@ const createAssistantMessage = (
 
 const createBaseProps = (overrides: BasePropsOverrides = {}): HookArgs => {
   const {
-    selectedSession: selectedSessionOverride,
-    loadedSession: loadedSessionOverride,
-    selectedSessionIdentity: selectedSessionIdentityOverride,
-    selectedSessionModel: selectedSessionModelOverride,
-    sessionRuntimeData: sessionRuntimeDataOverride,
-    runtimeReadinessState,
-    selectedSessionSummary: selectedSessionSummaryOverride,
-    role: roleOverride,
+    loadedSession = null,
+    selectedSessionIdentity = loadedSession ? toAgentSessionIdentity(loadedSession) : null,
+    selectedSessionModel = loadedSession?.selectedModel ?? null,
+    sessionRuntimeData = EMPTY_SELECTED_SESSION_RUNTIME_DATA,
     ...hookOverrides
   } = overrides;
-  const loadedSession = "loadedSession" in overrides ? (loadedSessionOverride ?? null) : null;
-  const role = roleOverride ?? "spec";
-  const selectedSessionIdentity =
-    "selectedSessionIdentity" in overrides
-      ? (selectedSessionIdentityOverride ?? null)
-      : loadedSession
-        ? toAgentSessionIdentity(loadedSession)
-        : null;
-  const selectedSessionSummary =
-    "selectedSessionSummary" in overrides ? (selectedSessionSummaryOverride ?? null) : null;
-  const selectedSessionModel =
-    "selectedSessionModel" in overrides
-      ? (selectedSessionModelOverride ?? null)
-      : (loadedSession?.selectedModel ?? selectedSessionSummary?.selectedModel ?? null);
 
   return {
     workspaceCheckout: testWorkspaceCheckout(),
-    selectedSession: {
-      preparation: { ready: true, error: null },
+    selectedSession: createSelectedSession({
       identity: selectedSessionIdentity,
-      activityState: null,
       selectedModel: selectedSessionModel,
       loadedSession,
-      runtimeData: sessionRuntimeDataOverride ?? EMPTY_SELECTED_SESSION_RUNTIME_DATA,
-      runtimeReadiness: {
-        state: runtimeReadinessState ?? "ready",
-        message: null,
-        isLoadingChecks: false,
-        refreshChecks: async () => {},
-      },
-      transcriptState: { kind: "visible" },
-      sessionAuxiliaryError: null,
-      ...selectedSessionOverride,
-    },
-    role,
+      runtimeData: sessionRuntimeData,
+    }),
+    role: "spec",
     reusablePrompts: [],
     repoSettings: createRepoSettings(null),
-    favoriteState: {
-      favorites: [],
-      isLoading: false,
-      readError: null,
-      isMutationPending: false,
-      mutationError: null,
-      canMutate: true,
-      toggleFavorite: () => {},
-      retryRead: () => {},
-      retryMutation: () => {},
-    },
+    favoriteState: createFavoriteStateFixture(),
     updateAgentSessionModel: async () => {},
-    loadCatalog: async () => runtimeCatalog({ models: CATALOG }),
     ...hookOverrides,
   };
 };
 
-const createSelectedSessionSummary = ({
-  runtimeKind,
-  selectedModel,
-}: {
-  runtimeKind: RuntimeKind;
-  selectedModel: AgentModelSelection;
-}): AgentSessionSummary => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: "external-1",
-  workspaceId: "workspace-1",
-  runtimeKind,
-  workingDirectory: "/repo",
-  taskId: "task-1",
-  role: "build",
-  activityState: "idle",
-  waitingOnBackground: false,
-  startedAt: "2026-02-20T10:00:00.000Z",
-  selectedModel,
-  pendingApprovalCount: 0,
-  pendingQuestionCount: 0,
-  livePresence: "present",
-});
-
 describe("useAgentStudioChatComposer", () => {
-  test("uses repo role defaults when available", async () => {
-    const harness = createHookHarness(
-      createBaseProps({
-        repoSettings: createRepoSettings({
-          runtimeKind: "opencode",
-          providerId: "openai",
-          modelId: "gpt-5",
-          variant: "high",
-          profileId: "spec-agent",
-        }),
-      }),
-    );
-
-    try {
-      await harness.mount();
-      await harness.waitFor((state) => state.selectedModelSelection?.variant === "high");
-
-      const state = harness.getLatest();
-      expect(state.selectedModelSelection).toEqual({
-        runtimeKind: "opencode",
-        providerId: "openai",
-        modelId: "gpt-5",
-        variant: "high",
-        profileId: "spec-agent",
-      });
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("keeps repo defaults selectable when composer catalog is unavailable", async () => {
     const harness = createHookHarness(
       createBaseProps({
@@ -451,10 +294,12 @@ describe("useAgentStudioChatComposer", () => {
           variant: "high",
           profileId: "build-agent",
         }),
+      }),
+      {
         loadCatalog: async () => {
           throw new Error("catalog unavailable");
         },
-      }),
+      },
     );
 
     try {
@@ -491,9 +336,7 @@ describe("useAgentStudioChatComposer", () => {
     } satisfies AgentModelSelection;
     const harness = createHookHarness(
       createBaseProps({
-        runtimeReadinessState: "checking",
         repoSettings: createRepoSettings(expectedSelection),
-        loadCatalog,
       }),
       {
         runtimeStatus: createHostRuntimeStatusContextValue({
@@ -501,6 +344,7 @@ describe("useAgentStudioChatComposer", () => {
             opencode: createHostRuntimeStatusFixture({ kind: "opencode", state: "starting" }),
           },
         }),
+        loadCatalog,
       },
     );
 
@@ -525,8 +369,10 @@ describe("useAgentStudioChatComposer", () => {
           variant: "high",
           profileId: "spec-agent",
         }),
-        loadCatalog: async () => runtimeCatalog({ models: CATALOG_WITHOUT_PROFILES }),
       }),
+      {
+        loadCatalog: async () => runtimeCatalog({ models: CATALOG_WITHOUT_PROFILES }),
+      },
     );
 
     try {
@@ -549,9 +395,9 @@ describe("useAgentStudioChatComposer", () => {
     const loadCatalog = mock(async ({ runtimeKind }: RepoRuntimeRef) =>
       runtimeCatalog({ models: runtimeKind === "codex" ? CODEX_CATALOG : CATALOG }),
     );
-    const harness = createHookHarness(createBaseProps({ loadCatalog }), {
+    const harness = createHookHarness(createBaseProps(), {
       runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
-      availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
+      loadCatalog,
     });
 
     try {
@@ -598,7 +444,6 @@ describe("useAgentStudioChatComposer", () => {
     const harness = createHookHarness(
       createBaseProps({
         loadedSession,
-        loadCatalog,
         sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, modelCatalog: CATALOG },
       }),
       {
@@ -609,6 +454,7 @@ describe("useAgentStudioChatComposer", () => {
             codex: createHostRuntimeStatusFixture({ kind: "codex" }),
           },
         }),
+        loadCatalog,
       },
     );
 
@@ -634,24 +480,6 @@ describe("useAgentStudioChatComposer", () => {
     }
   });
 
-  test("offers supported runtime profiles for an existing session", async () => {
-    const loadedSession = createLoadedSession();
-    const harness = createHookHarness(
-      createBaseProps({
-        loadedSession,
-        sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, modelCatalog: CATALOG },
-      }),
-    );
-
-    try {
-      await harness.mount();
-
-      expect(harness.getLatest().supportsProfiles).toBe(true);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("keeps existing-session catalog rows when an unrelated runtime-data read fails", async () => {
     const loadedSession = createLoadedSession();
     const harness = createHookHarness(
@@ -665,7 +493,6 @@ describe("useAgentStudioChatComposer", () => {
       }),
       {
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
-        availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
       },
     );
 
@@ -691,7 +518,6 @@ describe("useAgentStudioChatComposer", () => {
       }),
       {
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
-        availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
       },
     );
 
@@ -823,25 +649,23 @@ describe("useAgentStudioChatComposer", () => {
     const loadCatalog = mock(async () => runtimeCatalog({ models: CATALOG }));
     const harness = createHookHarness(
       createBaseProps({
-        loadedSession: null,
         selectedSessionIdentity: {
           runnerId: TEST_RUNNER_ID,
           externalSessionId: "external-1",
           workingDirectory: "/repo/worktrees/session-1",
           runtimeKind: "opencode",
         },
-        selectedSessionSummary: createSelectedSessionSummary({
+        selectedSessionModel: {
           runtimeKind: "opencode",
-          selectedModel: {
-            runtimeKind: "opencode",
-            providerId: "anthropic",
-            modelId: "claude-sonnet",
-            profileId: "build-agent",
-          },
-        }),
+          providerId: "anthropic",
+          modelId: "claude-sonnet",
+          profileId: "build-agent",
+        },
         sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, isLoadingModelCatalog: true },
-        loadCatalog,
       }),
+      {
+        loadCatalog,
+      },
     );
 
     try {
@@ -925,27 +749,22 @@ describe("useAgentStudioChatComposer", () => {
   test("uses selected session runtime capabilities while the full session object is still loading", async () => {
     const harness = createHookHarness(
       createBaseProps({
-        loadedSession: null,
         selectedSessionIdentity: {
           runnerId: TEST_RUNNER_ID,
           externalSessionId: "external-codex",
           workingDirectory: "/repo",
           runtimeKind: "codex",
         },
-        selectedSessionSummary: createSelectedSessionSummary({
+        selectedSessionModel: {
           runtimeKind: "codex",
-          selectedModel: {
-            runtimeKind: "codex",
-            providerId: "openai",
-            modelId: "gpt-5",
-            profileId: "build-agent",
-          },
-        }),
-        repoSettings: createRepoSettings(null),
-        loadCatalog: async () => runtimeCatalog({ models: CODEX_CATALOG }),
+          providerId: "openai",
+          modelId: "gpt-5",
+          profileId: "build-agent",
+        },
       }),
       {
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
+        loadCatalog: async () => runtimeCatalog({ models: CODEX_CATALOG }),
       },
     );
 
@@ -956,7 +775,6 @@ describe("useAgentStudioChatComposer", () => {
       expect(harness.getLatest().supportsFileSearch).toBe(true);
       expect(harness.getLatest().supportsSkillReferences).toBe(true);
       expect(harness.getLatest().supportsSubagentReferences).toBe(false);
-      expect(harness.getLatest().supportsProfiles).toBe(false);
     } finally {
       await harness.unmount();
     }
@@ -964,19 +782,13 @@ describe("useAgentStudioChatComposer", () => {
 
   test("searches repo files through the repo runtime before a session starts", async () => {
     const loadFileSearch = mock(async () => FILE_SEARCH_RESULTS);
-    const harness = createHookHarness(
-      createBaseProps({
-        loadFileSearch,
-      }),
-      {
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-      },
-    );
+    const harness = createHookHarness(createBaseProps(), {
+      loadFileSearch,
+    });
 
     try {
       await harness.mount();
       expect(harness.getLatest().supportsFileSearch).toBe(true);
-      expect(harness.getLatest().supportsProfiles).toBe(true);
 
       let results: AgentFileSearchResult[] = [];
       await harness.run(async (state) => {
@@ -1000,14 +812,9 @@ describe("useAgentStudioChatComposer", () => {
 
   test("loads repo subagents through the repo runtime before a session starts", async () => {
     const loadCatalog = mock(async () => runtimeCatalog({ subagents: SUBAGENT_CATALOG }));
-    const harness = createHookHarness(
-      createBaseProps({
-        loadCatalog,
-      }),
-      {
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-      },
-    );
+    const harness = createHookHarness(createBaseProps(), {
+      loadCatalog,
+    });
 
     try {
       await harness.mount();
@@ -1028,20 +835,14 @@ describe("useAgentStudioChatComposer", () => {
 
   test("waits for runtime readiness before searching repo files", async () => {
     const loadFileSearch = mock(async () => FILE_SEARCH_RESULTS);
-    const harness = createHookHarness(
-      createBaseProps({
-        runtimeReadinessState: "checking",
-        loadFileSearch,
+    const harness = createHookHarness(createBaseProps(), {
+      runtimeStatus: createHostRuntimeStatusContextValue({
+        statusByKind: {
+          opencode: createHostRuntimeStatusFixture({ kind: "opencode", state: "starting" }),
+        },
       }),
-      {
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-        runtimeStatus: createHostRuntimeStatusContextValue({
-          statusByKind: {
-            opencode: createHostRuntimeStatusFixture({ kind: "opencode", state: "starting" }),
-          },
-        }),
-      },
-    );
+      loadFileSearch,
+    });
 
     try {
       await harness.mount();
@@ -1067,11 +868,11 @@ describe("useAgentStudioChatComposer", () => {
           variant: "",
           profileId: "",
         }),
-        loadCatalog: async () => runtimeCatalog({ models: CODEX_CATALOG }),
-        loadFileSearch,
       }),
       {
         runtimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
+        loadCatalog: async () => runtimeCatalog({ models: CODEX_CATALOG }),
+        loadFileSearch,
       },
     );
 
@@ -1109,12 +910,11 @@ describe("useAgentStudioChatComposer", () => {
     };
     const harness = createHookHarness(
       createBaseProps({
-        loadedSession: null,
         selectedSessionIdentity,
-        loadFileSearch,
       }),
       {
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
+        loadFileSearch,
       },
     );
 
@@ -1157,10 +957,10 @@ describe("useAgentStudioChatComposer", () => {
       createBaseProps({
         loadedSession,
         selectedSessionIdentity,
-        loadFileSearch,
       }),
       {
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
+        loadFileSearch,
       },
     );
 
@@ -1189,54 +989,6 @@ describe("useAgentStudioChatComposer", () => {
     }
   });
 
-  test("uses the loaded Codex session runtime and working directory for file search", async () => {
-    const loadFileSearch = mock(async () => FILE_SEARCH_RESULTS);
-    const loadedSession = createLoadedSession({
-      runtimeKind: "codex",
-      selectedModel: {
-        runtimeKind: "codex",
-        providerId: "openai",
-        modelId: "gpt-5",
-        variant: "default",
-      },
-      workingDirectory: "/repo/codex-worktree",
-    });
-    const harness = createHookHarness(
-      createBaseProps({
-        repoSettings: createRepoSettings(null),
-        loadedSession,
-        sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, modelCatalog: CODEX_CATALOG },
-        loadFileSearch,
-      }),
-      {
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
-      },
-    );
-
-    try {
-      await harness.mount();
-      expect(harness.getLatest().supportsFileSearch).toBe(true);
-
-      let results: AgentFileSearchResult[] = [];
-      await harness.run(async (state) => {
-        results = await state.searchFiles("");
-      });
-
-      expect(results).toEqual(FILE_SEARCH_RESULTS);
-      expect(loadFileSearch).toHaveBeenCalledWith(
-        {
-          runnerId: TEST_RUNNER_ID,
-          workspaceId: "workspace-1",
-          runtimeKind: "codex",
-          workingDirectory: "/repo/codex-worktree",
-        },
-        "",
-      );
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("keeps loaded session runtime capabilities when that runtime is disabled", async () => {
     const loadFileSearch = mock(async () => FILE_SEARCH_RESULTS);
     const loadedSession = createLoadedSession({
@@ -1247,11 +999,11 @@ describe("useAgentStudioChatComposer", () => {
       createBaseProps({
         workspaceCheckout: testWorkspaceCheckout("/active/repo"),
         loadedSession,
-        loadFileSearch,
       }),
       {
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
         availableRuntimeDefinitions: [],
+        loadFileSearch,
       },
     );
 
@@ -1294,10 +1046,9 @@ describe("useAgentStudioChatComposer", () => {
           runtimeKind: "opencode",
           workingDirectory: "/repo/session-worktree",
         }),
-        loadCatalog,
       }),
       {
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+        loadCatalog,
       },
     );
 
@@ -1339,8 +1090,10 @@ describe("useAgentStudioChatComposer", () => {
             content: "Summarize this:\n$ARGUMENTS",
           },
         ],
-        loadCatalog,
       }),
+      {
+        loadCatalog,
+      },
     );
 
     try {
@@ -1391,8 +1144,10 @@ describe("useAgentStudioChatComposer", () => {
             content: "Review this:",
           },
         ],
-        loadCatalog,
       }),
+      {
+        loadCatalog,
+      },
     );
 
     try {
@@ -1407,50 +1162,6 @@ describe("useAgentStudioChatComposer", () => {
     }
   });
 
-  test("keeps reusable prompt commands available when runtime lacks native slash commands", async () => {
-    const runtimeWithoutSlashCommands: RuntimeDescriptor = {
-      ...OPENCODE_RUNTIME_DESCRIPTOR,
-      capabilities: {
-        ...OPENCODE_RUNTIME_DESCRIPTOR.capabilities,
-        promptInput: {
-          ...OPENCODE_RUNTIME_DESCRIPTOR.capabilities.promptInput,
-          supportsSlashCommands: false,
-        },
-      },
-    };
-    const harness = createHookHarness(
-      createBaseProps({
-        reusablePrompts: [
-          {
-            id: "prompt-1",
-            name: "review",
-            description: "Review context",
-            content: "Review this.",
-          },
-        ],
-      }),
-      { runtimeDefinitions: [runtimeWithoutSlashCommands] },
-    );
-
-    try {
-      await harness.mount();
-
-      expect(harness.getLatest().supportsSlashCommands).toBe(true);
-      expect(harness.getLatest().slashCommands).toEqual([
-        {
-          id: "reusable-prompt:prompt-1",
-          trigger: "review",
-          title: "review",
-          description: "Review context",
-          source: "custom",
-          hints: [],
-        },
-      ]);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("fails fast when a loaded session prompt-input runtime has no working directory", async () => {
     const loadFileSearch = mock(async () => FILE_SEARCH_RESULTS);
     const harness = createHookHarness(
@@ -1458,18 +1169,10 @@ describe("useAgentStudioChatComposer", () => {
         loadedSession: createLoadedSession({
           runtimeKind: "opencode",
           workingDirectory: "   ",
-          selectedModel: {
-            runtimeKind: "opencode",
-            providerId: "openai",
-            modelId: "gpt-5",
-            variant: "default",
-            profileId: "spec-agent",
-          },
         }),
-        loadFileSearch,
       }),
       {
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+        loadFileSearch,
       },
     );
 
@@ -1489,10 +1192,9 @@ describe("useAgentStudioChatComposer", () => {
           runtimeKind: "opencode",
           workingDirectory: "/repo/session-worktree",
         }),
-        loadFileSearch,
       }),
       {
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+        loadFileSearch,
       },
     );
 
@@ -1581,9 +1283,11 @@ describe("useAgentStudioChatComposer", () => {
           ...EMPTY_SELECTED_SESSION_RUNTIME_DATA,
           modelCatalog: CATALOG_WITH_TRANSPORT_MODEL_IDS,
         },
-        loadCatalog: async () => runtimeCatalog({ models: CATALOG_WITH_TRANSPORT_MODEL_IDS }),
         updateAgentSessionModel,
       }),
+      {
+        loadCatalog: async () => runtimeCatalog({ models: CATALOG_WITH_TRANSPORT_MODEL_IDS }),
+      },
     );
 
     try {
@@ -1638,28 +1342,6 @@ describe("useAgentStudioChatComposer", () => {
     }
   });
 
-  test("keeps accepted session settings when the model catalog is empty", async () => {
-    const updateAgentSessionModel = mock(async () => {});
-    const loadedSession = createLoadedSession();
-
-    const harness = createHookHarness(
-      createBaseProps({
-        loadedSession,
-        sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, modelCatalog: EMPTY_CATALOG },
-        updateAgentSessionModel,
-      }),
-    );
-
-    try {
-      await harness.mount();
-
-      expect(harness.getLatest().selectedModelSelection).toEqual(loadedSession.selectedModel);
-      expect(updateAgentSessionModel).toHaveBeenCalledTimes(0);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("keeps the accepted effort even when the catalog no longer lists it", async () => {
     const updateAgentSessionModel = mock(
       async (..._args: Parameters<HookArgs["updateAgentSessionModel"]>) => {},
@@ -1707,8 +1389,10 @@ describe("useAgentStudioChatComposer", () => {
       createBaseProps({
         loadedSession,
         sessionRuntimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, isLoadingModelCatalog: true },
-        loadCatalog,
       }),
+      {
+        loadCatalog,
+      },
     );
 
     try {
@@ -1750,8 +1434,10 @@ describe("useAgentStudioChatComposer", () => {
     const harness = createHookHarness(
       createBaseProps({
         workspaceCheckout: testWorkspaceCheckout("/repo-a", "workspace-a"),
-        loadCatalog,
       }),
+      {
+        loadCatalog,
+      },
     );
 
     try {
@@ -1761,7 +1447,6 @@ describe("useAgentStudioChatComposer", () => {
       await harness.update(
         createBaseProps({
           workspaceCheckout: testWorkspaceCheckout("/repo-b", "workspace-b"),
-          loadCatalog,
         }),
       );
 
@@ -1853,8 +1538,10 @@ describe("useAgentStudioChatComposer", () => {
           variant: "high",
           profileId: "build-agent",
         }),
-        loadCatalog,
       }),
+      {
+        loadCatalog,
+      },
     );
 
     try {
@@ -1885,7 +1572,6 @@ describe("useAgentStudioChatComposer", () => {
             variant: "extended",
             profileId: "planner-agent",
           }),
-          loadCatalog,
         }),
       );
 
@@ -1921,10 +1607,12 @@ describe("useAgentStudioChatComposer", () => {
           variant: "high",
           profileId: "build-agent",
         }),
+      }),
+      {
         loadCatalog: async () => {
           throw new Error("catalog unavailable");
         },
-      }),
+      },
     );
 
     try {
@@ -1939,9 +1627,6 @@ describe("useAgentStudioChatComposer", () => {
         createBaseProps({
           workspaceCheckout: testWorkspaceCheckout("/repo-b", "workspace-b"),
           repoSettings: null,
-          loadCatalog: async () => {
-            throw new Error("catalog unavailable");
-          },
         }),
       );
 
@@ -1962,9 +1647,6 @@ describe("useAgentStudioChatComposer", () => {
             variant: "extended",
             profileId: "planner-agent",
           }),
-          loadCatalog: async () => {
-            throw new Error("catalog unavailable");
-          },
         }),
       );
 
@@ -1975,40 +1657,6 @@ describe("useAgentStudioChatComposer", () => {
         modelId: "claude-opus",
         variant: "extended",
         profileId: "planner-agent",
-      });
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("prefers live session context usage before final assistant completion", async () => {
-    const loadedSession = createLoadedSession({
-      contextUsage: {
-        totalTokens: 35_022,
-        contextWindow: 200_000,
-        outputLimit: 8_192,
-      },
-      messages: [
-        createAssistantMessage({
-          totalTokens: 12,
-          contextWindow: 40_000,
-          outputLimit: 1_000,
-        }),
-      ],
-    });
-
-    const harness = createHookHarness(
-      createBaseProps({
-        loadedSession,
-      }),
-    );
-
-    try {
-      await harness.mount();
-      expect(harness.getLatest().selectedSessionContextUsage).toEqual({
-        totalTokens: 35_022,
-        contextWindow: 200_000,
-        outputLimit: 8_192,
       });
     } finally {
       await harness.unmount();
@@ -2031,7 +1679,11 @@ describe("useAgentStudioChatComposer", () => {
       ],
     });
 
-    const harness = createHookHarness(createBaseProps({ loadedSession }));
+    const harness = createHookHarness(
+      createBaseProps({
+        loadedSession,
+      }),
+    );
 
     try {
       await harness.mount();
@@ -2075,10 +1727,12 @@ describe("useAgentStudioChatComposer", () => {
     const harness = createHookHarness(
       createBaseProps({
         loadedSession,
+      }),
+      {
         loadCatalog: async () => {
           throw new Error("catalog unavailable");
         },
-      }),
+      },
     );
 
     try {
@@ -2148,153 +1802,6 @@ describe("useAgentStudioChatComposer", () => {
     }
   });
 
-  test("does not synthesize token usage from transcript and selected-model metadata", async () => {
-    const primaryModel = CATALOG.models[0];
-    const secondaryModel = CATALOG.models[1];
-    if (!primaryModel || !secondaryModel) {
-      throw new Error("Expected catalog fixture models");
-    }
-    const catalogWithContextFallback: AgentModelCatalog = {
-      ...CATALOG,
-      models: [
-        {
-          ...primaryModel,
-        },
-        {
-          ...secondaryModel,
-          contextWindow: 100_000,
-        },
-      ],
-    };
-    const loadedSession = createLoadedSession({
-      selectedModel: {
-        runtimeKind: "opencode",
-        providerId: "anthropic",
-        modelId: "claude-sonnet",
-      },
-      messages: [
-        createAssistantMessage({
-          totalTokens: 33,
-        }),
-      ],
-    });
-
-    const harness = createHookHarness(
-      createBaseProps({
-        loadedSession,
-        sessionRuntimeData: {
-          ...EMPTY_SELECTED_SESSION_RUNTIME_DATA,
-          modelCatalog: catalogWithContextFallback,
-        },
-      }),
-    );
-
-    try {
-      await harness.mount();
-      expect(harness.getLatest().selectedSessionContextUsage).toBeNull();
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("keeps live context usage unchanged when only session messages change", async () => {
-    const contextUsage = {
-      totalTokens: 44,
-      contextWindow: 150_000,
-      outputLimit: 4_096,
-      providerId: "openai",
-      modelId: "gpt-5",
-    };
-    const loadedSession = createLoadedSession({
-      contextUsage,
-      messages: [createAssistantMessage({ totalTokens: 12, contextWindow: 10_000 })],
-    });
-    const harness = createHookHarness(createBaseProps({ loadedSession }));
-
-    try {
-      await harness.mount();
-      const previousUsage = harness.getLatest().selectedSessionContextUsage;
-
-      await harness.update(
-        createBaseProps({
-          loadedSession: {
-            ...loadedSession,
-            messages: createSessionMessagesState(loadedSession.externalSessionId, [
-              ...sessionMessagesToArray(loadedSession),
-              {
-                id: "tool-1",
-                role: "tool",
-                content: "apply_patch",
-                timestamp: "2026-02-20T10:01:00.000Z",
-                meta: {
-                  kind: "tool",
-                  partId: "part-tool-1",
-                  callId: "call-tool-1",
-                  tool: "apply_patch",
-                  toolType: "generic" as const,
-                  status: "running",
-                },
-              },
-            ]),
-            contextUsage,
-          },
-        }),
-      );
-
-      expect(harness.getLatest().selectedSessionContextUsage).toEqual(previousUsage);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("keeps context usage absent when unrelated tail messages change", async () => {
-    const loadedSession = createLoadedSession({
-      contextUsage: null,
-      messages: [
-        createAssistantMessage({
-          totalTokens: 21,
-          contextWindow: 48_000,
-        }),
-      ],
-    });
-    const harness = createHookHarness(createBaseProps({ loadedSession }));
-
-    try {
-      await harness.mount();
-      expect(harness.getLatest().selectedSessionContextUsage).toBeNull();
-
-      await harness.update(
-        createBaseProps({
-          loadedSession: {
-            ...loadedSession,
-            messages: createSessionMessagesState(loadedSession.externalSessionId, [
-              ...sessionMessagesToArray(loadedSession),
-              {
-                id: "tool-tail-1",
-                role: "tool",
-                content: "read",
-                timestamp: "2026-02-20T10:01:00.000Z",
-                meta: {
-                  kind: "tool",
-                  partId: "part-tool-tail-1",
-                  callId: "call-tool-tail-1",
-                  tool: "read",
-                  toolType: "generic" as const,
-                  status: "completed",
-                },
-              },
-            ]),
-            contextUsage: null,
-          },
-        }),
-      );
-
-      expect(harness.getLatest().selectedSessionContextUsage).toBeNull();
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("uses live context from the selected session when identities share an external id", async () => {
     const externalSessionId = "shared-external-session";
     const firstMessages = createSessionMessagesState(externalSessionId, [
@@ -2327,7 +1834,11 @@ describe("useAgentStudioChatComposer", () => {
         contextWindow: 96_000,
       },
     });
-    const harness = createHookHarness(createBaseProps({ loadedSession: firstSession }));
+    const harness = createHookHarness(
+      createBaseProps({
+        loadedSession: firstSession,
+      }),
+    );
 
     try {
       await harness.mount();

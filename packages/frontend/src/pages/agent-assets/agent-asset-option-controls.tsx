@@ -108,10 +108,7 @@ const useValueText = (
 
 const numberText = (value: AgentAssetOptionValue | undefined) =>
   value === undefined ? "" : String(value);
-const numberOf = (text: string) => {
-  const next = Number(text);
-  return text === "" || !Number.isFinite(next) ? undefined : next;
-};
+const numberOf = (text: string) => (text === "" ? undefined : Number(text));
 const listTextOf = (value: AgentAssetOptionValue | undefined) =>
   value === undefined ? "" : listText(value);
 const listOf = (text: string) => {
@@ -140,8 +137,7 @@ function NumberControl({
         onChange={(event) => {
           const next = event.target.value;
           setText(next);
-          // A text that is not a number yet, such as `-`, keeps the value.
-          if (next === "" || numberOf(next) !== undefined) onChange(numberOf(next));
+          onChange(numberOf(next));
         }}
       />
       {unit ? (

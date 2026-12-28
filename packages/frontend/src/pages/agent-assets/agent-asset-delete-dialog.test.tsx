@@ -4,51 +4,34 @@ import type {
   AgentAssetDeleteInput,
   RuntimeKind,
 } from "@openducktor/contracts";
-import {
-  type AgentAssetRuntimeSnapshot,
-  buildAgentAssetRows,
-} from "@openducktor/frontend-core/agent-assets/agent-asset-rows";
+import { buildAgentAssetRows } from "@openducktor/frontend-core/agent-assets/agent-asset-rows";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { AgentAssetDeleteDialog } from "./agent-asset-delete-dialog";
 import { AgentAssetScopeProvider } from "./agent-asset-scope";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
-import { NO_NATIVE_FIELDS } from "@openducktor/frontend-core/test-support/agent-asset-fixtures";
+import {
+  createAgentAssetDefinitionFixture,
+  createLoadedAssetSnapshotFixture,
+} from "@openducktor/frontend-core/test-support/agent-asset-fixtures";
 
 const USER_SCOPE = { runnerId: TEST_RUNNER_ID, workspace: null };
 
-const server = (runtimeKind: RuntimeKind, deletable = true): AgentAssetDefinition => ({
-  id: `${runtimeKind}-docs`,
-  kind: "mcp_server",
-  name: "docs",
-  description: null,
-  level: "user",
-  source: "user",
-  sourceLabel: null,
-  path: `/home/me/${runtimeKind}.json`,
-  readers: [runtimeKind],
-  gitTracked: false,
-  active: true,
-  enabled: true,
-  stateReason: null,
-  actions: { edit: true, delete: deletable, toggle: true, toggleReason: null },
-  revision: "r1",
-  content: null,
-});
+const server = (runtimeKind: RuntimeKind, deletable = true): AgentAssetDefinition =>
+  createAgentAssetDefinitionFixture({
+    id: `${runtimeKind}-docs`,
+    kind: "mcp_server",
+    name: "docs",
+    path: `/home/me/${runtimeKind}.json`,
+    readers: [runtimeKind],
+    actions: { edit: true, delete: deletable, toggle: true, toggleReason: null },
+  });
 
 const copiesOf = (definitions: AgentAssetDefinition[]) => {
-  const snapshots: AgentAssetRuntimeSnapshot[] = definitions.map((definition) => ({
-    runtimeKind: definition.readers[0] ?? "claude",
-    assets: {
-      status: "loaded",
-      definitions: [definition],
-      nativeFields: NO_NATIVE_FIELDS,
-      creatable: [],
-    },
-    connections: [],
-    connectionsError: null,
-  }));
+  const snapshots = definitions.map((definition) =>
+    createLoadedAssetSnapshotFixture(definition.readers[0] ?? "claude", [definition]),
+  );
   return buildAgentAssetRows(snapshots, "mcp_server")[0]?.copies ?? [];
 };
 

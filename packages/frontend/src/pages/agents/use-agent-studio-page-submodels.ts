@@ -1,4 +1,4 @@
-import type { SessionCreateOption } from "./agents-page-session-tabs";
+import type { AgentSessionCreateOption } from "@/components/features/agents/agent-studio-header.types";
 import { useMemo } from "react";
 import type { AgentStudioQuickActionOption } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
 import { buildAgentStudioHeaderModel } from "./agents-page-view-model";
@@ -17,7 +17,7 @@ type UseAgentStudioHeaderModelArgs = {
   isStarting: boolean;
   onWorkflowStepSelect: (role: AgentRole, sessionValue: string | null) => void;
   onSessionSelectionChange: (nextValue: string) => void;
-  onPrepareMessageFirstSession: (option: SessionCreateOption) => void;
+  onPrepareMessageFirstSession: (option: AgentSessionCreateOption) => void;
   onQuickAction: (option: AgentStudioQuickActionOption) => void;
   workflow: WorkflowModelContext;
 };

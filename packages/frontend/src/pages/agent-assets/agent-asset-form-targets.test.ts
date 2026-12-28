@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentAssetDefinition, RuntimeKind } from "@openducktor/contracts";
 import {
+  type AgentAssetCreatable,
   type AgentAssetRuntimeSnapshot,
   agentAssetTargets,
   creatableOfSnapshots,
@@ -16,58 +17,60 @@ import {
   sharedNewFiles,
   toggleRuntime,
 } from "./agent-asset-form-targets";
-import { NO_NATIVE_FIELDS } from "@openducktor/frontend-core/test-support/agent-asset-fixtures";
+import {
+  createAgentAssetDefinitionFixture,
+  createLoadedAssetSnapshotFixture,
+} from "@openducktor/frontend-core/test-support/agent-asset-fixtures";
 
 const skill = (
   runtimeKind: RuntimeKind,
   overrides: Partial<AgentAssetDefinition> = {},
-): AgentAssetDefinition => ({
-  id: `${runtimeKind}-review`,
+): AgentAssetDefinition =>
+  createAgentAssetDefinitionFixture({
+    id: `${runtimeKind}-review`,
+    description: "Reviews.",
+    path: `/home/me/${runtimeKind}/review/SKILL.md`,
+    readers: [runtimeKind],
+    actions: { edit: true, delete: true, toggle: false, toggleReason: null },
+    content: {
+      kind: "skill",
+      instructions: "Review.",
+      invocation: "agent_and_user",
+      native: { format: "yaml", text: "", options: {} },
+    },
+    ...overrides,
+  });
+
+const store = (
+  location: string,
+  readers: RuntimeKind[],
+  level: AgentAssetCreatable["level"] = "user",
+): AgentAssetCreatable => ({
   kind: "skill",
-  name: "review",
-  description: "Reviews.",
-  level: "user",
-  source: "user",
-  sourceLabel: null,
-  path: `/home/me/${runtimeKind}/review/SKILL.md`,
-  readers: [runtimeKind],
-  gitTracked: false,
-  active: true,
-  enabled: true,
-  stateReason: null,
-  actions: { edit: true, delete: true, toggle: false, toggleReason: null },
-  revision: "r1",
-  content: {
-    kind: "skill",
-    instructions: "Review.",
-    invocation: "agent_and_user",
-    native: { format: "yaml", text: "", options: {} },
-  },
-  ...overrides,
+  level,
+  location,
+  readers,
+  nativeFormat: "yaml",
+  pathTemplate: "/skills/{name}/SKILL.md",
 });
 
 const snapshot = (
   runtimeKind: RuntimeKind,
   definitions: AgentAssetDefinition[],
   levels: Array<"user" | "repository">,
-): AgentAssetRuntimeSnapshot => ({
-  runtimeKind,
-  assets: {
-    status: "loaded",
+): AgentAssetRuntimeSnapshot =>
+  createLoadedAssetSnapshotFixture(
+    runtimeKind,
     definitions,
-    nativeFields: NO_NATIVE_FIELDS,
-    creatable: levels.map((level) => ({
-      kind: "skill",
-      level,
-      location: `${runtimeKind}-${level}`,
-      readers: [runtimeKind],
-      nativeFormat: "yaml",
-      pathTemplate: "/skills/{name}/SKILL.md",
-    })),
-  },
-  connections: [],
-  connectionsError: null,
-});
+    levels.map((level) => store(`${runtimeKind}-${level}`, [runtimeKind], level)),
+  );
+
+const folder = (
+  runtimeKind: RuntimeKind,
+  location: string,
+  readers: RuntimeKind[],
+): AgentAssetRuntimeSnapshot =>
+  createLoadedAssetSnapshotFixture(runtimeKind, [], [store(location, readers)]);
 
 describe("agent asset form targets", () => {
   test("a new definition at another level drops the runtimes with no store there", () => {
@@ -111,29 +114,11 @@ describe("agent asset form targets", () => {
   });
 
   test("new copies in one location check and uncheck together, and form one group", () => {
-    const sharedFolder = (runtimeKind: RuntimeKind): AgentAssetRuntimeSnapshot => ({
-      ...snapshot(runtimeKind, [], []),
-      assets: {
-        status: "loaded",
-        definitions: [],
-        nativeFields: NO_NATIVE_FIELDS,
-        creatable: [
-          {
-            kind: "skill",
-            level: "user",
-            location: runtimeKind === "codex" ? "codex-skills" : "shared-skills",
-            readers: ["claude", "opencode"],
-            nativeFormat: "yaml",
-            pathTemplate: "/skills/{name}/SKILL.md",
-          },
-        ],
-      },
-    });
     const targets = agentAssetTargets(
       creatableOfSnapshots([
-        sharedFolder("claude"),
-        sharedFolder("codex"),
-        sharedFolder("opencode"),
+        folder("claude", "shared-skills", ["claude", "opencode"]),
+        folder("codex", "codex-skills", ["codex"]),
+        folder("opencode", "shared-skills", ["claude", "opencode"]),
       ]),
     );
     const state = createFormState({
@@ -144,31 +129,13 @@ describe("agent asset form targets", () => {
 
     expect(toggleRuntime(state, "claude", false, targets).runtimes).toEqual(["codex"]);
     expect(sharedNewFiles(state, targets)).toEqual([["claude", "opencode"]]);
+    expect(nativeSections(state, targets).map((section) => section.runtimes)).toEqual([
+      ["claude", "opencode"],
+      ["codex"],
+    ]);
   });
 
   test("a runtime that reads the new file of an earlier runtime shares that file", () => {
-    const folder = (
-      runtimeKind: RuntimeKind,
-      location: string,
-      readers: RuntimeKind[],
-    ): AgentAssetRuntimeSnapshot => ({
-      ...snapshot(runtimeKind, [], []),
-      assets: {
-        status: "loaded",
-        definitions: [],
-        nativeFields: NO_NATIVE_FIELDS,
-        creatable: [
-          {
-            kind: "skill",
-            level: "user",
-            location,
-            readers,
-            nativeFormat: "yaml",
-            pathTemplate: "/skills/{name}/SKILL.md",
-          },
-        ],
-      },
-    });
     const all: RuntimeKind[] = ["claude", "codex", "opencode", "antigravity"];
     const targets = agentAssetTargets(
       creatableOfSnapshots([
@@ -189,24 +156,13 @@ describe("agent asset form targets", () => {
   });
 
   test("a new copy skips a location that a runtime with a copy already reads", () => {
-    const codex = (definitions: AgentAssetDefinition[]): AgentAssetRuntimeSnapshot => ({
-      ...snapshot("codex", definitions, []),
-      assets: {
-        status: "loaded",
-        definitions,
-        nativeFields: NO_NATIVE_FIELDS,
-        creatable: (["agents-skills", "codex-skills"] as const).map((location) => ({
-          kind: "skill",
-          level: "user",
-          location,
-          readers: location === "agents-skills" ? ["codex", "opencode"] : ["codex"],
-          nativeFormat: "yaml",
-          pathTemplate: `/${location}/{name}/SKILL.md`,
-        })),
-      },
-    });
+    const codex = createLoadedAssetSnapshotFixture(
+      "codex",
+      [],
+      [store("agents-skills", ["codex", "opencode"]), store("codex-skills", ["codex"])],
+    );
     const opencodeCopy = skill("opencode", { readers: ["opencode"] });
-    const snapshots = [codex([]), snapshot("opencode", [opencodeCopy], ["user"])];
+    const snapshots = [codex, snapshot("opencode", [opencodeCopy], ["user"])];
     const [row] = buildAgentAssetRows(snapshots, "skill");
     const state = editFormState({ copy: row!.copies[0]!, addRuntime: "codex" });
     const sections = nativeSections(state, agentAssetTargets(creatableOfSnapshots(snapshots)));
@@ -327,44 +283,6 @@ describe("agent asset form targets", () => {
         options: {},
         model: null,
       },
-    ]);
-  });
-
-  test("new copies that go to one file share one native text section", () => {
-    const sharedFolder = (runtimeKind: RuntimeKind): AgentAssetRuntimeSnapshot => ({
-      ...snapshot(runtimeKind, [], []),
-      assets: {
-        status: "loaded",
-        definitions: [],
-        nativeFields: NO_NATIVE_FIELDS,
-        creatable: [
-          {
-            kind: "skill",
-            level: "user",
-            location: runtimeKind === "codex" ? "codex-skills" : "shared-skills",
-            readers: runtimeKind === "codex" ? ["codex"] : ["claude", "opencode"],
-            nativeFormat: "yaml",
-            pathTemplate: "/skills/{name}/SKILL.md",
-          },
-        ],
-      },
-    });
-    const targets = agentAssetTargets(
-      creatableOfSnapshots([
-        sharedFolder("claude"),
-        sharedFolder("codex"),
-        sharedFolder("opencode"),
-      ]),
-    );
-    const state = createFormState({
-      kind: "skill",
-      level: "user",
-      runtimes: ["claude", "codex", "opencode"],
-    });
-
-    expect(nativeSections(state, targets).map((section) => section.runtimes)).toEqual([
-      ["claude", "opencode"],
-      ["codex"],
     ]);
   });
 });

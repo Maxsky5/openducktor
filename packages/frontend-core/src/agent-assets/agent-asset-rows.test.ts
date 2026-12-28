@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentAssetDefinition, RuntimeKind } from "@openducktor/contracts";
+import type { AgentAssetDefinition } from "@openducktor/contracts";
 import {
   type AgentAssetRuntimeSnapshot,
   addTarget,
@@ -10,48 +10,35 @@ import {
   listingRuntime,
   toAgentAssetRuntimeSnapshot,
 } from "./agent-asset-rows";
-import { NO_NATIVE_FIELDS } from "../test-support/agent-asset-fixtures";
+import {
+  createAgentAssetDefinitionFixture,
+  createLoadedAssetSnapshotFixture,
+  NO_NATIVE_FIELDS,
+} from "../test-support/agent-asset-fixtures";
 
-const skill = (overrides: Partial<AgentAssetDefinition> = {}): AgentAssetDefinition => ({
-  id: "skill-claude-user",
-  kind: "skill",
-  name: "review",
-  description: "Reviews code",
-  level: "user",
-  source: "user",
-  sourceLabel: null,
-  path: "/home/.claude/skills/review/SKILL.md",
-  readers: ["claude"],
-  gitTracked: false,
-  active: true,
-  enabled: true,
-  stateReason: null,
-  actions: { edit: true, delete: true, toggle: true, toggleReason: null },
-  revision: "r1",
-  content: {
-    kind: "skill",
-    instructions: "Review.",
-    invocation: "agent_and_user",
-    native: { format: "yaml", text: "", options: {} },
-  },
-  ...overrides,
-});
-
-const loaded = (
-  runtimeKind: RuntimeKind,
-  definitions: AgentAssetDefinition[],
-): AgentAssetRuntimeSnapshot => ({
-  runtimeKind,
-  assets: { status: "loaded", definitions, nativeFields: NO_NATIVE_FIELDS, creatable: [] },
-  connections: [],
-  connectionsError: null,
-});
+const skill = (overrides: Partial<AgentAssetDefinition> = {}): AgentAssetDefinition =>
+  createAgentAssetDefinitionFixture({
+    id: "skill-claude-user",
+    description: "Reviews code",
+    path: "/home/.claude/skills/review/SKILL.md",
+    content: {
+      kind: "skill",
+      instructions: "Review.",
+      invocation: "agent_and_user",
+      native: { format: "yaml", text: "", options: {} },
+    },
+    ...overrides,
+  });
 
 describe("buildAgentAssetRows", () => {
   test("merges one shared file into one copy with every runtime that reads it", () => {
     const shared = skill({ id: "shared", readers: ["codex", "opencode"], level: "repository" });
     const rows = buildAgentAssetRows(
-      [loaded("claude", []), loaded("codex", [shared]), loaded("opencode", [{ ...shared }])],
+      [
+        createLoadedAssetSnapshotFixture("claude", []),
+        createLoadedAssetSnapshotFixture("codex", [shared]),
+        createLoadedAssetSnapshotFixture("opencode", [{ ...shared }]),
+      ],
       "skill",
     );
 
@@ -69,7 +56,10 @@ describe("buildAgentAssetRows", () => {
       active: false,
       stateReason: "OpenCode uses a primary agent named helper.",
     });
-    const [row] = buildAgentAssetRows([loaded("opencode", [primary])], "skill");
+    const [row] = buildAgentAssetRows(
+      [createLoadedAssetSnapshotFixture("opencode", [primary])],
+      "skill",
+    );
 
     expect(row?.cells.opencode).toEqual({
       state: "unused",
@@ -80,7 +70,10 @@ describe("buildAgentAssetRows", () => {
   test("a cell shows the definition that the runtime uses, and its state", () => {
     const user = skill({ id: "user", active: false });
     const repo = skill({ id: "repo", level: "repository", enabled: false });
-    const [row] = buildAgentAssetRows([loaded("claude", [user, repo])], "skill");
+    const [row] = buildAgentAssetRows(
+      [createLoadedAssetSnapshotFixture("claude", [user, repo])],
+      "skill",
+    );
 
     expect(row?.levels).toEqual(["user", "repository"]);
     expect(row?.cells.claude).toMatchObject({ state: "disabled", definition: { id: "repo" } });
@@ -89,7 +82,7 @@ describe("buildAgentAssetRows", () => {
   test("an MCP cell carries the connection state of its runtime", () => {
     const server = skill({ kind: "mcp_server", name: "docs", content: null });
     const snapshot: AgentAssetRuntimeSnapshot = {
-      ...loaded("codex", [server]),
+      ...createLoadedAssetSnapshotFixture("codex", [server]),
       connections: [
         { name: "docs", state: "needs_sign_in", error: null, signIn: { via: "runtime" } },
       ],
@@ -113,7 +106,7 @@ describe("buildAgentAssetRows", () => {
   test("an unavailable or failed runtime is not available in every row", () => {
     const rows = buildAgentAssetRows(
       [
-        loaded("claude", [skill()]),
+        createLoadedAssetSnapshotFixture("claude", [skill()]),
         {
           runtimeKind: "codex",
           assets: { status: "unavailable", reason: "Codex runtime is disabled." },
@@ -137,7 +130,12 @@ describe("buildAgentAssetRows", () => {
 
 test("filterAgentAssetRows matches the name and the description", () => {
   const rows = buildAgentAssetRows(
-    [loaded("claude", [skill(), skill({ id: "x", name: "deploy", description: "Ships it" })])],
+    [
+      createLoadedAssetSnapshotFixture("claude", [
+        skill(),
+        skill({ id: "x", name: "deploy", description: "Ships it" }),
+      ]),
+    ],
     "skill",
   );
 
@@ -212,9 +210,9 @@ describe("agent asset rows of several copies", () => {
   const userCopy = skill({ id: "user-copy", active: false });
   const repoCopy = skill({ id: "repo-copy", level: "repository", readers: ["codex", "opencode"] });
   const snapshots: AgentAssetRuntimeSnapshot[] = [
-    loaded("claude", [userCopy]),
+    createLoadedAssetSnapshotFixture("claude", [userCopy]),
     {
-      ...loaded("codex", [repoCopy]),
+      ...createLoadedAssetSnapshotFixture("codex", [repoCopy]),
       assets: {
         status: "loaded",
         definitions: [repoCopy],
@@ -249,7 +247,10 @@ describe("agent asset rows of several copies", () => {
     const readOnly = skill({
       actions: { edit: false, delete: false, toggle: false, toggleReason: null },
     });
-    const [row] = buildAgentAssetRows([loaded("claude", [readOnly])], "skill");
+    const [row] = buildAgentAssetRows(
+      [createLoadedAssetSnapshotFixture("claude", [readOnly])],
+      "skill",
+    );
     expect(addTarget(agentAssetTargets([]), row!, "codex")).toEqual({ status: "read_only" });
   });
 });

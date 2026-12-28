@@ -12,6 +12,10 @@ import type {
   AgentChatInterruptedTurnResumeModel,
   AgentChatRuntimePresentation,
 } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
+import type {
+  PendingApprovalActions,
+  PendingQuestionActions,
+} from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-interactions";
 import type { AgentChatSurfaceModel } from "./agent-chat.types";
 import type { AgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
 import {
@@ -20,11 +24,7 @@ import {
   useAgentChatComposerModel,
 } from "./use-agent-chat-composer-model";
 import { useAgentChatLayout } from "./use-agent-chat-layout";
-import {
-  type AgentChatPendingApprovalActions,
-  type AgentChatPendingQuestionActions,
-  useAgentChatThreadModel,
-} from "./use-agent-chat-thread-model";
+import { useAgentChatThreadModel } from "./use-agent-chat-thread-model";
 
 export { invokeStopAgentSession };
 
@@ -48,8 +48,8 @@ type UseAgentChatSurfaceModelArgs = {
   pendingQuestionRequests: readonly AgentQuestionRequest[];
   todos: readonly AgentSessionTodoItem[];
   sessionAccentColor?: string | undefined;
-  pendingQuestions: AgentChatPendingQuestionActions;
-  approvals: AgentChatPendingApprovalActions;
+  pendingQuestions: PendingQuestionActions;
+  approvals: PendingApprovalActions;
   interruptedTurnResume?: AgentChatInterruptedTurnResumeModel | undefined;
   composer?: AgentChatComposerConfig;
   subagentPendingApprovalCountBySessionKey?: Record<string, number>;

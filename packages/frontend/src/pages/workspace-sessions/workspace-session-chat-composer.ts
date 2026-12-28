@@ -22,18 +22,16 @@ import type { projectWorkspaceSessionChatState } from "@openducktor/frontend-cor
 import type { createWorkspaceSessionChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/workspace-session-chat-draft";
 import type { useWorkspaceSessionChatActions } from "./use-workspace-session-chat-actions";
 import type {
-  useWorkspaceSessionCreateModelPicker,
+  useCreateModelPickerProps,
   useWorkspaceSessionModelPicker,
 } from "./use-workspace-session-model-picker";
 import type { SessionPromptInput } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-session-prompt-input";
 
 type WorkspaceSessionComposerPicker = Pick<
-  ReturnType<typeof useWorkspaceSessionModelPicker> &
-    ReturnType<typeof useWorkspaceSessionCreateModelPicker>,
+  ReturnType<typeof useWorkspaceSessionModelPicker> & ReturnType<typeof useCreateModelPickerProps>,
   | "selection"
   | "speed"
   | "selectedModelEntry"
-  | "supportsProfiles"
   | "agentProfileOptions"
   | "variantOptions"
   | "handleSelectAgentProfile"
@@ -82,35 +80,65 @@ export function useWorkspaceSessionChatDelivery({
   return { messageDelivery, handoffModelPicker, pendingSendContext };
 }
 
-function buildComposerCatalogFields(
+type ComposerPromptInput = Pick<
+  SessionPromptInput,
+  "support" | "slashCommands" | "skills" | "subagents" | "refreshCatalogIfStale" | "searchFiles"
+>;
+
+/** The model and prompt input fields that both composers show. */
+function useComposerCatalogFields(
   picker: WorkspaceSessionComposerPicker,
-  promptInput: Pick<
-    SessionPromptInput,
-    "support" | "slashCommands" | "skills" | "subagents" | "refreshCatalogIfStale" | "searchFiles"
-  >,
+  promptInput: ComposerPromptInput,
 ) {
+  const {
+    selection,
+    speed,
+    selectedModelEntry,
+    agentProfileOptions,
+    variantOptions,
+    handleSelectAgentProfile,
+    handleSelectVariant,
+    modelPicker,
+  } = picker;
   const { support, slashCommands, skills, subagents, searchFiles, refreshCatalogIfStale } =
     promptInput;
-  return {
-    selectedModelSelection: picker.selection,
-    speed: picker.speed,
-    selectedModelDescriptor: picker.selectedModelEntry,
-    supportsProfiles: picker.supportsProfiles,
-    supportsAttachments: support.supportsAttachments,
-    supportsFileSearch: support.supportsFileSearch,
-    supportsSkillReferences: support.supportsSkillReferences,
-    supportsSubagentReferences: support.supportsSubagentReferences,
-    ...slashCommands,
-    ...skills,
-    ...subagents,
-    onCatalogMenuOpen: refreshCatalogIfStale,
-    searchFiles,
-    agentOptions: picker.agentProfileOptions,
-    variantOptions: picker.variantOptions,
-    onSelectAgent: picker.handleSelectAgentProfile,
-    onSelectVariant: picker.handleSelectVariant,
-    modelPicker: picker.modelPicker,
-  };
+  return useMemo(
+    () => ({
+      selectedModelSelection: selection,
+      speed,
+      selectedModelDescriptor: selectedModelEntry,
+      supportsAttachments: support.supportsAttachments,
+      supportsFileSearch: support.supportsFileSearch,
+      supportsSkillReferences: support.supportsSkillReferences,
+      supportsSubagentReferences: support.supportsSubagentReferences,
+      ...slashCommands,
+      ...skills,
+      ...subagents,
+      onCatalogMenuOpen: refreshCatalogIfStale,
+      searchFiles,
+      agentOptions: agentProfileOptions,
+      variantOptions,
+      onSelectAgent: handleSelectAgentProfile,
+      onSelectVariant: handleSelectVariant,
+      modelPicker,
+    }),
+    [
+      agentProfileOptions,
+      handleSelectAgentProfile,
+      handleSelectVariant,
+      modelPicker,
+      refreshCatalogIfStale,
+      searchFiles,
+      selectedModelEntry,
+      selection,
+      skills,
+      slashCommands,
+      speed,
+      subagents,
+      support,
+      variantOptions,
+    ],
+  );
 }
 
 const NOOP = (): void => {};
@@ -123,11 +151,8 @@ type NewDraftComposerInput = {
   draftPersistence: AgentChatDraftPersistence;
   onSend: AgentChatComposerModel["onSend"];
   picker: WorkspaceSessionComposerPicker &
-    Pick<ReturnType<typeof useWorkspaceSessionCreateModelPicker>, "runtimeKind">;
-  promptInput: Pick<
-    SessionPromptInput,
-    "support" | "slashCommands" | "skills" | "subagents" | "refreshCatalogIfStale" | "searchFiles"
-  >;
+    Pick<ReturnType<typeof useCreateModelPickerProps>, "runtimeKind">;
+  promptInput: ComposerPromptInput;
   sessionMentionScope: AgentChatComposerModel["sessionMentionScope"];
   /** The diff comments and the browser annotations that the first message sends. */
   pendingSend?: Pick<
@@ -161,20 +186,8 @@ export function useNewDraftComposerModel({
   const { isStarting, showingTranscript, readOnlyReason } = startup;
   const { canSubmit } = validation;
   const composerError = validation.fieldErrors.composer;
-  const {
-    selection,
-    speed,
-    selectedModelEntry,
-    supportsProfiles,
-    agentProfileOptions,
-    variantOptions,
-    handleSelectAgentProfile,
-    handleSelectVariant,
-    modelPicker,
-    runtimeKind,
-  } = picker;
-  const { support, slashCommands, skills, subagents, refreshCatalogIfStale, searchFiles } =
-    promptInput;
+  const { runtimeKind } = picker;
+  const catalogFields = useComposerCatalogFields(picker, promptInput);
 
   return useMemo<AgentChatComposerModel>(
     () => ({
@@ -205,21 +218,8 @@ export function useNewDraftComposerModel({
       goalRow: null,
       goalRowScope: null,
       backgroundTasks: null,
-      ...buildComposerCatalogFields(
-        {
-          selection,
-          speed,
-          selectedModelEntry,
-          supportsProfiles,
-          agentProfileOptions,
-          variantOptions,
-          handleSelectAgentProfile,
-          handleSelectVariant,
-          modelPicker,
-        },
-        { support, slashCommands, skills, subagents, refreshCatalogIfStale, searchFiles },
-      ),
-      supportsAttachments: !runtimeKind || support.supportsAttachments,
+      ...catalogFields,
+      supportsAttachments: !runtimeKind || catalogFields.supportsAttachments,
       sessionMentionScope,
       accentColor: resolveAgentSessionAccentColor({ runtimeKind }),
       contextUsage: null,
@@ -232,35 +232,21 @@ export function useNewDraftComposerModel({
       scrollToBottomOnSendRef,
     }),
     [
-      agentProfileOptions,
       canSubmit,
       carriesPendingItems,
+      catalogFields,
       commentOwnerKey,
       composerError,
       displayedSessionKey,
       draftPersistence,
-      handleSelectAgentProfile,
-      handleSelectVariant,
       isStarting,
-      modelPicker,
       onSend,
       pendingSendItems,
       pullRequestSource,
       readOnlyReason,
-      refreshCatalogIfStale,
       runtimeKind,
-      searchFiles,
-      selectedModelEntry,
-      selection,
       sessionMentionScope,
       showingTranscript,
-      skills,
-      slashCommands,
-      speed,
-      subagents,
-      support,
-      supportsProfiles,
-      variantOptions,
     ],
   );
 }
@@ -333,18 +319,7 @@ export function useWorkspaceSessionComposer({
   const isStarting = isStartupPending || (identity === null && actions.isStarting);
   const { isResumingSession } = actions;
   const { onSend, pendingSendItems, citationOwnerKey, commentOwnerKey } = pendingSend;
-  const {
-    selection,
-    speed,
-    selectedModelEntry,
-    supportsProfiles,
-    agentProfileOptions,
-    variantOptions,
-    handleSelectAgentProfile,
-    handleSelectVariant,
-  } = picker;
-  const { support, slashCommands, skills, subagents, refreshCatalogIfStale, searchFiles } =
-    promptInput;
+  const catalogFields = useComposerCatalogFields({ ...picker, modelPicker }, promptInput);
   return useMemo(
     () => ({
       ...delivery,
@@ -373,26 +348,13 @@ export function useWorkspaceSessionComposer({
       pullRequestSource,
       sessionMentionScope,
       composerPrediction: archived ? null : composerPrediction,
-      ...buildComposerCatalogFields(
-        {
-          selection,
-          speed,
-          selectedModelEntry,
-          supportsProfiles,
-          agentProfileOptions,
-          variantOptions,
-          handleSelectAgentProfile,
-          handleSelectVariant,
-          modelPicker,
-        },
-        { support, slashCommands, skills, subagents, refreshCatalogIfStale, searchFiles },
-      ),
+      ...catalogFields,
     }),
     [
-      agentProfileOptions,
       archived,
       backgroundTasks,
       canStopSession,
+      catalogFields,
       citationOwnerKey,
       commentOwnerKey,
       composerPrediction,
@@ -402,33 +364,19 @@ export function useWorkspaceSessionComposer({
       foregroundTurnActive,
       goalRow,
       goalRowScope,
-      handleSelectAgentProfile,
-      handleSelectVariant,
       identity,
       isReadOnly,
       isResumingSession,
       isStarting,
       isWaitingInput,
       isWorking,
-      modelPicker,
       onSend,
       pendingSendItems,
       pullRequestSource,
       readOnlyReason,
-      refreshCatalogIfStale,
-      searchFiles,
-      selectedModelEntry,
-      selection,
       sessionKey,
       sessionMentionScope,
-      skills,
-      slashCommands,
-      speed,
       stopSession,
-      subagents,
-      support,
-      supportsProfiles,
-      variantOptions,
       waitingInputPlaceholder,
     ],
   );

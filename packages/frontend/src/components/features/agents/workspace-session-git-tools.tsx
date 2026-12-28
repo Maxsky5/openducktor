@@ -47,10 +47,6 @@ export function WorkspaceSessionGitTools({
     // The comparison view already hides Branch changes until its comparison is ready.
     comparisonReference: resolvedTarget,
     rebaseOntoTarget: resolvedTarget ? actions.rebaseOntoTarget : undefined,
-    openInTargetPath: workingDirectory,
-    openInDisabledReason: workingDirectory
-      ? null
-      : "The selected working directory is unavailable.",
     onViewFile: viewFile,
   };
   return <GitPanel {...model} />;

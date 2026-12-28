@@ -1,9 +1,13 @@
-import { CLAUDE_RUNTIME_CAPABILITIES } from "@openducktor/contracts";
+import { CLAUDE_RUNTIME_CAPABILITIES, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import { describe, expect, test } from "bun:test";
 import type { RuntimeKind } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "../types/agent-orchestrator";
 import { resolveSavedModelAlias } from "./model-catalog-selection";
-import { coerceVisibleSelectionToCatalog, isSameSelection } from "./model-selection-state";
+import {
+  coerceVisibleSelectionToCatalog,
+  isSameSelection,
+  pickDefaultVisibleSelectionForCatalog,
+} from "./model-selection-state";
 
 const model = (modelId: string): AgentModelCatalog["models"][number] => ({
   id: modelId,
@@ -93,4 +97,122 @@ describe("isSameSelection", () => {
       ).toBe(equal);
     },
   );
+});
+
+const visibleCatalog: AgentModelCatalog = {
+  runtime: OPENCODE_RUNTIME_DESCRIPTOR,
+  models: [
+    {
+      id: "openai/gpt-5",
+      providerId: "openai",
+      providerName: "OpenAI",
+      modelId: "gpt-5",
+      modelName: "GPT-5",
+      variants: ["default", "fast"],
+    },
+    {
+      id: "anthropic/claude-sonnet-4",
+      providerId: "anthropic",
+      providerName: "Anthropic",
+      modelId: "claude-sonnet-4",
+      modelName: "Claude Sonnet 4",
+      variants: [],
+    },
+  ],
+  defaultModelsByProvider: {
+    openai: "gpt-5",
+  },
+  profiles: [
+    { name: "spec", mode: "primary" },
+    { name: "qa", mode: "all" },
+    { name: "hidden-subagent", mode: "subagent", hidden: true },
+  ],
+};
+
+describe("visible selection of a catalog", () => {
+  test("picks default model + primary agent", () => {
+    expect(pickDefaultVisibleSelectionForCatalog(visibleCatalog)).toEqual({
+      runtimeKind: "opencode",
+      providerId: "openai",
+      modelId: "gpt-5",
+      variant: "default",
+      profileId: "spec",
+    });
+  });
+
+  test("matches provider defaults by provider and model id", () => {
+    const providerCollisionCatalog: AgentModelCatalog = {
+      runtime: OPENCODE_RUNTIME_DESCRIPTOR,
+      models: [
+        {
+          id: "openai/shared-model",
+          providerId: "openai",
+          providerName: "OpenAI",
+          modelId: "shared-model",
+          modelName: "OpenAI Shared",
+          variants: ["default"],
+        },
+        {
+          id: "anthropic/shared-model",
+          providerId: "anthropic",
+          providerName: "Anthropic",
+          modelId: "shared-model",
+          modelName: "Anthropic Shared",
+          variants: ["balanced"],
+        },
+      ],
+      defaultModelsByProvider: {
+        anthropic: "shared-model",
+      },
+      profiles: [],
+    };
+
+    expect(pickDefaultVisibleSelectionForCatalog(providerCollisionCatalog)).toEqual({
+      runtimeKind: "opencode",
+      providerId: "anthropic",
+      modelId: "shared-model",
+      variant: "balanced",
+    });
+  });
+
+  test("coerces a visible picker selection to the current catalog", () => {
+    expect(
+      coerceVisibleSelectionToCatalog(visibleCatalog, {
+        runtimeKind: "opencode",
+        providerId: "openai",
+        modelId: "gpt-5",
+        variant: "not-supported",
+        profileId: "hidden-subagent",
+      }),
+    ).toEqual({
+      runtimeKind: "opencode",
+      providerId: "openai",
+      modelId: "gpt-5",
+      variant: "default",
+    });
+
+    expect(
+      coerceVisibleSelectionToCatalog(visibleCatalog, {
+        runtimeKind: "opencode",
+        providerId: "unknown",
+        modelId: "missing",
+      }),
+    ).toBeNull();
+  });
+
+  test("compares selections by full tuple", () => {
+    expect(isSameSelection(null, null)).toBe(true);
+    expect(
+      isSameSelection(
+        { providerId: "openai", modelId: "gpt-5", variant: "default", profileId: "spec" },
+        { providerId: "openai", modelId: "gpt-5", variant: "default", profileId: "spec" },
+      ),
+    ).toBe(true);
+    expect(
+      isSameSelection(
+        { providerId: "openai", modelId: "gpt-5" },
+        { providerId: "openai", modelId: "gpt-5", variant: "fast" },
+      ),
+    ).toBe(false);
+  });
 });

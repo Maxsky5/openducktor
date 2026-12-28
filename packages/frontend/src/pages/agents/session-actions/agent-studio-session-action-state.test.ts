@@ -61,12 +61,6 @@ describe("deriveAgentStudioSessionActionState", () => {
 
     const state = deriveAgentStudioSessionActionState({
       selectedSession: createSelectedSession({
-        identity: {
-          runnerId: TEST_RUNNER_ID,
-          externalSessionId: "session-1",
-          runtimeKind: "opencode",
-          workingDirectory: "/repo/worktree",
-        },
         activityState: "running",
         runtimeData: {
           ...EMPTY_SELECTED_SESSION_RUNTIME_DATA,

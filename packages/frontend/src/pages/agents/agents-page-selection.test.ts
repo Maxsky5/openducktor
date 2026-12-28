@@ -1,18 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
-import type { AgentModelCatalog } from "@openducktor/core";
 import {
   createAgentSessionSummaryFixture,
   createTaskCardFixture,
   createWorkflowAssociationFixture,
 } from "./agent-studio-test-utils";
 import {
-  coerceVisibleSelectionToCatalog,
-  isSameSelection,
-  pickDefaultVisibleSelectionForCatalog,
   resolveAgentStudioBuilderSessionsForTask,
   resolveAgentStudioSessionSelection,
-  toRightPanelStorageKey,
 } from "./agents-page-selection";
 
 const resolveAgentStudioSelectedSessionSummary = (args: {
@@ -22,143 +16,24 @@ const resolveAgentStudioSelectedSessionSummary = (args: {
   roleFromQuery: Parameters<typeof resolveAgentStudioSessionSelection>[0]["roleFromQuery"];
   selectedTask: Parameters<typeof resolveAgentStudioSessionSelection>[0]["selectedTask"];
 }) => {
-  return resolveAgentStudioSessionSelection({
-    ...args,
-  }).sessionSummary;
+  return resolveAgentStudioSessionSelection(args).sessionSummary;
 };
 
-const catalogFixture: AgentModelCatalog = {
-  runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-  models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT-5",
-      variants: ["default", "fast"],
-    },
-    {
-      id: "anthropic/claude-sonnet-4",
-      providerId: "anthropic",
-      providerName: "Anthropic",
-      modelId: "claude-sonnet-4",
-      modelName: "Claude Sonnet 4",
-      variants: [],
-    },
-  ],
-  defaultModelsByProvider: {
-    openai: "gpt-5",
-  },
-  profiles: [
-    { name: "spec", mode: "primary" },
-    { name: "qa", mode: "all" },
-    { name: "hidden-subagent", mode: "subagent", hidden: true },
-  ],
-};
+const sessionSummary = (
+  role: string,
+  externalSessionId: string,
+  overrides: Parameters<typeof createAgentSessionSummaryFixture>[0] = {},
+) =>
+  createAgentSessionSummaryFixture({
+    externalSessionId,
+    sessionAssociation: createWorkflowAssociationFixture(role),
+    ...overrides,
+  });
 
 describe("agents-page-selection", () => {
-  test("builds the client-local panel key", () => {
-    expect(toRightPanelStorageKey()).toBe("openducktor:agent-studio:right-panel");
-  });
-
-  test("picks default model + primary agent", () => {
-    expect(pickDefaultVisibleSelectionForCatalog(catalogFixture)).toEqual({
-      runtimeKind: "opencode",
-      providerId: "openai",
-      modelId: "gpt-5",
-      variant: "default",
-      profileId: "spec",
-    });
-  });
-
-  test("matches provider defaults by provider and model id", () => {
-    const providerCollisionCatalog: AgentModelCatalog = {
-      runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-      models: [
-        {
-          id: "openai/shared-model",
-          providerId: "openai",
-          providerName: "OpenAI",
-          modelId: "shared-model",
-          modelName: "OpenAI Shared",
-          variants: ["default"],
-        },
-        {
-          id: "anthropic/shared-model",
-          providerId: "anthropic",
-          providerName: "Anthropic",
-          modelId: "shared-model",
-          modelName: "Anthropic Shared",
-          variants: ["balanced"],
-        },
-      ],
-      defaultModelsByProvider: {
-        anthropic: "shared-model",
-      },
-      profiles: [],
-    };
-
-    expect(pickDefaultVisibleSelectionForCatalog(providerCollisionCatalog)).toEqual({
-      runtimeKind: "opencode",
-      providerId: "anthropic",
-      modelId: "shared-model",
-      variant: "balanced",
-    });
-  });
-
-  test("coerces a visible picker selection to the current catalog", () => {
-    expect(
-      coerceVisibleSelectionToCatalog(catalogFixture, {
-        runtimeKind: "opencode",
-        providerId: "openai",
-        modelId: "gpt-5",
-        variant: "not-supported",
-        profileId: "hidden-subagent",
-      }),
-    ).toEqual({
-      runtimeKind: "opencode",
-      providerId: "openai",
-      modelId: "gpt-5",
-      variant: "default",
-    });
-
-    expect(
-      coerceVisibleSelectionToCatalog(catalogFixture, {
-        runtimeKind: "opencode",
-        providerId: "unknown",
-        modelId: "missing",
-      }),
-    ).toBeNull();
-  });
-
-  test("compares selections by full tuple", () => {
-    expect(isSameSelection(null, null)).toBe(true);
-    expect(
-      isSameSelection(
-        { providerId: "openai", modelId: "gpt-5", variant: "default", profileId: "spec" },
-        { providerId: "openai", modelId: "gpt-5", variant: "default", profileId: "spec" },
-      ),
-    ).toBe(true);
-    expect(
-      isSameSelection(
-        { providerId: "openai", modelId: "gpt-5" },
-        { providerId: "openai", modelId: "gpt-5", variant: "fast" },
-      ),
-    ).toBe(false);
-  });
-
   test("keeps active session unresolved when explicit session param does not belong to active task", () => {
-    const plannerSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "planner-1",
-      sessionAssociation: createWorkflowAssociationFixture("planner"),
-    });
-    const buildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-1",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-    });
+    const plannerSession = sessionSummary("planner", "planner-1");
+    const buildSession = sessionSummary("build", "build-1");
 
     const resolved = resolveAgentStudioSelectedSessionSummary({
       sessionsForTask: [plannerSession, buildSession],
@@ -172,16 +47,8 @@ describe("agents-page-selection", () => {
   });
 
   test("falls back by role when no explicit session param is present", () => {
-    const plannerSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "planner-1",
-      sessionAssociation: createWorkflowAssociationFixture("planner"),
-    });
-    const buildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-1",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-    });
+    const plannerSession = sessionSummary("planner", "planner-1");
+    const buildSession = sessionSummary("build", "build-1");
 
     const resolved = resolveAgentStudioSelectedSessionSummary({
       sessionsForTask: [plannerSession, buildSession],
@@ -195,11 +62,7 @@ describe("agents-page-selection", () => {
   });
 
   test("keeps explicit role selection sessionless when requested", () => {
-    const buildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-1",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-    });
+    const buildSession = sessionSummary("build", "build-1");
 
     const resolved = resolveAgentStudioSessionSelection({
       sessionsForTask: [buildSession],
@@ -214,19 +77,11 @@ describe("agents-page-selection", () => {
   });
 
   test("prioritizes confirmed running sessions over stale work and status defaults", () => {
-    const olderBuildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-older",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-
+    const olderBuildSession = sessionSummary("build", "build-older", {
       status: "idle",
       startedAt: "2026-02-22T10:00:00.000Z",
     });
-    const runningSpecSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "spec-running",
-      sessionAssociation: createWorkflowAssociationFixture("spec"),
-
+    const runningSpecSession = sessionSummary("spec", "spec-running", {
       status: "running",
       startedAt: "2026-02-22T09:00:00.000Z",
     });
@@ -251,19 +106,11 @@ describe("agents-page-selection", () => {
   });
 
   test("prioritizes waiting-input session over status defaults even when idle", () => {
-    const olderBuildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-older",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-
+    const olderBuildSession = sessionSummary("build", "build-older", {
       status: "idle",
       startedAt: "2026-02-22T10:00:00.000Z",
     });
-    const waitingSpecSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "spec-waiting",
-      sessionAssociation: createWorkflowAssociationFixture("spec"),
-
+    const waitingSpecSession = sessionSummary("spec", "spec-waiting", {
       status: "idle",
       statusUnavailableReason: "Reconnect Claude.",
       startedAt: "2026-02-22T09:00:00.000Z",
@@ -293,19 +140,11 @@ describe("agents-page-selection", () => {
   });
 
   test("chooses the most recent running/starting session when multiple active sessions exist", () => {
-    const olderRunningSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "planner-running-older",
-      sessionAssociation: createWorkflowAssociationFixture("planner"),
-
+    const olderRunningSession = sessionSummary("planner", "planner-running-older", {
       status: "running",
       startedAt: "2026-02-22T09:00:00.000Z",
     });
-    const newerStartingSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "qa-starting-newer",
-      sessionAssociation: createWorkflowAssociationFixture("qa"),
-
+    const newerStartingSession = sessionSummary("qa", "qa-starting-newer", {
       status: "starting",
       startedAt: "2026-02-22T12:00:00.000Z",
     });
@@ -322,18 +161,8 @@ describe("agents-page-selection", () => {
   });
 
   test("selects required+available role for open tasks", () => {
-    const specSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "spec-1",
-      sessionAssociation: createWorkflowAssociationFixture("spec"),
-
-      startedAt: "2026-02-22T11:00:00.000Z",
-    });
-    const buildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-1",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-
+    const specSession = sessionSummary("spec", "spec-1", { startedAt: "2026-02-22T11:00:00.000Z" });
+    const buildSession = sessionSummary("build", "build-1", {
       startedAt: "2026-02-22T10:00:00.000Z",
     });
 
@@ -358,11 +187,7 @@ describe("agents-page-selection", () => {
   });
 
   test("returns null for open tasks when no required+available role exists", () => {
-    const buildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-1",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-    });
+    const buildSession = sessionSummary("build", "build-1");
 
     const resolved = resolveAgentStudioSelectedSessionSummary({
       sessionsForTask: [buildSession],
@@ -385,18 +210,10 @@ describe("agents-page-selection", () => {
   });
 
   test("selects latest spec session for spec_ready tasks", () => {
-    const olderSpecSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "spec-older",
-      sessionAssociation: createWorkflowAssociationFixture("spec"),
-
+    const olderSpecSession = sessionSummary("spec", "spec-older", {
       startedAt: "2026-02-22T09:00:00.000Z",
     });
-    const latestSpecSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "spec-latest",
-      sessionAssociation: createWorkflowAssociationFixture("spec"),
-
+    const latestSpecSession = sessionSummary("spec", "spec-latest", {
       startedAt: "2026-02-22T11:00:00.000Z",
     });
 
@@ -412,18 +229,10 @@ describe("agents-page-selection", () => {
   });
 
   test("selects latest planner session for ready_for_dev tasks and falls back to spec", () => {
-    const latestSpecSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "spec-latest",
-      sessionAssociation: createWorkflowAssociationFixture("spec"),
-
+    const latestSpecSession = sessionSummary("spec", "spec-latest", {
       startedAt: "2026-02-22T11:00:00.000Z",
     });
-    const latestPlannerSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "planner-latest",
-      sessionAssociation: createWorkflowAssociationFixture("planner"),
-
+    const latestPlannerSession = sessionSummary("planner", "planner-latest", {
       startedAt: "2026-02-22T12:00:00.000Z",
     });
 
@@ -448,18 +257,10 @@ describe("agents-page-selection", () => {
   });
 
   test("selects latest build session for in_progress, ai_review, and human_review tasks", () => {
-    const olderBuildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-older",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-
+    const olderBuildSession = sessionSummary("build", "build-older", {
       startedAt: "2026-02-22T08:00:00.000Z",
     });
-    const latestBuildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-latest",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-
+    const latestBuildSession = sessionSummary("build", "build-latest", {
       startedAt: "2026-02-22T12:00:00.000Z",
     });
 
@@ -483,18 +284,10 @@ describe("agents-page-selection", () => {
   });
 
   test("selects latest build session for blocked/closed and falls back to latest overall", () => {
-    const latestSpecSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "spec-latest",
-      sessionAssociation: createWorkflowAssociationFixture("spec"),
-
+    const latestSpecSession = sessionSummary("spec", "spec-latest", {
       startedAt: "2026-02-22T13:00:00.000Z",
     });
-    const latestBuildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-latest",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-
+    const latestBuildSession = sessionSummary("build", "build-latest", {
       startedAt: "2026-02-22T12:00:00.000Z",
     });
 
@@ -523,11 +316,7 @@ describe("agents-page-selection", () => {
   });
 
   test("returns null when no selected task is available", () => {
-    const buildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-1",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-    });
+    const buildSession = sessionSummary("build", "build-1");
 
     const resolved = resolveAgentStudioSelectedSessionSummary({
       sessionsForTask: [buildSession],
@@ -554,13 +343,7 @@ describe("agents-page-selection", () => {
   });
 
   test("keeps explicit session authority over task-status defaults", () => {
-    const qaSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "qa-1",
-      sessionAssociation: createWorkflowAssociationFixture("qa"),
-
-      startedAt: "2026-02-22T12:00:00.000Z",
-    });
+    const qaSession = sessionSummary("qa", "qa-1", { startedAt: "2026-02-22T12:00:00.000Z" });
 
     const selection = resolveAgentStudioSessionSelection({
       sessionsForTask: [qaSession],
@@ -574,40 +357,11 @@ describe("agents-page-selection", () => {
     expect(selection.role).toBe("qa");
   });
 
-  test("prioritizes explicit launch action for explicit role selection", () => {
-    const buildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-1",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-
-      startedAt: "2026-02-22T12:00:00.000Z",
-    });
-
-    const selection = resolveAgentStudioSessionSelection({
-      sessionsForTask: [buildSession],
-      sessionExternalId: null,
-      hasExplicitRoleParam: true,
-      roleFromQuery: "build",
-      selectedTask: createTaskCardFixture({ id: "task-1", status: "in_progress" }),
-    });
-
-    expect(selection.sessionSummary?.externalSessionId).toBe("build-1");
-    expect(selection.role).toBe("build");
-  });
-
   test("uses most recent overall session for blocked fallback even with unsorted input", () => {
-    const olderSpecSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "spec-older",
-      sessionAssociation: createWorkflowAssociationFixture("spec"),
-
+    const olderSpecSession = sessionSummary("spec", "spec-older", {
       startedAt: "2026-02-22T09:00:00.000Z",
     });
-    const newerQaSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "qa-newer",
-      sessionAssociation: createWorkflowAssociationFixture("qa"),
-
+    const newerQaSession = sessionSummary("qa", "qa-newer", {
       startedAt: "2026-02-22T13:00:00.000Z",
     });
 
@@ -624,14 +378,8 @@ describe("agents-page-selection", () => {
   });
 
   test("falls back to any existing build session for the viewed task", () => {
-    const buildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-1",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-    });
-    const otherTaskBuildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-2",
+    const buildSession = sessionSummary("build", "build-1");
+    const otherTaskBuildSession = sessionSummary("build", "build-2", {
       sessionAssociation: createWorkflowAssociationFixture("build", "task-2"),
     });
 
@@ -645,16 +393,8 @@ describe("agents-page-selection", () => {
   });
 
   test("returns a deduplicated ordered list of build sessions for the viewed task", () => {
-    const activeBuildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-active",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-    });
-    const secondaryBuildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-secondary",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-    });
+    const activeBuildSession = sessionSummary("build", "build-active");
+    const secondaryBuildSession = sessionSummary("build", "build-secondary");
 
     const sessions = resolveAgentStudioBuilderSessionsForTask({
       role: "build",

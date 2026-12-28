@@ -1,10 +1,10 @@
 import {
   recordBy,
   resolveSessionContinuationLaunchAction,
-  type WorkflowLaunchActionId as SessionLaunchActionId,
   type WorkflowRoleId as AgentRole,
   type ResolvedTaskCard as TaskCard,
 } from "@openducktor/workflows";
+import type { AgentSessionCreateOption } from "@/components/features/agents/agent-studio-header.types";
 import type { ComboboxGroup, ComboboxOption } from "@/components/ui/combobox";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import {
@@ -17,51 +17,17 @@ import {
 import type { AgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import type { WorkflowStepLiveSession } from "@openducktor/frontend-core/types/agent-workflow";
 
-export type SessionCreateOption = {
-  id: string;
-  role: AgentRole;
-  launchActionId: SessionLaunchActionId;
-  label: string;
-  description: string;
-};
-
 export type AgentSessionWorkflowSummary = AgentSessionOptionSummary &
   Pick<AgentSessionSummary, "taskId" | "waitingOnBackground">;
 
-type WorkflowSessionSummary = AgentSessionWorkflowSummary & {
-  role: AgentRole;
-};
-
-const isWorkflowSessionSummary = (
-  session: AgentSessionWorkflowSummary | null | undefined,
-): session is WorkflowSessionSummary => session != null && session.role !== null;
-
-const createRoleRecord = <Value>(roles: readonly string[], build: (role: AgentRole) => Value) =>
-  recordBy(roles, build);
-
-const buildSessionsByRole = (
-  sessionsForTask: AgentSessionWorkflowSummary[],
-): Record<AgentRole, WorkflowSessionSummary[]> => {
-  const sessionsByRole = createRoleRecord<WorkflowSessionSummary[]>(
-    [...new Set(sessionsForTask.flatMap((session) => (session.role ? [session.role] : [])))],
-    () => [],
-  );
-
-  for (const session of sessionsForTask.toSorted(compareAgentSessionRecency)) {
-    if (!isWorkflowSessionSummary(session)) {
-      continue;
-    }
-    sessionsByRole[session.role]!.push(session);
-  }
-
-  return sessionsByRole;
-};
+const groupSessionsByRole = (sessionsForTask: AgentSessionWorkflowSummary[]) =>
+  Object.groupBy(sessionsForTask.toSorted(compareAgentSessionRecency), ({ role }) => role);
 
 export const buildLatestSessionByRoleMap = (
   sessionsForTask: AgentSessionWorkflowSummary[],
 ): Record<AgentRole, AgentSessionWorkflowSummary | null> => {
-  const sessionsByRole = buildSessionsByRole(sessionsForTask);
-  return createRoleRecord(Object.keys(sessionsByRole), (role) => sessionsByRole[role]?.[0] ?? null);
+  const sessionsByRole = groupSessionsByRole(sessionsForTask);
+  return recordBy(Object.keys(sessionsByRole), (role) => sessionsByRole[role]?.[0] ?? null);
 };
 
 export const buildLiveSessionByRoleMap = (
@@ -69,7 +35,7 @@ export const buildLiveSessionByRoleMap = (
 ): Record<AgentRole, WorkflowStepLiveSession> => {
   const latestSessionByRole = buildLatestSessionByRoleMap(sessionsForTask);
 
-  return createRoleRecord(Object.keys(latestSessionByRole), (role) => {
+  return recordBy(Object.keys(latestSessionByRole), (role) => {
     const latestSession = latestSessionByRole[role];
     if (!latestSession) return "none";
     if (
@@ -87,7 +53,7 @@ export const buildSessionSelectorGroups = (params: {
   roleLabelByRole: Record<AgentRole, string>;
 }): ComboboxGroup[] => {
   const groups: ComboboxGroup[] = [];
-  const sessionsByRole = buildSessionsByRole(params.sessionsForTask);
+  const sessionsByRole = groupSessionsByRole(params.sessionsForTask);
 
   for (const role of Object.keys(params.roleLabelByRole)) {
     const roleSessions = sessionsByRole[role] ?? [];
@@ -121,7 +87,7 @@ export const buildSessionCreateOptions = (params: {
   task: TaskCard | null;
   roleEnabledByTask: Record<AgentRole, boolean>;
   roleLabelByRole: Record<AgentRole, string>;
-}): SessionCreateOption[] =>
+}): AgentSessionCreateOption[] =>
   Object.keys(params.roleEnabledByTask)
     .filter((role) => params.roleEnabledByTask[role])
     .map((role) => {

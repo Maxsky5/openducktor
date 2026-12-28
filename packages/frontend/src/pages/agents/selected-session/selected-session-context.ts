@@ -7,6 +7,10 @@ import {
   hasAgentSessionPendingApprovals,
   hasAgentSessionPendingQuestions,
 } from "@openducktor/frontend-core/lib/agent-session-waiting-input";
+import type {
+  PendingApprovalActions,
+  PendingQuestionActions,
+} from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-interactions";
 import type { AgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import type {
   AgentApprovalRequest,
@@ -25,25 +29,12 @@ import type {
 const EMPTY_PENDING_APPROVAL_REQUESTS = Object.freeze(new Array<AgentApprovalRequest>());
 const EMPTY_PENDING_QUESTION_REQUESTS = Object.freeze(new Array<AgentQuestionRequest>());
 
-type SelectedSessionPendingQuestionsContext = {
-  canSubmit: boolean;
-  isSubmittingByRequestId: Record<string, boolean>;
-  onSubmit: (requestId: string, answers: string[][]) => Promise<void>;
-};
-
-type SelectedSessionApprovalsContext = {
-  canReply: boolean;
-  isSubmittingByRequestId: Record<string, boolean>;
-  errorByRequestId: Record<string, string>;
-  onReply: (requestId: string, outcome: RuntimeApprovalReplyOutcome) => Promise<void>;
-};
-
 type SelectedSessionPendingInputContext = {
   waitingInputPlaceholder: string | null;
   pendingApprovalRequests: readonly AgentApprovalRequest[];
   pendingQuestionRequests: readonly AgentQuestionRequest[];
-  pendingQuestions: SelectedSessionPendingQuestionsContext;
-  approvals: SelectedSessionApprovalsContext;
+  pendingQuestions: PendingQuestionActions;
+  approvals: PendingApprovalActions;
 };
 
 export type AgentStudioSelectedSessionContext = {

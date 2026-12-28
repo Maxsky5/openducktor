@@ -15,7 +15,7 @@ export type AgentStudioWorkspaceStateLoadModel = {
 export const buildAgentStudioStateLoad = ({
   activeWorkspaceId,
   repoConfig,
-  queryError,
+  error,
   isQueryPending,
   tasks,
   isLoadingTasks,
@@ -25,7 +25,7 @@ export const buildAgentStudioStateLoad = ({
 }: {
   activeWorkspaceId: string | null;
   repoConfig: RepoConfig | undefined;
-  queryError: unknown;
+  error: Error | null;
   isQueryPending: boolean;
   tasks: readonly TaskCard[];
   isLoadingTasks: boolean;
@@ -33,7 +33,6 @@ export const buildAgentStudioStateLoad = ({
   sessions: readonly AgentSessionSummary[];
   sessionReadModelLoadState: AgentSessionReadModelLoadState;
 }): AgentStudioWorkspaceStateLoadModel => {
-  const error = queryError instanceof Error ? queryError : null;
   const loadedAgentStudioState =
     activeWorkspaceId && !error ? (repoConfig?.agentStudioState ?? null) : null;
   let agentStudioState: WorkspaceAgentStudioState | null = null;
@@ -49,12 +48,7 @@ export const buildAgentStudioStateLoad = ({
   }
   const isLoading = isQueryPending || isLoadingTasks;
   const canSave =
-    activeWorkspaceId !== null &&
-    agentStudioState !== null &&
-    !isLoading &&
-    !error &&
-    tasksAreCurrent &&
-    sessionReadModelLoadState.kind === "ready";
+    agentStudioState !== null && tasksAreCurrent && sessionReadModelLoadState.kind === "ready";
 
   return {
     loadedAgentStudioState,

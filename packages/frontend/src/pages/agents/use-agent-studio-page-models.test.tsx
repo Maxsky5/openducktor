@@ -41,7 +41,6 @@ import {
 } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
 import {
   createAgentSessionFixture,
-  createSelectedSessionTranscriptStateFixture,
   createHookHarness as createSharedHookHarness,
   createTaskCardFixture,
   createWorkflowAssociationFixture,
@@ -184,7 +183,7 @@ const createHookArgs = (overrides: HookArgsOverrides = {}): HookArgs => {
     taskId: "task-1",
     role: "spec",
     selectedTask: createTask(),
-    transcriptState: createSelectedSessionTranscriptStateFixture(),
+    transcriptState: { kind: "visible" },
     sessionRuntimeData: emptyRuntimeData,
     ...overrides.selectedSessionCore,
     sessionsForTask,
@@ -739,7 +738,6 @@ describe("useAgentStudioPageModels", () => {
             modelId: "gpt-5.3-codex",
             profileId: "Ares (Legacy Agent)",
           },
-          supportsProfiles: false,
         },
       }),
     );
@@ -881,7 +879,7 @@ describe("useAgentStudioPageModels", () => {
         selectedSessionCore: {
           loadedSession: cachedSession,
           sessionsForTask: [toAgentSessionSummary(cachedSession)],
-          transcriptState: createSelectedSessionTranscriptStateFixture({ kind: "visible" }),
+          transcriptState: { kind: "visible" },
         },
         runtimeReadiness: {
           state: "checking",
@@ -908,7 +906,7 @@ describe("useAgentStudioPageModels", () => {
         selectedSessionCore: {
           loadedSession: null,
           sessionsForTask: [selectedSummary],
-          transcriptState: createSelectedSessionTranscriptStateFixture({ kind: "runtime_waiting" }),
+          transcriptState: { kind: "runtime_waiting" },
         },
         runtimeReadiness: {
           state: "checking",
@@ -937,10 +935,10 @@ describe("useAgentStudioPageModels", () => {
         selectedSessionCore: {
           loadedSession: null,
           sessionsForTask: [],
-          transcriptState: createSelectedSessionTranscriptStateFixture({
+          transcriptState: {
             kind: "session_loading",
             reason: "preparing",
-          }),
+          },
         },
         sessionActions: {
           canUseKickoffPrompt: true,
@@ -983,10 +981,10 @@ describe("useAgentStudioPageModels", () => {
         selectedSessionCore: {
           loadedSession,
           sessionsForTask: summarizeSessions([loadedSession]),
-          transcriptState: createSelectedSessionTranscriptStateFixture({
+          transcriptState: {
             kind: "visible",
             historyFailure,
-          }),
+          },
         },
         sessionActions: sessionActionsWithHistoryRetry,
       }),
@@ -1063,10 +1061,10 @@ describe("useAgentStudioPageModels", () => {
         selectedSessionCore: {
           loadedSession: pendingSession,
           sessionsForTask: summarizeSessions([pendingSession]),
-          transcriptState: createSelectedSessionTranscriptStateFixture({
+          transcriptState: {
             kind: "session_loading",
             reason: "history",
-          }),
+          },
         },
       }),
     );

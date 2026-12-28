@@ -3,15 +3,15 @@ import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inlin
 import type { GitTargetBranch, RepositoryGitProviderContext } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
-import type {
-  TaskExecutionDocumentPanelModel,
-  TaskExecutionToolsModel,
-} from "@/components/features/agents";
+import type { TaskExecutionToolsModel } from "@/components/features/agents";
+import type { TaskArtifactsViewProps } from "@/components/features/task-artifacts/task-artifacts";
 import { useGitCommentDraftValidation } from "@openducktor/frontend-core/git/use-git-comment-draft-validation";
 import type { SessionFileContext } from "@/features/file-tabs/session-file-tabs-context";
 import { useSessionComparisonControl } from "@/features/agent-studio-git/use-session-comparison-control";
-import type { BuildToolsSelectedView } from "@/features/agent-studio-build-tools/use-agent-studio-build-tools-bootstrap";
-import type { AgentStudioBuildToolsWorktreeSnapshot } from "@/features/agent-studio-build-tools/use-agent-studio-build-tools-worktree-snapshot";
+import type {
+  AgentStudioBuildToolsWorktreeSnapshot,
+  BuildToolsSelectedView,
+} from "@/features/agent-studio-build-tools/use-agent-studio-build-tools-worktree-snapshot";
 import type { GitDiffRefresh } from "@openducktor/frontend-core/git/contracts";
 import { withFileQueries } from "@openducktor/frontend-core/git/refresh/git-file-refresh";
 import type { SessionPanelFiles, SessionPanelModel } from "@/features/session-panels";
@@ -35,7 +35,7 @@ export type UseAgentsPageRightPanelModelArgs = {
   selectedView: BuildToolsSelectedView;
   panel: SessionPanelModel;
   pullRequestReviewUnavailableReason: string | null;
-  documentsModel: TaskExecutionDocumentPanelModel | null;
+  documentsModel: TaskArtifactsViewProps | null;
   /** The folder of the Files tab, which the file search of the panels shares. */
   fileContext: SessionFileContext;
   files: SessionPanelFiles;
@@ -48,14 +48,14 @@ export type UseAgentsPageRightPanelModelArgs = {
 
 type BuildAgentsPageDiffModelSnapshot = Pick<
   AgentStudioBuildToolsWorktreeSnapshot,
-  "diffData" | "gitPanelContextMode" | "openInTarget" | "resolvedGitPanelBranch"
+  "diffData" | "gitPanelContextMode" | "resolvedGitPanelBranch"
 >;
 
-type BuildAgentsPageDiffModelArgs<GitActions extends object> = {
+type BuildAgentsPageDiffModelArgs = {
   workspaceId: string | null;
   subjectKey: string;
   buildToolsSnapshot: BuildAgentsPageDiffModelSnapshot;
-  gitActions: GitActions;
+  gitActions: AgentsPageBuildTools["gitActions"];
   selectedTask: BuildToolsSelectedView["selectedTask"];
   commentOwner?: InlineCommentOwner | null;
   detectingPullRequestTaskIds: ReadonlySet<string>;
@@ -87,7 +87,7 @@ function toGitPanelSubjectKey({
   ]);
 }
 
-export function buildAgentsPageDiffModel<GitActions extends object>({
+export function buildAgentsPageDiffModel({
   workspaceId,
   subjectKey,
   buildToolsSnapshot,
@@ -98,9 +98,8 @@ export function buildAgentsPageDiffModel<GitActions extends object>({
   onDetectPullRequest,
   gitProviderContext,
   gitProviderReadError = null,
-}: BuildAgentsPageDiffModelArgs<GitActions>) {
-  const { diffData, gitPanelContextMode, openInTarget, resolvedGitPanelBranch } =
-    buildToolsSnapshot;
+}: BuildAgentsPageDiffModelArgs) {
+  const { diffData, gitPanelContextMode, resolvedGitPanelBranch } = buildToolsSnapshot;
   const readFailedWithoutContext = gitProviderContext == null && gitProviderReadError != null;
   const pullRequestDetectionTask =
     (gitProviderContext?.descriptor.capabilities.supportsPullRequests === true ||
@@ -130,8 +129,6 @@ export function buildAgentsPageDiffModel<GitActions extends object>({
     contextMode: gitPanelContextMode,
     commentOwner,
     branch: resolvedGitPanelBranch,
-    openInTargetPath: openInTarget.path,
-    openInDisabledReason: openInTarget.disabledReason,
     pullRequest: selectedTask?.pullRequest ?? null,
     ...gitActions,
     ...optionalModel,
@@ -187,7 +184,6 @@ export function useAgentsPageRightPanelModel({
   const {
     diffData,
     gitPanelContextMode,
-    openInTarget,
     resolvedGitPanelBranch,
     refreshWorktree: refreshBuildToolsWorktree,
     manualRefresh,
@@ -255,15 +251,13 @@ export function useAgentsPageRightPanelModel({
       selectedView.taskId,
     ],
   );
-  const hasLinkedPullRequest =
-    linkedPullRequestProviderId !== null && linkedPullRequestNumber !== null;
   useEffect(() => {
-    if (!isActive || !hasCiChecksTab || !hasLinkedPullRequest || !ciReviewQueryInput) {
+    if (!isActive || !hasCiChecksTab || !ciReviewQueryInput) {
       return;
     }
 
     void prefetchPullRequestReviewContextFromQuery(queryClient, ciReviewQueryInput);
-  }, [isActive, ciReviewQueryInput, hasCiChecksTab, hasLinkedPullRequest, queryClient]);
+  }, [isActive, ciReviewQueryInput, hasCiChecksTab, queryClient]);
 
   const ciChecksModel = useMemo(
     () =>
@@ -313,25 +307,19 @@ export function useAgentsPageRightPanelModel({
     return refreshBuildToolsWorktree("hard", withFiles);
   }, [queryClient, refreshBuildToolsWorktree, withFiles]);
   const diffModel = useMemo(() => {
-    const input: BuildAgentsPageDiffModelArgs<typeof gitActions> = {
-      workspaceId: activeWorkspaceId,
-      subjectKey: gitPanelSubjectKey,
-      buildToolsSnapshot: {
-        diffData,
-        gitPanelContextMode,
-        openInTarget,
-        resolvedGitPanelBranch,
-      },
-      gitActions,
-      selectedTask: selectedView.selectedTask,
-      commentOwner,
-      detectingPullRequestTaskIds,
-      onDetectPullRequest,
-      gitProviderContext,
-      gitProviderReadError,
-    };
     return {
-      ...buildAgentsPageDiffModel(input),
+      ...buildAgentsPageDiffModel({
+        workspaceId: activeWorkspaceId,
+        subjectKey: gitPanelSubjectKey,
+        buildToolsSnapshot: { diffData, gitPanelContextMode, resolvedGitPanelBranch },
+        gitActions,
+        selectedTask: selectedView.selectedTask,
+        commentOwner,
+        detectingPullRequestTaskIds,
+        onDetectPullRequest,
+        gitProviderContext,
+        gitProviderReadError,
+      }),
       ...taskTargetControl,
       rebaseOntoTarget: diffData.comparisonReference ? gitActions.rebaseOntoTarget : undefined,
       refresh: refreshManually,
@@ -344,7 +332,6 @@ export function useAgentsPageRightPanelModel({
     viewFile,
     diffData,
     gitPanelContextMode,
-    openInTarget,
     resolvedGitPanelBranch,
     taskTargetControl,
     manualRefresh.isRefreshing,

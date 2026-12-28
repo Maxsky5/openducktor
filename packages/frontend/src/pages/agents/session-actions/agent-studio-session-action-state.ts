@@ -28,13 +28,11 @@ export function deriveAgentStudioSessionActionState({
   const isWaitingInput = selectedSession.loadedSession
     ? isAgentSessionBlockedOnInput(selectedSession.loadedSession)
     : false;
-  const canResumeSession =
-    selectedSession.identity !== null &&
-    canResumeInterruptedTurn({
-      activityState: selectedSession.activityState,
-      messages: selectedSession.loadedSession?.messages.items ?? [],
-      runtimeDescriptor: currentRuntimeDescriptor,
-    });
+  const canResumeSession = canResumeInterruptedTurn({
+    activityState: selectedSession.activityState,
+    messages: selectedSession.loadedSession?.messages.items ?? [],
+    runtimeDescriptor: currentRuntimeDescriptor,
+  });
 
   return {
     isSessionWorking,

@@ -29,8 +29,6 @@ export type AgentStudioGitPanelModel = DiffDataState & {
   commentOwner?: InlineCommentOwner | null;
   commentPlaceholder?: string;
   pullRequest?: PullRequest | null;
-  openInTargetPath?: string | null;
-  openInDisabledReason?: string | null;
   isRefreshing?: boolean;
   refreshError?: string | null;
   isCommitting?: boolean;

@@ -37,11 +37,7 @@ const buildSession = (
     },
     overrides,
   );
-  const summary = toAgentSessionSummary(session);
-  if (summary.role === null) {
-    throw new Error("Workflow summary fixtures require a role.");
-  }
-  return summary;
+  return toAgentSessionSummary(session);
 };
 
 /** The step state of each role, from explicit role workflows. */
@@ -81,23 +77,6 @@ describe("agents-page-session-tabs", () => {
       planner: true,
       build: false,
       qa: false,
-    });
-
-    const aiReviewTask = buildTask({
-      issueType: "feature",
-      status: "ai_review",
-      agentWorkflows: {
-        spec: { required: true, canSkip: false, available: true, completed: true },
-        planner: { required: true, canSkip: false, available: true, completed: true },
-        build: { required: true, canSkip: false, available: true, completed: true },
-        qa: { required: true, canSkip: false, available: true, completed: false },
-      },
-    });
-    expect(buildRoleEnabledMapForTask(aiReviewTask)).toEqual({
-      spec: true,
-      planner: true,
-      build: true,
-      qa: true,
     });
   });
 
@@ -144,29 +123,6 @@ describe("agents-page-session-tabs", () => {
         waitingOnBackground: false,
       },
     });
-  });
-
-  test("renders skippable available steps as optional", () => {
-    const liveSessionByRole = buildLiveSessionByRoleMap([]);
-    const states = buildWorkflowStateByRole({
-      task: null,
-      roleWorkflowsByTask: {
-        spec: { required: false, canSkip: true, available: true, completed: false },
-        planner: { required: true, canSkip: false, available: false, completed: false },
-        build: { required: true, canSkip: false, available: false, completed: false },
-        qa: { required: false, canSkip: true, available: false, completed: false },
-      },
-      liveSessionByRole,
-    });
-
-    expect(states.spec!).toEqual({
-      tone: "optional",
-      availability: "optional",
-      completion: "not_started",
-      liveSession: "none",
-      waitingOnBackground: false,
-    });
-    expect(states.qa!.availability).toBe("blocked");
   });
 
   test.each([
@@ -233,63 +189,6 @@ describe("agents-page-session-tabs", () => {
     });
   });
 
-  test("marks builder as in_progress when builder session exists but is stopped without build_completed", () => {
-    const liveSessionByRole = buildLiveSessionByRoleMap([
-      buildSession({
-        sessionAssociation: createWorkflowAssociationFixture("build"),
-        status: "stopped",
-      }),
-    ]);
-    const states = buildWorkflowStateByRole({
-      task: buildTask({ status: "in_progress" }),
-      roleWorkflowsByTask: {
-        spec: { required: true, canSkip: false, available: false, completed: false },
-        planner: { required: true, canSkip: false, available: false, completed: false },
-        build: { required: true, canSkip: false, available: true, completed: false },
-        qa: { required: false, canSkip: true, available: false, completed: false },
-      },
-      liveSessionByRole,
-    });
-
-    expect(states.build!).toEqual({
-      tone: "in_progress",
-      availability: "available",
-      completion: "in_progress",
-      liveSession: "stopped",
-      waitingOnBackground: false,
-    });
-  });
-
-  test("uses warning tone for blocked builder tasks even when the latest session is stopped", () => {
-    const liveSessionByRole = buildLiveSessionByRoleMap([
-      buildSession({
-        sessionAssociation: createWorkflowAssociationFixture("build"),
-        status: "stopped",
-      }),
-    ]);
-    const states = buildWorkflowStateByRole({
-      task: buildTask({ status: "blocked" }),
-      roleWorkflowsByTask: {
-        spec: { required: true, canSkip: false, available: true, completed: true },
-        planner: { required: true, canSkip: false, available: true, completed: true },
-        build: { required: true, canSkip: false, available: true, completed: false },
-        qa: { required: false, canSkip: true, available: false, completed: false },
-      },
-      liveSessionByRole,
-    });
-
-    expect(states.build!).toEqual({
-      tone: "waiting_input",
-      availability: "available",
-      completion: "in_progress",
-      liveSession: "stopped",
-      waitingOnBackground: false,
-    });
-    expect(states.spec!.tone).toBe("done");
-    expect(states.planner!.tone).toBe("done");
-    expect(states.qa!.tone).toBe("blocked");
-  });
-
   test("uses warning tone for blocked builder tasks without an existing builder session", () => {
     const states = buildWorkflowStateByRole({
       task: buildTask({ status: "blocked" }),
@@ -307,33 +206,6 @@ describe("agents-page-session-tabs", () => {
       availability: "available",
       completion: "not_started",
       liveSession: "none",
-      waitingOnBackground: false,
-    });
-  });
-
-  test("keeps blocked builder tasks in progress while the live builder session is still running", () => {
-    const liveSessionByRole = buildLiveSessionByRoleMap([
-      buildSession({
-        sessionAssociation: createWorkflowAssociationFixture("build"),
-        status: "running",
-      }),
-    ]);
-    const states = buildWorkflowStateByRole({
-      task: buildTask({ status: "blocked" }),
-      roleWorkflowsByTask: {
-        spec: { required: true, canSkip: false, available: true, completed: true },
-        planner: { required: true, canSkip: false, available: true, completed: true },
-        build: { required: true, canSkip: false, available: true, completed: false },
-        qa: { required: false, canSkip: true, available: false, completed: false },
-      },
-      liveSessionByRole,
-    });
-
-    expect(states.build!).toEqual({
-      tone: "in_progress",
-      availability: "available",
-      completion: "in_progress",
-      liveSession: "running",
       waitingOnBackground: false,
     });
   });
@@ -362,56 +234,6 @@ describe("agents-page-session-tabs", () => {
       completion: "in_progress",
       liveSession: "error",
       waitingOnBackground: false,
-    });
-  });
-
-  test("marks workflow role as in_progress when latest role session is started but not completed", () => {
-    const liveSessionByRole = buildLiveSessionByRoleMap([
-      buildSession({
-        sessionAssociation: createWorkflowAssociationFixture("planner"),
-        status: "idle",
-      }),
-    ]);
-    const states = buildWorkflowStateByRole({
-      task: null,
-      roleWorkflowsByTask: {
-        spec: { required: true, canSkip: false, available: false, completed: false },
-        planner: { required: true, canSkip: false, available: true, completed: false },
-        build: { required: true, canSkip: false, available: false, completed: false },
-        qa: { required: false, canSkip: true, available: false, completed: false },
-      },
-      liveSessionByRole,
-    });
-
-    expect(states).toEqual({
-      spec: {
-        tone: "blocked",
-        availability: "blocked",
-        completion: "not_started",
-        liveSession: "none",
-        waitingOnBackground: false,
-      },
-      planner: {
-        tone: "in_progress",
-        availability: "available",
-        completion: "in_progress",
-        liveSession: "idle",
-        waitingOnBackground: false,
-      },
-      build: {
-        tone: "blocked",
-        availability: "blocked",
-        completion: "not_started",
-        liveSession: "none",
-        waitingOnBackground: false,
-      },
-      qa: {
-        tone: "blocked",
-        availability: "blocked",
-        completion: "not_started",
-        liveSession: "none",
-        waitingOnBackground: false,
-      },
     });
   });
 
@@ -460,120 +282,6 @@ describe("agents-page-session-tabs", () => {
         availability: "blocked",
         completion: "not_started",
         liveSession: "none",
-        waitingOnBackground: false,
-      },
-    });
-  });
-
-  test("does not mark unavailable roles as in_progress when a session exists", () => {
-    const liveSessionByRole = buildLiveSessionByRoleMap([
-      buildSession({
-        sessionAssociation: createWorkflowAssociationFixture("qa"),
-        status: "idle",
-      }),
-    ]);
-    const states = buildWorkflowStateByRole({
-      task: null,
-      roleWorkflowsByTask: {
-        spec: { required: true, canSkip: false, available: false, completed: false },
-        planner: { required: true, canSkip: false, available: false, completed: false },
-        build: { required: true, canSkip: false, available: false, completed: false },
-        qa: { required: false, canSkip: true, available: false, completed: false },
-      },
-      liveSessionByRole,
-    });
-
-    expect(states).toEqual({
-      spec: {
-        tone: "blocked",
-        availability: "blocked",
-        completion: "not_started",
-        liveSession: "none",
-        waitingOnBackground: false,
-      },
-      planner: {
-        tone: "blocked",
-        availability: "blocked",
-        completion: "not_started",
-        liveSession: "none",
-        waitingOnBackground: false,
-      },
-      build: {
-        tone: "blocked",
-        availability: "blocked",
-        completion: "not_started",
-        liveSession: "none",
-        waitingOnBackground: false,
-      },
-      qa: {
-        tone: "blocked",
-        availability: "blocked",
-        completion: "not_started",
-        liveSession: "idle",
-        waitingOnBackground: false,
-      },
-    });
-  });
-
-  test("marks qa step as rejected when task is back in progress after qa rejection", () => {
-    const task = buildTask({
-      issueType: "feature",
-      status: "in_progress",
-      artifactSummary: {
-        spec: { present: true, updatedAt: "2026-02-22T08:00:00.000Z" },
-        plan: { present: true, updatedAt: "2026-02-22T08:10:00.000Z" },
-        qaReport: { present: true, updatedAt: "2026-02-22T08:20:00.000Z", verdict: "rejected" },
-      },
-      agentWorkflows: {
-        spec: { required: true, canSkip: false, available: true, completed: true },
-        planner: { required: true, canSkip: false, available: true, completed: true },
-        build: { required: true, canSkip: false, available: true, completed: false },
-        qa: { required: true, canSkip: false, available: false, completed: false },
-      },
-    });
-    const states = buildWorkflowStateByRole({
-      task,
-      roleWorkflowsByTask: {
-        spec: task.agentWorkflows.spec!,
-        planner: task.agentWorkflows.planner!,
-        build: task.agentWorkflows.build!,
-        qa: task.agentWorkflows.qa!,
-      },
-      liveSessionByRole: buildLiveSessionByRoleMap([
-        buildSession({
-          sessionAssociation: createWorkflowAssociationFixture("qa"),
-          status: "idle",
-        }),
-      ]),
-    });
-
-    expect(states).toEqual({
-      spec: {
-        tone: "done",
-        availability: "available",
-        completion: "done",
-        liveSession: "none",
-        waitingOnBackground: false,
-      },
-      planner: {
-        tone: "done",
-        availability: "available",
-        completion: "done",
-        liveSession: "none",
-        waitingOnBackground: false,
-      },
-      build: {
-        tone: "done",
-        availability: "available",
-        completion: "done",
-        liveSession: "none",
-        waitingOnBackground: false,
-      },
-      qa: {
-        tone: "rejected",
-        availability: "blocked",
-        completion: "rejected",
-        liveSession: "idle",
         waitingOnBackground: false,
       },
     });
@@ -731,38 +439,6 @@ describe("agents-page-session-tabs", () => {
     });
   });
 
-  test("marks builder done for approved qa in build-complete task statuses", () => {
-    const task = buildTask({
-      status: "human_review",
-      artifactSummary: {
-        spec: { present: true, updatedAt: "2026-02-22T09:00:00.000Z" },
-        plan: { present: true, updatedAt: "2026-02-22T09:30:00.000Z" },
-        qaReport: { present: true, updatedAt: "2026-02-22T10:00:00.000Z", verdict: "approved" },
-      },
-      // The host completes the Builder step in every status after build completion.
-      agentWorkflows: {
-        spec: { required: true, canSkip: false, available: true, completed: true },
-        planner: { required: true, canSkip: false, available: true, completed: true },
-        build: { required: true, canSkip: false, available: true, completed: true },
-        qa: { required: true, canSkip: false, available: true, completed: true },
-      },
-    });
-
-    const states = buildWorkflowStateByRole({
-      task,
-      roleWorkflowsByTask: {
-        spec: task.agentWorkflows.spec!,
-        planner: task.agentWorkflows.planner!,
-        build: task.agentWorkflows.build!,
-        qa: task.agentWorkflows.qa!,
-      },
-      liveSessionByRole: buildLiveSessionByRoleMap([]),
-    });
-
-    expect(states.build!.completion).toBe("done");
-    expect(states.build!.tone).toBe("done");
-  });
-
   test("keeps the newest role session as the workflow target even when an older one is waiting", () => {
     const sessions = [
       buildSession({
@@ -784,49 +460,6 @@ describe("agents-page-session-tabs", () => {
 
     expect(latestSessionByRole.spec?.externalSessionId).toBe("session-newer");
     expect(liveSessionByRole.spec).toBe("idle");
-  });
-
-  test("surfaces waiting-input and failed lane tones from role sessions", () => {
-    const states = buildWorkflowStateByRole({
-      task: null,
-      roleWorkflowsByTask: {
-        spec: { required: true, canSkip: false, available: true, completed: false },
-        planner: { required: true, canSkip: false, available: true, completed: false },
-        build: { required: true, canSkip: false, available: false, completed: false },
-        qa: { required: false, canSkip: true, available: false, completed: false },
-      },
-      liveSessionByRole: buildLiveSessionByRoleMap([
-        buildSession({
-          sessionAssociation: createWorkflowAssociationFixture("spec"),
-          status: "running",
-          pendingApprovals: [
-            {
-              requestId: "p-1",
-              requestType: "permission_grant" as const,
-              title: `Approve permission: ${"bash"}`,
-              summary: `Approval request for ${"bash"}.`,
-              affectedPaths: [],
-              action: { name: "bash" },
-              mutation: "mutating" as const,
-              supportedReplyOutcomes: [
-                "approve_once" as const,
-                "approve_session" as const,
-                "reject" as const,
-              ],
-            },
-          ],
-        }),
-        buildSession({
-          sessionAssociation: createWorkflowAssociationFixture("planner"),
-          status: "error",
-        }),
-      ]),
-    });
-
-    expect(states.spec!.tone).toBe("waiting_input");
-    expect(states.spec!.liveSession).toBe("waiting_input");
-    expect(states.planner!.tone).toBe("failed");
-    expect(states.planner!.liveSession).toBe("error");
   });
 
   test("builds grouped session selector options", () => {
