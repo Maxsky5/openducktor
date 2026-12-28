@@ -56,7 +56,6 @@ const run = <A>(effect: Effect.Effect<A, unknown>): Promise<A> => Effect.runProm
 const createTaskService = (input: CreateTaskServiceInput) =>
   createProductionTaskService({
     ...input,
-    runnerId: input.runnerId ?? TEST_RUNNER_ID,
     terminalService:
       input.terminalService ??
       ({
@@ -500,7 +499,6 @@ describe("TaskService.closeTask", () => {
               ),
           },
           ...createPathPorts(new Set(["/worktrees/repo/task-1"])),
-          runnerId: TEST_RUNNER_ID,
           taskWorktreeService: createTaskWorktreeService("/worktrees/repo/task-1"),
           terminalService: {
             acquireTaskCleanup: () => Effect.succeed({ closedTerminalIds: [] }),

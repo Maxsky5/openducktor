@@ -21,6 +21,7 @@ import type { SessionSnoozeStorePort } from "../../ports/session-snooze-store-po
 import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createTestRunnerRegistry } from "../../test-support/runner-registry";
 import {
   createSessionSnoozeService,
   type SnoozeEnded,
@@ -143,7 +144,12 @@ const settle = Effect.gen(function* () {
   for (let index = 0; index < 50; index += 1) yield* Effect.yieldNow;
 });
 
-const createHarness = () => {
+const REMOTE_RUNNER_ID = "7d1f0c52-3d53-4b0c-8a3e-0f6b1a2c9d10";
+
+const createHarness = (runnerIds: string[]) => {
+  const runners = createTestRunnerRegistry(
+    runnerIds.map((runnerId) => ({ runnerId, workspaceId })),
+  );
   const rows = new Map<string, SessionSnooze>();
   const tasks = new Map<string, { status: string; title: string; records: AgentSessionRecord[] }>();
   const chats = new Map<string, WorkspaceSession>();
@@ -158,7 +164,11 @@ const createHarness = () => {
   let attaches = 0;
   let taskReads = 0;
   /** Runs while the runner read is in flight, after the read took its sessions. */
-  type AttachHooks = { duringAttach?: () => void };
+  type AttachHooks = {
+    duringAttach?: () => void;
+    /** The runner whose link closes while it reads its sessions. */
+    silentRunner?: string;
+  };
   const hooks: AttachHooks = {};
   const store: SessionSnoozeStorePort = {
     set: (snooze) =>
@@ -234,8 +244,18 @@ const createHarness = () => {
               new HostOperationError({ operation: "test.attach", message: "The runner stopped." }),
             );
           attaches += 1;
-          const sessionsAtRead = [...sessions.values()];
+          const sessionsAtRead = [...sessions.values()].filter(
+            ({ ref }) => ref.runnerId === input.runnerId,
+          );
           hooks.duringAttach?.();
+          if (hooks.silentRunner === input.runnerId)
+            return Effect.gen(function* () {
+              yield* runners.detached(yield* runners.registry.resolve(input));
+              return yield* new HostOperationError({
+                operation: "test.attach",
+                message: "The link closed.",
+              });
+            });
           return Effect.succeed({
             type: "snapshot" as const,
             ...input,
@@ -244,7 +264,7 @@ const createHarness = () => {
           });
         }),
     },
-    checkouts: () => Effect.succeed([{ runnerId: TEST_RUNNER_ID, status: "online" }]),
+    registry: runners.registry,
     listOpenWorkspaceIds: () => Effect.sync(() => [...open]),
     publish: (envelope) => events.push(envelope),
     notifySnoozeEnded: (id, ended) => notifications.push({ workspaceId: id, ended }),
@@ -281,10 +301,11 @@ type Harness = ReturnType<typeof createHarness>;
 const runTest = (
   body: (h: Harness) => Effect.Effect<void, unknown>,
   prepare?: (h: Harness) => void,
+  runnerIds = [TEST_RUNNER_ID],
 ) =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const h = createHarness();
+      const h = createHarness(runnerIds);
       prepare?.(h);
       yield* h.service.initialize();
       yield* settle;
@@ -867,6 +888,22 @@ describe("session snoozes", () => {
         }),
       ));
 
+    test("a runner that stops to answer does not hide a question on another runner", () =>
+      runTest(
+        (h) =>
+          Effect.gen(function* () {
+            h.chats.set("chat-1", chatSession("chat-1"));
+            h.sessions.set("chat-1", live("chat-1-native", question));
+            h.hooks.silentRunner = REMOTE_RUNNER_ID;
+            yield* h.service.set({ chat: workspaceChat("chat-1"), wakeAt: null });
+            yield* settle;
+            expect(h.health).toEqual([]);
+            expect(h.snoozeKeys().at(-1)).toBe("ended");
+          }),
+        undefined,
+        [TEST_RUNNER_ID, REMOTE_RUNNER_ID],
+      ));
+
     test("a task event reported twice reads the saved data once", () =>
       runTest((h) =>
         Effect.gen(function* () {
@@ -954,6 +991,22 @@ describe("session snoozes", () => {
 
           expect(h.snoozeKeys()).toEqual([null, "ended"]);
           expect(h.rows.size).toBe(0);
+        }),
+      ));
+
+    test("a removed runner ends the snoozes of its sessions only", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          h.chats.set("lost", chatSession("lost"));
+          h.chats.set("kept", chatSession("kept"));
+          for (const id of ["lost", "kept"])
+            yield* h.service.set({ chat: workspaceChat(id), wakeAt: null });
+          h.chats.delete("lost");
+          h.service.acceptRunnerRemoval();
+          yield* settle;
+
+          expect(h.events.at(-1)).toMatchObject({ chat: workspaceChat("lost"), snooze: null });
+          expect([...h.rows.keys()]).toEqual([handoffChatKey(workspaceChat("kept"))]);
         }),
       ));
 

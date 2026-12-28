@@ -20,6 +20,7 @@ import {
 import { Clock, Effect } from "effect";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
 import {
+  handoffChatKey,
   handoffFailure as failure,
   keepAcceptedFailure,
   type HandoffSendResult,
@@ -239,3 +240,19 @@ export const settleAcceptedHandoff =
       }
       yield* deps.publish(attempt);
     });
+
+/** The chats whose handoff still waits for its result in this host. */
+export const unresolvedHandoffReads = (byChat: ReadonlyMap<string, PendingHandoff>) => ({
+  hasUnresolvedHandoff: (chat: AgentChatRef): boolean => byChat.has(handoffChatKey(chat)),
+  hasUnresolvedWorkspaceHandoff: (workspaceId: string) =>
+    [...byChat.values()].some(({ result }) => result.handoff.chat.workspaceId === workspaceId),
+  hasUnresolvedTaskHandoff: (ref: { workspaceId: string; taskId: string }) =>
+    [...byChat.values()].some(({ result }) => {
+      const { chat } = result.handoff;
+      return (
+        chat.kind === "task_session" &&
+        chat.workspaceId === ref.workspaceId &&
+        chat.taskId === ref.taskId
+      );
+    }),
+});

@@ -5,6 +5,7 @@ import {
   bindingMismatch,
   createRunnerBindings,
 } from "../../../adapters/sqlite/runner-store/sqlite-runner-binding";
+import { createSqliteJournalStore } from "../../../adapters/sqlite/runner-store/sqlite-journal-store";
 import type { SqliteRunnerStoreManager } from "../../../adapters/sqlite/runner-store/sqlite-runner-store-manager";
 import { HostValidationError, HostOperationError } from "../../../effect/host-errors";
 import { createOperationGuard } from "../../../infrastructure/local-ipc/operation-guard";
@@ -74,6 +75,7 @@ export const openRunnerRegistration = (
         displayName: hostname().slice(0, 128) || "Remote runner",
         platform: process.platform,
         appVersion,
+        journalCursor: yield* createSqliteJournalStore(store).lastCursor(),
       };
       const issued = yield* connector.redeem(endpoint, token, registration).pipe(
         Effect.mapError(

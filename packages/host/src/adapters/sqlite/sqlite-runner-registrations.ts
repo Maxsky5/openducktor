@@ -4,15 +4,21 @@ import { and, eq, isNull, lte } from "drizzle-orm";
 import { Clock, Effect, Redacted } from "effect";
 import { runnerFailure } from "../../application/runners/runner-failure";
 import { HOST_ERRORS, HostValidationError, keepOrWrap } from "../../effect/host-errors";
+import { computerName } from "../../infrastructure/computer-name";
 import type { RunnerAuthority, RunnerRegistrationPort } from "../../ports/runner-registration-port";
 import type { HostDatabaseSession } from "./sqlite-host-database-schema";
 import {
   runners,
   runnerCredentials as credentials,
+  runnerJournalCursors as cursors,
   runnerRegistrationTokens as tokens,
   workspaceRunners,
 } from "./sqlite-host-settings-schema";
+import { previewRunnerRemoval, removeRunner } from "./sqlite-runner-removal";
 import type { SqliteHostDatabaseProvider } from "./sqlite-task-repository-context";
+
+/** The migration to runners cannot read the computer name, so it saves this name. */
+const MIGRATED_RUNNER_NAME = "Embedded runner";
 
 const invalidProof = () =>
   new HostValidationError({
@@ -140,13 +146,17 @@ export const createSqliteRunnerRegistrations = (
                 message:
                   "This host belongs to another embedded runner. Restore its original runner.sqlite.",
               });
+            const displayName = computerName("This computer");
             if (!embedded)
               yield* session.execute(
-                (db) =>
-                  db
-                    .insert(runners)
-                    .values({ runnerId, kind: "embedded", displayName: "Embedded runner" }),
+                (db) => db.insert(runners).values({ runnerId, kind: "embedded", displayName }),
                 "runner.embed",
+              );
+            else if (embedded.displayName === MIGRATED_RUNNER_NAME)
+              yield* session.execute(
+                (db) =>
+                  db.update(runners).set({ displayName }).where(eq(runners.runnerId, runnerId)),
+                "runner.nameComputer",
               );
           }
           yield* authorize(session, authority);
@@ -201,6 +211,11 @@ export const createSqliteRunnerRegistrations = (
           );
         }),
       ),
+    previewForget: (runnerId) =>
+      read("runner.previewForget", (session) =>
+        session.readTransaction("runner.previewForget", (tx) => previewRunnerRemoval(tx, runnerId)),
+      ),
+    forget: (runnerId) => write("runner.forget", (session) => removeRunner(session, runnerId)),
     issueToken: (serverUrl, targetRunnerId) =>
       write("runner.issueToken", (session) =>
         Effect.gen(function* () {
@@ -266,7 +281,7 @@ export const createSqliteRunnerRegistrations = (
             });
         }),
       ),
-    redeem: (token, { runnerId, serverId, displayName, platform, appVersion }) =>
+    redeem: (token, { runnerId, serverId, displayName, platform, appVersion, journalCursor }) =>
       write("runner.redeem", (session) =>
         Effect.gen(function* () {
           const tokenHash = yield* proof(token);
@@ -310,6 +325,12 @@ export const createSqliteRunnerRegistrations = (
                   .values({ runnerId, kind: "remote", displayName, platform, appVersion }),
               "runner.create",
             );
+            // A forgotten machine returns with its journal. Its earlier facts name removed sessions.
+            if (journalCursor)
+              yield* session.execute(
+                (db) => db.insert(cursors).values({ runnerId, appliedCursor: journalCursor }),
+                "runner.startJournal",
+              );
             yield* session.execute(
               (db) => db.delete(tokens).where(eq(tokens.tokenHash, tokenHash)),
               "runner.consumeToken",

@@ -28,6 +28,8 @@ type RunnerFactServices = {
   delivery: Pick<AgentMessageDeliveryService, "commitFact">;
   sideChats: Pick<SideChatCommands, "prepareAcceptance"> | undefined;
   peers: Pick<ServerInstancePort, "notify">;
+  /** Reads each saved fact of the link, for the services that missed its live event. */
+  committed?: ((fact: SessionFact) => void) | undefined;
 };
 
 const sessionOf = (fact: SessionFact) =>
@@ -159,7 +161,15 @@ export const createSessionFactConsumer = ({
   const apply = (fact: SessionFact) => write(fact).pipe(Effect.tapError(faultOf(sessionOf(fact))));
 
   const forRunner =
-    ({ connection, authorize, journal, delivery, sideChats, peers }: RunnerFactServices) =>
+    ({
+      connection,
+      authorize,
+      journal,
+      delivery,
+      sideChats,
+      peers,
+      committed,
+    }: RunnerFactServices) =>
     (fact: SessionFact, cursor: number) =>
       withRunner(
         connection,
@@ -189,6 +199,7 @@ export const createSessionFactConsumer = ({
               journal.commit(runnerId, cursor, transaction),
             )
             .pipe(Effect.tapError(fault));
+          committed?.(fact);
 
           yield* peers.notify({ type: "cursor", runnerId });
           for (const publish of publications) yield* publish.pipe(Effect.catch(fault));

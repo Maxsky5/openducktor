@@ -75,7 +75,10 @@ export function SessionPreviewContent({
   onOpenDialog: () => void;
   onCloseAutoFocus: (event: Event) => void;
 }): ReactElement {
-  const projection = useWorkspaceActivityProjection(entry.workspace.workspaceId);
+  const projection = useWorkspaceActivityProjection(
+    entry.workspace.workspaceId,
+    sessionEntryRunnerId(entry),
+  );
   const details = useMemo(() => buildSessionPreviewModel(entry, projection), [entry, projection]);
   const selectedRole = entry.target.kind === "task_session" ? entry.target.role : null;
   const selectedStepId = details.steps.find((step) => step.role === selectedRole)?.id ?? null;

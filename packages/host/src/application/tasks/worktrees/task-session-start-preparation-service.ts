@@ -1,5 +1,5 @@
 import { checkTaskPlacement } from "./task-placement";
-import { readRunnerId, type RunnerIdSource } from "../../../ports/runner-registry-port";
+import { selectedRunnerId } from "../../../ports/runner-registry-port";
 import { taskWorktreeSetupSettings } from "../../workspaces/shared-setting-needs";
 import { requireShared, type RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import { startupStep } from "../../agent-sessions/session-startup-progress";
@@ -10,7 +10,11 @@ import { normalizePathForComparison } from "../../../domain/path-comparison";
 import { requireCheckout } from "../../../domain/workspace-checkout";
 import type { NamingService } from "../../naming/naming-service";
 import { nameTaskBranch, taskBranchNamingStep } from "./task-branch-naming";
-import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
+import {
+  HostOperationError,
+  HostValidationError,
+  toHostOperationError,
+} from "../../../effect/host-errors";
 import type { GitPort } from "../../../ports/git-port";
 import type { RuntimeRegistryCallsPort } from "../../../ports/runtime-registry-port";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
@@ -66,7 +70,6 @@ export type TaskSessionStartPreparationDependencies = {
   gitPort?: GitPort;
   taskStore: TaskStorePort;
   placement: Pick<import("./task-placement").TaskPlacementCoordinator, "prepare">;
-  runnerId: RunnerIdSource;
   taskWorkflows: TaskWorkflowResolver;
   settingsConfig?: SettingsConfigPort;
   workspaceSettingsService?: WorkspaceSettingsService;
@@ -83,7 +86,6 @@ export const createTaskSessionStartPreparationService = ({
   gitPort,
   taskStore,
   placement,
-  runnerId,
   taskWorkflows,
   settingsConfig,
   workspaceSettingsService,
@@ -141,7 +143,7 @@ export const createTaskSessionStartPreparationService = ({
         const dependencies = yield* requireStartDependencies();
         // The caller holds the task lifecycle, so the task stays the same during the preparation.
         const task = yield* taskStore.getTask({ workspaceId: input.workspaceId, taskId });
-        const selectedId = yield* readRunnerId(runnerId);
+        const selectedId = yield* selectedRunnerId;
         yield* checkTaskPlacement(task, selectedId);
         const workflow = taskWorkflows.forTask(task);
         const descriptor = yield* resolveRuntimeDescriptorForTaskSession(
@@ -245,7 +247,7 @@ export const createTaskSessionStartPreparationService = ({
                     { naming, branchRefs: Effect.fromResult(worktree.branchRefs) },
                     { repoConfig: setupConfig, task },
                   );
-                  const newWorktree = yield* placement.prepare(
+                  const placed = yield* placement.prepare(
                     target,
                     prepareNewTaskWorktree(
                       { worktreeStart },
@@ -261,7 +263,16 @@ export const createTaskSessionStartPreparationService = ({
                     Effect.scoped(
                       taskSessionLifecycleCoordinator
                         .acquireWorktreeLifecycle([worktreePath])
-                        .pipe(Effect.andThen(newWorktree.rollback())),
+                        .pipe(
+                          Effect.andThen(placed.value.rollback()),
+                          Effect.andThen(
+                            placed.release.pipe(
+                              Effect.mapError((cause) =>
+                                toHostOperationError(cause, "task.release-runner"),
+                              ),
+                            ),
+                          ),
+                        ),
                     );
                 }
                 return {
@@ -300,7 +311,7 @@ export const createTaskSessionStartPreparationService = ({
           workspaceId: prepared.workspaceId,
           taskId: prepared.task.id,
         });
-        const selectedId = yield* readRunnerId(runnerId);
+        const selectedId = yield* selectedRunnerId;
         yield* checkTaskPlacement(task, selectedId);
         const workflow = taskWorkflows.forTask(task);
         const startEvent = workflow.roleStartEvent(prepared.role);

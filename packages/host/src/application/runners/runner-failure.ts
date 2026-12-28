@@ -5,7 +5,10 @@ const guidance = {
   runner_unknown: ["is not registered.", "Register the runner or select a registered runner."],
   runner_offline: ["is offline.", "Reconnect the runner and try again."],
   runner_recovering: ["is recovering its sessions.", "Wait for the runner to finish recovery."],
-  runner_revoked: ["has been revoked.", "Register the original runner with a recovery token."],
+  runner_revoked: [
+    "has been revoked.",
+    "In Settings, open Runners. Reconnect the same runner with a recovery token, or forget it if its machine is lost.",
+  ],
   runner_mismatch: ["does not own this resource.", "Select the runner that owns this resource."],
   checkout_missing: [
     "has no available checkout for this workspace.",

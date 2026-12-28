@@ -112,7 +112,7 @@ const createHarness = ({ taskSession = false, unbound = false, noSessions = fals
     },
   });
   observers.push(observer);
-  observer.syncWorkspaces(workspaces, testRunnersList().runners);
+  observer.syncWorkspaces(workspaces, testRunnersList());
   const emit = (envelope: AgentSessionLiveEnvelope, workspaceId = alphaWorkspace.workspaceId) => {
     const listener = listeners.get(workspaceId);
     if (!listener) throw new Error("Live observer is missing.");
@@ -205,7 +205,7 @@ const createHarness = ({ taskSession = false, unbound = false, noSessions = fals
                 ),
                 refreshError: null,
               },
-              live: live.statesByWorkspaceId.get(workspace.workspaceId) ?? { kind: "unknown" },
+              live: live.statesByWorkspaceId.get(workspace.workspaceId),
             })),
         ),
       [live, scope, taskReadError, taskStatus],

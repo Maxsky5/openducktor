@@ -5,6 +5,7 @@ import { HostOperationError } from "../../effect/host-errors";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createRuntimeTaskActivityGuard as createEffectRuntimeTaskActivityGuard } from "./runtime-task-activity-guard";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 const createRuntimeTaskActivityGuard = (
   input: Omit<
@@ -18,35 +19,36 @@ const createRuntimeTaskActivityGuard = (
     >[0]["readSessionRootRefs"];
   },
 ) =>
-  createEffectRuntimeTaskActivityGuard({
-    ...input,
-    runnerId: TEST_RUNNER_ID,
-    hasUnresolvedTaskHandoff: () => false,
-    readSessionRootRefs:
-      input.readSessionRootRefs ??
-      (() =>
-        Effect.succeed([
-          {
-            runnerId: TEST_RUNNER_ID,
-            workspaceId: "repo",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo/worktree",
-            externalSessionId: "external-build-session",
-            sessionScope: {
-              kind: "workflow",
+  serviceOnTestRunner(
+    createEffectRuntimeTaskActivityGuard({
+      ...input,
+      hasUnresolvedTaskHandoff: () => false,
+      readSessionRootRefs:
+        input.readSessionRootRefs ??
+        (() =>
+          Effect.succeed([
+            {
+              runnerId: TEST_RUNNER_ID,
               workspaceId: "repo",
-              taskId: "task-1",
-              role: "build",
+              runtimeKind: "opencode",
+              workingDirectory: "/repo/worktree",
+              externalSessionId: "external-build-session",
+              sessionScope: {
+                kind: "workflow",
+                workspaceId: "repo",
+                taskId: "task-1",
+                role: "build",
+              },
             },
-          },
-        ])),
-    sessionService: {
-      list: () => Effect.succeed([]),
-      releaseSession: () => Effect.void,
-      stopSession: () => Effect.die(new Error("unexpected live session stop")),
-      ...input.sessionService,
-    },
-  });
+          ])),
+      sessionService: {
+        list: () => Effect.succeed([]),
+        releaseSession: () => Effect.void,
+        stopSession: () => Effect.die(new Error("unexpected live session stop")),
+        ...input.sessionService,
+      },
+    }),
+  );
 const registry = ({
   liveSessions = new Set<string>(),
   probeCalls = [],

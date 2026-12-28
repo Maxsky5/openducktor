@@ -32,7 +32,7 @@ export const createNodeWorkspaceSettingsCommandHandlers = (
     ports: Pick<NodeServerPorts, "workspaceWorkflows"> & {
       runner: Pick<
         NodeServerPorts["runner"],
-        "runnerId" | "repositoryFiles" | "git" | "checkouts" | "taskBranchClaims" | "filesystem"
+        "repositoryFiles" | "git" | "checkouts" | "taskBranchClaims" | "filesystem"
       >;
     };
     taskStore: SharedRepoFilesServiceDependencies["taskStore"];
@@ -50,7 +50,6 @@ export const createNodeWorkspaceSettingsCommandHandlers = (
       repositoryFiles: ports.runner.repositoryFiles,
       taskStore,
       branchClaims: ports.runner.taskBranchClaims,
-      runnerId: ports.runner.runnerId,
       checkouts: ports.runner.checkouts,
       pathText: ports.runner.filesystem,
       exportLatestVersion: workflowLibrary.exportLatestVersion,

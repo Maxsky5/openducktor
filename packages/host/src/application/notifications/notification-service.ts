@@ -22,6 +22,7 @@ import type { SettingsConfigView, SettingsConfigPort } from "../../ports/setting
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
 import { liveEnvelopeWorkspaceId } from "../agent-sessions/live-envelope-workspace";
 import type { SnoozeEnded } from "../agent-sessions/session-snooze-service";
+import type { OutageRecovery } from "../runners/outage-recovery";
 import type { SubagentWork } from "../subagents/subagent-work";
 import { openWorkspacesInEffectiveOrder } from "../workspaces/workspace-catalog-model";
 import { createNotificationStream } from "./notification-stream";
@@ -264,6 +265,15 @@ export const createNotificationService = ({
       if (state) state.observer.accept(input);
       else if (startup !== "ready") captureStartup(workspaceId, input);
     },
+    /** Reads what a link outage hid. A live snapshot of a connected runner is no change. */
+    acceptOutageRecovery(recovery: OutageRecovery) {
+      if (stopped) return;
+      const { workspaceId } = recovery.snapshot;
+      const input: WorkspaceNotificationInput = { type: "outage_recovery", recovery };
+      const state = workspaces.get(workspaceId);
+      if (state) state.observer.accept(input);
+      else if (startup !== "ready") captureStartup(workspaceId, input);
+    },
     acceptSubagentWork(work: SubagentWork) {
       if (stopped) return;
       const { workspaceId } = work.parent;
@@ -276,6 +286,11 @@ export const createNotificationService = ({
       for (const state of workspaces.values())
         if (!stopped && state.record.workspaceId === workspaceId)
           state.observer.accept({ type: "association", session });
+    },
+    acceptRunnerRemoval(runnerId: string) {
+      if (stopped) return;
+      for (const { observer } of workspaces.values())
+        observer.accept({ type: "runner_removed", runnerId });
     },
     publishAction(
       occurrence: NotificationActionOccurrence,

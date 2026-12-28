@@ -9,6 +9,7 @@ import type {
 import type {
   WorkspaceSessionFault,
   WorkspaceSessionLiveFacts,
+  WorkspaceLiveStates,
   WorkspaceSessionLiveState,
 } from "../../workspace-activity/workspace-activity-state";
 import { agentSessionIdentityKey, handoffNativeSessionOf } from "../../lib/agent-session-identity";
@@ -23,7 +24,11 @@ import {
   type SessionNavigationWorkspaceSources,
 } from "./session-navigation-read-model";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckouts } from "../../test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testTwoRunnerWorkspace,
+  testWorkspaceRecordCheckouts,
+} from "../../test-support/runner-fixture";
 
 const workspace = (workspaceId = "alpha"): SessionNavigationWorkspace => ({
   workspaceId,
@@ -99,6 +104,10 @@ const liveReady = (
   faults: new Map(faults),
 });
 
+/** The live states of a workspace whose sessions all belong to the test runner. */
+const ownLive = (live: WorkspaceSessionLiveState): WorkspaceLiveStates =>
+  new Map([[TEST_RUNNER_ID, live]]);
+
 const statusReadFailure = (message: string): WorkspaceSessionFault => ({
   message,
   statusUnavailable: true,
@@ -124,7 +133,7 @@ const sources = ({
     tasks: ready(tasks),
     taskSessions: new Map(Object.entries(sessionsByTask)),
     workspaceSessions: ready(chats),
-    live,
+    live: ownLive(live),
   };
   if (snoozes) input.snoozes = ready(snoozes);
   return input;
@@ -265,7 +274,7 @@ describe("Task grouping", () => {
         [
           {
             ...input,
-            live: liveReady([[key("busy"), facts({ activityState: "running" })]], faults),
+            live: ownLive(liveReady([[key("busy"), facts({ activityState: "running" })]], faults)),
           },
         ],
         "task",
@@ -482,6 +491,24 @@ describe("live status readiness", () => {
     expect(scopeSessionNavigationModel(model, "alpha").liveLoadingWorkspaceIds).toEqual(["alpha"]);
     expect(scopeSessionNavigationModel(model, "beta").liveLoadingWorkspaceIds).toEqual([]);
   });
+
+  test("waits for each online runner of a workspace, and not for an offline one", () => {
+    const loading = (other: WorkspaceSessionLiveState) =>
+      buildSessionNavigationModel(
+        [{ ...sources({}), live: new Map([...ownLive(liveReady()), ["other", other]]) }],
+        "none",
+      ).liveLoadingWorkspaceIds;
+    const offline: WorkspaceSessionLiveState = {
+      kind: "unavailable",
+      reason: "Runner offline.",
+      offline: true,
+      sessions: new Map(),
+      faults: new Map(),
+    };
+
+    expect(loading({ kind: "unknown" })).toEqual(["alpha"]);
+    expect(loading(offline)).toEqual([]);
+  });
 });
 
 describe("buildSessionNavigationModel", () => {
@@ -526,7 +553,7 @@ describe("buildSessionNavigationModel", () => {
             { kind: "activity", at: at(activity.beta) },
           ]);
         }
-        const settled = inputs.map((input) => ({ ...input, live: liveReady() }));
+        const settled = inputs.map((input) => ({ ...input, live: ownLive(liveReady()) }));
         const recent = buildSessionNavigationModel(settled, grouping).groups[2]?.entries ?? [];
         expect(groupKeys(recent)).toEqual(activity.recent);
       }
@@ -565,7 +592,10 @@ describe("buildSessionNavigationModel", () => {
     expect(groupsOf(buildSessionNavigationModel([updated], "task")).running).toEqual([
       `task_session:alpha:${key("newer")}`,
     ]);
-    const settled = buildSessionNavigationModel([{ ...updated, live: liveReady() }], "task");
+    const settled = buildSessionNavigationModel(
+      [{ ...updated, live: ownLive(liveReady()) }],
+      "task",
+    );
     expect(groupsOf(settled).recent).toEqual([`task_session:alpha:${key("older")}`]);
   });
 
@@ -911,6 +941,37 @@ describe("buildSessionNavigationModel", () => {
     ]);
   });
 
+  test("reads the status of each session from its own runner", () => {
+    const studio = "00000000-0000-4000-8000-000000000002";
+    const chats = [chat("here"), chat("there", { runnerId: studio })];
+    const statusesWith = (remote: WorkspaceSessionLiveState) => {
+      const owner = { ...workspace(), checkouts: testTwoRunnerWorkspace().checkouts };
+      const input = sources({
+        chats,
+        owner,
+        live: liveReady([[key("native-here"), facts({ activityState: "running" })]]),
+      });
+      input.live = new Map([...input.live!, [studio, remote]]);
+      const model = buildSessionNavigationModel([input], "none");
+      const statuses = new Map(
+        model.groups.flatMap(({ entries }) => entries.map((entry) => [entry.title, entry.status])),
+      );
+      expect(statuses.get("Chat here")).toEqual({ kind: "running" });
+      return { status: statuses.get("Chat there"), issues: model.issues.map((row) => row.message) };
+    };
+    const lost = { kind: "unavailable" as const, sessions: new Map(), faults: new Map() };
+    const reason = "Runner offline. Reconnect Studio to continue.";
+    expect(statusesWith({ ...lost, reason, offline: true })).toEqual({
+      status: { kind: "unavailable", reason },
+      issues: [],
+    });
+    expect(statusesWith({ kind: "unknown" })).toEqual({ status: { kind: "checking" }, issues: [] });
+    expect(statusesWith({ ...lost, reason: "Stream closed." })).toEqual({
+      status: { kind: "unavailable", reason: "Stream closed." },
+      issues: ["Stream closed."],
+    });
+  });
+
   test("keeps a session fault on its entry when the session has no live facts", () => {
     const task = createTaskCardFixture({ id: "task-1", status: "in_progress" });
     const model = buildSessionNavigationModel(
@@ -1230,7 +1291,7 @@ test("shows a nested subagent request once on its snoozed root and opens the own
   };
   const parentEntry = () =>
     buildSessionNavigationModel([input], "none").groups.flatMap((group) => group.entries)[0]!;
-  input.live = liveReady([[key("native-nested"), facts({ activityState: "error" })]]);
+  input.live = ownLive(liveReady([[key("native-nested"), facts({ activityState: "error" })]]));
   input.runs = [
     { runnerId: TEST_RUNNER_ID, parent: child, run: { ...failed, delivery: "pending" } },
   ];

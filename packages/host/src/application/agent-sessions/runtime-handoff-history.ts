@@ -1,4 +1,4 @@
-import { readRunnerId } from "../../ports/runner-registry-port";
+import { selectedRunnerId } from "../../ports/runner-registry-port";
 import {
   type AgentChatRef,
   agentSessionTodoPayloadListSchema,
@@ -109,12 +109,12 @@ export type ReadInheritedHistory<Input> = (
 >;
 
 export const prepareRuntimeHandoffSource = (
-  deps: Pick<RuntimeHandoffCommandDependencies, "runnerId" | "sideChats" | "readHistory">,
+  deps: Pick<RuntimeHandoffCommandDependencies, "sideChats" | "readHistory">,
   chat: AgentChatRef,
   owner: RuntimeHandoffOwner,
 ) =>
   Effect.gen(function* () {
-    const runnerId = yield* readRunnerId(deps.runnerId);
+    const runnerId = yield* selectedRunnerId;
     const members = [...owner.links.map(({ from }) => from), owner.active].map((member) => ({
       ...member,
       runnerId,

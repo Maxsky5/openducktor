@@ -1,6 +1,7 @@
 import type { NodeServerCoreInput } from "./node-server-core-types";
 import { Effect } from "effect";
 import { createRunnerRecovery } from "../../../application/runners/runner-recovery";
+import type { RunnerRemoval } from "../../../application/runners/runner-removal";
 import type { CommittedChange } from "../../../ports/server-instance-port";
 import { writeHostLifecycleLog, type HostLifecycleLogger } from "../../host-lifecycle";
 import type { NodeServerServices } from "./node-server-handlers";
@@ -12,6 +13,7 @@ type RecoveryServices = Pick<
 > &
   Pick<NodeServerCoreInput, "onBackgroundFailure"> & {
     live: AgentSessionLiveControlPort;
+    runnerRemoval: Pick<RunnerRemoval, "removed">;
     lifecycleLogger: HostLifecycleLogger;
     observeWorkflowWorkspace(workspaceId: string): void;
   };
@@ -26,6 +28,7 @@ export const createNodeRunnerRecovery = ({
   onBackgroundFailure,
   eventBus,
   observeWorkflowWorkspace,
+  runnerRemoval,
 }: RecoveryServices) => {
   const change = (notice: CommittedChange) =>
     Effect.gen(function* () {
@@ -43,8 +46,12 @@ export const createNodeRunnerRecovery = ({
       }
       const { runnerId } = notice;
       switch (notice.type) {
-        case "registration":
-          return yield* ports.runners.refresh(runnerId);
+        case "registration": {
+          const { runners } = yield* ports.runners.registry.list();
+          return yield* runners.some((row) => row.runnerId === runnerId)
+            ? ports.runners.refresh(runnerId)
+            : runnerRemoval.removed(runnerId);
+        }
         case "cursor":
           return ports.runners.committed(runnerId, yield* ports.journal.applied(runnerId));
         case "binding":

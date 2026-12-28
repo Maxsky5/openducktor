@@ -3,6 +3,7 @@ import { mkdir, writeFile, stat } from "node:fs/promises";
 import { createSqliteRunnerStoreManager } from "../../host/src/adapters/sqlite/runner-store/sqlite-runner-store-manager";
 import { createSqliteJournalStore } from "../../host/src/adapters/sqlite/runner-store/sqlite-journal-store";
 import { createSqliteHostDatabaseManager } from "../../host/src/adapters/sqlite/sqlite-task-repository-context";
+import { withRunner } from "../../host/src/ports/runner-registry-port";
 import { builtinTaskWorkflows } from "../../host/src/test-support/task-workflows";
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
@@ -17,6 +18,7 @@ import {
   type MachineEdits,
   type RunnersListResult,
 } from "@openducktor/contracts";
+import { RUNNER_STREAM_LIMIT } from "@openducktor/contracts/runner-link";
 import { type LinkTransportEnd, runServerOwnerCommand } from "@openducktor/host";
 import { createRunnerConnector } from "./runner-connector";
 import { MAX_NEGOTIATION_BYTES } from "./limited-json";
@@ -234,6 +236,21 @@ test("a server with zero runners admits two outbound runners and routes files on
 }, 15000);
 
 // The server and the standalone runner migrate separate databases before the token exchange.
+test("a chat with more images than the link has transfer slots shows each image", async () => {
+  const { root, server, connect } = await createRunnerFixture();
+  const { runnerId } = await connect("alpha");
+  const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(100_000, 7)]);
+  const files = Array.from({ length: RUNNER_STREAM_LIMIT + 16 }, (_, index) =>
+    join(root, `shot-${index}.png`),
+  );
+  await Promise.all(files.map((file) => writeFile(file, png)));
+  const images = await Promise.all(
+    files.map((path) => run(server.dispatch("local_image_read", { runnerId, path }))),
+  );
+  for (const image of images)
+    expect(image).toEqual({ mediaType: "image/png", bytesBase64: png.toString("base64") });
+}, 10000);
+
 test("registration reports the secure store failure without disclosing the issued credential", async () => {
   const { server, launch, credentials } = await createRunnerFixture();
   let secret = "";
@@ -615,14 +632,14 @@ test("an outage keeps both checkouts and replays facts only to the session of th
       externalSessionId: "native",
       workingDirectory: repoPath,
     };
-    const alpha = createSqliteRuntimeProfileSessions({ hostDatabase: host, runnerId });
-    const beta = createSqliteRuntimeProfileSessions({ hostDatabase: host, runnerId: other });
-    expect(await run(alpha.findSessionProfileId(ref))).toBe("codex");
-    expect(await run(beta.findSessionProfileId(ref))).toBe("beta-profile");
-    expect(await run(alpha.countSavedSessions(["codex", "beta-profile"]))).toEqual({
-      codex: 1,
-      "beta-profile": 0,
-    });
+    const { registry } = server.runners;
+    const alpha = await run(registry.resolve({ runnerId }));
+    const beta = await run(registry.resolve({ runnerId: other }));
+    const sessions = createSqliteRuntimeProfileSessions({ hostDatabase: host });
+    expect(await run(withRunner(alpha, sessions.findSessionProfileId(ref)))).toBe("codex");
+    expect(await run(withRunner(beta, sessions.findSessionProfileId(ref)))).toBe("beta-profile");
+    const counts = sessions.countSavedSessions(["codex", "beta-profile"]);
+    expect(await run(withRunner(alpha, counts))).toEqual({ codex: 1, "beta-profile": 0 });
     const lost = Promise.all([wait(runnerId, "offline"), wait(other, "offline")]);
     await run(controller.disable());
     await lost;

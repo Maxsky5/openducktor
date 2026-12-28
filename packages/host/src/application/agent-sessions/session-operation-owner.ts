@@ -296,6 +296,11 @@ export const createSessionOperationOwner = (deps: {
         }),
       ),
     captureGuard,
+    /** Nobody can inspect an uncertain operation of a removed runner. */
+    forgetRunner: (runnerId: string) => {
+      for (const [key, { unresolved }] of sessions)
+        if (unresolved?.ref.runnerId === runnerId) sessions.delete(key);
+    },
     cancel: (ref: AgentSessionLiveRef) => {
       sessionFor(ref).generation += 1;
     },

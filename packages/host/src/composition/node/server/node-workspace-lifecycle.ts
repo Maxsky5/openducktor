@@ -76,7 +76,6 @@ export const createNodeWorkspaceLifecycle = ({
     onWorkspaceReopened,
     activity: createWorkspaceActivityInspector({
       subagents,
-      runnerId: runner.runnerId,
       agentSessionLiveStateService,
       terminalService: runner.workspaceTools.terminals,
     }),

@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { selectedRunner, selectedRunnerId } from "../../../ports/runner-registry-port";
+import { selectedRunner } from "../../../ports/runner-registry-port";
 import type { RunnerCallsPort } from "../../../ports/runner-port";
 import type { ServerRunnerSettingsReadPort } from "../../../ports/runner-settings-port";
 import { createRemoteAgentSessionLive } from "./remote-agent-session-live";
@@ -44,7 +44,6 @@ export const createServerRunnerPorts = ({
 }: RunnerCallsPort) => {
   const capabilities = Effect.map(selectedRunner, ({ capabilities }) => new Set(capabilities));
   return {
-    runnerId: selectedRunnerId,
     /** The start and the stop phases of the runner. */
     lifecycle: createRemoteRunnerLifecycle(runner),
     /** Sends a client command that runs on the runner, and returns its result unchanged. */

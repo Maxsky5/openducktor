@@ -24,13 +24,15 @@ export const createRunnerRegistry = ({
   publish,
   notify,
 }: {
-  store: RunnerRegistrationPort;
+  store: Omit<RunnerRegistrationPort, "previewForget" | "forget">;
   hostInstanceId: string;
   serverId: string;
   publish(list: RunnersListResult, bindingsChanged: boolean): void;
   notify(runnerId: string): Effect.Effect<void>;
 }) => {
   const links = new Map<string, Entry>();
+  /** Why the last recovery of a runner stopped. The cause stays visible until it is online. */
+  const faults = new Map<string, string>();
   const listeners = new Set<(list: RunnersListResult) => void>();
   const subscribe = (listener: (list: RunnersListResult) => void) => {
     listeners.add(listener);
@@ -47,12 +49,13 @@ export const createRunnerRegistry = ({
       const runners = registrations.map(({ revokedAtMs, ...row }): RunnerSummary => {
         const entry = links.get(row.runnerId);
         const status = revokedAtMs !== null ? "revoked" : (entry?.status ?? "offline");
+        const reason = status === "revoked" ? undefined : faults.get(row.runnerId);
         return {
           ...row,
           status,
           instanceId: entry?.connection.instanceId ?? null,
           capabilities: [...(entry?.connection.capabilities ?? [])],
-          ...(entry?.reason && { reason: entry.reason }),
+          ...(reason && { reason }),
         };
       });
       return { serverId, hostInstanceId, revision, runners };
@@ -96,6 +99,12 @@ export const createRunnerRegistry = ({
       if (!entry) return false;
       yield* Deferred.await(entry.recovery);
       return isCurrent(connection) && entry.status === "online";
+    });
+  /** Waits until the recovery of a connected runner ended, for work that the recovery caused. */
+  const awaitRecovery = (runnerId: string) =>
+    Effect.suspend(() => {
+      const entry = links.get(runnerId);
+      return entry ? Deferred.await(entry.recovery) : Effect.void;
     });
   const resolve: RunnerRegistryPort["resolve"] = ({ runnerId, workspaceId }, capability) =>
     Effect.gen(function* () {
@@ -154,7 +163,10 @@ export const createRunnerRegistry = ({
       const entry = entryOf(connection);
       if (!entry || entry.reason !== undefined) return;
       entry.status = status;
-      if (reason !== undefined) entry.reason = reason;
+      if (reason !== undefined) {
+        entry.reason = reason;
+        faults.set(connection.authority.runnerId, reason);
+      } else if (status === "online") faults.delete(connection.authority.runnerId);
       Deferred.doneUnsafe(entry.recovery, Effect.void);
       yield* publishList();
     });
@@ -167,7 +179,7 @@ export const createRunnerRegistry = ({
       }
       yield* publishList();
     });
-  const api: RunnerManagementPort = {
+  const api: Omit<RunnerManagementPort, "previewForget" | "forget"> = {
     list,
     rename: (runnerId, name) =>
       Effect.gen(function* () {
@@ -225,6 +237,7 @@ export const createRunnerRegistry = ({
     registry,
     api,
     awaitOnline,
+    awaitRecovery,
     committed,
     subscribe,
     setEndpoint,

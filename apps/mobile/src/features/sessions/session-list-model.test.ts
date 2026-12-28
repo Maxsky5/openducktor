@@ -151,7 +151,7 @@ const sources = ({
       Object.entries(sessionsByTask).map(([taskId, records]) => [taskId, ready(records)]),
     ),
     workspaceSessions: ready(chats),
-    live: liveState,
+    live: new Map([[TEST_RUNNER_ID, liveState]]),
   };
   if (snoozes) result.snoozes = ready(snoozes);
   return result;

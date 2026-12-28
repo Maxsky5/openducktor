@@ -40,6 +40,8 @@ export type RunnerLinkEndOptions = {
   /** A session fact of the runner journal, with its JSON body. */
   onJournalFrame?(frame: { cursor: number; body: Uint8Array }): void;
   onJournalAck?(cursor: number): void;
+  /** Why the runner stopped the replay of its journal. */
+  onJournalFault?(message: string): void;
   onStream?(header: RunnerStreamHeader, body: Uint8Array | null): void;
   onDrain?(): void;
   onClose?(cause: unknown): void;
@@ -216,6 +218,9 @@ export const createRunnerLinkEnd = (options: RunnerLinkEndOptions): RunnerLinkEn
       case "journal_frame":
         if (body === null) throw new Error("The runner link sent a journal frame without a body.");
         options.onJournalFrame?.({ cursor: data.cursor, body });
+        return;
+      case "journal_fault":
+        options.onJournalFault?.(data.message);
     }
   };
 

@@ -26,24 +26,26 @@ const RUNTIME_KIND_MATCHERS: ReadonlyArray<(key: QueryKey, runtimeKind: RuntimeK
   agentAssetQueryKeys.matchesRuntimeKind,
 ];
 
-/** Discard stale choices before a new read. Preview reads do not call the live runtime. */
+/**
+ * Discards the models that a settings change can exclude, before a new read. A runtime that
+ * restarts keeps its live models: they name the model of each open session until the new runtime
+ * answers. Preview reads do not call the live runtime.
+ */
 export function resetProfileModelCatalogs(
   queryClient: QueryClient,
   runnerId: string,
   entry: RuntimeProfileEntry,
-  refreshLive: boolean,
+  settingsChanged: boolean,
 ) {
+  const isDisabled = entry.removed || !entry.status || entry.status.state === "disabled";
   const predicate = (query: Query) =>
-    runtimeCatalogQueryKeys.matchesModelCatalog(query.queryKey, runnerId, entry.id);
+    runtimeCatalogQueryKeys.matchesModelCatalog(query.queryKey, runnerId, entry.id) &&
+    (isDisabled ||
+      settingsChanged ||
+      !runtimeCatalogQueryKeys.matchesCatalogRuntimeProfile(query.queryKey, entry.id));
   for (const query of queryClient.getQueryCache().findAll({ predicate })) query.reset();
-  if (entry.removed || !entry.status || entry.status.state === "disabled") return;
-  void queryClient.refetchQueries({
-    type: "active",
-    predicate: (query) =>
-      predicate(query) &&
-      (refreshLive ||
-        !runtimeCatalogQueryKeys.matchesCatalogRuntimeProfile(query.queryKey, entry.id)),
-  });
+  if (isDisabled) return;
+  void queryClient.refetchQueries({ type: "active", predicate });
 }
 
 /**

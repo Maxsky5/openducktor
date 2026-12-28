@@ -16,7 +16,7 @@ export const createNodeSessionSnoozes = ({
   ...dependencies
 }: Pick<
   SnoozeServiceInput,
-  "store" | "tasks" | "workspaceSessions" | "sideChats" | "live" | "checkouts"
+  "store" | "tasks" | "workspaceSessions" | "sideChats" | "live" | "registry"
 > & {
   settingsConfig: Pick<SettingsConfigPort, "readWorkspaceCatalogSnapshot">;
   eventBus: HostEventBusPort | undefined;

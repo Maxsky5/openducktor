@@ -27,6 +27,7 @@ import {
   createWorktreeGates,
 } from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { createWorkspaceSessionImportService } from "./workspace-session-import-service";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -138,75 +139,76 @@ const setup = async () => {
     getCurrentBranch: () =>
       Effect.succeed({ name: state.detached ? undefined : "feature", detached: state.detached }),
   });
-  const service = createWorkspaceSessionImportService({
-    runnerId: TEST_RUNNER_ID,
-    store: {
-      ...store,
-      // The database has no "other" workspace, so the double adds its owners to the one read.
-      listRuntimeOwners: ({ ownershipScope, ...input }) =>
-        store.listRuntimeOwners(input).pipe(
-          Effect.map((owners) => {
-            if (!ownershipScope?.workspaces.some(({ workspaceId }) => workspaceId === "other"))
-              return owners;
-            calls.push("owners:other");
-            const other = state.otherOwners
-              .filter(
-                (owner) =>
-                  input.filter?.externalSessionIds === undefined ||
-                  (owner.runtimeKind === input.filter.runtimeKind &&
-                    input.filter.externalSessionIds.includes(owner.externalSessionId)),
-              )
-              .map((owner) => ({ ...owner, workspaceId: "other" }));
-            return [...owners, ...other];
+  const service = serviceOnTestRunner(
+    createWorkspaceSessionImportService({
+      store: {
+        ...store,
+        // The database has no "other" workspace, so the double adds its owners to the one read.
+        listRuntimeOwners: ({ ownershipScope, ...input }) =>
+          store.listRuntimeOwners(input).pipe(
+            Effect.map((owners) => {
+              if (!ownershipScope?.workspaces.some(({ workspaceId }) => workspaceId === "other"))
+                return owners;
+              calls.push("owners:other");
+              const other = state.otherOwners
+                .filter(
+                  (owner) =>
+                    input.filter?.externalSessionIds === undefined ||
+                    (owner.runtimeKind === input.filter.runtimeKind &&
+                      input.filter.externalSessionIds.includes(owner.externalSessionId)),
+                )
+                .map((owner) => ({ ...owner, workspaceId: "other" }));
+              return [...owners, ...other];
+            }),
+          ),
+        importSession: (input) =>
+          Effect.suspend(() => {
+            calls.push("save");
+            if (state.failSave) return Effect.fail(failure("save failed"));
+            const gate = state.saveGate;
+            return gate
+              ? Deferred.await(gate).pipe(Effect.andThen(store.importSession(input)))
+              : store.importSession(input);
+          }),
+      },
+      settings: {
+        ...savedRepoSettingsReads(() =>
+          repoConfigSchema.parse({
+            workspaceId: "fairnest",
+            workspaceName: "Fairnest",
+            environment: {},
+            checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
+            defaultTargetBranch: state.defaultTargetBranch,
           }),
         ),
-      importSession: (input) =>
-        Effect.suspend(() => {
-          calls.push("save");
-          if (state.failSave) return Effect.fail(failure("save failed"));
-          const gate = state.saveGate;
-          return gate
-            ? Deferred.await(gate).pipe(Effect.andThen(store.importSession(input)))
-            : store.importSession(input);
+        getWorkspaceCatalog: () =>
+          Effect.sync(() => ({
+            ...workspaceSessionCatalog({ workspaceId: "fairnest" }),
+            closedWorkspaces: state.otherWorkspaces,
+            incompleteRemovals: [],
+          })),
+      },
+      runtime: {
+        requireReady: () =>
+          Effect.succeed({
+            kind: "opencode",
+            runtimeId: state.readyRuntimeId,
+            runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
+            startedAt: "2026-09-20T00:00:00Z",
+            descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
+          }),
+      },
+      git: git,
+      checkoutReads: createTestRunnerPorts({ git: git }).checkoutReads,
+      registry,
+      lifecycle,
+      runtimeAdmission: admission,
+      publishUpdated: () =>
+        Effect.sync(() => {
+          calls.push("publish");
         }),
-    },
-    settings: {
-      ...savedRepoSettingsReads(() =>
-        repoConfigSchema.parse({
-          workspaceId: "fairnest",
-          workspaceName: "Fairnest",
-          environment: {},
-          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-          defaultTargetBranch: state.defaultTargetBranch,
-        }),
-      ),
-      getWorkspaceCatalog: () =>
-        Effect.sync(() => ({
-          ...workspaceSessionCatalog({ workspaceId: "fairnest" }),
-          closedWorkspaces: state.otherWorkspaces,
-          incompleteRemovals: [],
-        })),
-    },
-    runtime: {
-      requireReady: () =>
-        Effect.succeed({
-          kind: "opencode",
-          runtimeId: state.readyRuntimeId,
-          runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
-          startedAt: "2026-09-20T00:00:00Z",
-          descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-        }),
-    },
-    git: git,
-    checkoutReads: createTestRunnerPorts({ git: git }).checkoutReads,
-    registry,
-    lifecycle,
-    runtimeAdmission: admission,
-    publishUpdated: () =>
-      Effect.sync(() => {
-        calls.push("publish");
-      }),
-  });
+    }),
+  );
   cleanups.push(() => Effect.runPromise(service.shutdown()));
   const list = {
     workspaceId: "fairnest",

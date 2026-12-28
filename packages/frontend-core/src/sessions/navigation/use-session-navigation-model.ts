@@ -209,7 +209,7 @@ export function useSessionNavigationModel(
             workspaceDrafts: allNewSessionDrafts.filter(
               (draft) => draft.workspaceId === workspace.workspaceId,
             ),
-            live: live.statesByWorkspaceId.get(workspace.workspaceId) ?? { kind: "unknown" },
+            live: live.statesByWorkspaceId.get(workspace.workspaceId),
           };
           const inventory = inventories[index];
           if (inventory) workspaceSources.sideChats = inventory;

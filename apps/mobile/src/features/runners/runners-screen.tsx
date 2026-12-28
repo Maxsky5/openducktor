@@ -7,10 +7,17 @@ import {
 } from "@openducktor/frontend-core/queries/runner-management";
 import { checkoutMutationKey } from "@openducktor/frontend-core/workspaces/checkout-setup";
 import { useIsMutating } from "@tanstack/react-query";
-import { Stack, useLocalSearchParams, usePreventRemove, useRouter } from "expo-router";
-import type { PropsWithChildren } from "react";
+import {
+  Stack,
+  useLocalSearchParams,
+  useNavigation,
+  usePreventRemove,
+  useRouter,
+} from "expo-router";
+import { type PropsWithChildren, useEffect } from "react";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { StyleSheet } from "react-native-unistyles";
+import { closeScreen } from "@/navigation/close-screen";
 import { routes } from "@/navigation/routes";
 import { useTabBarSpace } from "@/navigation/tab-bar/tab-bar-metrics";
 import { Callout } from "@/ui/callout";
@@ -80,10 +87,16 @@ export function RunnersScreen() {
 
 export function RunnerScreen() {
   const { runnerId } = useLocalSearchParams<{ runnerId: string }>();
+  const navigation = useNavigation();
   const manage = useRunnerManagement();
+  const forgotten = manage.change.isSuccess && manage.change.variables.kind === "forget";
   const runner = manage.list.data?.runners.find((row) => row.runnerId === runnerId);
   const busy = useIsMutating({ mutationKey: checkoutMutationKey }) > 0;
   usePreventRemove(busy || manage.change.isPending, () => {});
+  // The screen of a forgotten runner has nothing left to show.
+  useEffect(() => {
+    if (forgotten && navigation.isFocused()) closeScreen(navigation);
+  }, [forgotten, navigation]);
   return (
     <RunnerPage list={manage.list} supported={manage.supported}>
       {runner && (

@@ -1,6 +1,5 @@
 import type { TaskPlacementCoordinator } from "./worktrees/task-placement";
 import type { TaskRunnerAccess } from "./sync/task-sync-targets";
-import { type RunnerIdSource } from "../../ports/runner-registry-port";
 import type { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
@@ -52,8 +51,6 @@ export type CreateTaskServiceInput = TaskRunnerAccess & {
   taskStore: TaskStorePort;
   /** The branch claims of the selected runner. Commands that create or delete task branches need it. */
   taskBranchClaims: TaskBranchClaimsPort;
-  /** The selected runner. A task gets it with its first worktree or session. */
-  runnerId: RunnerIdSource;
   reconcileForReset: TaskPlacementCoordinator["reconcileForReset"];
   taskWorkflows: TaskWorkflowResolver;
   /** The workflow choices of a workspace. Task creation needs it. */

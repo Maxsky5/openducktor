@@ -20,6 +20,23 @@ import {
 } from "./test-support/agent-message-delivery-harness";
 
 describe("agent message delivery: submit and drain", () => {
+  test("a removed runner takes its queue without a call to its machine", async () => {
+    const h = createHarness();
+    h.outcomes.push("busy");
+    await h.submit("later");
+    h.service.evictRunner(crypto.randomUUID());
+    expect(h.queueTexts()).toEqual(["later:queued"]);
+    h.service.evictRunner(ref.runnerId);
+    expect(h.service.listQueues(scope)).toEqual([]);
+    expect(h.envelopes.at(-1)).toMatchObject({
+      type: "message_queue_updated",
+      queue: { target: { runnerId: ref.runnerId }, entries: [], pause: null },
+    });
+    await h.runBackground();
+    h.idle();
+    expect(h.sentTexts()).toEqual(["later:new_turn"]);
+  });
+
   test.each(["success", "refusal"] as const)(
     "keeps pending feedback out of snapshots and holds its place until a task write returns %s",
     async (outcome) => {

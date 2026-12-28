@@ -1,10 +1,16 @@
 import { HostInvokeError } from "@openducktor/host-client";
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import type { HostRuntimeSnapshot, HostRuntimeStatus } from "@openducktor/contracts";
+import {
+  CLAUDE_RUNTIME_DESCRIPTOR,
+  type HostRuntimeSnapshot,
+  type HostRuntimeStatus,
+} from "@openducktor/contracts";
+import type { AgentRuntimeCatalog } from "@openducktor/core";
 import { QueryClient, type QueryKey, QueryObserver } from "@tanstack/react-query";
 import { waitForExpectation } from "../test-support/wait-for-expectation";
 import { scheduleTask as defaultScheduleTask, type ScheduleTask } from "../lib/scheduling";
+import { agentModelName } from "../lib/agent-model-presentation";
 import type { RuntimeChangeListener } from "../connection/host-connection";
 import type { HostStatusSnapshot } from "../types/diagnostics";
 import { hostRuntimeStatusQueryKeys } from "../queries/host-runtime-status";
@@ -14,7 +20,7 @@ import {
 } from "../test-support/shared-test-fixtures";
 import { workspaceQueryKeys } from "../queries/workspace";
 import { agentSessionTodosQueryKeys } from "../queries/agent-session-todos";
-import { runtimeCatalogQueryKeys } from "../queries/runtime-catalog";
+import { runtimeCatalogQueryKeys, runtimeCatalogQueryOptions } from "../queries/runtime-catalog";
 import { createHostRuntimeStatusOwner } from "./host-runtime-status-owner";
 
 const snapshot = (
@@ -205,6 +211,112 @@ describe("createHostRuntimeStatusOwner", () => {
       });
       expect(h.queryClient.getQueryData(key)).toBeUndefined();
       expect(load).toHaveBeenCalledTimes(1);
+      release();
+      h.owner.stop();
+    },
+  );
+
+  test.each(["host", "runtime"] as const)(
+    "keeps the models of a restarted %s until the new runtime answers",
+    async (restarted) => {
+      const h = createHarness();
+      const models = (modelName: string): AgentRuntimeCatalog => ({
+        runtime: CLAUDE_RUNTIME_DESCRIPTOR,
+        models: {
+          status: "available",
+          catalog: {
+            runtime: CLAUDE_RUNTIME_DESCRIPTOR,
+            models: [
+              {
+                id: "claude-opus-5-5",
+                providerId: "claude",
+                providerName: "Claude",
+                modelId: "claude-opus-5-5",
+                modelName,
+                variants: [],
+              },
+            ],
+            defaultModelsByProvider: {},
+          },
+        },
+      });
+      const reads: Array<ReturnType<typeof Promise.withResolvers<AgentRuntimeCatalog>>> = [];
+      const observer = new QueryObserver(
+        h.queryClient,
+        runtimeCatalogQueryOptions(
+          {
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "repo",
+            workingDirectory: "/repo",
+            runtimeKind: "claude",
+          },
+          () => {
+            const read = Promise.withResolvers<AgentRuntimeCatalog>();
+            reads.push(read);
+            return read.promise;
+          },
+        ),
+      );
+      const shownName = () => {
+        const surface = observer.getCurrentResult().data?.models;
+        return agentModelName(
+          { providerId: "claude", modelId: "claude-opus-5-5" },
+          surface?.status === "available" ? surface.catalog : null,
+        );
+      };
+      const profile = (state: HostRuntimeStatus["state"], runtimeId: string | null, revision = 1) =>
+        ({
+          id: "claude",
+          runtimeKind: "claude",
+          name: "Claude",
+          removed: false,
+          status: createHostRuntimeStatusFixture({ kind: "claude", state, runtimeId, revision }),
+          revision,
+        }) as const;
+      const release = observer.subscribe(() => {});
+      h.owner.start();
+      await waitForExpectation(() => expect(h.runtimeStatus).toHaveBeenCalledTimes(1));
+      h.lastBaseline().resolve({
+        ...snapshot("host-1", []),
+        runtimeProfiles: [profile("ready", "before")],
+      });
+      reads[0]?.resolve(models("Opus 5.5"));
+      await waitForExpectation(() => expect(shownName()).toBe("Opus 5.5"));
+
+      const hostInstanceId = restarted === "host" ? "host-2" : "host-1";
+      if (restarted === "host") {
+        h.emit({
+          __openducktorConnectionControl: true,
+          kind: "reconnected",
+          hostChanged: true,
+          missedEventNames: [],
+          missedEvents: true,
+        });
+        await waitForExpectation(() => expect(h.runtimeStatus).toHaveBeenCalledTimes(2));
+        h.lastBaseline().resolve({
+          ...snapshot(hostInstanceId, []),
+          runtimeProfiles: [profile("starting", null, 2)],
+        });
+        await waitForExpectation(() => expect(h.owner.getConnection().hasBaseline).toBe(true));
+      } else {
+        h.emit({
+          type: "runtime_profile_changed",
+          hostInstanceId,
+          profile: profile("starting", null, 2),
+        });
+      }
+      expect(shownName()).toBe("Opus 5.5");
+      expect(reads).toHaveLength(1);
+
+      h.emit({
+        type: "runtime_profile_changed",
+        hostInstanceId,
+        profile: profile("ready", "after", 3),
+      });
+      await waitForExpectation(() => expect(reads).toHaveLength(2));
+      expect(shownName()).toBe("Opus 5.5");
+      reads[1]?.resolve(models("Opus 5.5 updated"));
+      await waitForExpectation(() => expect(shownName()).toBe("Opus 5.5 updated"));
       release();
       h.owner.stop();
     },

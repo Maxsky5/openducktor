@@ -19,7 +19,9 @@ const skippedInventory = skippedQueryOptions<SubagentLink[]>({
   queryKey: ["subagents", SKIPPED_QUERY_KEY_SEGMENT, "inventory"],
   staleTime: Number.POSITIVE_INFINITY,
 });
-const inventoryKey = ({ workspaceId }: WorkspaceRef) => ["subagents", workspaceId] as const;
+export const subagentQueryKeys = { all: ["subagents"] as const };
+const inventoryKey = ({ workspaceId }: WorkspaceRef) =>
+  [...subagentQueryKeys.all, workspaceId] as const;
 const EMPTY: SubagentLink[] = [];
 
 function applyChange(links: SubagentLink[], { subagentId, link }: Change) {

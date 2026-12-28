@@ -23,18 +23,19 @@ export const parentCanAnswer = (request: Question) =>
 export function updateQuestions(
   previous: Map<string, QuestionOccurrence>,
   session: AgentSessionLiveSnapshot,
-  newId: () => string,
+  idOf: (request: Question) => string,
+  notified?: ReadonlySet<string>,
 ) {
   const current = new Map<string, QuestionOccurrence>();
   for (const request of session.pendingQuestions) {
     const known = previous.get(request.requestId);
-    const same = known && request.requestInstanceId === known.request.requestInstanceId;
-    current.set(
-      request.requestId,
-      same
-        ? Object.assign(known, { request })
-        : { id: newId(), request, notified: false, answering: false },
-    );
+    if (known && request.requestInstanceId === known.request.requestInstanceId) {
+      current.set(request.requestId, Object.assign(known, { request }));
+      continue;
+    }
+    const id = idOf(request);
+    const isNotified = notified?.has(id) === true;
+    current.set(request.requestId, { id, request, notified: isNotified, answering: false });
   }
   return current;
 }

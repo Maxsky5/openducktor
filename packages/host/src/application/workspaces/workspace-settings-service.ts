@@ -1,5 +1,5 @@
 import { createSerialLane } from "../../effect/serial-gate";
-import { readRunnerId, type RunnerIdSource } from "../../ports/runner-registry-port";
+import { selectedRunnerId } from "../../ports/runner-registry-port";
 import { requireCheckout } from "../../domain/workspace-checkout";
 import {
   type AgentModelFavorite,
@@ -9,6 +9,7 @@ import {
   repoConfigSchema,
   type RuntimeProfileSettings,
   type UsageSource,
+  type WorkspaceRef,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { parseConfig } from "../../config/parse-config";
@@ -36,7 +37,6 @@ import {
   workspaceNotConfigured,
   readRepoSettingsOf,
   readSavedCheckout,
-  readSavedRepoConfig,
 } from "./shared-repo-settings-reads";
 import type { ServerRunnerSettingsPort } from "./runner-settings-commit";
 import {
@@ -69,14 +69,13 @@ import { prepareSettingsSnapshot, saveSettingsSnapshotWith } from "./workspace-s
 export type { WorkspaceSettingsError, WorkspaceSettingsService } from "./workspace-settings-model";
 
 /**
- * The runner of the workspaces: its ID, its checkouts, its settings values and their commit, and the
- * path checks of its disk.
+ * The runner of the workspaces: its checkouts, its settings values and their commit, and the path
+ * checks of its disk.
  */
 export type WorkspaceSettingsRunner = {
   readonly favoriteModels?: (
     target: AgentModelFavorite,
   ) => Effect.Effect<AgentModelCatalog, HostValidationErrorAggregate | HostOperationErrorAggregate>;
-  readonly runnerId: RunnerIdSource;
   readonly checkouts: WorkspaceCheckoutsPort;
   readonly runnerSettings: ServerRunnerSettingsPort;
   readonly filesystem: Pick<FilesystemPort, "canonicalize" | "exists" | "join">;
@@ -96,14 +95,17 @@ export const createWorkspaceSettingsService = (
   resolveUsageSources?: ResolveUsageSources,
 ): WorkspaceSettingsService => {
   const serialize = createSerialLane().run;
-  const savedRepoConfigs = { settingsConfig, ...runner };
+  const readCheckout = (workspace: string | WorkspaceRef) =>
+    Effect.flatMap(selectedRunnerId, (runnerId) =>
+      readSavedCheckout({ settingsConfig, runnerId, checkouts: runner.checkouts }, workspace),
+    );
   const readCatalog = () => readCatalogWithCheckouts(settingsConfig, runner.runnerSettings);
   const withCheckouts = (repo: ServerRepoConfig) =>
     runner.runnerSettings
       .readInventory(repo.workspaceId)
       .pipe(Effect.map((inventory) => repoWithCheckouts(repo, inventory)));
   const readRepoSettings: WorkspaceSettingsService["readRepoSettings"] = (workspace) =>
-    readSavedCheckout(savedRepoConfigs, workspace).pipe(
+    readCheckout(workspace).pipe(
       Effect.flatMap(({ config: saved, machine }) =>
         readRepoSettingsOf({ files: repositoryFiles, checkouts: runner.checkouts }, saved, machine),
       ),
@@ -126,7 +128,7 @@ export const createWorkspaceSettingsService = (
         const repoConfig = yield* validateAndNormalizeRepoConfig(
           runner.filesystem,
           input,
-          yield* readRunnerId(runner.runnerId),
+          yield* selectedRunnerId,
         );
         const checkout = yield* requireCheckout(repoConfig);
         const repoPath = checkout.repoPath;
@@ -261,7 +263,7 @@ export const createWorkspaceSettingsService = (
       return runner.checkouts.updateTrust(scope.workspaceId, change, expectedRepoPath);
     },
     getLocalRepoConfig(workspace) {
-      return readSavedRepoConfig(savedRepoConfigs, workspace);
+      return readCheckout(workspace).pipe(Effect.map(({ config }) => config));
     },
     getLocalRepoConfigByRepoPath(rawRepoPath) {
       return Effect.gen(function* () {
@@ -280,7 +282,7 @@ export const createWorkspaceSettingsService = (
           });
         return yield* parseConfig(
           repoConfigSchema,
-          joinRepoConfig(saved, checkoutConfigOf(yield* readRunnerId(runner.runnerId), checkout)),
+          joinRepoConfig(saved, checkoutConfigOf(yield* selectedRunnerId, checkout)),
         );
       });
     },
@@ -312,7 +314,7 @@ export const createWorkspaceSettingsService = (
             return current;
           },
           workspaceId,
-          catalogCheckoutOf(yield* readRunnerId(runner.runnerId), checkout),
+          catalogCheckoutOf(yield* selectedRunnerId, checkout),
         );
       });
     },

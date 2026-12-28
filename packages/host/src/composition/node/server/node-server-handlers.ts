@@ -1,7 +1,12 @@
 import { RUNNER_SUBAGENTS_CAPABILITY } from "@openducktor/contracts/runner-link";
 import { runnerFailure } from "../../../application/runners/runner-failure";
+import { createOutageRecovery } from "../../../application/runners/outage-recovery";
 import { type RunnerConnection, withRunner } from "../../../ports/runner-registry-port";
-import { RELAYED_RUNNER_COMMANDS, type ServerRunRunnerCommandName } from "@openducktor/contracts";
+import {
+  type AgentSessionLiveEnvelope,
+  RELAYED_RUNNER_COMMANDS,
+  type ServerRunRunnerCommandName,
+} from "@openducktor/contracts";
 import { SERVER_REQUESTS } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import { type HostOperationErrorAggregate, HostValidationError } from "../../../effect/host-errors";
@@ -57,6 +62,7 @@ import { createRunnerCommandRelay } from "../../../interface/runner-link/server/
 import { createRuntimeHostServerRequests } from "../../../interface/runner-link/server/runtime-host-server-requests";
 import { createRuntimeSettingsServerRequests } from "../../../interface/runner-link/server/runtime-settings-server-requests";
 import { createServerReadRequests } from "../../../interface/runner-link/server/server-read-requests";
+import type { RunnerRemoval } from "../../../application/runners/runner-removal";
 import type { RunnerLinkServerSide } from "../../../ports/runner-link-channel-port";
 import type { RuntimeProfileSessionsPort } from "../../../ports/runtime-profile-store-port";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
@@ -99,6 +105,7 @@ export type NodeServerServices = {
   readonly autopilot: AutopilotService;
   readonly runtimeDefinitionsService: RuntimeDefinitionsService;
   readonly runtimeSettings: HostRuntimeSettingsService;
+  readonly runnerRemoval: RunnerRemoval;
   readonly eventBus: HostEventBusPort | undefined;
   readonly logFailure: FailureLog;
 };
@@ -187,7 +194,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
         }),
       ),
       ...createTaskStoreCheckCommandHandlers(createTaskStoreDiagnosticsService(assets.taskStore)),
-      ...createRunnerCommandHandlers(ports.runners.api),
+      ...createRunnerCommandHandlers({ ...ports.runners.api, ...services.runnerRemoval }),
       ...createUsageCommandHandlers(ports.runners.registry),
       ...createNodeWorkspaceSettingsCommandHandlers(
         workspaceSettingsService,
@@ -210,6 +217,15 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
       services.logFailure,
     ),
   };
+  const { sessionTools } = sessionDirectory;
+  const outageRecovery = createOutageRecovery({
+    awaitedTargets: (scope) => [
+      ...sessionTools.awaitedTargets(scope),
+      ...subagents.awaitedTargets(scope),
+    ],
+    continueSessions: subagents.recover,
+    readHistory: (target) => taskSessions.readVerificationHistory(target, target.runtimeProfileId),
+  });
   // The runner reads the caller chains from its live sessions; the server finds their saved
   // owners and checks browser tab owners.
   const createSide = (
@@ -220,6 +236,24 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
     const runnerScope = createRunnerInputScope(connection, ports.runners.registry);
     const { authorize, boundWorkspaces, journaled } = runnerScope;
     const consumer = workspaceSessions.createFactConsumer(runner.sessionFacts.consumer);
+    // The embedded runner has no outage: its link lives as long as the server.
+    const recovery =
+      connection.authority.kind === "remote"
+        ? outageRecovery.forLink(runnerScope.isCurrent, reportFailure)
+        : undefined;
+    /** Gives each service the changes that the outage hid. Returns the changes for the subagents. */
+    const readMissed = (changes: readonly AgentSessionLiveEnvelope[]) =>
+      recovery && changes.some(({ type }) => type === "snapshot")
+        ? Effect.forEach(changes, (change) =>
+            Effect.gen(function* () {
+              const missed = change.type === "snapshot" ? yield* recovery.recover(change) : null;
+              if (!missed) return [change];
+              notificationService.acceptOutageRecovery(missed);
+              missed.changes.forEach(sessionTools.observeMissed);
+              return missed.changes;
+            }),
+          ).pipe(Effect.map((read) => read.flat()))
+        : Effect.succeed(changes);
     const savedOwners = createSavedOwnerResolver({
       runnerId,
       workspaceSettings: workspaceSettingsService,
@@ -251,7 +285,8 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
         listQueues: messageDelivery.listQueues,
         listRuns: subagents.listRuns,
         observeChanges: (changes, journaled) =>
-          Effect.sync(() => subagents.observe(changes)).pipe(
+          readMissed(changes).pipe(
+            Effect.map(subagents.observe),
             Effect.andThen(() => messageDelivery.observeChanges(changes, journaled)),
           ),
       },
@@ -278,7 +313,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
               taskWorkflows,
               workspaceWorkflows,
               savedOwners,
-              sessionTools: sessionDirectory.sessionTools,
+              sessionTools,
               ...(connection.capabilities.includes(RUNNER_SUBAGENTS_CAPABILITY) && {
                 subagents: subagents.tools,
               }),
@@ -356,6 +391,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
         delivery: messageDelivery,
         sideChats: agentSessionCommandService.sideChats,
         peers: ports.peers,
+        committed: recovery?.committed,
       }),
     };
     let closed = false;

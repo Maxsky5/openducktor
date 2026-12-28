@@ -1,4 +1,4 @@
-import { readRunnerId, type RunnerIdSource } from "../../ports/runner-registry-port";
+import { selectedRunnerId } from "../../ports/runner-registry-port";
 import type {
   ServerCatalogRepo,
   ServerConfigEdit,
@@ -43,12 +43,10 @@ type WorkspaceLifecycleSettingsMethods = Pick<
 export const createWorkspaceLifecycleSettingsMethods = (
   settingsConfig: SettingsConfigPort,
   {
-    runnerId: runner,
     checkouts,
     runnerSettings,
     filesystem,
   }: {
-    readonly runnerId: RunnerIdSource;
     readonly checkouts: WorkspaceCheckoutsPort;
     readonly runnerSettings: ServerRunnerSettingsReadPort;
     readonly filesystem: Parameters<typeof validateGitRepoPath>[0];
@@ -117,7 +115,7 @@ export const createWorkspaceLifecycleSettingsMethods = (
     },
     resolveWorkspacePath(rawRepoPath) {
       return Effect.gen(function* () {
-        const runnerId = yield* readRunnerId(runner);
+        const runnerId = yield* selectedRunnerId;
         const canonical = yield* filesystem.canonicalize(rawRepoPath);
         const snapshot = yield* readCatalogWithCheckouts(settingsConfig, runnerSettings);
         const matches = snapshot.workspaces.filter(

@@ -1,4 +1,3 @@
-import { readRunnerId, type RunnerIdSource } from "../../ports/runner-registry-port";
 import {
   ABSENT_FILE_REVISION,
   effectiveDefaultActionId,
@@ -85,7 +84,7 @@ export const workspaceNotConfigured = (workspaceId: string) =>
 /** The saved settings of the server and the checkouts of the runner of the workspaces. */
 export type SavedRepoConfigSource = {
   readonly settingsConfig: Pick<SettingsConfigPort, "readRepoConfig">;
-  readonly runnerId: RunnerIdSource;
+  readonly runnerId: string;
   readonly checkouts: Pick<WorkspaceCheckoutsPort, "read">;
 };
 
@@ -94,11 +93,6 @@ export type SavedRepoConfigSource = {
  * settings: one server read and one runner read. With a scope, the read fails when the workspace
  * no longer matches it.
  */
-export const readSavedRepoConfig = (
-  source: SavedRepoConfigSource,
-  workspace: string | WorkspaceRef,
-) => readSavedCheckout(source, workspace).pipe(Effect.map(({ config }) => config));
-
 export const readSavedCheckout = (
   { settingsConfig, runnerId, checkouts }: SavedRepoConfigSource,
   workspace: string | WorkspaceRef,
@@ -112,7 +106,7 @@ export const readSavedCheckout = (
     if (!saved) return yield* workspaceNotConfigured(workspaceId);
     const config = yield* parseConfig(
       repoConfigSchema,
-      joinRepoConfig(saved, checkoutConfigOf(yield* readRunnerId(runnerId), checkout)),
+      joinRepoConfig(saved, checkoutConfigOf(runnerId, checkout)),
     );
     if (workspace instanceof Object && !workspaceMatchesScope(workspace, config))
       return yield* workspaceScopeMismatch();

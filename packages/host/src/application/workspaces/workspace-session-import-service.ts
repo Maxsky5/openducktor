@@ -5,7 +5,7 @@ import {
 import {
   CurrentRunner,
   type RunnerConnection,
-  readRunnerId,
+  selectedRunnerId,
 } from "../../ports/runner-registry-port";
 import { requireShared } from "./shared-repo-settings-reads";
 import {
@@ -33,7 +33,6 @@ import { DEFAULT_TARGET_SETTINGS } from "./shared-setting-needs";
 
 export const createWorkspaceSessionImportService = (dependencies: Dependencies) => {
   const {
-    runnerId: runner,
     settings,
     runtime,
     git,
@@ -67,7 +66,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
       );
       return {
         scope: {
-          runnerId: yield* readRunnerId(runner),
+          runnerId: yield* selectedRunnerId,
           workspaceId,
           repoPath: yield* git.canonicalizePath((yield* requireCheckout(config)).repoPath),
         },
@@ -101,7 +100,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
     Effect.gen(function* () {
       const runtimeProfileId = input.runtimeProfileId ?? defaultRuntimeProfileId(input.runtimeKind);
       const connection = yield* CurrentRunner;
-      const runnerId = yield* readRunnerId(runner);
+      const runnerId = yield* selectedRunnerId;
       if (input.runnerId !== runnerId)
         return yield* invalidImport("Select the runner of this session catalog.");
       let entry = catalogs.get(input.catalogRequestId);

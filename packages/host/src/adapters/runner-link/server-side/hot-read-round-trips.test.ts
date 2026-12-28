@@ -180,7 +180,6 @@ const openServer = async () => {
     createSettingsConfigTestDouble({ readConfig: () => Effect.succeed(config) }),
     {
       ...ports,
-      runnerId: TEST_RUNNER_ID,
       runnerSettings: withTestInventory(ports.runnerSettings),
     },
     () => Effect.die(new Error("The test reads no workflow settings.")),

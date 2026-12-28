@@ -133,6 +133,7 @@ export const createTaskStoreTestDouble = (overrides: TaskStoreTestOverrides): Ta
     setDirectMerge: unexpectedTaskStoreCall("setDirectMerge"),
     reserveTaskRunner: () => Effect.succeed("reserved"),
     settleTaskRunner: () => Effect.succeed(true),
+    releaseTaskRunner: () => Effect.succeed(true),
     setPullRequest: unexpectedTaskStoreCall("setPullRequest"),
     updateTask: unexpectedTaskStoreCall("updateTask"),
     updateAgentSessionModel: unexpectedTaskStoreCall("updateAgentSessionModel"),

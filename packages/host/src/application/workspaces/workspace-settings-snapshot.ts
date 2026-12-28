@@ -1,4 +1,4 @@
-import { readRunnerId, type RunnerIdSource } from "../../ports/runner-registry-port";
+import { selectedRunnerId } from "../../ports/runner-registry-port";
 import {
   jsonValuesEqual,
   knownRuntimeKindValues,
@@ -346,7 +346,6 @@ const runnerCommitOf = (
 export const saveSettingsSnapshotWith = <A, E>(
   settingsConfig: SettingsConfigPort,
   runner: {
-    readonly runnerId: RunnerIdSource;
     readonly runnerSettings: ServerRunnerSettingsPort;
   },
   readWorkflowSettings: ReadWorkflowSettingsSource,
@@ -369,7 +368,7 @@ export const saveSettingsSnapshotWith = <A, E>(
       const source = yield* readWorkflowSettings();
       // The runner saved its values above, so they are the values of `prepared.next`.
       const runnerValues = prepared.profilePlan
-        ? runnerValuesOf(prepared.next, yield* readRunnerId(runner.runnerId))
+        ? runnerValuesOf(prepared.next, yield* selectedRunnerId)
         : null;
       // Rebase the prepared edits on the current rows inside the write transaction. The edits
       // apply to the whole settings, and the server keeps its values of the result.

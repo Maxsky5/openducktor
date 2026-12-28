@@ -26,6 +26,7 @@ import {
 } from "../../../test-support/runner-store-test-doubles";
 import { createTestRuntimeProfileService } from "../../../test-support/runtime-profile-test-support";
 import { createSettingsConfigTestDouble } from "../../../test-support/service-test-doubles";
+import { runOnTestRunner } from "../../../test-support/test-runner";
 import { testWorkflowSettings } from "../../../test-support/task-workflows";
 import type { UsageSourceLocation } from "../../../ports/usage-index-port";
 import { createRemoteRunnerSettings } from "./remote-runner-store";
@@ -180,12 +181,11 @@ describe("settings save over the runner link", () => {
     });
     const profileEdit = { patch: edits.global?.runtimeProfiles };
     const profilePlan = await run(profiles.planPatch(profileEdit));
-    const saved = await run(
+    const saved = await runOnTestRunner(
       Effect.result(
         saveSettingsSnapshotWith(
           settingsConfig,
           {
-            runnerId: TEST_RUNNER_ID,
             runnerSettings: withTestInventory({
               readValues: () =>
                 Effect.succeed({

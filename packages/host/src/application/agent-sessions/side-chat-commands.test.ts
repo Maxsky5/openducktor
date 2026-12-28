@@ -55,6 +55,7 @@ import {
   type SideChatCommands,
   type SideChatCommandDependencies,
 } from "./side-chat-commands";
+import { runOnTestRunner, serviceOnTestRunner } from "../../test-support/test-runner";
 
 const timestamp = "2026-01-01T00:00:00.000Z";
 const user = (messageId: string, text: string): AgentSessionHistoryMessage => ({
@@ -197,7 +198,6 @@ const setup = async (
       ).pipe(Effect.mapError((cause) => toHostOperationError(cause, "test"))),
   });
   const deps: SideChatCommandDependencies = {
-    runnerId,
     store,
     readVerificationHistory: (ref) => Effect.succeed(histories.get(ref.externalSessionId) ?? []),
     turns: { listTurns: () => Effect.succeed([]) },
@@ -349,7 +349,7 @@ const setup = async (
     readWorkflowRolePolicy: () => Effect.die("unexpected"),
     hasPendingHandoff: () => false,
   };
-  const commands: SideChatCommands = createSideChatCommands(deps);
+  const commands: SideChatCommands = serviceOnTestRunner(createSideChatCommands(deps));
   const child = { ...parent, sessionId: "child" };
   const target = {
     ...current,
@@ -404,7 +404,7 @@ test("a first-turn copy hides the prefix and reuses only the frozen context at h
   h.source.push(user("later", "Parent changes"));
   h.historyReads.length = 0;
   const owner = await Effect.runPromise(h.deps.resolveOwner(h.child));
-  const { side, readSegments } = await Effect.runPromise(
+  const { side, readSegments } = await runOnTestRunner(
     prepareRuntimeHandoffSource({ ...h.deps, sideChats: h.commands }, h.child, owner),
   );
   const segments = await Effect.runPromise(readSegments);
@@ -673,7 +673,7 @@ test("a later handoff reads the original copy and each subsequent session once",
   };
   h.histories.set(active.externalSessionId, [user("later-first", "Keep reviewing.")]);
   h.historyReads.length = 0;
-  const { side, readSegments } = await Effect.runPromise(
+  const { side, readSegments } = await runOnTestRunner(
     prepareRuntimeHandoffSource({ ...h.deps, sideChats: h.commands }, h.child, {
       ...owner,
       links: [
@@ -829,14 +829,16 @@ test.each(["before queue insertion", "after recovery"])(
     const recovered = phase === "after recovery";
 
     const commands = recovered
-      ? createSideChatCommands({
-          ...h.deps,
-          delivery: {
-            ...h.deps.delivery,
-            matchingSubmission: (_ref, event) =>
-              event.messageId === handoff.admissionId ? { ...h.target, ...question } : undefined,
-          },
-        })
+      ? serviceOnTestRunner(
+          createSideChatCommands({
+            ...h.deps,
+            delivery: {
+              ...h.deps.delivery,
+              matchingSubmission: (_ref, event) =>
+                event.messageId === handoff.admissionId ? { ...h.target, ...question } : undefined,
+            },
+          }),
+        )
       : h.commands;
     // The runner strips a pending transfer, but has no receipt after a server restart.
     const message = recovered ? raw : "What did you see?";
@@ -993,27 +995,29 @@ test.each(["copy", "fork"])(
       });
       return h.deps.creation.startSession(request);
     };
-    const commands = createSideChatCommands({
-      ...h.deps,
-      resolveOwner: () =>
-        Effect.succeed({
-          active: first,
-          links: [],
-          scope: { kind: "workflow", ...scope },
-          record,
-          requireWritable: Effect.void,
-          prepareSend: Effect.succeed("Read only."),
-        }),
-      readWorkflowRolePolicy: (session) => {
-        expect(session).toMatchObject({ ...scope, externalSessionId: first.externalSessionId });
-        return Effect.succeed(rolePolicy);
-      },
-      sideChatFork: () => Effect.succeed(path === "fork" ? {} : null),
-      creation: {
-        startSession: path === "copy" ? launch : () => Effect.die("unexpected copy"),
-        forkSession: path === "fork" ? launch : () => Effect.die("unexpected fork"),
-      },
-    });
+    const commands = serviceOnTestRunner(
+      createSideChatCommands({
+        ...h.deps,
+        resolveOwner: () =>
+          Effect.succeed({
+            active: first,
+            links: [],
+            scope: { kind: "workflow", ...scope },
+            record,
+            requireWritable: Effect.void,
+            prepareSend: Effect.succeed("Read only."),
+          }),
+        readWorkflowRolePolicy: (session) => {
+          expect(session).toMatchObject({ ...scope, externalSessionId: first.externalSessionId });
+          return Effect.succeed(rolePolicy);
+        },
+        sideChatFork: () => Effect.succeed(path === "fork" ? {} : null),
+        creation: {
+          startSession: path === "copy" ? launch : () => Effect.die("unexpected copy"),
+          forkSession: path === "fork" ? launch : () => Effect.die("unexpected fork"),
+        },
+      }),
+    );
     const result = await Effect.runPromise(
       commands.start({ parent: { kind: "task_session", ...scope, first }, expectedActive: first }),
     );
@@ -1026,7 +1030,7 @@ test.each(["copy", "fork"])(
 
 test("replays the first side chat acceptance only with the original copy and native proof", async () => {
   const { h, handoff, raw } = await startWithUnknownAcceptance();
-  const commands = createSideChatCommands(h.deps);
+  const commands = serviceOnTestRunner(createSideChatCommands(h.deps));
   const fact = {
     kind: "user_message_accepted" as const,
     ref: h.target,

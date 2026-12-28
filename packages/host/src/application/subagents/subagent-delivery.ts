@@ -12,10 +12,8 @@ import { agentSessionRefKey, canResendSubagentResult } from "@openducktor/core";
 import { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
 import { AgentSessionMessageAcceptedError } from "../../ports/agent-session-send-error";
-import type {
-  AgentMessageDeliveryDependencies,
-  SubagentMessageDelivery,
-} from "../agent-sessions/agent-message-delivery-service";
+import type { AgentMessageDeliveryDependencies } from "../agent-sessions/agent-message-delivery-service";
+import type { SubagentMessageDelivery } from "../agent-sessions/subagent-message-delivery";
 import type { SendOutcome } from "../agent-sessions/agent-message-send-outcome";
 import type { AgentSessionLiveControlPort } from "../agent-sessions/agent-session-live-state-service";
 import {
@@ -119,7 +117,7 @@ export function createSubagentDelivery(deps: {
     });
     return { results, questions };
   };
-  const readyDelivery = (target: AgentSessionLiveRef) =>
+  const readyDelivery = (target: AgentSessionLiveRef, canSteer: boolean) =>
     Effect.gen(function* () {
       yield* deps.reopen(target);
       const current = yield* deps.live.read(target);
@@ -129,7 +127,11 @@ export function createSubagentDelivery(deps: {
         return yield* invalidSubagent(current.session.statusUnavailableReason);
       if (hasBlockingInput(current.session)) return;
       if (isReadyForTurn(current.session)) return "new_turn" as const;
-      if (hasForegroundTurn(current.session) && (yield* messages.canSteerNotice(target)))
+      if (
+        canSteer &&
+        hasForegroundTurn(current.session) &&
+        (yield* messages.canSteerNotice(target))
+      )
         return "steer" as const;
     });
   const drain = (parent: Conversation): Effect.Effect<void, HostError> =>
@@ -138,8 +140,12 @@ export function createSubagentDelivery(deps: {
       if (blocked(target)) return;
       const available = pending(parent);
       if (!available.results.length && !available.questions.length) return;
+      // The running turn can still have to read a notice of an earlier server.
+      const recovered = [...available.results, ...available.questions.map(({ run }) => run)].some(
+        ({ received }) => received,
+      );
       const ready = yield* Effect.result(
-        readyDelivery(target).pipe(
+        readyDelivery(target, !recovered).pipe(
           Effect.tap((mode) =>
             mode && available.results.some((item) => resends.has(item))
               ? deps.refreshReceipts(parent.chat)

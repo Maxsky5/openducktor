@@ -47,7 +47,6 @@ export const createNodeWorkspaceProviderSetup = (
       ServerRunnerPorts,
       | "relayCommand"
       | "cloneCheckout"
-      | "runnerId"
       | "checkouts"
       | "runnerSettings"
       | "filesystem"
@@ -66,12 +65,10 @@ export const createNodeWorkspaceProviderSetup = (
   readWorkflowSettings: ReadWorkflowSettingsSource,
 ) => {
   const { runner } = ports;
-  const { runnerId } = runner;
   const relay = createRunnerCommandRelay(runner, ["agent_runtime_preview_models"]);
   const savedSettings = createWorkspaceSettingsService(
     ports.settingsConfig,
     {
-      runnerId,
       favoriteModels: createFavoriteModelReader({
         registry: ports.runners.registry,
         settings: ports.settingsConfig,
@@ -150,6 +147,8 @@ export const createNodeWorkspaceProviderSetup = (
     configuredRepository: repositoryCloneUrl,
     validRepository: validCloneRepository,
     clone: runner.cloneCheckout,
+    isBound: (ref) =>
+      ports.runners.registry.listBindings(ref).pipe(Effect.map((rows) => rows.length > 0)),
     changed: (workspaceId) => Effect.sync(() => onWorkspaceAdded(workspaceId)),
   });
   const service = createWorkspaceProviderSetupService({

@@ -191,6 +191,8 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     workspaceList: workspaceClient.workspaceList.bind(workspaceClient),
     runnerRename: workspaceClient.runnerRename.bind(workspaceClient),
     runnerRevoke: workspaceClient.runnerRevoke.bind(workspaceClient),
+    runnerForgetPreview: workspaceClient.runnerForgetPreview.bind(workspaceClient),
+    runnerForget: workspaceClient.runnerForget.bind(workspaceClient),
     runnerTokenList: workspaceClient.runnerTokenList.bind(workspaceClient),
     runnerTokenCreate: workspaceClient.runnerTokenCreate.bind(workspaceClient),
     runnerTokenRevoke: workspaceClient.runnerTokenRevoke.bind(workspaceClient),

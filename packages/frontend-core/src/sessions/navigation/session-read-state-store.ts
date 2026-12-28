@@ -1,3 +1,4 @@
+import { runnerWorkspaceKey } from "@openducktor/core";
 import type { WorkspaceSessionLiveSnapshot } from "../../workspace-activity/workspace-activity-observer";
 import { isAgentSessionActivityWorking } from "../../lib/agent-session-activity-state";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
@@ -36,7 +37,8 @@ export type SessionReadStateStore = {
 export const createSessionReadStateStore = (): SessionReadStateStore => {
   const listeners = new Set<() => void>();
   const unread = new Set<string>();
-  const baselinesByWorkspace = new Map<string, Map<string, Baseline>>();
+  /** The last confirmed state of the sessions of each runner, by `runnerWorkspaceKey`. */
+  const baselinesByCheckout = new Map<string, Map<string, Baseline>>();
   const blockedByWorkspace = new Map<string, Map<string, boolean>>();
   let visibleKey: string | null = null;
 
@@ -71,10 +73,14 @@ export const createSessionReadStateStore = (): SessionReadStateStore => {
     },
     observeLiveSnapshot(snapshot) {
       let changed = false;
-      for (const [workspaceId, live] of snapshot.statesByWorkspaceId) {
+      const checkouts = Array.from(snapshot.statesByWorkspaceId, ([workspaceId, states]) =>
+        Array.from(states, ([runnerId, live]) => ({ workspaceId, runnerId, live })),
+      ).flat();
+      for (const { workspaceId, runnerId, live } of checkouts) {
         // A lost stream or failed status read cannot confirm that work finished.
         if (live.kind !== "ready") continue;
-        const baselines = baselinesByWorkspace.get(workspaceId) ?? new Map<string, Baseline>();
+        const checkoutKey = runnerWorkspaceKey({ runnerId, workspaceId });
+        const baselines = baselinesByCheckout.get(checkoutKey) ?? new Map<string, Baseline>();
         for (const [identityKey, facts] of live.sessions) {
           if (
             facts.statusUnavailableReason !== null ||
@@ -103,7 +109,7 @@ export const createSessionReadStateStore = (): SessionReadStateStore => {
           baselines.set(identityKey, { activity: "idle", pendingInputs: new Set<string>() });
           if (markUnread(readKey(workspaceId, identityKey))) changed = true;
         }
-        baselinesByWorkspace.set(workspaceId, baselines);
+        baselinesByCheckout.set(checkoutKey, baselines);
       }
       if (changed) emit();
     },

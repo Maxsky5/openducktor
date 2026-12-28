@@ -1,11 +1,12 @@
 import { unavailableRunnerId } from "../lib/command-outcome";
 import type { RunnersListResult } from "@openducktor/contracts";
-import type { QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 import { isConnectionControlEvent } from "../recovery/connection-control-events";
 import type { HostConnection } from "./host-connection";
 import { workspaceQueryKeys } from "../queries/workspace-keys";
 import { writeAgentModelFavoritesToQueries } from "../queries/workspace";
 import { runnerQueryKeys } from "../queries/runner-keys";
+import { dropRemovedRunners } from "../queries/removed-runners";
 import { refreshReconnectedUsage } from "../queries/usage";
 
 export const newerRunnerList = (current: RunnersListResult | undefined, next: RunnersListResult) =>
@@ -42,13 +43,18 @@ export const createRunnerChanges = (host: HostConnection, client: QueryClient) =
       }
       // Recovery can read a machine before it reconnects. Inactive Git views reuse their
       // previous result on mount, and diagnostics would report that old error as a new failure.
+      // A reset starts no read, so an open view reads again and keeps its data until then.
+      const reconnected = new Set<Query>();
       if (online.size) {
         for (const query of client.getQueryCache().getAll()) {
           const id = unavailableRunnerId(query.state.error);
-          if (id && online.has(id)) query.reset();
+          if (!id || !online.has(id)) continue;
+          if (query.isActive()) reconnected.add(query);
+          else query.reset();
         }
       }
       client.setQueryData(runnerQueryKeys.list, next);
+      dropRemovedRunners(client, previous, next);
       refreshReconnectedUsage(client, next);
       const missed =
         previous &&
@@ -61,9 +67,10 @@ export const createRunnerChanges = (host: HostConnection, client: QueryClient) =
         online.size > 0 ||
         priorOnline.size > 0;
       void client.invalidateQueries({
-        predicate: ({ queryKey }) =>
-          (readsChanged && queryKey[0] === workspaceQueryKeys.all[0]) ||
-          queryKey.some((key) => online.has(key)),
+        predicate: (query) =>
+          (readsChanged && query.queryKey[0] === workspaceQueryKeys.all[0]) ||
+          reconnected.has(query) ||
+          query.queryKey.some((key) => online.has(key)),
       });
       void client.invalidateQueries({ queryKey: runnerQueryKeys.tokens });
       if (missed) void client.invalidateQueries({ queryKey: runnerQueryKeys.list });
@@ -82,7 +89,9 @@ export const createRunnerChanges = (host: HostConnection, client: QueryClient) =
       const next = await host.client.runnersList();
       // A read after a lost event stream can be the only sign of the reconnected runner.
       const previous = client.getQueryData<RunnersListResult>(runnerQueryKeys.list);
-      refreshReconnectedUsage(client, newerRunnerList(previous, next));
+      const current = newerRunnerList(previous, next);
+      dropRemovedRunners(client, previous, current);
+      refreshReconnectedUsage(client, current);
       return next;
     },
     dispose: () => {

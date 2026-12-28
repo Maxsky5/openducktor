@@ -23,6 +23,14 @@ export const createRunnerCommandHandlers = (service: RunnerManagementPort) => ({
     decodeCommandInput(runnerTargetSchema, args, "runner_revoke").pipe(
       Effect.flatMap(({ targetRunnerId }) => service.revoke(targetRunnerId)),
     ),
+  runner_forget_preview: (args: HostCommandArgs) =>
+    decodeCommandInput(runnerTargetSchema, args, "runner_forget_preview").pipe(
+      Effect.flatMap(({ targetRunnerId }) => service.previewForget(targetRunnerId)),
+    ),
+  runner_forget: (args: HostCommandArgs) =>
+    decodeCommandInput(runnerTargetSchema, args, "runner_forget").pipe(
+      Effect.flatMap(({ targetRunnerId }) => service.forget(targetRunnerId)),
+    ),
   runner_token_list: (args: HostCommandArgs) => {
     requireNoArgs("runner_token_list", args);
     return service.listTokens();

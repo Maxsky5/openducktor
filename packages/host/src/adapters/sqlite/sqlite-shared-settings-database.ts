@@ -31,6 +31,17 @@ const settingsError = (cause: unknown) =>
     ? cause
     : toHostOperationError(cause, operation);
 
+/** Tells the readers of the catalog that a workspace or one of its bindings changed. */
+export const bumpCatalogRevision = (session: HostDatabaseSession) =>
+  session.execute(
+    (db) =>
+      db
+        .update(hostMetadata)
+        .set({ catalogRevision: sql`${hostMetadata.catalogRevision} + 1` })
+        .where(eq(hostMetadata.singletonId, 1)),
+    operation,
+  );
+
 /**
  * The shared settings of the server database. They hold only server values, so no read or write
  * calls the runner.
@@ -89,16 +100,6 @@ export const createSqliteSharedSettingsDatabase = (
       );
       return { catalogRevision: first.catalogRevision, workspaces: workspacesInCatalog };
     });
-
-  const bumpCatalogRevision = (session: HostDatabaseSession) =>
-    session.execute(
-      (db) =>
-        db
-          .update(hostMetadata)
-          .set({ catalogRevision: sql`${hostMetadata.catalogRevision} + 1` })
-          .where(eq(hostMetadata.singletonId, 1)),
-      operation,
-    );
 
   return {
     withPreferenceWrite: (change) =>

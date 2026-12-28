@@ -274,6 +274,8 @@ type DirectMergeRepository = {
     input: TaskPlacement,
     outcome: "prepared" | "absent",
   ): Effect.Effect<boolean, TaskStoreError>;
+  /** Unassigns a task that has no saved session. Tells if this call changed the task. */
+  releaseTaskRunner(input: TaskPlacement): Effect.Effect<boolean, TaskStoreError>;
   setDirectMerge(input: {
     workspaceId: string;
     taskId: string;

@@ -155,6 +155,11 @@ export const createNodeSessionDirectory = (services: ServerServices) => {
         if (envelope.channel === "openducktor://agent-session-live-event")
           listener(envelope.payload);
       }) ?? (() => {}),
+    runnerChanges: (listener) =>
+      services.eventBus?.subscribe("openducktor://runners-changed", (envelope) => {
+        if (envelope.channel === "openducktor://runners-changed")
+          listener(new Set(envelope.payload.runners.map(({ runnerId }) => runnerId)));
+      }) ?? (() => {}),
     newSendId: randomUUID,
   });
   return {

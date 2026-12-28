@@ -545,11 +545,16 @@ test("gives a running chat a new entry when it starts to wait on background task
     statesByWorkspaceId: new Map([
       [
         "alpha",
-        {
-          kind: "ready" as const,
-          sessions: new Map([[key, facts({ activityState: "running", waitingOnBackground })]]),
-          faults: new Map(),
-        },
+        new Map([
+          [
+            TEST_RUNNER_ID,
+            {
+              kind: "ready" as const,
+              sessions: new Map([[key, facts({ activityState: "running", waitingOnBackground })]]),
+              faults: new Map(),
+            },
+          ],
+        ]),
       ],
     ]),
     sessionRecordsError: null,

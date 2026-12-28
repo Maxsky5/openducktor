@@ -35,7 +35,8 @@ export const useEndStartupSplashWhenRead = (isPageLoading: boolean): void => {
     const endWhenRead = (): void => {
       if (cache.findAll({ predicate: isFirstRead }).length > 0) return;
       const live = activity.getSessionLiveSnapshot().statesByWorkspaceId;
-      if ([...live.values()].some(({ kind }) => kind === "unknown")) return;
+      const states = [...live.values()].flatMap((byRunner) => [...byRunner.values()]);
+      if (states.some(({ kind }) => kind === "unknown")) return;
       stop();
       endOpenDucktorStartupSplashHold();
     };

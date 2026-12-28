@@ -1,4 +1,4 @@
-import { readRunnerId, type RunnerIdSource } from "../../ports/runner-registry-port";
+import { selectedRunnerId } from "../../ports/runner-registry-port";
 import { Effect } from "effect";
 import { HostOperationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
@@ -25,12 +25,10 @@ const toHostOperationError = (operation: string, message: string, cause: unknown
   });
 
 export const createWorkspaceActivityInspector = ({
-  runnerId,
   agentSessionLiveStateService,
   subagents,
   terminalService,
 }: {
-  runnerId: RunnerIdSource;
   subagents?: Pick<
     import("../subagents/subagent-coordinator").SubagentCoordinator,
     "hasWork" | "withOwnerCleanup"
@@ -42,7 +40,7 @@ export const createWorkspaceActivityInspector = ({
     Effect.gen(function* () {
       const blockers: WorkspaceActivityBlocker[] = [];
       const sessions = yield* agentSessionLiveStateService
-        .list({ runnerId: yield* readRunnerId(runnerId), workspaceId })
+        .list({ runnerId: yield* selectedRunnerId, workspaceId })
         .pipe(
           Effect.mapError((cause) =>
             toHostOperationError(
@@ -93,7 +91,7 @@ export const createWorkspaceActivityInspector = ({
   releaseSessions: (workspaceId) =>
     Effect.gen(function* () {
       const sessions = yield* agentSessionLiveStateService
-        .list({ runnerId: yield* readRunnerId(runnerId), workspaceId })
+        .list({ runnerId: yield* selectedRunnerId, workspaceId })
         .pipe(
           Effect.mapError((cause) =>
             toHostOperationError(

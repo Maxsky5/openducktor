@@ -1,4 +1,5 @@
 import type { RunnersListResult } from "@openducktor/contracts";
+import { RUNNER_DURABLE_JOURNAL, RUNNER_PLACEMENT } from "@openducktor/contracts/runner-link";
 import { runnerCandidates } from "@openducktor/core";
 import { Deferred, Effect } from "effect";
 import {
@@ -8,6 +9,8 @@ import {
 } from "../../effect/host-errors";
 import type { TaskStorePort } from "../../ports/task-repository-ports";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import { withRunner } from "../../ports/runner-registry-port";
+import type { WorkflowLaunchService } from "../agent-sessions/workflow-launch-types";
 import type { RunnerRegistry } from "../runners/runner-registry";
 import { runnerFailure } from "../runners/runner-failure";
 
@@ -18,6 +21,23 @@ export type AutopilotRunner = (
 ) => Effect.Effect<string, HostError>;
 
 const manual = (message: string) => new HostValidationError({ field: "runnerId", message });
+
+/** Starts a workflow step on its runner, which must recover the start after a lost link. */
+export const createAutopilotLaunch = (
+  registry: Pick<RunnerRegistry["registry"], "resolve">,
+  launches: Pick<WorkflowLaunchService, "launch">,
+): Pick<WorkflowLaunchService, "launch"> => ({
+  launch: (request) =>
+    registry
+      .resolve(request, RUNNER_DURABLE_JOURNAL)
+      .pipe(
+        Effect.flatMap((connection) =>
+          connection.capabilities.includes(RUNNER_PLACEMENT)
+            ? withRunner(connection, launches.launch(request))
+            : Effect.fail(runnerFailure(request.runnerId, "function_unavailable")),
+        ),
+      ),
+});
 
 export const createAutopilotRunner =
   (

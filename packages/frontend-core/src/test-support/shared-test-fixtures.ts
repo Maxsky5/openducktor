@@ -544,7 +544,7 @@ export const createHostRuntimeStatusContextValue = (
 };
 
 /**
- * A workspace activity observer that reports fixed states.
+ * A workspace activity observer that reports fixed states. The live states belong to the test runner.
  *
  * The state objects are stable per workspace, which `useSyncExternalStore`
  * requires.
@@ -554,7 +554,12 @@ export const createWorkspaceActivityObserverStub = (
   liveStates: Readonly<Record<string, WorkspaceSessionLiveState>> = {},
 ): WorkspaceActivityObserver => {
   const liveSnapshot = {
-    statesByWorkspaceId: new Map(Object.entries(liveStates)),
+    statesByWorkspaceId: new Map(
+      Object.entries(liveStates).map(([workspaceId, live]) => [
+        workspaceId,
+        new Map([[TEST_RUNNER_ID, live]]),
+      ]),
+    ),
     sessionRecordsError: null,
   };
   return {
@@ -563,7 +568,7 @@ export const createWorkspaceActivityObserverStub = (
     subscribe: () => () => {},
     getWorkspaceActivity: (workspaceId) => states[workspaceId] ?? UNKNOWN_WORKSPACE_ACTIVITY,
     getSessionLiveSnapshot: () => liveSnapshot,
-    getWorkspaceProjection: () => null,
+    getProjection: () => null,
     dispose: () => {},
   };
 };

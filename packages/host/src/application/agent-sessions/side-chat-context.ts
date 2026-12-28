@@ -1,4 +1,4 @@
-import { readRunnerId } from "../../ports/runner-registry-port";
+import { selectedRunnerId } from "../../ports/runner-registry-port";
 import { resolveRuntimeProfileId } from "@openducktor/contracts";
 import type {
   AgentChatRef,
@@ -47,7 +47,6 @@ export const nativeMember = (ref: HandoffNativeSession): HandoffNativeSession =>
 export const createSideChatContext = (
   deps: Pick<
     RuntimeHandoffCommandDependencies,
-    | "runnerId"
     | "queries"
     | "readHistory"
     | "resolveOwner"
@@ -73,7 +72,7 @@ export const createSideChatContext = (
   ) =>
     Effect.gen(function* () {
       const checkout = {
-        runnerId: yield* readRunnerId(deps.runnerId),
+        runnerId: yield* selectedRunnerId,
         workspaceId: chat.workspaceId,
       };
       const members = [...owner.links.map(({ from }) => from), owner.active];
@@ -98,7 +97,7 @@ export const createSideChatContext = (
         if (!row.firstMessageId) return yield* changed();
         const saved = {
           ...context.member,
-          runnerId: yield* readRunnerId(deps.runnerId),
+          runnerId: yield* selectedRunnerId,
           workspaceId: row.child.workspaceId,
         };
         const index = members.findIndex(

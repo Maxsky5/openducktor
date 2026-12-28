@@ -67,7 +67,6 @@ export function createNodeSubagents(
   const { persist, drain } = createNodeSubagentPersistence(input.onBackgroundFailure);
   const { revokeStaleWorkStarts } = runner.live;
   const subagents = createSubagentCoordinator({
-    runnerId: runner.runnerId,
     onRunner: input.onRunner,
     settings: input.settings,
     store: assets.sideChats,

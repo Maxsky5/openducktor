@@ -6,6 +6,7 @@ import {
   runnersListResultSchema,
   runnerTokenSummarySchema,
   runnerTokenIssuedSchema,
+  runnerForgetPreviewSchema,
   runnerSummarySchema,
 } from "./runner-id-schemas";
 import { AGENT_ASSET_COMMAND_CONTRACTS } from "./agent-asset-schemas";
@@ -357,6 +358,8 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   pull_request_review_context_get: pullRequestReviewContextSchema,
   repo_pull_request_sync: repoPullRequestSyncResponseSchema,
   repo_pull_requests_search: pullRequestsSearchResultSchema,
+  runner_forget: voidResultSchema,
+  runner_forget_preview: runnerForgetPreviewSchema,
   runner_rename: runnerSummarySchema,
   runner_revoke: voidResultSchema,
   runner_token_create: runnerTokenIssuedSchema,

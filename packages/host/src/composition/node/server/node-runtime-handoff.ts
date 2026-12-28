@@ -1,4 +1,4 @@
-import { readRunnerId, type RunnerIdSource } from "../../../ports/runner-registry-port";
+import { selectedRunnerId } from "../../../ports/runner-registry-port";
 import { digestHandoffPrefix } from "../shared/handoff-prefix-digest";
 import { nativeHandoffAdmission } from "./native-handoff-admission";
 import {
@@ -76,8 +76,6 @@ export const stagedHandoffOwners = (
     }));
 
 export const composeRuntimeHandoff = (deps: {
-  /** The selected runner runs both sessions of a handoff. */
-  runnerId: RunnerIdSource;
   sideChatServices: SideChatServices;
   subagents: NonNullable<CommandDependencies["subagents"]>;
   assets: Pick<NodeTaskAssetServices, "workspaceSessionStore" | "runtimeHandoffs" | "taskStore">;
@@ -169,10 +167,7 @@ export const composeRuntimeHandoff = (deps: {
         Effect.gen(function* () {
           if (chat.kind === "workspace_session") {
             const record = yield* workspaceSessionStore.get(chat);
-            if (
-              !record.externalSessionId ||
-              record.runnerId !== (yield* readRunnerId(deps.runnerId))
-            )
+            if (!record.externalSessionId || record.runnerId !== (yield* selectedRunnerId))
               return yield* noOwner();
             const requireWritable = Effect.gen(function* () {
               if (record.archivedAt !== null) return yield* noOwner();
@@ -208,7 +203,7 @@ export const composeRuntimeHandoff = (deps: {
             };
           }
           const { agentSessions } = yield* taskStore.getTaskMetadata(chat);
-          const runnerId = yield* readRunnerId(deps.runnerId);
+          const runnerId = yield* selectedRunnerId;
           const equal = (ref: HandoffNativeSession) =>
             agentSessionRefsEqual(
               { ...ref, runnerId, workspaceId: chat.workspaceId },

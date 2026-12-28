@@ -60,16 +60,24 @@ export const unresolvedLiveStreamFailure = (
 
 export type SessionReadModelLoadStates = {
   sessionReadModelLoadState: AgentSessionReadModelLoadState;
+  /** The saved session records of the workspace. No runner is needed to read them. */
+  recordsLoadState?: AgentSessionReadModelLoadState;
+  /** The records and the live stream of each online runner. */
   runnerLoadStates?: ReadonlyMap<string, AgentSessionReadModelLoadState>;
 };
 
+/** Without a stream, only the saved records can tell if a session of the runner exists. */
 export const sessionReadModelForRunner = (
-  { sessionReadModelLoadState, runnerLoadStates }: SessionReadModelLoadStates,
+  { sessionReadModelLoadState, recordsLoadState, runnerLoadStates }: SessionReadModelLoadStates,
   runnerId: string | null | undefined,
-): AgentSessionReadModelLoadState =>
-  runnerId && runnerLoadStates
-    ? (runnerLoadStates.get(runnerId) ?? unavailableAgentSessionReadModelLoadState)
-    : sessionReadModelLoadState;
+): AgentSessionReadModelLoadState => {
+  if (!runnerId || !runnerLoadStates) return sessionReadModelLoadState;
+  const state = runnerLoadStates.get(runnerId);
+  if (state) return state;
+  return recordsLoadState && recordsLoadState.kind !== "ready"
+    ? recordsLoadState
+    : unavailableAgentSessionReadModelLoadState;
+};
 
 /** Navigation can use saved records when any runner is ready, or all are offline. */
 export function sessionReadModelLoadStates(
@@ -96,7 +104,7 @@ export function sessionReadModelLoadStates(
     states.find((state) => state.kind === "loading") ??
     states[0] ??
     records;
-  return { sessionReadModelLoadState, runnerLoadStates };
+  return { sessionReadModelLoadState, recordsLoadState: records, runnerLoadStates };
 }
 
 export const currentAgentSessionReadModelLoadState = ({

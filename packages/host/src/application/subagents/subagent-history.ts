@@ -1,9 +1,10 @@
-import { readRunnerId } from "../../ports/runner-registry-port";
+import { selectedRunnerId } from "../../ports/runner-registry-port";
 import {
   SUBAGENT_RESEND_WARNING,
   type AgentChatRef,
   type AgentSessionHistoryMessage,
   type AgentSessionLiveRef,
+  type RunnerWorkspaceRef,
   type SubagentLink,
   type SubagentRun,
 } from "@openducktor/contracts";
@@ -232,12 +233,12 @@ function projectRunPrompts(
 }
 
 export function createSubagentHistory(
-  deps: Pick<RuntimeHandoffCommandDependencies, "runnerId" | "readHistory" | "resolveOwner"> & {
+  deps: Pick<RuntimeHandoffCommandDependencies, "readHistory" | "resolveOwner"> & {
     parents: SubagentParents;
     runs: SubagentRuns;
     store: Pick<SideChatStorePort, "listSubagents" | "findBySession" | "findLaunch">;
     owners: Pick<WorkspaceSessionStorePort, "listRuntimeOwners">;
-    turns: Pick<AgentSessionTurnStorePort, "listTurns">;
+    turns: Pick<AgentSessionTurnStorePort, "listTurns" | "listUnreportedSubagents">;
   },
 ) {
   const { runs, store } = deps;
@@ -249,7 +250,7 @@ export function createSubagentHistory(
   const parentHistory = (chat: AgentChatRef) =>
     Effect.gen(function* () {
       const { active, links, record } = yield* deps.resolveOwner(chat);
-      const runnerId = record?.runnerId ?? (yield* readRunnerId(deps.runnerId));
+      const runnerId = record?.runnerId ?? (yield* selectedRunnerId);
       const members = [
         ...links.map(({ from, runnerId }) => ({ ...from, runnerId })),
         { ...active, runnerId },
@@ -369,6 +370,24 @@ export function createSubagentHistory(
       return { owner, chat };
     });
 
+  /**
+   * The subagents of a runner that can still owe a result to their parent, and those that used one
+   * of `sessions`. An archived subagent and one of a closed task owe nothing.
+   */
+  const unreported = (scope: RunnerWorkspaceRef, sessions: readonly AgentSessionTurnSessionKey[]) =>
+    Effect.gen(function* () {
+      const key = (ref: AgentSessionTurnSessionKey) =>
+        JSON.stringify([ref.runnerId, ref.runtimeKind, ref.externalSessionId]);
+      const found = new Set(
+        [...sessions, ...(yield* deps.turns.listUnreportedSubagents(scope))].map(key),
+      );
+      if (!found.size) return [];
+      return (yield* list(scope.workspaceId)).filter(
+        ({ link, readOnly }) =>
+          !readOnly && childMembers(link).some(({ target }) => found.has(key(target))),
+      );
+    });
+
   // Stop and handoff must see the whole saved tree even before any session has been opened.
   const hydrate = (refs: readonly AgentSessionLiveRef[]) =>
     Effect.gen(function* () {
@@ -436,6 +455,19 @@ export function createSubagentHistory(
       }
       return projected;
     }).pipe(withHistoryTurnReads);
-  return { list, restore, get, forRef, project, hydrate, refreshReceipts };
+  return {
+    list,
+    restore,
+    get,
+    forRef,
+    project,
+    hydrate,
+    refreshReceipts,
+    unreported,
+    turnsFor,
+    parentHistory,
+    readReplies,
+    readHistory: deps.readHistory,
+  };
 }
 export type SubagentHistory = ReturnType<typeof createSubagentHistory>;

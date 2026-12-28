@@ -183,6 +183,8 @@ The results hold what the agent can use, so a long list or read does not fill it
 
 A sent message starts with a sender note: the agent of the named session sent it, or it came through OpenDucktor tools. The [Message Context](../CONTEXT.md) codec in `packages/contracts/src/message-context.ts` writes and reads this note. The target acts with its own role, model, permissions, and working directory. A send never changes the task status or the workflow artifacts.
 
+A wait fails while the runner of the target is offline. After the runner reconnects, a wait returns the reply of a turn that ended during the outage.
+
 The server keeps each `sendId` in memory. A server restart forgets it, and a wait then tells the agent to read the target with `odt_read_session`. The wait call uses the bridge time limit of browser tools.
 
 ## Subagent tools
@@ -230,6 +232,7 @@ This example requests a separate review. Use the actual provider and model IDs o
 - The user sees the child's question. Do not ask it again. Answer only a current, ordinary question when the task or the user already gives the answer. Leave decisions, private input, and approvals to the user. A message cannot answer a request.
 - In `answers`, send one array per question in the order received. Use the option's `value` when present. Otherwise use its `label`. For example, `[["s"], ["Blue"]]` selects the value `s` for the first question and the label `Blue` for the second.
 - The parent receives a completed wait result inline. Otherwise the server groups pending results in completion order and sends them when the parent can take input. Use `odt_read_session` with the supplied message ID and offset for a long answer.
+- If the runner loses its link or the server restarts, the parent gets the results and the questions of its children after the reconnect. A run fails with the cause if no saved turn confirms its result. A question keeps its `requestId`.
 - After a timeout, a question reply or a follow-up, continue other work or end the turn. The result wakes the parent. Do not poll. A child send includes a reminder in `note` unless the queue is paused or delivery is uncertain.
 - Use `odt_wait_session_reply` for messages to other sessions with a `sendId` from `odt_send_session_message`. A subagent `runId` cannot identify a send.
 - The host never repeats an issued delivery automatically. After an uncertain or failed delivery, the user can check both transcripts and request a resend of one result. A resend can duplicate an accepted result.

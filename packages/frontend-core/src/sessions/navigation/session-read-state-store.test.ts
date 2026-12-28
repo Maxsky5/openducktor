@@ -50,7 +50,7 @@ const snapshot = (
   live: WorkspaceSessionLiveState,
   workspaceId = "alpha",
 ): WorkspaceSessionLiveSnapshot => ({
-  statesByWorkspaceId: new Map([[workspaceId, live]]),
+  statesByWorkspaceId: new Map([[workspaceId, new Map([[identity.runnerId, live]])]]),
   sessionRecordsError: null,
 });
 
@@ -297,8 +297,11 @@ describe("Session read state", () => {
     const update = (activity: WorkspaceSessionLiveFacts["activityState"]) =>
       store.observeLiveSnapshot({
         statesByWorkspaceId: new Map([
-          ["alpha", ready(entries.map((ref) => [ref, facts(activity)]))],
-          ["beta", ready([[identity, facts(activity)]])],
+          [
+            "alpha",
+            new Map([[identity.runnerId, ready(entries.map((ref) => [ref, facts(activity)]))]]),
+          ],
+          ["beta", new Map([[identity.runnerId, ready([[identity, facts(activity)]])]])],
         ]),
         sessionRecordsError: null,
       });
@@ -310,6 +313,34 @@ describe("Session read state", () => {
       expect(store.isUnread(sessionReadStateKey("alpha", ref))).toBe(true);
     }
     expect(store.isUnread(sessionReadStateKey("beta", identity))).toBe(true);
+  });
+
+  test("keeps a session seen while its own runner is offline and another one stays ready", () => {
+    const store = createSessionReadStateStore();
+    const remote = { ...identity, runnerId: "00000000-0000-4000-8000-000000000002" };
+    const observe = (local: WorkspaceSessionLiveState, other: WorkspaceSessionLiveState) =>
+      store.observeLiveSnapshot({
+        statesByWorkspaceId: new Map([
+          [
+            "alpha",
+            new Map([
+              [identity.runnerId, local],
+              [remote.runnerId, other],
+            ]),
+          ],
+        ]),
+        sessionRecordsError: null,
+      });
+    observe(ready([[identity, facts("running")]]), ready([[remote, facts("running")]]));
+    observe(ready([]), {
+      kind: "unavailable",
+      reason: "Runner offline. Reconnect Studio to continue.",
+      offline: true,
+      sessions: new Map(),
+      faults: new Map(),
+    });
+    expect(store.isUnread(key)).toBe(true);
+    expect(store.isUnread(sessionReadStateKey("alpha", remote))).toBe(false);
   });
 
   test("does not mistake unavailable observations for completion and confirms removal once", () => {

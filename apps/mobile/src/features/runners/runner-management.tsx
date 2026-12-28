@@ -1,7 +1,11 @@
 import type { DisplayRunner } from "@openducktor/core";
-import { runnerNameSchema } from "@openducktor/contracts";
+import { type RunnerForgetPreview, runnerNameSchema } from "@openducktor/contracts";
+import { useSingleFlightMutation } from "@openducktor/frontend-core/lib/use-single-flight";
 import {
   type RunnerManagement as Manage,
+  runnerForgetPreviewQueryOptions,
+  runnerForgetWarning,
+  runnerReconnectGuide,
   runnerStartCommand,
   runnerRevocationWarning,
 } from "@openducktor/frontend-core/queries/runner-management";
@@ -13,6 +17,7 @@ import {
 } from "@openducktor/frontend-core/connection/runner-selection";
 import { RunnerIcon } from "./runner-field";
 import { RegistrationValue } from "./runner-registration-sheet";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -147,6 +152,35 @@ function RunnerMenu({
   );
 }
 
+/** Counts the affected records first, so that the confirmation can state them. */
+function useForgetRunner({ runnerId, displayName }: DisplayRunner, change: Manage["change"]) {
+  const confirm = useConfirm();
+  const client = useQueryClient();
+  const count = useSingleFlightMutation({
+    mutationFn: () => client.fetchQuery(runnerForgetPreviewQueryOptions(runnerId)),
+  });
+  const ask = async (preview: RunnerForgetPreview) => {
+    if (
+      await confirm({
+        title: `Forget ${displayName}?`,
+        message: `${runnerForgetWarning.affected(preview)}\n\n${runnerForgetWarning.consequence}`,
+        confirmLabel: "Forget runner",
+        destructive: true,
+        icon: "trash-2",
+      })
+    )
+      change.mutate({ kind: "forget", runnerId });
+  };
+  return {
+    error: count.error,
+    pending: count.isPending,
+    forget: () => {
+      change.reset();
+      count.mutate(undefined, { onSuccess: (preview) => void ask(preview) });
+    },
+  };
+}
+
 export function RunnerDetails({
   machine,
   manage,
@@ -157,6 +191,9 @@ export function RunnerDetails({
   busy: boolean;
 }) {
   const { change } = manage;
+  const removal = useForgetRunner(machine, change);
+  const requesting = (kind: "token" | "forget") =>
+    change.isPending && change.variables.kind === kind;
   const { runnerId, kind, status, reason } = machine;
   return (
     <>
@@ -175,26 +212,47 @@ export function RunnerDetails({
         </View>
       </DividedCard>
       {change.variables?.kind !== "rename" && <ChangeError change={change} />}
+      {removal.error && (
+        <Callout
+          tone="destructive"
+          title="Could not count the affected work"
+          message={removal.error.message}
+        />
+      )}
       {status === "revoked" ? (
         <Callout
           tone="warning"
           title="Access revoked"
-          message="Reconnect with the original profile to recover this runner’s tasks and history."
+          message="Reconnect with the original profile to recover this runner’s tasks and history. If the computer is lost, forget the runner to free them."
           action={
-            <Button
-              icon="terminal"
-              label="Reconnect"
-              command
-              loading={change.isPending}
-              disabled={busy}
-              onPress={() => change.mutate({ kind: "token", runnerId })}
-            />
+            <>
+              <Button
+                icon="terminal"
+                label="Reconnect"
+                command
+                loading={requesting("token")}
+                disabled={busy || change.isPending || removal.pending}
+                onPress={() => change.mutate({ kind: "token", runnerId })}
+              />
+              <Button
+                icon="trash-2"
+                label="Forget runner"
+                variant="destructive"
+                command
+                loading={removal.pending || requesting("forget")}
+                disabled={busy || change.isPending}
+                onPress={removal.forget}
+              />
+            </>
           }
         />
       ) : status === "offline" && kind === "remote" ? (
         <View style={styles.reconnect}>
           <Text variant="subhead" tone="secondary">
-            Reconnect with the original profile or config directory.
+            {runnerReconnectGuide.running}
+          </Text>
+          <Text variant="subhead" tone="secondary">
+            {runnerReconnectGuide.stopped}
           </Text>
           <RegistrationValue value={runnerStartCommand("npx")} />
           {reason && <Callout tone="warning" message={reason} />}

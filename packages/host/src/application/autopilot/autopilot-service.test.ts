@@ -1330,6 +1330,12 @@ describe("host Autopilot", () => {
     expect(claim(recoverable?.outcomeId)).toEqual({ claimed: true });
     expect(claim(recoverable?.outcomeId)).toEqual({ claimed: false });
     expect(claim(unrecoverable?.outcomeId)).toEqual({ claimed: false });
+
+    // The session of the unsent message goes with its runner.
+    h.service().forgetRunner(crypto.randomUUID());
+    expect(h.service().readState({ workspaceId: "alpha" }).outcomes).toHaveLength(2);
+    h.service().forgetRunner(TEST_RUNNER_ID);
+    expect(h.service().readState({ workspaceId: "alpha" }).outcomes).toEqual([unrecoverable!]);
   });
 
   test("a notification failure does not change or restart the attempt", async () => {

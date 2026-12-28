@@ -14,15 +14,16 @@ import {
 import { agentSessionRefKey } from "@openducktor/core";
 import { Cause, Clock, Deferred, Effect, Exit, FiberSet, Scope } from "effect";
 import { handoffChatKey, parseHandoffChatKey } from "../../domain/handoff-chat-key";
-import {
-  type HostError,
-  causeMessage,
-  errorMessage,
-  HostValidationError,
-} from "../../effect/host-errors";
+import { causeMessage, errorMessage, HostValidationError } from "../../effect/host-errors";
 import { createSerialGate } from "../../effect/serial-gate";
+import {
+  checkoutCandidates,
+  onlineCheckoutIds,
+  type RunnerRegistryPort,
+} from "../../ports/runner-registry-port";
 import type { SessionSnoozeStorePort } from "../../ports/session-snooze-store-port";
 import type { SettingsConfigError } from "../../ports/settings-config-port";
+import { observeOnlineRunner } from "../runners/observe-online-runner";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service.types";
 import { liveEnvelopeWorkspaceId } from "./live-envelope-workspace";
 import { snoozeFamilyOf } from "./session-snooze-attention";
@@ -55,9 +56,7 @@ export type SnoozeEnded = {
 type Dependencies = SnoozeConversationReads & {
   store: SessionSnoozeStorePort;
   live: Pick<AgentSessionLiveStateService, "attach">;
-  checkouts: (
-    workspaceId: string,
-  ) => Effect.Effect<readonly { runnerId: string; status: string }[], HostError>;
+  registry: RunnerRegistryPort;
   listOpenWorkspaceIds: () => Effect.Effect<string[], SettingsConfigError>;
   publish: (envelope: SnoozeChanged) => void;
   /** Sends **Snooze ended**. A closed workspace sends nothing. */
@@ -165,7 +164,7 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
     Effect.gen(function* () {
       const key = handoffChatKey(chat);
       const known = snoozes.get(key);
-      const checkouts = yield* deps.checkouts(chat.workspaceId);
+      const checkouts = yield* checkoutCandidates(deps.registry, chat.workspaceId);
       const removed = yield* store.remove(chat);
       snoozes.delete(key);
       watches.get(chat.workspaceId)?.forget(key);
@@ -213,15 +212,18 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
         watch.setData(data);
       }
       if (read === "runner") {
-        const checkouts = yield* deps.checkouts(workspaceId);
+        const runnerIds = yield* onlineCheckoutIds(deps.registry, workspaceId);
         yield* watch.readSessions(
           Effect.forEach(
-            checkouts.filter((row) => row.status === "online"),
-            ({ runnerId }) => deps.live.attach({ runnerId, workspaceId }),
+            runnerIds,
+            (runnerId) => {
+              const scope = { runnerId, workspaceId };
+              return observeOnlineRunner(deps.registry, scope, deps.live.attach(scope));
+            },
             { concurrency: "unbounded" },
           ).pipe(
             Effect.map((snapshots) => ({
-              sessions: snapshots.flatMap((snapshot) => snapshot.sessions),
+              sessions: snapshots.flatMap((snapshot) => snapshot?.sessions ?? []),
             })),
           ),
         );
@@ -395,7 +397,7 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
                 field: "chat",
                 message: "Only a session in the session list can snooze. Reload the session list.",
               });
-            const checkouts = yield* deps.checkouts(workspaceId);
+            const checkouts = yield* checkoutCandidates(deps.registry, workspaceId);
             yield* store.set(snooze);
             snoozes.set(handoffChatKey(chat), snooze);
             for (const { runnerId } of checkouts) publishChange(runnerId, chat, snooze);
@@ -460,6 +462,10 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
         return;
       }
       if (watches.get(workspaceId)?.updateChat(session)) queueCheck(workspaceId, "families");
+    },
+    /** Rereads the saved sessions after a runner left with its sessions. It ends their snoozes. */
+    acceptRunnerRemoval() {
+      for (const workspaceId of watches.keys()) queueCheck(workspaceId, "saved");
     },
     /** Watches the open workspaces only. A closed workspace still ends its snoozes at their wake time. */
     openWorkspacesChanged(workspaceIds: readonly string[]) {

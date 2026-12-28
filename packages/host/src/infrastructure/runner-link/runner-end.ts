@@ -9,7 +9,7 @@ import {
 import { readWire } from "@openducktor/contracts/wire-reader";
 import { encodeHostChannelFrame, remoteFailure } from "@openducktor/contracts";
 import { Effect } from "effect";
-import type { HostError } from "../../effect/host-errors";
+import { errorMessage, type HostError } from "../../effect/host-errors";
 import type {
   RunnerLinkRequester,
   RunnerLinkResponder,
@@ -40,6 +40,8 @@ export const openRunnerLinkEnd = async (
     durable?: RunnerSessionJournal;
     sharedCursor?: () => Effect.Effect<number, HostError>;
     onClose?: (cause: unknown) => void;
+    /** The server committed every fact that the journal held when the link opened. */
+    onReplayed?: () => void;
     /** Takes a journal fault of a link that must stay open. Without it, the fault closes the link. */
     onJournalFault?: (cause: unknown) => void;
   },
@@ -48,6 +50,8 @@ export const openRunnerLinkEnd = async (
   const fail = (cause: unknown) => {
     if (options?.onJournalFault) return options.onJournalFault(cause);
     reportFailure(cause);
+    // The clients of the server show the cause, so it goes out before the link closes.
+    transport.send(encodeHostChannelFrame({ type: "journal_fault", message: errorMessage(cause) }));
     transport.close(cause);
   };
 
@@ -138,7 +142,12 @@ export const openRunnerLinkEnd = async (
     if (durable && appliedCursor !== undefined) {
       sender = await Effect.runPromise(
         durable.attach(
-          { sendFrame: linkEnd.sendFrame, sharedCursor: options?.sharedCursor, fail },
+          {
+            sendFrame: linkEnd.sendFrame,
+            sharedCursor: options?.sharedCursor,
+            replayed: options?.onReplayed,
+            fail,
+          },
           appliedCursor,
         ),
       ).catch((cause) => {
@@ -146,7 +155,7 @@ export const openRunnerLinkEnd = async (
         throw cause;
       });
       if (transport.isClosed()) sender.close();
-    }
+    } else options?.onReplayed?.();
   };
   const journal =
     durable?.journal ??

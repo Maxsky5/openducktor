@@ -38,6 +38,7 @@ export const createMemoryAgentSessionTurnStore = () => {
           )
           .sort((left, right) => Date.parse(left.startedAt) - Date.parse(right.startedAt)),
       ),
+    listUnreportedSubagents: () => Effect.succeed([]),
   };
   return { store, turns };
 };

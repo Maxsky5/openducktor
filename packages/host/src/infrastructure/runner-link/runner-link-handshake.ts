@@ -149,6 +149,7 @@ export const acceptRunnerLink = ({
   onHostEvent,
   onHostEventBatch,
   onJournalFrame,
+  onJournalFault,
   admission,
   onWelcome,
   onClose,
@@ -159,6 +160,7 @@ export const acceptRunnerLink = ({
   onHostEvent(body: Uint8Array): void;
   onHostEventBatch(boundary: "start" | "end"): void;
   onJournalFrame(frame: { cursor: number; body: Uint8Array }): void;
+  onJournalFault?(message: string): void;
 }): ServerRunnerLink => {
   let runnerId: string | null = null;
   const capabilities = new Set<string>();
@@ -240,6 +242,10 @@ export const acceptRunnerLink = ({
     onJournalFrame: (frame) => {
       requireHello();
       onJournalFrame(frame);
+    },
+    onJournalFault: (message) => {
+      requireHello();
+      onJournalFault?.(message);
     },
     onStream: (header, body) => {
       if (!capabilities.has(RUNNER_STREAMS)) throw new Error("Runner streams were not negotiated.");

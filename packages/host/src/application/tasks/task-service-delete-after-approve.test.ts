@@ -32,6 +32,7 @@ import {
   task,
 } from "./test-support/task-workflow-harness";
 import { createTestWorktreeOwnerPaths } from "../../test-support/worktree-bases";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 type StoredTaskCard = import("@openducktor/contracts").TaskCard & TaskWorkflowAssignment;
 
@@ -135,26 +136,27 @@ const createHarness = (worktreeOwners: TaskWorktreeOwnerReader = noWorktreeOwner
     },
   });
   const service = createTaskService({
-    taskActivityGuard: createRuntimeTaskActivityGuard({
-      runnerId: TEST_RUNNER_ID,
-      hasUnresolvedTaskHandoff: () => false,
-      runtimeRegistry: createRuntimeRegistryPort({
-        probeSessionStatus: () => Effect.succeed({ supported: true, hasLiveSession: false }),
-      }),
-      sessionService: live.service,
-      readSessionRootRefs: () =>
-        Effect.succeed([
-          {
-            ...buildRef,
-            sessionScope: {
-              kind: "workflow",
-              workspaceId: "repo",
-              taskId: "task-1",
-              role: "build",
+    taskActivityGuard: serviceOnTestRunner(
+      createRuntimeTaskActivityGuard({
+        hasUnresolvedTaskHandoff: () => false,
+        runtimeRegistry: createRuntimeRegistryPort({
+          probeSessionStatus: () => Effect.succeed({ supported: true, hasLiveSession: false }),
+        }),
+        sessionService: live.service,
+        readSessionRootRefs: () =>
+          Effect.succeed([
+            {
+              ...buildRef,
+              sessionScope: {
+                kind: "workflow",
+                workspaceId: "repo",
+                taskId: "task-1",
+                role: "build",
+              },
             },
-          },
-        ]),
-    }),
+          ]),
+      }),
+    ),
     gitPort: extendGitPort(gitPort, {
       suggestedSquashCommitMessage: () => Effect.succeed("Merge task"),
       getWorktreeStatusSummaryData: () =>

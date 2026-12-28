@@ -1,4 +1,4 @@
-import type { WorkspaceRecord, WorkspaceRef } from "@openducktor/contracts";
+import type { RunnerFailure, WorkspaceRecord, WorkspaceRef } from "@openducktor/contracts";
 import { workspaceScopeKey } from "../queries/workspace-scope";
 import type { QueryClient } from "@tanstack/react-query";
 import type { HostConnection } from "../connection/host-connection";
@@ -7,6 +7,15 @@ import { getProductionTaskViewSync } from "../queries/task-view-sync";
 import type { AgentSessionsStore } from "../sessions/agent-sessions-store";
 import { createTaskStreamController, type TaskStreamController } from "./task-stream-controller";
 import { HostInvokeError } from "@openducktor/host-client";
+
+/** The cached checkout can name a runner that is away, or that the owner just removed. */
+const UNOBSERVED_CHECKOUT: ReadonlySet<RunnerFailure["kind"]> = new Set([
+  "runner_offline",
+  "runner_recovering",
+  "runner_revoked",
+  "runner_unknown",
+  "checkout_missing",
+]);
 
 export type HostTaskStreamInput = {
   queryClient: QueryClient;
@@ -57,9 +66,7 @@ export const createHostTaskStreamController = (
               if (
                 cause instanceof HostInvokeError &&
                 cause.failure?.kind === "runner" &&
-                ["runner_offline", "runner_recovering", "runner_revoked"].includes(
-                  cause.failure.runnerFailure.kind,
-                )
+                UNOBSERVED_CHECKOUT.has(cause.failure.runnerFailure.kind)
               )
                 return;
               throw cause;

@@ -1,4 +1,4 @@
-import { type RunnerIdSource } from "../../ports/runner-registry-port";
+import { selectedRunnerId } from "../../ports/runner-registry-port";
 import {
   SHARED_SETTINGS_FILE_PATH,
   SHARED_WORKFLOWS_DIRECTORY,
@@ -43,8 +43,6 @@ export type SharedRepoFilesServiceDependencies = {
   readonly settingsConfig: Pick<SettingsConfigPort, "readRepoConfig">;
   /** The path text that joins a checkout folder and a repository file for a shown path. */
   readonly pathText: Pick<FilesystemPort, "join">;
-  /** The runner of the checkouts. */
-  readonly runnerId: RunnerIdSource;
   /** The checkouts of the runner, which keep the folder and the trust of each checkout. */
   readonly checkouts: Pick<WorkspaceCheckoutsPort, "read" | "readTrust">;
   /** Writes the trust through the serialized workspace settings writes. */
@@ -98,12 +96,14 @@ export const createSharedRepoFilesService = ({
   publishLibraryChanged,
   taskStore,
   branchClaims,
-  runnerId,
   checkouts,
 }: SharedRepoFilesServiceDependencies) => {
   /** The saved settings of the workspace with the folder of its checkout. */
   const readScoped = (scope: WorkspaceRef) =>
-    readSavedCheckout({ settingsConfig, runnerId, checkouts }, scope).pipe(
+    selectedRunnerId.pipe(
+      Effect.flatMap((runnerId) =>
+        readSavedCheckout({ settingsConfig, runnerId, checkouts }, scope),
+      ),
       Effect.flatMap(({ config, machine }) =>
         requireCheckout(config).pipe(
           Effect.map((checkout) => ({

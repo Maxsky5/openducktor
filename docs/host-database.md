@@ -23,11 +23,11 @@ Workspace removal deletes only the target registration and owned rows. It keeps 
 
 `runners` keeps each stable runner ID, kind, display name, platform, app version and revocation state. `workspace_runners` has one row per workspace and runner pair. The server stores no live connection state in these rows. The runner reports its checkout only while connected. The [runner protocol](remote-host-protocol.md#runner-protocol) uses the same ownership checks for embedded and remote execution.
 
-`runner_registration_tokens` stores a token ID, SHA-256 hash, optional recovery target and issue and expiry times. `runner_credentials` stores the current credential hash and issue time for each remote runner. Revocation removes the hash. The runner keeps its stable `runner_identity`, its `runner_binding` with the server ID, URL and HTTP consent, and a separate protected credential.
+`runner_registration_tokens` stores a token ID, SHA-256 hash, optional recovery target and issue and expiry times. `runner_credentials` stores the current credential hash and issue time for each remote runner. Revocation removes the hash. Only [the action to forget a revoked runner](remote-host-protocol.md#forget-a-revoked-runner) deletes a `runners` row. It deletes or clears each reference first in the same transaction, and the foreign keys refuse a reference that remains. The runner keeps its stable `runner_identity`, its `runner_binding` with the server ID, URL and HTTP consent, and a separate protected credential.
 
 `runner_journal_state.last_cursor` and `runner_session_facts` in each runner store share a transaction. The first cursor is 1. The counter continues after the server acknowledges and the runner deletes old facts. A fact can carry a submission ID, a message fingerprint, turn times and outcome or session activity. Only the first accepted input with visible naming text in a new root Workspace Session can supply bounded title text. The journal holds no transcript, inherited context or attachment bytes.
 
-The server applies a fact and advances `runner_journal_cursors.applied_cursor` for that runner in one transaction. This includes any turn, session, side chat and queue writes. Publication and acknowledgement follow commit. Duplicate facts do not repeat effects. An unresolved gap or a failed write preserves the unacknowledged facts. Do not reset counters or discard a journal to force a reconnect.
+The server applies a fact and advances `runner_journal_cursors.applied_cursor` for that runner in one transaction. This includes any turn, session, side chat and queue writes. Publication and acknowledgement follow commit. Duplicate facts do not repeat effects. An embedded host skips the facts that another host on the same root committed and removed. A new registration starts at the last cursor that its runner reports, so a forgotten machine does not replay facts of removed sessions. An unresolved gap or a failed write preserves the unacknowledged facts. Do not reset counters or discard a journal to force a reconnect.
 
 ### Credentials
 
@@ -46,7 +46,7 @@ An existing OS marker or encrypted record selects its store. Conflicting markers
 - Each fact write is idempotent or monotonic: a turn start keeps the first row, and a turn end writes the same values again. Two processes that observe the same native session thus write the same rows.
 - A history read adds the saved facts where the runtime history has only approximate times. A row applies only when the history has its user message ID with the same text fingerprint.
 - Each row keeps the runtime and the model of its turn, so turns of several runtime sessions can form one conversation.
-- Workspace removal deletes the rows of the workspace. Task and Workspace Session deletion keep them, because the native session stays in the runtime.
+- Workspace removal deletes the rows of the workspace. The removal of a runner deletes the rows of that runner. Task and Workspace Session deletion keep them, because the native session stays in the runtime.
 
 ### Per-session MCP overrides
 
@@ -65,7 +65,7 @@ An existing OS marker or encrypted record selects its store. Conflicting markers
 
 The server saves the order, runner ID and pause state of each session queue. Each queued message keeps its own attachment copies in `<runner-root>/message-queue-attachments/<workspace ID>/<submission ID>`. The runner verifies these files during recovery. Cleanup checks the saved references under the same submission guard that protects file creation and queue commit.
 
-A saved message waits for its session to reattach. A server disconnect does not prove that the agent stopped. Automatic dispatch needs a live session without blocking input, a matching completed predecessor in history and a current committed queue head. A conditional claim admits a single sender. If the link fails before dispatch, the message stays queued until recovery. After dispatch, delivery can be uncertain. An interrupted or failed turn can leave the queue paused.
+A saved message waits for its session to reattach. A server disconnect does not prove that the agent stopped. Automatic dispatch needs a live session without blocking input. When the server did not see the last turn end, it also needs a replayed completion, or a completed saved turn that matches the last user message in the native history. Without this proof the queue is paused until the user resumes it. The write that claims a message succeeds only while the saved queue is unchanged, so one host sends the message. If the link fails before dispatch, the message stays queued until recovery. After dispatch, delivery can be uncertain. An interrupted or failed turn can leave the queue paused.
 
 Startup marks saved in-flight entries as Delivery unknown. This can include a concurrent sender in another host. A matching receipt or replayed acceptance can settle the entry. Without proof, check the conversation before you dismiss or resend it. The server never retries an uncertain delivery automatically.
 
@@ -107,7 +107,7 @@ A parent archive or restore changes its children in the same transaction. A task
 Migration `0017_session_snoozes` adds the `session_snoozes` table. Each row snoozes one conversation of the session list until `wake_at_ms`. A NULL `wake_at_ms` snoozes it until the session needs the user.
 
 - The primary key is `workspace_id` and `chat_key`. `chat_key` is the `handoffChatKey` of the conversation. A read decodes the conversation from it, as `side_chats` does. A task conversation keeps its first handoff member in the key, so a runtime handoff keeps the snooze.
-- Exactly one owner column is set: `workspace_session_id` for a chat, or `task_id` for a task conversation. A chat delete, a task delete, or a workspace removal deletes the row through `ON DELETE CASCADE`.
+- Exactly one owner column is set: `workspace_session_id` for a chat, or `task_id` for a task conversation. A chat delete, a task delete, or a workspace removal deletes the row through `ON DELETE CASCADE`. The removal of a runner also deletes the rows of its task conversations.
 - A new snooze of a conversation replaces its row.
 - Before the host serves commands, it deletes each row whose wake time passed. It sends no event and no notification for them.
 - The host deletes a row at its wake time, when the session needs the user, and when the conversation leaves the session list. It does not change the task, the saved session records, or the runtime.
@@ -122,6 +122,7 @@ Server migration `0018_subagents` adds two nullable fields. Existing rows keep t
 - `agent_session_turns.delegation` links the turn to its run and any results it received. The last turn can record the terminal outcome. One parent turn can receive several results.
 - The host stores no separate prompt, result text, error, pending input, or credential in these fields. The runtime keeps the transcript. The normal message queue can keep unsent follow-ups.
 - On restart the server reads the links, turn facts across handoffs, and matching runtime messages. A read does not restart a launch or repeat a delivery. Recovered follow-ups wait for the user to resume the queue.
+- The agents of a remote runner continue while the server is down. When the runner connects to the new server, the server [continues their open runs](remote-host-protocol.md#continue-subagent-runs-after-a-server-restart). The agents of the embedded runner stop with the host, so their open runs stay unconfirmed.
 - When a launch fails before a child session exists, the parent can still show the failure. Use the completed tool reply or match the launch receipt to the verified result message in the parent's history. Do not create a child link during recovery.
 - Archive, restore, reset, and removal follow the parent links through all levels.
 
@@ -146,7 +147,7 @@ Each operation reads the settings of its workspace once with `readRepoSettings`,
 
 - `gitlab_accounts` stores one row for each GitLab user on each instance. The OS secure store keeps the secret of each account under the service name `OpenDucktor GitLab`, keyed by the account ID.
 - `workspace_gitlab_config` stores the instance URL, project path, linked account, project remote, and HTTP consent of a GitLab repository. Its account key uses `ON DELETE RESTRICT`, so an account cannot go while a workspace links it.
-- The host deletes an account and its secret when no workspace links it: after a settings save that unlinks it, after workspace removal, and in the background at host start.
+- The host deletes an account and its secret when no workspace links it: after a settings save that unlinks it, after workspace removal, and in the background at host start. This includes an account that was connected for a repository search but never linked.
 
 ## Settings queries
 
@@ -224,7 +225,7 @@ Each server uses its own live registry. Owner-only local IPC announces committed
 
 Autopilot starts only from qualifying local committed transitions. Startup, migration, and reads do not dispatch work. Autopilot launch attempts retain their host-local cancellation rules. A host checks saved queue state before changing it, so a stale host cannot dispatch a message another host has already changed.
 
-Close the workspace in each host before you remove it. Removal needs the runners with bound checkouts for worktree and file cleanup. An offline owner blocks removal until it reconnects.
+Close the workspace in each host before you remove it. Removal needs the runners with bound checkouts for worktree and file cleanup. An offline owner blocks removal until it reconnects. If its machine is lost, revoke the runner and forget it.
 
 ## Change the schema
 

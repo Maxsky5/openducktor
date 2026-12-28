@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { type RuntimeKind, runtimeKindSchema, subagentRunKeySchema } from "@openducktor/contracts";
 import type { AgentModelSelection } from "@openducktor/core";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import {
   type HostError,
@@ -212,6 +212,34 @@ export const createSqliteAgentSessionTurnStore = (
             try: () => rows.map(toRecord),
             catch: (cause) => toHostOperationError(cause, "agentSessionTurns.listTurns"),
           }),
+        ),
+      ),
+    listUnreportedSubagents: ({ runnerId, workspaceId }) =>
+      query("agentSessionTurns.listUnreportedSubagents", (db) =>
+        db
+          .selectDistinct({
+            runtimeKind: agentSessionTurns.runtimeKind,
+            externalSessionId: agentSessionTurns.externalSessionId,
+          })
+          .from(agentSessionTurns)
+          .where(
+            and(
+              eq(agentSessionTurns.workspaceId, workspaceId),
+              eq(agentSessionTurns.runnerId, runnerId),
+              sql`json_extract(${agentSessionTurns.delegation}, '$.runId') not in (
+                select json_extract(result.value, '$.runId')
+                from agent_session_turns as parent, json_each(parent.delegation, '$.resultOf') as result
+                where parent.workspace_id = ${workspaceId}
+              )`,
+            ),
+          ),
+      ).pipe(
+        Effect.map((rows) =>
+          rows.map(({ runtimeKind, externalSessionId }) => ({
+            runnerId,
+            runtimeKind: runtimeKindSchema.parse(runtimeKind),
+            externalSessionId,
+          })),
         ),
       ),
   };

@@ -43,7 +43,6 @@ export type CreateTaskServiceInput = Omit<
   | "checkoutReads"
   | "worktreeStart"
   | "taskBranchClaims"
-  | "runnerId"
   | "syncTargets"
   | "onCheckout"
   | "reconcileForReset"
@@ -60,7 +59,6 @@ export type CreateTaskServiceInput = Omit<
       | "taskGit"
       | "checkoutReads"
       | "worktreeStart"
-      | "runnerId"
       | "syncTargets"
       | "taskSessionLifecycleCoordinator"
     >
@@ -110,7 +108,6 @@ const withRunnerSteps = ({
     checkoutReads: input.checkoutReads ?? runner.checkoutReads,
     worktreeStart: input.worktreeStart ?? runner.worktreeStart,
     taskBranchClaims: runner.taskBranchClaims,
-    runnerId: input.runnerId ?? runner.runnerId,
     syncTargets: input.syncTargets ?? testSyncTargets,
     onCheckout: () => (work) => work,
     reconcileForReset: () => Effect.die("Unexpected pending task in a single-runner test."),

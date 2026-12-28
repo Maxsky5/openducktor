@@ -82,6 +82,7 @@ import {
   createWorkspaceCheckoutsTestDouble,
 } from "../../test-support/runner-store-test-doubles";
 import { createMachinePaths } from "../../adapters/filesystem/machine-paths-adapter";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 // Without automatic maintenance, a commit starts one Git process instead of two.
 const commitIdentity = [
@@ -1259,12 +1260,13 @@ describe("Workspace Session commands with real Git and SQLite", () => {
         ),
       ),
     );
-    const importer = createWorkspaceSessionImportService({
-      ...h.dependencies,
-      runnerId: TEST_RUNNER_ID,
-      registry,
-      publishUpdated: () => Effect.void,
-    });
+    const importer = serviceOnTestRunner(
+      createWorkspaceSessionImportService({
+        ...h.dependencies,
+        registry,
+        publishUpdated: () => Effect.void,
+      }),
+    );
     try {
       const catalogRequestId = crypto.randomUUID();
       await Effect.runPromise(

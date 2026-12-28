@@ -19,6 +19,7 @@ import { createSharedSettingsFixture } from "../../test-support/shared-settings-
 import { builtinTaskWorkflows, testWorkflowSettings } from "../../test-support/task-workflows";
 import { createFavoriteModelReader } from "./favorite-models";
 import { createWorkspaceSettingsService } from "./workspace-settings-service";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 const codexWorkProfile: RuntimeProfileSettings = {
   id: "codex:work",
@@ -77,18 +78,19 @@ const withFavoritesFixture = async (
     const settings = createTestRunnerProfileSettings(fixture.runnerSettings, {
       profiles: activeProfiles,
     });
-    return createWorkspaceSettingsService(
-      settingsConfig,
-      {
-        runnerId: TEST_RUNNER_ID,
-        favoriteModels: () => beforeCatalog.pipe(Effect.as(catalogOf("gpt"))),
-        checkouts: fixture.checkouts,
-        runnerSettings: settings.runnerSettings,
-        filesystem: createFilesystemAdapter(),
-      },
-      testWorkflowSettings(builtinTaskWorkflows),
-      createRepositoryFilesAdapter(),
-      settings.runtimeProfiles,
+    return serviceOnTestRunner(
+      createWorkspaceSettingsService(
+        settingsConfig,
+        {
+          favoriteModels: () => beforeCatalog.pipe(Effect.as(catalogOf("gpt"))),
+          checkouts: fixture.checkouts,
+          runnerSettings: settings.runnerSettings,
+          filesystem: createFilesystemAdapter(),
+        },
+        testWorkflowSettings(builtinTaskWorkflows),
+        createRepositoryFilesAdapter(),
+        settings.runtimeProfiles,
+      ),
     );
   };
 

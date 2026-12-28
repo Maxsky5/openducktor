@@ -25,6 +25,7 @@ import { createTestRunnerProfileSettings } from "../../test-support/runtime-prof
 import { createFilesystemPortTestDouble } from "../../test-support/service-test-doubles";
 import { withSettingsConfigMutationTestMethods } from "../../test-support/settings-config-mutations";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 const healthy: GitProviderHealth = {
   providerId: "azure_devops",
@@ -129,21 +130,22 @@ function createWorkspaceProviderSetupHarness() {
     newSetupId: () => crypto.randomUUID(),
     detectRepositories: () =>
       Effect.succeed({ outcome: "none", candidates: [], gitlabOrigin: null }),
-    settings: createWorkspaceSettingsService(
-      port,
-      {
-        runnerId: TEST_RUNNER_ID,
-        checkouts,
-        runnerSettings: runner.runnerSettings,
-        filesystem: createFilesystemPortTestDouble({
-          canonicalize: (value) => Effect.succeed(value),
-          exists: () => Effect.succeed(true),
-          join: (...paths) => paths.join("/"),
-        }),
-      },
-      testWorkflowSettings(),
-      createRepositoryFilesAdapter(),
-      runner.runtimeProfiles,
+    settings: serviceOnTestRunner(
+      createWorkspaceSettingsService(
+        port,
+        {
+          checkouts,
+          runnerSettings: runner.runnerSettings,
+          filesystem: createFilesystemPortTestDouble({
+            canonicalize: (value) => Effect.succeed(value),
+            exists: () => Effect.succeed(true),
+            join: (...paths) => paths.join("/"),
+          }),
+        },
+        testWorkflowSettings(),
+        createRepositoryFilesAdapter(),
+        runner.runtimeProfiles,
+      ),
     ),
     credentials,
     github: { health: () => ({ getStatus: checkHealth }) },

@@ -63,7 +63,6 @@ test("remote host shields named-profile favorites from clients without model.fav
   const workspaceSettings = createWorkspaceSettingsService(
     shared.settingsConfig,
     {
-      runnerId: TEST_RUNNER_ID,
       checkouts: shared.checkouts,
       runnerSettings: profileSettings.runnerSettings,
       filesystem: createFilesystemAdapter(),

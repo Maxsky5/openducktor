@@ -67,6 +67,7 @@ export const openServerLinkEnd = async (
       session = { hello, welcome, journal };
     },
     onJournalFrame: (frame) => session?.journal.receive(frame),
+    onJournalFault: (message) => session?.journal.fail(new Error(message)),
     onClose: (cause) => {
       streams.close();
       session?.journal.close();

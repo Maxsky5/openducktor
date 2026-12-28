@@ -8,9 +8,10 @@ import {
 } from "@openducktor/contracts";
 import { messageAcceptedFailure } from "../../ports/agent-session-send-error";
 import { setupSubagentTests, timestamp, transcript, request } from "./test-support/coordinator";
+import { onTestRunner, runOnTestRunner } from "../../test-support/test-runner";
 
 const fixture = setupSubagentTests();
-const run = Effect.runPromise;
+const run = runOnTestRunner;
 
 test("RPC receipts can precede both live turn starts without losing their relationships", async () => {
   const h = await fixture();
@@ -474,11 +475,13 @@ test("a timeout or caller disconnection leaves eventual delivery with the host",
   const started = Deferred.makeUnsafe<void>();
   h.control.beforeStart = Deferred.succeed(started, undefined).pipe(Effect.asVoid);
   const waiting = Effect.runFork(
-    h.host.tools.odt_start_subagent(h.caller, {
-      ...request,
-      clientRequestId: "waiter",
-      mode: "wait",
-    }),
+    onTestRunner(
+      h.host.tools.odt_start_subagent(h.caller, {
+        ...request,
+        clientRequestId: "waiter",
+        mode: "wait",
+      }),
+    ),
   );
   await run(Deferred.await(started));
   await run(Fiber.interrupt(waiting));

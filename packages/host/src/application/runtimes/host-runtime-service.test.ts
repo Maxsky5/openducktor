@@ -47,6 +47,7 @@ import {
 } from "../../ports/runtime-profile-store-port";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 const repoPath = "/repos/alpha";
 
@@ -270,41 +271,42 @@ const createHarness = (
       },
     };
   };
-  const settingsService = createHostRuntimeSettingsService({
-    runnerId: "local",
-    settingsChanges: createRuntimeSettingsChanges(orchestrator),
-    profileSessions: { countSavedSessions: () => Effect.succeed({}) },
-    onProfilesCommitted: options?.onProfilesCommitted,
-    settingsService: {
-      prepareSettingsSnapshot: (next) => Effect.sync(() => prepare(next)),
-      saveSettingsSnapshotWith: (prepared, commit) =>
-        writeLane.run(
-          commit(
-            Effect.suspend(() => {
-              if (writeFailure) return Effect.fail(writeFailure);
-              return Effect.sync(() => {
-                const nextConfig = applyGlobalSettingsPatch(
-                  config ?? initialConfig,
-                  prepared.edits.global,
-                  "request",
-                );
-                writes.push(nextConfig);
-                config = nextConfig;
-                profiles = applyEditsToProfiles(profiles, nextConfig, prepared.edits);
-                return {
-                  workspaces,
-                  shared: "saved" as const,
-                  preferences: preferenceFailure
-                    ? { message: preferenceFailure }
-                    : ("unchanged" as const),
-                  agentRuntimes: nextConfig.agentRuntimes,
-                };
-              });
-            }),
+  const settingsService = serviceOnTestRunner(
+    createHostRuntimeSettingsService({
+      settingsChanges: createRuntimeSettingsChanges(orchestrator),
+      profileSessions: { countSavedSessions: () => Effect.succeed({}) },
+      onProfilesCommitted: options?.onProfilesCommitted,
+      settingsService: {
+        prepareSettingsSnapshot: (next) => Effect.sync(() => prepare(next)),
+        saveSettingsSnapshotWith: (prepared, commit) =>
+          writeLane.run(
+            commit(
+              Effect.suspend(() => {
+                if (writeFailure) return Effect.fail(writeFailure);
+                return Effect.sync(() => {
+                  const nextConfig = applyGlobalSettingsPatch(
+                    config ?? initialConfig,
+                    prepared.edits.global,
+                    "request",
+                  );
+                  writes.push(nextConfig);
+                  config = nextConfig;
+                  profiles = applyEditsToProfiles(profiles, nextConfig, prepared.edits);
+                  return {
+                    workspaces,
+                    shared: "saved" as const,
+                    preferences: preferenceFailure
+                      ? { message: preferenceFailure }
+                      : ("unchanged" as const),
+                    agentRuntimes: nextConfig.agentRuntimes,
+                  };
+                });
+              }),
+            ),
           ),
-        ),
-    },
-  });
+      },
+    }),
+  );
   const service = {
     ...createRunnerRuntimeService({
       hostInstanceId: "host-1",
@@ -657,7 +659,7 @@ describe("host runtime service", () => {
                   firstCommitStarted.resolve();
                   await releaseFirstCommit.promise;
                 }
-                if (commitSeq === harness.service.latestProfileCommitSeq("local")) {
+                if (commitSeq === harness.service.latestProfileCommitSeq(TEST_RUNNER_ID)) {
                   appliedEnabledIds.push(
                     committedProfiles
                       .filter((profile) => profile.enabled)

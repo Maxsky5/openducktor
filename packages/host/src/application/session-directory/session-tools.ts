@@ -19,11 +19,11 @@ import {
   type PublicSessionEntry,
   type ReadSessionInput,
   type ReadSessionResult,
+  type RunnerWorkspaceRef,
   type SessionAddress,
   type SendSessionMessageInput,
   type SendSessionMessageResult,
   type SessionDirectoryEntry,
-  SESSION_WAIT_REPLY_MAX_CHARS,
   SESSION_WAIT_TIMEOUT_MS,
   TASK_CLOSED_STATE,
   type WaitSessionReplyInput,
@@ -32,7 +32,9 @@ import {
 } from "@openducktor/contracts";
 import { Clock, Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
+import { isInRunnerWorkspace } from "../agent-sessions/runner-workspace-scope";
 import { readSessionPage } from "./session-read-page";
+import { waitResultOf } from "./session-wait-result";
 import { sessionMessageParts, type SessionMessagePartsDependencies } from "./session-message-parts";
 import type { RuntimeSessionOwner } from "../../ports/workspace-session-store-port";
 import {
@@ -49,7 +51,6 @@ import {
   createSessionSendTracker,
   type SendCommand,
   sessionSendTargetKey,
-  type TrackedSend,
 } from "./session-send-tracker";
 
 /** A session that no client has open: its address and where its messages go. */
@@ -83,6 +84,8 @@ export type SessionToolsDependencies = SessionMessagePartsDependencies & {
   readonly queues: (target: AgentMessageTarget) => readonly AgentMessageQueueSnapshot[];
   /** The live session events of the host. Wait follows the run of each send through them. */
   readonly liveEvents: (listener: (envelope: AgentSessionLiveEnvelope) => void) => () => void;
+  /** Gives the registered runners after each change of their list. */
+  readonly runnerChanges: (listener: (runnerIds: ReadonlySet<string>) => void) => () => void;
   readonly newSendId: () => string;
 };
 
@@ -150,49 +153,6 @@ const unavailableError = (value: string, workspaceId: string) =>
       : `Workspace ${workspaceId} has no session ${value}. For a session of another workspace, pass its link from odt_list_sessions.`,
   });
 
-const statusOf = (
-  send: TrackedSend,
-  snapshot: AgentSessionLiveSnapshot | undefined,
-  queue: AgentMessageQueueSnapshot | undefined,
-): WaitSessionReplyResult => {
-  const maxChars = SESSION_WAIT_REPLY_MAX_CHARS;
-  switch (send.state) {
-    case "removed":
-      return { status: "removed", detail: "The message left the queue before the agent read it." };
-    case "ended": {
-      if (send.outcome === "failed")
-        return {
-          status: "failed",
-          detail: send.error ? `The session failed: ${send.error}` : "The turn failed.",
-        };
-      if (send.outcome === "interrupted") return { status: "stopped", detail: "The turn stopped." };
-      if (!send.reply) return { status: "completed" };
-      const { text, messageId } = send.reply;
-      // A cut reply names where its rest starts, as a cut message of a read does.
-      if (text.length <= maxChars) return { status: "completed", reply: { text } };
-      return {
-        status: "completed",
-        reply: { text: text.slice(0, maxChars), messageId, nextTextOffset: maxChars },
-        detail: "The reply is cut. Read the rest with odt_read_session.",
-      };
-    }
-    case "pending":
-    case "inbox":
-    case "accepted":
-      if (send.state !== "accepted" && queue?.pause)
-        return {
-          status: "queue_paused",
-          detail: `The queue of the session is paused: ${queue.pause.message}`,
-        };
-      if (liveStatus(snapshot) === "waiting_for_input")
-        return {
-          status: "waiting_for_input",
-          detail: "The session waits for an answer from the user.",
-        };
-      return { status: "still_working" };
-  }
-};
-
 /** The session tools that agents call: list, read, send, and wait. */
 export type SessionTools = {
   readonly list: (
@@ -214,14 +174,27 @@ export type SessionTools = {
   ) => Effect.Effect<WaitSessionReplyResult, SessionDirectoryError>;
 };
 
+/** What the server gives the sends after a link outage. */
+type SessionSendRecovery = {
+  /** The sessions with a send that has no end yet. */
+  readonly awaitedTargets: (scope: RunnerWorkspaceRef) => AgentMessageTarget[];
+  /** Reads a live change that the outage hid from the event bus. */
+  readonly observeMissed: (envelope: AgentSessionLiveEnvelope) => void;
+};
+
 /** A session ID to look up, and how the error names it when the session is not available. */
 type SessionRequest = { sessionId: string; shown: string };
 
-export const createSessionTools = (deps: SessionToolsDependencies): SessionTools => {
+export const createSessionTools = (
+  deps: SessionToolsDependencies,
+): SessionTools & SessionSendRecovery => {
   const { directory } = deps;
   // The tracker is an internal seam: it follows the live events that the host gives.
   const tracker = createSessionSendTracker();
   deps.liveEvents(tracker.observe);
+  deps.runnerChanges(tracker.retainRunners);
+  /** The sessions that got a send, by `sessionSendTargetKey`. */
+  const targets = new Map<string, AgentMessageTarget>();
 
   /**
    * The session that a tool input names. A link names its own workspace, which can be another one.
@@ -408,11 +381,9 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
                   ),
                 }).map((part) => (part.kind === "text" ? part : part.value));
           const sendId = deps.newSendId();
-          tracker.track(
-            sendId,
-            sessionSendTargetKey(messageTargetRef),
-            startsWithCommand ? sendCommandOf(parts) : null,
-          );
+          const targetKey = sessionSendTargetKey(messageTargetRef);
+          targets.set(targetKey, messageTargetRef);
+          tracker.track(sendId, targetKey, startsWithCommand ? sendCommandOf(parts) : null);
           const result = yield* deps
             .submit({
               ...messageTargetRef,
@@ -465,7 +436,11 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
             field: "sendId",
             message: `Send ${input.sendId} went to another session. Pass the session that odt_send_session_message returned.`,
           });
-        const status = statusOf(send, yield* deps.onTarget(ref, liveSnapshotOf(ref)), queueOf(ref));
+        const status = waitResultOf(
+          send,
+          yield* deps.onTarget(ref, liveSnapshotOf(ref)),
+          queueOf(ref),
+        );
         const remaining = deadline - (yield* Clock.currentTimeMillis);
         if (status.status !== "still_working" || remaining <= 0) return status;
         // The next change of the target or the time limit, whichever comes first.
@@ -479,5 +454,10 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
       }
     });
 
-  return { list, read, send, wait };
+  const awaitedTargets: SessionSendRecovery["awaitedTargets"] = (scope) => {
+    for (const key of targets.keys()) if (!tracker.awaits(key)) targets.delete(key);
+    return [...targets.values()].filter((target) => isInRunnerWorkspace(target, scope));
+  };
+
+  return { list, read, send, wait, awaitedTargets, observeMissed: tracker.observe };
 };

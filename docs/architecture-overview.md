@@ -300,7 +300,7 @@ Managed and external MCP clients use the same bridge. The host alone owns SQLite
 A managed session can start a separate conversation in its checkout on the same runner. The caller supplies a title, an explicit prompt, and a model. Delegation creates no task, workflow step, role, or worktree. A native subagent belongs to its harness.
 
 - The server binds the [subagent tools](external-mcp.md#subagent-tools) to the direct caller. The runner checks the exact target and the [permission binding](runtime-integration-guide.md#delegated-sessions). A child cannot change tasks, artifacts, workflows, or pull requests.
-- The server owns each run until its final outcome. It tracks acceptance, pending input, and child results from ordered live changes. A wait can deliver a result inline. Otherwise the server sends pending results to the direct parent when that parent can accept input.
+- The server owns each run until its final outcome. It tracks acceptance, pending input, and child results from ordered live changes. After a link outage or a restart, it reads the missed changes from [the recovery of the runner](remote-host-protocol.md#session-facts-and-recovery). A wait can deliver a result inline. Otherwise the server sends pending results to the direct parent when that parent can accept input.
 - The [saved links and turn facts](host-database.md#openducktor-subagents) identify conversations across handoffs. The runtime keeps the transcript.
 - The [client projection](agent-orchestrator-module-map.md#openducktor-subagents) joins each run to the parent transcript. Stop cancels work below the selected session. Closing the view leaves work running.
 

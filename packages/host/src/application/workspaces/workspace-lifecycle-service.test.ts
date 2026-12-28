@@ -55,6 +55,7 @@ import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { workspaceRecordFixture } from "../../test-support/workspace-record-fixture";
 import type { WorkspaceCheckoutRecord } from "../../ports/workspace-checkouts-port";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 type TaskStoreDouble = Pick<TaskStorePort, "listTaskIds" | "listAgentSessionsForTasks">;
 
@@ -425,22 +426,23 @@ describe("workspace lifecycle service", () => {
       const config = repoConfig({ repoPath: configuredRepoPath });
       let terminalActivity: "active" | "unknown" | "idle" = "active";
       const releaseSessions = mock(() => Effect.void);
-      const activity = createWorkspaceActivityInspector({
-        runnerId: TEST_RUNNER_ID,
-        agentSessionLiveStateService: {
-          list: () => Effect.succeed([]),
-          releaseSession: () => Effect.void,
-        },
-        terminalService: {
-          inspectWorkspaceActivity: (workspaceId) =>
-            Effect.succeed({
-              activeTerminalIds:
-                workspaceId === "ws" && terminalActivity === "active" ? ["terminal-1"] : [],
-              unknownTerminalIds:
-                workspaceId === "ws" && terminalActivity === "unknown" ? ["terminal-1"] : [],
-            }),
-        },
-      });
+      const activity = serviceOnTestRunner(
+        createWorkspaceActivityInspector({
+          agentSessionLiveStateService: {
+            list: () => Effect.succeed([]),
+            releaseSession: () => Effect.void,
+          },
+          terminalService: {
+            inspectWorkspaceActivity: (workspaceId) =>
+              Effect.succeed({
+                activeTerminalIds:
+                  workspaceId === "ws" && terminalActivity === "active" ? ["terminal-1"] : [],
+                unknownTerminalIds:
+                  workspaceId === "ws" && terminalActivity === "unknown" ? ["terminal-1"] : [],
+              }),
+          },
+        }),
+      );
       const closeWorkspace = mock(() => Effect.succeed(catalog()));
       const removeWorkspaceRegistration = mock(() => Effect.succeed(catalog()));
       const service = createService({

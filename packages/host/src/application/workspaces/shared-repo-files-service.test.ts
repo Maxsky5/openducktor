@@ -28,6 +28,7 @@ import { createTaskBranchClaimsTestDouble } from "../../test-support/task-store-
 import { claimBranchesUnderPrefix } from "../runner-steps/tasks/task-branch-claims";
 import { createSharedRepoFilesService } from "./shared-repo-files-service";
 import { createWorkspaceSettingsService } from "./workspace-settings-service";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 /** A stored version of repository workflow "bug-flow" with its bundled role "triager". */
 const storedBugFlow = {
@@ -84,55 +85,55 @@ const setup = async ({ storesBugFlow = false, trusted = false } = {}) => {
     readValues: createRunnerSettingsTestDouble(checkouts).readValues,
     commitSettings: () => Effect.die(new Error("Shared files commit no runner setting.")),
   });
-  const service = createSharedRepoFilesService({
-    settingsConfig,
-    pathText: { join: (...parts) => path.join(...parts) },
-    runnerId: TEST_RUNNER_ID,
-    checkouts,
-    settings: createWorkspaceSettingsService(
+  const service = serviceOnTestRunner(
+    createSharedRepoFilesService({
       settingsConfig,
-      {
-        runnerId: TEST_RUNNER_ID,
-        checkouts,
-        runnerSettings: runner.runnerSettings,
-        filesystem: createFilesystemPortTestDouble({}),
+      pathText: { join: (...parts) => path.join(...parts) },
+      checkouts,
+      settings: createWorkspaceSettingsService(
+        settingsConfig,
+        {
+          checkouts,
+          runnerSettings: runner.runnerSettings,
+          filesystem: createFilesystemPortTestDouble({}),
+        },
+        () => Effect.die(new Error("unexpected workflow settings read")),
+        repositoryFiles,
+        runner.runtimeProfiles,
+      ),
+      workflows: {
+        settingsOwners: () =>
+          Effect.succeed({
+            latest: storesBugFlow
+              ? [specPlanBuildWorkflow, storedBugFlow.workflow]
+              : [specPlanBuildWorkflow],
+            roles: storesBugFlow ? [...BUILTIN_ROLES, storedBugFlow.role] : [...BUILTIN_ROLES],
+          }),
       },
-      () => Effect.die(new Error("unexpected workflow settings read")),
       repositoryFiles,
-      runner.runtimeProfiles,
-    ),
-    workflows: {
-      settingsOwners: () =>
+      exportLatestVersion: (workflowId) =>
         Effect.succeed({
-          latest: storesBugFlow
-            ? [specPlanBuildWorkflow, storedBugFlow.workflow]
-            : [specPlanBuildWorkflow],
-          roles: storesBugFlow ? [...BUILTIN_ROLES, storedBugFlow.role] : [...BUILTIN_ROLES],
+          fileName: `${workflowId}.workflow.yaml`,
+          text: "formatVersion: 1\n",
+          version: 3,
         }),
-    },
-    repositoryFiles,
-    exportLatestVersion: (workflowId) =>
-      Effect.succeed({
-        fileName: `${workflowId}.workflow.yaml`,
-        text: "formatVersion: 1\n",
-        version: 3,
-      }),
-    exportPublishedVersions: () =>
-      Effect.succeed([
-        { version: 3, text: "formatVersion: 1\n" },
-        { version: 2, text: "formatVersion: 1\n# older\n" },
-      ]),
-    publishLibraryChanged: () => {
-      libraryEvents += 1;
-    },
-    taskStore: {
-      listTaskIds: () => Effect.succeed(["task-1"]),
-    },
-    branchClaims: {
-      ...claimPorts.branchClaims,
-      claimUnderPrefix: (input) => claimBranchesUnderPrefix(claimPorts, input),
-    },
-  });
+      exportPublishedVersions: () =>
+        Effect.succeed([
+          { version: 3, text: "formatVersion: 1\n" },
+          { version: 2, text: "formatVersion: 1\n# older\n" },
+        ]),
+      publishLibraryChanged: () => {
+        libraryEvents += 1;
+      },
+      taskStore: {
+        listTaskIds: () => Effect.succeed(["task-1"]),
+      },
+      branchClaims: {
+        ...claimPorts.branchClaims,
+        claimUnderPrefix: (input) => claimBranchesUnderPrefix(claimPorts, input),
+      },
+    }),
+  );
   return {
     service,
     repoPath,

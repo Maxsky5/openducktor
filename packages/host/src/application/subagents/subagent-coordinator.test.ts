@@ -11,9 +11,10 @@ import {
   transcript,
   request,
 } from "./test-support/coordinator";
+import { runOnTestRunner } from "../../test-support/test-runner";
 
 const fixture = setupSubagentTests();
-const run = Effect.runPromise;
+const run = runOnTestRunner;
 
 test("one receipt starts a separate Claude session before sending a literal prompt and survives restart", async () => {
   const h = await fixture();
@@ -673,9 +674,7 @@ test.each(["title", "model"] as const)(
     const first = await h.start(input);
     if (first.returned !== "started") throw new Error("Missing admission");
     await h.flush();
-    const replay = await Effect.runPromise(
-      Effect.flip(h.host.tools.odt_start_subagent(h.caller, input)),
-    );
+    const replay = await run(Effect.flip(h.host.tools.odt_start_subagent(h.caller, input)));
     expect(replay).toBeInstanceOf(HostValidationError);
     expect(replay.message).toContain("odt_get_subagent");
     expect(replay.message).toContain(first.subagentId);

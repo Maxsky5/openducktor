@@ -76,6 +76,7 @@ import {
   TEST_RUNNER_ID,
   seedTestRunner,
   testRunnersList,
+  testTwoRunnerWorkspace,
   testWorkspaceRecordCheckouts,
 } from "../../../test-support/runner-fixture";
 
@@ -465,6 +466,31 @@ describe("useRepoSessionReadModel", () => {
       });
     } finally {
       await view.unmount();
+      await state.harness.unmount();
+      state.queryClient.clear();
+    }
+  });
+
+  test("a removed runner takes its sessions out of the open workspace", async () => {
+    const state = createState((emit) => emit(createLiveSnapshotEnvelope({ sessions: [] })));
+    const { list, remote, checkouts } = testTwoRunnerWorkspace();
+    state.queryClient.setQueryData(runnerQueryKeys.list, list);
+    state.props.workspace = { ...TEST_WORKSPACE, checkouts };
+    const lost = createAgentSessionFixture({ runnerId: remote.runnerId });
+    try {
+      await state.harness.mount();
+      await state.harness.run(() => state.replaceSession(lost));
+      expect(state.getStoredSession(lost)).not.toBeNull();
+      await state.harness.run(() => {
+        state.queryClient.setQueryData(runnerQueryKeys.list, {
+          ...list,
+          revision: list.revision + 1,
+          runners: list.runners.slice(0, 1),
+        });
+      });
+      await state.harness.waitFor(() => state.getStoredSession(lost) === null);
+      expect(state.getSession()).not.toBeNull();
+    } finally {
       await state.harness.unmount();
       state.queryClient.clear();
     }

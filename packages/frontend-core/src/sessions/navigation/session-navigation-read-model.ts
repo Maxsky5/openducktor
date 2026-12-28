@@ -29,10 +29,13 @@ import {
   type SessionNavigationTarget,
   sessionNavigationTargetKey,
 } from "./session-navigation-target";
-import type {
-  WorkspaceSessionLiveFacts,
-  WorkspaceSessionLiveState,
+import {
+  runnerSessionLiveState,
+  type WorkspaceLiveStates,
+  type WorkspaceSessionLiveFacts,
+  type WorkspaceSessionLiveState,
 } from "../../workspace-activity/workspace-activity-state";
+import { workspaceCheckoutMissingMessage } from "../../workspaces/workspace-runner";
 import {
   isAgentSessionActivityActive,
   isAgentSessionActivityWorking,
@@ -104,7 +107,8 @@ export type SessionNavigationWorkspaceSources = {
   workspaceDraftStartups?: ReadonlyMap<string, WorkspaceDraftStartupNavigationState>;
   /** Active or recently handed-off startup state keyed by saved workspace session ID. */
   workspaceStartupSessions?: ReadonlyMap<string, WorkspaceSessionStartupNavigationState>;
-  live: WorkspaceSessionLiveState;
+  /** Undefined until the activity observer watches the workspace. */
+  live: WorkspaceLiveStates | undefined;
 };
 
 export type SessionNavigationAttentionReason = "question" | "permission" | "blocked";
@@ -287,7 +291,9 @@ export const buildSessionNavigationModel = (
       .filter(isWorkspaceLoading)
       .map((sources) => sources.workspace.workspaceId),
     liveLoadingWorkspaceIds: workspaces
-      .filter((sources) => sources.live.kind === "unknown")
+      .filter(
+        ({ live }) => !live || Array.from(live.values()).some(({ kind }) => kind === "unknown"),
+      )
       .map((sources) => sources.workspace.workspaceId),
     issues: workspaces.flatMap(workspaceIssues),
     taskBlocks: workspaces.flatMap(taskBlockSnapshot),
@@ -360,6 +366,8 @@ const navigationEntry = (
 ): SessionNavigationEntry => ({ key: sessionNavigationTargetKey(target), target, ...entry });
 
 type SessionLiveFacts = {
+  /** The state of the runner that owns the session. */
+  live: WorkspaceSessionLiveState;
   facts: WorkspaceSessionLiveFacts | null;
   /** A fault of the session or of its live subagents. */
   fault: string | null;
@@ -369,11 +377,13 @@ type SessionLiveFacts = {
 
 /** A session fault stays on its entry also when the session has no live facts. */
 export const sessionLiveFactsOf = (
-  live: WorkspaceSessionLiveState,
+  states: WorkspaceLiveStates | undefined,
+  runnerId: string,
   identity: AgentSessionIdentity | null,
 ): SessionLiveFacts => {
+  const live = runnerSessionLiveState(states, runnerId);
   if (!identity || live.kind === "unknown") {
-    return { facts: null, fault: null, statusFailure: null };
+    return { live, facts: null, fault: null, statusFailure: null };
   }
   const key = agentSessionIdentityKey(identity);
   const facts = live.sessions.get(key) ?? null;
@@ -381,6 +391,7 @@ export const sessionLiveFactsOf = (
   const statusFailure =
     facts?.statusUnavailableReason ?? (ownFault?.statusUnavailable ? ownFault.message : null);
   return {
+    live,
     facts,
     fault: facts?.fault ?? ownFault?.message ?? null,
     statusFailure,
@@ -401,10 +412,11 @@ const liveAttention = (
  * A ready stream without the session means that the session is not running. A failed status
  * read of the session makes its status unknown, also when an older snapshot stays.
  */
-const sessionStatus = (
-  live: WorkspaceSessionLiveState,
-  { facts, statusFailure }: SessionLiveFacts,
-): SessionNavigationStatus => {
+const sessionStatus = ({
+  live,
+  facts,
+  statusFailure,
+}: SessionLiveFacts): SessionNavigationStatus => {
   if (live.kind === "unknown") return { kind: "checking" };
   if (live.kind === "unavailable") return { kind: "unavailable", reason: live.reason };
   if (statusFailure !== null) return { kind: "unavailable", reason: statusFailure };
@@ -467,7 +479,7 @@ function childActivity(sources: SessionNavigationWorkspaceSources) {
   for (const chat of owners) {
     if (!chat.used || chat.readOnly) continue;
     const identity = sideChatIdentity(chat);
-    const child = sessionLiveFactsOf(sources.live, identity);
+    const child = sessionLiveFactsOf(sources.live, identity.runnerId, identity);
     const attention = liveAttention(child.facts);
     const signals = signalsFor(chat.parent, identity.runnerId);
     for (const reason of attention) signals.attention.add(reason);
@@ -502,7 +514,7 @@ function childActivity(sources: SessionNavigationWorkspaceSources) {
     const signals = parents.get(key);
     const own = liveAttention(live.facts);
     const attention = signals ? [...new Set([...own, ...signals.attention])] : own;
-    const status = sessionStatus(sources.live, live);
+    const status = sessionStatus(live);
     return {
       attention,
       fault: live.fault ?? signals?.fault ?? null,
@@ -614,9 +626,10 @@ const taskEntries = (
     }
     const blockedRecord = isBlocked
       ? blockedTaskSession(read.data, (record) => {
-          if (live.kind !== "ready") return false;
-          const { facts, statusFailure } = sessionLiveFactsOf(live, toAgentSessionIdentity(record));
+          const own = sessionLiveFactsOf(live, record.runnerId, toAgentSessionIdentity(record));
+          const { facts, statusFailure } = own;
           return (
+            own.live.kind === "ready" &&
             facts !== null &&
             statusFailure === null &&
             isAgentSessionActivityActive(facts.activityState)
@@ -627,7 +640,7 @@ const taskEntries = (
     let needsInput = false;
     for (const record of activeRecords) {
       const identity = toAgentSessionIdentity(record);
-      const liveFacts = sessionLiveFactsOf(live, identity);
+      const liveFacts = sessionLiveFactsOf(live, identity.runnerId, identity);
       const { facts } = liveFacts;
       const key = agentSessionIdentityKey(identity);
       const first = firstMembers.get(key) ?? record;
@@ -712,7 +725,7 @@ const workspaceEntries = (
   const { workspace, live, workspaceStartupSessions } = sources;
   return sources.workspaceSessions.data.flatMap((record): SessionNavigationEntry[] => {
     if (record.archivedAt !== null) return [];
-    const liveFacts = sessionLiveFactsOf(live, workspaceSessionIdentity(record));
+    const liveFacts = sessionLiveFactsOf(live, record.runnerId, workspaceSessionIdentity(record));
     const activity = children("chat:" + record.id, liveFacts);
     const startup = workspaceStartupSessions?.get(record.id);
     const baseStatus = activity.status;
@@ -903,16 +916,25 @@ const workspaceIssues = (
   ...(sources.sideChats ? readIssue(sources.workspace, "side_chats", sources.sideChats) : []),
   ...(sources.snoozes ? readIssue(sources.workspace, "snoozes", sources.snoozes) : []),
   ...(sources.subagents ? readIssue(sources.workspace, "subagents", sources.subagents) : []),
-  ...(sources.live.kind === "unavailable"
-    ? [
-        {
-          workspace: sources.workspace,
-          source: "live_status" as const,
-          message: sources.live.reason,
-        },
-      ]
-    : []),
+  ...liveIssue(sources),
 ];
+
+/** An offline runner shows on its own sessions. It is a list problem only when no runner is online. */
+const liveIssue = ({
+  workspace,
+  live,
+}: SessionNavigationWorkspaceSources): SessionNavigationSourceIssue[] => {
+  const states = Array.from(live?.values() ?? []);
+  const lost = states.filter((state) => state.kind === "unavailable");
+  const failure =
+    lost.find((state) => !state.offline) ?? (lost.length === states.length ? lost[0] : undefined);
+  const message =
+    failure?.reason ??
+    (live && !workspace.checkouts.length
+      ? workspaceCheckoutMissingMessage(workspace.workspaceName)
+      : null);
+  return message === null ? [] : [{ workspace, source: "live_status", message }];
+};
 
 const isWorkspaceLoading = (sources: SessionNavigationWorkspaceSources): boolean =>
   sources.tasks.status === "loading" ||

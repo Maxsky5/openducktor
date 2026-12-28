@@ -105,6 +105,7 @@ export const HOST_READ_COMMAND_NAMES = [
   "workspace_get_keyboard_shortcuts",
   "workspace_list",
   "runners_list",
+  "runner_forget_preview",
   "runner_token_list",
   "workspace_processes_list",
   "workspace_provider_setup_target_branches",

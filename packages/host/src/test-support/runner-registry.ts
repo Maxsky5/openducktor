@@ -1,9 +1,9 @@
 import type { RunnerWorkspaceRef } from "@openducktor/contracts";
-import { Effect, Redacted } from "effect";
+import { Effect } from "effect";
 import { createRunnerRegistry } from "../application/runners/runner-registry";
-import type { RunnerConnection } from "../ports/runner-registry-port";
 import { TEST_RUNNER_ID } from "./runner-id";
-import { unexpectedEffectCall, unexpectedSyncCall } from "./service-test-doubles";
+import { unexpectedEffectCall } from "./service-test-doubles";
+import { createTestRunnerConnection } from "./test-runner";
 
 /** Real registry and link lifetimes for tests that supply live sessions in memory. */
 export const createTestRunnerRegistry = (bindings: RunnerWorkspaceRef[]) => {
@@ -42,24 +42,8 @@ export const createTestRunnerRegistry = (bindings: RunnerWorkspaceRef[]) => {
       revokeToken: unused,
     },
   });
-  for (const { runnerId, kind, appVersion, platform } of registrations) {
-    const connection: RunnerConnection = {
-      authority:
-        kind === "embedded" ? { runnerId, kind } : { runnerId, kind, proof: Redacted.make("test") },
-      instanceId: crypto.randomUUID(),
-      capabilities: [],
-      link: {
-        runner: {
-          runnerId,
-          invoke: unexpectedEffectCall("runner", "invoke"),
-          readError: () => unexpectedSyncCall("runner", "readError"),
-        },
-        relayCommand: unexpectedEffectCall("runner", "relayCommand"),
-        exchange: unexpectedEffectCall("runner", "exchange"),
-        awaitJournalApplied: unexpectedEffectCall("runner", "awaitJournalApplied"),
-      },
-      close: () => {},
-    };
+  for (const { runnerId, appVersion, platform } of registrations) {
+    const connection = createTestRunnerConnection(runnerId);
     Effect.runSync(runners.attach(connection, { appVersion, platform }));
     Effect.runSync(runners.setStatus(connection, "online"));
   }

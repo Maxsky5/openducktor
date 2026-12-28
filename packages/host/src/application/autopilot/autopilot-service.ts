@@ -404,6 +404,13 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
           deps.publish({ type: "autopilot_settings_saved" });
       }),
     observe,
+    /** Drops the outcomes whose session went with a removed runner. */
+    forgetRunner: (runnerId: string): void => {
+      for (const held of outcomes.values())
+        for (const [key, { outcome }] of held)
+          if (outcome.kind !== "skipped" && outcome.launch?.session?.runnerId === runnerId)
+            held.delete(key);
+    },
     readState: ({ workspaceId }: AutopilotStateReadInput): AutopilotState => ({
       outcomes: [...(outcomes.get(workspaceId)?.values() ?? [])]
         .map(({ outcome }) => outcome)

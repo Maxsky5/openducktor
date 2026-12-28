@@ -3,7 +3,6 @@ import { createTaskRunnerAccess } from "../../../application/tasks/sync/task-syn
 import type { NodeServerCoreInput } from "./node-server-core-types";
 import { createQueueReleaseCheck } from "../../../application/agent-sessions/queue-release-check";
 import {
-  checkoutCandidates,
   CurrentRunner,
   selectedRunner,
   withRunner,
@@ -11,13 +10,12 @@ import {
   type RunOnRunner,
 } from "../../../ports/runner-registry-port";
 import { createNodeRunnerRecovery } from "./node-runner-recovery";
+import { createNodeRunnerRemoval } from "./node-runner-removal";
+import { RUNNER_SUBAGENTS_CAPABILITY } from "@openducktor/contracts/runner-link";
 import {
-  RUNNER_SUBAGENTS_CAPABILITY,
-  RUNNER_PLACEMENT,
-  RUNNER_DURABLE_JOURNAL,
-} from "@openducktor/contracts/runner-link";
-import { runnerFailure } from "../../../application/runners/runner-failure";
-import { createAutopilotRunner } from "../../../application/autopilot/autopilot-runner";
+  createAutopilotLaunch,
+  createAutopilotRunner,
+} from "../../../application/autopilot/autopilot-runner";
 import { Effect } from "effect";
 import { readServerModelPreferences } from "../../../application/runtimes/runtime-model-selection";
 import { createSqliteRuntimeProfileSessions } from "../../../adapters/sqlite/sqlite-runtime-profile-sessions";
@@ -91,7 +89,7 @@ const buildNodeServerCore = (
   embedded?: RunnerConnection,
 ) => {
   const { runner: runnerPorts, taskWorkflows, workspaceWorkflows, configDir } = ports;
-  const { runnerId, rolePolicies, sessionFacts, git, filesystem, worktreeFiles } = runnerPorts;
+  const { rolePolicies, sessionFacts, git, filesystem, worktreeFiles } = runnerPorts;
   const { sessionMcp, checkoutReads, worktreeStart, sessionWorktrees, taskCleanup } = runnerPorts;
   const { azureDevOpsConnection, gitlab } = gitProviders;
   const live = withServerMessageQueues(
@@ -128,7 +126,6 @@ const buildNodeServerCore = (
     },
   );
   const profileSessions = createSqliteRuntimeProfileSessions({
-    runnerId,
     hostDatabase: ports.taskDatabase,
   });
   const setup = createNodeWorkspaceProviderSetup(
@@ -151,7 +148,6 @@ const buildNodeServerCore = (
   });
   const { taskStore } = assets;
   const runtimeSettings = createHostRuntimeSettingsService({
-    runnerId,
     settingsChanges: runnerPorts.runtimeHost.settingsChanges,
     settingsService: workspaceSettingsService,
     profileSessions,
@@ -234,7 +230,6 @@ const buildNodeServerCore = (
       inspect: runnerPorts.inspectPlacement,
       notify: (target) => ports.peers.notify({ type: "placement", ...target }),
     },
-    runnerId,
     taskBranchClaims: runnerPorts.taskBranchClaims,
     checkoutSettings,
     naming,
@@ -317,7 +312,10 @@ const buildNodeServerCore = (
   );
   const { taskService, taskSyncService, agentSessionCommandService } = taskSessions;
   const { subagents, drainSubagentWrites } = createNodeSubagents({
-    onRunner,
+    // A recovery reports results and questions before the runner is online. Their background work
+    // waits for its end, because nothing starts that work again.
+    onRunner: (runnerId, work) =>
+      ports.runners.awaitRecovery(runnerId).pipe(Effect.andThen(onRunner(runnerId, work))),
     runner: runnerPorts,
     taskSessions,
     assets,
@@ -373,7 +371,7 @@ const buildNodeServerCore = (
     workspaceSessions: workspaceSessions.store,
     sideChats: assets.sideChats,
     live: runnerPorts.live,
-    checkouts: (workspaceId) => checkoutCandidates(ports.runners.registry, workspaceId),
+    registry: ports.runners.registry,
     settingsConfig,
     eventBus,
     notifications: notificationService,
@@ -387,24 +385,15 @@ const buildNodeServerCore = (
     onBackgroundFailure,
     tasks: taskService,
     mutations: taskSyncService,
-    workflowLaunch: {
-      launch: (request) =>
-        ports.runners.registry
-          .resolve(request, RUNNER_DURABLE_JOURNAL)
-          .pipe(
-            Effect.flatMap((connection) =>
-              connection.capabilities.includes(RUNNER_PLACEMENT)
-                ? withRunner(connection, taskSessions.workflowLaunchService.launch(request))
-                : Effect.fail(runnerFailure(request.runnerId, "function_unavailable")),
-            ),
-          ),
-    },
+    workflowLaunch: createAutopilotLaunch(
+      ports.runners.registry,
+      taskSessions.workflowLaunchService,
+    ),
   });
   const workspaceChats = createNodeWorkspaceSessionServices({
     queries: taskSessions.agentRuntimeQueries,
     readModelPreferences,
     subagents,
-    runnerId,
     naming,
     terminalService: terminals,
     browserTabs,
@@ -440,15 +429,26 @@ const buildNodeServerCore = (
     runnerPorts.live.revokeStaleWorkStarts,
     subagents.withDescendants,
   );
-  const { change, reconcileStarts, recover } = createNodeRunnerRecovery({
+  const shared = {
     ports,
-    live,
-    taskSessions,
     settingsConfig,
+    taskSessions,
     messageDelivery,
-    lifecycleLogger,
-    onBackgroundFailure,
     eventBus,
+    onBackgroundFailure,
+  };
+  const runnerRemoval = createNodeRunnerRemoval({
+    ...shared,
+    subagents,
+    notificationService,
+    sessionSnoozes,
+    autopilot,
+  });
+  const { change, reconcileStarts, recover } = createNodeRunnerRecovery({
+    ...shared,
+    runnerRemoval,
+    live,
+    lifecycleLogger,
     observeWorkflowWorkspace,
   });
   const server = createNodeServerRouter(
@@ -474,6 +474,7 @@ const buildNodeServerCore = (
       autopilot,
       runtimeDefinitionsService,
       runtimeSettings,
+      runnerRemoval,
       eventBus,
       logFailure,
     },

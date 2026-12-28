@@ -10,6 +10,7 @@ import {
 import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
 import {
   testRunnersList,
+  testTwoRunnerWorkspace,
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckouts,
 } from "../test-support/runner-fixture";
@@ -113,7 +114,7 @@ const createHarness = ({
           workspaceName: workspaceId,
           checkouts: testWorkspaceRecordCheckouts(),
         })),
-        testRunnersList().runners,
+        testRunnersList(),
       ),
     emit: (workspaceId, envelope) => {
       for (const listener of listeners.get(workspaceId) ?? []) listener(envelope);
@@ -295,7 +296,10 @@ describe("createWorkspaceActivityObserver", () => {
   test("reports per-root live facts and keeps known facts while observation is unavailable", async () => {
     const harness = createHarness();
     const alphaLive = () =>
-      harness.observer.getSessionLiveSnapshot().statesByWorkspaceId.get("alpha");
+      harness.observer
+        .getSessionLiveSnapshot()
+        .statesByWorkspaceId.get("alpha")
+        ?.get(TEST_RUNNER_ID);
     harness.open("alpha");
     expect(alphaLive()).toEqual({ kind: "unknown" });
 
@@ -387,7 +391,7 @@ describe("createWorkspaceActivityObserver", () => {
     harness.emit("alpha", { type: "session_upsert", session: { ...running, activity: "idle" } });
     const idle = harness.observer.getSessionLiveSnapshot();
     expect(idle).not.toBe(first);
-    const alpha = idle.statesByWorkspaceId.get("alpha");
+    const alpha = idle.statesByWorkspaceId.get("alpha")?.get(TEST_RUNNER_ID);
     const rootKey = agentSessionIdentityKey(running.ref);
     expect(alpha?.kind === "ready" ? alpha.sessions.get(rootKey)?.activityState : null).toBe(
       "idle",
@@ -602,7 +606,7 @@ describe("createWorkspaceActivityObserver", () => {
     const harness = createHarness();
     harness.observer.syncWorkspaces(
       [{ workspaceId: "alpha", workspaceName: "Alpha", checkouts: [] }],
-      testRunnersList().runners,
+      testRunnersList(),
     );
     await harness.settle();
 
@@ -613,6 +617,83 @@ describe("createWorkspaceActivityObserver", () => {
     });
     harness.observer.dispose();
     expect(harness.stopped).toEqual([]);
+  });
+
+  test("keeps the state of each runner while another one connects, restarts, or fails", async () => {
+    const { list, remote, checkouts } = testTwoRunnerWorkspace();
+    const streams = new Map<string, (envelope: AgentSessionLiveEnvelope) => void>();
+    const observer = createWorkspaceActivityObserver({
+      observe: ({ runnerId }, listener) => {
+        streams.set(runnerId, listener);
+        return () => streams.delete(runnerId);
+      },
+      archivedSessions: {
+        load: async () => {},
+        read: () => ({ status: "ready", keys: new Set() }),
+        subscribe: () => () => {},
+      },
+    });
+    const show = (status: "online" | "offline", instanceId: string | null) => {
+      const runners = list.runners.map((runner) =>
+        runner.runnerId === remote.runnerId ? { ...runner, status, instanceId } : runner,
+      );
+      observer.syncWorkspaces([{ workspaceId: "alpha", workspaceName: "Alpha", checkouts }], {
+        ...list,
+        runners,
+      });
+    };
+    const read = () => {
+      const states = observer.getSessionLiveSnapshot().statesByWorkspaceId.get("alpha")!;
+      return { own: states.get(TEST_RUNNER_ID), other: states.get(remote.runnerId) };
+    };
+    const running = snapshot("/alpha", "here", { activity: "running" });
+    const scope = { workspaceId: "alpha", runnerId: remote.runnerId };
+    const asking = snapshot("/alpha", "there", {
+      ref: { ...running.ref, runnerId: remote.runnerId, externalSessionId: "there" },
+      pendingQuestions: [{ requestId: "question", questions: [] }],
+    });
+    const active = { kind: "ready", active: true, inputRequired: false, error: false } as const;
+
+    observer.syncWorkspaces(
+      [{ workspaceId: "alpha", workspaceName: "Alpha", checkouts }],
+      undefined,
+    );
+    expect(read()).toEqual({ own: { kind: "unknown" }, other: { kind: "unknown" } });
+
+    const offlineReason = "Runner offline. Reconnect Studio to continue.";
+    show("offline", null);
+    streams.get(TEST_RUNNER_ID)!(
+      createLiveSnapshotEnvelope({ workspaceId: "alpha", sessions: [running] }),
+    );
+    const { own, other } = read();
+    expect(own?.kind).toBe("ready");
+    expect(other).toMatchObject({ kind: "unavailable", reason: offlineReason, offline: true });
+    expect(observer.getWorkspaceActivity("alpha")).toEqual({
+      ...active,
+      statusUnavailableReason: null,
+    });
+
+    for (const instanceId of ["first", "second"]) {
+      show("online", instanceId);
+      expect(read().own).toBe(own!);
+      expect(read().other).toEqual({ kind: "unknown" });
+      expect(observer.getWorkspaceActivity("alpha")).toMatchObject(active);
+      streams.get(remote.runnerId)!(createLiveSnapshotEnvelope({ ...scope, sessions: [asking] }));
+      expect(read().other).toMatchObject({ kind: "ready" });
+      expect(observer.getWorkspaceActivity("alpha")).toMatchObject({
+        active: true,
+        inputRequired: true,
+      });
+    }
+
+    streams.get(remote.runnerId)!({ type: "fault", ...scope, message: "stream closed" });
+    expect(read().own).toBe(own!);
+    expect(read().other).toMatchObject({ kind: "unavailable", reason: "stream closed" });
+    expect(observer.getWorkspaceActivity("alpha")).toMatchObject({
+      ...active,
+      statusUnavailableReason: "stream closed",
+    });
+    observer.dispose();
   });
 
   test("observes again after dispose, because StrictMode remounts the same observer", async () => {

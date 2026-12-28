@@ -25,8 +25,9 @@ import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { assignmentOf, createTaskWorkflowVersionCache } from "../tasks/task-workflows";
 import { withRepositoryWorkflows } from "./repository-workflow-catalog";
 import { exportWorkflowFile } from "./workflow-file-codec";
+import { runOnTestRunner } from "../../test-support/test-runner";
 
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
+const run = runOnTestRunner;
 
 let checkout: string;
 let harness: SqliteTaskStoreTestHarness;
@@ -56,7 +57,6 @@ beforeEach(async () => {
       settingsConfig: {
         readRepoConfig: () => Effect.succeed(config),
       },
-      runnerId: TEST_RUNNER_ID,
       checkouts: {
         read: () =>
           Effect.succeed({ workspaceId: "repo", repoPath: checkout, worktreeBasePath: null }),
@@ -118,6 +118,12 @@ describe("withRepositoryWorkflows", () => {
       (await run(workflows.newTaskWorkflow(harness.scope, workflowId(), await reviewed())))
         .definition.label,
     ).toBe("Modified");
+  });
+  test("a context read without a runner offers only the host workflows", async () => {
+    await writeWorkflow("Design flow");
+    const context = await Effect.runPromise(workflows.context(harness.scope));
+    expect(context.newTaskWorkflows.map(({ id }) => id)).toEqual(["openducktor-spec-plan-build"]);
+    expect(context.repositoryIssues).toBeUndefined();
   });
   test("a trusted checkout offers its workflow files after the host workflows", async () => {
     await writeWorkflow("Design flow");

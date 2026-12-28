@@ -14,7 +14,9 @@ type SnoozeChange = Pick<
   "workspaceId" | "chat" | "snooze" | "timedWake"
 >;
 const { sessionQueryOptions, retainUpdate } = createSessionListQueries<SnoozeChange>();
-const snoozesKey = ({ workspaceId }: WorkspaceRef) => ["session-snoozes", workspaceId] as const;
+export const sessionSnoozeQueryKeys = { all: ["session-snoozes"] as const };
+const snoozesKey = ({ workspaceId }: WorkspaceRef) =>
+  [...sessionSnoozeQueryKeys.all, workspaceId] as const;
 
 function applyChange(snoozes: SessionSnooze[], { chat, snooze }: SnoozeChange) {
   const key = agentChatKey(chat);

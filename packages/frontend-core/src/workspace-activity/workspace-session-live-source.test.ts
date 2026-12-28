@@ -60,13 +60,13 @@ test.each([false, true])(
       },
     ];
     const received: AgentSessionLiveEnvelope[] = [];
-    observer.syncWorkspaces(workspaces, testRunnersList().runners);
+    observer.syncWorkspaces(workspaces, testRunnersList());
     observer.dispose();
     // Controllers remount before the activity provider starts its replacement observation.
     const subscription = source.observeAgentSessionLive(input, (envelope) =>
       received.push(envelope),
     );
-    observer.syncWorkspaces(workspaces, testRunnersList().runners);
+    observer.syncWorkspaces(workspaces, testRunnersList());
     try {
       const unsubscribe = await subscription;
       pending.resolve();
@@ -78,7 +78,7 @@ test.each([false, true])(
       expect(received.map((envelope) => envelope.type === "snapshot" && envelope.sequence)).toEqual(
         [1, 2],
       );
-      expect(observer.getWorkspaceProjection("workspace")?.hasSnapshot).toBe(true);
+      expect(observer.getProjection(input)?.hasSnapshot).toBe(true);
       expect(transports[0]!.stop).toHaveBeenCalledTimes(1);
       expect(transports[1]!.stop).not.toHaveBeenCalled();
       unsubscribe();
@@ -89,6 +89,97 @@ test.each([false, true])(
     expect(transports[1]!.stop).toHaveBeenCalledTimes(1);
   },
 );
+
+const createReplaceableSource = () => {
+  const transports: Array<{
+    emit: (envelope: AgentSessionLiveEnvelope) => void;
+    opened: ReturnType<typeof Promise.withResolvers<void>>;
+  }> = [];
+  const reads: Array<ReturnType<typeof Promise.withResolvers<AgentSessionLiveSnapshotEnvelope>>> =
+    [];
+  const source = createWorkspaceSessionLiveSource(
+    async (_input, emit) => {
+      const opened = Promise.withResolvers<void>();
+      transports.push({ emit, opened });
+      await opened.promise;
+      return () => {};
+    },
+    () => {
+      const read = Promise.withResolvers<AgentSessionLiveSnapshotEnvelope>();
+      reads.push(read);
+      return read.promise;
+    },
+  );
+  return { source, transports, reads };
+};
+
+test("moves attached and pending controllers to the connection that replaces theirs", async () => {
+  const { source, transports, reads } = createReplaceableSource();
+  const snapshotAt = (sequence: number) =>
+    createLiveSnapshotEnvelope({
+      ...input,
+      sequence,
+      sessions: [],
+      isConnectionSnapshot: true,
+    });
+  const change = (sequence: number): AgentSessionLiveEnvelope => ({
+    type: "session_removed",
+    ref: sessionRef,
+    sequence,
+  });
+  const release = source.observeWorkspace(input, () => {});
+  const attached: AgentSessionLiveEnvelope[] = [];
+  const pending: AgentSessionLiveEnvelope[] = [];
+  const attaching = source.observeAgentSessionLive(input, (envelope) => attached.push(envelope));
+  transports[0]!.emit(snapshotAt(100));
+  transports[0]!.opened.resolve();
+  const stopAttached = await attaching;
+  const attachment = source.observeAgentSessionLive(input, (envelope) => pending.push(envelope));
+  while (reads.length === 0) await Promise.resolve();
+  transports[0]!.emit(change(101));
+
+  release();
+  const releaseReplacement = source.observeWorkspace(input, () => {});
+  transports[0]!.emit(change(102));
+  reads[0]!.resolve(snapshotAt(103));
+  transports[1]!.emit(snapshotAt(1));
+  transports[1]!.emit(change(2));
+  transports[1]!.opened.resolve();
+  const stopPending = await attachment;
+
+  // Only the attached controller can miss changes between its state and the new snapshot.
+  expect(attached).toEqual([
+    snapshotAt(100),
+    change(101),
+    { ...snapshotAt(1), historyReplayGap: true },
+    change(2),
+  ]);
+  expect(pending).toEqual([snapshotAt(1), change(2)]);
+  expect(reads).toHaveLength(1);
+  stopAttached();
+  stopPending();
+  releaseReplacement();
+});
+
+test("reports the failure of a replacement to its controllers without a new attempt", async () => {
+  const { source, transports, reads } = createReplaceableSource();
+  const release = source.observeWorkspace(input, () => {});
+  transports[0]!.opened.resolve();
+  const received: AgentSessionLiveEnvelope[] = [];
+  const attachment = source
+    .observeAgentSessionLive(input, (envelope) => received.push(envelope))
+    .catch((cause: unknown) => cause);
+  while (reads.length === 0) await Promise.resolve();
+  release();
+  const releaseReplacement = source.observeWorkspace(input, () => {});
+  transports[1]!.opened.reject(new Error("Runner offline"));
+  await transports[1]!.opened.promise.catch(() => {});
+  reads[0]!.reject(new Error("The old host stopped"));
+  expect(await attachment).toMatchObject({ message: "Runner offline" });
+  expect(received).toMatchObject([{ type: "fault", message: "Runner offline" }]);
+  expect(transports).toHaveLength(2);
+  releaseReplacement();
+});
 
 test("installs recovery snapshots after a host sequence reset and keeps later changes", async () => {
   let emit!: (envelope: AgentSessionLiveEnvelope) => void;

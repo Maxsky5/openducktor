@@ -102,7 +102,11 @@ const checkedConnection = (
     )
       return yield* runnerFailure(runnerId, "function_unavailable");
     // Creation and confirmation precede the binding. The setup service checks the canonical folder.
-    const unbound = command === "checkouts.create" || command === "checkouts.clone";
+    // A machine that the server forgot can keep the checkout of a binding that is gone.
+    const unbound =
+      command === "checkouts.create" ||
+      command === "checkouts.clone" ||
+      command === "checkouts.forget";
     if (unbound || !scope.workspaceIds.size) yield* registry.check(connection);
     else
       for (const workspaceId of scope.workspaceIds) yield* registry.check(connection, workspaceId);

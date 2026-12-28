@@ -14,6 +14,7 @@ import type {
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import { type PropsWithChildren, useSyncExternalStore, act } from "react";
+import { flushSync } from "react-dom";
 import type { ClientConnection } from "../../connection/client-connection";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import { createOpenCodeAgentEngineTestAdapter } from "../../sessions/agent-orchestrator/handlers/opencode-agent-engine.test-support";
@@ -264,6 +265,117 @@ test("a new runner instance can confirm startup at a lower live sequence without
     await state.dispose();
   }
 });
+
+test.each([
+  ["the activity provider first", false, "during"],
+  ["the session controller first, with its read still open", true, "after"],
+  ["the session controller first, with its read done", true, "during"],
+] as const)(
+  "a restarted host serves its sessions again when the new runner reaches %s",
+  async (_order, controllerFirst, readEnds) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    seedTestRunner(client);
+    const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "a" };
+    const streams = createLiveSessionStreams();
+    let tokens = 40;
+    let sequence = 40;
+    let read = Promise.resolve();
+    const current = () =>
+      createLiveSnapshotEnvelope({
+        ...scope,
+        sequence,
+        isConnectionSnapshot: true,
+        sessions: [{ ...live("/a"), contextUsage: { totalTokens: tokens } }],
+      });
+    const connection = createTestClientConnection({
+      queryClient: client,
+      host: createTestHostConnection({
+        observeAgentSessionLive: async (input, listener) => {
+          const stop = await streams.observe(input, listener);
+          listener(current());
+          return stop;
+        },
+        client: {
+          tasksList: async () => [],
+          workspaceSessionListActive: async () => [record("/a")],
+          agentSessionLiveAttach: async () => {
+            await read;
+            return current();
+          },
+          workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
+        },
+      }),
+    });
+    const scopeValue: WorkspaceScopeContextValue = {
+      workspaces: [workspaceA],
+      activeWorkspace: workspaceA,
+    };
+    const state = createHookHarness(
+      () => {
+        const store = useAgentSessionsContext();
+        return {
+          readModel: useAgentSessionReadModelStateContext(),
+          session: useSyncExternalStore(store.subscribe, () =>
+            store.getSessionSnapshot(live("/a").ref),
+          ),
+        };
+      },
+      undefined,
+      { wrapper: createProviders(connection, () => scopeValue) },
+    );
+    const isCurrent = (totalTokens: number) => {
+      const { readModel, session } = state.getLatest();
+      return (
+        readModel.runnerLoadStates?.get(TEST_RUNNER_ID)?.kind === "ready" &&
+        session?.contextUsage?.totalTokens === totalTokens
+      );
+    };
+    try {
+      await state.mount();
+      await state.waitFor(() => isCurrent(40));
+      const earlier = streams.current(scope)!;
+      const replacement = testRunnersList();
+      replacement.runners[0]!.instanceId = "restarted";
+      replacement.revision += 1;
+      tokens = 1;
+      sequence = 1;
+      const openRead = Promise.withResolvers<void>();
+      if (readEnds === "after") read = openRead.promise;
+      await state.run(async () => {
+        client.setQueryData(runnerQueryKeys.list, replacement);
+        // TanStack Query notifies its readers in the next task. A controller that renders before
+        // that for another reason already reads the new list, so it attaches before the provider.
+        if (controllerFirst)
+          flushSync(() =>
+            earlier.emit({
+              type: "fault",
+              ...scope,
+              ref: live("/a").ref,
+              message: "The runtime lost this session.",
+            }),
+          );
+        expect(streams.active.has(earlier)).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      await state.waitFor(() => !streams.active.has(earlier) && !!streams.current(scope));
+      openRead.resolve();
+      await state.waitFor(() => isCurrent(1));
+      const latest = streams.current(scope)!;
+      await state.run(() =>
+        latest.emit({
+          type: "session_upsert",
+          session: { ...live("/a"), contextUsage: { totalTokens: 2 } },
+          sequence: 2,
+        }),
+      );
+      expect(isCurrent(2)).toBe(true);
+      expect(streams.active.size).toBe(1);
+    } finally {
+      await state.unmount();
+      await connection.dispose();
+    }
+  },
+);
 
 test("an unresolved live-stream failure wins over a workspace task-list failure", async () => {
   const client = new QueryClient({

@@ -35,13 +35,17 @@ export const checkTaskPlacement = (
   return Effect.void;
 };
 
-type PlacementWork = <A>(
-  target: TaskPlacement,
-  work: Effect.Effect<A, TaskServiceError>,
-) => Effect.Effect<A, TaskServiceError>;
+type PlacedWork<A> = {
+  value: A;
+  /** Undoes the assignment that this work made, after its worktree is gone. */
+  release: Effect.Effect<void, TaskServiceError>;
+};
 
 export type TaskPlacementCoordinator = {
-  prepare: PlacementWork;
+  prepare<A>(
+    target: TaskPlacement,
+    work: Effect.Effect<A, TaskServiceError>,
+  ): Effect.Effect<PlacedWork<A>, TaskServiceError>;
   /** A reset already holds the workspace mutation gate. Keep the start guard until cleanup ends. */
   reconcileForReset(target: TaskPlacement): Effect.Effect<void, TaskServiceError, Scope.Scope>;
   reconcile(target: TaskPlacement): Effect.Effect<void, TaskServiceError>;
@@ -55,7 +59,7 @@ export const createTaskPlacement = ({
   inspect,
   notify,
 }: {
-  store: Pick<TaskStorePort, "reserveTaskRunner" | "settleTaskRunner">;
+  store: Pick<TaskStorePort, "reserveTaskRunner" | "settleTaskRunner" | "releaseTaskRunner">;
   tryGuard: TryGuard;
   sync: Pick<TaskSyncService, "runMutation" | "publishTasksUpdated">;
   inspect(
@@ -90,6 +94,10 @@ export const createTaskPlacement = ({
     store
       .settleTaskRunner(target, state)
       .pipe(Effect.flatMap((updated) => (updated ? changed(target, publishUpdate) : Effect.void)));
+  const release = (target: TaskPlacement) =>
+    store
+      .releaseTaskRunner(target)
+      .pipe(Effect.flatMap((released) => (released ? changed(target) : Effect.void)));
   const reconcile = (target: TaskPlacement, publishUpdate = publish) =>
     Effect.gen(function* () {
       const { state } = yield* inspect(target).pipe(
@@ -117,7 +125,8 @@ export const createTaskPlacement = ({
         Effect.uninterruptibleMask((restore) =>
           Effect.gen(function* () {
             yield* requireGuard(target);
-            if ((yield* store.reserveTaskRunner(target)) === "owned") return yield* restore(work);
+            if ((yield* store.reserveTaskRunner(target)) === "owned")
+              return { value: yield* restore(work), release: Effect.void };
             const announced = yield* Effect.exit(changed(target));
             if (Exit.isFailure(announced)) {
               yield* settle(target, "absent");
@@ -126,7 +135,7 @@ export const createTaskPlacement = ({
             const result = yield* Effect.exit(restore(work));
             if (Exit.isSuccess(result)) {
               yield* settle(target, "prepared");
-              return result.value;
+              return { value: result.value, release: release(target) };
             }
             // A disconnect does not prove that the runner rolled back. Only that runner can release the reservation.
             const failure = Cause.findErrorOption(result.cause);

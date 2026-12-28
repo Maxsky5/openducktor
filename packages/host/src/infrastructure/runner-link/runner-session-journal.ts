@@ -38,6 +38,8 @@ export const createStartupSessionJournal = (
 type Delivery = {
   sendFrame(frame: Uint8Array): void;
   fail(error: HostError): void;
+  /** Runs once, when the server committed every fact that the journal held at the attach. */
+  replayed?: (() => void) | undefined;
   /** Another embedded process can acknowledge and prune a prefix of this same store. */
   sharedCursor?: (() => Effect.Effect<number, HostError>) | undefined;
 };
@@ -140,6 +142,13 @@ export const createRunnerSessionJournal = (store: JournalStorePort) => {
         const link: ActiveDelivery = { ...connection, sent: appliedCursor, acked: appliedCursor };
         delivery = link;
         schedule(link);
+        let caughtUp = false;
+        const checkReplay = () => {
+          if (caughtUp || link.acked < last) return;
+          caughtUp = true;
+          link.replayed?.();
+        };
+        checkReplay();
         return {
           close: () => {
             if (delivery === link) {
@@ -157,6 +166,7 @@ export const createRunnerSessionJournal = (store: JournalStorePort) => {
                   );
                 yield* store.prune(cursor);
                 link.acked = cursor;
+                checkReplay();
                 yield* pump(link);
                 if (sealed && link.acked === link.sent) drained?.();
               }),

@@ -37,6 +37,7 @@ import {
   type MachineWorktreeFilePort,
 } from "./test-support/task-workflow-harness";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 const createCleanupWorktreeFiles = (calls: unknown[]): MachineWorktreeFilePort =>
   ({
@@ -177,31 +178,32 @@ describe("createTaskService task mutations and reset", () => {
           ],
         },
       });
-      const taskActivityGuard = createRuntimeTaskActivityGuard({
-        runnerId: TEST_RUNNER_ID,
-        hasUnresolvedTaskHandoff: ({ workspaceId, taskId }) =>
-          unresolved && workspaceId === ref.workspaceId && taskId === ref.taskId,
-        readSessionRootRefs: () => Effect.succeed([]),
-        sessionService: {
-          list: () => Effect.succeed([]),
-          releaseSession: () => Effect.void,
-          stopSession: () => Effect.void,
-        },
-        runtimeRegistry: createRuntimeRegistryPort({
-          probeSessionStatus: ({ externalSessionId }) =>
-            Effect.sync(() => {
-              probes.push(externalSessionId);
-              return {
-                supported: true,
-                hasLiveSession: externalSessionId === destination.externalSessionId,
-              };
-            }),
-          stopSession: ({ externalSessionId }) =>
-            Effect.sync(() => {
-              cleanup.push(`stop ${externalSessionId}`);
-            }),
+      const taskActivityGuard = serviceOnTestRunner(
+        createRuntimeTaskActivityGuard({
+          hasUnresolvedTaskHandoff: ({ workspaceId, taskId }) =>
+            unresolved && workspaceId === ref.workspaceId && taskId === ref.taskId,
+          readSessionRootRefs: () => Effect.succeed([]),
+          sessionService: {
+            list: () => Effect.succeed([]),
+            releaseSession: () => Effect.void,
+            stopSession: () => Effect.void,
+          },
+          runtimeRegistry: createRuntimeRegistryPort({
+            probeSessionStatus: ({ externalSessionId }) =>
+              Effect.sync(() => {
+                probes.push(externalSessionId);
+                return {
+                  supported: true,
+                  hasLiveSession: externalSessionId === destination.externalSessionId,
+                };
+              }),
+            stopSession: ({ externalSessionId }) =>
+              Effect.sync(() => {
+                cleanup.push(`stop ${externalSessionId}`);
+              }),
+          }),
         }),
-      });
+      );
       const service = createTaskService({
         ...createCleanupTaskServiceInput(taskStore),
         settingsConfig,
@@ -377,7 +379,6 @@ describe("createTaskService task mutations and reset", () => {
         taskGit: runner.taskGit,
         checkoutReads: runner.checkoutReads,
         worktreeStart: runner.worktreeStart,
-        runnerId: TEST_RUNNER_ID,
         completionState,
         taskSessionLifecycleCoordinator:
           createTaskSessionLifecycleCoordinator(createWorktreeGates()),

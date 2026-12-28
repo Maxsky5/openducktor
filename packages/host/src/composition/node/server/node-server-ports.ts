@@ -104,7 +104,6 @@ export const createNodeServerPorts = (
       settingsConfig,
       workspaceWorkflows: withRepositoryWorkflows(workspaceWorkflowStore, {
         settingsConfig,
-        runnerId: runner.runnerId,
         checkouts: runner.checkouts,
         repositoryFiles: runner.repositoryFiles,
       }),

@@ -58,6 +58,7 @@ import {
   reconcileAcceptedOutcome,
 } from "./agent-message-send-outcome";
 import type { AgentSessionSendContent } from "./agent-session-operation-policy";
+import type { SubagentMessageDelivery } from "./subagent-message-delivery";
 
 export type AgentMessageDeliveryDependencies = {
   readonly submissionFingerprint: (input: AgentMessageSubmitInput) => string;
@@ -142,19 +143,10 @@ export type AgentMessageDeliveryService = {
   readonly holdRunner: (runnerId: string) => void;
   readonly evict: (cleared: ClearedQueues) => void;
   readonly evictWorkspace: (workspaceId: string) => void;
+  /** Drops the queues of a removed runner. Their files stay on its machine. */
+  readonly evictRunner: (runnerId: string) => void;
   /** A stop keeps the queue, but delivery waits until the user resumes it. */
   readonly pauseForStop: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
-};
-
-export type SubagentMessageDelivery = {
-  readonly sendNotice: (
-    input: AgentSessionControlSendInput,
-    options: SessionLaunchSendOptions,
-  ) => ReturnType<typeof sendOutcome>;
-  readonly canSteerNotice: (ref: AgentSessionLiveRef) => Effect.Effect<boolean, HostError>;
-  readonly noticePaused: (ref: AgentSessionLiveRef) => boolean;
-  readonly releaseQueue: (ref: AgentSessionLiveRef) => void;
-  readonly cancelQueue: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
 };
 
 export const createAgentMessageDeliveryService = (
@@ -461,6 +453,7 @@ export const createAgentMessageDeliveryService = (
     },
     evictWorkspace: (workspaceId) =>
       evictMatching((target) => target.sessionScope.workspaceId === workspaceId),
+    evictRunner: (runnerId) => evictMatching((target) => target.runnerId === runnerId),
     observeChanges: (envelopes, journaled = false) =>
       Effect.gen(function* () {
         const ready = new Set<MessageQueue>();

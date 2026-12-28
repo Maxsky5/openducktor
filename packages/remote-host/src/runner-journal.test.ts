@@ -104,3 +104,49 @@ test("a failed cursor write rolls back acceptance and queue removal until the sa
     await run(local.dispose());
   }
 }, 15000);
+
+// The runner reconnects over a real socket after its backoff interval.
+test("clients see why a replay stopped, also while the runner is offline, until a repair", async () => {
+  const { root, server, controller, configuration, enable, wait, connect, takeFailure } =
+    await createRunnerFixture();
+  const { runnerId } = await connect("alpha");
+  const workingDirectory = await createCheckout(join(root, "work"));
+  const workspaceId = await register(server, runnerId, workingDirectory);
+  const local = createSqliteRunnerStoreManager({ configRoot: join(root, "alpha") });
+  const store = new Database(join(root, "alpha", "runner.sqlite"), { readwrite: true });
+  try {
+    const facts = createSqliteJournalStore(local);
+    const rootRef = {
+      workspaceId,
+      runnerId,
+      workingDirectory,
+      runtimeKind: "codex" as const,
+      externalSessionId: "native",
+    };
+    const lost = await run(facts.append({ kind: "session_activity", rootRef, atMs: 1 }));
+    await run(facts.append({ kind: "session_activity", rootRef, atMs: 2 }));
+    const saved = store
+      .query<{ json: string }, [number]>(
+        "SELECT fact_json AS json FROM runner_session_facts WHERE cursor=?",
+      )
+      .get(lost);
+    store.query("DELETE FROM runner_session_facts WHERE cursor=?").run(lost);
+    await run(controller.disable());
+    await wait(runnerId, "offline");
+    await enable(configuration.listenPort);
+
+    const cause = `Cannot replay missing session fact ${lost}. Restore the runner journal.`;
+    expect((await wait(runnerId, "stalled")).reason).toBe(cause);
+    const offline = await wait(runnerId, "offline");
+    store
+      .query("INSERT INTO runner_session_facts(cursor, fact_json) VALUES(?,?)")
+      .run(lost, saved!.json);
+    expect(offline.reason).toBe(cause);
+    // The runner reports the fault that it found, and the server the fault that it shows.
+    for (let i = 0; i < 2; i++) expect(String((await takeFailure()).cause)).toContain(cause);
+    expect((await wait(runnerId, "online")).reason).toBeUndefined();
+  } finally {
+    store.close();
+    await run(local.dispose());
+  }
+}, 5000);

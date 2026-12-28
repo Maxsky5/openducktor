@@ -10,8 +10,9 @@ import type {
   ExternalTaskSyncEvent,
   TaskAutoCloseFailure,
 } from "@openducktor/contracts";
-import { agentSessionRefKey } from "@openducktor/core";
+import { agentSessionRefKey, runnerWorkspaceKey } from "@openducktor/core";
 import { observeOnlineRunner } from "../runners/observe-online-runner";
+import type { OutageRecovery } from "../runners/outage-recovery";
 import { createSessionOccurrenceProjector } from "./session-occurrence-projector";
 import type { SessionNotificationOccurrence } from "./session-notification-builder";
 import { createTaskOccurrenceProjector } from "./task-occurrence-projector";
@@ -33,7 +34,9 @@ import {
 export type WorkspaceNotificationInput =
   | { type: "task"; event: ExternalTaskSyncEvent }
   | { type: "live"; envelope: AgentSessionLiveEnvelope; provenance: "baseline" | "live" }
+  | { type: "outage_recovery"; recovery: OutageRecovery }
   | { type: "association"; session: WorkspaceSession }
+  | { type: "runner_removed"; runnerId: string }
   | { type: "subagent_work"; work: SubagentWork }
   | { type: "auto_close_blocked"; failure: TaskAutoCloseFailure }
   | ({ type: "snooze_ended" } & SnoozeEnded)
@@ -314,6 +317,17 @@ export const createWorkspaceNotificationObserver = ({
           yield* refreshOwners();
           return;
         }
+        if (input.type === "runner_removed") {
+          const { workspaceId } = state.record;
+          const prefix = `${runnerWorkspaceKey({ runnerId: input.runnerId, workspaceId })}|`;
+          for (const owners of [state.taskOwners, state.workspaceOwners])
+            for (const key of owners.keys()) {
+              if (!key.startsWith(prefix)) continue;
+              owners.delete(key);
+              state.projector.invalidateOwnership(key);
+            }
+          return;
+        }
         if (input.type === "subagent_work") {
           yield* publishSession(state.projector.acceptSubagentWork(input.work));
           return;
@@ -322,6 +336,10 @@ export const createWorkspaceNotificationObserver = ({
           // A fault reports a session or runtime read, and the session views show it.
           // The projector only marks the session status as unavailable.
           yield* publishSession(state.projector.accept(input.envelope, input.provenance));
+          return;
+        }
+        if (input.type === "outage_recovery") {
+          yield* publishSession(state.projector.recover(input.recovery));
           return;
         }
         const event = input.event;
@@ -388,6 +406,7 @@ export const createWorkspaceNotificationObserver = ({
           for (const input of pending) yield* consume(input);
         }
         if (!state.active) return;
+        state.projector.seeded(runnerIds.filter((_, index) => snapshots[index] !== undefined));
         state.initialized = true;
         yield* refreshOwners();
         state.liveKeys.clear();

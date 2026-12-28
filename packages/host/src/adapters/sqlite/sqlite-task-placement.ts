@@ -1,14 +1,14 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, notExists } from "drizzle-orm";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 import type { TaskStorePort } from "../../ports/task-repository-ports";
-import { tasks } from "./sqlite-host-database-schema";
+import { tasks, taskSessions } from "./sqlite-host-database-schema";
 import type { SqliteTaskRepositoryContextProvider } from "./sqlite-task-repository-context";
 import { requireTaskRow } from "./sqlite-task-queries";
 
 export const createSqliteTaskPlacement = (
   withDatabase: SqliteTaskRepositoryContextProvider,
-): Pick<TaskStorePort, "reserveTaskRunner" | "settleTaskRunner"> => ({
+): Pick<TaskStorePort, "reserveTaskRunner" | "settleTaskRunner" | "releaseTaskRunner"> => ({
   reserveTaskRunner: (input) =>
     withDatabase(input, "task.reserveRunner", ({ session, workspaceId }) =>
       session.transaction("task.reserveRunner", (tx) =>
@@ -67,5 +67,36 @@ export const createSqliteTaskPlacement = (
           return saved !== undefined;
         }),
       ),
+    ),
+  releaseTaskRunner: (input) =>
+    withDatabase(input, "task.releaseRunner", ({ session, workspaceId }) =>
+      session
+        .execute(
+          (db) =>
+            db
+              .update(tasks)
+              .set({ runnerId: null })
+              .where(
+                and(
+                  eq(tasks.workspaceId, workspaceId),
+                  eq(tasks.id, input.taskId),
+                  eq(tasks.runnerId, input.runnerId),
+                  notExists(
+                    db
+                      .select({ taskId: taskSessions.taskId })
+                      .from(taskSessions)
+                      .where(
+                        and(
+                          eq(taskSessions.workspaceId, tasks.workspaceId),
+                          eq(taskSessions.taskId, tasks.id),
+                        ),
+                      ),
+                  ),
+                ),
+              )
+              .returning({ id: tasks.id }),
+          "task.releaseRunner",
+        )
+        .pipe(Effect.map((rows) => rows.length > 0)),
     ),
 });

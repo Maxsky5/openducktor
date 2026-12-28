@@ -1,4 +1,4 @@
-import { readRunnerId, type RunnerIdSource } from "../../ports/runner-registry-port";
+import { selectedRunnerId } from "../../ports/runner-registry-port";
 import type { RuntimeProfileId } from "@openducktor/contracts";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -56,13 +56,11 @@ const countSavedSessionsInSession = (
 /** The counts and lookups of saved sessions by profile, in the session records of the server. */
 export const createSqliteRuntimeProfileSessions = ({
   hostDatabase: manager,
-  runnerId: owner,
 }: {
-  runnerId: RunnerIdSource;
   hostDatabase: Pick<SqliteHostDatabaseManager, "withHostDatabase">;
 }): RuntimeProfileSessionsPort => ({
   countSavedSessions: (profileIds) =>
-    Effect.flatMap(readRunnerId(owner), (runnerId) =>
+    Effect.flatMap(selectedRunnerId, (runnerId) =>
       manager
         .withHostDatabase(readOperation, (session) =>
           session.readTransaction(readOperation, (tx) =>
@@ -72,7 +70,7 @@ export const createSqliteRuntimeProfileSessions = ({
         .pipe(Effect.mapError(storeError(readOperation))),
     ),
   findSessionProfileId: ({ runtimeKind, externalSessionId, workingDirectory }) =>
-    Effect.flatMap(readRunnerId(owner), (runnerId) =>
+    Effect.flatMap(selectedRunnerId, (runnerId) =>
       manager
         .withHostDatabase(readOperation, (session) =>
           session.execute((db) => {

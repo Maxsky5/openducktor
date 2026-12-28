@@ -30,6 +30,7 @@ import {
 import { createRunnerHostEventForwarder } from "../../../interface/runner-link/server/runner-host-events";
 import { createRunnerInputScope } from "../../../interface/runner-link/server/runner-input-scope";
 import { createTestRunnerRegistry } from "../../../test-support/runner-registry";
+import { runOnTestRunner } from "../../../test-support/test-runner";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import type { NodeRunnerLiveInputs } from "../../../adapters/runner-link/runner-side/server-live-inputs";
 import {
@@ -96,7 +97,7 @@ describe("subagent persistence during shutdown", () => {
     forward.close();
     expect(errors).toEqual([]);
     const recovered = createSubagentCoordinator(h.deps);
-    const current = await Effect.runPromise(
+    const current = await runOnTestRunner(
       recovered.tools.odt_get_subagent(h.caller, { subagentId: first.subagentId }),
     );
     expect(current.runId).not.toBe(first.runId);

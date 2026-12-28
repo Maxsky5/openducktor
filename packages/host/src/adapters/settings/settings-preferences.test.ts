@@ -70,7 +70,6 @@ test("preference-only edits use scoped reads and do not notify shared-config obs
     const service = createWorkspaceSettingsService(
       observed,
       {
-        runnerId: TEST_RUNNER_ID,
         checkouts: fixture.checkouts,
         runnerSettings: runner.runnerSettings,
         filesystem: createFilesystemAdapter(),

@@ -28,6 +28,7 @@ import {
   type AgentSessionCollection,
   getAgentSession,
   replaceAgentSession,
+  retainRunnerSessions,
 } from "../../agent-session-collection";
 import type { AgentSessionsStore } from "../../agent-sessions-store";
 import type { AgentSessionReadPort } from "../../../queries/agent-sessions";
@@ -201,6 +202,15 @@ export const useRepoSessionReadModel = ({
   const onlineRunners = useSharedValue(
     workspace && registry ? onlineWorkspaceRunners(workspace, registry.runners) : [],
   );
+  // The server deletes the sessions of a runner with its registration.
+  useEffect(() => {
+    if (!registry) return;
+    const registered = new Set(registry.runners.map((row) => row.runnerId));
+    commitSessionCollection((current) => ({
+      collection: retainRunnerSessions(current, registered),
+      result: undefined,
+    }));
+  }, [commitSessionCollection, registry]);
   const subscriptionsRef = useRef(new Map<string, RunnerSubscription>());
   const [runnerStreams, setRunnerStreams] = useState<
     ReadonlyMap<string, AgentSessionReadModelLoadState>

@@ -112,12 +112,12 @@ export const createHostRuntimeStatusOwner = ({
       if (previous !== undefined) {
         profilesChanged = true;
         const generation = observedGenerations.get(entry.id);
-        const ready = entry.status?.state === "ready";
-        const generationWillRefetch =
-          ready &&
-          generation !== undefined &&
-          (!generation.isReady || generation.runtimeId !== entry.status?.runtimeId);
-        resetProfileModelCatalogs(queryClient, runnerId, entry, ready && !generationWillRefetch);
+        // Each state of a restart raises the revision too. A new generation reads its catalogs below.
+        const settingsChanged =
+          entry.status?.state === "ready" &&
+          (generation === undefined ||
+            (generation.isReady && generation.runtimeId === entry.status.runtimeId));
+        resetProfileModelCatalogs(queryClient, runnerId, entry, settingsChanged);
       }
       profileRevisions.set(entry.id, revision);
     }

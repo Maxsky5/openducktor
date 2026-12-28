@@ -120,7 +120,20 @@ If registration stops before the runner confirms it saved the credential, check 
 openducktor server token create --runner <revoked-id> --config-dir /srv/odt/server
 ```
 
-Revocation blocks access and closes the links. It preserves files, assignments and session records. Tasks wait and native history stays unavailable until you restore the runner. Check processes on the runner itself. A disconnected process can continue to run.
+Revocation blocks access and closes the links. A connected runner stops with its agents and terminals. A disconnected machine keeps its processes until it next contacts the server. Revocation preserves files, assignments and session records. Tasks wait and native history stays unavailable until you restore the runner.
+
+### Forget a lost runner
+
+If you cannot restore the machine, remove its runner so that its tasks and workspaces do not wait for it.
+
+1. Open **Settings** > **Runners** and select the runner.
+2. Open its menu and select **Revoke access**. Only a revoked runner can be forgotten.
+3. Select **Forget runner** next to **Reconnect**.
+4. Read the number of affected workspaces, tasks and sessions, then select **Forget runner** to confirm.
+
+The server deletes the saved sessions of this runner. You cannot undo this action. The tasks stay, and you can start them on another runner, close them, reset them or delete them. The workspaces stay without this checkout. OpenDucktor does not change the files, worktrees, branches and native history on the machine.
+
+If the machine comes back, select **Connect runner** and register its original profile with the new token. It becomes a new runner without its earlier tasks and sessions. Link its repositories again.
 
 ### Protect secrets on headless Linux
 

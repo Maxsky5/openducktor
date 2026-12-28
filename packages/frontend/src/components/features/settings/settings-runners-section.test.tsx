@@ -3,7 +3,11 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { testRunnersList } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
-import type { RemoteAccessBridge, RemoteAccessState } from "@openducktor/contracts";
+import type {
+  RemoteAccessBridge,
+  RemoteAccessState,
+  RunnerForgetPreview,
+} from "@openducktor/contracts";
 import { HostConnectionProvider } from "@/components/layout/host-connection";
 import { RemoteAccessProvider } from "@/state/remote-access-provider";
 import type { HostTarget } from "@/lib/host-location";
@@ -167,6 +171,9 @@ test("confirms remote revocation, then issues a secret once only for the revoked
     });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Revoke access" }));
     expect(screen.getByText(/session history will be unavailable/)).toBeDefined();
+    expect(
+      screen.getByText(/A connected runner stops with its agents and terminals/),
+    ).toBeDefined();
     expect(runnerRevoke).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Revoke runner" }));
     await waitFor(() => expect(runnerRevoke).toHaveBeenCalledWith(runnerId));
@@ -179,6 +186,96 @@ test("confirms remote revocation, then issues a secret once only for the revoked
     fireEvent.click(dialog.getByText("Close", { selector: "button" }));
     await waitFor(() => expect(screen.queryByDisplayValue(token.token)).toBeNull());
     expect(JSON.stringify(connection.queryClient.getQueriesData({}))).not.toContain(token.token);
+  } finally {
+    view.unmount();
+    await connection.dispose();
+  }
+});
+
+test("forgets only a revoked runner, after a confirmation that counts its work", async () => {
+  const list = testRunnersList();
+  const machine = { ...list.runners[0]!, kind: "remote" as const, instanceId: null };
+  const lost = crypto.randomUUID();
+  list.runners.push(
+    { ...machine, runnerId: crypto.randomUUID(), displayName: "Away", status: "offline" },
+    { ...machine, runnerId: lost, displayName: "Lost", status: "revoked" },
+  );
+  const counted = Promise.withResolvers<RunnerForgetPreview>();
+  const runnerForgetPreview = mock(() => counted.promise);
+  const failure = Promise.withResolvers<undefined>();
+  const runnerForget = mock(() => failure.promise);
+  const connection = createTestClientConnection({
+    client: {
+      runnersList: async () => list,
+      runnerTokenList: async () => [],
+      runnerForgetPreview,
+      runnerForget,
+    },
+  });
+  const view = render(
+    <QueryProvider connection={connection}>
+      <SettingsRunnersSection />
+    </QueryProvider>,
+  );
+  try {
+    await screen.findByText("Lost");
+    // One button: the online, embedded and offline runners do not offer the action.
+    fireEvent.click(screen.getByRole("button", { name: "Forget runner" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Forget Lost?" }));
+    const submit = dialog.getByRole("button", { name: "Forget runner" });
+    expect(submit).toHaveProperty("disabled", true);
+    expect(dialog.getByText(/you cannot undo it/)).toBeDefined();
+    counted.resolve({ workspaces: 2, tasks: 1, sessions: 5 });
+    await dialog.findByText("This affects 2 workspaces, 1 task and 5 saved sessions.");
+    expect(runnerForget).not.toHaveBeenCalled();
+
+    fireEvent.click(submit);
+    failure.reject(new Error("The server could not forget this runner."));
+    await dialog.findByText("The server could not forget this runner.");
+    expect(runnerForget).toHaveBeenCalledWith(lost);
+
+    runnerForget.mockImplementation(async () => {
+      // The list event can come before the reply. The dialog then outlives the row.
+      connection.queryClient.setQueryData(runnerQueryKeys.list, {
+        ...list,
+        revision: list.revision + 1,
+        runners: list.runners.slice(0, 2),
+      });
+      return undefined;
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Forget runner" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByText("Lost")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Forget runner" })).toBeNull();
+  } finally {
+    view.unmount();
+    await connection.dispose();
+  }
+});
+
+test("tells that an offline runner can reconnect by itself before it shows the command", async () => {
+  const list = testRunnersList();
+  list.runners[0] = {
+    ...list.runners[0]!,
+    kind: "remote",
+    displayName: "Studio",
+    status: "offline",
+    instanceId: null,
+  };
+  const connection = createTestClientConnection({
+    client: { runnersList: async () => list, runnerTokenList: async () => [] },
+  });
+  const view = render(
+    <QueryProvider connection={connection}>
+      <SettingsRunnersSection />
+    </QueryProvider>,
+  );
+  try {
+    fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }));
+    const guide = within(await screen.findByRole("dialog", { name: "Reconnect runner" }));
+    expect(guide.getByText(/still runs, it reconnects by itself/)).toBeDefined();
+    expect(guide.getByText(/If it stopped, run this command/)).toBeDefined();
+    expect(guide.getByText("npx @openducktor/web runner")).toBeDefined();
   } finally {
     view.unmount();
     await connection.dispose();

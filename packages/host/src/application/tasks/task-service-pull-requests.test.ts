@@ -51,6 +51,7 @@ import {
   task,
 } from "./test-support/task-workflow-harness";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 /** A guard that sees no live session and records which task sessions the closure releases. */
 const createReleasingActivityGuard = (calls: unknown[]): TaskActivityGuardPort => ({
@@ -2075,28 +2076,29 @@ describe("createTaskService pull requests", () => {
             updatedAt: "2026-05-10T11:00:00.000Z",
           }),
         }),
-        taskActivityGuard: createRuntimeTaskActivityGuard({
-          runnerId: TEST_RUNNER_ID,
-          hasUnresolvedTaskHandoff: ({ workspaceId, taskId }) =>
-            unresolved && workspaceId === ref.workspaceId && taskId === ref.taskId,
-          readSessionRootRefs: () => Effect.succeed([]),
-          sessionService: {
-            list: () => Effect.succeed([]),
-            releaseSession: () => Effect.void,
-            stopSession: () => Effect.void,
-          },
-          runtimeRegistry: createRuntimeRegistryPort({
-            probeSessionStatus: ({ externalSessionId }) =>
-              Effect.succeed({
-                supported: true,
-                hasLiveSession: externalSessionId === destination.externalSessionId,
-              }),
-            stopSession: ({ runtimeKind, externalSessionId }) =>
-              Effect.sync(() => {
-                cleanup.push(`stop ${runtimeKind} ${externalSessionId}`);
-              }),
+        taskActivityGuard: serviceOnTestRunner(
+          createRuntimeTaskActivityGuard({
+            hasUnresolvedTaskHandoff: ({ workspaceId, taskId }) =>
+              unresolved && workspaceId === ref.workspaceId && taskId === ref.taskId,
+            readSessionRootRefs: () => Effect.succeed([]),
+            sessionService: {
+              list: () => Effect.succeed([]),
+              releaseSession: () => Effect.void,
+              stopSession: () => Effect.void,
+            },
+            runtimeRegistry: createRuntimeRegistryPort({
+              probeSessionStatus: ({ externalSessionId }) =>
+                Effect.succeed({
+                  supported: true,
+                  hasLiveSession: externalSessionId === destination.externalSessionId,
+                }),
+              stopSession: ({ runtimeKind, externalSessionId }) =>
+                Effect.sync(() => {
+                  cleanup.push(`stop ${runtimeKind} ${externalSessionId}`);
+                }),
+            }),
           }),
-        }),
+        ),
         taskStore: {
           getTask: () => Effect.succeed(current),
           getTaskMetadata: () =>

@@ -212,7 +212,6 @@ const createTaskServiceInput = (input: TaskServiceTestInput): CreateTaskServiceI
       } satisfies NonNullable<CreateTaskServiceInput["terminalService"]>),
     browserTabs: rest.browserTabs ?? { closeOwnerTabs: () => Effect.succeed(false) },
     taskStore: atomicTaskStore ?? createTaskStorePort(taskStore!),
-    runnerId: rest.runnerId ?? TEST_RUNNER_ID,
     taskWorkflows: rest.taskWorkflows ?? builtinTaskWorkflows,
     workspaceWorkflows:
       rest.workspaceWorkflows ?? testWorkspaceWorkflows(rest.taskWorkflows ?? builtinTaskWorkflows),

@@ -1,6 +1,6 @@
 import { hasQueuedMessages } from "./queued-messages";
 import { readRunnerFailure } from "../runners/runner-failure";
-import { CurrentRunner, readRunnerId } from "../../ports/runner-registry-port";
+import { CurrentRunner, selectedRunnerId } from "../../ports/runner-registry-port";
 import {
   RUNNER_DURABLE_JOURNAL,
   RUNNER_SIDE_CHAT_START_ID,
@@ -70,7 +70,6 @@ export type SideChatServices = SideChatDeliveryServices &
 export type SideChatCommandDependencies = SideChatServices &
   Pick<
     RuntimeHandoffCommandDependencies,
-    | "runnerId"
     | "withRootLock"
     | "policyFor"
     | "resolveOwner"
@@ -114,7 +113,7 @@ export function createSideChatCommands(deps: SideChatCommandDependencies) {
       const owner = yield* deps.resolveOwner(parent);
       const source = {
         ...owner.active,
-        runnerId: yield* readRunnerId(deps.runnerId),
+        runnerId: yield* selectedRunnerId,
         workspaceId: parent.workspaceId,
         sessionScope: owner.scope,
       };
@@ -283,7 +282,7 @@ export function createSideChatCommands(deps: SideChatCommandDependencies) {
       const child = childOwner(chat);
       const owner = yield* deps.resolveOwner(child);
       const ref = {
-        runnerId: yield* readRunnerId(deps.runnerId),
+        runnerId: yield* selectedRunnerId,
         workspaceId: input.workspaceId,
         ...owner.active,
       };

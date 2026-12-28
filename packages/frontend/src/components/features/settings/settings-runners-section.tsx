@@ -3,15 +3,18 @@ import {
   type RunnerManagement,
   useRunnerManagement,
 } from "@openducktor/frontend-core/queries/runner-management";
+import type { DisplayRunner } from "@openducktor/core";
 import { KeyRound, LoaderCircle, Plus, RefreshCw, Unplug } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useSettingsDialogFocus } from "./use-settings-dialog-focus";
+import { useSettingsEditor } from "./use-settings-editor";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useLocalHost } from "@/components/layout/host-connection";
 import { useRemoteAccess } from "@/state/remote-access-provider";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { RunnerConnectionStep, RunnerNetworkStep } from "./runner-connection-dialog";
+import { RunnerForgetDialog } from "./runner-forget-dialog";
 import { SettingsRunnerRow } from "./settings-runner-row";
 import { SettingsListEditor } from "./settings-list-editor";
 import { RunnerIcon } from "@/components/features/runners/runner-owner";
@@ -104,6 +107,7 @@ function RunnerList({
   children,
   repositories,
   connect,
+  forget,
 }: {
   manage: RunnerManagement;
   selectedId: string | null;
@@ -111,6 +115,7 @@ function RunnerList({
   next?: RunnerNextStep | undefined;
   repositories?: RunnerRepositorySettings | undefined;
   connect: (button: HTMLButtonElement, runnerId?: string) => void;
+  forget: (button: HTMLButtonElement, runner: DisplayRunner) => void;
 }) {
   const { list, change } = manage;
   if (list.isPending)
@@ -180,6 +185,7 @@ function RunnerList({
             runner={selected}
             change={change}
             onRecover={connect}
+            onForget={forget}
           />
           <RunnerRepositories runner={selected} settings={repositories} />
           {children}
@@ -195,7 +201,13 @@ function RunnerList({
       <ul className="min-w-0 divide-y divide-border rounded-xl border border-border bg-card">
         {runners.map((runner) => (
           <li className="p-4" key={runner.runnerId}>
-            <SettingsRunnerRow runner={runner} change={change} next={next} onRecover={connect} />
+            <SettingsRunnerRow
+              runner={runner}
+              change={change}
+              next={next}
+              onRecover={connect}
+              onForget={forget}
+            />
           </li>
         ))}
       </ul>
@@ -217,6 +229,7 @@ export function SettingsRunnersSection({ repositories, next }: Props) {
   const { bridge, state } = useRemoteAccess();
   const [network, setNetwork] = useState<ConnectRequest | null>(null);
   const { change, issued, dismissToken } = manage;
+  const forgetting = useSettingsEditor<DisplayRunner>();
   const [runnerId, setRunnerId] = useState<string | null>(null);
   const step = repositories
     ? { label: "Set up repositories", disabled: false, onSelect: setRunnerId }
@@ -231,6 +244,11 @@ export function SettingsRunnersSection({ repositories, next }: Props) {
     if (localHost && bridge && state?.status !== "available") setNetwork(request);
     else change.mutate(request);
   };
+  const forget = (button: HTMLButtonElement, runner: DisplayRunner) => {
+    trigger.current = button;
+    change.reset();
+    forgetting.show(runner);
+  };
   const showError =
     !network &&
     change.error &&
@@ -243,6 +261,7 @@ export function SettingsRunnersSection({ repositories, next }: Props) {
         selectedId={runnerId}
         repositories={repositories}
         connect={connect}
+        forget={forget}
       >
         {showError && (
           <p role="alert" className="text-sm text-destructive">
@@ -251,6 +270,20 @@ export function SettingsRunnersSection({ repositories, next }: Props) {
         )}
         <PendingTokens manage={manage} />
       </RunnerList>
+      {/* The row of the runner goes at once, so the section owns the dialog that closes after it. */}
+      {forgetting.editor && (
+        <RunnerForgetDialog
+          key={forgetting.editor.key}
+          runner={forgetting.editor.value}
+          change={change}
+          open={forgetting.editor.open}
+          onCloseAutoFocus={onCloseAutoFocus}
+          close={() => {
+            change.reset();
+            forgetting.close();
+          }}
+        />
+      )}
       <Dialog
         open={!!network || !!issued}
         onOpenChange={(open) => {

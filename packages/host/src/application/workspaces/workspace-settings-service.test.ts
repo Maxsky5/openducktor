@@ -71,6 +71,7 @@ import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/
 import { createMachinePaths } from "../../adapters/filesystem/machine-paths-adapter";
 import { withReportedCheckouts } from "../../test-support/worktree-bases";
 import type { MachinePathsPort } from "../../ports/machine-paths-port";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 /** The paths of the test runner, which resolve the worktree bases of its checkouts. */
 const testRunnerPaths: MachinePathsPort = {
@@ -90,7 +91,6 @@ type TestRunner = Omit<WorkspaceSettingsRunner, "runnerSettings"> & {
 const emptyRunner = (): TestRunner => {
   const checkouts = createWorkspaceCheckoutsTestDouble();
   return {
-    runnerId: TEST_RUNNER_ID,
     checkouts,
     runnerSettings: createRunnerSettingsTestDouble(checkouts),
     filesystem: createFilesystemPortTestDouble({}),
@@ -101,7 +101,6 @@ const fixtureRunner = (fixture: {
   checkouts: WorkspaceCheckoutsPort;
   runnerSettings: RunnerSettingsPort & RunnerSettingsReadPort;
 }): TestRunner => ({
-  runnerId: TEST_RUNNER_ID,
   checkouts: fixture.checkouts,
   runnerSettings: fixture.runnerSettings,
   filesystem: createFilesystemAdapter(),
@@ -114,29 +113,31 @@ const createWorkspaceSettingsService = (
   const settings = createTestRunnerProfileSettings(runner.runnerSettings, {
     runnerValues: runner.runnerSettings,
   });
-  return createEffectWorkspaceSettingsService(
-    settingsConfig,
-    {
-      ...runner,
-      runnerSettings: settings.runnerSettings,
-      favoriteModels: () =>
-        Effect.succeed({
-          defaultModelsByProvider: {},
-          models: [
-            {
-              id: "gpt-5",
-              providerId: "openai",
-              providerName: "OpenAI",
-              modelId: "gpt-5",
-              modelName: "GPT-5",
-              variants: [],
-            },
-          ],
-        }),
-    },
-    workflowSettings,
-    createRepositoryFilesAdapter(),
-    settings.runtimeProfiles,
+  return serviceOnTestRunner(
+    createEffectWorkspaceSettingsService(
+      settingsConfig,
+      {
+        ...runner,
+        runnerSettings: settings.runnerSettings,
+        favoriteModels: () =>
+          Effect.succeed({
+            defaultModelsByProvider: {},
+            models: [
+              {
+                id: "gpt-5",
+                providerId: "openai",
+                providerName: "OpenAI",
+                modelId: "gpt-5",
+                modelName: "GPT-5",
+                variants: [],
+              },
+            ],
+          }),
+      },
+      workflowSettings,
+      createRepositoryFilesAdapter(),
+      settings.runtimeProfiles,
+    ),
   );
 };
 const saveWith = <A, E>(
@@ -1380,7 +1381,6 @@ describe("createWorkspaceSettingsService", () => {
       Effect.runPromise(
         Effect.result(
           createWorkspaceSettingsService(settingsConfig, undefined, {
-            runnerId: TEST_RUNNER_ID,
             checkouts,
             runnerSettings,
             filesystem: createFilesystemAdapter(),
@@ -2668,18 +2668,20 @@ describe("createWorkspaceSettingsService", () => {
         },
       ],
     });
-    const service = createEffectWorkspaceSettingsService(
-      config,
-      {
-        ...config.runner,
-        runnerSettings: {
-          ...withTestInventory(config.runner.runnerSettings),
-          ...createRunnerSettingsCommit(runtimeProfileService, config.runner.runnerSettings),
+    const service = serviceOnTestRunner(
+      createEffectWorkspaceSettingsService(
+        config,
+        {
+          ...config.runner,
+          runnerSettings: {
+            ...withTestInventory(config.runner.runnerSettings),
+            ...createRunnerSettingsCommit(runtimeProfileService, config.runner.runnerSettings),
+          },
         },
-      },
-      testWorkflowSettings(builtinTaskWorkflows),
-      createRepositoryFilesAdapter(),
-      createRunnerRuntimeProfileSettings(runtimeProfileService),
+        testWorkflowSettings(builtinTaskWorkflows),
+        createRepositoryFilesAdapter(),
+        createRunnerRuntimeProfileSettings(runtimeProfileService),
+      ),
     );
 
     const firstDraft = await Effect.runPromise(

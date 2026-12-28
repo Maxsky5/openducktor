@@ -1,5 +1,6 @@
 import type {
   RunnerCredential,
+  RunnerForgetPreview,
   RunnerRegistration,
   RunnerSummary,
   RunnerTokenIssued,
@@ -39,6 +40,9 @@ export type RunnerRegistrationPort = {
   ): Effect.Effect<RunnerCredential, HostError>;
   rename(runnerId: string, displayName: string): Effect.Effect<void, HostError>;
   revoke(runnerId: string): Effect.Effect<void, HostError>;
+  previewForget(runnerId: string): Effect.Effect<RunnerForgetPreview, HostError>;
+  /** Deletes a revoked remote runner with its session records and unassigns its tasks. */
+  forget(runnerId: string): Effect.Effect<void, HostError>;
   issueToken(
     serverUrl: string,
     targetRunnerId?: string,

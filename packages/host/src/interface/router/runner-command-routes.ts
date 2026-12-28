@@ -42,6 +42,8 @@ export const serverCommandRoutes = {
   pull_request_review_context_get: "server",
   repo_pull_request_sync: "server",
   repo_pull_requests_search: "optionalCheckout",
+  runner_forget: "server",
+  runner_forget_preview: "server",
   runner_rename: "server",
   runner_revoke: "server",
   runner_token_create: "server",

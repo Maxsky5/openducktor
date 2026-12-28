@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import { createSubagentEffortCheck } from "./subagent-effort";
 import { request, setupSubagentTests } from "./test-support/coordinator";
 import { createSubagentCoordinator } from "./subagent-coordinator";
+import { runOnTestRunner } from "../../test-support/test-runner";
 
 const parent: AgentSessionLiveRef = {
   runnerId: "runner",
@@ -66,7 +67,7 @@ test("a launch without an effort creates no run, and the same request ID then st
     requireEffort: checkOf(catalogOf(["low", "high"])).check,
   });
   const start = (model: SubagentStartInput["model"]) =>
-    Effect.runPromise(host.tools.odt_start_subagent(h.caller, { ...request, model }));
+    runOnTestRunner(host.tools.odt_start_subagent(h.caller, { ...request, model }));
   await expect(start(withoutEffort)).rejects.toThrow("Set variant to one of: low, high.");
   expect(host.listRuns(h.scope)).toEqual([]);
   expect(await start({ ...withoutEffort, variant: "high" })).toMatchObject({ returned: "started" });

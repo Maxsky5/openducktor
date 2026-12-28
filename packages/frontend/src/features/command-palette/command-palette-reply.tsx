@@ -1,7 +1,10 @@
 import { type ReactElement, useEffect, useMemo, useRef } from "react";
 import { SessionPreviewInput } from "@/components/layout/sidebar/session-preview-content";
 import { buildSessionPreviewModel } from "@/features/session-navigation/session-preview-model";
-import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
+import {
+  sessionEntryRunnerId,
+  type SessionNavigationEntry,
+} from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { useWorkspaceActivityProjection } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
 import { CommandPaletteFooter } from "./command-palette-footer";
 import { RowChip } from "./command-palette-input";
@@ -54,7 +57,10 @@ export function CommandPaletteReply({
 }
 
 function EntryReplies({ entry }: { entry: SessionNavigationEntry }): ReactElement {
-  const projection = useWorkspaceActivityProjection(entry.workspace.workspaceId);
+  const projection = useWorkspaceActivityProjection(
+    entry.workspace.workspaceId,
+    sessionEntryRunnerId(entry),
+  );
   const { pending } = useMemo(
     () => buildSessionPreviewModel(entry, projection),
     [entry, projection],

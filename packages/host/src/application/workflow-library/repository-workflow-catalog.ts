@@ -1,4 +1,4 @@
-import { CurrentRunner, readRunnerId, type RunnerIdSource } from "../../ports/runner-registry-port";
+import { CurrentRunner, selectedRunnerId } from "../../ports/runner-registry-port";
 import {
   parseRepositoryWorkflowId,
   type CompiledWorkflowDefinition,
@@ -17,7 +17,7 @@ import type {
   WorkspaceWorkflowStore,
 } from "../../ports/task-workflow-port";
 import { readCheckoutTrust } from "../workspaces/shared-files-trust";
-import { type OpenedCheckout, readSavedRepoConfig } from "../workspaces/shared-repo-settings-reads";
+import { type OpenedCheckout, readSavedCheckout } from "../workspaces/shared-repo-settings-reads";
 import {
   readRepositoryWorkflowFiles,
   type RepositoryWorkflowFiles,
@@ -26,7 +26,6 @@ import {
 
 export type RepositoryWorkflowCatalogDependencies = {
   readonly settingsConfig: Pick<SettingsConfigPort, "readRepoConfig">;
-  readonly runnerId: RunnerIdSource;
   readonly checkouts: Pick<WorkspaceCheckoutsPort, "read" | "readTrust">;
   readonly repositoryFiles: RepositoryFilesPort;
 };
@@ -65,12 +64,12 @@ export const readCheckoutWorkflowFiles = (
  */
 export const withRepositoryWorkflows = (
   store: WorkspaceWorkflowStore,
-  { settingsConfig, runnerId, checkouts, repositoryFiles }: RepositoryWorkflowCatalogDependencies,
+  { settingsConfig, checkouts, repositoryFiles }: RepositoryWorkflowCatalogDependencies,
 ): WorkspaceWorkflowPort => {
   /** The workflow files of a trusted checkout, or null for a checkout that is not trusted. */
-  const trustedFiles = (scope: WorkspaceRef) =>
+  const trustedFiles = (scope: WorkspaceRef, runnerId: string) =>
     Effect.gen(function* () {
-      const config = yield* readSavedRepoConfig({ settingsConfig, runnerId, checkouts }, scope);
+      const { config } = yield* readSavedCheckout({ settingsConfig, runnerId, checkouts }, scope);
       const selected = checkoutForRunner(config);
       if (!selected || !(yield* readCheckoutTrust(checkouts, config))) return null;
       return yield* readCheckoutWorkflowFiles(
@@ -84,9 +83,10 @@ export const withRepositoryWorkflows = (
   return {
     context: (scope) =>
       Effect.gen(function* () {
-        if (Effect.isEffect(runnerId) && !(yield* CurrentRunner))
-          return yield* store.context(scope, []);
-        const files = yield* trustedFiles(scope);
+        const runner = yield* CurrentRunner;
+        if (!runner) return yield* store.context(scope, []);
+        const { runnerId } = runner.authority;
+        const files = yield* trustedFiles(scope, runnerId);
         if (!files)
           return {
             ...(yield* store.context(scope, [])),
@@ -99,14 +99,13 @@ export const withRepositoryWorkflows = (
         );
         const admitted = files.bundles.length ? yield* store.admit(scope, files.bundles) : [];
         const context = yield* store.context(scope, admitted);
-        const selected = yield* readRunnerId(runnerId);
         return {
           ...context,
           ...(repositoryIssues.length && { repositoryIssues }),
           repositorySources: Object.fromEntries(
             files.bundles.map((bundle) => [
               bundle.workflowId,
-              { runnerId: selected, revision: repositoryFiles.revisionOf(bundle.text) },
+              { runnerId, revision: repositoryFiles.revisionOf(bundle.text) },
             ]),
           ),
         };
@@ -128,11 +127,11 @@ export const withRepositoryWorkflows = (
             message: `Repository workflow "${parts.authoredWorkflowId}" is not available for new tasks: ${reason}`,
             details: { workspaceId: scope.workspaceId, workflowId },
           });
-        if (!source || (yield* readRunnerId(runnerId)) !== source.runnerId)
+        if (!source || (yield* selectedRunnerId) !== source.runnerId)
           return yield* unavailable("Choose the trusted runner that supplies this workflow.");
         if (parts.workspaceId !== scope.workspaceId)
           return yield* unavailable("it belongs to another repository.");
-        const files = yield* trustedFiles(scope);
+        const files = yield* trustedFiles(scope, source.runnerId);
         if (!files)
           return yield* unavailable(
             "this checkout is not trusted. Review and trust its shared files in Repository Settings.",

@@ -1,12 +1,14 @@
 import {
   isLoopbackHost,
   REMOTE_RUNNERS_CAPABILITY,
+  type RunnerForgetPreview,
   type RunnerSummary,
   type RunnerTokenIssued,
   type RunnerTokenSummary,
 } from "@openducktor/contracts";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { connectionHost } from "../connection/client-connection";
 import { useHostClient } from "../connection/client-connection-react";
 import { useHostCapability } from "../connection/use-host-capability";
 import { isOutcomeUnknown } from "../lib/command-outcome";
@@ -16,6 +18,7 @@ import { runnerQueryKeys, runnerTokensQueryOptions, useRunners } from "./runners
 export type RunnerChange =
   | { kind: "rename"; runnerId: string; displayName: string }
   | { kind: "revoke"; runnerId: string }
+  | { kind: "forget"; runnerId: string }
   | { kind: "token"; runnerId?: string }
   | { kind: "revokeToken"; tokenId: string };
 
@@ -56,7 +59,34 @@ export function runnerRegistration(serverUrl: string, launcher: RunnerLauncher) 
 }
 
 export const runnerRevocationWarning =
-  "Tasks cannot run and session history will be unavailable until you register this runner again with its original data. Revoking access does not stop processes on the machine.";
+  "Tasks cannot run and session history will be unavailable until you register this runner again with its original data. A connected runner stops with its agents and terminals. A disconnected machine keeps its processes until it next contacts the server.";
+
+/** An offline runner can still run. It reconnects by itself, so only a stopped one needs the command. */
+export const runnerReconnectGuide = {
+  running:
+    "If the runner still runs, it reconnects by itself. Check its terminal and the network of that computer.",
+  stopped:
+    "If it stopped, run this command there again. Add its original profile or config directory.",
+};
+
+const countOf = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/** The confirmation text of the removal of a runner, on every client. */
+export const runnerForgetWarning = {
+  affected: ({ workspaces, tasks, sessions }: RunnerForgetPreview) =>
+    `This affects ${countOf(workspaces, "workspace")}, ${countOf(tasks, "task")} and ${countOf(sessions, "saved session")}.`,
+  consequence:
+    "The server deletes the saved sessions of this runner and you cannot undo it. Its tasks stay and become free for another runner. Files, worktrees, branches and native history on the machine stay as they are.",
+};
+
+export const runnerForgetPreviewQueryOptions = (runnerId: string) =>
+  queryOptions({
+    queryKey: runnerQueryKeys.forgetPreview(runnerId),
+    queryFn: ({ client }) => connectionHost(client).runnerForgetPreview(runnerId),
+    // Other clients can change the work of the runner, so each confirmation counts again.
+    staleTime: 0,
+    gcTime: 0,
+  });
 
 function usePendingRunnerTokens(enabled: boolean) {
   const [now, setNow] = useState(Date.now);
@@ -143,6 +173,9 @@ export function useRunnerManagement() {
           break;
         case "revoke":
           await host.runnerRevoke(request.runnerId);
+          break;
+        case "forget":
+          await host.runnerForget(request.runnerId);
           break;
       }
     },

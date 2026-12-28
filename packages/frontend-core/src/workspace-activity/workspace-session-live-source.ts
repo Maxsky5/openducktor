@@ -14,119 +14,68 @@ export type WorkspaceSessionLiveSource = {
   observeWorkspace: (input: AgentSessionLiveAttachInput, listener: Listener) => () => void;
   observeAgentSessionLive: Observe;
 };
+/** One transport observation. It stays unopened until the activity observer starts it. */
 type Connection = {
-  listeners: Set<Listener>;
   activityListener: Listener | null;
-  ready: ReturnType<typeof Promise.withResolvers<void>>;
+  opened: ReturnType<typeof Promise.withResolvers<void>>;
   stop: (() => void) | null;
   failure: Error | null;
   closed: boolean;
   hadController: boolean;
 };
+type Controller = {
+  receive: Listener;
+  /** Holds new changes until the next connection sends its snapshot. */
+  loseConnection: () => void;
+};
+/** The controllers belong to the checkout, so each new connection serves all of them. */
+type Checkout = { connection: Connection; controllers: Set<Controller> };
 
-/** The activity observer owns the transport. Controllers use that same ordered stream. */
+const createConnection = (hadController: boolean): Connection => ({
+  activityListener: null,
+  opened: Promise.withResolvers<void>(),
+  stop: null,
+  failure: null,
+  closed: false,
+  hadController,
+});
+
+/**
+ * The activity observer owns the transport. Controllers use that same ordered stream, and move to
+ * the next connection when the observer replaces one, whichever of them attaches first.
+ */
 export const createWorkspaceSessionLiveSource = (
   observe: Observe,
   attach: (input: AgentSessionLiveAttachInput) => Promise<AgentSessionLiveSnapshotEnvelope>,
 ): WorkspaceSessionLiveSource => {
-  const connections = new Map<string, Connection>();
-  const observeWorkspace = (
-    input: AgentSessionLiveAttachInput,
-    listener: Listener,
-  ): (() => void) => {
+  const checkouts = new Map<string, Checkout>();
+  const checkoutOf = (input: AgentSessionLiveAttachInput): Checkout => {
     const key = runnerWorkspaceKey(input);
-    const connection = getConnection(key);
-    connection.activityListener = listener;
-    start(input, connection);
-    return () => {
-      connection.closed = true;
-      connection.ready.resolve();
-      connection.stop?.();
-      connection.listeners.clear();
-      if (connections.get(key) === connection) connections.delete(key);
-    };
-  };
-  const observeAgentSessionLive: Observe = async (input, listener) => {
-    const connection = getConnection(runnerWorkspaceKey(input));
-    let stopped = false;
-    let hasStreamSnapshot = false;
-    const attachment = createAgentSessionLiveAttachment(input, (envelope) => {
-      if (!stopped && !connection.closed) listener(envelope);
-    });
-    const receive = (envelope: AgentSessionLiveEnvelope) => {
-      if (
-        envelope.type === "snapshot" &&
-        envelope.isConnectionSnapshot &&
-        envelope.runnerId === input.runnerId &&
-        envelope.workspaceId === input.workspaceId
-      ) {
-        hasStreamSnapshot = true;
-        if (envelope.historyReplayGap) attachment.restart();
-        attachment.install(envelope);
-      } else {
-        attachment.accept(envelope);
-      }
-    };
-    connection.listeners.add(receive);
-    // A later controller attachment comes from an explicit read-model retry.
-    if (connection.hadController && connection.failure && connection.activityListener) {
-      connection.failure = null;
-      connection.ready = Promise.withResolvers<void>();
-      start(input, connection);
+    let checkout = checkouts.get(key);
+    if (!checkout) {
+      checkout = { connection: createConnection(false), controllers: new Set() };
+      checkouts.set(key, checkout);
     }
-    connection.hadController = true;
-    try {
-      await connection.ready.promise;
-      if (connection.failure) throw connection.failure;
-      if (connection.closed)
-        throw new Error(`Workspace '${input.workspaceId}' closed during session attachment.`);
-      if (!hasStreamSnapshot) {
-        try {
-          const snapshot = await attach(input);
-          if (!connection.closed && !hasStreamSnapshot) attachment.install(snapshot);
-        } catch (cause) {
-          // A stream snapshot can replace this read before it fails.
-          if (!hasStreamSnapshot) throw cause;
-        }
-      }
-      return () => {
-        stopped = true;
-        connection.listeners.delete(receive);
-      };
-    } catch (cause) {
-      connection.listeners.delete(receive);
-      throw cause;
-    }
+    return checkout;
   };
-  const getConnection = (key: string) => {
-    let connection = connections.get(key);
-    if (!connection) {
-      connection = {
-        listeners: new Set(),
-        activityListener: null,
-        ready: Promise.withResolvers<void>(),
-        stop: null,
-        failure: null,
-        closed: false,
-        hadController: false,
-      };
-      connections.set(key, connection);
-    }
-    return connection;
-  };
-  const start = (input: AgentSessionLiveAttachInput, connection: Connection) => {
+  const start = (
+    input: AgentSessionLiveAttachInput,
+    { controllers }: Checkout,
+    connection: Connection,
+  ) => {
     const deliver = (envelope: AgentSessionLiveEnvelope) => {
       if (connection.closed) return;
       connection.activityListener?.(envelope);
-      for (const consume of Array.from(connection.listeners)) consume(envelope);
+      for (const controller of Array.from(controllers)) controller.receive(envelope);
     };
     void observe(input, deliver).then(
       (stop) => {
         if (connection.closed) stop();
         else connection.stop = stop;
-        connection.ready.resolve();
+        connection.opened.resolve();
       },
       (cause: unknown) => {
+        if (connection.closed) return;
         connection.failure = new Error(errorMessage(cause), { cause });
         deliver({
           type: "fault",
@@ -134,9 +83,97 @@ export const createWorkspaceSessionLiveSource = (
           workspaceId: input.workspaceId,
           message: errorMessage(cause),
         });
-        connection.ready.resolve();
+        connection.opened.resolve();
       },
     );
+  };
+  const observeWorkspace = (
+    input: AgentSessionLiveAttachInput,
+    listener: Listener,
+  ): (() => void) => {
+    const checkout = checkoutOf(input);
+    const { connection } = checkout;
+    connection.activityListener = listener;
+    start(input, checkout, connection);
+    return () => {
+      if (connection.closed) return;
+      connection.closed = true;
+      connection.stop?.();
+      checkout.connection = createConnection(checkout.controllers.size > 0);
+      for (const controller of checkout.controllers) controller.loseConnection();
+      connection.opened.resolve();
+    };
+  };
+  const observeAgentSessionLive: Observe = async (input, listener) => {
+    const checkout = checkoutOf(input);
+    let stopped = false;
+    let hasSnapshot = false;
+    const createAttachment = () =>
+      createAgentSessionLiveAttachment(input, (envelope) => {
+        if (!stopped) listener(envelope);
+      });
+    let attachment = createAttachment();
+    const controller: Controller = {
+      receive: (envelope) => {
+        if (
+          envelope.type === "snapshot" &&
+          envelope.isConnectionSnapshot &&
+          envelope.runnerId === input.runnerId &&
+          envelope.workspaceId === input.workspaceId
+        ) {
+          hasSnapshot = true;
+          if (envelope.historyReplayGap) attachment.restart();
+          attachment.install(envelope);
+        } else {
+          attachment.accept(envelope);
+        }
+      },
+      loseConnection: () => {
+        attachment = createAttachment();
+        // Changes can be missing between the state that this controller has and the next snapshot.
+        if (hasSnapshot) attachment.restart();
+        hasSnapshot = false;
+      },
+    };
+    checkout.controllers.add(controller);
+    const failed = checkout.connection;
+    // A later controller attachment comes from an explicit read-model retry.
+    if (failed.hadController && failed.failure) {
+      failed.failure = null;
+      failed.opened = Promise.withResolvers<void>();
+      start(input, checkout, failed);
+    }
+    try {
+      while (!hasSnapshot) {
+        const { connection } = checkout;
+        connection.hadController = true;
+        await connection.opened.promise;
+        if (connection.failure) throw connection.failure;
+        if (!connection.closed && !hasSnapshot) {
+          try {
+            const snapshot = await attach(input);
+            if (!connection.closed && !hasSnapshot) {
+              hasSnapshot = true;
+              attachment.install(snapshot);
+            }
+          } catch (cause) {
+            // A stream snapshot or a new connection can replace this read before it fails.
+            if (!connection.closed && !hasSnapshot) throw cause;
+          }
+        }
+        // The observer opens a replacement in the same task that closes the connection.
+        if (connection.closed && !checkout.connection.activityListener)
+          throw new Error(`Workspace '${input.workspaceId}' closed during session attachment.`);
+      }
+      return () => {
+        stopped = true;
+        checkout.controllers.delete(controller);
+      };
+    } catch (cause) {
+      stopped = true;
+      checkout.controllers.delete(controller);
+      throw cause;
+    }
   };
   return { observeWorkspace, observeAgentSessionLive };
 };

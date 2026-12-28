@@ -28,6 +28,7 @@ import { createSettingsConfigAdapter } from "./settings-config-adapter";
 import { loadLegacySettingsConfig, readSettingsConfigFile } from "./settings-config-file";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 type SettingsFixture = Awaited<ReturnType<typeof createSharedSettingsFixture>>;
 /** A settings service over `settingsConfig` and the runner store of `fixture`. */
@@ -38,17 +39,18 @@ const settingsServiceOf = (
   const runner = createTestRunnerProfileSettings(fixture.runnerSettings, {
     runnerValues: fixture.runnerSettings,
   });
-  return createWorkspaceSettingsService(
-    settingsConfig,
-    {
-      runnerId: TEST_RUNNER_ID,
-      checkouts: fixture.checkouts,
-      runnerSettings: runner.runnerSettings,
-      filesystem: createFilesystemAdapter(),
-    },
-    testWorkflowSettings(),
-    createRepositoryFilesAdapter(),
-    runner.runtimeProfiles,
+  return serviceOnTestRunner(
+    createWorkspaceSettingsService(
+      settingsConfig,
+      {
+        checkouts: fixture.checkouts,
+        runnerSettings: runner.runnerSettings,
+        filesystem: createFilesystemAdapter(),
+      },
+      testWorkflowSettings(),
+      createRepositoryFilesAdapter(),
+      runner.runtimeProfiles,
+    ),
   );
 };
 

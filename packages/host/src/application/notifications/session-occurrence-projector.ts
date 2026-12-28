@@ -3,8 +3,10 @@ import type {
   AgentSessionLiveSnapshot,
   AgentSessionTranscriptEvent,
   AgentSessionScope,
+  AgentTurnOutcome,
 } from "@openducktor/contracts";
 import { agentSessionRefKey, normalizeSessionErrorMessage } from "@openducktor/core";
+import type { OutageRecovery } from "../runners/outage-recovery";
 import type { SubagentWork } from "../subagents/subagent-work";
 import { pendingInputIdentity, pendingRequestsByIdentity } from "./pending-input-identity";
 import {
@@ -18,6 +20,7 @@ import { createLaunchFailureNotices } from "./launch-failure-notices";
 import {
   clearDeferred,
   createProjection,
+  findOwnedAncestor,
   isExpectedUserStop,
   requireEpisodeId,
   type Projection,
@@ -37,6 +40,8 @@ export const createSessionOccurrenceProjector = ({
 }: CreateSessionOccurrenceProjectorOptions) => {
   const projectLaunchFailure = createLaunchFailureNotices();
   const sessions = new Map<string, Projection>();
+  /** The runners whose sessions a baseline read or a recovery seeded. */
+  const seededRunners = new Set<string>();
   /** The subagents that OpenDucktor started. Their parent reads the result, not the user. */
   const subagents = new Set<string>();
   const parentsAwaitingResults = new Set<string>();
@@ -155,24 +160,6 @@ export const createSessionOccurrenceProjector = ({
     );
   };
 
-  const findOwnedAncestor = (snapshot: AgentSessionLiveSnapshot): Projection | null => {
-    let parentExternalSessionId = snapshot.parentExternalSessionId;
-    const visited = new Set([snapshot.ref.externalSessionId]);
-    while (parentExternalSessionId && !visited.has(parentExternalSessionId)) {
-      visited.add(parentExternalSessionId);
-      const parent = sessions.get(
-        agentSessionRefKey({
-          ...snapshot.ref,
-          externalSessionId: parentExternalSessionId,
-        }),
-      );
-      if (!parent) return null;
-      if (parent.association) return parent;
-      parentExternalSessionId = parent.snapshot.parentExternalSessionId;
-    }
-    return null;
-  };
-
   const projectChildBackgroundQuestions = (
     projection: Projection,
     previousQuestions: ReadonlySet<string>,
@@ -191,7 +178,7 @@ export const createSessionOccurrenceProjector = ({
       }
     }
     if (deferred.size === 0) return [];
-    const owner = findOwnedAncestor(snapshot);
+    const owner = findOwnedAncestor(sessions, snapshot);
     if (!owner) return [];
 
     const requests = [...deferred.values()];
@@ -368,7 +355,59 @@ export const createSessionOccurrenceProjector = ({
     }
   };
 
+  const acceptUpsert = (
+    session: AgentSessionLiveSnapshot,
+    live: boolean,
+  ): SessionNotificationOccurrence[] => {
+    const occurrences = applyUpsert(session, live);
+    if (!live) return occurrences;
+    const key = agentSessionRefKey(session.ref);
+    if (subagents.has(key)) return occurrences;
+    return [...occurrences, ...projectLaunchFailure(sessions.get(key))];
+  };
+
+  /** Ends the turn of an idle session that worked before the outage or during it. */
+  const finishMissedTurn = (
+    projection: Projection,
+    outcome: AgentTurnOutcome | undefined,
+  ): SessionNotificationOccurrence[] => {
+    projection.running = !projection.errorNotified && !projection.idleNotified;
+    return outcome === "failed"
+      ? finishErrorEpisode(projection, requireEpisodeId(projection), "")
+      : finishIdleCycle(projection);
+  };
+
   return {
+    /** Marks the runners whose sessions the baseline read. */
+    seeded(runnerIds: Iterable<string>) {
+      for (const runnerId of runnerIds) seededRunners.add(runnerId);
+    },
+    /**
+     * Compares the sessions of a reconnected runner with their state before its link failed. Each
+     * request and each turn end of the outage gives one alert. The first state of a runner is old
+     * state, so it gives none.
+     */
+    recover({
+      snapshot,
+      turnEnds,
+    }: Pick<OutageRecovery, "snapshot" | "turnEnds">): SessionNotificationOccurrence[] {
+      const live = seededRunners.has(snapshot.runnerId);
+      seededRunners.add(snapshot.runnerId);
+      const current = new Set(snapshot.sessions.map(({ ref }) => agentSessionRefKey(ref)));
+      for (const [key, { snapshot: previous }] of sessions)
+        if (previous.ref.runnerId === snapshot.runnerId && !current.has(key)) sessions.delete(key);
+      return snapshot.sessions.flatMap((session) => {
+        const key = agentSessionRefKey(session.ref);
+        const worked = sessions.get(key)?.running || turnEnds.has(key);
+        const occurrences = acceptUpsert(session, live);
+        const projection = sessions.get(key);
+        if (!projection) return occurrences;
+        // The outage hid the later messages, so an earlier message cannot stand for the result.
+        projection.lastAssistantMessage = null;
+        if (!live || !worked || session.activity !== "idle") return occurrences;
+        return [...occurrences, ...finishMissedTurn(projection, turnEnds.get(key))];
+      });
+    },
     invalidateOwnership(rootKey: string) {
       const removed = new Set([rootKey]);
       for (const [key, projection] of sessions) {
@@ -429,51 +468,8 @@ export const createSessionOccurrenceProjector = ({
       envelope: AgentSessionLiveEnvelope,
       provenance: "live" | "baseline" = "live",
     ): SessionNotificationOccurrence[] {
-      if (envelope.type === "snapshot") {
-        const previousSessions = new Map(sessions);
-        sessions.clear();
-        const occurrences: SessionNotificationOccurrence[] = [];
-        for (const snapshot of envelope.sessions) {
-          const key = agentSessionRefKey(snapshot.ref);
-          const association = resolveAssociation(snapshot.ref);
-          const projection = createProjection(snapshot, association);
-          const previous = previousSessions.get(key);
-          if (previous) {
-            projection.childQuestions = previous.childQuestions;
-            if (!envelope.isConnectionSnapshot) {
-              projection.unownedInputs = previous.unownedInputs;
-              projection.unownedTerminals = previous.unownedTerminals;
-            }
-          }
-          if (
-            !envelope.isConnectionSnapshot &&
-            previous &&
-            previous.executionEpisodeId === projection.executionEpisodeId
-          ) {
-            projection.errorNotified = previous.errorNotified;
-            projection.idleNotified = previous.idleNotified;
-            projection.idleHeld = previous.idleHeld;
-            projection.lastAssistantMessage = previous.lastAssistantMessage;
-            projection.running = previous.running;
-          }
-          sessions.set(key, projection);
-          if (association) {
-            occurrences.push(...flushOwnedInputs(projection));
-          } else {
-            observeUnownedInputs(projection, false);
-          }
-          occurrences.push(...flushOwnedTerminals(projection));
-        }
-        occurrences.push(...projectDeferredChildQuestions());
-        return occurrences;
-      }
-      if (envelope.type === "session_upsert") {
-        const occurrences = applyUpsert(envelope.session, provenance === "live");
-        if (provenance !== "live") return occurrences;
-        const key = agentSessionRefKey(envelope.session.ref);
-        if (subagents.has(key)) return occurrences;
-        return [...occurrences, ...projectLaunchFailure(sessions.get(key))];
-      }
+      if (envelope.type === "session_upsert")
+        return acceptUpsert(envelope.session, provenance === "live");
       if (envelope.type === "session_removed") {
         // A runtime can return later. Keep live child questions until their ancestor returns.
         const key = agentSessionRefKey(envelope.ref);

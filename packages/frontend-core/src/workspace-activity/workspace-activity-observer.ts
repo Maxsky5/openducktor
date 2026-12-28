@@ -1,10 +1,10 @@
 import type {
   AgentSessionLiveEnvelope,
-  RunnerId,
-  RunnerSummary,
+  RunnersListResult,
   RunnerWorkspaceRef,
   WorkspaceRecord,
 } from "@openducktor/contracts";
+import { runnerBlockReason } from "../connection/runner-selection";
 import { errorMessage } from "../lib/errors";
 import {
   workspaceCheckoutMissingMessage,
@@ -21,8 +21,8 @@ import {
   sameWorkspaceActivityState,
   sameWorkspaceSessionLiveState,
   UNKNOWN_WORKSPACE_ACTIVITY,
-  UNKNOWN_WORKSPACE_SESSION_LIVE_STATE,
   type WorkspaceActivityState,
+  type WorkspaceLiveStates,
   type WorkspaceSessionLiveState,
 } from "./workspace-activity-state";
 
@@ -55,9 +55,10 @@ export type WorkspaceActivityArchivedSessionsPort = {
 };
 
 export type WorkspaceActivityObserver = {
+  /** Without a runner list, the state of each workspace stays unknown. */
   syncWorkspaces(
     workspaces: readonly WorkspaceActivityWorkspace[],
-    runners: readonly RunnerSummary[],
+    registry: RunnersListResult | undefined,
   ): void;
   /** Report the health of the shared workspace session record stream. */
   setSessionRecordsError(message: string | null): void;
@@ -65,36 +66,42 @@ export type WorkspaceActivityObserver = {
   getWorkspaceActivity(workspaceId: string): WorkspaceActivityState;
   /** Live facts for session navigation. The object stays the same until an observed change. */
   getSessionLiveSnapshot(): WorkspaceSessionLiveSnapshot;
-  /** The existing lightweight projection, mounted by an open session preview only. */
-  getWorkspaceProjection(workspaceId: string): WorkspaceActivityProjection | null;
+  /** The lightweight projection of one runner, mounted by an open session preview only. */
+  getProjection(checkout: RunnerWorkspaceRef): WorkspaceActivityProjection | null;
   dispose(): void;
 };
 
 export type WorkspaceSessionLiveSnapshot = {
-  /** Per-root live facts of each observed workspace. */
-  statesByWorkspaceId: ReadonlyMap<string, WorkspaceSessionLiveState>;
+  /** Per-root live facts of each observed workspace, by the runner that owns the sessions. */
+  statesByWorkspaceId: ReadonlyMap<string, WorkspaceLiveStates>;
   /** Health of the shared workspace session record stream. */
   sessionRecordsError: string | null;
 };
 
+/** One runner that has a folder of the workspace. Only an online runner has a stream. */
 type Source = {
+  online: boolean;
   instanceId: string | null;
   projection: WorkspaceActivityProjection;
   stop?: () => void;
 };
 type Observation = {
-  sources: Map<RunnerId, Source>;
-  projection: WorkspaceActivityProjection;
+  sources: Map<string, Source>;
+  /** Why the workspace has no runner at all. */
+  missingCheckout: string | null;
 };
 
-const combined = (sources: Map<string, Source>): WorkspaceActivityProjection => {
-  const active = Array.from(sources.values(), (entry) => entry.projection);
-  if (active.length === 1) return active[0]!;
+const sessionLiveState = ({ online, projection }: Source): WorkspaceSessionLiveState => {
+  const { faults, hasSnapshot, unavailableReason } = projection;
+  if (!hasSnapshot && unavailableReason === null) return { kind: "unknown" };
+  const sessions = foldWorkspaceSessionLiveFacts(projection.sessions, faults);
+  if (unavailableReason === null) return { kind: "ready", sessions, faults };
   return {
-    sessions: new Map(active.flatMap((row) => [...row.sessions])),
-    faults: new Map(active.flatMap((row) => [...row.faults])),
-    hasSnapshot: active.every((row) => row.hasSnapshot),
-    unavailableReason: active.find((row) => row.unavailableReason)?.unavailableReason ?? null,
+    kind: "unavailable",
+    reason: unavailableReason,
+    ...(!online && { offline: true as const }),
+    sessions,
+    faults,
   };
 };
 
@@ -135,35 +142,34 @@ export const createWorkspaceActivityObserver = ({
       return UNKNOWN_WORKSPACE_ACTIVITY;
     }
     const archived = archivedSessions.read(workspaceId);
+    const sources = Array.from(observation.sources.values());
+    // An offline runner shows on its own sessions, so the tile follows the online ones.
+    const online = sources.filter((source) => source.online);
+    const current = online.filter(
+      ({ projection }) => projection.hasSnapshot && projection.unavailableReason === null,
+    );
+    const streamReason =
+      (online.length ? online : sources).find(({ projection }) => projection.unavailableReason)
+        ?.projection.unavailableReason ?? observation.missingCheckout;
     const reason =
       (archived.status === "error" ? archived.reason : null) ??
-      observation.projection.unavailableReason ??
+      (current.length ? null : streamReason) ??
       sessionRecordsError;
     if (reason !== null) {
       return { kind: "unavailable", reason };
     }
-    if (!observation.projection.hasSnapshot || archived.status !== "ready") {
+    if (!current.length || archived.status !== "ready") {
       return UNKNOWN_WORKSPACE_ACTIVITY;
     }
+    const badges = foldWorkspaceActivityBadges(
+      new Map(current.flatMap(({ projection }) => [...projection.sessions])),
+      archived.keys,
+    );
     return {
       kind: "ready",
-      ...foldWorkspaceActivityBadges(observation.projection.sessions, archived.keys),
+      ...badges,
+      statusUnavailableReason: badges.statusUnavailableReason ?? streamReason,
     };
-  };
-
-  const computeWorkspaceSessionLive = (workspaceId: string): WorkspaceSessionLiveState => {
-    const projection = observations.get(workspaceId)?.projection;
-    if (!projection) {
-      return UNKNOWN_WORKSPACE_SESSION_LIVE_STATE;
-    }
-    const sessions = foldWorkspaceSessionLiveFacts(projection.sessions, projection.faults);
-    const { faults } = projection;
-    if (projection.unavailableReason !== null) {
-      return { kind: "unavailable", reason: projection.unavailableReason, sessions, faults };
-    }
-    return projection.hasSnapshot
-      ? { kind: "ready", sessions, faults }
-      : UNKNOWN_WORKSPACE_SESSION_LIVE_STATE;
   };
 
   const stopObservation = (workspaceId: string): void => {
@@ -177,7 +183,7 @@ export const createWorkspaceActivityObserver = ({
   };
 
   const startObservation = (workspaceId: string): Observation => {
-    const row: Observation = { sources: new Map(), projection: emptyWorkspaceActivityProjection() };
+    const row: Observation = { sources: new Map(), missingCheckout: null };
     observations.set(workspaceId, row);
     const settled = () => {
       if (observations.get(workspaceId) === row) emit();
@@ -189,49 +195,63 @@ export const createWorkspaceActivityObserver = ({
   const syncSources = (
     workspace: WorkspaceActivityWorkspace,
     row: Observation,
-    runners: readonly RunnerSummary[],
+    registry: RunnersListResult | undefined,
   ): boolean => {
     const { workspaceId } = workspace;
-    let changed = false;
-    const online = onlineWorkspaceRunners(workspace, runners);
-    for (const [id, source] of row.sources) {
+    const missingCheckout = workspace.checkouts.length
+      ? null
+      : workspaceCheckoutMissingMessage(workspace.workspaceName);
+    let changed = row.missingCheckout !== missingCheckout;
+    row.missingCheckout = missingCheckout;
+    const instances = new Map(
+      onlineWorkspaceRunners(workspace, registry?.runners ?? []).map((runner) => [
+        runner.runnerId,
+        runner.instanceId,
+      ]),
+    );
+    const next = new Map(
+      workspace.checkouts.map(({ runnerId }) => {
+        const online = instances.has(runnerId);
+        const source: Source = {
+          online,
+          instanceId: instances.get(runnerId) ?? null,
+          projection: emptyWorkspaceActivityProjection(),
+        };
+        if (!online && registry)
+          source.projection.unavailableReason = runnerBlockReason(registry, runnerId, workspace);
+        return [runnerId, source] as const;
+      }),
+    );
+    for (const [runnerId, source] of row.sources) {
+      const latest = next.get(runnerId);
       if (
-        online.some(
-          ({ runnerId, instanceId }) => id === runnerId && source.instanceId === instanceId,
-        )
+        latest?.online === source.online &&
+        latest.instanceId === source.instanceId &&
+        (source.online ||
+          latest.projection.unavailableReason === source.projection.unavailableReason)
       )
         continue;
-      row.sources.delete(id);
+      row.sources.delete(runnerId);
       source.stop?.();
       changed = true;
     }
-    for (const { runnerId, instanceId } of online) {
+    for (const [runnerId, source] of next) {
       if (row.sources.has(runnerId)) continue;
       changed = true;
-      const source: Source = { instanceId, projection: emptyWorkspaceActivityProjection() };
       row.sources.set(runnerId, source);
+      if (!source.online) continue;
       try {
         source.stop = observe({ runnerId, workspaceId }, (envelope) => {
           if (observations.get(workspaceId) !== row || row.sources.get(runnerId) !== source) return;
-          const next = applyWorkspaceActivityEnvelope(source.projection, envelope);
-          if (next === source.projection) return;
-          source.projection = next;
-          row.projection = combined(row.sources);
+          const projection = applyWorkspaceActivityEnvelope(source.projection, envelope);
+          if (projection === source.projection) return;
+          source.projection = projection;
           emit();
         });
       } catch (cause) {
         source.projection = { ...source.projection, unavailableReason: errorMessage(cause) };
       }
     }
-    if (!online.length) {
-      const reason = workspace.checkouts.length
-        ? "Runner offline. Reconnect a workspace runner."
-        : workspaceCheckoutMissingMessage(workspace.workspaceName);
-      if (row.projection.unavailableReason === reason) return changed;
-      row.projection = { ...emptyWorkspaceActivityProjection(), unavailableReason: reason };
-      return true;
-    }
-    if (changed) row.projection = combined(row.sources);
     return changed;
   };
 
@@ -240,7 +260,7 @@ export const createWorkspaceActivityObserver = ({
     // the same observer again, so a disposed observer must observe again.
     syncWorkspaces(
       workspaces: readonly WorkspaceActivityWorkspace[],
-      runners: readonly RunnerSummary[],
+      registry: RunnersListResult | undefined,
     ): void {
       stopArchivedSubscription ??= archivedSessions.subscribe(emit);
       const nextWorkspaceIds = new Set(workspaces.map((workspace) => workspace.workspaceId));
@@ -254,7 +274,7 @@ export const createWorkspaceActivityObserver = ({
       for (const workspace of workspaces) {
         const current =
           observations.get(workspace.workspaceId) ?? startObservation(workspace.workspaceId);
-        if (syncSources(workspace, current, runners)) changed = true;
+        if (syncSources(workspace, current, registry)) changed = true;
       }
       if (changed) {
         emit();
@@ -297,20 +317,31 @@ export const createWorkspaceActivityObserver = ({
         previous === undefined ||
         previous.sessionRecordsError !== sessionRecordsError ||
         previous.statesByWorkspaceId.size !== observations.size;
-      const statesByWorkspaceId = new Map<string, WorkspaceSessionLiveState>();
-      for (const workspaceId of observations.keys()) {
+      const statesByWorkspaceId = new Map<string, WorkspaceLiveStates>();
+      for (const [workspaceId, { sources }] of observations) {
         const known = previous?.statesByWorkspaceId.get(workspaceId);
-        const computed = computeWorkspaceSessionLive(workspaceId);
-        const state = known && sameWorkspaceSessionLiveState(known, computed) ? known : computed;
-        changed ||= state !== known;
-        statesByWorkspaceId.set(workspaceId, state);
+        const states = new Map<string, WorkspaceSessionLiveState>();
+        let same = known?.size === sources.size;
+        for (const [runnerId, source] of sources) {
+          const before = known?.get(runnerId);
+          const computed = sessionLiveState(source);
+          const state =
+            before && sameWorkspaceSessionLiveState(before, computed) ? before : computed;
+          same &&= state === before;
+          states.set(runnerId, state);
+        }
+        changed ||= !same;
+        statesByWorkspaceId.set(workspaceId, same && known ? known : states);
       }
       const value = !changed && previous ? previous : { statesByWorkspaceId, sessionRecordsError };
       liveSnapshot = { version, value };
       return value;
     },
-    getWorkspaceProjection(workspaceId: string): WorkspaceActivityProjection | null {
-      return observations.get(workspaceId)?.projection ?? null;
+    getProjection({
+      runnerId,
+      workspaceId,
+    }: RunnerWorkspaceRef): WorkspaceActivityProjection | null {
+      return observations.get(workspaceId)?.sources.get(runnerId)?.projection ?? null;
     },
     dispose(): void {
       stopArchivedSubscription?.();

@@ -1,4 +1,4 @@
-import { readRunnerId, type RunnerIdSource } from "../../ports/runner-registry-port";
+import { selectedRunnerId } from "../../ports/runner-registry-port";
 import {
   type HostRuntimeSnapshot,
   type RuntimeInstanceSummary,
@@ -206,13 +206,11 @@ export const createRunnerRuntimeService = ({
  * of the server: the reservation, the check inside the config write lock, and the apply after it.
  */
 export const createHostRuntimeSettingsService = ({
-  runnerId: owner,
   settingsChanges,
   settingsService,
   profileSessions,
   onProfilesCommitted,
 }: {
-  runnerId: RunnerIdSource;
   settingsChanges: RuntimeSettingsChangePort;
   settingsService: Pick<
     WorkspaceSettingsService,
@@ -261,7 +259,7 @@ export const createHostRuntimeSettingsService = ({
           const saved = yield* settingsService.saveSettingsSnapshotWith(draft, (write) => write);
           return settingsResult(saved, []);
         }
-        const runnerId = yield* readRunnerId(owner);
+        const runnerId = yield* selectedRunnerId;
         const change = profileChangeOf(draft.profilePlan);
         const hasProfileChanges =
           planSettingsChange(

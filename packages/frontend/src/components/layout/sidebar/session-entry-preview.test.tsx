@@ -159,7 +159,7 @@ const mountSidebar = (
     },
   });
   observers.push(observer);
-  observer.syncWorkspaces([betaWorkspace], testRunnersList().runners);
+  observer.syncWorkspaces([betaWorkspace], testRunnersList());
   const emit = (envelope: AgentSessionLiveEnvelope) => {
     if (!listener) throw new Error("Workspace observer is not attached.");
     listener(envelope);

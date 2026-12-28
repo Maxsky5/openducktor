@@ -2,6 +2,7 @@ import { runnerNameSchema } from "@openducktor/contracts";
 import type { DisplayRunner } from "@openducktor/core";
 import {
   type RunnerManagement,
+  runnerReconnectGuide,
   runnerRevocationWarning,
   runnerStartCommand,
 } from "@openducktor/frontend-core/queries/runner-management";
@@ -13,6 +14,7 @@ import {
   KeyRound,
   Pencil,
   Terminal,
+  Trash2,
   Unplug,
 } from "lucide-react";
 import { useId, useState } from "react";
@@ -60,6 +62,7 @@ type RowProps = {
   next?: RunnerNextStep | undefined;
   repositories?: RunnerRepositorySettings;
   onRecover: (button: HTMLButtonElement, runnerId: string) => void;
+  onForget: (button: HTMLButtonElement, runner: DisplayRunner) => void;
 };
 
 function RunnerEditDialog({
@@ -146,10 +149,9 @@ function ReconnectRunner({ name }: { name: string }) {
         onOpenAutoFocus={focusDialogContent}
         className="grid w-[22rem] max-w-[var(--radix-popover-content-available-width)] gap-3 p-4"
       >
-        <p className="text-sm break-words">
-          Run on <strong className="font-medium">{name}</strong> with the original profile or config
-          directory.
-        </p>
+        <p className="text-sm font-medium break-words">{name} is offline</p>
+        <p className="text-sm text-muted-foreground">{runnerReconnectGuide.running}</p>
+        <p className="text-sm text-muted-foreground">{runnerReconnectGuide.stopped}</p>
         <RunnerCommand command={runnerStartCommand("npx")} />
       </PopoverContent>
     </Popover>
@@ -176,7 +178,14 @@ function RunnerIdentity({ runner }: { runner: DisplayRunner }) {
   );
 }
 
-export function SettingsRunnerRow({ runner, change, next, onRecover, repositories }: RowProps) {
+export function SettingsRunnerRow({
+  runner,
+  change,
+  next,
+  onRecover,
+  onForget,
+  repositories,
+}: RowProps) {
   const { trigger, onCloseAutoFocus } = useSettingsDialogFocus();
   const { editor, show, close } = useSettingsEditor<"rename" | "revoke">();
   const { runnerId, kind, displayName, status } = runner;
@@ -206,17 +215,30 @@ export function SettingsRunnerRow({ runner, change, next, onRecover, repositorie
           {repositories && <SettingsRunnerFavorites runner={runner} settings={repositories} />}
           {kind === "remote" && status === "offline" && <ReconnectRunner name={displayName} />}
           {status === "revoked" && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className={runnerActionClassName}
-              disabled={change.isPending}
-              onClick={(event) => onRecover(event.currentTarget, runnerId)}
-            >
-              <KeyRound />
-              Reconnect
-            </Button>
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className={runnerActionClassName}
+                disabled={change.isPending}
+                onClick={(event) => onRecover(event.currentTarget, runnerId)}
+              >
+                <KeyRound />
+                Reconnect
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="destructiveSoft"
+                className={runnerActionClassName}
+                disabled={change.isPending}
+                onClick={(event) => onForget(event.currentTarget, runner)}
+              >
+                <Trash2 />
+                Forget runner
+              </Button>
+            </>
           )}
           {next && status === "online" && (
             <Button

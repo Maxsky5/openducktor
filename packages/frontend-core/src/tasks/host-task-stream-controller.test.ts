@@ -1,4 +1,8 @@
-import { testWorkspaceRecordCheckouts } from "../test-support/runner-fixture";
+import { HostInvokeError } from "@openducktor/host-client";
+import {
+  testTwoRunnerWorkspace,
+  testWorkspaceRecordCheckouts,
+} from "../test-support/runner-fixture";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { workspaceRefFixture } from "../test-support/workspace-ref-fixture";
 
@@ -20,6 +24,63 @@ const flush = async (): Promise<void> => {
 };
 
 describe("createHostTaskStreamController", () => {
+  test("a snapshot skips the cached checkout of a removed runner", async () => {
+    const { list, remote, checkouts } = testTwoRunnerWorkspace();
+    const refreshed: string[] = [];
+    let emit: (frame: TaskStreamFrame) => void = () => {
+      throw new Error("The task stream is not open.");
+    };
+    const host = createTestHostConnection({
+      client: {
+        tasksList: async () => [],
+        agentSessionLiveRefresh: async ({ runnerId }) => {
+          refreshed.push(runnerId);
+          if (runnerId === remote.runnerId)
+            throw new HostInvokeError("The runner is not registered.", {
+              kind: "runner",
+              runnerFailure: {
+                kind: "runner_unknown",
+                runnerId,
+                message: "The runner is not registered.",
+                nextAction: "Select a registered runner.",
+              },
+            });
+        },
+      },
+      subscribeTaskStream: async (_input, onFrame) => {
+        emit = onFrame;
+        return { subscriptionId: "stream-1", acknowledge: async () => {}, unsubscribe: () => {} };
+      },
+    });
+    const { queryClient } = createTestClientConnection({ host });
+    const onDegraded = mock(() => {});
+    const onWorkspaceFailures = mock((_failures: ReadonlyMap<unknown, unknown>) => {});
+    const controller = createHostTaskStreamController(
+      host,
+      { listSessionTaskIds: () => [], removeTaskSessions: () => {} },
+      {
+        queryClient,
+        getOpenWorkspaces: () => [workspaceRefFixture()],
+        getActiveWorkspace: () => workspaceRefFixture(),
+        getWorkspace: (workspaceId) => ({ workspaceId, workspaceName: "Workspace", checkouts }),
+        onDegraded,
+        onWorkspaceFailures,
+      },
+    );
+    await controller.start();
+    emit({
+      type: "snapshot_required",
+      cursor: { epoch: "11111111-1111-4111-8111-111111111111", sequence: 1 },
+      reason: "buffer_gap",
+    });
+    await flush();
+    await flush();
+    expect(refreshed.toSorted()).toEqual(list.runners.map((row) => row.runnerId).toSorted());
+    expect(onDegraded).not.toHaveBeenCalled();
+    expect(onWorkspaceFailures.mock.calls.flatMap(([failures]) => [...failures])).toEqual([]);
+    await controller.stop();
+  });
+
   test("puts a task saved on the host into the cached task list", async () => {
     const saved: TaskCard = createTaskCardFixture({ id: "task-1", description: "Old" });
     let emit: (frame: TaskStreamFrame) => void = () => {

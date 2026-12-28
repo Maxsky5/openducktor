@@ -95,7 +95,7 @@ const createObserver = () => {
   observers.push(observer);
   observer.syncWorkspaces(
     [{ workspaceId: "alpha", workspaceName: "Alpha", checkouts: testWorkspaceRecordCheckouts() }],
-    testRunnersList().runners,
+    testRunnersList(),
   );
   const send = (envelope: AgentSessionLiveEnvelope) => {
     if (!emit) throw new Error("The live observer is missing.");

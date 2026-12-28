@@ -134,9 +134,10 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
     [observer, queryClient],
   );
 
-  // Replace the stream before session controllers attach to the new runner instance.
+  // Usually replaces the stream before the session controllers attach, which saves them one read.
+  // A controller that attaches first moves to the new stream.
   useLayoutEffect(() => {
-    observer.syncWorkspaces(workspaces, registry?.runners ?? []);
+    observer.syncWorkspaces(workspaces, registry);
     const missed = missedRef.current;
     const checkouts = workspaces.flatMap(({ workspaceId, checkouts }) =>
       checkouts.map(({ runnerId }) => ({ runnerId, workspaceId })),

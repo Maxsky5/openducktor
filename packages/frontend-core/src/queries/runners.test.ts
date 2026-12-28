@@ -2,9 +2,14 @@ import { runnersForDisplay } from "@openducktor/core";
 import { HostInvokeError } from "@openducktor/host-client";
 import { checksQueryKeys } from "./checks";
 import { gitQueryKeys } from "./git";
-import { runnerRegistration } from "./runner-management";
+import { runnerForgetWarning, runnerRegistration } from "./runner-management";
+import { agentSessionQueryKeys } from "./agent-sessions";
+import { sideChatQueryKeys } from "./side-chats";
+import { subagentQueryKeys } from "./subagents";
+import { workspaceSessionQueryKeys } from "./workspace-sessions";
+import { workspaceSessionRecord } from "../test-support/workspace-session-fixtures";
 import { expect, mock, test } from "bun:test";
-import type { RunnersListResult } from "@openducktor/contracts";
+import type { AgentSessionRecord, RunnersListResult } from "@openducktor/contracts";
 import {
   createTestClientConnection,
   createTestHostConnection,
@@ -17,8 +22,20 @@ import { rememberManualLaunch, runnersListQueryOptions } from "./runners";
 import { settingsSnapshotQueryOptions } from "./workspace";
 import { createSettingsSnapshotFixture } from "../test-support/shared-test-fixtures";
 import { QueryObserver } from "@tanstack/react-query";
+import { waitForExpectation } from "../test-support/wait-for-expectation";
+import { taskWorktreeCleanupImpactQueryOptions } from "./task-worktree-cleanup-impact";
 
 const second = "a41b389f-0000-4000-8000-000000000002";
+const offline = (runnerId: string) =>
+  new HostInvokeError("Offline", {
+    kind: "runner",
+    runnerFailure: {
+      kind: "runner_offline",
+      runnerId,
+      message: "Runner offline",
+      nextAction: "Reconnect runner.",
+    },
+  });
 const setup = () => {
   const list = testRunnersList();
   list.runners.push({
@@ -102,16 +119,6 @@ test("returning online clears inactive offline reads for that runner but retains
   const other = checksQueryKeys.git(TEST_RUNNER_ID);
   const failed = checksQueryKeys.path(second);
   await client.fetchQuery(runnersListQueryOptions());
-  const offline = (runnerId: string) =>
-    new HostInvokeError("Offline", {
-      kind: "runner",
-      runnerFailure: {
-        kind: "runner_offline",
-        runnerId,
-        message: "Runner offline",
-        nextAction: "Reconnect runner.",
-      },
-    });
   for (const [queryKey, error] of [
     [branch, offline(second)],
     [check, offline(second)],
@@ -145,6 +152,144 @@ test("returning online clears inactive offline reads for that runner but retains
   expect(client.getQueryState(other)?.error).toMatchObject({ message: "Offline" });
   expect(client.getQueryState(failed)?.error).toMatchObject({ message: "Missing Git" });
   await c.dispose();
+});
+
+test.each(["no data", "earlier data"])(
+  "an open view with %s reads again when its runner returns, without a runner in its key",
+  async (start) => {
+    const { list } = setup();
+    let online = false;
+    let receive: RunnerChangeListener | undefined;
+    const impact = {
+      worktreePaths: ["/w"],
+      branchNames: [],
+      uncommittedFileCount: 0,
+      mergeCandidate: false,
+      branchOid: null,
+    };
+    const read = mock(async () => {
+      if (!online) throw offline(second);
+      return impact;
+    });
+    const host = createTestHostConnection({
+      subscribeRunnerChanges: async (listener) => {
+        receive = listener;
+        return () => {};
+      },
+      client: { runnersList: async () => list, taskWorktreeCleanupImpactGet: read },
+    });
+    const c = createTestClientConnection({ host });
+    await c.queryClient.fetchQuery(runnersListQueryOptions());
+    const options = taskWorktreeCleanupImpactQueryOptions({ workspaceId: "repo", taskId: "task" });
+    const earlier = { ...impact, uncommittedFileCount: 3 };
+    if (start === "earlier data") c.queryClient.setQueryData(options.queryKey, earlier);
+    const seen: unknown[] = [];
+    const observer = new QueryObserver(c.queryClient, options);
+    const stop = observer.subscribe(({ data }) => {
+      seen.push(data);
+    });
+    await waitForExpectation(() => expect(observer.getCurrentResult().status).toBe("error"));
+    online = true;
+    await receive!({
+      channel: "openducktor://runners-changed",
+      payload: {
+        ...list,
+        revision: list.revision + 1,
+        runners: list.runners.map((row) =>
+          row.runnerId === second ? { ...row, status: "online", instanceId: "returned" } : row,
+        ),
+      },
+    });
+    await waitForExpectation(() => expect(observer.getCurrentResult().data).toEqual(impact));
+    expect(read).toHaveBeenCalledTimes(2);
+    if (start === "earlier data") expect(seen).not.toContain(undefined);
+    stop();
+    await c.dispose();
+  },
+);
+
+test("a removed runner leaves no cached session, choice or machine read", async () => {
+  const { list, workspace } = setup();
+  const subscription = Promise.withResolvers<RunnerChangeListener>();
+  const c = createTestClientConnection({
+    host: createTestHostConnection({
+      subscribeRunnerChanges: async (listener) => {
+        subscription.resolve(listener);
+        return () => {};
+      },
+      client: { runnersList: async () => list },
+    }),
+  });
+  const { queryClient: client } = c;
+  try {
+    await client.fetchQuery(runnersListQueryOptions());
+    const kept = workspaceSessionRecord("kept");
+    const lost = workspaceSessionRecord("lost", { runnerId: second });
+    const keys = {
+      active: workspaceSessionQueryKeys.list("repo", false),
+      archived: workspaceSessionQueryKeys.list("repo", true),
+      other: workspaceSessionQueryKeys.list("other", false),
+      task: agentSessionQueryKeys.list({ workspaceId: "repo" }, "task"),
+      sideChats: [...sideChatQueryKeys.all, "repo"],
+      subagents: [...subagentQueryKeys.all, "repo"],
+    };
+    client.setQueryData(keys.active, [kept, lost]);
+    client.setQueryData(keys.archived, [lost]);
+    client.setQueryData(keys.other, [kept]);
+    const taskSession: AgentSessionRecord = {
+      runnerId: TEST_RUNNER_ID,
+      runtimeKind: "codex",
+      externalSessionId: "task-native",
+      role: "build",
+      startedAt: "2026-06-10T10:00:00.000Z",
+      workingDirectory: "/repo",
+      selectedModel: null,
+    };
+    client.setQueryData(keys.task, [{ ...taskSession, runnerId: second }]);
+    client.setQueryData(keys.sideChats, [
+      { kind: "workspace_session", id: "side", record: lost },
+      { kind: "task_session", id: "task-side", records: [taskSession] },
+    ]);
+    client.setQueryData(keys.subagents, [
+      { kind: "task_session", subagentId: "run", records: [{ ...taskSession, runnerId: second }] },
+    ]);
+    client.setQueryData(checksQueryKeys.git(second), "last read");
+    client.setQueryData(checksQueryKeys.git(TEST_RUNNER_ID), "last read");
+    c.runnerSelection.select("repo", second);
+    expect(c.runnerSelection.chosen(list, workspace)).toBe(second);
+
+    const next = { ...list, revision: list.revision + 1, runners: list.runners.slice(0, 1) };
+    await (
+      await subscription.promise
+    )({
+      channel: "openducktor://runners-changed",
+      payload: { ...next, bindingsChanged: true },
+    });
+
+    expect(client.getQueryData(keys.active)).toEqual([kept]);
+    expect(client.getQueryData(keys.archived)).toEqual([]);
+    expect(client.getQueryData(keys.task)).toEqual([]);
+    expect(client.getQueryData(keys.sideChats)).toMatchObject([{ id: "task-side" }]);
+    expect(client.getQueryData(keys.subagents)).toEqual([]);
+    // Each list reads again, because an older read can still bring the sessions back.
+    expect(client.getQueryState(keys.active)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(checksQueryKeys.git(second))).toBeUndefined();
+    expect(client.getQueryData(checksQueryKeys.git(TEST_RUNNER_ID))).toBe("last read");
+    expect(c.runnerSelection.chosen(next, workspace)).toBe(TEST_RUNNER_ID);
+    // An existing owner never moves silently.
+    expect(c.runnerSelection.chosen(next, workspace, { runnerId: second })).toBe(second);
+    expect(runnerBlockReason(next, second, workspace)).toContain("no longer registered");
+  } finally {
+    await c.dispose();
+  }
+});
+
+test("names both ways out for a revoked runner and counts what a removal changes", () => {
+  const { list, workspace } = setup();
+  list.runners[1]!.status = "revoked";
+  expect(runnerBlockReason(list, second, workspace)).toMatch(/recovery token, or forget it/);
+  const text = runnerForgetWarning.affected({ workspaces: 1, tasks: 2, sessions: 0 });
+  expect(text).toBe("This affects 1 workspace, 2 tasks and 0 saved sessions.");
 });
 
 test("revoked runners do not hide a sole choice or redirect an existing choice", async () => {

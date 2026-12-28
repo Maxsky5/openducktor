@@ -39,6 +39,11 @@ export const REMOTE_AGGREGATE_USAGE_CAPABILITY = "usage.aggregate.v1";
 export const USAGE_SOURCES_CAPABILITY = "usage.sources.v1";
 export const REMOTE_RUNNER_FAVORITES_CAPABILITY = "model.runner_favorites.v1";
 export const REMOTE_SIDE_CHAT_START_ID_CAPABILITY = "session.side_chat_start_id.v1";
+/**
+ * The host serves `workspace_clone_repositories_list`, the `azure_organization_connection_*`
+ * commands, and `gitlab_accounts_list` without an instance URL.
+ */
+export const REMOTE_CLONE_REPOSITORIES_CAPABILITY = "workspace.cloneRepositories.v1";
 
 export const REMOTE_RUNNER_CAPABILITIES = [
   REMOTE_RUNNERS_CAPABILITY,
@@ -50,6 +55,7 @@ export const REMOTE_RUNNER_CAPABILITIES = [
   USAGE_SOURCES_CAPABILITY,
   REMOTE_RUNNER_FAVORITES_CAPABILITY,
   REMOTE_SIDE_CHAT_START_ID_CAPABILITY,
+  REMOTE_CLONE_REPOSITORIES_CAPABILITY,
 ] as const;
 export const REMOTE_BASELINE_CAPABILITIES = [
   "host.work.v1",
@@ -487,6 +493,15 @@ export const runnerCommandCapability = (
   switch (command) {
     case "get_theme":
       return REMOTE_THEME_READ_CAPABILITY;
+    case "azure_organization_connection_discard":
+    case "azure_organization_connection_get":
+    case "azure_organization_connection_open":
+    case "workspace_clone_repositories_list":
+      return REMOTE_CLONE_REPOSITORIES_CAPABILITY;
+    case "gitlab_accounts_list":
+      return args.instanceUrl === undefined ? REMOTE_CLONE_REPOSITORIES_CAPABILITY : undefined;
+    case "runner_forget":
+    case "runner_forget_preview":
     case "runner_rename":
     case "runner_revoke":
     case "runner_token_list":
@@ -499,8 +514,11 @@ export const runnerCommandCapability = (
     case "agent_session_workflow_launch":
     case "workspace_session_launch":
       return REMOTE_RUNNERS_CAPABILITY;
-    case "workspace_checkout_attach":
     case "workspace_provider_setup_begin":
+      return args.azureConnectionId === undefined
+        ? REMOTE_CHECKOUTS_CAPABILITY
+        : REMOTE_CLONE_REPOSITORIES_CAPABILITY;
+    case "workspace_checkout_attach":
     case "workspace_get_shared_repo_settings":
     case "workspace_save_shared_repo_settings":
     case "workspace_set_shared_repo_settings_trust":

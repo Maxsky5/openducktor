@@ -1,8 +1,7 @@
-import { readRunnerId } from "../../ports/runner-registry-port";
+import { selectedRunnerId } from "../../ports/runner-registry-port";
 import {
   type AgentChatHandoffCheckInput,
   type AgentChatHandoffSendInput,
-  type AgentChatRef,
   type AgentMessageTarget,
   type AgentSessionLiveEnvelope,
   type AgentSessionLiveRef,
@@ -40,6 +39,7 @@ import {
 import {
   createHandoffReceiptReader,
   settleAcceptedHandoff,
+  unresolvedHandoffReads,
   releaseStagedHandoff,
   findAcceptedHandoffDestination,
   hasStagedHandoffDestination,
@@ -275,7 +275,7 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
             yield* owner.requireWritable;
             const ref = {
               ...input.expectedActive,
-              runnerId: yield* readRunnerId(deps.runnerId),
+              runnerId: yield* selectedRunnerId,
               workspaceId: input.chat.workspaceId,
             };
             const source = { ...ref, sessionScope: owner.scope };
@@ -346,7 +346,7 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
               const key = operationKey(input);
               const previous = attempts.get(key);
               if (previous) return previous.result;
-              const result = newHandoffResult(yield* readRunnerId(deps.runnerId), input);
+              const result = newHandoffResult(yield* selectedRunnerId, input);
               result.pending = false;
               result.failure = failure(
                 "admission",
@@ -371,7 +371,7 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
               return yield* unknownHandoffSubmission(
                 {
                   ...owner.active,
-                  runnerId: yield* readRunnerId(deps.runnerId),
+                  runnerId: yield* selectedRunnerId,
                   workspaceId: input.chat.workspaceId,
                 },
                 input.submissionId,
@@ -423,18 +423,13 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
           );
         }),
       ),
-    hasUnresolvedHandoff: (chat: AgentChatRef): boolean => byChat.has(handoffChatKey(chat)),
-    hasUnresolvedWorkspaceHandoff: (workspaceId: string) =>
-      [...byChat.values()].some(({ result }) => result.handoff.chat.workspaceId === workspaceId),
-    hasUnresolvedTaskHandoff: (ref: { workspaceId: string; taskId: string }) =>
-      [...byChat.values()].some(({ result }) => {
-        const { chat } = result.handoff;
-        return (
-          chat.kind === "task_session" &&
-          chat.workspaceId === ref.workspaceId &&
-          chat.taskId === ref.taskId
-        );
-      }),
+    /** A removed runner can no longer confirm a handoff, so nothing waits for its result. */
+    forgetRunner: (runnerId: string) => {
+      for (const pending of [attempts, byChat])
+        for (const [key, { result }] of pending)
+          if (result.ref.runnerId === runnerId) pending.delete(key);
+    },
+    ...unresolvedHandoffReads(byChat),
     guardWork: (target: AgentMessageTarget) =>
       Effect.gen(function* () {
         for (const attempt of byChat.values()) {

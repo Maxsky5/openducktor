@@ -8,10 +8,6 @@ import {
   withRecordStreamError,
 } from "@openducktor/frontend-core/sessions/navigation/use-session-navigation-model";
 import type { WorkspaceSessionLiveSnapshot } from "@openducktor/frontend-core/workspace-activity/workspace-activity-observer";
-import {
-  UNKNOWN_WORKSPACE_SESSION_LIVE_STATE,
-  type WorkspaceSessionLiveState,
-} from "@openducktor/frontend-core/workspace-activity/workspace-activity-state";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { normalizeAgentSessionTaskIds } from "@openducktor/frontend-core/queries/agent-sessions";
 import {
@@ -54,12 +50,6 @@ export type CommandPaletteData = {
   /** Row keys of the tasks and chats that need you, in sidebar order. */
   needsYouKeys: string[];
 };
-
-export const liveStateOf = (
-  live: WorkspaceSessionLiveSnapshot,
-  workspaceId: string,
-): WorkspaceSessionLiveState =>
-  live.statesByWorkspaceId.get(workspaceId) ?? UNKNOWN_WORKSPACE_SESSION_LIVE_STATE;
 
 /**
  * Read the tasks, chats, and task sessions of the scoped workspaces with the shared queries of
@@ -154,7 +144,7 @@ export function useCommandPaletteData(workspaces: readonly WorkspaceRecord[]): C
         tasks: taskRead.status === "ready" ? { ...taskRead, data: taskRead.data.tasks } : taskRead,
         taskSessions: taskSessionsByRepo.get(workspaceScopeKey(workspace)) ?? NO_TASK_SESSIONS,
         workspaceSessions: withRecordStreamError(chatReads[index], live.sessionRecordsError),
-        live: liveStateOf(live, workspace.workspaceId),
+        live: live.statesByWorkspaceId.get(workspace.workspaceId),
       };
     });
     const loadedWorkspaceIds = new Set(

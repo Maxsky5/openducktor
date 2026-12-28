@@ -27,7 +27,10 @@ export type RunnerRegistryPort = {
   check(connection: RunnerConnection, workspaceId?: string): Effect.Effect<void, HostError>;
   isCurrent(connection: RunnerConnection): boolean;
 };
-export type RunnerManagementPort = Pick<RunnerRegistrationPort, "listTokens" | "revokeToken"> & {
+export type RunnerManagementPort = Pick<
+  RunnerRegistrationPort,
+  "listTokens" | "revokeToken" | "previewForget" | "forget"
+> & {
   list: RunnerRegistryPort["list"];
   rename(runnerId: string, name: string): Effect.Effect<RunnerSummary, HostError>;
   revoke(runnerId: string): Effect.Effect<void, HostError>;
@@ -62,11 +65,6 @@ export const selectedRunnerId = Effect.map(
   selectedRunner,
   (connection) => connection.authority.runnerId,
 );
-
-/** A runner service knows its own ID. A server service reads the ID pinned for this call. */
-export type RunnerIdSource = string | typeof selectedRunnerId;
-export const readRunnerId = (source: RunnerIdSource) =>
-  Effect.isEffect(source) ? source : Effect.succeed(source);
 
 export const checkoutCandidates = (registry: RunnerRegistryPort, workspaceId: string) =>
   Effect.gen(function* () {

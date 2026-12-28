@@ -102,6 +102,10 @@ export const createStandaloneLink = ({
                   },
                   {
                     durable,
+                    // A link that cannot replay would otherwise reconnect without a pause.
+                    onReplayed: () => {
+                      backoff = 500;
+                    },
                     onClose: (cause) => {
                       active = undefined;
                       closed.resolve(cause);
@@ -140,7 +144,6 @@ export const createStandaloneLink = ({
                   message: toHostOperationError(cause, "journal.start").message,
                 }),
             });
-            backoff = 500;
             status(`Runner ${runnerId} connected to ${binding.serverUrl}.`);
             const reason = yield* Effect.promise(() => closed.promise);
             if (reason instanceof RunnerConnectionError && !reason.retryable) return yield* reason;

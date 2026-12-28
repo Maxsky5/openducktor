@@ -105,6 +105,45 @@ test("keeps the run and result relationships on a single native turn", async () 
   });
 });
 
+test("lists the subagents of a runner with a result that no parent turn has", async () => {
+  await withStore(async ({ store, workspaceId }) => {
+    const relate = (
+      externalSessionId: string,
+      userMessageId: string,
+      relation: Parameters<typeof store.relateTurn>[1],
+    ) => {
+      const turn = { ...session, workspaceId, externalSessionId, userMessageId };
+      return Effect.runPromise(
+        store
+          .recordTurnStart({ ...turn, startedAt: "2026-11-22T10:00:00Z", userMessageHash: "" })
+          .pipe(Effect.andThen(store.relateTurn(turn, relation))),
+      );
+    };
+    await relate("read", "one", { runId: "a", terminal: "succeeded" });
+    await relate("working", "one", { runId: "b" });
+    await relate("working", "steer", { runId: "b" });
+    await relate("half-read", "one", { runId: "c", terminal: "succeeded" });
+    await relate("half-read", "two", { runId: "d", terminal: "failed" });
+    await relate("parent", "one", {
+      resultOf: [
+        { subagentId: "read", runId: "a" },
+        { subagentId: "half-read", runId: "c" },
+      ],
+    });
+    const list = (runnerId: string) =>
+      Effect.runPromise(store.listUnreportedSubagents({ runnerId, workspaceId }));
+    expect(
+      (await list(TEST_RUNNER_ID)).sort((a, b) =>
+        a.externalSessionId.localeCompare(b.externalSessionId),
+      ),
+    ).toEqual([
+      { ...session, externalSessionId: "half-read" },
+      { ...session, externalSessionId: "working" },
+    ]);
+    expect(await list("another-runner")).toEqual([]);
+  });
+});
+
 test("saves the start and end of each turn and lists them in start order", async () => {
   await withStore(async ({ store, workspaceId }) => {
     const model = {

@@ -12,6 +12,7 @@ import {
   type AgentSessionLiveRef,
   type ExternalTaskSyncEvent,
   type NotificationActionOccurrence,
+  type NotificationOccurrence,
   type NotificationStreamFrame,
   type WorkspaceSession,
 } from "@openducktor/contracts";
@@ -827,7 +828,10 @@ test("a session read fault is not a notification observation failure", async () 
     await Effect.runPromise(h.service.dispose());
   }
 });
-test("subagent work reported to the service holds the idle notification of its parent", async () => {
+test.each<[name: string, removedRunnerId: string, kinds: NotificationOccurrence["kind"][]]>([
+  ["keeps its runner", crypto.randomUUID(), ["agent.session_idle"]],
+  ["loses its runner", TEST_RUNNER_ID, []],
+])("a held idle notification of a parent that %s", async (_name, removedRunnerId, kinds) => {
   const h = harness();
   try {
     await Effect.runPromise(h.service.initialize());
@@ -851,6 +855,7 @@ test("subagent work reported to the service holds the idle notification of its p
     });
     await flush();
     expect(occurrences(h.frames)).toEqual([]);
+    h.service.acceptRunnerRemoval(removedRunnerId);
     h.service.acceptSubagentWork({
       parent: ref(),
       subagent,
@@ -858,9 +863,7 @@ test("subagent work reported to the service holds the idle notification of its p
       delivery: "unknown",
     });
     await flush();
-    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.kind)).toEqual([
-      "agent.session_idle",
-    ]);
+    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.kind)).toEqual(kinds);
   } finally {
     await Effect.runPromise(h.service.dispose());
   }
@@ -1483,6 +1486,45 @@ test("startup-captured requests and resolutions stay silent with synchronous bas
     await Effect.runPromise(h.service.initialize());
     await flush();
     expect(occurrences(h.frames)).toEqual([]);
+  } finally {
+    await Effect.runPromise(h.service.dispose());
+  }
+});
+
+test("a recovered outage alerts for what a connected runner would have shown", async () => {
+  const h = harness({ baseline: [snapshot()] });
+  const recovery = (session: AgentSessionLiveSnapshot) => ({
+    snapshot: {
+      type: "snapshot" as const,
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "alpha",
+      sessions: [session],
+      messageQueues: [],
+    },
+    turnEnds: new Map(),
+    changes: [],
+  });
+  try {
+    await Effect.runPromise(h.service.initialize());
+    await flush();
+    const asked = snapshot({
+      activity: "waiting_for_question",
+      pendingQuestions: [question("missed")],
+    });
+    // The snapshot of a connected runner is no change, so the solo host gets no alert from it.
+    h.service.acceptLive(recovery(asked).snapshot);
+    await flush();
+    expect(occurrences(h.frames)).toEqual([]);
+
+    h.service.acceptOutageRecovery(recovery(asked));
+    h.service.acceptOutageRecovery(recovery(asked));
+    h.service.acceptOutageRecovery(recovery(snapshot({ activity: "idle" })));
+    h.service.acceptOutageRecovery(recovery(snapshot({ activity: "idle" })));
+    await flush();
+    expect(occurrences(h.frames).map(({ selected }) => selected.occurrence.kind)).toEqual([
+      "agent.question_asked",
+      "agent.session_idle",
+    ]);
   } finally {
     await Effect.runPromise(h.service.dispose());
   }

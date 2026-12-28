@@ -388,6 +388,12 @@ export class HostWorkspaceClient {
   runnerRevoke(targetRunnerId: RunnerId) {
     return this.invokeFn("runner_revoke", runnerTargetSchema.parse({ targetRunnerId }));
   }
+  runnerForgetPreview(targetRunnerId: RunnerId) {
+    return this.invokeFn("runner_forget_preview", runnerTargetSchema.parse({ targetRunnerId }));
+  }
+  runnerForget(targetRunnerId: RunnerId) {
+    return this.invokeFn("runner_forget", runnerTargetSchema.parse({ targetRunnerId }));
+  }
   runnerTokenList() {
     return this.invokeFn("runner_token_list", undefined);
   }

@@ -24,7 +24,7 @@ import {
   type CoreTaskAction,
   coreTaskActions,
 } from "@openducktor/frontend-core/tasks/workflow/core-task-actions";
-import type { WorkspaceSessionLiveState } from "@openducktor/frontend-core/workspace-activity/workspace-activity-state";
+import type { WorkspaceLiveStates } from "@openducktor/frontend-core/workspace-activity/workspace-activity-state";
 import { roleIconForHint } from "@/lib/agent-role-presentation";
 import { isAgentSessionActivityActive } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
@@ -75,7 +75,7 @@ export const buildPaletteTaskView = ({
 }: {
   task: TaskCard;
   sessions: TaskSessionsRead;
-  live: WorkspaceSessionLiveState;
+  live: WorkspaceLiveStates | undefined;
   pendingState?: WorkflowPendingState | undefined;
 }): PaletteTaskView => {
   if (sessions?.status !== "ready") {
@@ -166,16 +166,19 @@ export const buildPaletteTaskView = ({
 
 type TaskSessionsRead = SessionNavigationRead<AgentSessionRecord[]> | undefined;
 
-/** Live sessions of the task from a ready live stream, primary first as on the Kanban card. */
+/** Live sessions of the task from the ready stream of their runner, primary first as on the Kanban card. */
 const liveTaskSessions = (
   records: readonly AgentSessionRecord[],
-  live: WorkspaceSessionLiveState,
+  states: WorkspaceLiveStates | undefined,
 ): AgentSessionOptionSummary[] => {
-  if (live.kind !== "ready") return [];
   return records
     .flatMap((record): AgentSessionOptionSummary[] => {
-      const { facts, statusFailure } = sessionLiveFactsOf(live, record);
-      if (!facts || !isAgentSessionActivityActive(facts.activityState, statusFailure)) {
+      const { live, facts, statusFailure } = sessionLiveFactsOf(states, record.runnerId, record);
+      if (
+        live.kind !== "ready" ||
+        !facts ||
+        !isAgentSessionActivityActive(facts.activityState, statusFailure)
+      ) {
         return [];
       }
       return [

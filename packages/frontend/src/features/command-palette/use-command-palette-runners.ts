@@ -13,7 +13,7 @@ import {
   type PaletteTaskView,
 } from "./command-palette-task-model";
 import type { PaletteAction, PaletteChat, PaletteTask } from "./command-palette-types";
-import { type CommandPaletteData, liveStateOf } from "./use-command-palette-data";
+import type { CommandPaletteData } from "./use-command-palette-data";
 import type { WorkspaceIntent } from "./use-workspace-intent-runner";
 
 export type CommandPaletteRunners = {
@@ -127,7 +127,7 @@ export function usePaletteTaskViews(
     buildPaletteTaskView({
       task: task.task,
       sessions: data.sessionsByTaskKey.get(task.key),
-      live: liveStateOf(data.live, task.workspace.workspaceId),
+      live: data.live.statesByWorkspaceId.get(task.workspace.workspaceId),
       pendingState:
         task.workspace.workspaceId === activeWorkspaceId ? kanbanPendingState : undefined,
     });
