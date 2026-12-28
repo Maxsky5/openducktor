@@ -1,10 +1,11 @@
-import { type ReactElement, type ReactNode, useState } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { StyleSheet } from "react-native-unistyles";
 import { sansWeight } from "@/theme/tokens";
 import { Button } from "@/ui/button";
 import { TextField } from "@/ui/fields";
 import { InPlaceSheet } from "@/ui/in-place-sheet";
 import { Text } from "@/ui/text";
+import { useCommentEdit } from "./use-comment-edit";
 
 /**
  * One pending comment in a sheet, such as a diff comment. It opens read-only, with Edit and
@@ -32,12 +33,8 @@ export function CommentSheet({
   onRemove: () => void;
   onClose: () => void;
 }): ReactElement {
-  const [text, setText] = useState<string | null>(null);
+  const [text, setText] = useCommentEdit(visible);
   const canSave = text !== null && text.trim().length > 0;
-  const close = (): void => {
-    setText(null);
-    onClose();
-  };
   let footer: ReactNode = null;
   if (text !== null) {
     footer = (
@@ -66,14 +63,14 @@ export function CommentSheet({
           fill
           onPress={() => {
             onRemove();
-            close();
+            onClose();
           }}
         />
       </>
     );
   }
   return (
-    <InPlaceSheet visible={visible} title={title} onClose={close} footer={footer ?? undefined}>
+    <InPlaceSheet visible={visible} title={title} onClose={onClose} footer={footer ?? undefined}>
       {details}
       {text !== null ? (
         <TextField
