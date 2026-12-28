@@ -91,6 +91,13 @@ export type RuntimeSettingsChangePort = {
   ): Effect.Effect<A, E | HostError>;
 };
 
+const planProfileChange = (change: RuntimeProfileChange) =>
+  planSettingsChange(
+    change.currentProfiles,
+    change.nextProfiles,
+    new Set(change.secretChangedProfileIds),
+  );
+
 /** The settings changes of the orchestrator of the shared runtimes, with host errors. */
 export const createRuntimeSettingsChanges = (
   orchestrator: Pick<
@@ -98,16 +105,10 @@ export const createRuntimeSettingsChanges = (
     "previewSettingsChange" | "withSettingsChange"
   >,
 ): RuntimeSettingsChangePort => {
-  const plan = (change: RuntimeProfileChange) =>
-    planSettingsChange(
-      change.currentProfiles,
-      change.nextProfiles,
-      new Set(change.secretChangedProfileIds),
-    );
   return {
-    preview: (change) => orchestrator.previewSettingsChange(plan(change)),
+    preview: (change) => orchestrator.previewSettingsChange(planProfileChange(change)),
     withChange: (change, use) => {
-      const planned = plan(change);
+      const planned = planProfileChange(change);
       return mapRuntimeBusy(
         orchestrator.withSettingsChange(planned.lifecycleProfileIds, (session) =>
           use({
@@ -261,12 +262,7 @@ export const createHostRuntimeSettingsService = ({
         }
         const runnerId = yield* selectedRunnerId;
         const change = profileChangeOf(draft.profilePlan);
-        const hasProfileChanges =
-          planSettingsChange(
-            change.currentProfiles,
-            change.nextProfiles,
-            new Set(change.secretChangedProfileIds),
-          ).plans.length > 0;
+        const hasProfileChanges = planProfileChange(change).plans.length > 0;
         const applied = yield* settingsChanges.withChange(change, (session) =>
           Effect.gen(function* () {
             const committed = yield* settingsService.saveSettingsSnapshotWith(draft, (write) =>

@@ -4,7 +4,6 @@ import type {
   AcceptedAgentInput,
   AgentSessionControlSendInput,
   AgentSessionLiveEnvelope,
-  AgentSessionLiveSnapshot,
 } from "@openducktor/contracts";
 import type { WithRuntimeSessionScope } from "@openducktor/core";
 import { Effect, Fiber } from "effect";
@@ -33,6 +32,7 @@ import { createRemoteAgentSessionLive } from "./remote-agent-session-live";
 import { createRemoteRolePolicies } from "./remote-role-policies";
 import { createWorkStartGuardRelay } from "./work-start-guard-relay";
 import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
+import { liveSessionSnapshot } from "../../../test-support/live-session-fixture";
 
 type SendInput = WithRuntimeSessionScope<AgentSessionControlSendInput>;
 type Send = AgentSessionRuntimeAdapterPort["sendUserMessage"];
@@ -51,15 +51,7 @@ const ref = {
   externalSessionId: "session-1",
 };
 
-const snapshot: AgentSessionLiveSnapshot = {
-  ref,
-  activity: "idle",
-  title: "Build session",
-  startedAt: "2026-07-16T10:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-};
+const snapshot = liveSessionSnapshot(ref);
 
 const accepted: AcceptedAgentInput = {
   type: "user_message",

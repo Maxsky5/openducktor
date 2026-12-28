@@ -1,24 +1,16 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import type { ClaudeNativeGoal } from "../claude/claude-agent-sdk-types";
 import { createClaudeGoalProjection } from "./claude-live-session-goals";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
-const snapshot: AgentSessionLiveSnapshot = {
-  ref: {
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: "repo",
-    runtimeKind: "claude",
-    workingDirectory: "/repo",
-    externalSessionId: "session-1",
-  },
-  activity: "idle",
-  title: "Chat",
-  startedAt: "2026-11-08T10:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-};
+const snapshot = liveSessionSnapshot({
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  runtimeKind: "claude",
+  workingDirectory: "/repo",
+  externalSessionId: "session-1",
+});
 
 describe("createClaudeGoalProjection", () => {
   test.each([

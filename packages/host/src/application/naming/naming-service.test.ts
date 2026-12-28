@@ -75,7 +75,7 @@ describe("naming service", () => {
     const outcome = await Effect.runPromise(
       Effect.gen(function* () {
         const running = yield* Effect.forkChild(service.generate(request("title")));
-        yield* TestClock.adjust("49 millis");
+        yield* TestClock.adjust("14999 millis");
         expect(running.pollUnsafe()).toBeUndefined();
         yield* TestClock.adjust("1 millis");
         return yield* Fiber.join(running);

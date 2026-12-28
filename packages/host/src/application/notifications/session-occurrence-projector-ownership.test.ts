@@ -3,6 +3,7 @@ import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createSessionOccurrenceProjector } from "./session-occurrence-projector";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 const ref = {
   runnerId: TEST_RUNNER_ID,
   workspaceId: "repo",
@@ -15,17 +16,8 @@ const question = {
   blocking: false,
   questions: [{ header: "Next", question: "Continue?", options: [] }],
 };
-const snapshot = (overrides: Partial<AgentSessionLiveSnapshot> = {}): AgentSessionLiveSnapshot => ({
-  ref,
-  activity: "running",
-  executionEpisodeId: "episode",
-  title: "Root",
-  startedAt: "2026-09-01T00:00:00Z",
-  contextUsage: null,
-  pendingApprovals: [],
-  pendingQuestions: [],
-  ...overrides,
-});
+const snapshot = (overrides: Partial<AgentSessionLiveSnapshot> = {}) =>
+  liveSessionSnapshot(ref, { activity: "running", executionEpisodeId: "episode", ...overrides });
 test("baseline inputs stay silent while a first owned live input is eligible", () => {
   const make = () =>
     createSessionOccurrenceProjector({
@@ -44,9 +36,22 @@ test("unowned live inputs survive read refreshes until association reconciliatio
   });
   const current = snapshot({ pendingQuestions: [question] });
   expect(projector.accept({ type: "session_upsert", session: current })).toEqual([]);
+  projector.accept({
+    type: "transcript_event",
+    event: {
+      type: "session_error",
+      sessionRef: ref,
+      externalSessionId: ref.externalSessionId,
+      timestamp: "2026-09-01T00:01:00Z",
+      message: "Session failed",
+    },
+  });
   expect(projector.accept({ type: "session_upsert", session: current }, "baseline")).toEqual([]);
   owned = true;
-  expect(projector.reconcileAssociations()).toHaveLength(1);
+  expect(projector.reconcileAssociations().map((alert) => alert.kind)).toEqual([
+    "agent.question_asked",
+    "agent.session_error",
+  ]);
   expect(projector.reconcileAssociations()).toEqual([]);
 });
 test("association removal cancels deferred descendant questions", () => {

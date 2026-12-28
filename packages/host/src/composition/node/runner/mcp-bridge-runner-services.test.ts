@@ -30,11 +30,9 @@ import { requestJson } from "../../../adapters/mcp/test-support/mcp-host-bridge-
 import { createRemoteHtmlPreviews } from "../../../adapters/runner-link/server-side/remote-browser";
 import { createCallerChainResolver } from "../../../application/agent-sessions/caller-chain-resolver";
 import { createSavedOwnerResolver } from "../../../application/agent-sessions/saved-owner-resolver";
-import {
-  createOdtMcpBridgeService,
-  createOdtMcpServerTools,
-} from "../../../application/mcp/odt-mcp-bridge-service";
+import { createOdtMcpServerTools } from "../../../application/mcp/odt-mcp-bridge-service";
 import type { WorkspaceRuntimeSessionOwner } from "../../../ports/workspace-session-store-port";
+import { createOdtMcpBridgeService } from "../../../test-support/in-process-odt-mcp-bridge";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import {
   createRunnerBrowserTestDouble,

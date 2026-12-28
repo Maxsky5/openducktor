@@ -2,7 +2,6 @@ import type { AgentSessionRecord } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { canonicalPathsEqual, normalizePathForComparison } from "../../../domain/path-comparison";
 import { HostValidationError } from "../../../effect/host-errors";
-import type { TaskRecord } from "../../../ports/task-repository-ports";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
@@ -111,91 +110,71 @@ const collectExistingWorktree = (
       }),
     );
   });
-type CloseWorktreeCandidate = {
-  path: string;
-  source: "task_worktree" | "session";
-};
-
-/** The working directories of every session of the task, also of a role that its version dropped. */
-const collectCloseManagedSessionWorktreePaths = (
-  sessions: ReadonlyArray<Pick<AgentSessionRecord, "workingDirectory">>,
-): CloseWorktreeCandidate[] =>
-  sessions.reduce<CloseWorktreeCandidate[]>((candidates, session) => {
-    const workingDirectory = session.workingDirectory.trim();
-    if (workingDirectory.length > 0) {
-      candidates.push({ path: workingDirectory, source: "session" });
-    }
-
-    return candidates;
-  }, []);
 
 /**
- * Collects the task worktree and the session folders of a close. An existing one must be a worktree
- * of the repository. A missing one stays in the list, so the removal applies its missing-path
- * policy.
+ * Adds the session folders of a task, except the repository. An existing one must be a worktree of
+ * the repository. A missing one stays in the list, so the removal applies its missing-path policy.
+ */
+const collectSessionDirectories = (
+  dependencies: MachinePaths,
+  collected: CollectedPaths,
+  {
+    sessionDirectories,
+    ...task
+  }: {
+    repoPath: string;
+    taskId: string;
+    operationLabel: string;
+    sessionDirectories: readonly string[];
+  },
+) =>
+  Effect.gen(function* () {
+    const normalizedRepo = normalizePathForComparison(task.repoPath);
+    for (const sessionDirectory of sessionDirectories) {
+      const worktreePath = sessionDirectory.trim();
+      if (!worktreePath) continue;
+      const normalizedWorktree = normalizePathForComparison(worktreePath);
+      if (normalizedWorktree === normalizedRepo || collected.seen.has(normalizedWorktree)) continue;
+      if (yield* dependencies.filesystem.exists(worktreePath)) {
+        yield* collectExistingWorktree(dependencies, collected, {
+          ...task,
+          worktreePath,
+          // A session folder can be outside the managed base, where the cleanup deletes no folder.
+          acceptsLeftover: false,
+        });
+        continue;
+      }
+      collected.seen.add(normalizedWorktree);
+      collected.paths.push(worktreePath);
+    }
+  });
+
+/**
+ * Collects the task worktree and the folders of every session of a close, also of a role that its
+ * version dropped.
  */
 export const collectCloseWorktreePaths = <E>(
   dependencies: MachinePaths,
   repoPath: string,
-  task: Pick<TaskRecord, "id">,
-  sessions: ReadonlyArray<Pick<AgentSessionRecord, "workingDirectory">>,
+  { taskId, sessionDirectories }: { taskId: string; sessionDirectories: readonly string[] },
   /** Reads the task worktree: its path when it exists, or null. */
   readTaskWorktree: Effect.Effect<string | null, E>,
 ) =>
   Effect.gen(function* () {
-    const normalizedRepo = normalizePathForComparison(repoPath);
-    const taskWorktree = yield* readTaskWorktree;
-    const candidatePaths: CloseWorktreeCandidate[] = [
-      ...(taskWorktree ? [{ path: taskWorktree, source: "task_worktree" as const }] : []),
-      ...collectCloseManagedSessionWorktreePaths(sessions),
-    ];
     const collected: CollectedPaths = { seen: new Set(), paths: [] };
-    const { seen, paths } = collected;
-
-    for (const candidate of candidatePaths) {
-      const worktreePath = candidate.path;
-      const normalizedWorktree = normalizePathForComparison(worktreePath);
-      if (normalizedWorktree === normalizedRepo) {
-        if (candidate.source === "session") {
-          continue;
-        }
-
-        return yield* Effect.fail(
-          new HostValidationError({
-            field: "taskId",
-            message: `Cannot close task ${task.id} because worktree ${worktreePath} resolves to the repository root.`,
-            details: { repoPath, taskId: task.id, worktreePath },
-          }),
-        );
-      }
-      if (seen.has(normalizedWorktree)) {
-        continue;
-      }
-      if (yield* dependencies.filesystem.exists(worktreePath)) {
-        yield* collectExistingWorktree(dependencies, collected, {
-          repoPath,
-          taskId: task.id,
-          operationLabel: "close",
-          worktreePath,
-          // A session folder can be outside the managed base, where the cleanup deletes no folder.
-          acceptsLeftover: candidate.source === "task_worktree",
-        });
-        continue;
-      }
-      // Missing candidates stay in the list so shared local cleanup can apply
-      // its explicit missing-path policy while preserving dependency checks.
-      seen.add(normalizedWorktree);
-      paths.push(worktreePath);
-    }
-
-    return paths;
+    const task = { repoPath, taskId, operationLabel: "close" };
+    const worktreePath = yield* readTaskWorktree;
+    if (worktreePath !== null)
+      yield* collectExistingWorktree(dependencies, collected, {
+        ...task,
+        worktreePath,
+        acceptsLeftover: true,
+      });
+    yield* collectSessionDirectories(dependencies, collected, { ...task, sessionDirectories });
+    return collected.paths;
   });
 
-/**
- * Collects the canonical task worktree and the session folders of each task. An existing one must
- * be a worktree of the repository. A missing one stays in the list, so the removal applies its
- * missing-path policy.
- */
+/** Collects the canonical task worktree and the session folders of each task. */
 export const collectManagedTaskWorktreePaths = (
   dependencies: MachinePaths,
   repoPath: string,
@@ -210,7 +189,6 @@ export const collectManagedTaskWorktreePaths = (
   Effect.gen(function* () {
     const normalizedRepo = normalizePathForComparison(repoPath);
     const collected: CollectedPaths = { seen: new Set(), paths: [] };
-    const { seen, paths } = collected;
     for (const { taskId, taskWorktreePath: canonicalWorktree, sessionDirectories } of targets) {
       const normalizedCanonical = normalizePathForComparison(canonicalWorktree);
       if (normalizedCanonical === normalizedRepo) {
@@ -232,33 +210,14 @@ export const collectManagedTaskWorktreePaths = (
           acceptsLeftover: operationLabel !== "reset implementation",
         });
       }
-      for (const sessionDirectory of sessionDirectories) {
-        const workingDirectory = sessionDirectory.trim();
-        if (!workingDirectory) {
-          continue;
-        }
-        const normalizedWorktree = normalizePathForComparison(workingDirectory);
-        if (normalizedWorktree === normalizedRepo) {
-          continue;
-        }
-        if (seen.has(normalizedWorktree)) {
-          continue;
-        }
-        if (yield* dependencies.filesystem.exists(workingDirectory)) {
-          yield* collectExistingWorktree(dependencies, collected, {
-            repoPath,
-            taskId,
-            operationLabel,
-            worktreePath: workingDirectory,
-            acceptsLeftover: false,
-          });
-          continue;
-        }
-        seen.add(normalizedWorktree);
-        paths.push(workingDirectory);
-      }
+      yield* collectSessionDirectories(dependencies, collected, {
+        repoPath,
+        taskId,
+        operationLabel,
+        sessionDirectories,
+      });
     }
-    return paths;
+    return collected.paths;
   });
 
 const canonicalPathPlatform = process.platform === "win32" ? "windows" : "posix";
@@ -290,14 +249,7 @@ export const findCleanupTargetIn = (
         return workingDirectory;
       }
       const currentBranch = yield* dependencies.gitPort.getCurrentBranch(workingDirectory);
-      const branchName = currentBranch.name?.trim();
-      if (!branchName) {
-        continue;
-      }
-      if (branchName !== preferredSourceBranch.trim()) {
-        continue;
-      }
-      return workingDirectory;
+      if (currentBranch.name?.trim() === preferredSourceBranch.trim()) return workingDirectory;
     }
     return undefined;
   });

@@ -8,6 +8,7 @@ import {
   type OdtSubagentToolName,
   parseSessionLink,
 } from "@openducktor/contracts";
+import { OUTPUT_IGNORED_TOOL_NAMES } from "@openducktor/core";
 import { z } from "zod";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { extractAllFileEditData } from "./file-edit-tool";
@@ -21,17 +22,6 @@ import { questionToolDetails } from "./question-tool-parser";
 import { plural } from "../../lib/plural";
 import { runStatus } from "../session-view/subagent-run-details";
 import { parseToolOutput } from "./tool-output-utils";
-
-const OUTPUT_IGNORED_TOOL_NAMES = new Set([
-  "read",
-  "glob",
-  "grep",
-  "find",
-  "search",
-  "list",
-  "ls",
-  "distill",
-]);
 
 const RETIRED_DOCUMENT_READERS = new Set([
   "read_task_documents",

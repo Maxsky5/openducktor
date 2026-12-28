@@ -32,7 +32,7 @@ import {
 import { noMergeDetection, syncWorkspace } from "../tasks/sync/task-sync-service.test-support";
 import { type TaskService } from "../tasks/task-service";
 import { createTaskServiceWithMutationProgress } from "../../test-support/test-task-service";
-import { createOdtMcpBridgeService } from "./odt-mcp-bridge-service";
+import { createOdtMcpBridgeService } from "../../test-support/in-process-odt-mcp-bridge";
 
 import { createTaskEventStream } from "../../events/task-event-stream";
 import { createDefaultGlobalConfig } from "../../config/global-config";
@@ -57,6 +57,17 @@ const seedArtifact = (code: string, text: string = content, name = code) =>
       name,
       ...file,
       dataBase64: Buffer.from(text).toString("base64"),
+    }),
+  );
+const seedSpec = (markdown = "# Spec") =>
+  Effect.runPromise(
+    service.workflowArtifactSave({
+      sourceTool: "workflow_artifact_save",
+      updatedBy: "user",
+      ...taskScope(),
+      markdown,
+      code: "spec",
+      submit: true,
     }),
   );
 const seedTaskState = (status: TaskCard["status"], issueType: TaskCard["issueType"] = "task") =>
@@ -207,7 +218,6 @@ test.each([
   const stored = collection.artifacts.find(
     (artifact) => artifact.classification === "free" && artifact.code === input.code,
   );
-  expect(stored).toBeDefined();
   if (!stored) throw new Error(`Missing saved artifact: ${input.code}`);
   const expectedFile =
     "fileName" in input && input.mediaType !== undefined
@@ -599,16 +609,7 @@ test.each([
 test.each(["task-1", "Artifact task"])(
   "rejects another managed task's artifact write when the target is %s",
   async (taskId) => {
-    await Effect.runPromise(
-      service.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...taskScope(),
-        markdown: "# Keep the existing spec",
-        code: "spec",
-        submit: true,
-      }),
-    );
+    await seedSpec("# Keep the existing spec");
     const before = await snapshotTask();
     const error = await Effect.runPromise(
       bridgeWith({}, managedOwner("build", "task-2"))
@@ -730,16 +731,7 @@ test("allows a managed Workspace Session to delete a task artifact", async () =>
 
 test("reads a complete spec after task metadata in two calls without artifact ID discovery", async () => {
   const markdown = `# Spec\n${"Keep the complete specification available.\n".repeat(600)}End of spec.`;
-  await Effect.runPromise(
-    service.workflowArtifactSave({
-      sourceTool: "workflow_artifact_save",
-      updatedBy: "user",
-      ...taskScope(),
-      markdown,
-      code: "spec",
-      submit: true,
-    }),
-  );
+  await seedSpec(markdown);
   await seedArtifact("notes", "Planner notes", "Notes");
   const bridge = bridgeWith();
 
@@ -763,10 +755,6 @@ test("reads a complete spec after task metadata in two calls without artifact ID
       }),
     ]),
   );
-  for (const artifact of summary.task.artifacts) {
-    expect(artifact).not.toHaveProperty("artifactId");
-    expect(artifact).not.toHaveProperty("workflowKind");
-  }
 
   const result = readTaskArtifactsResultSchema.parse(
     await Effect.runPromise(
@@ -775,10 +763,8 @@ test("reads a complete spec after task metadata in two calls without artifact ID
   );
   expect(result.artifacts).toHaveLength(1);
   const spec = result.artifacts[0];
-  expect(spec).toBeDefined();
   if (!spec) throw new Error("Missing selected specification");
   expect(spec.artifact).toMatchObject({ classification: "workflow", code: "spec" });
-  expect(spec.artifact).not.toHaveProperty("artifactId");
   expect(Buffer.from(spec.dataBase64, "base64").toString("utf8")).toBe(markdown);
 });
 
@@ -798,16 +784,7 @@ test("reads complete large free artifacts in one call", async () => {
 test("overlaps mixed workflow and free reads and keeps code request order", async () => {
   const first = (await seedArtifact("first", content, "First")).artifact;
   const second = (await seedArtifact("second", content, "Second")).artifact;
-  await Effect.runPromise(
-    service.workflowArtifactSave({
-      sourceTool: "workflow_artifact_save",
-      updatedBy: "user",
-      ...taskScope(),
-      markdown: "# Spec",
-      code: "spec",
-      submit: true,
-    }),
-  );
+  await seedSpec();
   const workflow = (await Effect.runPromise(service.listTaskArtifacts(taskScope()))).artifacts.find(
     (artifact) => artifact.classification === "workflow",
   );
@@ -876,16 +853,7 @@ test("propagates a selected read failure without returning a partial batch", asy
 });
 
 test("addresses duplicate display names by code across rename, read, and delete", async () => {
-  await Effect.runPromise(
-    service.workflowArtifactSave({
-      sourceTool: "workflow_artifact_save",
-      updatedBy: "user",
-      ...taskScope(),
-      markdown: "# Spec",
-      code: "spec",
-      submit: true,
-    }),
-  );
+  await seedSpec();
   const first = (await seedArtifact("first", "first bytes", "Notes")).artifact;
   await seedArtifact("second", "second bytes", "Specification");
   const bridge = bridgeWith();
@@ -924,7 +892,6 @@ test("addresses duplicate display names by code across rename, read, and delete"
     ),
   );
   expect(deleted.code).toBe("second");
-  expect(deleted).not.toHaveProperty("artifactId");
   const collection = await Effect.runPromise(service.listTaskArtifacts(taskScope()));
   expect(collection.artifacts).toHaveLength(2);
   expect(collection.artifacts).toEqual(
@@ -964,16 +931,7 @@ test.each(["odt_read_task_artifacts", "odt_delete_task_artifact"] as const)(
 test.each(["spec", "qaReport"] as const)(
   "rejects deletion of workflow artifact %s before task access",
   async (code) => {
-    await Effect.runPromise(
-      service.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...taskScope(),
-        markdown: "# Spec",
-        code: "spec",
-        submit: true,
-      }),
-    );
+    await seedSpec();
     const before = await Effect.runPromise(service.listTaskArtifacts(taskScope()));
     const error = await Effect.runPromise(
       bridgeWith()

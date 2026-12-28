@@ -6,7 +6,6 @@ import type {
   WorkspaceProcessStopRequest,
   WorkspaceProcessStopResponse,
   WorkspaceProcessStopResult,
-  WorkspaceRecord,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { type HostError, HostOperationError } from "../../effect/host-errors";
@@ -58,7 +57,6 @@ export type WorkspaceProcessDependencies = ProcessCheckoutDependencies &
     workspaceSettings: Pick<WorkspaceSettingsService, "getWorkspaceCatalog">;
     /** True when a stop ends the process at once, as `TerminateProcess` does on Windows. */
     stopForcesExit: boolean;
-    stopTimeoutMs?: number;
   };
 
 export type WorkspaceProcessService = {
@@ -70,7 +68,7 @@ export type WorkspaceProcessService = {
 };
 
 const REFRESH: WorkspaceProcessIssue["nextAction"] = "Refresh the list.";
-const DEFAULT_STOP_TIMEOUT_MS = 5_000;
+const STOP_TIMEOUT_MS = 5_000;
 /**
  * A list read reuses clean checkout coverage for this long. The view reads every 2 seconds while
  * open and every 5 seconds while closed, so most reads start no Git process. A stop always reads
@@ -118,7 +116,6 @@ export const createWorkspaceProcessService = (
   let reads = 0;
   const coverageReuse = createCheckoutCoverageReuse(CHECKOUT_COVERAGE_REUSE_MS);
   const nextRead = () => createProcessRead(dependencies, `processes-${(reads += 1)}`);
-  const stopTimeoutMs = dependencies.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
   const keyOf = (path: string) => pathKey(path, dependencies.pathPlatform);
   const { readAssignedProcesses } = createProcessAssigner(dependencies);
 
@@ -295,7 +292,7 @@ export const createWorkspaceProcessService = (
     Effect.gen(function* () {
       const catalog = yield* dependencies.workspaceSettings.getWorkspaceCatalog();
       const workspace = catalog.openWorkspaces.find(
-        (candidate: WorkspaceRecord) => candidate.workspaceId === request.workspaceId,
+        (candidate) => candidate.workspaceId === request.workspaceId,
       );
       if (!workspace) {
         const result = refused(
@@ -346,7 +343,7 @@ export const createWorkspaceProcessService = (
         identity: process.identity,
         evidenceKind: evidence.kind,
         evidencePath: evidence.path,
-        timeoutMs: stopTimeoutMs,
+        timeoutMs: STOP_TIMEOUT_MS,
         // The native module knows the signal mode, so it refuses a PID signal without consent.
         allowPidSignal: request.acknowledgedPidReuseRisk === true,
       });

@@ -2,7 +2,6 @@ import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import {
-  type AgentSessionLiveSnapshot,
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   type RuntimeSessionScope,
 } from "@openducktor/contracts";
@@ -17,6 +16,7 @@ import {
 } from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { createAgentSessionCommandService } from "./agent-session-command-service";
 import { commandPreparationFixture } from "./test-support/command-preparation-fixture";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const ref = {
   runnerId: TEST_RUNNER_ID,
@@ -43,15 +43,7 @@ const setup = (
 ) => {
   const unexpected = () => Effect.die(new Error("Unexpected runtime or store call"));
   const received: Array<{ operation: string; sessionScope: RuntimeSessionScope | undefined }> = [];
-  const snapshot: AgentSessionLiveSnapshot = {
-    ref,
-    title: "Designer",
-    startedAt: "2026-12-01T10:00:00Z",
-    activity: "idle",
-    pendingApprovals: [],
-    pendingQuestions: [],
-    contextUsage: null,
-  };
+  const snapshot = liveSessionSnapshot(ref);
   const commands = createAgentSessionCommandService({
     sessionMcp: passthroughSessionMcpService(),
     prepareRolePolicy: prepareNoRolePolicy,

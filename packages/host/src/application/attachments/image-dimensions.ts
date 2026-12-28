@@ -12,7 +12,11 @@ const validDimensions = (width: number, height: number): ImageDimensions | null 
     ? { width, height }
     : null;
 
-const matchesBytes = (bytes: Uint8Array, offset: number, expected: ArrayLike<number>): boolean => {
+export const matchesBytes = (
+  bytes: Uint8Array,
+  offset: number,
+  expected: ArrayLike<number>,
+): boolean => {
   if (offset + expected.length > bytes.length) return false;
   for (let index = 0; index < expected.length; index += 1) {
     if (bytes[offset + index] !== expected[index]) return false;
@@ -20,7 +24,7 @@ const matchesBytes = (bytes: Uint8Array, offset: number, expected: ArrayLike<num
   return true;
 };
 
-const matchesAscii = (bytes: Uint8Array, offset: number, text: string): boolean =>
+export const matchesAscii = (bytes: Uint8Array, offset: number, text: string): boolean =>
   matchesBytes(bytes, offset, Buffer.from(text));
 
 const readPngDimensions = (bytes: Buffer): ImageDimensions | null => {

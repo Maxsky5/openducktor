@@ -1296,9 +1296,7 @@ describe("shared host settings", () => {
           }),
         );
 
-        const activeProfiles = await Effect.runPromise(
-          profileStore.list({ includeRemoved: false }),
-        );
+        const activeProfiles = await Effect.runPromise(profileStore.list());
         const codexNames = activeProfiles
           .filter((profile) => profile.runtimeKind === "codex")
           .map((profile) => [profile.id, profile.name]);

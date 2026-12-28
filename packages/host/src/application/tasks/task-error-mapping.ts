@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { TaskPolicyError } from "../../domain/task/task-policy-error";
-import { errorMessage, HostOperationError, isHostError } from "../../effect/host-errors";
+import { isHostError, toHostOperationError } from "../../effect/host-errors";
 import { TaskAssetError } from "../../effect/task-asset-error";
 import {
   GitProviderCapabilityError,
@@ -35,16 +35,8 @@ export const mapTaskCreationProgressErrors = <A, E>(
     ),
   );
 
-const toTaskServiceError = (cause: unknown): TaskServiceError => {
-  if (isTaskServiceError(cause)) {
-    return cause;
-  }
-  return new HostOperationError({
-    operation: "task.service",
-    message: errorMessage(cause),
-    cause,
-  });
-};
+const toTaskServiceError = (cause: unknown): TaskServiceError =>
+  isTaskServiceError(cause) ? cause : toHostOperationError(cause, "task.service");
 
 const isTaskServiceError = (cause: unknown): cause is TaskServiceError =>
   cause instanceof GitProviderCapabilityError ||

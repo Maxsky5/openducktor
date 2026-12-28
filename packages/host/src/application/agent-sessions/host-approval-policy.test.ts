@@ -13,6 +13,7 @@ import { HostOperationError } from "../../effect/host-errors";
 import { createHostApprovalPolicy } from "./host-approval-policy";
 import { resolveOwnedSessionRoot } from "./session-owner-resolution";
 import { readOnlyRejectionWith } from "./session-role-policies";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const root: AgentSessionAuthorizedRoot = {
   runnerId: TEST_RUNNER_ID,
@@ -40,15 +41,10 @@ const snapshot = (
   ref = child,
   parentExternalSessionId: string | undefined = "root",
 ): AgentSessionLiveSnapshot => {
-  const result: AgentSessionLiveSnapshot = {
-    ref,
+  const result = liveSessionSnapshot(ref, {
     activity: "waiting_for_permission",
-    title: "Session",
-    startedAt: "2026-10-13T12:00:00Z",
     pendingApprovals: [request],
-    pendingQuestions: [],
-    contextUsage: null,
-  };
+  });
   if (parentExternalSessionId) result.parentExternalSessionId = parentExternalSessionId;
   return result;
 };

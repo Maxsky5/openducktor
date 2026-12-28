@@ -34,6 +34,7 @@ import {
   ignoreObservationLoss,
 } from "./opencode-live-session-adapter.test-support";
 import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 /** A running session source of a repository chat. */
 const sourceOf = (
@@ -1454,15 +1455,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     );
 
     const otherRef = { ...ref, runtimeKind: "codex" as const, externalSessionId: "session-2" };
-    const otherSnapshot: AgentSessionLiveSnapshot = {
-      ref: otherRef,
-      activity: "idle",
-      title: "Other runtime session",
-      startedAt: "2026-07-16T10:02:00.000Z",
-      pendingApprovals: [],
-      pendingQuestions: [],
-      contextUsage: null,
-    };
+    const otherSnapshot = liveSessionSnapshot(otherRef);
     const otherAdapter = createAgentSessionRuntimeAdapterTestDouble(
       { runtimeId: "runtime-2", runtimeKind: "codex", runtimeProfileId: "codex" },
       {

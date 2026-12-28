@@ -10,7 +10,6 @@ import {
   type OdtWorkflowsBridgeError,
   OdtWorkflowsInputError,
 } from "./workflows/odt-workflows-bridge-service";
-import { HostOperationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
 
 /**
  * A tool call that the server refused. The runner answers with the error payload of the server
@@ -31,18 +30,6 @@ const errorDetailsSchema = z.record(z.string(), z.json());
 
 export const errorMessage = (cause: unknown): string =>
   cause instanceof Error && cause.message.trim() ? cause.message : String(cause);
-
-export const toMcpHostBridgeError = (
-  cause: unknown,
-  operation: string,
-): HostOperationErrorAggregate =>
-  cause instanceof HostOperationError
-    ? cause
-    : new HostOperationError({
-        operation,
-        message: errorMessage(cause),
-        cause,
-      });
 
 /** The agent reads the message. `details.browserFailure` keeps the browser failure code. */
 const browserErrorPayload = (cause: BrowserServiceError): OdtToolErrorPayload => ({
@@ -80,20 +67,11 @@ export const bridgeErrorPayload = (
   }
   const parsedCode = cause && "code" in cause ? odtToolErrorCodeSchema.safeParse(cause.code) : null;
   const code = parsedCode?.success ? parsedCode.data : "ODT_HOST_BRIDGE_ERROR";
-  const rawDetails = cause && "details" in cause ? cause.details : undefined;
-
-  if (rawDetails !== undefined) {
-    const details = errorDetailsSchema.parse(rawDetails);
-    return {
-      ok: false,
-      error: { code, message, details },
-    };
-  }
-
-  return {
-    ok: false,
-    error: { code, message },
-  };
+  const details =
+    cause && "details" in cause && cause.details !== undefined
+      ? { details: errorDetailsSchema.parse(cause.details) }
+      : {};
+  return { ok: false, error: { code, message, ...details } };
 };
 
 export const bridgeMessagePayload = (message: string): OdtToolErrorPayload =>

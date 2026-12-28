@@ -2,10 +2,10 @@ import { request } from "node:http";
 import type { RepoConfig } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { Effect } from "effect";
-import type { OdtMcpBridgeService } from "../../../application/mcp/odt-mcp-bridge-service";
 import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-service";
 import { HostOperationError } from "../../../effect/host-errors";
 import { createWorkspaceSettingsServiceTestDouble } from "../../../test-support/service-test-doubles";
+import type { McpHostBridgeService } from "../mcp-host-bridge-request-handler";
 
 export const repoConfig: RepoConfig = {
   workspaceId: "repo",
@@ -23,11 +23,11 @@ export const repoConfig: RepoConfig = {
   agentDefaults: {},
   agentStudioState: { openTaskIds: [] },
 };
-export const unexpectedBrowserTool: OdtMcpBridgeService["invokeBrowserTool"] = () =>
+export const unexpectedBrowserTool: McpHostBridgeService["invokeBrowserTool"] = () =>
   Effect.die(new Error("unexpected browser tool invocation"));
-export const unexpectedTaskTool: OdtMcpBridgeService["invoke"] = () =>
+export const unexpectedTaskTool: McpHostBridgeService["invoke"] = () =>
   Effect.die(new Error("unexpected scoped tool invocation"));
-export const unexpectedSessionTool: OdtMcpBridgeService["invokeSessionTool"] = () =>
+export const unexpectedSessionTool: McpHostBridgeService["invokeSessionTool"] = () =>
   Effect.die(new Error("unexpected session tool invocation"));
 export const createWorkspaceSettingsService = (): WorkspaceSettingsService =>
   createWorkspaceSettingsServiceTestDouble({

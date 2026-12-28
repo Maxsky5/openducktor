@@ -4,6 +4,7 @@ import {
   type HostError,
   HostOperationError,
   type HostOperationErrorAggregate,
+  toHostOperationError,
   HostValidationError,
   type HostValidationErrorAggregate,
 } from "../../effect/host-errors";
@@ -196,11 +197,6 @@ const toAgentSessionLiveEnvelopePublishError = (
   cause: unknown,
   eventType: AgentSessionLiveEnvelope["type"],
 ): HostOperationErrorAggregate | HostValidationErrorAggregate =>
-  cause instanceof HostOperationError || cause instanceof HostValidationError
+  cause instanceof HostValidationError
     ? cause
-    : new HostOperationError({
-        operation: "agent-session-live.publish",
-        message: cause instanceof Error ? cause.message : String(cause),
-        cause,
-        details: { eventType },
-      });
+    : toHostOperationError(cause, "agent-session-live.publish", { eventType });

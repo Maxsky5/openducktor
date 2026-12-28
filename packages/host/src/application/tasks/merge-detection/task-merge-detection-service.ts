@@ -9,7 +9,12 @@ import type {
 import { Clock, Effect, Exit, Scope } from "effect";
 import { checkoutBranch } from "../../../domain/task";
 import { requireCheckout } from "../../../domain/workspace-checkout";
-import { errorMessage, HostOperationError, HostValidationError } from "../../../effect/host-errors";
+import {
+  errorMessage,
+  type HostOperationError,
+  HostValidationError,
+  toHostOperationError,
+} from "../../../effect/host-errors";
 import { createKeyedSharedFlight } from "../../../effect/shared-flight";
 import type { GitPortError } from "../../../ports/git-port";
 import type { Entry, PendingCheck, TaskMergeGitPort } from "../../../ports/task-merge-git-port";
@@ -344,16 +349,9 @@ export const createTaskMergeDetectionService = ({
     });
 
   const log = (message: string) =>
-    logger.error(message).pipe(
-      Effect.mapError(
-        (cause) =>
-          new HostOperationError({
-            operation: "task-merge-detection.log",
-            message: errorMessage(cause),
-            cause,
-          }),
-      ),
-    );
+    logger
+      .error(message)
+      .pipe(Effect.mapError((cause) => toHostOperationError(cause, "task-merge-detection.log")));
 
   return {
     getSnapshot: (workspace) => Effect.sync(() => snapshotOf(workspace)),

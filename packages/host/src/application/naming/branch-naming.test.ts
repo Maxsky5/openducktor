@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { JsonValue } from "@openducktor/contracts";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { HostOperationError } from "../../effect/host-errors";
 import { createModelNamingService } from "../../test-support/naming-test-doubles";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
@@ -29,17 +30,24 @@ const name = (
     listRemoteNames: () => Effect.succeed(remotes),
   });
   const named = Effect.runPromise(
-    nameBranch(
-      { naming: service, branchRefs: readBranchRefNames(git, "/repo") },
-      {
-        repoConfig: repoConfigFixture(model ? { namingModel } : {}),
-        workText: "Task title: Fix login redirect",
-        reserved: ["feat/target"],
-        fallback: "odt/task-1-fix-login-redirect",
-        withTitle: false,
-        ...request,
-      },
-    ),
+    Effect.gen(function* () {
+      const naming = yield* Effect.forkChild(
+        nameBranch(
+          { naming: service, branchRefs: readBranchRefNames(git, "/repo") },
+          {
+            repoConfig: repoConfigFixture(model ? { namingModel } : {}),
+            workText: "Task title: Fix login redirect",
+            reserved: ["feat/target"],
+            fallback: "odt/task-1-fix-login-redirect",
+            withTitle: false,
+            ...request,
+          },
+        ),
+      );
+      // A model that never answers reaches the naming deadline.
+      yield* TestClock.adjust("15 seconds");
+      return yield* Fiber.join(naming);
+    }).pipe(Effect.provide(TestClock.layer())),
   );
   return { named, requests };
 };

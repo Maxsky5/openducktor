@@ -5,7 +5,6 @@ import type {
   AgentSessionControlStartInput,
   AgentSessionLiveEnvelope,
   AgentSessionLiveRef,
-  AgentSessionLiveSnapshot,
   RunnerWorkspaceRef,
   RuntimeKind,
 } from "@openducktor/contracts";
@@ -19,6 +18,7 @@ import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/s
 import { createAgentSessionLiveStateService } from "./agent-session-live-state-service";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const passThroughAdmission: RuntimeAdmissionPort = { admit: (_runtimeKind, effect) => effect };
 
@@ -35,15 +35,7 @@ const ref = (
   externalSessionId,
 });
 
-const snapshot = (sessionRef: AgentSessionLiveRef): AgentSessionLiveSnapshot => ({
-  ref: sessionRef,
-  activity: "idle",
-  title: `Session ${sessionRef.externalSessionId}`,
-  startedAt: "2026-07-16T10:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-});
+const snapshot = (sessionRef: AgentSessionLiveRef) => liveSessionSnapshot(sessionRef);
 
 const sharedAdapter = (
   runtimeId: string,

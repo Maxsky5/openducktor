@@ -89,3 +89,18 @@ export const compactSingleLineText = (value: string, maxLength = 180): string =>
   }
   return `${normalized.slice(0, maxLength)}...`;
 };
+
+/**
+ * The tools whose output a tool summary ignores. The host drops this output from a compact history,
+ * so the host and the clients read the same list.
+ */
+export const OUTPUT_IGNORED_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "read",
+  "glob",
+  "grep",
+  "find",
+  "search",
+  "list",
+  "ls",
+  "distill",
+]);

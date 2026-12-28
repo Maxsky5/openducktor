@@ -9,7 +9,7 @@ import type { TaskPolicyError } from "../../domain/task/task-policy-error";
 import type { HostError } from "../../effect/host-errors";
 import {
   causeToHostBoundaryError,
-  HostOperationError,
+  toHostOperationError,
   HostResourceError,
   HostValidationError,
   isHostError,
@@ -133,12 +133,7 @@ const toHostCommandHandlerError = (
   if (cause instanceof WorkspaceTextFileWriteError) {
     return cause;
   }
-  return new HostOperationError({
-    operation: "host-command-router.invoke",
-    message: cause instanceof Error ? cause.message : String(cause),
-    cause,
-    details: { command },
-  });
+  return toHostOperationError(cause, "host-command-router.invoke", { command });
 };
 
 const runBoundary = async <A>(effect: Effect.Effect<A, HostCommandHandlerError>): Promise<A> => {

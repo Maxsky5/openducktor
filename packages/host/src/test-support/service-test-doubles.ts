@@ -175,6 +175,7 @@ export const createExistingPathsFilesystemTestDouble = (
             new HostOperationError({
               operation: "test.canonicalize",
               message: `Path does not exist: ${path}`,
+              cause: Object.assign(new Error("No such file or directory"), { code: "ENOENT" }),
               details: { path },
             }),
           ),

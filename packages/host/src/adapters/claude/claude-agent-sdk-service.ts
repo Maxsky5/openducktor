@@ -445,10 +445,6 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     return this.sessionStore.stopSession(input);
   }
 
-  probeSessionStatus(input: RuntimeSessionTarget) {
-    return this.sessionStore.probeSessionStatus(input);
-  }
-
   loadSessionDiff(_input: LoadAgentSessionDiffInput) {
     return fromPromise("claudeRuntime.loadSessionDiff", async () => unsupported("session diff"));
   }

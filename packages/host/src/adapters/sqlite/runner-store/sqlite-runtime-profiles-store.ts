@@ -90,16 +90,14 @@ const decodeRuntimeProfileRow = (
 
 const readRuntimeProfilesFromSession = (
   session: RunnerStoreSession,
-  options?: { includeRemoved?: boolean },
 ): Effect.Effect<StoredRuntimeProfile[], RuntimeProfileStoreError> =>
   Effect.gen(function* () {
-    const includeRemoved = options?.includeRemoved ?? false;
     const rows = yield* session.execute(
       (db) =>
         db
           .select()
           .from(runtimeProfiles)
-          .where(includeRemoved ? undefined : isNull(runtimeProfiles.removedAt))
+          .where(isNull(runtimeProfiles.removedAt))
           .orderBy(
             asc(runtimeProfiles.runtimeKind),
             asc(runtimeProfiles.createdAt),
@@ -242,9 +240,9 @@ export const createSqliteRuntimeProfileStore = ({
 }: {
   runnerStore: Pick<SqliteRunnerStoreManager, "withRunnerStore">;
 }): RuntimeProfileStorePort => ({
-  list: (options) =>
+  list: () =>
     runnerStore.withRunnerStore(readOperation, (session) =>
-      readRuntimeProfilesFromSession(session, options),
+      readRuntimeProfilesFromSession(session),
     ),
   listRemovedSummaries: () =>
     runnerStore.withRunnerStore(readOperation, (session) =>

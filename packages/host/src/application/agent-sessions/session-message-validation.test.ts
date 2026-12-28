@@ -32,6 +32,7 @@ import {
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const target = {
   runnerId: TEST_RUNNER_ID,
@@ -84,16 +85,10 @@ const setup = (
   const waiting = Promise.withResolvers<void>();
   const live = (): AgentSessionLiveSnapshot => {
     if (readLiveSnapshot) return { ...readLiveSnapshot(), model: savedModel };
-    const snapshot: AgentSessionLiveSnapshot = {
-      ref: recipient,
-      title: "Session",
-      startedAt: "2026-10-13T12:00:00Z",
+    const snapshot = liveSessionSnapshot(recipient, {
       activity,
       model: savedModel,
-      pendingApprovals: [],
-      pendingQuestions: [],
-      contextUsage: null,
-    };
+    });
     if (foregroundTurnActive !== undefined) snapshot.foregroundTurnActive = foregroundTurnActive;
     if (statusUnavailableReason !== undefined)
       snapshot.statusUnavailableReason = statusUnavailableReason;

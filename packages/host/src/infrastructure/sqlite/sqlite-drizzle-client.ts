@@ -10,7 +10,6 @@ import type { DrizzleConfig } from "drizzle-orm/utils";
 import { Context, Deferred, Effect, Exit, Scope } from "effect";
 import { z, type ZodError } from "zod";
 import {
-  errorMessage,
   HostOperationError,
   type HostOperationErrorAggregate,
   toHostOperationError,
@@ -156,13 +155,7 @@ export const openManagedSqliteConnection = <TSchema extends Record<string, AnySQ
   Effect.gen(function* () {
     yield* Effect.tryPromise({
       try: () => mkdir(path.dirname(databasePath), { recursive: true }),
-      catch: (cause) =>
-        new HostOperationError({
-          operation: directoryOperation,
-          message: errorMessage(cause),
-          cause,
-          details: { databasePath },
-        }),
+      catch: (cause) => toHostOperationError(cause, directoryOperation, { databasePath }),
     });
     const scope = yield* Scope.make();
     const openExit = yield* Effect.exit(

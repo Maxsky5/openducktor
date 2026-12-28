@@ -58,8 +58,6 @@ export type PlannedRuntimeProfilePatch = {
   readonly secretChanges: ReadonlyMap<RuntimeProfileId, SecretChangeAction>;
 };
 
-export type { DirectoryCheck };
-
 export const RUNTIME_PROFILE_SERVICE_ERRORS = [HostOperationError, HostValidationError] as const;
 export type RuntimeProfileServiceError = ErrorOf<typeof RUNTIME_PROFILE_SERVICE_ERRORS>;
 
@@ -224,7 +222,7 @@ export const planRuntimeProfilePatch = ({
   readonly agentRuntimesPatch?: AgentRuntimesPatch | undefined;
 }): Effect.Effect<PlannedRuntimeProfilePatch, RuntimeProfileServiceError> =>
   Effect.gen(function* () {
-    const storedProfiles = yield* profileStore.list({ includeRemoved: false });
+    const storedProfiles = yield* profileStore.list();
     const currentProfiles: RuntimeProfileSettings[] = storedProfiles.map(stripStoredRuntimeProfile);
     const currentById = new Map(currentProfiles.map((profile) => [profile.id, profile]));
 
@@ -357,27 +355,20 @@ export const planRuntimeProfilePatch = ({
     }
 
     // Check case-insensitive name uniqueness per harness across all active profiles.
-    const seenNamesByKind = new Map<RuntimeKind, Set<string>>();
+    const seenNames = new Set<string>();
     for (const profile of nextById.values()) {
-      let names = seenNamesByKind.get(profile.runtimeKind);
-      if (!names) {
-        names = new Set<string>();
-        seenNamesByKind.set(profile.runtimeKind, names);
-      }
-      const lowered = profile.name.toLowerCase();
-      if (names.has(lowered)) {
+      const nameKey = `${profile.runtimeKind}:${profile.name.toLowerCase()}`;
+      if (seenNames.has(nameKey)) {
         const harnessLabel = RUNTIME_DESCRIPTORS_BY_KIND[profile.runtimeKind].label;
         return yield* validationError(
           `Runtime profile name "${profile.name}" is already used in ${harnessLabel}. Choose a unique name.`,
           "runtimeProfiles.name",
         );
       }
-      names.add(lowered);
+      seenNames.add(nameKey);
     }
 
-    const defaultProfileMirrors: Partial<
-      Record<RuntimeKind, { readonly enabled: boolean; readonly executablePath: string }>
-    > = {};
+    const defaultProfileMirrors: PreparedRuntimeProfilePlan["defaultProfileMirrors"] = {};
     for (const profile of nextById.values()) {
       if (profile.id === defaultRuntimeProfileId(profile.runtimeKind)) {
         defaultProfileMirrors[profile.runtimeKind] = {

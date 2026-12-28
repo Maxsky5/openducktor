@@ -9,8 +9,6 @@ import { createSecretRedactor } from "../../domain/runtimes/secret-redaction";
 import { HostOperationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
 import type { RuntimeProfileSecretStorePort } from "../../ports/runtime-profile-secret-store-port";
 
-export type { RuntimeProfileLaunchSettings };
-
 export const resolveRuntimeProfileLaunchSettings = ({
   profile,
   includeSecrets,

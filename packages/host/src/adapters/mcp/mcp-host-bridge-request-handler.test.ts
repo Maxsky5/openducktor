@@ -12,7 +12,7 @@ import { BUILTIN_ROLES, newWorkflowDocument } from "@openducktor/workflows";
 import { Effect } from "effect";
 import type { JSONType } from "zod";
 import { createWorkflowDesignerApprovalLedger } from "../../application/mcp/workflows/designer-approval-ledger";
-import { createOdtWorkflowsBridgeService } from "../../application/mcp/workflows/odt-workflows-bridge-service";
+import { createOdtWorkflowsBridgeService } from "../../application/mcp/workflows/test-support/in-process-workflows-bridge";
 import type { OdtWorkflowsLibrary } from "../../application/mcp/workflows/odt-workflows-tool-types";
 import { createWorkflowsMcpReadiness } from "../../application/mcp/workflows/workflows-mcp-readiness";
 import { createMcpHostBridgeServer } from "./mcp-host-bridge-server";

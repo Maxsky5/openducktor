@@ -58,17 +58,17 @@ export const completeTaskPublication = (
       yield* verifyMerge(currentBranch.revision);
       return;
     }
-    const current = yield* git.readPublicationTarget({
+    const target = yield* git.readPublicationTarget({
       repoPath,
       sourceRef: `refs/heads/${branch}`,
       remote,
       targetRef: `refs/heads/${branch}`,
     });
     const preview = {
-      sourceOid: current.sourceOid,
-      remote: current.remote,
-      targetRef: current.targetRef,
-      destinations: current.endpoints.map(({ identity, label }) => ({ identity, label })),
+      sourceOid: target.sourceOid,
+      remote: target.remote,
+      targetRef: target.targetRef,
+      destinations: target.endpoints.map(({ identity, label }) => ({ identity, label })),
     };
     if (
       input.publicationConsent &&
@@ -78,12 +78,11 @@ export const completeTaskPublication = (
       return yield* invalid(
         "The applied merge, source commit, or publication destination changed. Refresh approval context and review publication again.",
       );
-    if (state.publication && !Equal.equals(state.publication, current))
+    if (state.publication && !Equal.equals(state.publication, target))
       return yield* invalid(
         "The recorded publication attempt no longer matches the current branch or destinations. Inspect its original results before continuing. Do not push again.",
       );
-    yield* verifyMerge(current.sourceOid);
-    const target = state.publication ?? current;
+    yield* verifyMerge(target.sourceOid);
     const observed = yield* git.inspectPublication(target);
     const prior = state.progress ?? {
       sourceOid: target.sourceOid,

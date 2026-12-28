@@ -50,11 +50,9 @@ export type NamingService = {
 export const createNamingService = ({
   textGeneration,
   settingsConfig,
-  timeout = NAMING_TIMEOUT,
 }: {
   textGeneration: Pick<AgentTextGenerationPort, "generateJson">;
   settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
-  timeout?: Duration.Input;
 }): NamingService => ({
   generate: <K extends NamingKind>({ repoConfig, kind, workText }: NamingRequest<K>) =>
     Effect.gen(function* () {
@@ -83,7 +81,7 @@ export const createNamingService = ({
         });
       });
       return yield* attempt.pipe(
-        Effect.timeoutOption(timeout),
+        Effect.timeoutOption(NAMING_TIMEOUT),
         Effect.map((answer): NamingOutcome<K> =>
           answer._tag === "Some"
             ? { status: "generated", answer: answer.value }

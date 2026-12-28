@@ -27,6 +27,7 @@ import {
   type SnoozeEnded,
   type SnoozeFailureKind,
 } from "./session-snooze-service";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const workspaceId = "fairnest";
 const MINUTE = 60_000;
@@ -51,19 +52,8 @@ const refOf = (session: Pick<AgentSessionRecord, "externalSessionId">): AgentSes
   workingDirectory: "/repo/worktree",
   externalSessionId: session.externalSessionId,
 });
-const live = (
-  externalSessionId: string,
-  overrides: Partial<AgentSessionLiveSnapshot> = {},
-): AgentSessionLiveSnapshot => ({
-  ref: refOf({ externalSessionId }),
-  activity: "idle",
-  title: externalSessionId,
-  startedAt: "2026-06-10T10:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-  ...overrides,
-});
+const live = (externalSessionId: string, overrides: Partial<AgentSessionLiveSnapshot> = {}) =>
+  liveSessionSnapshot(refOf({ externalSessionId }), overrides);
 const question = { pendingQuestions: [{ requestId: "q-1", questions: [] }] };
 type TaskChat = Extract<AgentChatRef, { kind: "task_session" }>;
 type WorkspaceChat = Extract<AgentChatRef, { kind: "workspace_session" }>;

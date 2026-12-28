@@ -7,11 +7,7 @@ import {
   type RuntimeProfileValidationInput,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import {
-  errorMessage,
-  HostOperationError,
-  type HostOperationErrorAggregate,
-} from "../../effect/host-errors";
+import { errorMessage, type HostOperationErrorAggregate } from "../../effect/host-errors";
 import type { RuntimeExecutableProbeLaunch } from "../../ports/runtime-executable-probe-port";
 import type { RuntimeHealthPort } from "../../ports/runtime-health-port";
 import { discoverToolFresh, type ToolDiscoveryPort } from "../../ports/tool-discovery-port";
@@ -91,13 +87,9 @@ const checkProfileExecutable = ({
       invalidRow(profile.runtimeKind, profile.executablePath, launchFieldError.message, profile.id),
     );
   }
-  const launch = buildProfileNonSecretLaunch(readEnv(), profile);
   return checkHealth(runtimeHealth, profile.runtimeKind, profile.executablePath, {
     runtimeProfileId: profile.id,
-    launch: {
-      env: launch.env,
-      arguments: launch.arguments,
-    },
+    launch: buildProfileNonSecretLaunch(readEnv(), profile),
   });
 };
 
@@ -151,20 +143,13 @@ export const createRuntimeExecutableCheckService = ({
         return { runtimes };
       }
 
-      const definitions = yield* Effect.try({
-        try: () => runtimeDefinitionsService.listRuntimeDefinitions(),
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "runtimeExecutables.listDefinitions",
-            message: errorMessage(cause),
-            cause,
-          }),
-      });
-      const definitionsToCheck = definitions.filter(
-        (definition) =>
-          input.mode === "discover" ||
-          (input.paths !== undefined && Object.hasOwn(input.paths, definition.kind)),
-      );
+      const definitionsToCheck = runtimeDefinitionsService
+        .listRuntimeDefinitions()
+        .filter(
+          (definition) =>
+            input.mode === "discover" ||
+            (input.paths !== undefined && Object.hasOwn(input.paths, definition.kind)),
+        );
       const runtimes = yield* Effect.forEach(
         definitionsToCheck,
         (definition) =>

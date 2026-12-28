@@ -86,8 +86,7 @@ const previewRemovedWorktreePaths = (
       collectCloseWorktreePaths(
         machinePaths,
         repoPath,
-        { id: taskId },
-        target.sessionDirectories.map((workingDirectory) => ({ workingDirectory })),
+        { taskId, ...target },
         readTaskWorktree
           ? locateExistingTaskWorktree(
               { filesystem, locations },
@@ -214,8 +213,7 @@ export const createLocalTaskCleanup = ({
             ? yield* collectCloseWorktreePaths(
                 machinePaths,
                 repoPath,
-                { id: taskId },
-                worktrees.sessionDirectories.map((workingDirectory) => ({ workingDirectory })),
+                { taskId, sessionDirectories: worktrees.sessionDirectories },
                 existingTaskWorktree(filesystem, {
                   workspaceId,
                   taskId,

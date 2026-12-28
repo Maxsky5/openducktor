@@ -16,32 +16,30 @@ const samePath = (left: string, right: string) =>
 
 /**
  * Whether the target folder is the task worktree. Another path is the task worktree when both
- * folders exist and Git gives them the same real path. `worktreeExists` is known when the check
- * read it.
+ * folders exist and Git gives them the same real path.
  */
-const checkTargetFolder = (
+const isTaskWorktree = (
   { git, filesystem }: TargetCheckPorts,
   targetWorkingDirectory: string,
   worktreePath: string,
 ) =>
   Effect.gen(function* () {
-    if (samePath(targetWorkingDirectory, worktreePath))
-      return { isTaskWorktree: true, worktreeExists: undefined };
+    if (samePath(targetWorkingDirectory, worktreePath)) return true;
     const [targetExists, worktreeExists] = yield* Effect.all([
       filesystem.exists(targetWorkingDirectory),
       filesystem.exists(worktreePath),
     ]);
-    if (!targetExists || !worktreeExists) return { isTaskWorktree: false, worktreeExists };
+    if (!targetExists || !worktreeExists) return false;
     const [canonicalTargetPath, canonicalWorktreePath] = yield* Effect.all([
       git.canonicalizePath(targetWorkingDirectory),
       git.canonicalizePath(worktreePath),
     ]);
-    return { isTaskWorktree: samePath(canonicalTargetPath, canonicalWorktreePath), worktreeExists };
+    return samePath(canonicalTargetPath, canonicalWorktreePath);
   });
 
 /**
  * Fails unless the target folder of a fresh start is the task worktree. Without a target folder,
- * the start uses the task worktree. Returns whether the worktree exists when the check read it.
+ * the start uses the task worktree.
  */
 export const requireTaskWorktreeTarget = (
   ports: TargetCheckPorts,
@@ -53,16 +51,14 @@ export const requireTaskWorktreeTarget = (
   worktreePath: string,
 ) =>
   Effect.gen(function* () {
-    if (!targetWorkingDirectory) return undefined;
-    const check = yield* checkTargetFolder(ports, targetWorkingDirectory, worktreePath);
-    if (!check.isTaskWorktree) {
+    if (!targetWorkingDirectory) return;
+    if (!(yield* isTaskWorktree(ports, targetWorkingDirectory, worktreePath))) {
       return yield* new HostValidationError({
         field: "targetWorkingDirectory",
         message: `Fresh ${role} sessions must use canonical task worktree ${worktreePath}.`,
         details: { taskId, role, expected: worktreePath, actual: targetWorkingDirectory },
       });
     }
-    return check.worktreeExists;
   });
 
 /**
@@ -78,10 +74,10 @@ export const resolveTaskSessionTarget = (
 ) =>
   Effect.gen(function* () {
     const { worktreePath } = yield* locations.taskWorktree(input.workspaceId, input.taskId);
-    const knownExists = yield* requireTaskWorktreeTarget(ports, input, worktreePath);
+    yield* requireTaskWorktreeTarget(ports, input, worktreePath);
     const target: TaskSessionTarget = {
       worktreePath,
-      worktreeExists: knownExists ?? (yield* ports.filesystem.exists(worktreePath)),
+      worktreeExists: yield* ports.filesystem.exists(worktreePath),
     };
     return target;
   });

@@ -5,6 +5,7 @@ import {
   HostDependencyError,
   HostInvariantError,
   HostOperationError,
+  toHostOperationError,
   HostPathAccessError,
   HostPathNotFoundError,
   HostResourceError,
@@ -85,10 +86,5 @@ export const mapSqliteTaskStoreAdapterError = (
     return cause;
   }
 
-  return new HostOperationError({
-    operation,
-    message: errorMessage(cause),
-    cause,
-    details: { databasePath },
-  });
+  return toHostOperationError(cause, operation, { databasePath });
 };

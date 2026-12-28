@@ -59,12 +59,6 @@ const parseHookCommand = (hook: string, platform: NodeJS.Platform): string[] => 
   if (current.length > 0) {
     tokens.push(current);
   }
-  if (tokens.length === 0) {
-    throw new HostValidationError({
-      field: "hook",
-      message: "Hook command is empty. Provide an executable name.",
-    });
-  }
   return tokens;
 };
 const commandOutput = (stdout: string, stderr: string): string =>

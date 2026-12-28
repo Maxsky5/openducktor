@@ -28,10 +28,6 @@ export type SessionNotificationSource = {
   snapshot: AgentSessionLiveSnapshot;
 };
 
-/**
- * An undecorated notification of a live session. The server adds the workspace name and the task
- * title.
- */
 export const sessionOccurrence = (
   projection: SessionNotificationSource,
   input: {

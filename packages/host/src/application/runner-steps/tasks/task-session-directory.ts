@@ -5,19 +5,7 @@ import { HostValidationError } from "../../../effect/host-errors";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { RunnerWorkspaceCheckoutsPort } from "../../../ports/workspace-checkouts-port";
 import type { WorktreeBasesPort } from "../../../ports/worktree-bases-port";
-
-const tryCanonicalizePath = (
-  filesystem: Pick<FilesystemPort, "canonicalize">,
-  rawPath: string | null | undefined,
-) =>
-  Effect.gen(function* () {
-    const trimmed = rawPath?.trim();
-    if (!trimmed) {
-      return undefined;
-    }
-    const result = yield* Effect.result(filesystem.canonicalize(trimmed));
-    return result._tag === "Success" ? result.success : undefined;
-  });
+import { canonicalizeWorktreeBasePath } from "../../runtimes/runtime-working-directory";
 
 const canonicalizeRequiredPath = (
   filesystem: Pick<FilesystemPort, "canonicalize">,
@@ -73,7 +61,7 @@ export const validateTaskSessionDirectory = (
       return;
     }
     for (const root of worktreeBases.managedRoots(checkout, canonicalRepoPath)) {
-      const canonicalRoot = yield* tryCanonicalizePath(filesystem, root);
+      const canonicalRoot = yield* canonicalizeWorktreeBasePath(filesystem, root);
       if (canonicalRoot && pathStartsWith(canonicalWorkingDirectory, canonicalRoot)) return;
     }
     return yield* Effect.fail(

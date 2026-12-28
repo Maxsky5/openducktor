@@ -83,6 +83,8 @@ const setup = () => {
     state,
     git,
     pushes,
+    complete: (input: Parameters<typeof completeTaskPublication>[2], port = git) =>
+      completeTaskPublication(port, "/repo", input, merge, state.appliedTargetOid, state),
     observe: (next: (string | null)[]) => {
       observed = next;
     },
@@ -232,19 +234,9 @@ describe("task completion publication recovery", () => {
 
   test("requires bound consent before any remote write", async () => {
     const h = setup();
-    expect(
-      (
-        await Effect.runPromise(
-          Effect.result(
-            completeTaskPublication(h.git, "/repo", {}, merge, h.state.appliedTargetOid, h.state),
-          ),
-        )
-      )._tag,
-    ).toBe("Failure");
+    expect((await Effect.runPromise(Effect.result(h.complete({}))))._tag).toBe("Failure");
     expect(h.pushes).toEqual([]);
-    await Effect.runPromise(
-      completeTaskPublication(h.git, "/repo", consent, merge, h.state.appliedTargetOid, h.state),
-    );
+    await Effect.runPromise(h.complete(consent));
     expect(h.pushes).toEqual([["one", "two"]]);
   });
 
@@ -260,27 +252,10 @@ describe("task completion publication recovery", () => {
       ],
     };
     h.observe([target.sourceOid, null]);
-    expect(
-      (
-        await Effect.runPromise(
-          Effect.result(
-            completeTaskPublication(
-              h.git,
-              "/repo",
-              consent,
-              merge,
-              h.state.appliedTargetOid,
-              h.state,
-            ),
-          ),
-        )
-      )._tag,
-    ).toBe("Failure");
+    expect((await Effect.runPromise(Effect.result(h.complete(consent))))._tag).toBe("Failure");
     expect(h.pushes).toEqual([]);
     h.observe([target.sourceOid, target.sourceOid]);
-    await Effect.runPromise(
-      completeTaskPublication(h.git, "/repo", {}, merge, h.state.appliedTargetOid, h.state),
-    );
+    await Effect.runPromise(h.complete({}));
     expect(h.pushes.flat()).toEqual([]);
     expect(h.state.progress.destinations.every((value) => value.outcome === "confirmed")).toBe(
       true,
@@ -288,20 +263,12 @@ describe("task completion publication recovery", () => {
   });
 
   test("synchronization cannot authorize publication without the recorded merge content", async () => {
-    const recordedMerge = merge;
     const h = setup();
-    h.state.merge = recordedMerge;
+    h.state.merge = merge;
     h.observe([target.sourceOid, target.sourceOid]);
     const result = await Effect.runPromise(
       Effect.result(
-        completeTaskPublication(
-          { ...h.git, isMergeIncluded: () => Effect.succeed(false) },
-          "/repo",
-          consent,
-          recordedMerge,
-          h.state.appliedTargetOid,
-          h.state,
-        ),
+        h.complete(consent, { ...h.git, isMergeIncluded: () => Effect.succeed(false) }),
       ),
     );
     expect(result).toMatchObject({
@@ -311,7 +278,7 @@ describe("task completion publication recovery", () => {
       },
     });
     expect(h.state.publication).toBeUndefined();
-    expect(h.state.merge).toEqual(recordedMerge);
+    expect(h.state.merge).toEqual(merge);
     expect(h.pushes).toEqual([]);
   });
 
@@ -327,22 +294,7 @@ describe("task completion publication recovery", () => {
         },
       },
     };
-    expect(
-      (
-        await Effect.runPromise(
-          Effect.result(
-            completeTaskPublication(
-              h.git,
-              "/repo",
-              stale,
-              merge,
-              h.state.appliedTargetOid,
-              h.state,
-            ),
-          ),
-        )
-      )._tag,
-    ).toBe("Failure");
+    expect((await Effect.runPromise(Effect.result(h.complete(stale))))._tag).toBe("Failure");
     expect(h.pushes).toEqual([]);
   });
 });

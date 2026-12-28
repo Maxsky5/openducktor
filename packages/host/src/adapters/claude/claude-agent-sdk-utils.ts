@@ -16,7 +16,11 @@ import {
 } from "@openducktor/core";
 import { Effect } from "effect";
 import { z } from "zod";
-import { errorMessage, HostOperationError, HostValidationError } from "../../effect/host-errors";
+import {
+  HostOperationError,
+  HostValidationError,
+  toHostOperationError,
+} from "../../effect/host-errors";
 import { toAgentSessionSendError } from "../../ports/agent-session-send-error";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
 import type {
@@ -55,14 +59,7 @@ export const toClaudeServiceError = (
 ): ClaudeAgentSdkServiceError => {
   const sendError = toAgentSessionSendError(cause);
   if (sendError) return sendError;
-  if (cause instanceof HostValidationError || cause instanceof HostOperationError) {
-    return cause;
-  }
-  return new HostOperationError({
-    operation,
-    message: errorMessage(cause),
-    cause,
-  });
+  return cause instanceof HostValidationError ? cause : toHostOperationError(cause, operation);
 };
 
 /** The signal aborts when the caller of the effect is interrupted. */

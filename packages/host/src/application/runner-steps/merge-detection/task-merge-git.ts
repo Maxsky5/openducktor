@@ -83,10 +83,9 @@ export const createLocalTaskMergeGit = ({
           moved,
           checkedAt,
           withPermit: (effect) => checks.withPermit(effect),
-          logFailure: (taskIds, message) =>
-            Effect.sync(() => {
-              result.failures.push({ taskIds, message });
-            }),
+          reportFailure: (taskIds, message) => {
+            result.failures.push({ taskIds, message });
+          },
         });
         result.entries.push(...checked);
         return result;

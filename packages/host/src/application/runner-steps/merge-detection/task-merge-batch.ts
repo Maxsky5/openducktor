@@ -1,8 +1,8 @@
 import { Effect } from "effect";
-import { errorMessage, type HostOperationError } from "../../../effect/host-errors";
+import { errorMessage } from "../../../effect/host-errors";
 import type { MachineGitPort, GitRefTip } from "../../../ports/git-port";
-import { branchMergeResult, type OwnCommit, ownCommitOf } from "./task-merge-check";
-import type { Entry, PendingCheck } from "../../../ports/task-merge-git-port";
+import { branchMergeResult, ownCommitOf } from "./task-merge-check";
+import type { Entry, OwnCommit, PendingCheck } from "../../../ports/task-merge-git-port";
 import { failedEntry, keptOf } from "../../tasks/merge-detection/task-merge-entries";
 
 /** A task whose branch tip or target tip moved since its last check. */
@@ -31,7 +31,7 @@ export const checkMovedTasks = ({
   moved,
   checkedAt,
   withPermit,
-  logFailure,
+  reportFailure,
 }: {
   gitPort: MachineGitPort;
   gitRepoPath: string;
@@ -39,28 +39,27 @@ export const checkMovedTasks = ({
   checkedAt: string;
   /** Limits the Git commands that run at a time. */
   withPermit: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>;
-  logFailure: (taskIds: string[], message: string) => Effect.Effect<void, HostOperationError>;
+  reportFailure: (taskIds: string[], message: string) => void;
 }) =>
   Effect.gen(function* () {
     const entries: Entry[] = [];
     // A failed task keeps the own commit result that its branch tip already has.
-    const fail = (tasks: readonly (MovedTask | KnownTask)[], message: string) =>
-      Effect.gen(function* () {
-        for (const task of tasks) {
-          const { check } = task;
-          const ownCommit =
-            "ownCommit" in task
-              ? { branchOid: check.branchOid, kind: task.ownCommit }
-              : keptOf(check).ownCommit;
-          entries.push(
-            failedEntry(check.status, message, checkedAt, { checkedTips: null, ownCommit }),
-          );
-        }
-        yield* logFailure(
-          tasks.map(({ check }) => check.status.taskId),
-          message,
+    const fail = (tasks: readonly (MovedTask | KnownTask)[], message: string) => {
+      for (const task of tasks) {
+        const { check } = task;
+        const ownCommit =
+          "ownCommit" in task
+            ? { branchOid: check.branchOid, kind: task.ownCommit }
+            : keptOf(check).ownCommit;
+        entries.push(
+          failedEntry(check.status, message, checkedAt, { checkedTips: null, ownCommit }),
         );
-      });
+      }
+      reportFailure(
+        tasks.map(({ check }) => check.status.taskId),
+        message,
+      );
+    };
 
     const known: KnownTask[] = [];
     // The own commit result stays while the branch tip stays, so only a new tip reads its reflog.
@@ -73,7 +72,7 @@ export const checkMovedTasks = ({
       const reflogs = yield* Effect.result(
         withPermit(gitPort.readReflogs(gitRepoPath, unread.map(branchRef))),
       );
-      if (reflogs._tag === "Failure") yield* fail(unread, errorMessage(reflogs.failure));
+      if (reflogs._tag === "Failure") fail(unread, errorMessage(reflogs.failure));
       else
         yield* Effect.forEach(
           unread,
@@ -84,7 +83,7 @@ export const checkMovedTasks = ({
                 withPermit(ownCommitOf(gitPort, gitRepoPath, reflog)),
               );
               if (read._tag === "Success") known.push({ ...task, ownCommit: read.success });
-              else yield* fail([task], errorMessage(read.failure));
+              else fail([task], errorMessage(read.failure));
             }),
           { concurrency: "unbounded", discard: true },
         );
@@ -110,11 +109,11 @@ export const checkMovedTasks = ({
               gitPort.countCommitsAhead(gitRepoPath, targetOid, [...new Set(tasks.map(branchRef))]),
             ),
           );
-          if (counts._tag === "Failure") return yield* fail(tasks, errorMessage(counts.failure));
+          if (counts._tag === "Failure") return fail(tasks, errorMessage(counts.failure));
           for (const task of tasks) {
             const unmergedCommitCount = counts.success.get(branchRef(task));
             if (unmergedCommitCount !== undefined) counted.push({ ...task, unmergedCommitCount });
-            else yield* fail([task], `Task branch ${task.check.status.branch} no longer exists.`);
+            else fail([task], `Task branch ${task.check.status.branch} no longer exists.`);
           }
         }),
       { concurrency: "unbounded", discard: true },
@@ -130,7 +129,7 @@ export const checkMovedTasks = ({
         ? Effect.succeed([])
         : withPermit(gitPort.mergeTreeOids(gitRepoPath, pairs)),
     );
-    if (trees._tag === "Failure") yield* fail(needsTree, errorMessage(trees.failure));
+    if (trees._tag === "Failure") fail(needsTree, errorMessage(trees.failure));
     const mergedTrees = new Map<CountedTask, string | null>(
       trees._tag === "Success"
         ? needsTree.map((task, index) => [task, trees.success[index] ?? null])

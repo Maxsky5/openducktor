@@ -28,6 +28,7 @@ import { createSessionOccurrenceProjector } from "../notifications/session-occur
 import type { RuntimeAdmissionPort } from "../../ports/runtime-admission-port";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const repoScope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo" } as const;
 const opencodeRepoScope = {
@@ -64,19 +65,10 @@ const sessionRef = (
   externalSessionId,
 });
 
-const liveSnapshot = (
-  externalSessionId: string,
-  runtimeKind: RuntimeKind = "codex",
-): AgentSessionLiveSnapshot => ({
-  ref: sessionRef(externalSessionId, runtimeKind),
-  runtimeProfileId: runtimeKind,
-  activity: "idle",
-  title: `Session ${externalSessionId}`,
-  startedAt: "2026-07-16T10:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-});
+const liveSnapshot = (externalSessionId: string, runtimeKind: RuntimeKind = "codex") =>
+  liveSessionSnapshot(sessionRef(externalSessionId, runtimeKind), {
+    runtimeProfileId: runtimeKind,
+  });
 
 const fakeAdapter = (input: {
   runtimeId: string;

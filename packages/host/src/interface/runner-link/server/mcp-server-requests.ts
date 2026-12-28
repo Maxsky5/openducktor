@@ -13,8 +13,8 @@ import { Effect } from "effect";
 import { z, type JSONType } from "zod";
 import type { SavedOwnerResolver } from "../../../application/agent-sessions/saved-owner-resolver";
 import type { BrowserOwnerAccess } from "../../../application/browser/browser-owner-access";
-import type { OdtMcpBridgeService } from "../../../application/mcp/odt-mcp-bridge-service";
-import type { OdtWorkflowsBridgeService } from "../../../application/mcp/workflows/odt-workflows-bridge-service";
+import type { OdtMcpServerTools } from "../../../application/mcp/odt-mcp-bridge-service";
+import type { OdtWorkflowsServerTools } from "../../../application/mcp/workflows/odt-workflows-bridge-service";
 import { HostValidationError } from "../../../effect/host-errors";
 import type { OperationHandlers } from "../runner-link-operations";
 import {
@@ -32,11 +32,8 @@ export type McpServerRequestHandlers = Pick<
 >;
 
 export type CreateMcpServerRequestHandlersInput = {
-  bridgeService: Pick<
-    OdtMcpBridgeService,
-    "ready" | "listWorkspaces" | "invokeForwarded" | "invokeForwardedSessionTool"
-  >;
-  workflowsService: Pick<OdtWorkflowsBridgeService, "invokeForwarded">;
+  bridgeService: OdtMcpServerTools;
+  workflowsService: OdtWorkflowsServerTools;
   savedOwners: SavedOwnerResolver;
   browserOwners: Pick<BrowserOwnerAccess, "requireOwner">;
 };

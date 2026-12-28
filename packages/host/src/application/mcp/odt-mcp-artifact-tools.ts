@@ -243,11 +243,9 @@ const rejectFreeArtifactFields = (
 const artifactContentBase64 = (
   input: Pick<SetTaskArtifactInput, "content" | "dataBase64">,
 ): string | undefined =>
-  input.dataBase64 !== undefined
+  input.content === undefined
     ? input.dataBase64
-    : input.content !== undefined
-      ? Buffer.from(input.content, "utf8").toString("base64")
-      : undefined;
+    : Buffer.from(input.content, "utf8").toString("base64");
 
 const workflowMarkdown = (
   input: Pick<SetTaskArtifactInput, "content" | "dataBase64">,

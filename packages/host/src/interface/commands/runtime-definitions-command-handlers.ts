@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import type { RuntimeDefinitionsService } from "../../application/runtimes/runtime-definitions-service";
-import { HostValidationError, toHostOperationError } from "../../effect/host-errors";
+import { HostValidationError } from "../../effect/host-errors";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
 import { requireNoArgs } from "./command-inputs";
 
@@ -20,9 +20,6 @@ export const createRuntimeDefinitionsCommandHandlers = (
                   field: "args",
                 }),
         });
-        return yield* Effect.try({
-          try: () => runtimeDefinitionsService.listRuntimeDefinitions(),
-          catch: (cause) => toHostOperationError(cause, "runtimeDefinitions.list"),
-        });
+        return runtimeDefinitionsService.listRuntimeDefinitions();
       }),
   }) satisfies HostCommandHandlerDefinitions;

@@ -8,6 +8,7 @@ import {
   causeMessage,
   HostOperationError,
   type HostOperationErrorAggregate,
+  toHostOperationError,
 } from "../../effect/host-errors";
 import { createMcpHttpHandler, MCP_HTTP_PATH } from "./mcp-http-endpoint";
 import type { OpenDucktorMcpBridgeConnection } from "./openducktor-mcp-environment";
@@ -22,7 +23,6 @@ import {
   type McpHostBridgeService,
   type McpHostWorkflowsService,
 } from "./mcp-host-bridge-request-handler";
-import { toMcpHostBridgeError } from "../../application/mcp/mcp-host-bridge-errors";
 
 type McpHostBridgeConnectionInput = {
   workspaceId: string;
@@ -87,7 +87,7 @@ const listen = (server: Server): Effect.Effect<number, HostOperationErrorAggrega
       }
       server.close((error) => {
         if (error) {
-          finish(Effect.fail(toMcpHostBridgeError(error, "mcpHostBridge.listen.close")));
+          finish(Effect.fail(toHostOperationError(error, "mcpHostBridge.listen.close")));
           return;
         }
         finish(effect);
@@ -103,7 +103,7 @@ const listen = (server: Server): Effect.Effect<number, HostOperationErrorAggrega
         ),
       );
     const onError = (error: Error) =>
-      finish(Effect.fail(toMcpHostBridgeError(error, "mcpHostBridge.listen")));
+      finish(Effect.fail(toHostOperationError(error, "mcpHostBridge.listen")));
     signal.addEventListener("abort", abort, { once: true });
     if (signal.aborted) {
       abort();
@@ -127,7 +127,7 @@ const listen = (server: Server): Effect.Effect<number, HostOperationErrorAggrega
         finish(Effect.succeed(address.data.port));
       });
     } catch (error) {
-      finish(Effect.fail(toMcpHostBridgeError(error, "mcpHostBridge.listen")));
+      finish(Effect.fail(toHostOperationError(error, "mcpHostBridge.listen")));
     }
   });
 
@@ -177,7 +177,7 @@ const closeServer = ({
     signal.addEventListener("abort", abort, { once: true });
     server.close((error) => {
       if (error) {
-        finish(Effect.fail(toMcpHostBridgeError(error, "mcpHostBridge.closeServer")));
+        finish(Effect.fail(toHostOperationError(error, "mcpHostBridge.closeServer")));
         return;
       }
       finish(Effect.void);
@@ -239,7 +239,7 @@ export const createMcpHostBridgeServer = ({
       const publishResult = yield* Effect.result(
         writeMcpBridgeDiscoveryFile(discoveryPath, discovery).pipe(
           Effect.mapError((cause) =>
-            toMcpHostBridgeError(cause, "mcpHostBridge.writeDiscoveryFile"),
+            toHostOperationError(cause, "mcpHostBridge.writeDiscoveryFile"),
           ),
         ),
       );
@@ -247,7 +247,7 @@ export const createMcpHostBridgeServer = ({
         const closeResult = yield* Effect.result(
           closeServer(nextServer).pipe(
             Effect.mapError((cause) =>
-              toMcpHostBridgeError(cause, "mcpHostBridge.closeUnpublishedServer"),
+              toHostOperationError(cause, "mcpHostBridge.closeUnpublishedServer"),
             ),
           ),
         );
@@ -355,7 +355,7 @@ export const createMcpHostBridgeServer = ({
           .getLocalRepoConfig(input.workspaceId)
           .pipe(
             Effect.mapError((cause) =>
-              toMcpHostBridgeError(cause, "mcpHostBridge.getLocalRepoConfig"),
+              toHostOperationError(cause, "mcpHostBridge.getLocalRepoConfig"),
             ),
           );
         const connection = yield* ensureStarted();
@@ -376,7 +376,7 @@ export const createMcpHostBridgeServer = ({
           yield* Effect.result(
             Deferred.await(startupFlight.deferred).pipe(
               Effect.mapError((cause) =>
-                toMcpHostBridgeError(cause, "mcpHostBridge.awaitStartupBeforeClose"),
+                toHostOperationError(cause, "mcpHostBridge.awaitStartupBeforeClose"),
               ),
             ),
           );
@@ -392,7 +392,7 @@ export const createMcpHostBridgeServer = ({
           if (currentDiscovery !== null) {
             yield* removeMcpBridgeDiscoveryFile(discoveryPath, currentDiscovery).pipe(
               Effect.mapError((cause) =>
-                toMcpHostBridgeError(cause, "mcpHostBridge.removeDiscoveryFile"),
+                toHostOperationError(cause, "mcpHostBridge.removeDiscoveryFile"),
               ),
             );
           }

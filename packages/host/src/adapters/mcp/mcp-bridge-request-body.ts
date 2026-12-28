@@ -2,7 +2,11 @@ import { ODT_WORKFLOW_DESIGNER_EDIT_TOOL_NAMES } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { Readable } from "node:stream";
 import type { JSONType } from "zod";
-import { HostOperationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
+import {
+  HostOperationError,
+  type HostOperationErrorAggregate,
+  toHostOperationError,
+} from "../../effect/host-errors";
 import { parseJson } from "../../effect/json";
 
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
@@ -20,9 +24,6 @@ const maxBodyBytesForCommand = (command: string): number => {
   if (WORKFLOW_EDIT_TOOL_NAMES.has(command)) return WORKFLOW_EDIT_MAX_BODY_BYTES;
   return DEFAULT_MAX_BODY_BYTES;
 };
-
-const errorMessage = (cause: unknown): string =>
-  cause instanceof Error && cause.message.trim() ? cause.message : String(cause);
 
 export const readMcpBridgeRequestBody = (
   request: Readable,
@@ -90,15 +91,7 @@ export const readMcpBridgeRequestBody = (
       );
     };
     const onError = (error: Error): void =>
-      finish(
-        Effect.fail(
-          new HostOperationError({
-            operation: "mcpHostBridge.readRequestBody",
-            message: errorMessage(error),
-            cause: error,
-          }),
-        ),
-      );
+      finish(Effect.fail(toHostOperationError(error, "mcpHostBridge.readRequestBody")));
 
     request.setEncoding("utf8");
     signal.addEventListener("abort", abort, { once: true });

@@ -30,6 +30,7 @@ import {
   createAgentMessageDeliveryService,
   type AgentMessageDeliveryDependencies,
 } from "../agent-message-delivery-service";
+import { liveSessionSnapshot } from "../../../test-support/live-session-fixture";
 
 /** The workspace checkout of the harness session. */
 export const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" };
@@ -89,17 +90,12 @@ export const sessionState = ({
   readonly statusUnavailableReason?: string;
   readonly goal?: AgentSessionLiveSnapshot["goal"];
 }): AgentSessionLiveSnapshot => {
-  const snapshot: AgentSessionLiveSnapshot = {
-    ref,
+  const snapshot = liveSessionSnapshot(ref, {
     activity,
-    title: "Chat",
-    startedAt: "2026-10-08T09:00:00.000Z",
     pendingApprovals: blocked
       ? [{ requestId: "approval-1", requestType: "command_execution", title: "Run tests" }]
       : [],
-    pendingQuestions: [],
-    contextUsage: null,
-  };
+  });
   if (foregroundTurnActive !== undefined) snapshot.foregroundTurnActive = foregroundTurnActive;
   if (statusUnavailableReason !== undefined)
     snapshot.statusUnavailableReason = statusUnavailableReason;

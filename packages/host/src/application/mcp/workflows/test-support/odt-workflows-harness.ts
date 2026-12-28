@@ -16,8 +16,8 @@ import { createCallerChainResolver } from "../../../agent-sessions/caller-chain-
 import { createSavedOwnerResolver } from "../../../agent-sessions/saved-owner-resolver";
 import { createWorkflowLibraryHarness } from "../../../workflow-library/test-support/workflow-library-harness";
 import { createWorkflowDesignerApprovalLedger } from "../designer-approval-ledger";
-import { createOdtWorkflowsBridgeService } from "../odt-workflows-bridge-service";
 import { createWorkflowsMcpReadiness } from "../workflows-mcp-readiness";
+import { createOdtWorkflowsBridgeService } from "./in-process-workflows-bridge";
 
 /** A tool input that a test sends, valid or not. */
 type ToolInput =
@@ -36,15 +36,13 @@ export const workspaceSessionOwner = (
   externalSessionId: string,
   fields: {
     roleSnapshotId?: string | null;
-    archived?: boolean;
-    workspaceId?: string;
     runtimeKind?: RuntimeKind;
   } = {},
 ): WorkspaceRuntimeSessionOwner => ({
-  workspaceId: fields.workspaceId ?? workspaceId,
+  workspaceId,
   kind: "workspace",
   sessionId: `chat-${externalSessionId}`,
-  archived: fields.archived ?? false,
+  archived: false,
   roleSnapshotId:
     fields.roleSnapshotId === undefined ? BUILTIN_WORKFLOW_DESIGNER_ROLE_ID : fields.roleSnapshotId,
   runtimeKind: fields.runtimeKind ?? "codex",

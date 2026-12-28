@@ -5,6 +5,7 @@ import { HostOperationError } from "../../effect/host-errors";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createRuntimeTaskActivityGuard as createEffectRuntimeTaskActivityGuard } from "./runtime-task-activity-guard";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 const createRuntimeTaskActivityGuard = (
@@ -92,21 +93,14 @@ const session = (overrides: Partial<AgentSessionRecord> = {}): AgentSessionRecor
   runnerId: TEST_RUNNER_ID,
   ...overrides,
 });
-const snapshot = (): AgentSessionLiveSnapshot => ({
-  ref: {
+const snapshot = () =>
+  liveSessionSnapshot({
     runnerId: TEST_RUNNER_ID,
     workspaceId: "repo",
     runtimeKind: "opencode",
     workingDirectory: "/repo/worktree",
     externalSessionId: "external-build-session",
-  },
-  activity: "idle",
-  title: "Build session",
-  startedAt: "2026-05-10T10:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-});
+  });
 describe("createRuntimeTaskActivityGuard", () => {
   test.each([
     { rootLive: false, childLive: true },

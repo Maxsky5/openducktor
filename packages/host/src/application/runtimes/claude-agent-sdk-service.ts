@@ -154,13 +154,6 @@ export type ClaudeAgentSdkService = {
   ): Effect.Effect<ClaudePendingInputResolution, ClaudeAgentSdkServiceError>;
   /** Finds the session by runtime kind, external session ID, and working directory. */
   stopSession(input: RuntimeSessionTarget): Effect.Effect<void, ClaudeAgentSdkServiceError>;
-  probeSessionStatus(input: RuntimeSessionTarget): Effect.Effect<
-    {
-      supported: boolean;
-      hasLiveSession: boolean;
-    },
-    never
-  >;
   loadSessionDiff(
     input: LoadAgentSessionDiffInput,
   ): Effect.Effect<FileDiff[], ClaudeAgentSdkServiceError>;

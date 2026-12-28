@@ -1,13 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
-import {
-  createSqliteTaskStoreHarness,
-  type SqliteTaskStoreTestHarness,
-} from "../../../adapters/sqlite/sqlite-task-store-test-support";
 import { HostOperationError } from "../../../effect/host-errors";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { RunnerTaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
-import { BUILTIN_TASK_ASSIGNMENT } from "../../tasks/task-workflows";
+import { createTaskBranchClaimsTestDouble } from "../../../test-support/task-store-test-double";
 import {
   claimBranchesUnderPrefix,
   createTaskBranch,
@@ -18,16 +14,15 @@ import {
 } from "./task-branch-claims";
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
-let harness: SqliteTaskStoreTestHarness;
-let taskId: string;
+const workspaceId = "repo";
+const repoPath = "/repo";
+const taskId = "task-1";
 let branchClaims: RunnerTaskBranchClaimsPort;
 
 /** The branch claims of the runner store, in memory: each branch has one owner. */
 const createBranchClaims = (): RunnerTaskBranchClaimsPort => {
   const owners = new Map<string, string>();
-  const claimsOf = (owner: string) =>
-    [...owners].flatMap(([branch, task]) => (task === owner ? [branch] : [])).sort();
-  return {
+  return createTaskBranchClaimsTestDouble({
     claim: ({ claims }) =>
       Effect.sync(() => {
         for (const claim of claims) owners.set(claim.branchName, claim.taskId);
@@ -36,36 +31,15 @@ const createBranchClaims = (): RunnerTaskBranchClaimsPort => {
       Effect.sync(() => {
         for (const branchName of branchNames) owners.delete(branchName);
       }),
-    forgetTasks: ({ taskIds }) =>
-      Effect.sync(() => {
-        for (const [branch, owner] of owners) if (taskIds.includes(owner)) owners.delete(branch);
-      }),
-    readTask: ({ taskId: owner }) => Effect.sync(() => claimsOf(owner)),
-    list: () =>
+    readTask: ({ taskId: owner }) =>
       Effect.sync(() =>
-        [...new Set(owners.values())].map((owner) => ({
-          taskId: owner,
-          branchClaims: claimsOf(owner),
-        })),
+        [...owners].flatMap(([branch, task]) => (task === owner ? [branch] : [])).sort(),
       ),
-  };
+  });
 };
 
-beforeEach(async () => {
-  harness = await createSqliteTaskStoreHarness();
-  const task = await run(
-    harness.store.createTask({
-      ...harness.scope,
-      task: { title: "Login", issueType: "task", priority: 2 },
-      workflow: BUILTIN_TASK_ASSIGNMENT,
-      status: "open",
-    }),
-  );
-  taskId = task.id;
+beforeEach(() => {
   branchClaims = createBranchClaims();
-});
-afterEach(async () => {
-  await harness.cleanup();
 });
 
 const gitFailure = new HostOperationError({ operation: "test.git", message: "git failed" });
@@ -91,15 +65,14 @@ const gitPort = (fails: boolean) => {
   >;
 };
 const ports = (fails = false) => ({ gitPort: gitPort(fails), branchClaims });
-/** The workspace of the harness with its checkout folder. */
-const branchScope = () => ({ workspaceId: harness.workspaceId, repoPath: harness.repoPath });
-const claimsOfTask = () => run(branchClaims.readTask({ workspaceId: harness.workspaceId, taskId }));
+const branchScope = { workspaceId, repoPath };
+const claimsOfTask = () => run(branchClaims.readTask({ workspaceId, taskId }));
 const claim = (branchName: string) =>
-  run(branchClaims.claim({ workspaceId: harness.workspaceId, claims: [{ taskId, branchName }] }));
+  run(branchClaims.claim({ workspaceId, claims: [{ taskId, branchName }] }));
 const create = (fails = false) =>
   createTaskBranch(
     ports(fails),
-    { ...branchScope(), taskId },
+    { ...branchScope, taskId },
     { branch: "feat/login", worktreePath: "/worktrees/login", startPoint: "main" },
   );
 
@@ -120,7 +93,7 @@ describe("task branch claims", () => {
             gitPort: gitPort(false),
             branchClaims: { claim: () => Effect.fail(storeFailure) },
           },
-          { ...branchScope(), taskId },
+          { ...branchScope, taskId },
           { branch: "feat/login", worktreePath: "/worktrees/login", startPoint: "main" },
         ),
       ),
@@ -132,12 +105,12 @@ describe("task branch claims", () => {
   test("a deleted branch loses its claim, and a failed delete keeps it", async () => {
     await claim("feat/login");
     const failure = await run(
-      Effect.flip(deleteTaskBranch(ports(true), branchScope(), "feat/login", { force: true })),
+      Effect.flip(deleteTaskBranch(ports(true), branchScope, "feat/login", { force: true })),
     );
     expect(failure).toBe(gitFailure);
     expect(await claimsOfTask()).toEqual(["feat/login"]);
 
-    await run(deleteTaskBranch(ports(), branchScope(), "feat/login", { force: true }));
+    await run(deleteTaskBranch(ports(), branchScope, "feat/login", { force: true }));
     expect(await claimsOfTask()).toEqual([]);
   });
 
@@ -146,7 +119,7 @@ describe("task branch claims", () => {
     const { gitPort: git } = ports();
     expect(
       await run(
-        deleteTaskBranchInGit(git, harness.repoPath, "feat/login", {
+        deleteTaskBranchInGit(git, repoPath, "feat/login", {
           force: true,
           keepTip: true,
         }),
@@ -154,7 +127,7 @@ describe("task branch claims", () => {
     ).toEqual({ name: "feat/login", oid: "c0ffee" });
     expect(
       await run(
-        deleteTaskBranchInGit(git, harness.repoPath, "feat/login", {
+        deleteTaskBranchInGit(git, repoPath, "feat/login", {
           force: true,
           keepTip: false,
         }),
@@ -165,7 +138,7 @@ describe("task branch claims", () => {
 
   test("a restored branch is claimed again, and a failed restore claims nothing", async () => {
     const branch = { name: "feat/login", oid: "c0ffee" };
-    const scope = { ...branchScope(), taskId };
+    const scope = { ...branchScope, taskId };
     expect(await run(Effect.flip(restoreTaskBranch(ports(true), scope, branch)))).toBe(gitFailure);
     expect(await claimsOfTask()).toEqual([]);
     await run(restoreTaskBranch(ports(), scope, branch));
@@ -175,7 +148,7 @@ describe("task branch claims", () => {
   test("the task claims its local branches under the prefix only", async () => {
     await run(
       claimBranchesUnderPrefix(ports(), {
-        ...branchScope(),
+        ...branchScope,
         taskIds: [taskId],
         branchPrefix: "odt",
       }),

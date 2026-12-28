@@ -4,9 +4,9 @@ import {
   AgentSessionLiveRegistration,
 } from "../../ports/agent-session-live-adapter-port";
 import { expect, spyOn, test } from "bun:test";
-import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createCodexLiveSessionProjection } from "./codex-live-session-projection";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const codexRepoAScope = {
   runnerId: TEST_RUNNER_ID,
@@ -19,21 +19,14 @@ const codexRepoBScope = {
   runtimeKind: "codex",
 } as const;
 
-const snapshot = (externalSessionId: string, workspaceId = "repo"): AgentSessionLiveSnapshot => ({
-  ref: {
+const snapshot = (externalSessionId: string, workspaceId = "repo") =>
+  liveSessionSnapshot({
     runnerId: TEST_RUNNER_ID,
     workspaceId,
     workingDirectory: `/${workspaceId}`,
     runtimeKind: "codex",
     externalSessionId,
-  },
-  activity: "idle",
-  title: externalSessionId,
-  startedAt: "2026-07-16T10:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-});
+  });
 
 const recordingProjection = (changes: AgentSessionLiveAdapterChange[]) =>
   createCodexLiveSessionProjection({

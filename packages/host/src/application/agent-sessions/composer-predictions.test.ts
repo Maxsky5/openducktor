@@ -15,6 +15,7 @@ import type {
 import { createComposerPredictions } from "./composer-predictions";
 import { createLiveStateCoordinator } from "./live-state-coordinator";
 import { createLiveWorkflowObservations } from "./live-workflow-observations";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const ref: AgentSessionLiveRef = {
   runnerId: "runner-1",
@@ -24,16 +25,8 @@ const ref: AgentSessionLiveRef = {
   externalSessionId: "session-1",
 };
 
-const snapshot = (fields: Partial<AgentSessionLiveSnapshot> = {}): AgentSessionLiveSnapshot => ({
-  ref,
-  activity: "idle",
-  title: "Session",
-  startedAt: "2026-12-20T10:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-  ...fields,
-});
+const snapshot = (fields: Partial<AgentSessionLiveSnapshot> = {}) =>
+  liveSessionSnapshot(ref, fields);
 
 const base = {
   externalSessionId: ref.externalSessionId,

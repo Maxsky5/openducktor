@@ -211,15 +211,27 @@ test("keeps catalog order for a shared checkout when a later read finishes first
   ]);
 });
 
-test("uses a registration branch only when its checkout has that branch now", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "odt-process-moved-")));
+/** Runs `run` with a new Git repository in a temporary folder, then removes the folder. */
+const withRepository = async (
+  prefix: string,
+  run: (base: string, repo: string) => Promise<void>,
+) => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), prefix)));
   try {
     const repo = join(base, "repo");
+    await mkdir(repo);
+    initGitRepository(repo);
+    await run(base, repo);
+  } finally {
+    await removeTestDirectory(base);
+  }
+};
+
+test("uses a registration branch only when its checkout has that branch now", async () => {
+  await withRepository("odt-process-moved-", async (base, repo) => {
     const taskA = join(base, "task-a");
     const taskB = join(base, "task-b");
     const movedB = join(base, "moved-b");
-    await mkdir(repo);
-    initGitRepository(repo);
     addGitWorktree(repo, taskA, "odt/task-a-old");
     addGitWorktree(repo, taskB, "odt/task-b-new");
     // Task B's worktree moves without Git, and task A's retired path now leads to it.
@@ -229,9 +241,7 @@ test("uses a registration branch only when its checkout has that branch now", as
 
     const result = await coverageOf([workspace("repo", repo)]);
     expect(result.checkouts.filter((checkout) => checkout.kind === "worktree")).toEqual([]);
-  } finally {
-    await removeTestDirectory(base);
-  }
+  });
 });
 
 test.skipIf(process.platform === "win32")(
@@ -259,14 +269,10 @@ test.skipIf(process.platform === "win32")(
 );
 
 test("never links a saved task path through a worktree that moved outside Git", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "odt-process-saved-")));
-  try {
-    const repo = join(base, "repo");
+  await withRepository("odt-process-saved-", async (base, repo) => {
     const taskA = join(base, "task-a");
     const taskB = join(base, "task-b");
     const movedB = join(base, "moved-b");
-    await mkdir(repo);
-    initGitRepository(repo);
     addGitWorktree(repo, taskA, "detached-a");
     addGitWorktree(repo, taskB, "detached-b");
     // B moves without Git, so its record still names task-b. Task A's saved path leads to it.
@@ -276,36 +282,24 @@ test("never links a saved task path through a worktree that moved outside Git", 
 
     const result = await coverageOf([workspace("repo", repo)], { taskADirectories: [taskA] });
     expect(result.checkouts.filter((checkout) => checkout.kind === "worktree")).toEqual([]);
-  } finally {
-    await removeTestDirectory(base);
-  }
+  });
 });
 
 test("covers the main checkout that a session uses from a workspace on a linked worktree", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "odt-process-main-")));
-  try {
-    const main = join(base, "main");
+  await withRepository("odt-process-main-", async (base, main) => {
     const linked = join(base, "linked");
-    await mkdir(main);
-    initGitRepository(main);
     addGitWorktree(main, linked, "feature");
 
     const result = await coverageOf([workspace("linked", linked)], { sessionDirectory: main });
     const covered = result.checkouts.find((checkout) => checkout.checkoutPath === main);
     expect(covered?.owners.map((owner) => owner.title)).toEqual(["Main checkout chat"]);
     expect(result.issues).toEqual([]);
-  } finally {
-    await removeTestDirectory(base);
-  }
+  });
 });
 
 test("reads each workspace with one checkout read and one worktree list", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "odt-process-reads-")));
-  try {
-    const repo = join(base, "repo");
+  await withRepository("odt-process-reads-", async (base, repo) => {
     const taskA = join(base, "task-a");
-    await mkdir(repo);
-    initGitRepository(repo);
     addGitWorktree(repo, taskA, "odt/task-a-feature");
     addGitWorktree(repo, join(base, "task-b"), "odt/task-b-feature");
     await mkdir(join(taskA, "packages", "web"), { recursive: true });
@@ -341,18 +335,12 @@ test("reads each workspace with one checkout read and one worktree list", async 
       [taskA, ["Task A"]],
       [join(base, "task-b"), ["Task B"]],
     ]);
-  } finally {
-    await removeTestDirectory(base);
-  }
+  });
 });
 
 test("confirms a worktree whose Git files use relative paths", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "odt-process-relative-")));
-  try {
-    const repo = join(base, "repo");
+  await withRepository("odt-process-relative-", async (base, repo) => {
     const taskA = join(base, "task-a");
-    await mkdir(repo);
-    initGitRepository(repo);
     addGitWorktree(repo, taskA, "odt/task-a-feature");
     const administration = join(repo, ".git", "worktrees", "task-a");
     await writeFile(join(taskA, ".git"), "gitdir: ../repo/.git/worktrees/task-a\n");
@@ -360,19 +348,13 @@ test("confirms a worktree whose Git files use relative paths", async () => {
 
     const result = await coverageOf([workspace("repo", repo)]);
     expect(result.checkouts.map((checkout) => checkout.checkoutPath)).toEqual([repo, taskA]);
-  } finally {
-    await removeTestDirectory(base);
-  }
+  });
 });
 
 test("never confirms a worktree whose administrative folder Git does not list", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "odt-process-copied-")));
-  try {
-    const repo = join(base, "repo");
+  await withRepository("odt-process-copied-", async (base, repo) => {
     const taskA = join(base, "task-a");
     const copy = join(base, "copied-administration");
-    await mkdir(repo);
-    initGitRepository(repo);
     addGitWorktree(repo, taskA, "odt/task-a-feature");
     // The copy names the shared Git directory and this path, but Git lists only `worktrees`.
     await cp(join(repo, ".git", "worktrees", "task-a"), copy, { recursive: true });
@@ -386,18 +368,12 @@ test("never confirms a worktree whose administrative folder Git does not list", 
         message: expect.stringContaining(`Git does not confirm ${taskA}`),
       }),
     ]);
-  } finally {
-    await removeTestDirectory(base);
-  }
+  });
 });
 
 test("reports the cause when the Git files of a worktree are unreadable", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "odt-process-gitfile-")));
-  try {
-    const repo = join(base, "repo");
+  await withRepository("odt-process-gitfile-", async (base, repo) => {
     const taskA = join(base, "task-a");
-    await mkdir(repo);
-    initGitRepository(repo);
     addGitWorktree(repo, taskA, "odt/task-a-feature");
     await writeFile(join(taskA, ".git"), "not a Git file\n");
 
@@ -412,9 +388,7 @@ test("reports the cause when the Git files of a worktree are unreadable", async 
           "Check that this account can read the worktree and that `git status` works in it, then refresh.",
       },
     ]);
-  } finally {
-    await removeTestDirectory(base);
-  }
+  });
 });
 
 test("skips a workspace whose repository folder no longer exists", async () => {

@@ -61,8 +61,6 @@ describe("focused MCP task reads", () => {
       );
       const listContext = {
         ...context,
-        taskForWorkspace: (_workspaceId: string, taskId: string) =>
-          Effect.sync(() => resolveTaskReference(allTasks, taskId)),
         taskScopeForWorkspace: (_workspaceId: string, taskId: string) =>
           Effect.sync(() => ({
             ...harness.scope,
@@ -202,14 +200,14 @@ describe("focused MCP task reads", () => {
       context.taskService.listTasks({ workspaceId: "fixture" }),
     );
     for (const taskId of ["Other task", "not-present"]) {
-      const expected = await Effect.runPromise(
-        context.resolveTask(allTasks, taskId).pipe(Effect.flip),
-      );
       const actual = await Effect.runPromise(
         context.taskForWorkspace("fixture", taskId).pipe(Effect.flip),
       );
-      expect(actual.message).toBe(expected.message);
-      expect(actual).toMatchObject({ _tag: expected._tag, details: expected.details });
+      expect(() => resolveTaskReference(allTasks, taskId)).toThrow(new Error(actual.message));
+      expect(actual).toMatchObject({
+        _tag: "HostValidationError",
+        details: { operation: "odt_mcp_bridge.resolve_task_reference" },
+      });
     }
   });
 
@@ -360,9 +358,7 @@ describe("focused MCP task reads", () => {
       workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       savedOwners: managedCallerStubs().savedOwners,
       sessionTools: unexpectedSessionTools,
-      taskService: {
-        ...createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore: store }),
-      },
+      taskService: createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore: store }),
       workspaceSettingsService: {
         getLocalRepoConfig: () =>
           Effect.succeed(

@@ -26,14 +26,13 @@ export type RecordedNamingRequest = AgentTextGenerationInput & {
 /**
  * The naming service of the host on a model whose JSON answer `answer` gives. The fake checks the
  * answer with the answer schema of the request, as each runtime adapter does, and records each
- * request. The deadline is short, so `Effect.never` times out fast.
+ * request.
  */
 export const createModelNamingService = (
   answer: (request: RecordedNamingRequest) => Effect.Effect<JsonValue, HostError>,
 ) => {
   const requests: RecordedNamingRequest[] = [];
   const service = createNamingService({
-    timeout: "50 millis",
     settingsConfig: { readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()) },
     textGeneration: {
       generateJson: <Answer>({ answerSchema, ...input }: AgentJsonGenerationInput<Answer>) =>

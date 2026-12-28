@@ -10,8 +10,10 @@ import {
   type OdtToolName,
   type AgentToolPart,
   type AgentToolResultContent,
+  type FileDiff,
 } from "@openducktor/contracts";
 import {
+  OUTPUT_IGNORED_TOOL_NAMES,
   readOdtToolName,
   readOdtWorkflowsToolCallName,
   type AgentSessionHistoryMessage,
@@ -47,17 +49,6 @@ const COMPACT_WHOLE_OUTPUT_ODT_TOOLS = new Set<OdtToolName>([
   ODT_LIST_SESSIONS_TOOL_NAME,
   ODT_WORKSPACE_DISCOVERY_TOOL_NAME,
   ODT_READ_SESSION_TOOL_NAME,
-]);
-
-const OUTPUT_IGNORED_TOOL_NAMES = new Set([
-  "read",
-  "glob",
-  "grep",
-  "find",
-  "search",
-  "list",
-  "ls",
-  "distill",
 ]);
 
 const FILE_EDIT_OMITTED_INPUT_KEYS = new Set([
@@ -143,20 +134,13 @@ const compactFileEditPart = (
   markInputCut: () => void,
   markOutputCut: () => void,
 ): void => {
-  if (part.fileDiffs) {
-    result.fileDiffs = part.fileDiffs.map((entry) => {
-      if (entry.diff.length === 0) return entry;
-      markOutputCut();
-      return { ...entry, diff: "" };
-    });
-  }
-  if (part.fileChanges) {
-    result.fileChanges = part.fileChanges.map((entry) => {
-      if (entry.diff.length === 0) return entry;
-      markOutputCut();
-      return { ...entry, diff: "" };
-    });
-  }
+  const dropDiff = (entry: FileDiff): FileDiff => {
+    if (entry.diff.length === 0) return entry;
+    markOutputCut();
+    return { ...entry, diff: "" };
+  };
+  if (part.fileDiffs) result.fileDiffs = part.fileDiffs.map(dropDiff);
+  if (part.fileChanges) result.fileChanges = part.fileChanges.map(dropDiff);
   if (part.fileContent) {
     result.fileContent = part.fileContent.map((entry) => {
       if (entry.content.length === 0) return entry;
@@ -215,9 +199,7 @@ const compactComputerUsePart = (
       nextComputerUse.omittedImages = part.computerUse.omittedImages;
     }
     result.computerUse = nextComputerUse;
-    if (part.input !== undefined) {
-      delete result.input;
-    }
+    delete result.input;
   } else if (part.input) {
     const compactedInput = compactToolInput(part.input, { markCut: markInputCut });
     if (compactedInput) result.input = compactedInput;
@@ -372,21 +354,15 @@ const compactToolPart = (part: AgentToolPart): AgentToolPart => {
   return applyDetailsOmitted(result, inputCut, outputCut);
 };
 
-const clipSubagentText = (value: string | undefined, maxLength: number): string | undefined =>
-  value !== undefined && value.length > maxLength ? value.slice(0, maxLength) : value;
-
 const compactSubagentPart = (
   part: Extract<AgentSessionHistoryMessage["parts"][number], { kind: "subagent" }>,
 ): Extract<AgentSessionHistoryMessage["parts"][number], { kind: "subagent" }> => {
   // Preserve full prompt because live-vs-history subagent correlation matches it exactly.
-  const { metadata: _metadata, responsePreview, error, ...rest } = part;
-  const compacted: Extract<AgentSessionHistoryMessage["parts"][number], { kind: "subagent" }> = {
-    ...rest,
-  };
-  const nextPreview = clipSubagentText(responsePreview, COMPACT_SUBAGENT_TEXT_LENGTH);
-  const nextError = clipSubagentText(error, COMPACT_SUBAGENT_TEXT_LENGTH);
-  if (nextPreview !== undefined) compacted.responsePreview = nextPreview;
-  if (nextError !== undefined) compacted.error = nextError;
+  const { metadata: _metadata, ...compacted } = part;
+  if (compacted.responsePreview) {
+    compacted.responsePreview = compacted.responsePreview.slice(0, COMPACT_SUBAGENT_TEXT_LENGTH);
+  }
+  if (compacted.error) compacted.error = compacted.error.slice(0, COMPACT_SUBAGENT_TEXT_LENGTH);
   return compacted;
 };
 

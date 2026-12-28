@@ -1,15 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionHistoryMessage, AgentToolPart } from "@openducktor/contracts";
-import { extractToolErrorPreviewLine, isSystemPromptHistoryMessage } from "@openducktor/core";
+import { extractToolErrorPreviewLine } from "@openducktor/core";
 import { compactHistoryMessage } from "./session-history-compaction";
 
-const compactAll = (
-  history: readonly AgentSessionHistoryMessage[],
-  includeSystemPrompt = true,
-): AgentSessionHistoryMessage[] =>
-  history
-    .filter((message) => includeSystemPrompt || !isSystemPromptHistoryMessage(message))
-    .map(compactHistoryMessage);
+const compactAll = (history: readonly AgentSessionHistoryMessage[]): AgentSessionHistoryMessage[] =>
+  history.map(compactHistoryMessage);
 
 const assistantWithParts = (
   parts: Extract<AgentSessionHistoryMessage, { role: "assistant" }>["parts"],
@@ -163,7 +158,7 @@ describe("compactHistoryMessage", () => {
     expect(tool.detailsOmitted).toEqual({ output: true });
   });
 
-  test("preserves browser screenshot paths and whole-output ODT tools while stripping duplicate text and system prompts", () => {
+  test("preserves browser screenshot paths and whole-output ODT tools while stripping duplicate text", () => {
     const browserPart: AgentToolPart = {
       kind: "tool",
       messageId: "m-1",
@@ -187,13 +182,6 @@ describe("compactHistoryMessage", () => {
 
     const messages: AgentSessionHistoryMessage[] = [
       {
-        messageId: "history:system-prompt:opencode:s1",
-        role: "system",
-        timestamp: "2026-12-20T08:00:00.000Z",
-        text: "System prompt:\n\nLong instructions",
-        parts: [],
-      },
-      {
         messageId: "u-1",
         role: "user",
         timestamp: "2026-12-20T08:00:01.000Z",
@@ -216,7 +204,7 @@ describe("compactHistoryMessage", () => {
       ),
     ];
 
-    const compacted = compactAll(messages, false);
+    const compacted = compactAll(messages);
     expect(compacted).toHaveLength(2);
     expect(compacted[0]).toMatchObject({ role: "user", displayParts: [], parts: [] });
 

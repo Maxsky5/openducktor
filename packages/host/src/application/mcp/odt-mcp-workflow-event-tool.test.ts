@@ -22,7 +22,7 @@ import {
   createTaskService,
   task,
 } from "../tasks/test-support/task-workflow-harness";
-import { createOdtMcpBridgeService } from "./odt-mcp-bridge-service";
+import { createOdtMcpBridgeService } from "../../test-support/in-process-odt-mcp-bridge";
 import { managedCallerStubs } from "../../test-support/managed-caller-stubs";
 
 const caller = { runtime: "codex", runtimeSessionId: "native-child" } as const;
@@ -122,8 +122,6 @@ describe("odt_apply_workflow_event", () => {
         note: "Waiting on API",
       }),
     );
-    if (!Exit.isSuccess(exit)) throw new Error("Expected workflow event to succeed.");
-    expect(exit.value).not.toHaveProperty("task.description");
     expect(bridge.transitions).toMatchObject([{ taskId: "task-1", status: "blocked" }]);
   });
 

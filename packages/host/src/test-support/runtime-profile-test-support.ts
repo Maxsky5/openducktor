@@ -45,7 +45,7 @@ const toStoredProfile = (
     ? { ...profile }
     : { ...profile, createdAt: 0, removedAt: null, removed: false };
 
-const createInMemorySecretStore = (
+export const createInMemorySecretStore = (
   initial: Record<string, RuntimeProfileSecretMap> = {},
 ): RuntimeProfileSecretStorePort => {
   const secrets = new Map<string, RuntimeProfileSecretMap>(
@@ -168,11 +168,9 @@ export const createTestRuntimeProfileService = (options?: {
   };
 
   const profileStore: RuntimeProfileStorePort = {
-    list: (listOptions) =>
+    list: () =>
       loadProfiles().pipe(
-        Effect.map((map) =>
-          [...map.values()].filter((profile) => listOptions?.includeRemoved || !profile.removed),
-        ),
+        Effect.map((map) => [...map.values()].filter((profile) => !profile.removed)),
       ),
     listRemovedSummaries: () =>
       loadProfiles().pipe(

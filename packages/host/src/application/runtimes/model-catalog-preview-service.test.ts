@@ -11,16 +11,27 @@ const catalog = {
   defaultModelsByProvider: {},
 };
 
+/** The service of the Git repository `/repo` with the OpenCode runtime. */
+const createService = (
+  overrides: Partial<Parameters<typeof createModelCatalogPreviewService>[0]>,
+) =>
+  createModelCatalogPreviewService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
+    gitPort: {
+      canonicalizePath: () => Effect.succeed("/repo"),
+      isGitRepository: () => Effect.succeed(true),
+    },
+    runtimeDefinitionsService: { listRuntimeDefinitions: () => [OPENCODE_RUNTIME_DESCRIPTOR] },
+    readModels: () => Effect.succeed(catalog),
+    ...overrides,
+  });
+
 test("reads models for a canonical Git repository without a saved workspace", async () => {
   const readModels = mock(() => Effect.succeed(catalog));
-  const service = createModelCatalogPreviewService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
+  const service = createService({
     gitPort: {
       canonicalizePath: () => Effect.succeed("/canonical/repo"),
       isGitRepository: () => Effect.succeed(true),
-    },
-    runtimeDefinitionsService: {
-      listRuntimeDefinitions: () => [OPENCODE_RUNTIME_DESCRIPTOR],
     },
     readModels,
   });
@@ -37,14 +48,10 @@ test("reads models for a canonical Git repository without a saved workspace", as
 
 test("rejects a non-Git folder before starting a catalog reader", async () => {
   const readModels = mock(() => Effect.succeed(catalog));
-  const service = createModelCatalogPreviewService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
+  const service = createService({
     gitPort: {
       canonicalizePath: () => Effect.succeed("/not-git"),
       isGitRepository: () => Effect.succeed(false),
-    },
-    runtimeDefinitionsService: {
-      listRuntimeDefinitions: () => [OPENCODE_RUNTIME_DESCRIPTOR],
     },
     readModels,
   });
@@ -59,15 +66,8 @@ test("rejects a non-Git folder before starting a catalog reader", async () => {
 
 test("rejects an unavailable runtime before starting a catalog reader", async () => {
   const readModels = mock(() => Effect.succeed(catalog));
-  const service = createModelCatalogPreviewService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    gitPort: {
-      canonicalizePath: () => Effect.succeed("/repo"),
-      isGitRepository: () => Effect.succeed(true),
-    },
-    runtimeDefinitionsService: {
-      listRuntimeDefinitions: () => [],
-    },
+  const service = createService({
+    runtimeDefinitionsService: { listRuntimeDefinitions: () => [] },
     readModels,
   });
 
@@ -79,18 +79,7 @@ test("rejects an unavailable runtime before starting a catalog reader", async ()
 });
 
 test("reports native catalog failures and rejects a mismatched runtime", async () => {
-  const dependencies = {
-    gitPort: {
-      canonicalizePath: () => Effect.succeed("/repo"),
-      isGitRepository: () => Effect.succeed(true),
-    },
-    runtimeDefinitionsService: {
-      listRuntimeDefinitions: () => [OPENCODE_RUNTIME_DESCRIPTOR],
-    },
-  };
-  const failed = createModelCatalogPreviewService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    ...dependencies,
+  const failed = createService({
     readModels: () =>
       Effect.fail(
         new HostOperationError({
@@ -105,9 +94,7 @@ test("reports native catalog failures and rejects a mismatched runtime", async (
   expect(failure.failure.code).toBe("request_failed");
   expect(failure.message).toContain("could not list providers");
 
-  const mismatched = createModelCatalogPreviewService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    ...dependencies,
+  const mismatched = createService({
     readModels: () => Effect.succeed({ ...catalog, runtime: undefined }),
   });
   const identity = await Effect.runPromise(
@@ -119,15 +106,7 @@ test("reports native catalog failures and rejects a mismatched runtime", async (
 });
 
 test("maps disabled and removed runtime profile errors to runtime_unavailable", async () => {
-  const service = createModelCatalogPreviewService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    gitPort: {
-      canonicalizePath: () => Effect.succeed("/repo"),
-      isGitRepository: () => Effect.succeed(true),
-    },
-    runtimeDefinitionsService: {
-      listRuntimeDefinitions: () => [OPENCODE_RUNTIME_DESCRIPTOR],
-    },
+  const service = createService({
     readModels: () =>
       Effect.fail(
         new HostResourceError({

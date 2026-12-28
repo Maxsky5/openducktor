@@ -13,7 +13,7 @@ import type {
 } from "../browser/browser-caller-resolver";
 import { BrowserServiceError } from "../browser/browser-service-error";
 import type { BrowserService } from "../browser/browser-service-types";
-import { createOdtMcpBridgeService } from "./odt-mcp-bridge-service";
+import { createOdtMcpBridgeService } from "../../test-support/in-process-odt-mcp-bridge";
 
 const TAB_ID = "6f1c2a8e-3b4d-4e5f-9a6b-7c8d9e0f1a2b";
 const owner: BrowserTabOwner = {
@@ -63,9 +63,7 @@ const createBridge = ({
       publish: () => Effect.die(new Error("Browser tools never publish HTML previews.")),
     },
     sessionTools: unexpectedSessionTools,
-    taskService: {
-      ...createTaskServiceTestDouble({}),
-    },
+    taskService: createTaskServiceTestDouble({}),
     workspaceSettingsService: {
       getLocalRepoConfig: () =>
         Effect.die(new Error("Browser tools resolve the workspace themselves.")),

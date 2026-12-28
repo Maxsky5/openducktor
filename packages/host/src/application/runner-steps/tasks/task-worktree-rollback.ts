@@ -55,20 +55,13 @@ export const rollbackFailedTaskWorktree = (
         : []),
       {
         description: `remove worktree ${worktreePath}`,
-        run: removeWorktreeAndFilesystemPath(
-          {
-            gitPort: dependencies.gitPort,
-            filesystem: dependencies.filesystem,
-            worktreeFiles: dependencies.worktreeFiles,
-          },
-          {
-            repoPath,
-            worktreePath,
-            force: true,
-            managedWorktreeBasePath,
-            missingOutsideManagedRootPathPolicy: "fail",
-          },
-        ),
+        run: removeWorktreeAndFilesystemPath(dependencies, {
+          repoPath,
+          worktreePath,
+          force: true,
+          managedWorktreeBasePath,
+          missingOutsideManagedRootPathPolicy: "fail",
+        }),
       },
       {
         description: `delete branch ${branch}`,

@@ -30,6 +30,7 @@ import { requestFor } from "../../application/agent-sessions/test-support/workfl
 import type { WorkflowLaunchResult, WorkspaceSession } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const startInput: AgentRepositorySessionStartInput = {
   runnerId: TEST_RUNNER_ID,
@@ -131,21 +132,13 @@ const createHarness = async (
     startSession: (input) =>
       Effect.sync(() => {
         starts.push(input);
-        const snapshot: AgentSessionLiveSnapshot = {
-          ref: {
-            runnerId: input.runnerId,
-            workspaceId: input.workspaceId,
-            runtimeKind: input.runtimeKind,
-            workingDirectory: input.workingDirectory,
-            externalSessionId: "session-1",
-          },
-          activity: "idle",
-          title: "Build session",
-          startedAt: "2026-07-16T10:00:00.000Z",
-          pendingApprovals: [],
-          pendingQuestions: [],
-          contextUsage: null,
-        };
+        const snapshot = liveSessionSnapshot({
+          runnerId: input.runnerId,
+          workspaceId: input.workspaceId,
+          runtimeKind: input.runtimeKind,
+          workingDirectory: input.workingDirectory,
+          externalSessionId: "session-1",
+        });
         snapshots.push(snapshot);
         return controlSummary(input, "session-1");
       }),
