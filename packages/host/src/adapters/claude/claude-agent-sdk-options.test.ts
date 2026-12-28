@@ -1245,6 +1245,7 @@ describe("buildClaudeAgentSdkOptions", () => {
         { toolName: "Bash", toolInput: { command: "bun run lint" } },
         { toolName: "mcp__semble__search", toolInput: { query: "authentication flow" } },
         { toolName: "mcp__serena__initial_instructions", toolInput: {} },
+        { toolName: "mcp__todoist__find-tasks", toolInput: {} },
         {
           toolName: "Agent",
           toolInput: {

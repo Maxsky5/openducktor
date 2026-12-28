@@ -169,7 +169,7 @@ export const mutationForTool = (
   if (/^(Read|LS|Glob|Grep|NotebookRead|TodoRead|Skill)$/iu.test(toolName)) {
     return "read_only";
   }
-  if (/write|edit|patch|notebook|todo/i.test(toolName)) {
+  if (/^(Write|Edit|MultiEdit|NotebookEdit|TodoWrite)$/iu.test(toolName)) {
     return "mutating";
   }
   return classifyOdtToolMutation(toolName, toClaudeOdtToolAliases) ?? "unknown";
