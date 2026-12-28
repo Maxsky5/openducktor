@@ -256,7 +256,7 @@ test.each(["assigned", "pending"] as const)(
 );
 
 test(
-  "a reset removes the worktree of a pending start and keeps its runner",
+  "a reset removes the worktree of a pending start and releases its runner",
   () =>
     withTask(async ({ db, server, workspaceId, taskId, runnerId, root, repoPath }) => {
       db.query("UPDATE tasks SET pending_runner_id=? WHERE workspace_id=? AND id=?").run(
@@ -273,7 +273,7 @@ test(
       await run(server.dispatch("task_reset", { ...task, operationId: crypto.randomUUID() }));
       expect(existsSync(worktree)).toBe(false);
       expect(await run(server.dispatch("tasks_list_all", { workspaceId }))).toMatchObject([
-        { status: "open", pendingRunnerId: null, runnerId },
+        { status: "open", pendingRunnerId: null, runnerId: null },
       ]);
     }),
   10000,

@@ -141,9 +141,9 @@ Before the reset:
 
 Reset Task is a core task action. It moves any task that is not `closed` to `open`, with no workflow event. A reset of an `open` task keeps the status and still clears the task. The host rejects a reset of a `closed` task. It keeps the task ID and user fields.
 
-Before Reset Task or Reset Implementation changes a worktree, the original runner must resolve any pending first start. A prepared worktree or saved session keeps the task on that runner. If neither exists, the server releases the reservation. A [forgotten runner](remote-host-protocol.md#forget-a-revoked-runner) also releases its tasks. If the check fails or the start is still in progress, the reset stops.
+Before Reset Task or Reset Implementation changes a worktree, the original runner must resolve any pending first start. A prepared worktree or saved session keeps the task on that runner. If neither exists, the server releases the reservation. Reset Implementation keeps the task on that runner, and Reset Task releases it. A [forgotten runner](remote-host-protocol.md#forget-a-revoked-runner) also releases its tasks. If the check fails or the start is still in progress, the reset stops.
 
-Reset Task clears all workflow and free artifacts, linked role sessions, pull request data, direct merge data, and in-memory runs. It stops task terminals, then removes task worktrees and related local branches.
+Reset Task clears all workflow and free artifacts, linked role sessions, pull request data, direct merge data, and in-memory runs. It stops task terminals, then removes task worktrees and related local branches. It also releases the runner of the task, so the next session can start on another one.
 
 Reject the action while a live role still owns task state. Reject it when branch cleanup is unsafe, such as when another worktree has the branch checked out.
 

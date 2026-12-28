@@ -10,6 +10,7 @@ import {
 } from "../support/task-cleanup-progress";
 import { runTaskCleanup } from "../support/task-cleanup-plan";
 import { enrichTask } from "../support/task-workflow-helpers";
+import { taskCleanupRunner } from "../worktrees/task-placement";
 import { requireNoUnpublishedDirectMerge } from "../support/direct-merge-block";
 import { coreTaskTransition, decideCoreTaskAction } from "../support/task-workflow-events";
 import { createTaskMutationProgressFailure } from "../task-mutation-progress-failure";
@@ -83,6 +84,9 @@ export const createTaskFullResetUseCase = (services: TaskServiceUseCaseInput) =>
           current,
           cleanupProgress,
         );
+        // Nothing of the task stays on its runner, so the next start can use another one.
+        const runnerId = taskCleanupRunner(current);
+        if (runnerId) yield* taskStore.releaseTaskRunner({ ...taskRef, runnerId });
         const updated = yield* backgroundStep(
           { id: "task-reset", label: "Reset task status" },
           taskStore.transitionTask({

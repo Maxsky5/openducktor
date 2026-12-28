@@ -376,6 +376,27 @@ describe("task service with a custom task workflow", () => {
     expect(await status(reviewed.id)).toBe("closed");
   });
 
+  test("Reset Task releases the runner, and an event that keeps the worktree keeps it", async () => {
+    const { id } = await createArticle();
+    const input = { workspaceId: harness.workspaceId, taskId: id };
+    const first = { ...input, runnerId: TEST_RUNNER_ID };
+    await Effect.runPromise(service().applyStartEvent({ ...input, eventId: "start-writing" }));
+    await save(id, "draft", "writer");
+    await save(id, "review", "editor", "accept");
+    await Effect.runPromise(harness.store.reserveTaskRunner(first));
+    await Effect.runPromise(harness.store.settleTaskRunner(first, "prepared"));
+
+    const dropped = await Effect.runPromise(
+      service().applyTaskEvent({ ...input, eventId: "drop-review" }),
+    );
+    expect(dropped.runnerId).toBe(TEST_RUNNER_ID);
+
+    const reset = await Effect.runPromise(service().resetTask(input));
+    expect(reset).toMatchObject({ status: "open", runnerId: null, pendingRunnerId: null });
+    // The next start can use any runner.
+    expect(await Effect.runPromise(harness.store.reserveTaskRunner(first))).toBe("reserved");
+  });
+
   test("an unpublished local merge blocks workflow events and Reset Task until Close Task", async () => {
     const { id } = await createArticle();
     const input = { workspaceId: harness.workspaceId, taskId: id };
