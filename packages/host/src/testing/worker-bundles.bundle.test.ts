@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +28,7 @@ beforeAll(
         path.join(sourceDirectory, "../adapters/usage/usage-index-worker.ts"),
         path.join(sourceDirectory, "../adapters/usage/usage-parser-worker.ts"),
         path.join(sourceDirectory, "usage-worker-bundle.fixture.ts"),
+        path.join(sourceDirectory, "worktree-asar-copy.fixture.ts"),
       ],
       outdir: outputDirectory,
       target: "node",
@@ -67,3 +68,26 @@ test.each([
   // The protocol check starts a child process for each runtime.
   120_000,
 );
+
+test("the worktree file adapter copies and removes .asar files under Node, Bun, and Electron", async () => {
+  for (const runtime of runtimes) {
+    const directory = path.join(outputDirectory, `asar-${runtime.name}`);
+    await mkdir(path.join(directory, "repo", "deps"), { recursive: true });
+    await mkdir(path.join(directory, "worktree"));
+    for (const file of ["app.asar", "deps/lib.asar"])
+      await writeFile(path.join(directory, "repo", file), file);
+
+    // The fixture copies both paths into the worktree, then it removes the repository.
+    await runWorkerBundle(
+      runtime,
+      path.join(outputDirectory, "worktree-asar-copy.fixture.js"),
+      directory,
+    );
+
+    for (const file of ["app.asar", "deps/lib.asar"])
+      expect(await readFile(path.join(directory, "worktree", file), "utf8")).toBe(file);
+    const repo = await stat(path.join(directory, "repo")).catch(({ code }) => code);
+    expect(repo).toBe("ENOENT");
+  }
+  // The check starts a child process for each runtime.
+}, 120_000);
