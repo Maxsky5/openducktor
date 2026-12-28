@@ -349,3 +349,54 @@ test("a missing journal row holds the cursor and keeps the embedded link open to
     link.close();
   }
 });
+
+test("a start continues after another host committed and pruned a fact that this host waits for", async () => {
+  const configRoot = await mkdtemp(path.join(tmpdir(), "odt-shared-journal-"));
+  directories.push(configRoot);
+  const openStore = () => {
+    const manager = createSqliteRunnerStoreManager({ configRoot });
+    return { manager, journal: createSqliteJournalStore(manager) };
+  };
+  const [other, own] = [openStore(), openStore()];
+  const applied: number[] = [];
+  const responder = { invoke: async () => ({ result: null }), isCancellable: () => false };
+  let committed = 0;
+  const link = await openEmbeddedRunnerLink({
+    runnerId: TEST_RUNNER_ID,
+    appVersion: "1.0.0",
+    runnerSide: () => responder,
+    serverSide: () => ({
+      responder,
+      onHostEvent: () => {},
+      onHostEventBatch: () => {},
+      applySessionFact: (_fact, cursor) => Effect.sync(() => void applied.push(cursor)),
+    }),
+    recovery: {
+      // This host read the committed cursor before the other host saved its fact.
+      admission: { runnerId: TEST_RUNNER_ID, serverId: crypto.randomUUID(), appliedCursor: 0 },
+      durable: createRunnerSessionJournal(own.journal),
+      readCommitted: () => Effect.sync(() => committed),
+    },
+    reportFailure: (cause) => {
+      throw cause;
+    },
+  });
+  try {
+    await run(other.journal.append(fact("/repo", 1)));
+    committed = 1;
+    await run(other.journal.prune(1));
+
+    await link.startJournal();
+    await run(link.serverEnd.awaitJournalApplied(await run(link.runnerEnd.journal.lastCursor())));
+    expect(applied).toEqual([]);
+
+    // The next fact of this host follows the shared prefix.
+    await run(link.runnerEnd.journal.append(fact("/repo", 2)));
+    await run(link.serverEnd.awaitJournalApplied(2));
+    expect(applied).toEqual([2]);
+  } finally {
+    link.close();
+    await run(other.manager.dispose());
+    await run(own.manager.dispose());
+  }
+});

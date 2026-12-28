@@ -195,21 +195,12 @@ export const createSqliteSessionMessageQueueStore = (
         ),
       )
       .pipe(Effect.mapError(storageError)),
-  claim: (write, permit) =>
-    database
-      .withDatabase(
-        { workspaceId: write.target.sessionScope.workspaceId },
-        operation,
-        ({ session }) => session.transaction(operation, (tx) => saveQueue(tx, write, permit)),
-      )
-      .pipe(Effect.mapError(storageError)),
   write: (write) =>
     database
       .withDatabase(
         { workspaceId: write.target.sessionScope.workspaceId },
         operation,
-        ({ session }) =>
-          session.transaction(operation, (tx) => saveQueue(tx, write)).pipe(Effect.asVoid),
+        ({ session }) => session.transaction(operation, (tx) => saveQueue(tx, write)),
       )
       .pipe(Effect.mapError(storageError)),
 });

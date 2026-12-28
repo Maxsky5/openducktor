@@ -128,11 +128,20 @@ export const createQueuePauses = ({
           hold.writeFailed = false;
         }
       }),
-    releaseAfterCompletedTurn: (queue: MessageQueue): void => {
-      if (queue.pause?.cause !== "usage_limit" || !queue.pause.turnEnded) return;
-      if (queue.entries.some((entry) => entry.state === "acceptance_unknown")) return;
-      if (isBlockedOnInput(queue.key)) return;
-      queue.pause = null;
-    },
+    /** A completed turn ends a usage-limit pause, with the guards of Resume queue. */
+    endUsageLimitPause: (queue: MessageQueue) =>
+      Effect.gen(function* () {
+        if (queue.pause?.cause !== "usage_limit") return;
+        const ended = yield* mutateObserved(queue, (draft) =>
+          Effect.sync(() => {
+            if (draft.pause?.cause !== "usage_limit" || !draft.pause.turnEnded) return false;
+            if (draft.entries.some((entry) => entry.state === "acceptance_unknown")) return false;
+            if (isBlockedOnInput(draft.key)) return false;
+            draft.pause = null;
+            return true;
+          }),
+        );
+        if (ended) registry.publish(queue);
+      }),
   };
 };

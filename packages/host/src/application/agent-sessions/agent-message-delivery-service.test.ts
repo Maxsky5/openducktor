@@ -5,10 +5,12 @@ import { describe, expect, test } from "bun:test";
 import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
+import type { QueuePersistenceDependencies } from "./agent-message-queue-persistence";
 import { inMemoryQueuePersistence } from "./test-support/in-memory-queue-persistence";
 import {
   acceptedThenFailed,
   createHarness,
+  type DeliveryHarness,
   failureOf,
   foregroundEnd,
   ref,
@@ -18,6 +20,14 @@ import {
   turnEnd,
   turnError,
 } from "./test-support/agent-message-delivery-harness";
+
+type ReleaseCheck = Effect.Success<ReturnType<QueuePersistenceDependencies["checkRelease"]>>;
+
+/** Holds the waiting queue as a lost link does, then attaches its idle session again. */
+const reattach = (h: DeliveryHarness) => {
+  h.service.holdRunner(ref.runnerId);
+  h.service.observeAttached(ref);
+};
 
 describe("agent message delivery: submit and drain", () => {
   test("a removed runner takes its queue without a call to its machine", async () => {
@@ -435,10 +445,8 @@ describe("agent message delivery: submit and drain", () => {
       const h = createHarness(undefined, {
         ...storage,
         onRunner: (_id, work) => (!available && step === "onRunner" ? disconnected : work),
-        checkRelease: (target, explicit) =>
-          !available && step === "checkRelease"
-            ? disconnected
-            : storage.checkRelease(target, explicit),
+        checkRelease: () =>
+          !available && step === "checkRelease" ? disconnected : Effect.succeed("completed"),
         attachments: {
           ...storage.attachments,
           materialize: (parts) =>
@@ -461,7 +469,9 @@ describe("agent message delivery: submit and drain", () => {
           if (!available) h.service.holdRunner(ref.runnerId);
         });
       }
-      h.idle();
+      // Only a recovered queue checks its last turn.
+      if (step === "checkRelease") reattach(h);
+      else h.idle();
       const drain = h.runBackground();
       if (step !== "dispatch") {
         await Effect.runPromise(Deferred.await(pending));
@@ -484,7 +494,7 @@ describe("agent message delivery: submit and drain", () => {
     },
   );
 
-  test("reports a failed release check and keeps the queued message", async () => {
+  test("pauses a recovered queue with the cause of a failed release check", async () => {
     const failure = new HostOperationError({
       operation: "release",
       message: "Invalid session state.",
@@ -499,44 +509,64 @@ describe("agent message delivery: submit and drain", () => {
     );
     h.outcomes.push("busy");
     await h.submit("first");
-    h.idle();
+    reattach(h);
     await h.runBackground();
     expect(failures).toEqual([failure]);
+    expect(h.pause()).toBe("Invalid session state.");
     expect(h.queueTexts()).toEqual(["first:queued"]);
   });
 
-  test("rechecks release after a runner reattaches during the previous check", async () => {
-    const checking = Deferred.makeUnsafe<void>();
-    const resumed = Deferred.makeUnsafe<void>();
-    let checks = 0;
-    const h = createHarness(
-      undefined,
-      inMemoryQueuePersistence({
-        checkRelease: () =>
-          Effect.gen(function* () {
-            if (++checks === 1) {
+  test.each([
+    ["a second reattachment", "completed", ["not_ready"], reattach, [], ["first:queued"]],
+    ["a live completion", "unfinished", [], (h) => h.idle(), ["first:new_turn"], []],
+    [
+      "the removal of the first message",
+      "completed",
+      ["completed"],
+      (h) => void h.manage({ kind: "remove", submissionId: "submission-first" }),
+      ["second:new_turn"],
+      [],
+    ],
+  ] satisfies [
+    string,
+    ReleaseCheck,
+    ReleaseCheck[],
+    (h: DeliveryHarness) => void,
+    string[],
+    string[],
+  ][])(
+    "reads the current state again when %s arrives during a release check",
+    async (_, first, later, change, sent, waiting) => {
+      const checking = Deferred.makeUnsafe<void>();
+      const answer = Deferred.makeUnsafe<ReleaseCheck>();
+      const answers = [Deferred.await(answer), ...later.map((check) => Effect.succeed(check))];
+      const h = createHarness(
+        undefined,
+        inMemoryQueuePersistence({
+          checkRelease: () =>
+            Effect.gen(function* () {
               yield* Deferred.succeed(checking, undefined);
-              yield* Deferred.await(resumed);
-              return { kind: "explicit" } as const;
-            }
-            // The replacement has no matching completion yet.
-            return null;
-          }),
-      }),
-    );
-    h.outcomes.push("busy");
-    await h.submit("first");
-    h.idle();
-    const drain = h.runBackground();
-    await Effect.runPromise(Deferred.await(checking));
-    h.service.holdRunner(ref.runnerId);
-    h.service.observeAttached(ref);
-    Effect.runSync(Deferred.succeed(resumed, undefined));
-    await drain;
-    expect(checks).toBe(2);
-    expect(h.sentTexts()).toEqual(["first:new_turn"]);
-    expect(h.queueTexts()).toEqual(["first:queued"]);
-  });
+              return yield* answers.shift() ?? Effect.die(new Error("Unexpected release check."));
+            }),
+        }),
+      );
+      h.outcomes.push("busy");
+      await h.submit("first");
+      if (sent[0]?.startsWith("second")) await h.submit("second");
+      h.calls.length = 0;
+      reattach(h);
+      const drain = h.runBackground();
+      await Effect.runPromise(Deferred.await(checking));
+      change(h);
+      Effect.runSync(Deferred.succeed(answer, first));
+      await drain;
+      await h.runBackground();
+      expect(h.sentTexts()).toEqual(sent);
+      expect(h.queueTexts()).toEqual(waiting);
+      expect(h.pause()).toBeNull();
+      expect(answers).toEqual([]);
+    },
+  );
 
   test("never resends a queue entry when the runner disconnected after dispatch", async () => {
     const h = createHarness();

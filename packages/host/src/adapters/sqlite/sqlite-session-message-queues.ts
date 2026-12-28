@@ -1,4 +1,3 @@
-import { agentSessionTurns as turns } from "./sqlite-agent-session-turn-schema";
 import {
   sessionMessageQueueEntries as entries,
   sessionMessageQueues as queues,
@@ -11,7 +10,7 @@ import {
   type AgentMessageTarget,
 } from "@openducktor/contracts";
 import { hasSameAgentSessionIdentity } from "../../domain/agent-session-identity";
-import { and, asc, eq, isNull, ne, type SQL, desc, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
 import {
   HostOperationError,
@@ -26,7 +25,6 @@ import type {
   PersistedQueueState,
   QueuePause,
   QueueWrite,
-  QueuePermit,
 } from "../../ports/session-message-queue-store-port";
 import {
   tasks,
@@ -251,47 +249,10 @@ const requireOpenQueueOwner = (session: HostDatabaseSession, target: AgentMessag
  * Saves `after` as the whole queue of the target. It fails when the saved queue differs from
  * `before`, so a host never overwrites a queue that another host changed.
  */
-export const saveQueue = (
-  session: HostDatabaseSession,
-  { target, before, after }: QueueWrite,
-  permit?: QueuePermit,
-) =>
+export const saveQueue = (session: HostDatabaseSession, { target, before, after }: QueueWrite) =>
   Effect.gen(function* () {
     const key = keyOf(target);
     const saved = yield* readSavedQueue(session, key);
-    if (permit) {
-      const head = saved.state.entries[0];
-      const claimed = after.entries[0];
-      if (
-        !head ||
-        head.state !== "queued" ||
-        claimed?.state !== "sending" ||
-        head.submissionId !== claimed.submissionId ||
-        !isDeepStrictEqual(saved.state, before)
-      )
-        return false;
-      if (permit.kind === "completed") {
-        const [latest] = yield* session.execute(
-          (db) =>
-            db
-              .select({ messageId: turns.userMessageId, outcome: turns.outcome })
-              .from(turns)
-              .where(
-                and(
-                  eq(turns.runnerId, key.runnerId),
-                  eq(turns.workspaceId, key.workspaceId),
-                  eq(turns.runtimeKind, key.runtimeKind),
-                  eq(turns.externalSessionId, key.externalSessionId),
-                ),
-              )
-              .orderBy(desc(turns.startedAt), desc(sql`rowid`))
-              .limit(1),
-          operation,
-        );
-        if (latest?.outcome !== "completed" || latest.messageId !== permit.userMessageId)
-          return false;
-      }
-    }
     if (!isDeepStrictEqual(saved.state, before))
       return yield* new HostValidationError({
         field: "queue",
@@ -310,7 +271,7 @@ export const saveQueue = (
           (db) => db.delete(queues).where(queueIdentityFilter(key)),
           operation,
         );
-      return true;
+      return;
     }
     if (saved.row)
       yield* session.execute(
@@ -344,7 +305,6 @@ export const saveQueue = (
             .values(after.entries.map((entry, position) => entryValues(key, entry, position))),
         operation,
       );
-    return true;
   });
 
 /** Deletes the queues that match `filter` and reports them after the commit. */

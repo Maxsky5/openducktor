@@ -5,7 +5,6 @@ import { applyQueueFact } from "./queue-fact";
 import type {
   RecoveredQueue,
   ClearedQueueEntry,
-  QueuePermit,
   PersistedQueueEntry,
   PersistedQueueState,
   SessionMessageQueueStorePort,
@@ -29,11 +28,10 @@ export type QueuePersistenceDependencies = {
   store: SessionMessageQueueStorePort;
   attachments: QueueAttachments;
   tryGuard: TryGuard;
-  /** Only a fresh live read can make a recovered queue ready. */
+  /** Tells how the last turn of a recovered session ended, when no live completion was seen. */
   checkRelease: (
     target: AgentMessageTarget,
-    explicit: boolean,
-  ) => Effect.Effect<QueuePermit | null, HostError>;
+  ) => Effect.Effect<"completed" | "unfinished" | "not_ready", HostError>;
   onRunner: RunOnRunner;
   ownsQueue: (target: AgentMessageTarget) => Effect.Effect<boolean, HostError>;
   onBackgroundFailure: (failure: HostError) => void;
@@ -88,7 +86,6 @@ export const createQueuePersistence = (
     apply: (draft: MessageQueue, keep: KeepAttachments) => Effect.Effect<A, E>,
     options?: {
       commit?: QueuedSubmissionCommit;
-      claim?: { permit: QueuePermit; declined: () => A } | undefined;
       /** Writes even an unchanged queue, to confirm the saved state after a failed write. */
       confirmWrite?: boolean;
       onCommitted?: () => void;
@@ -159,14 +156,8 @@ export const createQueuePersistence = (
                 yield* options.commit(write, commitMemory);
                 return value;
               }
-              if (queue.durable) {
-                if (options?.claim && draft.entries[0]?.state === "sending") {
-                  if (!(yield* storage.store.claim(write, options.claim.permit)))
-                    return options.claim.declined();
-                } else if (options?.confirmWrite || !Equal.equals(before, write.after)) {
-                  yield* storage.store.write(write);
-                }
-              }
+              if (queue.durable && (options?.confirmWrite || !Equal.equals(before, write.after)))
+                yield* storage.store.write(write);
               commitMemory();
               return value;
             }).pipe(

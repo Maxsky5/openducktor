@@ -1,4 +1,3 @@
-import { createSqliteAgentSessionTurnStore } from "./sqlite-agent-session-turn-store";
 import { createOperationGuard } from "../../infrastructure/local-ipc/operation-guard";
 import { createSqliteWorkspaceSessionStore } from "./sqlite-workspace-session-store";
 import { expect, test } from "bun:test";
@@ -133,7 +132,7 @@ test.each([false, true])(
         const store = createSqliteSessionMessageQueueStore(manager);
         const service = createAgentMessageDeliveryService({
           persistence: {
-            checkRelease: () => Effect.succeed({ kind: "explicit" }),
+            checkRelease: () => Effect.succeed("completed"),
             tryGuard: createOperationGuard(fixture.configDir),
             onRunner: (_id, work) => work,
             store,
@@ -482,7 +481,7 @@ test("pruning a task session removes its pending queue and reports its entries",
   }
 });
 
-test("claims one head only after its last accepted turn completed", async () => {
+test("lets only one host claim the first message of a saved queue", async () => {
   const fixture = await createSqliteTaskStoreHarness();
   try {
     const { scope } = fixture;
@@ -504,7 +503,6 @@ test("claims one head only after its last accepted turn completed", async () => 
       withHostDatabase: fixture.withHostDatabase,
       withDatabase: fixture.contextProvider,
     });
-    const turns = createSqliteAgentSessionTurnStore(fixture);
     const entry = {
       submissionId: "pending",
       queuedAt: time,
@@ -516,33 +514,16 @@ test("claims one head only after its last accepted turn completed", async () => 
     const before = { entries: [entry], pause: null };
     const after = { entries: [{ ...entry, state: "sending" as const }], pause: null };
     await run(store.write({ target, before: { entries: [], pause: null }, after: before }));
-    const claim = (userMessageId: string) =>
-      run(store.claim({ target, before, after }, { kind: "completed", userMessageId }));
-    const accept = (userMessageId: string) =>
-      run(
-        turns.recordTurnStart({
-          ...target,
-          userMessageId,
-          userMessageHash: "hash",
-          startedAt: time,
-        }),
-      );
-    const finish = (userMessageId: string) =>
-      run(
-        turns.recordTurnEnd(
-          { ...target, userMessageId },
-          { completedAt: time, outcome: "completed" },
-        ),
-      );
-    await finish("never started");
-    expect(await claim("never started")).toBeFalse();
-    await accept("previous");
-    await finish("previous");
-    await accept("last");
-    expect(await claim("previous")).toBeFalse();
-    expect(await claim("last")).toBeFalse();
-    await finish("last");
-    expect((await Promise.all([claim("last"), claim("last")])).sort()).toEqual([false, true]);
+    const claims = await Promise.allSettled(
+      [0, 1].map(() => run(store.write({ target, before, after }))),
+    );
+    expect(claims.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(claims.find(({ status }) => status === "rejected")).toMatchObject({
+      reason: { message: expect.stringContaining("changed in another host") },
+    });
+    expect(await run(store.read({ ...target, workspaceId: scope.workspaceId }))).toMatchObject(
+      after,
+    );
   } finally {
     await fixture.cleanup();
   }

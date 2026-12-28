@@ -6,12 +6,11 @@ export const inMemoryQueuePersistence = (
   overrides: Partial<QueuePersistenceDependencies> = {},
 ): QueuePersistenceDependencies => ({
   tryGuard: () => Effect.succeed(true),
-  checkRelease: () => Effect.succeed({ kind: "explicit" }),
+  checkRelease: () => Effect.succeed("unfinished"),
   onRunner: (_id, effect) => effect,
   store: {
     read: () => Effect.succeed(null),
     commitReceipt: (_receipt, write) => write,
-    claim: () => Effect.succeed(true),
     attachmentParts: () => Effect.succeed([]),
     loadAndRecoverAll: () => Effect.succeed([]),
     write: () => Effect.void,

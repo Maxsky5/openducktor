@@ -40,8 +40,6 @@ export type PersistedQueueState = {
 };
 
 /** A queue change that commits with another write, such as a task transition. */
-export type QueuePermit = { kind: "completed"; userMessageId: string } | { kind: "explicit" };
-
 export type QueueWrite = {
   target: AgentMessageTarget;
   before: PersistedQueueState;
@@ -63,8 +61,6 @@ export type ClearedQueues = {
 export type SessionMessageQueueStorePort = {
   /** Loads every queue and pauses delegated work. A dispatch that a stopped host left becomes `acceptance_unknown`. */
   loadAndRecoverAll(): Effect.Effect<RecoveredQueue[], HostError>;
-  /** Claim only a still-queued head of this session, on the same completed predecessor. */
-  claim(write: QueueWrite, permit: QueuePermit): Effect.Effect<boolean, HostError>;
   read(key: PersistedQueueKey): Effect.Effect<RecoveredQueue | null, HostError>;
   commitReceipt(
     accepted: Extract<SessionFact, { kind: "user_message_accepted" }>,
@@ -73,6 +69,6 @@ export type SessionMessageQueueStorePort = {
   attachmentParts(
     entry: ClearedQueueEntry,
   ): Effect.Effect<AgentSessionUserMessagePart[], HostError>;
-  /** Saves `after` when the saved queue still equals `before`. */
+  /** Saves `after` when the saved queue still equals `before`, so one host claims the head. */
   write(write: QueueWrite): Effect.Effect<void, HostError>;
 };

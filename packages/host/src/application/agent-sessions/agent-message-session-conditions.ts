@@ -5,6 +5,7 @@ import {
   type AgentSessionUserMessagePart,
   isAcceptedUserMessage,
 } from "@openducktor/contracts";
+import type { SessionFact } from "@openducktor/contracts/runner-link";
 import { agentSessionRefKey, BLOCKED_ON_INPUT_REASON } from "@openducktor/core";
 import { HostValidationError } from "../../effect/host-errors";
 import type { MessageQueue, QueuePause } from "./agent-message-queue-model";
@@ -18,7 +19,7 @@ import {
 /** A live change that matters to the queue of its session. */
 export type QueueSignal =
   | { readonly kind: "pause"; readonly ref: AgentSessionLiveRef; readonly pause: QueuePause }
-  | { readonly kind: "check_completion"; readonly ref: AgentSessionLiveRef }
+  | { readonly kind: "turn_completed"; readonly ref: AgentSessionLiveRef }
   | {
       readonly kind: "user_message";
       readonly ref: AgentSessionLiveRef;
@@ -39,6 +40,11 @@ export const createSessionConditions = (hold?: (key: string) => boolean) => {
   const goalDriven = new Set<string>();
   const blockedOnInput = new Set<string>();
   const recoveredDetached = new Set<string>();
+  /**
+   * Sessions whose last turn has no completion that this host saw since a restart or a lost link.
+   * Their queue needs the saved proof before it can deliver.
+   */
+  const unconfirmed = new Set<string>();
   const leftRuntime = new Set<string>();
   const unavailable = new Set<string>();
   const canDeliver = (key: string) =>
@@ -51,8 +57,28 @@ export const createSessionConditions = (hold?: (key: string) => boolean) => {
     !unavailable.has(key);
   return {
     /** A recovered queue waits until its session reattaches in this host run. */
-    recover: (key: string) => recoveredDetached.add(key),
+    recover: (key: string) => {
+      if (recoveredDetached.has(key)) return;
+      recoveredDetached.add(key);
+      unconfirmed.add(key);
+    },
+    /** Reads the facts that the runner replays before the session of a recovered queue reattaches. */
+    observeReplay: (fact: SessionFact) => {
+      if (fact.kind === "session_activity") return;
+      const key = agentSessionRefKey(fact.ref);
+      if (!recoveredDetached.has(key)) return;
+      if (fact.kind === "turn_ended" && fact.outcome === "completed") unconfirmed.delete(key);
+      else unconfirmed.add(key);
+    },
     attach: (key: string) => recoveredDetached.delete(key),
+    /** The last turn completed, or the user resumed the queue. */
+    confirmLastTurn: (key: string) => unconfirmed.delete(key),
+    isLastTurnConfirmed: (key: string) => !unconfirmed.has(key),
+    /** A queue that the registry forgot leaves no hold for the next queue of its session. */
+    forget: (key: string) => {
+      recoveredDetached.delete(key);
+      unconfirmed.delete(key);
+    },
     isDetached: (key: string) => recoveredDetached.has(key) || leftRuntime.has(key),
     isWorking: (sessionKey: string) => working.has(sessionKey),
     /**
@@ -103,7 +129,9 @@ export const createSessionConditions = (hold?: (key: string) => boolean) => {
         leftRuntime.add(key);
         return { kind: "pause", ref: left, pause: { cause: "left_runtime" } };
       }
-      return envelope.type === "transcript_event" ? transcriptSignal(envelope.event) : null;
+      const signal = envelope.type === "transcript_event" ? transcriptSignal(envelope.event) : null;
+      if (signal?.kind === "turn_completed") unconfirmed.delete(agentSessionRefKey(signal.ref));
+      return signal;
     },
   };
 };
@@ -125,7 +153,7 @@ const sessionLeftRuntime = (envelope: AgentSessionLiveEnvelope): AgentSessionLiv
   return null;
 };
 
-/** A completion prompts a check. Only the durable turn record can permit automatic delivery. */
+/** Only a turn that completed normally releases the next message. Other turn ends pause. */
 const transcriptSignal = (
   event: Extract<AgentSessionLiveEnvelope, { type: "transcript_event" }>["event"],
 ): QueueSignal | null => {
@@ -152,7 +180,7 @@ const transcriptSignal = (
         : null;
     case "session_idle":
     case "session_turn_finished":
-      if (event.turnOutcome === "completed") return { kind: "check_completion", ref };
+      if (event.turnOutcome === "completed") return { kind: "turn_completed", ref };
       if (event.turnOutcome === "interrupted") {
         return { kind: "pause", ref, pause: { cause: "turn_interrupted" } };
       }

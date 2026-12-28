@@ -48,12 +48,9 @@ export const createQueueActions = ({
   "release" | "steerEntry"
 >): AgentMessageDeliveryService["manage"] => {
   const { publish } = registry;
-  const publishAndRelease = (
-    queue: MessageQueue,
-    explicit = false,
-  ): AgentMessageQueueManageResult => {
+  const publishAndRelease = (queue: MessageQueue): AgentMessageQueueManageResult => {
     const snapshot = publish(queue);
-    release(queue, explicit);
+    release(queue);
     return { queue: snapshot };
   };
 
@@ -79,7 +76,8 @@ export const createQueueActions = ({
           yield* dependencies.prepareQueueResume(head.content);
         }
         yield* resume(queue, hold);
-        return publishAndRelease(queue, true);
+        conditions.confirmLastTurn(queue.key);
+        return publishAndRelease(queue);
       }
       const { queue: owner, entry } = yield* findEntry(queue, action.submissionId);
       if (action.kind === "steer") return yield* steerEntry(owner, entry);

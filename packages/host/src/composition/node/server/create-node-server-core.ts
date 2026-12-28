@@ -178,10 +178,11 @@ const buildNodeServerCore = (
       if (pinned?.authority.runnerId === runnerId) return yield* work;
       return yield* withRunner(yield* ports.runners.registry.resolve({ runnerId }), work);
     });
+  const agentSessionTurnStore = sessionFacts.withJournalTurnReads(assets.agentSessionTurnStore);
   const messageDelivery = createNodeSessionMessageQueues({
     checkRelease: createQueueReleaseCheck({
-      awaitJournal: sessionFacts.awaitJournal,
       live,
+      turns: agentSessionTurnStore,
       history: (target, id) => taskSessions.readVerificationHistory(target, id),
     }),
     tryGuard: ports.peers.tryGuard,
@@ -221,7 +222,6 @@ const buildNodeServerCore = (
         ),
     },
   });
-  const agentSessionTurnStore = sessionFacts.withJournalTurnReads(assets.agentSessionTurnStore);
   const readModelPreferences = readServerModelPreferences(runnerPorts.runtimeProfiles);
   const taskRunners = createTaskRunnerAccess(ports.runners.registry);
   const taskSessions = createNodeTaskSessionServices({

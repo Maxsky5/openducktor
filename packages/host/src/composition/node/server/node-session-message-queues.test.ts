@@ -33,7 +33,7 @@ test.each(["pause", "dispatch"] as const)(
     const ports: Parameters<typeof createNodeSessionMessageQueues>[0] = {
       defaultPorts: { taskDatabase: databaseManager },
       onRunner: (_id, work) => work,
-      checkRelease: () => Effect.succeed({ kind: "explicit" }),
+      checkRelease: () => Effect.succeed("completed"),
       tryGuard: () => Effect.succeed(true),
       eventBus: createHostEventBus({
         report: ({ cause }) => {

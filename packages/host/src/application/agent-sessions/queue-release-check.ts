@@ -2,25 +2,31 @@ import type { AgentMessageTarget, AgentSessionHistoryMessage } from "@openduckto
 import { agentSessionRefsEqual } from "@openducktor/core";
 import { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
-import type { AgentSessionLiveControlPort } from "./agent-session-live-state-service";
+import type { AgentSessionTurnStorePort } from "../../ports/agent-session-turn-store-port";
 import type { QueuePersistenceDependencies } from "./agent-message-queue-persistence";
-import { isReadyForTurn, isGoalDrivingWork } from "./session-foreground-readiness";
+import type { AgentSessionLiveControlPort } from "./agent-session-live-state-service";
+import { isGoalDrivingWork, isReadyForTurn } from "./session-foreground-readiness";
 
-/** The runner identifies the predecessor. The store verifies its completion when it claims the head. */
+/**
+ * Proves the end of a turn that this host did not see end. The newest saved turn must be complete,
+ * and its message must be the last user message of the native history. A turn with no user message
+ * of its own has no such proof.
+ */
 export const createQueueReleaseCheck =
   ({
-    awaitJournal,
     live,
+    turns,
     history,
   }: {
-    awaitJournal: () => Effect.Effect<void, HostError>;
     live: Pick<AgentSessionLiveControlPort, "read">;
+    /** Its reads include the turns that the runner journaled before the read. */
+    turns: Pick<AgentSessionTurnStorePort, "listTurns">;
     history: (
       target: AgentMessageTarget,
       profileId?: string,
     ) => Effect.Effect<AgentSessionHistoryMessage[], HostError>;
   }): QueuePersistenceDependencies["checkRelease"] =>
-  (target, explicit) =>
+  (target) =>
     Effect.gen(function* () {
       const state = yield* live.read(target);
       if (
@@ -29,11 +35,12 @@ export const createQueueReleaseCheck =
         !isReadyForTurn(state.session) ||
         isGoalDrivingWork(state.session)
       )
-        return null;
-      if (explicit) return { kind: "explicit" } as const;
+        return "not_ready";
+      const latest = (yield* turns.listTurns(target)).at(-1);
+      if (latest?.end?.outcome !== "completed") return "unfinished";
       const native = yield* history(target, state.session.runtimeProfileId);
       const preceding = native.findLast((message) => message.role === "user");
-      if (!preceding || preceding.state !== "read") return null;
-      yield* awaitJournal();
-      return { kind: "completed", userMessageId: preceding.messageId } as const;
+      return preceding?.state === "read" && preceding.messageId === latest.userMessageId
+        ? "completed"
+        : "unfinished";
     });

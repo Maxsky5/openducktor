@@ -14,7 +14,7 @@ import type {
 } from "../../../ports/runner-link-channel-port";
 import type { RunnerLinkPort } from "../../../ports/runner-port";
 import type { ServerLinkPort } from "../../../ports/server-request-port";
-import type { Effect } from "effect";
+import { Effect } from "effect";
 import type { LinkAdmission } from "../../../infrastructure/runner-link/runner-link-handshake";
 import type { RunnerSessionJournal } from "../../../infrastructure/runner-link/runner-session-journal";
 import { toHostOperationError, type HostError } from "../../../effect/host-errors";
@@ -62,7 +62,9 @@ export const openEmbeddedRunnerLink = async ({
   reportFailure(cause: unknown): void;
 }): Promise<EmbeddedRunnerLink> => {
   const [serverTransport, runnerTransport] = createInMemoryLinkTransport();
+  // The journal starts after both ends opened, so it always finds the server end.
   let failJournal: ((cause: Error) => void) | undefined;
+  let advanceServer: ((cursor: number) => void) | undefined;
   const [server, runner] = await Promise.all([
     openServerLinkEnd(serverTransport, serverSide, reportFailure, recovery),
     openRunnerLinkEnd(
@@ -73,14 +75,19 @@ export const openEmbeddedRunnerLink = async ({
       recovery
         ? {
             durable: recovery.durable,
-            sharedCursor: recovery.readCommitted,
-            // The journal starts after both ends opened.
+            // The runner end skips the facts that another host on this root committed and pruned.
+            // The server end never receives them, so it must not wait for them.
+            sharedCursor: () =>
+              recovery
+                .readCommitted()
+                .pipe(Effect.tap((cursor) => Effect.sync(() => advanceServer?.(cursor)))),
             onJournalFault: (cause) => failJournal?.(toHostOperationError(cause, "journal.replay")),
           }
         : undefined,
     ),
   ]);
   failJournal = server.failJournal;
+  advanceServer = server.advanceCommitted;
   return {
     serverEnd: serverLinkPort(server),
     runnerEnd: runnerLinkPort(runner),

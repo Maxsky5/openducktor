@@ -152,33 +152,33 @@ export type AgentMessageDeliveryService = {
 export const createAgentMessageDeliveryService = (
   dependencies: AgentMessageDeliveryDependencies,
 ): AgentMessageDeliveryService & SubagentMessageDelivery => {
+  const conditions = createSessionConditions(dependencies.subagents?.hold);
   const registry = createQueueRegistry({
     publishSnapshot: (queue) => {
       dependencies.publish({ type: "message_queue_updated", queue });
       dependencies.subagents?.queueChanged(queue.target, !!queue.pause);
     },
+    onForgotten: conditions.forget,
     now: dependencies.now,
     isWorkspaceBlocked: dependencies.isWorkspaceBlocked,
   });
   const { publish, forgetIfUnused, queueFor } = registry;
-  const conditions = createSessionConditions(dependencies.subagents?.hold);
   const persistence = createQueuePersistence(registry, dependencies.persistence);
   const { mutate, mutateObserved, holdAfterWriteFailure } = persistence;
-  const commitFact = createSessionFactCommit(persistence.reconcile);
-  const { pause, observePause, pauseForStop, resume, releaseAfterCompletedTurn } =
-    createQueuePauses({
-      isBlockedOnInput: conditions.isBlockedOnInput,
-      registry,
-      mutate,
-      mutateObserved,
-      holdAfterWriteFailure,
-      commitQueueResume: dependencies.commitQueueResume,
-      ignorePause: (queue) =>
-        !!(
-          dependencies.isClosing?.() ||
-          dependencies.isWorkspaceBlocked?.(queue.target.sessionScope.workspaceId)
-        ),
-    });
+  const commitFact = createSessionFactCommit(persistence.reconcile, conditions.observeReplay);
+  const { pause, observePause, pauseForStop, resume, endUsageLimitPause } = createQueuePauses({
+    isBlockedOnInput: conditions.isBlockedOnInput,
+    registry,
+    mutate,
+    mutateObserved,
+    holdAfterWriteFailure,
+    commitQueueResume: dependencies.commitQueueResume,
+    ignorePause: (queue) =>
+      !!(
+        dependencies.isClosing?.() ||
+        dependencies.isWorkspaceBlocked?.(queue.target.sessionScope.workspaceId)
+      ),
+  });
   const submissions = createSubmissionReservations(dependencies.submissionFingerprint);
 
   const { release, settle, steer, steerEntry } = createQueuedMessageDispatch({
@@ -186,7 +186,7 @@ export const createAgentMessageDeliveryService = (
     registry,
     conditions,
     persistence,
-    releaseAfterCompletedTurn,
+    observePause,
   });
 
   const enqueue = createMessageQueueAdmission({ persistence, registry, release });
@@ -285,6 +285,13 @@ export const createAgentMessageDeliveryService = (
       publish(queue);
     }
   };
+
+  const releaseAfterTurn = (queue: MessageQueue) =>
+    Effect.gen(function* () {
+      if (dependencies.isClosing?.()) return;
+      yield* endUsageLimitPause(queue);
+      release(queue);
+    });
 
   const resolveAccepted = (ref: AgentSessionLiveRef, acceptedMessage: AcceptedAgentUserMessage) =>
     Effect.gen(function* () {
@@ -409,7 +416,11 @@ export const createAgentMessageDeliveryService = (
       const key = agentSessionRefKey(ref);
       if (!conditions.attach(key)) return;
       const queue = registry.find(key);
-      if (queue) release(queue);
+      if (!queue) return;
+      // The replayed facts can already tell that the last turn completed.
+      if (conditions.isLastTurnConfirmed(key))
+        dependencies.runInBackground(releaseAfterTurn(queue));
+      else release(queue);
     },
     holdRunner: (runnerId) => {
       for (const queue of registry.all()) {
@@ -456,6 +467,7 @@ export const createAgentMessageDeliveryService = (
     evictRunner: (runnerId) => evictMatching((target) => target.runnerId === runnerId),
     observeChanges: (envelopes, journaled = false) =>
       Effect.gen(function* () {
+        const completed = new Set<MessageQueue>();
         const ready = new Set<MessageQueue>();
         const changes = envelopes.flatMap((envelope) => [
           ...sessionChanges(envelope),
@@ -470,10 +482,14 @@ export const createAgentMessageDeliveryService = (
             yield* observePause(signal.ref, signal.pause, journaled);
           } else if (signal?.kind === "user_message") {
             yield* resolveAccepted(signal.ref, signal.acceptedMessage);
-          } else if (signal?.kind === "check_completion") {
+          } else if (signal?.kind === "turn_completed") {
             const queue = registry.findFor(signal.ref);
-            if (queue) ready.add(queue);
+            if (queue) completed.add(queue);
           }
+        }
+        for (const queue of completed) {
+          ready.delete(queue);
+          yield* releaseAfterTurn(queue);
         }
         for (const queue of ready) release(queue);
       }),

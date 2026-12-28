@@ -17,7 +17,10 @@ export const afterFactCommit = (work: Effect.Effect<void, HostError>) =>
 
 /** Take the queue gate before starting the transaction. Only the winning writer schedules work. */
 export const createSessionFactCommit =
-  (reconcile: ReturnType<typeof createQueuePersistence>["reconcile"]) =>
+  (
+    reconcile: ReturnType<typeof createQueuePersistence>["reconcile"],
+    committed: (fact: SessionFact) => void,
+  ) =>
   (
     fact: SessionFact,
     write: Effect.Effect<void, HostError>,
@@ -30,5 +33,6 @@ export const createSessionFactCommit =
           write.pipe(Effect.andThen(queue), Effect.provideService(FactPublications, publications)),
         ),
       );
+      committed(fact);
       return publications;
     });

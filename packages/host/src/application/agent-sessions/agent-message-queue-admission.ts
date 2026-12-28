@@ -27,7 +27,7 @@ export const createMessageQueueAdmission = ({
 }: {
   persistence: ReturnType<typeof createQueuePersistence>;
   registry: ReturnType<typeof createQueueRegistry>;
-  release: (queue: MessageQueue, explicit?: boolean) => void;
+  release: (queue: MessageQueue) => void;
 }) => {
   const { mutate } = persistence;
   const { publish, forgetIfUnused } = registry;
@@ -66,14 +66,13 @@ export const createMessageQueueAdmission = ({
           Effect.sync(() => {
             if (queue.entries.some((entry) => entry.submissionId === content.submissionId)) {
               publish(queue);
-              if (queuedCommit)
-                release(queue, queue.entries[0]?.submissionId === content.submissionId);
+              if (queuedCommit) release(queue);
             } else forgetIfUnused(queue);
           }),
         ),
       );
       const snapshot = publish(queue);
-      if (queuedCommit) release(queue, queue.entries[0]?.submissionId === content.submissionId);
+      if (queuedCommit) release(queue);
       return { kind: "queued" as const, queue: snapshot };
     });
 
