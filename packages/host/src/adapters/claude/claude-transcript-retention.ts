@@ -196,9 +196,9 @@ const systemSubtypes = new Set([
   "model_refusal_fallback",
 ]);
 
-const inputFields = new Set(["input", "tool_input", "arguments"]);
+export const claudeToolInputFields = new Set(["input", "tool_input", "arguments"]);
 const outputTextFields = new Set(["text", "message", "error", "stdout", "stderr"]);
-const isMessageBlock = (path: ClaudeTranscriptPath): boolean =>
+export const isClaudeMessageBlockPath = (path: ClaudeTranscriptPath): boolean =>
   path[0] === "message" && path[1] === "content" && Number.isInteger(path[2]);
 
 const selectContentBlockPath = (path: ClaudeTranscriptPath): boolean => {
@@ -237,7 +237,7 @@ const selectClaudeTranscriptPath = (path: ClaudeTranscriptPath): boolean => {
   if (path[0] !== "message") return true;
   if (path.length === 1) return true;
   if (!messageFields.has(String(path[1]))) return false;
-  if (!isMessageBlock(path) || path.length === 3) return true;
+  if (!isClaudeMessageBlockPath(path) || path.length === 3) return true;
   return selectContentBlockPath(path);
 };
 
@@ -253,9 +253,9 @@ export const claudeTranscriptStringLimit = (
   parent: Readonly<ClaudeProtocolObject> | undefined,
 ): number | undefined => {
   const toolRoot = path[0] === "toolUseResult" || path[0] === "tool_use_result";
-  const block = isMessageBlock(path);
+  const block = isClaudeMessageBlockPath(path);
   if (!toolRoot && !block) return undefined;
-  if (block && inputFields.has(String(path[3]))) return undefined;
+  if (block && claudeToolInputFields.has(String(path[3]))) return undefined;
   if (block && path.length === 4 && (path[3] === "text" || path[3] === "thinking")) {
     if (parent?.type !== "tool_result" && parent?.type !== "mcp_tool_result") return undefined;
   }
@@ -268,7 +268,6 @@ export const claudeTranscriptStringLimit = (
   if (outputTextFields.has(String(field))) return CLAUDE_TRANSCRIPT_TOOL_OUTPUT_BYTES;
   if (field !== "content") return undefined;
   if (parent?.type === "create" || parent?.type === "update") return undefined;
-  if (toolRoot && path.at(-2) === "file") return CLAUDE_TRANSCRIPT_TOOL_OUTPUT_BYTES;
   // The structured top-level result can contain Write content before its type.
   if (
     toolRoot &&

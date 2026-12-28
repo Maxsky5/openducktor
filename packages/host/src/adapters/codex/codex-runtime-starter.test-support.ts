@@ -11,6 +11,7 @@ import type { ToolDiscoveryId, ToolDiscoveryPort } from "../../ports/tool-discov
 import { writeFakeRuntimeCommand } from "../../test-support/fake-runtime-command";
 import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
+import type { PreparedCodexLiveSessionAdapter } from "../agent-sessions/codex-live-session-adapter";
 import { createToolDiscoveryAdapter } from "../system/tool-discovery";
 import {
   type CreateCodexRuntimeStarterInput,
@@ -19,14 +20,32 @@ import {
 
 type Defaults = Pick<
   CreateCodexRuntimeStarterInput,
-  | "toolDiscovery"
-  | "liveSessionLifecycle"
-  | "prepareLiveSessionAdapter"
-  | "runtimeProfileService"
-  | "launchDirectory"
+  "toolDiscovery" | "prepareLiveSessionAdapter" | "runtimeProfileService" | "launchDirectory"
 >;
-type StarterInput = Omit<CreateCodexRuntimeStarterInput, keyof Defaults> &
-  Partial<Defaults> & { systemCommands?: SystemCommandPort };
+type StarterInput = Omit<CreateCodexRuntimeStarterInput, keyof Defaults | "liveSessionLifecycle"> &
+  Partial<Defaults> & {
+    liveSessionLifecycle?: Partial<RuntimeLiveSessionLifecyclePort>;
+    systemCommands?: SystemCommandPort;
+  };
+
+/** A prepared live adapter that does nothing, with the overrides that a test observes. */
+export const preparedLiveAdapter = (
+  runtime: Parameters<CreateCodexRuntimeStarterInput["prepareLiveSessionAdapter"]>[0],
+  overrides: Partial<Omit<PreparedCodexLiveSessionAdapter, "adapter">> = {},
+): PreparedCodexLiveSessionAdapter => ({
+  adapter: createAgentSessionRuntimeAdapterTestDouble(
+    {
+      runtimeId: runtime.runtimeId,
+      runtimeKind: runtime.kind,
+      runtimeProfileId: runtime.runtimeProfileId ?? runtime.kind,
+    },
+    {},
+  ),
+  emitRuntimeEvent: () => {},
+  startForwarding: () => Effect.void,
+  discard: () => Effect.void,
+  ...overrides,
+});
 
 /** Use the real starter with small port fakes around process startup and cleanup. */
 export const createStarter = (input: StarterInput): RuntimeStarterPort => {
@@ -46,6 +65,7 @@ export const createStarter = (input: StarterInput): RuntimeStarterPort => {
       new AgentSessionLiveRegistration(binding, (mutation) =>
         mutation.pipe(Effect.map((result) => result.value)),
       ),
+    ...liveSessionLifecycle,
   } satisfies RuntimeLiveSessionLifecyclePort;
   const discovery: Parameters<typeof createToolDiscoveryAdapter>[0] = {
     systemCommands: systemCommands ?? stubCommands(),
@@ -57,25 +77,11 @@ export const createStarter = (input: StarterInput): RuntimeStarterPort => {
   const options: CreateCodexRuntimeStarterInput = {
     launchDirectory: tmpdir(),
     toolDiscovery: tools,
-    liveSessionLifecycle: liveSessionLifecycle ?? lifecycle,
+    liveSessionLifecycle: lifecycle,
     runtimeProfileService:
       runtimeProfileService ?? createTestRuntimeProfileService(readEnv ? { readEnv } : undefined),
     prepareLiveSessionAdapter:
-      prepareLiveSessionAdapter ??
-      ((runtime) =>
-        Effect.succeed({
-          adapter: createAgentSessionRuntimeAdapterTestDouble(
-            {
-              runtimeId: runtime.runtimeId,
-              runtimeKind: runtime.kind,
-              runtimeProfileId: runtime.runtimeProfileId ?? runtime.kind,
-            },
-            {},
-          ),
-          emitRuntimeEvent: () => {},
-          startForwarding: () => Effect.void,
-          discard: () => Effect.void,
-        })),
+      prepareLiveSessionAdapter ?? ((runtime) => Effect.succeed(preparedLiveAdapter(runtime))),
     ...overrides,
   };
   if (readEnv !== undefined) {
@@ -259,14 +265,6 @@ lines.on("line", (line) => {
     return;
   }
   if (message.id !== undefined) {
-    if (message.method === "thread/loaded/list") {
-      process.stdout.write(JSON.stringify({
-        jsonrpc: "2.0",
-        id: message.id,
-        result: { data: [], nextCursor: null },
-      }) + "\\n");
-      return;
-    }
     process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { data: [], nextCursor: null } }) + "\\n");
   }
 });
@@ -323,30 +321,7 @@ export const stubCommands = (): SystemCommandPort => ({
   },
 });
 
-export const waitFor = async (
-  predicate: () => boolean | Promise<boolean>,
-  timeoutMs = 1_000,
-): Promise<void> => {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await predicate()) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error("Timed out waiting for condition.");
-};
-
 /** Real fixture processes start and stop slowly while the parallel test suite loads the CPU. */
 export const PROCESS_WAIT_MS = 10_000;
 /** A test that waits on several fixture processes needs room for each wait. */
 export const PROCESS_TEST_TIMEOUT_MS = 40_000;
-
-export const processIsAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};

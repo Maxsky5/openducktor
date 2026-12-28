@@ -1,4 +1,4 @@
-import type { ClaudeTranscriptReadOptions } from "./claude-transcript-reader";
+import type { ClaudeTranscriptReader } from "./claude-transcript-reader";
 import { type AgentSessionTodoItem, type LoadAgentSessionTodosInput } from "@openducktor/core";
 import { z } from "zod";
 import { Effect } from "effect";
@@ -63,9 +63,6 @@ type ClaudeTaskToolResultInput = {
   state: ClaudeTodoState;
   tool: string;
 };
-
-const readTaskOutput = (raw: ClaudeDecodedToolResult["raw"]): ClaudeAgentResult =>
-  readStructuredClaudeAgentResult(raw);
 
 const claudeTaskStatusSchema = z.enum(["pending", "in_progress", "completed"]);
 const claudeTaskItemSchema = z.object({
@@ -139,9 +136,6 @@ const applyTaskUpdate = (
 };
 
 const applyTaskGet = (state: ClaudeTodoState, output: ClaudeAgentResult): boolean => {
-  if (output.task === null) {
-    return false;
-  }
   const task = readTaskItem(output.task);
   if (!task) {
     return false;
@@ -177,7 +171,7 @@ export const applyClaudeTaskToolResult = ({
   if (isError || !isClaudeTodoTool(tool)) {
     return null;
   }
-  const output = readTaskOutput(raw);
+  const output = readStructuredClaudeAgentResult(raw);
   let changed = false;
   if (tool === "TaskCreate") {
     changed = applyTaskCreate(state, output);
@@ -331,7 +325,7 @@ export const toClaudeTodos = (
 
 export const loadClaudeTodos = (
   input: LoadAgentSessionTodosInput,
-  options: ClaudeTranscriptReadOptions = {},
+  options: { reader: ClaudeTranscriptReader },
 ): Effect.Effect<AgentSessionTodoItem[], ClaudeHistoryReadFailure> =>
   loadClaudeSessionMessages(input, options).pipe(
     Effect.flatMap((messages) =>

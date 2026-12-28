@@ -150,11 +150,7 @@ export const resolveClaudeSubagentToolUseId = (
   taskIdsByToolUseId: ReadonlyMap<string, string>,
   agentIdsByToolUseId: ReadonlyMap<string, string> | undefined,
   taskId: string,
-  toolUseId: string | undefined,
 ): string | undefined => {
-  if (toolUseId) {
-    return toolUseId;
-  }
   for (const [candidateToolUseId, candidateTaskId] of taskIdsByToolUseId) {
     if (candidateTaskId === taskId) {
       return candidateToolUseId;

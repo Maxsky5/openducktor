@@ -3,27 +3,29 @@ import type { AgentEvent } from "@openducktor/core";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
 import { createEventTestSession } from "./claude-agent-sdk-events.test-support";
 import { claudeSdkMessageFixture } from "./claude-agent-sdk-test-messages";
+import { modelSelection } from "./claude-agent-sdk-utils";
 
 const timestamp = "2026-09-08T00:00:00.000Z";
+
+const createHarness = () => {
+  const session = createEventTestSession();
+  const events: AgentEvent[] = [];
+  const send = (message: ReturnType<typeof claudeSdkMessageFixture>) =>
+    handleClaudeSdkMessage({
+      session,
+      message,
+      timestamp,
+      modelSelection,
+      emit: (event) => events.push(event),
+    });
+  return { events, send, session };
+};
 
 describe("Claude tool input completion order", () => {
   test.each(["envelope-first", "stop-first"] as const)(
     "%s marks empty tool input ready exactly once",
     (order) => {
-      const session = createEventTestSession();
-      const events: AgentEvent[] = [];
-      const send = (message: ReturnType<typeof claudeSdkMessageFixture>) =>
-        handleClaudeSdkMessage({
-          session,
-          message,
-          timestamp,
-          modelSelection: (model) => ({
-            providerId: "claude",
-            modelId: model,
-            runtimeKind: "claude",
-          }),
-          emit: (event) => events.push(event),
-        });
+      const { events, send } = createHarness();
       send(
         claudeSdkMessageFixture({
           type: "stream_event",
@@ -75,23 +77,9 @@ describe("Claude tool input completion order", () => {
   test.each(["envelope-first", "stop-first"] as const)(
     "%s parses large fragmented input once and emits one completed update",
     (order) => {
-      const session = createEventTestSession();
-      const events: AgentEvent[] = [];
-      const send = (message: ReturnType<typeof claudeSdkMessageFixture>) =>
-        handleClaudeSdkMessage({
-          session,
-          message,
-          timestamp,
-          modelSelection: (model) => ({
-            providerId: "claude",
-            modelId: model,
-            runtimeKind: "claude",
-          }),
-          emit: (event) => events.push(event),
-        });
+      const { events, send, session } = createHarness();
       const input = { content: "x".repeat(262144) };
       const json = JSON.stringify(input);
-      expect(json.length).toBe(262158);
       send(
         claudeSdkMessageFixture({
           type: "stream_event",
@@ -165,20 +153,7 @@ describe("Claude tool input completion order", () => {
   test.each(["envelope-first", "stop-first"] as const)(
     "%s preserves SDK-normalized final values",
     (order) => {
-      const session = createEventTestSession();
-      const events: AgentEvent[] = [];
-      const send = (message: ReturnType<typeof claudeSdkMessageFixture>) =>
-        handleClaudeSdkMessage({
-          session,
-          message,
-          timestamp,
-          modelSelection: (model) => ({
-            providerId: "claude",
-            modelId: model,
-            runtimeKind: "claude",
-          }),
-          emit: (event) => events.push(event),
-        });
+      const { events, send, session } = createHarness();
       send(
         claudeSdkMessageFixture({
           type: "stream_event",

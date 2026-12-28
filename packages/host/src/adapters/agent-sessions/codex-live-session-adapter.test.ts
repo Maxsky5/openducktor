@@ -192,8 +192,6 @@ const liveSnapshot = (): AgentSessionLiveSnapshot => ({
 const codexAppServer = {
   request: () => Effect.die(new Error("Unexpected request")),
   listThreadTurns: () => Effect.die(new Error("Unexpected listThreadTurns")),
-  listLoadedThreads: () => Effect.die(new Error("Unexpected listLoadedThreads")),
-  listThreads: () => Effect.die(new Error("Unexpected listThreads")),
   respond: () => Effect.die(new Error("Unexpected respond")),
 } satisfies CodexAppServerPort &
   import("../../ports/codex-session-history-port").CodexSessionHistoryPort;

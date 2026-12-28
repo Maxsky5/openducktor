@@ -7,6 +7,7 @@ import { Effect } from "effect";
 import { decideClaudePersistedContinuation } from "./claude-agent-sdk-continuation";
 import { loadClaudeHistory } from "./claude-agent-sdk-history-loader";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
+import { createClaudeTranscriptReader } from "./claude-transcript-reader";
 
 const sessionId = "00000000-0000-4000-8000-000000000001";
 const startedAt = "2026-10-24T15:40:22.630Z";
@@ -188,7 +189,7 @@ test.each([
           },
           () => finishedAt,
           undefined,
-          { processEnv: { CLAUDE_CONFIG_DIR: config } },
+          { reader: createClaudeTranscriptReader({ processEnv: { CLAUDE_CONFIG_DIR: config } }) },
         ),
       );
       const reply = history.find((message) => message.messageId === "final-response");

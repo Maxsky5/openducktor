@@ -46,24 +46,24 @@ describe("readClaudeContextUsageFromQuery", () => {
     {
       name: "the last answer measured the whole context",
       summary: response(95_000, 65_000, { input: 5_000, cacheCreation: 10_000, cacheRead: 80_000 }),
-      usedTokens: 95_000,
+      totalTokens: 95_000,
     },
     {
       name: "a tool result waits after the last answer",
       summary: response(102_000, 72_000, { input: 95_000, cacheCreation: 0, cacheRead: 0 }),
-      usedTokens: 102_000,
+      totalTokens: 102_000,
     },
     {
       name: "the last request is twice as large as the estimated tools",
       summary: response(60_000, 30_000, { input: 60_000, cacheCreation: 0, cacheRead: 0 }),
-      usedTokens: 60_000,
+      totalTokens: 60_000,
     },
-  ])("counts no tokens through the API when $name", async ({ summary, usedTokens }) => {
+  ])("counts no tokens through the API when $name", async ({ summary, totalTokens }) => {
     const sdkQuery = query(summary);
 
     expect(await readClaudeContextUsageFromQuery(sdkQuery)).toEqual({
-      usedTokens,
-      maxTokens: 200_000,
+      totalTokens,
+      contextWindow: 200_000,
     });
     expect(sdkQuery.getContextUsage.mock.calls).toEqual([[{ detail: "summary" }]]);
   });
@@ -82,8 +82,8 @@ describe("readClaudeContextUsageFromQuery", () => {
     const sdkQuery = query(summary);
 
     expect(await readClaudeContextUsageFromQuery(sdkQuery)).toEqual({
-      usedTokens: 52_000,
-      maxTokens: 200_000,
+      totalTokens: 52_000,
+      contextWindow: 200_000,
     });
     expect(sdkQuery.getContextUsage.mock.calls).toEqual([[{ detail: "summary" }], []]);
   });
@@ -92,8 +92,8 @@ describe("readClaudeContextUsageFromQuery", () => {
     const sdkQuery = query(response(47_000, 17_000, null));
 
     expect(await readClaudeContextUsageFromQuery(sdkQuery, "summary")).toEqual({
-      usedTokens: 47_000,
-      maxTokens: 200_000,
+      totalTokens: 47_000,
+      contextWindow: 200_000,
     });
     expect(sdkQuery.getContextUsage).toHaveBeenCalledTimes(1);
   });

@@ -5,24 +5,21 @@ import { join } from "node:path";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
-import { terminateProcessTree } from "../../infrastructure/process/process-tree";
-import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
+import { processIsAlive, terminateProcessTree } from "../../infrastructure/process/process-tree";
 import type { CodexAppServerStreamEvent } from "../../ports/codex-app-server-port";
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
 import type { RuntimeHandle, RuntimeStartInput } from "../../ports/runtime-registry-port";
-import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import { removeTestDirectory } from "../../test-support/temp-directory";
+import { waitFor } from "../../test-support/wait-for";
 import { createSystemCommandRunner } from "../system/system-command-runner";
 import { createCodexAppServerTransportRegistry as createTransportRegistry } from "./codex-app-server-transport-registry";
 import {
   createStarter,
+  preparedLiveAdapter,
   PROCESS_TEST_TIMEOUT_MS,
   PROCESS_WAIT_MS,
-  processIsAlive,
-  stubCommands,
   stubTools,
   codexStartInput,
-  waitFor,
   writeCodex,
 } from "./codex-runtime-starter.test-support";
 
@@ -58,29 +55,18 @@ describe("createCodexRuntimeStarter", () => {
                 releaseCount += 1;
                 return [];
               }),
-            createRuntimeRegistration: (binding) =>
-              new AgentSessionLiveRegistration(binding, (mutation) =>
-                mutation.pipe(Effect.map((result) => result.value)),
-              ),
           },
           prepareLiveSessionAdapter: (runtime) =>
-            Effect.succeed({
-              adapter: createAgentSessionRuntimeAdapterTestDouble(
-                {
-                  runtimeId: runtime.runtimeId,
-                  runtimeKind: "codex",
-                  runtimeProfileId: runtime.runtimeProfileId ?? "codex",
-                },
-                {},
-              ),
-              emitRuntimeEvent: () => {},
-              startForwarding: () =>
-                stage === "forward" ? Effect.fail(startupFailure) : Effect.void,
-              discard: () =>
-                Effect.sync(() => {
-                  discardCount += 1;
-                }),
-            }),
+            Effect.succeed(
+              preparedLiveAdapter(runtime, {
+                startForwarding: () =>
+                  stage === "forward" ? Effect.fail(startupFailure) : Effect.void,
+                discard: () =>
+                  Effect.sync(() => {
+                    discardCount += 1;
+                  }),
+              }),
+            ),
           processTreeTerminator: (input) =>
             terminateProcessTree(input).pipe(
               Effect.andThen(
@@ -120,7 +106,7 @@ describe("createCodexRuntimeStarter", () => {
           expect(existsSync(runtimePidPath)).toBe(false);
         } else {
           const pid = Number(await readFile(runtimePidPath, "utf8"));
-          await waitFor(() => !processIsAlive(pid), PROCESS_WAIT_MS);
+          await waitFor(() => !processIsAlive(pid), { timeoutMs: PROCESS_WAIT_MS });
         }
         await expect(
           Effect.runPromise(
@@ -213,10 +199,9 @@ describe("createCodexRuntimeStarter", () => {
 
         await Effect.runPromise(handle.stop());
         handle = null;
-        await waitFor(
-          () => !processIsAlive(runtimePid) && !processIsAlive(descendantPid),
-          PROCESS_WAIT_MS,
-        );
+        await waitFor(() => !processIsAlive(runtimePid) && !processIsAlive(descendantPid), {
+          timeoutMs: PROCESS_WAIT_MS,
+        });
         expect(exits).toEqual([]);
         const failure = await Effect.runPromise(
           Effect.flip(
@@ -253,7 +238,6 @@ describe("createCodexRuntimeStarter", () => {
         const codexBinary = await writeCodex(root, { runtimePidPath });
         const codexAppServer = createTransportRegistry();
         const starter = createStarter({
-          systemCommands: stubCommands(),
           codexAppServer,
           toolDiscovery: stubTools({ codex: codexBinary }),
           requestTimeoutMs: 4_000,
@@ -316,7 +300,6 @@ describe("createCodexRuntimeStarter", () => {
         });
         const codexAppServer = createTransportRegistry();
         const starter = createStarter({
-          systemCommands: stubCommands(),
           codexAppServer,
           toolDiscovery: stubTools({ codex: codexBinary }),
           requestTimeoutMs: 4_000,
@@ -352,28 +335,19 @@ describe("createCodexRuntimeStarter", () => {
 
         const starter = createStarter({
           codexAppServer,
-          readEnv: () => ({ ...process.env, PATH: `${root}:${process.env.PATH ?? ""}` }),
           prepareLiveSessionAdapter: (runtime) =>
-            Effect.succeed({
-              adapter: createAgentSessionRuntimeAdapterTestDouble(
-                {
-                  runtimeId: runtime.runtimeId,
-                  runtimeKind: "codex",
-                  runtimeProfileId: runtime.runtimeProfileId ?? "codex",
+            Effect.succeed(
+              preparedLiveAdapter(runtime, {
+                emitRuntimeEvent: (event) => {
+                  if (
+                    event.kind === "notification" &&
+                    event.message.method === "thread/status/changed"
+                  ) {
+                    requestReceived.resolve();
+                  }
                 },
-                {},
-              ),
-              emitRuntimeEvent: (event) => {
-                if (
-                  event.kind === "notification" &&
-                  event.message.method === "thread/status/changed"
-                ) {
-                  requestReceived.resolve();
-                }
-              },
-              startForwarding: () => Effect.void,
-              discard: () => Effect.void,
-            }),
+              }),
+            ),
           processTreeTerminator: () =>
             Effect.gen(function* () {
               processCleanupStarted.resolve();
@@ -494,7 +468,7 @@ describe("createCodexRuntimeStarter", () => {
         const events: CodexAppServerStreamEvent[] = [];
         const received = Promise.withResolvers<void>();
         const order: string[] = [];
-        const liveSessionLifecycle = {
+        const liveSessionLifecycle: Partial<RuntimeLiveSessionLifecyclePort> = {
           registerRuntimeAdapter: () =>
             Effect.sync(() => {
               order.push("register");
@@ -504,28 +478,15 @@ describe("createCodexRuntimeStarter", () => {
               order.push("release");
               return [];
             }),
-          createRuntimeRegistration: (binding) =>
-            new AgentSessionLiveRegistration(binding, (mutation) =>
-              mutation.pipe(Effect.map((result) => result.value)),
-            ),
-        } satisfies RuntimeLiveSessionLifecyclePort;
+        };
         const starter = createStarter({
-          systemCommands: stubCommands(),
           codexAppServer,
           toolDiscovery: stubTools({ codex: codexBinary }),
           liveSessionLifecycle,
           prepareLiveSessionAdapter: (runtime) =>
             Effect.sync(() => {
               order.push("prepare");
-              return {
-                adapter: createAgentSessionRuntimeAdapterTestDouble(
-                  {
-                    runtimeId: runtime.runtimeId,
-                    runtimeKind: "codex",
-                    runtimeProfileId: runtime.runtimeProfileId ?? "codex",
-                  },
-                  {},
-                ),
+              return preparedLiveAdapter(runtime, {
                 emitRuntimeEvent: (event: CodexAppServerStreamEvent) => {
                   order.push("event");
                   events.push(event);
@@ -535,8 +496,7 @@ describe("createCodexRuntimeStarter", () => {
                   Effect.sync(() => {
                     order.push("forward");
                   }),
-                discard: () => Effect.void,
-              };
+              });
             }),
           requestTimeoutMs: 4000,
           runtimeId: () => "runtime-events",
@@ -610,7 +570,7 @@ describe("createCodexRuntimeStarter", () => {
       try {
         const codexBinary = await writeCodex(root, { runtimePidPath, fatalMessagePath });
         const codexAppServer = createTransportRegistry();
-        const liveSessionLifecycle = {
+        const liveSessionLifecycle: Partial<RuntimeLiveSessionLifecyclePort> = {
           registerRuntimeAdapter: (adapter) =>
             Effect.promise(async () => {
               registeredRuntimeIds.add(adapter.binding.runtimeId);
@@ -623,39 +583,27 @@ describe("createCodexRuntimeStarter", () => {
               registeredRuntimeIds.delete(releasedRuntimeId);
               return [];
             }),
-          createRuntimeRegistration: (binding) =>
-            new AgentSessionLiveRegistration(binding, (mutation) =>
-              mutation.pipe(Effect.map((result) => result.value)),
-            ),
-        } satisfies RuntimeLiveSessionLifecyclePort;
+        };
         const starter = createStarter({
-          systemCommands: stubCommands(),
           codexAppServer,
           toolDiscovery: stubTools({ codex: codexBinary }),
           liveSessionLifecycle,
           prepareLiveSessionAdapter: (runtime) =>
-            Effect.succeed({
-              adapter: createAgentSessionRuntimeAdapterTestDouble(
-                {
-                  runtimeId: runtime.runtimeId,
-                  runtimeKind: runtime.kind,
-                  runtimeProfileId: runtime.runtimeProfileId ?? runtime.kind,
-                },
-                {},
-              ),
-              emitRuntimeEvent: () => {},
-              startForwarding: () =>
-                Effect.fail(
-                  new HostOperationError({
-                    operation: "test.startForwarding",
-                    message: "Forwarding cannot start after the runtime closes.",
+            Effect.succeed(
+              preparedLiveAdapter(runtime, {
+                startForwarding: () =>
+                  Effect.fail(
+                    new HostOperationError({
+                      operation: "test.startForwarding",
+                      message: "Forwarding cannot start after the runtime closes.",
+                    }),
+                  ),
+                discard: () =>
+                  Effect.sync(() => {
+                    discardCount += 1;
                   }),
-                ),
-              discard: () =>
-                Effect.sync(() => {
-                  discardCount += 1;
-                }),
-            }),
+              }),
+            ),
           requestTimeoutMs: 4_000,
           runtimeId: () => "runtime-registration-close",
         });
@@ -664,27 +612,30 @@ describe("createCodexRuntimeStarter", () => {
           Effect.flip(starter.startRuntime(codexStartInput(codexBinary))),
         );
         await registrationStarted;
-        await waitFor(() => existsSync(runtimePidPath), PROCESS_WAIT_MS);
+        await waitFor(() => existsSync(runtimePidPath), { timeoutMs: PROCESS_WAIT_MS });
         const pid = Number(await readFile(runtimePidPath, "utf8"));
         runtimePid = pid;
         if (failureKind === "child close") {
           process.kill(pid, "SIGTERM");
-          await waitFor(() => !processIsAlive(pid), PROCESS_WAIT_MS);
+          await waitFor(() => !processIsAlive(pid), { timeoutMs: PROCESS_WAIT_MS });
         } else {
           await writeFile(fatalMessagePath, JSON.stringify({ id: 999, result: {} }));
           // Wait for the existing transport to reject work before registration settles.
-          await waitFor(async () => {
-            const result = await Effect.runPromise(
-              Effect.result(
-                codexAppServer.request({
-                  runtimeId: "runtime-registration-close",
-                  method: "thread/loaded/list",
-                  params: {},
-                }),
-              ),
-            );
-            return result._tag === "Failure";
-          }, PROCESS_WAIT_MS);
+          await waitFor(
+            async () => {
+              const result = await Effect.runPromise(
+                Effect.result(
+                  codexAppServer.request({
+                    runtimeId: "runtime-registration-close",
+                    method: "thread/loaded/list",
+                    params: {},
+                  }),
+                ),
+              );
+              return result._tag === "Failure";
+            },
+            { timeoutMs: PROCESS_WAIT_MS },
+          );
         }
         await expect(
           Effect.runPromise(
@@ -704,7 +655,7 @@ describe("createCodexRuntimeStarter", () => {
         expect(releaseCount).toBe(1);
         expect(discardCount).toBe(0);
         expect(registeredRuntimeIds).toEqual(new Set());
-        await waitFor(() => !processIsAlive(pid), PROCESS_WAIT_MS);
+        await waitFor(() => !processIsAlive(pid), { timeoutMs: PROCESS_WAIT_MS });
         await expect(
           Effect.runPromise(
             codexAppServer.request({

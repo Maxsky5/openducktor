@@ -1,21 +1,16 @@
 import type { ChildProcessByStdio } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 import { Effect } from "effect";
-import { HostOperationError, toHostOperationError } from "../../effect/host-errors";
+import { HostOperationError } from "../../effect/host-errors";
 import {
-  type ProcessTreePlatform,
   type ProcessTreeTerminator,
   processTreeIsAlive,
   waitForChildProcessClose,
 } from "../../infrastructure/process/process-tree";
 import type { CodexAppServerTransportRegistry } from "./codex-app-server-transport-registry";
+import type { CodexAppServerChildTransport } from "./codex-app-server-transport-types";
 
 export type CodexChildProcess = ChildProcessByStdio<Writable, Readable, Readable>;
-
-type CodexRuntimeTransport = {
-  readonly rejectPendingRequestsForShutdown: () => Effect.Effect<void, HostOperationError>;
-  readonly close: () => Effect.Effect<void, HostOperationError>;
-};
 
 export const cleanupCodexRuntime = ({
   child,
@@ -23,7 +18,6 @@ export const cleanupCodexRuntime = ({
   codexAppServer,
   nextRuntimeId,
   pid,
-  platform,
   processTreeTerminator,
   stopTimeoutMs,
   transport,
@@ -33,46 +27,31 @@ export const cleanupCodexRuntime = ({
   codexAppServer: CodexAppServerTransportRegistry;
   nextRuntimeId: string;
   pid: number;
-  platform: ProcessTreePlatform;
   processTreeTerminator: ProcessTreeTerminator;
   stopTimeoutMs: number;
-  transport: CodexRuntimeTransport;
+  transport: Pick<CodexAppServerChildTransport, "close" | "rejectPendingRequestsForShutdown">;
 }) =>
-  Effect.gen(function* () {
-    const errors: string[] = [];
+  Effect.suspend(() => {
     codexAppServer.unregisterTransport(nextRuntimeId);
-
-    const pendingRequestExit = yield* Effect.exit(transport.rejectPendingRequestsForShutdown());
-    if (pendingRequestExit._tag === "Failure") {
-      errors.push(`pending requests: ${pendingRequestExit.cause}`);
-    }
-
-    // A closed parent can leave its process group running.
-    const processExit = yield* Effect.result(
-      processTreeTerminator({
-        pid,
-        label: `Codex app-server runtime ${nextRuntimeId}`,
-        isClosed: () => closed() && !processTreeIsAlive(pid, platform),
-        waitForExit: (timeoutMs) => waitForChildProcessClose(child, closed, timeoutMs),
-        stopTimeoutMs,
-      }).pipe(Effect.mapError((cause) => toHostOperationError(cause, "codexRuntime.stopProcess"))),
-    );
-    if (processExit._tag === "Failure") {
-      errors.push(`process tree: ${processExit.failure.message}`);
-    }
-
-    const transportExit = yield* Effect.exit(transport.close());
-    if (transportExit._tag === "Failure") {
-      errors.push(`transport: ${transportExit.cause}`);
-    }
-
-    if (errors.length > 0) {
-      return yield* Effect.fail(
-        new HostOperationError({
-          operation: "codexRuntime.cleanup",
-          message: errors.join("\n"),
-          details: { runtimeId: nextRuntimeId },
+    return transport.rejectPendingRequestsForShutdown().pipe(
+      Effect.andThen(
+        processTreeTerminator({
+          pid,
+          label: `Codex app-server runtime ${nextRuntimeId}`,
+          // A closed parent can leave its process group running.
+          isClosed: () => closed() && !processTreeIsAlive(pid),
+          waitForExit: (timeoutMs) => waitForChildProcessClose(child, closed, timeoutMs),
+          stopTimeoutMs,
         }),
-      );
-    }
+      ),
+      Effect.mapError(
+        (cause) =>
+          new HostOperationError({
+            operation: "codexRuntime.cleanup",
+            message: `process tree: ${cause.message}`,
+            details: { runtimeId: nextRuntimeId },
+          }),
+      ),
+      Effect.ensuring(transport.close()),
+    );
   });

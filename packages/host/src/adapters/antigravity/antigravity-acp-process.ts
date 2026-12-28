@@ -23,13 +23,15 @@ import {
 import { trackManagedProcess } from "../../infrastructure/process/managed-processes";
 import {
   processTreeIsAlive,
-  shouldStartDetachedProcessGroup,
   terminateProcessTree,
   waitForChildProcessClose,
 } from "../../infrastructure/process/process-tree";
 import type { Readable, Writable } from "node:stream";
 import { withTimeout } from "../../infrastructure/with-timeout";
-import { createRuntimeLaunch } from "../../infrastructure/process/runtime-launch";
+import {
+  createRuntimeLaunch,
+  runtimeSpawnOptions,
+} from "../../infrastructure/process/runtime-launch";
 import { describeAntigravityRequestError } from "./antigravity-native-contract";
 
 type AntigravityChildProcess = ChildProcessByStdio<Writable, Readable, Readable>;
@@ -90,14 +92,11 @@ export const spawnAntigravityAcp = ({
 }): AntigravityAcpProcess => {
   // Antigravity ships a native binary, so no npm shim resolves to it.
   const launch = createRuntimeLaunch(executablePath, ["acp"], env, process.platform, () => null);
-  const child: AntigravityChildProcess = spawn(launch.command, launch.args, {
-    cwd,
-    detached: shouldStartDetachedProcessGroup(),
-    env: launch.env,
-    stdio: ["pipe", "pipe", "pipe"],
-    windowsHide: launch.windowsHide,
-    windowsVerbatimArguments: launch.windowsVerbatimArguments,
-  });
+  const child: AntigravityChildProcess = spawn(
+    launch.command,
+    launch.args,
+    runtimeSpawnOptions(launch, cwd),
+  );
   trackManagedProcess(child, launch.managed);
   let closed = false;
   let closeDescription: string | null = null;

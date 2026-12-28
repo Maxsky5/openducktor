@@ -22,11 +22,7 @@ import type {
   ClaudeSession,
   ClaudeSessionInput,
 } from "./claude-agent-sdk-types";
-import {
-  claudeSessionRef,
-  claudeSessionScope,
-  textFromContentBlocks,
-} from "./claude-agent-sdk-utils";
+import { claudeSessionRef, textFromContentBlocks } from "./claude-agent-sdk-utils";
 
 export const prepareClaudeUserSubmission = async (
   input: SendAgentUserMessageInput,
@@ -55,12 +51,11 @@ export const createClaudeSessionSummary = (
   sessionInput: { externalSessionId: string; title?: string },
   startedAt: string,
 ): AgentSessionSummary => {
-  const sessionAssociation = claudeSessionScope(input);
   const summary: AgentSessionSummary = {
     externalSessionId: sessionInput.externalSessionId,
     runtimeKind: "claude",
     workingDirectory: input.workingDirectory,
-    sessionAssociation,
+    sessionAssociation: input.sessionScope,
     startedAt,
     status: "starting",
   };
@@ -87,22 +82,24 @@ export const toClaudeDisplayParts = (
       displayParts.push({ kind: "text", text: "\n" });
     }
     for (const [index, part] of promptSegment.entries()) {
+      if (part.kind === "text") {
+        displayParts.push({ kind: "text", text: part.text });
+        continue;
+      }
       const sourceText = sourceTextByPartIndex[index];
-      const offsetSourceText = sourceText
-        ? {
-            ...sourceText,
-            start: sourceText.start + sourceOffset,
-            end: sourceText.end + sourceOffset,
-          }
-        : undefined;
+      if (!sourceText) {
+        throw new HostValidationError({
+          field: "parts",
+          message: `Claude prompt part '${part.kind}' has no encoded source range.`,
+          details: { partKind: part.kind },
+        });
+      }
+      const offsetSourceText = {
+        ...sourceText,
+        start: sourceText.start + sourceOffset,
+        end: sourceText.end + sourceOffset,
+      };
       if (part.kind === "slash_command") {
-        if (!offsetSourceText) {
-          throw new HostValidationError({
-            field: "parts",
-            message: `Claude command '/${part.command.trigger}' has no encoded source range.`,
-            details: { commandId: part.command.id },
-          });
-        }
         if (part.command.source !== "skill") {
           displayParts.push({ kind: "text", text: offsetSourceText.value });
           continue;
@@ -123,45 +120,7 @@ export const toClaudeDisplayParts = (
         displayParts.push(skillMention);
         continue;
       }
-      if (part.kind === "text") {
-        displayParts.push({ kind: "text", text: part.text });
-        continue;
-      }
-      if (part.kind === "file_reference") {
-        const fileReference: Extract<AgentUserMessageDisplayPart, { kind: "file_reference" }> = {
-          kind: "file_reference",
-          file: part.file,
-        };
-        if (offsetSourceText) {
-          fileReference.sourceText = offsetSourceText;
-        }
-        displayParts.push(fileReference);
-        continue;
-      }
-      if (part.kind === "skill_mention") {
-        const skillMention: Extract<AgentUserMessageDisplayPart, { kind: "skill_mention" }> = {
-          kind: "skill_mention",
-          skill: part.skill,
-        };
-        if (offsetSourceText) {
-          skillMention.sourceText = offsetSourceText;
-        }
-        displayParts.push(skillMention);
-        continue;
-      }
-      if (part.kind === "subagent_reference") {
-        const subagentReference: Extract<
-          AgentUserMessageDisplayPart,
-          { kind: "subagent_reference" }
-        > = {
-          kind: "subagent_reference",
-          subagent: part.subagent,
-        };
-        if (offsetSourceText) {
-          subagentReference.sourceText = offsetSourceText;
-        }
-        displayParts.push(subagentReference);
-      }
+      displayParts.push({ ...part, sourceText: offsetSourceText });
     }
     flattenedTextLength = sourceOffset + text.length;
     promptSegment = [];
@@ -245,9 +204,8 @@ export const assertClaudeSessionRef = (
       details: { requested: ref, actual: expected },
     });
   }
-  const registeredScope = claudeSessionScope(session.input);
   const transition = resolveAgentSessionAssociationTransition(
-    registeredScope,
+    session.input.sessionScope,
     ref.sessionScope ?? { kind: "unbound" },
   );
   if (transition.kind === "accepted") {

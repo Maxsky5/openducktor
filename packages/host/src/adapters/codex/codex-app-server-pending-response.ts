@@ -8,7 +8,6 @@ import type {
   CodexAppServerRequestMethod,
   CodexAppServerRequestResult,
 } from "../../ports/codex-app-server-port";
-import { resolveAfterQueuedMessages } from "./codex-app-server-transport-messages";
 import type {
   CodexAppServerTransportError,
   PendingCodexAppServerRequest,
@@ -96,7 +95,7 @@ export const acquirePendingResponse = ({
         // Promise settlement deliberately waits for the rest of the batch.
         onResponse?.();
         release();
-        resolveAfterQueuedMessages((resolvedValue) => finish(Effect.succeed(resolvedValue)), value);
+        setImmediate(() => finish(Effect.succeed(value)));
       },
       reject: (error) => {
         finish(

@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as sdk from "@anthropic-ai/claude-agent-sdk";
 import { Effect } from "effect";
+import {
+  addGitWorktree,
+  initGitRepository,
+  runFixtureGit,
+} from "../../../test-support/git-repository-fixture";
 import { createClaudeSessionMetadataAdapter } from "../claude-session-metadata-adapter";
 
 const config = await realpath(process.env.CLAUDE_CONFIG_DIR!);
@@ -25,23 +29,9 @@ if (process.argv[2] === "prepare-fork") {
   const origin = join(config, "origin");
   const destination = join(config, "destination");
   await mkdir(repo);
-  const gitExecutable = Bun.which("git")!;
-  const git = (...args: string[]) => execFileSync(gitExecutable, args, { stdio: "ignore" });
-  git("init", repo);
-  git(
-    "-C",
-    repo,
-    "-c",
-    "user.name=Test",
-    "-c",
-    "user.email=test@example.test",
-    "commit",
-    "--allow-empty",
-    "-m",
-    "fixture",
-  );
-  git("-C", repo, "worktree", "add", "-b", "origin", origin);
-  git("-C", repo, "worktree", "add", "-b", "destination", destination);
+  initGitRepository(repo);
+  addGitWorktree(repo, origin, "origin");
+  addGitWorktree(repo, destination, "destination");
   const project = join(config, "projects", origin.replace(/[^a-zA-Z0-9]/g, "-"));
   await mkdir(project, { recursive: true });
   const sourceId = randomUUID();
@@ -82,8 +72,8 @@ if (process.argv[2] === "prepare-fork") {
   const fork = await sdk.forkSession(sourceId, { dir: origin, upToMessageId: replyId });
   assert.notEqual(fork.sessionId, sourceId);
   assert.equal(await read(fork.sessionId), origin);
-  git("-C", repo, "worktree", "remove", "--force", destination);
-  git("-C", repo, "worktree", "remove", "--force", origin);
+  runFixtureGit(repo, "worktree", "remove", "--force", destination);
+  runFixtureGit(repo, "worktree", "remove", "--force", origin);
   process.stdout.write(
     JSON.stringify({ externalSessionId: fork.sessionId, workingDirectory: origin }),
   );

@@ -173,11 +173,11 @@ export const consumeClaudeSession = (input: {
           isClaudeForegroundTurnActive(session),
         );
         if (peerWake?.isWake) session.replyStartedAt = timestamp;
-        if (onContinuationAdmission && isClaudeContinuationAdmission(message)) {
+        if (!continuationAdmitted && isClaudeContinuationAdmission(message)) {
           // The resumed turn starts here. The wait before the resume is not work.
-          if (!continuationAdmitted) session.replyStartedAt ??= timestamp;
+          session.replyStartedAt ??= timestamp;
           continuationAdmitted = true;
-          onContinuationAdmission();
+          onContinuationAdmission?.();
         }
         const frame = { message, session, timestamp };
         if (applyClaudeUserMessageSignal({ ...frame, emit: emitEvent })) continue;

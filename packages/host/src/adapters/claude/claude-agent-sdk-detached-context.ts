@@ -44,8 +44,7 @@ export const loadClaudeDetachedSessionContextUsage = async (input: {
       INIT_TIMEOUT_MS,
       "Claude Agent SDK session initialization timed out while loading context usage.",
     );
-    const usage = await readClaudeContextUsageFromQuery(sdkQuery);
-    return usage ? { totalTokens: usage.usedTokens, contextWindow: usage.maxTokens } : null;
+    return await readClaudeContextUsageFromQuery(sdkQuery);
   } finally {
     queue.close();
     sdkQuery?.close();

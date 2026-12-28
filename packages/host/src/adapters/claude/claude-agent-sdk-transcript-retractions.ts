@@ -8,7 +8,6 @@ import { retractClaudeTranscriptCorrelations } from "./claude-agent-sdk-transcri
 import type {
   ClaudeSdkAssistantMessageProjection,
   ClaudeSdkModelRefusalFallbackMessageProjection,
-  ClaudeSdkResultMessageProjection,
 } from "./claude-agent-sdk-message-projection";
 
 const emitTranscriptRetraction = ({
@@ -55,17 +54,14 @@ export const settleClaudeStreamedAssistantText = ({
   session: ClaudeEventSession;
   timestamp: string;
 }): void => {
-  const streamedMessageIds = [
-    ...new Set(session.streamAssistantMessageIdsByBlockIndex.values()),
-  ].filter((messageId) => messageId !== preserveMessageId);
-  if (streamedMessageIds.length > 0) {
-    emitTranscriptRetraction({
-      emit,
-      session,
-      timestamp,
-      messageIds: streamedMessageIds,
-    });
-  }
+  emitTranscriptRetraction({
+    emit,
+    session,
+    timestamp,
+    messageIds: [...session.streamAssistantMessageIdsByBlockIndex.values()].filter(
+      (messageId) => messageId !== preserveMessageId,
+    ),
+  });
   advanceStreamAssistantMessageIdentity(session);
 };
 
@@ -95,18 +91,14 @@ export const emitRetractedTranscriptMessages = ({
   timestamp,
 }: {
   emit: (event: AgentEvent) => void;
-  message: ClaudeSdkResultMessageProjection | ClaudeSdkModelRefusalFallbackMessageProjection;
+  message: ClaudeSdkModelRefusalFallbackMessageProjection;
   session: ClaudeEventSession;
   timestamp: string;
 }): void => {
-  const retractedMessageIds =
-    message.type === "system"
-      ? (message.retracted_message_uuids?.filter((messageId) => messageId.length > 0) ?? [])
-      : [];
   emitTranscriptRetraction({
     emit,
     session,
     timestamp,
-    messageIds: retractedMessageIds,
+    messageIds: message.retracted_message_uuids?.filter((messageId) => messageId.length > 0) ?? [],
   });
 };

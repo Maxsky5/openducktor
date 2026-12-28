@@ -55,6 +55,12 @@ export type ClaudeSessionLaunchInput = {
   title?: string;
 };
 
+/** A launch that creates a session. The other launches attach to an existing one. */
+export const isNewClaudeSessionLaunch = (launch: ClaudeSessionLaunchInput): boolean =>
+  !launch.options.resume ||
+  launch.options.forkSession === true ||
+  launch.forkSourceWorkingDirectory !== undefined;
+
 export const loadClaudeSessionLaunchState = (
   input: ClaudeSessionInput,
   launch: ClaudeSessionLaunchInput,
@@ -62,12 +68,8 @@ export const loadClaudeSessionLaunchState = (
   reader: ClaudeTranscriptReadOwner,
 ) =>
   Effect.gen(function* () {
-    const isNew =
-      !launch.options.resume ||
-      launch.options.forkSession === true ||
-      launch.forkSourceWorkingDirectory !== undefined;
     const claudePolicy =
-      isNew || input.sessionScope.subagent
+      isNewClaudeSessionLaunch(launch) || input.sessionScope.subagent
         ? yield* policy.resolve({
             role: input.sessionScope.kind === "workflow" ? input.sessionScope.role : null,
           })

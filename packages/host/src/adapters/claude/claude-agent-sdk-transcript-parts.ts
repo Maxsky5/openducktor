@@ -204,14 +204,12 @@ export const createClaudeCompletedToolPart = ({
 export const claudeAssistantTextPartEvent = ({
   externalSessionId,
   messageId,
-  partId,
   reportedModelId,
   text,
   timestamp,
 }: {
   externalSessionId: string;
   messageId: string;
-  partId?: string;
   reportedModelId?: string | undefined;
   text: string;
   timestamp: string;
@@ -220,5 +218,5 @@ export const claudeAssistantTextPartEvent = ({
   ...(reportedModelId && { reportedModelId }),
   externalSessionId,
   timestamp,
-  part: createClaudeAssistantTextPart(partId ? { messageId, partId, text } : { messageId, text }),
+  part: createClaudeAssistantTextPart({ messageId, text }),
 });

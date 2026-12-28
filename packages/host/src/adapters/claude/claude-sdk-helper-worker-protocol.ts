@@ -69,6 +69,10 @@ const handlers = {
   resolveSettings: (args) => resolveSettings(...args),
 } satisfies HelperHandlers;
 
+export const claudeSdkHelperMethods =
+  // SAFETY: `handlers` has exactly the keys of `ClaudeSdkHelpers`.
+  Object.keys(handlers) as ClaudeSdkHelperMethod[];
+
 export const invokeDirectClaudeSdkHelper = (
   method: ClaudeSdkHelperMethod,
   args: ClaudeSdkHelperRequest["args"],

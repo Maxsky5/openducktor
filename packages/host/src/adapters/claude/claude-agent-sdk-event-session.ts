@@ -36,6 +36,7 @@ export type ClaudeEventSession = ClaudeBackgroundToolState &
     pendingQuestions?: Map<string, PendingQuestion>;
     pendingUserTurnCount?: number;
     sdkInitiatedTurnActive?: boolean;
+    /** A successful result waits for the SDK idle state, which then completes its turn. */
     resultAwaitsSdkIdle?: boolean;
     retractedSubagentTaskIds?: Set<string>;
     retractedToolUseIds?: Set<string>;

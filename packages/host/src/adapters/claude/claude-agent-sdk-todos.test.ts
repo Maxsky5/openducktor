@@ -8,6 +8,7 @@ import {
   claudeSdkMessageFixture,
 } from "./claude-agent-sdk-test-messages";
 import { applyClaudeTaskToolResult, toClaudeTodos } from "./claude-agent-sdk-todos";
+import { modelSelection } from "./claude-agent-sdk-utils";
 
 const timestamp = "2026-07-20T19:28:50.000Z";
 
@@ -58,15 +59,54 @@ const taskCreateMessages = () => {
   return { toolResult, toolUse };
 };
 
+const taskUpdateMessages = () => {
+  const updateUse = claudeSdkMessageFixture({
+    type: "assistant",
+    uuid: "3996ae21-3748-4c66-85f8-91b22c52e2c8",
+    session_id: "session-1",
+    parent_tool_use_id: null,
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "tool_use",
+          id: "tool-update",
+          name: "TaskUpdate",
+          input: { taskId: "1", status: "completed" },
+        },
+      ],
+      stop_reason: "tool_use",
+    },
+  });
+  const updateResult = claudeSdkMessageFixture({
+    type: "user",
+    uuid: "b5ea6f5e-9240-4c61-8a48-424f99425ca3",
+    session_id: "session-1",
+    parent_tool_use_id: "tool-update",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "tool-update",
+          content: "Updated task #1 status",
+        },
+      ],
+    },
+    tool_use_result: {
+      success: true,
+      taskId: "1",
+      updatedFields: ["status"],
+      statusChange: { from: "pending", to: "completed" },
+    },
+  });
+  return { updateResult, updateUse };
+};
+
 describe("Claude task tools", () => {
   test("emits canonical TODO updates from live TaskCreate and TaskUpdate results", () => {
     const events: AgentEvent[] = [];
     const session = createEventTestSession();
-    const modelSelection = (model: string) => ({
-      providerId: "claude",
-      modelId: model,
-      runtimeKind: "claude" as const,
-    });
     const { toolResult, toolUse } = taskCreateMessages();
 
     handleClaudeSdkMessage({
@@ -232,52 +272,8 @@ describe("Claude task tools", () => {
   test("rebuilds live and hydrated TODO state when Claude retracts a TaskUpdate", () => {
     const events: AgentEvent[] = [];
     const session = createEventTestSession();
-    const modelSelection = (model: string) => ({
-      providerId: "claude",
-      modelId: model,
-      runtimeKind: "claude" as const,
-    });
     const { toolResult, toolUse } = taskCreateMessages();
-    const updateUse = claudeSdkMessageFixture({
-      type: "assistant",
-      uuid: "3996ae21-3748-4c66-85f8-91b22c52e2c8",
-      session_id: "session-1",
-      parent_tool_use_id: null,
-      message: {
-        role: "assistant",
-        content: [
-          {
-            type: "tool_use",
-            id: "tool-update",
-            name: "TaskUpdate",
-            input: { taskId: "1", status: "completed" },
-          },
-        ],
-        stop_reason: "tool_use",
-      },
-    });
-    const updateResult = claudeSdkMessageFixture({
-      type: "user",
-      uuid: "b5ea6f5e-9240-4c61-8a48-424f99425ca3",
-      session_id: "session-1",
-      parent_tool_use_id: "tool-update",
-      message: {
-        role: "user",
-        content: [
-          {
-            type: "tool_result",
-            tool_use_id: "tool-update",
-            content: "Updated task #1 status",
-          },
-        ],
-      },
-      tool_use_result: {
-        success: true,
-        taskId: "1",
-        updatedFields: ["status"],
-        statusChange: { from: "pending", to: "completed" },
-      },
-    });
+    const { updateResult, updateUse } = taskUpdateMessages();
 
     for (const message of [toolUse, toolResult, updateUse, updateResult]) {
       handleClaudeSdkMessage({
@@ -354,46 +350,7 @@ describe("Claude task tools", () => {
 
   test("rebuilds the same TODO state from SDK-imported history", () => {
     const { toolResult, toolUse } = taskCreateMessages();
-    const updateUse = claudeSdkMessageFixture({
-      type: "assistant",
-      uuid: "3996ae21-3748-4c66-85f8-91b22c52e2c8",
-      session_id: "session-1",
-      parent_tool_use_id: null,
-      message: {
-        role: "assistant",
-        content: [
-          {
-            type: "tool_use",
-            id: "tool-update",
-            name: "TaskUpdate",
-            input: { taskId: "1", status: "completed" },
-          },
-        ],
-        stop_reason: "tool_use",
-      },
-    });
-    const updateResult = claudeSdkMessageFixture({
-      type: "user",
-      uuid: "b5ea6f5e-9240-4c61-8a48-424f99425ca3",
-      session_id: "session-1",
-      parent_tool_use_id: "tool-update",
-      message: {
-        role: "user",
-        content: [
-          {
-            type: "tool_result",
-            tool_use_id: "tool-update",
-            content: "Updated task #1 status",
-          },
-        ],
-      },
-      tool_use_result: {
-        success: true,
-        taskId: "1",
-        updatedFields: ["status"],
-        statusChange: { from: "pending", to: "completed" },
-      },
-    });
+    const { updateResult, updateUse } = taskUpdateMessages();
 
     const historyMessages = claudeHistoryMessagesFixture([
       toolUse,

@@ -5,8 +5,10 @@ import * as StreamJson from "stream-json/core/parser.js";
 import type { Token } from "stream-json/core/parser.js";
 import type { ClaudeProtocolObject, ClaudeProtocolValue } from "./claude-agent-sdk-ingress-schemas";
 import {
+  claudeToolInputFields,
   claudeTranscriptStringLimit,
   ClaudeTranscriptDepthError,
+  isClaudeMessageBlockPath,
   isClaudeTranscriptSummaryTextPath,
   CLAUDE_SUMMARY_TEXT_LIMIT,
   retainClaudeSummaryText,
@@ -110,10 +112,7 @@ type TypeHints = Map<number, ClaudeProtocolValue | undefined>;
 const needsTypeHint = (path: ClaudeTranscriptPath): boolean =>
   path[0] === "toolUseResult" ||
   path[0] === "tool_use_result" ||
-  (path[0] === "message" &&
-    path[1] === "content" &&
-    Number.isInteger(path[2]) &&
-    !["input", "tool_input", "arguments"].includes(String(path[3])));
+  (isClaudeMessageBlockPath(path) && !claudeToolInputFields.has(String(path[3])));
 
 const createJsonLexicalCheck = () => {
   let state: "outside" | "string" | "escape" | "unicode" | "literal" | "literalEnd" = "outside";
@@ -193,8 +192,6 @@ const createStreamingClaudeTranscriptJsonReader = (
   let key: string | null = null;
   let scalar: ReturnType<typeof createStringValue> | undefined;
   let scalarSelected = false;
-  let scalarTypeId: number | undefined;
-  let finished = false;
   let objectId = 0;
 
   const nextValue = () => {
@@ -209,12 +206,12 @@ const createStreamingClaudeTranscriptJsonReader = (
       parentId: parent?.kind === "object" ? parent.id : undefined,
     };
   };
-  const captureType = (path: ClaudeTranscriptPath, value: ClaudeProtocolValue | undefined) => {
+  const captureType = (value: ClaudeProtocolValue | undefined) => {
     const parent = stack.at(-1);
     if (
       hints.collect &&
       parent?.kind === "object" &&
-      path.at(-1) === "type" &&
+      parent.key === "type" &&
       needsTypeHint(parent.path)
     )
       hints.collect.set(parent.id, value);
@@ -257,7 +254,7 @@ const createStreamingClaudeTranscriptJsonReader = (
       case "startArray": {
         if (stack.length >= 256) throw new ClaudeTranscriptJsonError("record");
         const { path, selected } = nextValue();
-        captureType(path, undefined);
+        captureType(undefined);
         const retainContainer = selected && (!hints.collect || path.length === 0);
         if (token.name === "startArray") {
           stack.push({ path, kind: "array", key: 0, value: retainContainer ? [] : undefined });
@@ -279,10 +276,6 @@ const createStreamingClaudeTranscriptJsonReader = (
       case "startString":
       case "startNumber": {
         const { path, selected, parent, parentId } = nextValue();
-        scalarTypeId =
-          hints.collect && path.at(-1) === "type" && needsTypeHint(path.slice(0, -1))
-            ? parentId
-            : undefined;
         const limitParent =
           parentId !== undefined && hints.known?.has(parentId)
             ? { type: hints.known.get(parentId) ?? null }
@@ -315,20 +308,19 @@ const createStreamingClaudeTranscriptJsonReader = (
       case "endString":
       case "endNumber": {
         const value = scalar?.finish();
-        if (scalarTypeId !== undefined) hints.collect?.set(scalarTypeId, value);
+        captureType(value);
         storeValue(
           token.name === "endNumber" && scalarSelected ? Number(value) : value,
           scalarSelected,
         );
         scalar = undefined;
-        scalarTypeId = undefined;
         break;
       }
       case "nullValue":
       case "trueValue":
       case "falseValue": {
-        const { path, selected } = nextValue();
-        captureType(path, token.value);
+        const { selected } = nextValue();
+        captureType(token.value);
         storeValue(token.value, selected);
         break;
       }
@@ -348,7 +340,6 @@ const createStreamingClaudeTranscriptJsonReader = (
   };
   return {
     write: (chunk: string): void => {
-      if (finished) throw new Error("Cannot write to a finished Claude transcript JSON reader.");
       hasInput ||= /[^ \t\r\n]/u.test(chunk);
       checkLexical(chunk);
       // Bound the tokenizer's full-string fast path as well as its token batch.
@@ -356,8 +347,6 @@ const createStreamingClaudeTranscriptJsonReader = (
         consume(chunk.slice(offset, offset + 8192));
     },
     finish: (): ClaudeProtocolObject | null => {
-      if (finished) throw new Error("The Claude transcript JSON reader is already finished.");
-      finished = true;
       if (!hasInput) return null;
       consume(none);
       if (!complete || stack.length !== 0) throw new ClaudeTranscriptJsonError("incomplete");

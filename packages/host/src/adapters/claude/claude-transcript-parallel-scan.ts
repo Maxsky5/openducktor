@@ -2,8 +2,9 @@ import { Buffer } from "node:buffer";
 import type { FileHandle } from "node:fs/promises";
 import { AgentRuntimeQueryError } from "@openducktor/core";
 import { Effect } from "effect";
-import { errorMessage, HostOperationError } from "../../effect/host-errors";
+import type { HostOperationError } from "../../effect/host-errors";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
+import { isPlainHostOperationError, sourceError } from "./claude-transcript-error";
 import {
   ClaudeTranscriptWorkerBatchError,
   createClaudeTranscriptWorkerPool,
@@ -26,14 +27,6 @@ type Job = { slot: Slot; result: Promise<Outcome> };
 type Frame =
   | { kind: "batch"; byteLength: number; firstLine: number }
   | { kind: "serial"; used: number; start: number; firstLine: number; newline: number };
-const sourceError = (operation: string, path: string, cause: unknown) =>
-  new HostOperationError({
-    operation: `claude.transcript.${operation}`,
-    message: `Cannot ${operation} Claude transcript '${path}': ${errorMessage(cause)}`,
-    cause,
-  });
-const isHostOperationError = (cause: unknown): cause is HostOperationError =>
-  cause instanceof HostOperationError && cause.details === undefined;
 
 export const scanClaudeTranscriptInWorkers = (
   file: FileHandle,
@@ -134,7 +127,7 @@ const scan = (
         if (!outcome.ok) {
           const cause = outcome.cause;
           if (
-            isHostOperationError(cause) &&
+            isPlainHostOperationError(cause) &&
             cause.cause instanceof ClaudeTranscriptWorkerBatchError
           ) {
             const failure = cause.cause;
@@ -144,7 +137,7 @@ const scan = (
             );
           }
           return yield* Effect.fail(
-            isHostOperationError(cause) ? cause : sourceError("parse", path, cause),
+            isPlainHostOperationError(cause) ? cause : sourceError("parse", path, cause),
           );
         }
         const { batch } = outcome;

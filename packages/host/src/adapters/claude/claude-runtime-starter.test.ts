@@ -168,11 +168,6 @@ describe("createClaudeRuntimeStarter", () => {
 
     const handle = await Effect.runPromise(starter.startRuntime(createStartInput()));
 
-    expect(handle.runtime).toMatchObject({
-      kind: "claude",
-      runtimeId: "runtime-claude",
-      runtimeRoute: { type: "host_service", identity: "runtime-claude" },
-    });
     expect(liveSession.calls).toEqual({
       discarded: 0,
       forwarded: 1,

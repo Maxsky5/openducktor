@@ -1,4 +1,4 @@
-import type { McpServerConfig, Query } from "@anthropic-ai/claude-agent-sdk";
+import type { McpServerConfig, McpServerStatus, Query } from "@anthropic-ai/claude-agent-sdk";
 import {
   type AgentAssetMcpConnectionState,
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -165,7 +165,7 @@ export const verifyClaudeSessionMcpOverrides = async (input: {
 };
 
 export const mapClaudeMcpConnectionState = (
-  status: "connected" | "failed" | "needs-auth" | "pending" | "disabled",
+  status: McpServerStatus["status"],
 ): AgentAssetMcpConnectionState => {
   switch (status) {
     case "needs-auth":
@@ -178,11 +178,7 @@ export const mapClaudeMcpConnectionState = (
 };
 
 export const mapClaudeLiveMcpStatuses = (
-  statuses: ReadonlyArray<{
-    name: string;
-    status: "connected" | "failed" | "needs-auth" | "pending" | "disabled";
-    error?: string;
-  }>,
+  statuses: ReadonlyArray<Pick<McpServerStatus, "name" | "status" | "error">>,
 ): Extract<SessionLiveMcpServersResponse, { availability: "live" }> => ({
   availability: "live",
   note: null,

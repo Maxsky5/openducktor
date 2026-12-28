@@ -4,8 +4,7 @@ import { open, type FileHandle } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import { AgentRuntimeQueryError } from "@openducktor/core";
 import { Effect } from "effect";
-import { z } from "zod";
-import { errorMessage, HostOperationError } from "../../effect/host-errors";
+import type { HostOperationError } from "../../effect/host-errors";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
 import {
   createClaudeTranscriptJsonReader,
@@ -14,20 +13,14 @@ import {
 } from "./claude-transcript-json";
 import { scanClaudeTranscriptInWorkers } from "./claude-transcript-parallel-scan";
 import type { ClaudeTranscriptReadMode } from "./claude-transcript-retention";
+import { sourceError } from "./claude-transcript-error";
 import { readBoundedFileBytes } from "../filesystem/bounded-file-read";
+import { hasErrorCode } from "../filesystem/filesystem-error-code";
 
 export const CLAUDE_TRANSCRIPT_MISSING_MESSAGE =
   "The selected Claude session is unavailable. Check its history on the host.";
 
 type ReadFailure = HostOperationError | AgentRuntimeQueryError;
-const fileErrorSchema = z.object({ code: z.string() });
-
-const sourceError = (operation: string, path: string, cause: unknown) =>
-  new HostOperationError({
-    operation: `claude.transcript.${operation}`,
-    message: `Cannot ${operation} Claude transcript '${path}': ${errorMessage(cause)}`,
-    cause,
-  });
 
 const openTranscript = (path: string) =>
   Effect.tryPromise({
@@ -44,12 +37,10 @@ const openTranscript = (path: string) =>
         throw cause;
       }
     },
-    catch: (cause) => {
-      const parsed = fileErrorSchema.safeParse(cause);
-      return parsed.success && parsed.data.code === "ENOENT"
+    catch: (cause) =>
+      hasErrorCode(cause, "ENOENT")
         ? new AgentRuntimeQueryError("request_failed", CLAUDE_TRANSCRIPT_MISSING_MESSAGE)
-        : sourceError("open", path, cause);
-    },
+        : sourceError("open", path, cause),
   });
 
 const fileFingerprint = (stat: BigIntStats): string =>
@@ -308,8 +299,6 @@ export const readClaudeTranscriptSidecar = (path: string): Effect.Effect<string,
     (file) =>
       Effect.tryPromise({
         try: async () => {
-          if ((await file.stat()).size > 64 * 1024)
-            throw new Error("The subagent sidecar must be at most 64 KiB.");
           const bytes = await readBoundedFileBytes(file, 64 * 1024 + 1);
           if (bytes.length > 64 * 1024)
             throw new Error("The subagent sidecar must be at most 64 KiB.");

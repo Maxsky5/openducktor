@@ -38,7 +38,6 @@ export const rewriteSessionPath = (session: ClaudeSessionContext, value: string)
 
 export const normalizeToolInputForSession = (
   session: ClaudeSessionContext,
-  _toolName: string,
   toolInput: ClaudeProtocolObject,
 ): ClaudeProtocolObject => {
   const nextInput = { ...toolInput };

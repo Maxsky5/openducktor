@@ -31,8 +31,6 @@ const createTransportWithRequest = (
   createCodexRuntimeTransport(
     {
       request,
-      listLoadedThreads: () => Effect.die(new Error("Unexpected listLoadedThreads")),
-      listThreads: () => Effect.die(new Error("Unexpected listThreads")),
       respond: () => Effect.die(new Error("Unexpected respond")),
       listThreadTurns: () => Effect.die(new Error("Unexpected listThreadTurns")),
     },
@@ -103,8 +101,6 @@ test("host-native Codex queries preserve paged history diagnostics", async () =>
   const transport = createCodexRuntimeTransport(
     {
       request: () => Effect.die(new Error("Unexpected raw request")),
-      listLoadedThreads: () => Effect.die(new Error("Unexpected listLoadedThreads")),
-      listThreads: () => Effect.die(new Error("Unexpected listThreads")),
       respond: () => Effect.die(new Error("Unexpected respond")),
       listThreadTurns,
     },

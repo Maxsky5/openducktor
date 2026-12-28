@@ -412,7 +412,6 @@ describe("consumeClaudeSession lifecycle", () => {
       }),
     ]);
 
-    sessionStore.sessions.delete(session.externalSessionId);
     openQuery.release();
     await consumePromise;
   });
@@ -462,7 +461,6 @@ describe("consumeClaudeSession lifecycle", () => {
     expect(session.pendingUserTurnCount).toBe(1);
     expect(events.some((event) => event.type === "session_idle")).toBe(false);
 
-    sessionStore.sessions.delete(session.externalSessionId);
     openQuery.release();
     await consumePromise;
   });

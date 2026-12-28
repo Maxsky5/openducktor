@@ -28,7 +28,6 @@ export const handleClaudeToolProgressMessage = ({
     startedAtMs,
     timestamp,
     toolUse: {
-      blockType: "tool_progress",
       callId: message.tool_use_id,
       toolName: message.tool_name,
       metadata: {

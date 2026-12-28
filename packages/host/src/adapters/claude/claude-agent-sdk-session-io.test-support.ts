@@ -142,39 +142,7 @@ const defaultInitializationResponse = (): SDKControlInitializeResponse => ({
   account: {},
 });
 
-type ClaudeQueryControlMethods = Pick<
-  Query,
-  | "accountInfo"
-  | "applyFlagSettings"
-  | "backgroundTasks"
-  | "close"
-  | "getContextUsage"
-  | "initializationResult"
-  | "interrupt"
-  | "mcpServerStatus"
-  | "readFile"
-  | "readMcpResource"
-  | "reconnectMcpServer"
-  | "reinitialize"
-  | "reloadOutputStyles"
-  | "reloadPlugins"
-  | "reloadSkills"
-  | "rewindFiles"
-  | "seedReadState"
-  | "setMaxThinkingTokens"
-  | "setMcpPermissionModeOverride"
-  | "setMcpServers"
-  | "setModel"
-  | "setPermissionMode"
-  | "stopTask"
-  | "streamInput"
-  | "supportedAgents"
-  | "supportedCommands"
-  | "supportedModels"
-  | "toggleMcpServer"
-  | "updateSettings"
-  | "usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET"
->;
+type ClaudeQueryControlMethods = Omit<Query, keyof AsyncGenerator<SDKMessage, void>>;
 
 const unusedQueryControl = async (): Promise<never> => {
   throw new Error("Claude query control is not configured for this test.");

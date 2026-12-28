@@ -200,7 +200,6 @@ export const emitClaudeAgentToolResultSubagentPart = ({
   const taskId = session.subagentTaskIdsByToolUseId.get(toolUseId);
   session.subagentAgentIdsByToolUseId ??= new Map();
   session.subagentAgentIdsByToolUseId.set(toolUseId, agentId);
-  const externalSessionId = claudeSubagentExternalSessionId(session.externalSessionId, agentId);
   const status = resultAgentId ? claudeAgentResultStatus(structuredResult, isError) : "running";
   const executionMode = claudeAgentResultExecutionMode(structuredResult, input);
   if (executionMode === "background" && status === "running") {
@@ -254,7 +253,6 @@ export const emitClaudeAgentToolResultSubagentPart = ({
 
   const details: ClaudeSubagentPartDetails = {
     executionMode,
-    externalSessionId,
     messageId,
     metadata,
   };
@@ -314,7 +312,6 @@ export const emitClaudeTaskStopSubagentPart = ({
     session.subagentTaskIdsByToolUseId,
     session.subagentAgentIdsByToolUseId,
     taskId,
-    undefined,
   );
   if (!toolUseId || isClaudeToolUseRetracted(session, toolUseId)) {
     return;
@@ -397,23 +394,30 @@ export const handleClaudeSubagentSystemMessage = ({
     if (message.prompt) {
       details.prompt = message.prompt;
     }
-    const agentId =
-      (toolUseId ? session.subagentAgentIdsByToolUseId?.get(toolUseId) : undefined) ??
-      message.task_id;
-    emitSubagentPart(emit, session, agentId, toolUseId, "running", timestamp, details);
+    emitSubagentPart(
+      emit,
+      session,
+      launchAgentId ?? message.task_id,
+      toolUseId,
+      "running",
+      timestamp,
+      details,
+    );
     return;
   }
   const knownSubagentToolUseId = resolveClaudeSubagentToolUseId(
     session.subagentTaskIdsByToolUseId,
     session.subagentAgentIdsByToolUseId,
     message.task_id,
-    undefined,
   );
   if (!knownSubagentToolUseId && toolName && !isClaudeAgentToolName(toolName)) {
     shouldSuppressSubagentTask(session, message.task_id, true);
     return;
   }
   const resolvedToolUseId = toolUseId ?? knownSubagentToolUseId;
+  const agentId =
+    (resolvedToolUseId ? session.subagentAgentIdsByToolUseId?.get(resolvedToolUseId) : undefined) ??
+    message.task_id;
   if (message.subtype === "task_progress") {
     if (shouldSuppressSubagentTask(session, message.task_id)) {
       return;
@@ -422,10 +426,6 @@ export const handleClaudeSubagentSystemMessage = ({
     if (message.subagent_type) {
       details.agent = message.subagent_type;
     }
-    const agentId =
-      (resolvedToolUseId
-        ? session.subagentAgentIdsByToolUseId?.get(resolvedToolUseId)
-        : undefined) ?? message.task_id;
     emitSubagentPart(emit, session, agentId, resolvedToolUseId, "running", timestamp, details);
     return;
   }
@@ -443,10 +443,6 @@ export const handleClaudeSubagentSystemMessage = ({
     if (patch.end_time !== undefined) {
       details.endedAtMs = patch.end_time;
     }
-    const agentId =
-      (resolvedToolUseId
-        ? session.subagentAgentIdsByToolUseId?.get(resolvedToolUseId)
-        : undefined) ?? message.task_id;
     emitSubagentPart(
       emit,
       session,
@@ -463,9 +459,6 @@ export const handleClaudeSubagentSystemMessage = ({
     return;
   }
   const result = "result" in message ? message.result : undefined;
-  const agentId =
-    (resolvedToolUseId ? session.subagentAgentIdsByToolUseId?.get(resolvedToolUseId) : undefined) ??
-    message.task_id;
   const details: ClaudeSubagentPartDetails = {
     endedAtMs: timestampMs(timestamp),
   };

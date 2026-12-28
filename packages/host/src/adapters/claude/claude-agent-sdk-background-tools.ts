@@ -383,7 +383,6 @@ const projectTask = (
   const startedAtMs = state.toolStartedAtMsByCallId?.get(task.toolUseId) ?? task.startedAtMs;
   const input = state.toolInputsByCallId.get(task.toolUseId);
   const toolUse: ClaudeDecodedToolUse = {
-    blockType: "tool_use",
     callId: task.toolUseId,
     toolName: tool,
   };

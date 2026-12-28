@@ -27,31 +27,22 @@ import { INIT_TIMEOUT_MS } from "./claude-agent-sdk-utils";
 import { disableLimit } from "./claude-tool-availability";
 import { withTimeout } from "../../infrastructure/with-timeout";
 
+type ClaudeToolCatalogRuntime = {
+  claudeExecutablePath: string;
+  processEnv?: NodeJS.ProcessEnv | undefined;
+  profileArguments?: readonly string[] | undefined;
+  redact?: ((text: string) => string) | undefined;
+  profileLabel?: string | undefined;
+  loginFolder?: string | null | undefined;
+};
+
 /** Global Settings needs its own query so catalog reads do not alter a live session. */
 export const readClaudeToolCatalog = (
   input: ClaudeToolCatalogInput,
-  runtime: {
-    claudeExecutablePath: string;
-    processEnv?: NodeJS.ProcessEnv | undefined;
-    profileArguments?: readonly string[] | undefined;
-    redact?: ((text: string) => string) | undefined;
-    profileLabel?: string | undefined;
-    loginFolder?: string | null | undefined;
-  },
+  runtime: ClaudeToolCatalogRuntime,
 ): Effect.Effect<ClaudeToolCatalog, HostOperationError | HostOperationErrorAggregate> =>
   Effect.tryPromise({
-    try: (signal) =>
-      loadClaudeToolCatalog({
-        ...input,
-        claudeExecutablePath: runtime.claudeExecutablePath,
-        processEnv: runtime.processEnv,
-        profileArguments: runtime.profileArguments,
-        redact: runtime.redact,
-        profileLabel: runtime.profileLabel,
-        loginFolder: runtime.loginFolder,
-        createQuery,
-        signal,
-      }),
+    try: (signal) => loadClaudeToolCatalog({ ...runtime, ...input, createQuery, signal }),
     catch: (cause) =>
       toHostOperationError(
         runtime.redact ? redactError(cause, runtime.redact) : cause,
@@ -64,17 +55,13 @@ export type ClaudeToolCatalogQueryFactory = (input: {
   options: Options;
 }) => Pick<Query, "close" | "initializationResult"> & AsyncIterable<SDKMessage>;
 
-export const loadClaudeToolCatalog = async (input: {
-  runtimeId: string;
-  claudeExecutablePath: string;
-  processEnv?: NodeJS.ProcessEnv | undefined;
-  profileArguments?: readonly string[] | undefined;
-  redact?: ((text: string) => string) | undefined;
-  profileLabel?: string | undefined;
-  loginFolder?: string | null | undefined;
-  createQuery: ClaudeToolCatalogQueryFactory;
-  signal: AbortSignal;
-}): Promise<ClaudeToolCatalog> => {
+export const loadClaudeToolCatalog = async (
+  input: ClaudeToolCatalogRuntime & {
+    runtimeId: string;
+    createQuery: ClaudeToolCatalogQueryFactory;
+    signal: AbortSignal;
+  },
+): Promise<ClaudeToolCatalog> => {
   input.signal.throwIfAborted();
   const queue = new AsyncInputQueue<SDKUserMessage>();
   const abortController = new AbortController();

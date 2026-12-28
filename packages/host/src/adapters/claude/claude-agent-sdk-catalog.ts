@@ -19,7 +19,6 @@ import {
   toClaudeSlashCommandCatalog,
   toClaudeSubagentCatalog,
 } from "./claude-agent-sdk-command-catalog";
-import { formatClaudeAuthErrorMessage, isClaudeAuthenticationError } from "./claude-auth-error";
 import { buildClaudeAgentSdkBaseOptions } from "./claude-agent-sdk-options";
 import { AsyncInputQueue } from "./claude-agent-sdk-queue";
 import { INIT_TIMEOUT_MS } from "./claude-agent-sdk-utils";
@@ -150,18 +149,7 @@ export const loadClaudeRuntimeCatalog = async (
 const formatClaudeCatalogError = (
   cause: unknown,
   launchOptions?: ClaudeCatalogLaunchOptions,
-): Error => {
-  const error = redactError(cause, launchOptions?.redact ?? ((text) => text));
-  if (!isClaudeAuthenticationError(cause)) return error;
-  return new AgentRuntimeQueryError(
-    "request_failed",
-    formatClaudeAuthErrorMessage(
-      launchOptions?.profileLabel ?? "Claude",
-      launchOptions?.loginFolder ?? null,
-      error.message,
-    ),
-  );
-};
+): Error => redactError(cause, launchOptions?.redact ?? ((text) => text));
 
 const openClaudeCatalogSession = async (
   cwd: string,

@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
   type AgentEvent,
@@ -11,7 +11,6 @@ import { AsyncInputQueue } from "./claude-agent-sdk-queue";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
 import { sendClaudeUserMessage } from "./claude-agent-sdk-session-io";
 import {
-  createClaudeQueryFixture,
   createClaudeSession,
   createNonAdmittingClaudeSession,
   messageInput,
@@ -434,10 +433,6 @@ describe("Claude session I/O message delivery", () => {
         runtimeKind: "claude",
         variant: "high",
       },
-      query: createClaudeQueryFixture({
-        applyFlagSettings: mock(async () => {}),
-        setModel: mock(async (_model?: string) => {}),
-      }),
       queue,
     });
 

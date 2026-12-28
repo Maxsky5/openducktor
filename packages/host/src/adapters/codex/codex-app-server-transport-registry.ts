@@ -20,11 +20,6 @@ import type {
 import type { CodexAppServerClientRequest } from "../../ports/codex-app-server-protocol";
 import { CodexSessionHistoryError } from "../../ports/codex-session-history-error";
 import type { CodexSessionHistoryPort } from "../../ports/codex-session-history-port";
-import {
-  parseLoadedThreadListResponse,
-  parseThreadListResponse,
-  parseThreadTurnsListResponse,
-} from "./codex-app-server-response-parsers";
 import type { CodexAppServerTransportError } from "./codex-app-server-transport-types";
 
 type CodexAppServerTransportRegistryError =
@@ -104,42 +99,6 @@ export const createCodexAppServerTransportRegistry = (): CodexAppServerTransport
     request(input, onResponse) {
       return requestJson(input, onResponse);
     },
-    listLoadedThreads({ runtimeId, cursor, limit }) {
-      return Effect.gen(function* () {
-        const payload = yield* requestJson({
-          runtimeId,
-          method: "thread/loaded/list",
-          params: { cursor, limit },
-        });
-        return yield* Effect.try({
-          try: () => parseLoadedThreadListResponse(payload),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-              details: { method: "thread/loaded/list", runtimeId },
-            }),
-        });
-      });
-    },
-    listThreads({ runtimeId, cursor, limit }) {
-      return Effect.gen(function* () {
-        const payload = yield* requestJson({
-          runtimeId,
-          method: "thread/list",
-          params: { cursor, limit },
-        });
-        return yield* Effect.try({
-          try: () => parseThreadListResponse(payload),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-              details: { method: "thread/list", runtimeId },
-            }),
-        });
-      });
-    },
     listThreadTurns({ runtimeId, threadId, cursor, limit, sortDirection, itemsView }) {
       const method = "thread/turns/list";
       const toFailure = (
@@ -171,12 +130,11 @@ export const createCodexAppServerTransportRegistry = (): CodexAppServerTransport
         method,
         params: { threadId, cursor, limit, sortDirection, itemsView },
       }).pipe(
-        Effect.mapError((cause) => toFailure("request_failed", cause)),
-        Effect.flatMap((payload) =>
-          Effect.try({
-            try: () => parseThreadTurnsListResponse(payload),
-            catch: (cause) => toFailure("invalid_runtime_response", cause),
-          }),
+        Effect.mapError((cause) =>
+          toFailure(
+            cause instanceof HostValidationError ? "invalid_runtime_response" : "request_failed",
+            cause,
+          ),
         ),
       );
     },

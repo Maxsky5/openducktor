@@ -23,10 +23,7 @@ describe("Claude session I/O model changes", () => {
         runtimeKind: "claude",
         variant: "high",
       },
-      query: createClaudeQueryFixture({
-        applyFlagSettings,
-        setModel: mock(async (_model?: string) => {}),
-      }),
+      query: createClaudeQueryFixture({ applyFlagSettings }),
     });
 
     await applyClaudeSessionModel(session, {

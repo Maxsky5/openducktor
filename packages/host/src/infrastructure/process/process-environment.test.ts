@@ -14,6 +14,7 @@ import {
   createLoadTimeFixtureFolder,
   writeCheckedExecutable,
 } from "../../test-support/checked-executable";
+import { waitFor } from "../../test-support/wait-for";
 import { processIsAlive } from "./process-tree";
 
 const testIfPosixShellIsAvailable = process.platform === "win32" ? test.skip : test;
@@ -32,19 +33,6 @@ const bashPath = executablePath(["/bin/bash", "/usr/bin/bash"]);
 const cshPath = executablePath(["/bin/tcsh", "/bin/csh", "/usr/bin/tcsh", "/usr/bin/csh"]);
 const testIfBashIsAvailable = bashPath ? test : test.skip;
 const testIfCshIsAvailable = cshPath ? test : test.skip;
-
-const waitFor = async (
-  check: () => boolean,
-  { description = "the process to stop", timeoutMs = 1_000 } = {},
-): Promise<void> => {
-  const startedAt = Date.now();
-  while (!check()) {
-    if (Date.now() - startedAt > timeoutMs) {
-      throw new Error(`Timed out waiting for ${description}.`);
-    }
-    await Bun.sleep(10);
-  }
-};
 
 const processHasStopped = (pid: number): boolean => {
   if (!processIsAlive(pid)) {
@@ -501,7 +489,7 @@ describe("createProcessEnvironment", () => {
           shell: shellPath,
         });
         expect(resolution.environment.PATH).toBeUndefined();
-        await waitFor(() => processHasStopped(stoppedPid));
+        await waitFor(() => processHasStopped(stoppedPid), { description: "the process to stop" });
       } finally {
         stopChild(childPid);
         await rm(root, { force: true, recursive: true });
@@ -574,7 +562,7 @@ describe("createProcessEnvironment", () => {
       });
       expect(resolution.error?.message).toContain("wait for input");
       expect(resolution.environment.PATH).toBeUndefined();
-      await waitFor(() => processHasStopped(stoppedPid));
+      await waitFor(() => processHasStopped(stoppedPid), { description: "the process to stop" });
     } finally {
       stopChild(childPid);
       await rm(root, { force: true, recursive: true });
@@ -605,7 +593,7 @@ describe("createProcessEnvironment", () => {
 
         expect(resolution.error).toBeNull();
         expect(resolution.environment.PATH?.split(":")[0]).toBe("/fixture/background");
-        await waitFor(() => processHasStopped(stoppedPid));
+        await waitFor(() => processHasStopped(stoppedPid), { description: "the process to stop" });
       } finally {
         stopChild(childPid);
         await rm(root, { force: true, recursive: true });

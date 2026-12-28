@@ -82,8 +82,8 @@ import {
 } from "./claude-agent-sdk-service-continuation";
 import { parseClaudeTranscriptTarget } from "./claude-agent-sdk-subagent-transcripts";
 import { loadClaudeTodos } from "./claude-agent-sdk-todos";
+import type { ClaudeAgentSdkService } from "../../application/runtimes/claude-agent-sdk-service";
 import type {
-  ClaudeAgentSdkService,
   ClaudeLiveEvent,
   ClaudeSessionContext,
   ClaudeSessionInput,

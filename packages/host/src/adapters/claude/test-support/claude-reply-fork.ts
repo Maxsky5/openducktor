@@ -337,7 +337,7 @@ const forkChild = async () => {
       ),
       /belongs to another working directory/,
     );
-    assert.equal(store.sessions.size, 2);
+    assert.equal([...store.values()].length, 2);
     assert.equal((await readdir(project)).filter((file) => file.endsWith(".jsonl")).length, 2);
 
     const snapshotStore = createClaudeAgentSdkSessionStore();

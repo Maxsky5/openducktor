@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { loadClaudeHistory } from "./claude-agent-sdk-history-loader";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
+import { createClaudeTranscriptReader } from "./claude-transcript-reader";
 
 const cases: Array<{
   name: string;
@@ -263,7 +264,7 @@ test.each(cases)("restores saved subagent state for $name", async (scenario) => 
         },
         () => timestamp,
         undefined,
-        { processEnv: { CLAUDE_CONFIG_DIR: config } },
+        { reader: createClaudeTranscriptReader({ processEnv: { CLAUDE_CONFIG_DIR: config } }) },
       ),
     );
     if (scenario.expected === "read-error") {
@@ -389,7 +390,9 @@ test.each(["Agent", "Task"])(
         runtimeKind: "claude" as const,
         runtimePolicy: { kind: "claude" as const },
       };
-      const options = { processEnv: { CLAUDE_CONFIG_DIR: config } };
+      const options = {
+        reader: createClaudeTranscriptReader({ processEnv: { CLAUDE_CONFIG_DIR: config } }),
+      };
       const history = await Effect.runPromise(
         loadClaudeHistory(input, () => timestamp, undefined, options),
       );

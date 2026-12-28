@@ -26,10 +26,12 @@ import {
   HostValidationError,
   toHostOperationError,
 } from "../../effect/host-errors";
-import { createRuntimeLaunch } from "../../infrastructure/process/runtime-launch";
+import {
+  createRuntimeLaunch,
+  runtimeSpawnOptions,
+} from "../../infrastructure/process/runtime-launch";
 import { resolveOpenCodeNpmShim } from "./opencode-npm-shim";
 import {
-  shouldStartDetachedProcessGroup,
   terminateProcessTree,
   waitForChildProcessClose,
   type ProcessTreePlatform,
@@ -141,14 +143,11 @@ export const acquireOpenCodeStandalone = (
         platform,
         resolveOpenCodeNpmShim,
       );
-      const child = (input.spawnProcess ?? spawn)(launch.command, launch.args, {
-        cwd: input.workingDirectory,
-        detached: shouldStartDetachedProcessGroup(platform),
-        env: launch.env,
-        stdio: ["pipe", "pipe", "pipe"],
-        windowsHide: launch.windowsHide,
-        windowsVerbatimArguments: launch.windowsVerbatimArguments,
-      });
+      const child = (input.spawnProcess ?? spawn)(
+        launch.command,
+        launch.args,
+        runtimeSpawnOptions(launch, input.workingDirectory, platform),
+      );
       let closed = false;
       let description: string | null = null;
       let stderr = "";

@@ -1,4 +1,5 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { AgentSessionContextUsage } from "@openducktor/contracts";
 import type { LoadAgentSessionHistoryInput } from "@openducktor/core";
 import { Effect } from "effect";
 import { redactError } from "../../domain/runtimes/secret-redaction";
@@ -13,7 +14,6 @@ import type {
   CreateClaudeAgentSdkServiceInput,
 } from "./claude-agent-sdk-types";
 import { parseClaudeTranscriptTarget } from "./claude-agent-sdk-subagent-transcripts";
-import { contextUsageFromClaudeControlResponse } from "./claude-agent-sdk-usage";
 import { fromPromise } from "./claude-agent-sdk-utils";
 import { withTimeout } from "../../infrastructure/with-timeout";
 
@@ -67,6 +67,8 @@ const isMeasuredContextUsage = ({
   return measuredTokens >= FIXED_CONTENT_ESTIMATE_MARGIN * estimatedFixedTokens;
 };
 
+const isPositiveNumber = (value: number): boolean => Number.isFinite(value) && value > 0;
+
 /**
  * Reads the context usage of a session. Full detail sends a token count request for each tool,
  * agent, and memory file, so the read uses it only when a summary has no exact total. A caller
@@ -77,7 +79,7 @@ export const readClaudeContextUsageFromQuery = async (
     getContextUsage(options?: { detail: "summary" }): Promise<ClaudeContextUsageResponse>;
   },
   detail?: "summary",
-): Promise<{ usedTokens: number; maxTokens: number } | null> => {
+): Promise<AgentSessionContextUsage | null> => {
   const read = (response: Promise<ClaudeContextUsageResponse>) =>
     withTimeout(
       response,
@@ -85,18 +87,13 @@ export const readClaudeContextUsageFromQuery = async (
       "Claude Agent SDK context usage read timed out.",
     );
   const summary = await read(sdkQuery.getContextUsage({ detail: "summary" }));
-  const contextUsage = contextUsageFromClaudeControlResponse(
+  const { totalTokens, maxTokens } =
     detail === "summary" || isMeasuredContextUsage(summary)
       ? summary
-      : await read(sdkQuery.getContextUsage()),
-  );
-  if (contextUsage.usedTokens === undefined || contextUsage.maxTokens === undefined) {
-    return null;
-  }
-  return {
-    usedTokens: contextUsage.usedTokens,
-    maxTokens: contextUsage.maxTokens,
-  };
+      : await read(sdkQuery.getContextUsage());
+  return isPositiveNumber(totalTokens) && isPositiveNumber(maxTokens)
+    ? { totalTokens, contextWindow: maxTokens }
+    : null;
 };
 
 const emitContextRefreshError = ({
@@ -136,8 +133,7 @@ const refreshClaudeLiveContextUsage = async ({
     type: "session_context_updated",
     externalSessionId: session.externalSessionId,
     timestamp,
-    totalTokens: contextUsage.usedTokens,
-    contextWindow: contextUsage.maxTokens,
+    ...contextUsage,
   });
 };
 
@@ -249,8 +245,7 @@ export const loadClaudeSessionContextUsage = ({
             runtimeId: session.runtimeId,
           });
         }
-        const usage = await readClaudeContextUsageFromQuery(session.query, input.contextDetail);
-        return usage ? { totalTokens: usage.usedTokens, contextWindow: usage.maxTokens } : null;
+        return readClaudeContextUsageFromQuery(session.query, input.contextDetail);
       });
     }
     return yield* fromPromise("claudeRuntime.loadSessionContextUsage", () =>

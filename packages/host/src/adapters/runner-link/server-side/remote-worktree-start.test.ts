@@ -11,6 +11,7 @@ import type { MachineGitPort } from "../../../ports/git-port";
 import type { TaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
+import { waitFor } from "../../../test-support/wait-for";
 import { admitProcessStarts } from "../../../test-support/runner-link-stubs";
 import { createRunnerStoreTestPorts } from "../../../test-support/runner-store-test-doubles";
 import {
@@ -84,11 +85,6 @@ const checkoutGit = (overrides: Partial<MachineGitPort> = {}): Partial<MachineGi
   isRegisteredWorktree: () => Effect.succeed(true),
   ...overrides,
 });
-
-const waitFor = async (ready: () => boolean): Promise<void> => {
-  for (let attempt = 0; attempt < 200 && !ready(); attempt += 1) await Bun.sleep(5);
-  expect(ready()).toBe(true);
-};
 
 const startupRecorder = () => {
   const snapshots: StartupOperationSnapshot[] = [];

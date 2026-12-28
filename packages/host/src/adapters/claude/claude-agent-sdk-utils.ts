@@ -16,6 +16,7 @@ import {
 } from "@openducktor/core";
 import { Effect } from "effect";
 import { z } from "zod";
+import type { ClaudeAgentSdkServiceError } from "../../application/runtimes/claude-agent-sdk-service";
 import {
   HostOperationError,
   HostValidationError,
@@ -23,11 +24,7 @@ import {
 } from "../../effect/host-errors";
 import { toAgentSessionSendError } from "../../ports/agent-session-send-error";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
-import type {
-  ClaudeAgentSdkServiceError,
-  ClaudeSessionContext,
-  ClaudeSessionInput,
-} from "./claude-agent-sdk-types";
+import type { ClaudeSessionContext, ClaudeSessionInput } from "./claude-agent-sdk-types";
 
 type ClaudeAssistantSdkMessage = Extract<SDKMessage, { type: "assistant" }>["message"];
 type ClaudeAssistantContentBlock = ClaudeAssistantSdkMessage["content"][number];
@@ -96,13 +93,11 @@ export const readStringProp = (
     : readText(Object.getOwnPropertyDescriptor(value, key)?.value);
 };
 
-export const claudeSessionScope = (input: ClaudeSessionInput) => input.sessionScope;
-
 export const claudeWorkflowScope = (
   input: ClaudeSessionInput,
 ): AgentSessionWorkflowScope | null => {
-  const scope = claudeSessionScope(input);
-  return scope?.kind === "workflow" ? scope : null;
+  const scope = input.sessionScope;
+  return scope.kind === "workflow" ? scope : null;
 };
 
 export const claudeWorkflowRole = (input: ClaudeSessionInput): AgentRole | null =>
@@ -136,7 +131,6 @@ export const permissionRequestTypeForTool = (
 
 export const mutationForTool = (
   toolName: string,
-  _input?: Parameters<CanUseTool>[1],
 ): NonNullable<AgentPendingApprovalRequest["mutation"]> => {
   if (/bash|shell/iu.test(toolName)) {
     return "unknown";

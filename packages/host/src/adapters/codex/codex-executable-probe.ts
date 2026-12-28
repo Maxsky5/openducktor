@@ -1,19 +1,19 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { Cause, Effect, Exit } from "effect";
+import { Effect } from "effect";
 import {
   HostOperationError,
   type HostOperationErrorAggregate,
   HostValidationError,
   toHostOperationError,
 } from "../../effect/host-errors";
-import { createRuntimeLaunch } from "../../infrastructure/process/runtime-launch";
+import {
+  createRuntimeLaunch,
+  runtimeSpawnOptions,
+} from "../../infrastructure/process/runtime-launch";
 import { resolveCodexNpmShim } from "./codex-npm-shim";
 import {
-  type ProcessTreePlatform,
-  type ProcessTreeTerminator,
-  shouldStartDetachedProcessGroup,
   terminateProcessTree,
   waitForChildProcessClose,
 } from "../../infrastructure/process/process-tree";
@@ -29,6 +29,7 @@ import {
   runtimeExecutableStartError,
 } from "../runtimes/runtime-executable-guidance";
 import { useRuntimeProbeResource } from "../runtimes/runtime-executable-probe-lifecycle";
+import { initializeCodexAppServer } from "./codex-app-server-initialize";
 import { createCodexAppServerTransport } from "./codex-app-server-transport";
 import type {
   CodexAppServerChildTransport,
@@ -37,13 +38,8 @@ import type {
 import type { CodexChildProcess } from "./codex-runtime-cleanup";
 import { trackManagedProcess } from "../../infrastructure/process/managed-processes";
 
-const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
-const DEFAULT_STOP_TIMEOUT_MS = 3_000;
-
-type CodexProbeTransport = Pick<
-  CodexAppServerChildTransport,
-  "close" | "notify" | "rejectPendingRequestsForShutdown" | "request"
->;
+const REQUEST_TIMEOUT_MS = 10_000;
+const STOP_TIMEOUT_MS = 3_000;
 
 const CODEX_GUIDANCE: RuntimeExecutableGuidance = {
   kind: "codex",
@@ -60,28 +56,11 @@ const codexFailureDetail = (cause: CodexTransportBaseError): string => {
 };
 
 export const verifyCodexAppServerProtocol = (
-  transport: CodexProbeTransport,
+  transport: Pick<CodexAppServerChildTransport, "notify" | "request">,
   clientVersion: string,
   executablePath: string,
 ): Effect.Effect<void, RuntimeExecutableProbeError> =>
-  Effect.gen(function* () {
-    yield* transport.request({
-      method: "initialize",
-      params: {
-        clientInfo: {
-          name: "openducktor",
-          title: "OpenDucktor",
-          version: clientVersion,
-        },
-        capabilities: {
-          experimentalApi: true,
-          requestAttestation: false,
-          optOutNotificationMethods: [],
-        },
-      },
-    });
-    yield* transport.notify({ method: "initialized" });
-  }).pipe(
+  initializeCodexAppServer(transport, clientVersion).pipe(
     Effect.mapError((cause) =>
       cause instanceof HostValidationError
         ? new RuntimeExecutableIncompatibleError({
@@ -106,59 +85,42 @@ const cleanupCodexProbe = ({
   child,
   closed,
   pid,
-  processTreeTerminator,
-  stopTimeoutMs,
   transport,
 }: {
   child: CodexChildProcess;
   closed: () => boolean;
   pid: number;
-  processTreeTerminator: ProcessTreeTerminator;
-  stopTimeoutMs: number;
-  transport: CodexProbeTransport;
+  transport: Pick<CodexAppServerChildTransport, "close" | "rejectPendingRequestsForShutdown">;
 }): Effect.Effect<void, HostOperationErrorAggregate> =>
-  Effect.gen(function* () {
-    const pendingExit = yield* Effect.exit(transport.rejectPendingRequestsForShutdown());
-    const processExit = yield* Effect.exit(
-      processTreeTerminator({
+  transport.rejectPendingRequestsForShutdown().pipe(
+    Effect.andThen(
+      terminateProcessTree({
         pid,
         label: "Codex executable probe",
         isClosed: closed,
         waitForExit: (timeoutMs) => waitForChildProcessClose(child, closed, timeoutMs),
-        stopTimeoutMs,
+        stopTimeoutMs: STOP_TIMEOUT_MS,
       }),
-    );
-    const transportExit = yield* Effect.exit(transport.close());
-    const failures = [pendingExit, processExit, transportExit]
-      .filter(Exit.isFailure)
-      .map((exit) => Cause.pretty(exit.cause));
-    if (failures.length > 0) {
-      return yield* Effect.fail(
+    ),
+    Effect.mapError(
+      (cause) =>
         new HostOperationError({
           operation: "codexExecutableProbe.cleanup",
-          message: failures.join("\n"),
+          message: cause.message,
           details: { pid },
         }),
-      );
-    }
-  });
+    ),
+    Effect.ensuring(transport.close()),
+  );
 
 export type CreateCodexExecutableProbeInput = {
   clientVersion?: string;
   readEnv?: () => NodeJS.ProcessEnv;
-  requestTimeoutMs?: number;
-  stopTimeoutMs?: number;
-  platform?: ProcessTreePlatform;
-  processTreeTerminator?: ProcessTreeTerminator;
 };
 
 export const createCodexExecutableProbe = ({
   clientVersion = "0.0.0",
   readEnv = () => process.env,
-  requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
-  stopTimeoutMs = DEFAULT_STOP_TIMEOUT_MS,
-  platform = process.platform,
-  processTreeTerminator = terminateProcessTree,
 }: CreateCodexExecutableProbeInput = {}): RuntimeExecutableProbePort => ({
   probeExecutable(executablePath, launch) {
     return useRuntimeProbeResource({
@@ -169,7 +131,7 @@ export const createCodexExecutableProbe = ({
               executablePath,
               ["app-server", ...(launch?.arguments ?? [])],
               launch?.env ?? readEnv(),
-              platform,
+              process.platform,
               resolveCodexNpmShim,
             ),
           catch: (cause) =>
@@ -177,14 +139,7 @@ export const createCodexExecutableProbe = ({
         });
         const child = yield* Effect.try({
           try: (): CodexChildProcess =>
-            spawn(command.command, command.args, {
-              cwd: homedir(),
-              detached: shouldStartDetachedProcessGroup(platform),
-              env: command.env,
-              stdio: ["pipe", "pipe", "pipe"],
-              windowsHide: command.windowsHide,
-              windowsVerbatimArguments: command.windowsVerbatimArguments,
-            }),
+            spawn(command.command, command.args, runtimeSpawnOptions(command, homedir())),
           catch: (cause) =>
             toHostOperationError(cause, "codexExecutableProbe.spawn", { executablePath }),
         });
@@ -208,7 +163,7 @@ export const createCodexExecutableProbe = ({
         const transport = createCodexAppServerTransport(
           `executable-probe-${randomUUID()}`,
           child,
-          requestTimeoutMs,
+          REQUEST_TIMEOUT_MS,
           () => undefined,
         );
         child.off("error", handleEarlySpawnError);
@@ -217,14 +172,7 @@ export const createCodexExecutableProbe = ({
       probe: ({ transport }) =>
         verifyCodexAppServerProtocol(transport, clientVersion, executablePath),
       release: ({ child, closed, pid, transport }) =>
-        cleanupCodexProbe({
-          child,
-          closed,
-          pid,
-          processTreeTerminator,
-          stopTimeoutMs,
-          transport,
-        }),
+        cleanupCodexProbe({ child, closed, pid, transport }),
       cleanupOperation: "codexExecutableProbe.cleanup",
     });
   },

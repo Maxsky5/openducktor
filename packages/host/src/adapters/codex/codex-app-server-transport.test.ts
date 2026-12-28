@@ -197,30 +197,6 @@ describe("createCodexAppServerTransport", () => {
     await Effect.runPromise(transport.close());
   });
 
-  test("accepts thread settings update notifications from Codex app-server", async () => {
-    const child = createChild();
-    const emitted: unknown[] = [];
-    const transport = createCodexAppServerTransport("runtime-1", child, 1_000, (event) =>
-      emitted.push(event),
-    );
-    const notification = {
-      method: "thread/settings/updated",
-      params: {
-        threadId: "thread-1",
-        settings: {
-          model: "gpt-5",
-        },
-      },
-    } satisfies CodexAppServerProtocolMessage;
-
-    child.stdout.write(`${JSON.stringify(notification)}\n`);
-    await waitForStreamEvents();
-
-    expect(emitted).toEqual([notificationEvent(notification)]);
-
-    await Effect.runPromise(transport.close());
-  });
-
   test("keeps the transport usable after model safety buffering and unknown notifications", async () => {
     const child = createChild();
     const emitted: unknown[] = [];

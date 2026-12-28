@@ -16,6 +16,7 @@ import {
   claudeSessionMessageFixture,
 } from "./claude-agent-sdk-test-messages";
 import { handleClaudeUserToolResultMessage } from "./claude-agent-sdk-tool-results";
+import { modelSelection } from "./claude-agent-sdk-utils";
 
 const timestamp = "2026-06-25T20:00:00.000Z";
 const resultTimestamp = "2026-06-25T20:00:02.000Z";
@@ -97,11 +98,6 @@ describe("Claude live and hydrated transcript parity", () => {
     });
     const liveEvents: AgentEvent[] = [];
     const liveSession = createEventTestSession();
-    const modelSelection = (model: string) => ({
-      providerId: "claude",
-      modelId: model,
-      runtimeKind: "claude" as const,
-    });
     const emit = (event: AgentEvent) => liveEvents.push(event);
 
     for (const message of [
@@ -239,11 +235,7 @@ describe("Claude live and hydrated transcript parity", () => {
     handleClaudeSdkMessage({
       emit: (event) => liveEvents.push(event),
       message: draftMessage,
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
+      modelSelection,
       session: createEventTestSession(),
       timestamp,
     });
@@ -289,11 +281,6 @@ describe("Claude live and hydrated transcript parity", () => {
     const liveSession = createEventTestSession();
     liveSession.subagentTaskIdsByToolUseId.set("agent-tool", "agent-task");
     const emit = (event: AgentEvent) => liveEvents.push(event);
-    const modelSelection = (model: string) => ({
-      providerId: "claude",
-      modelId: model,
-      runtimeKind: "claude" as const,
-    });
 
     for (const message of [
       claudeSdkMessageFixture({
@@ -369,11 +356,7 @@ describe("Claude live and hydrated transcript parity", () => {
       handleClaudeSdkMessage({
         emit: (event) => liveEvents.push(event),
         message,
-        modelSelection: (model) => ({
-          providerId: "claude",
-          modelId: model,
-          runtimeKind: "claude",
-        }),
+        modelSelection,
         session: liveSession,
         timestamp,
       });
@@ -408,11 +391,6 @@ describe("Claude live and hydrated transcript parity", () => {
     liveSession.acceptedUserMessages.push(claudeAcceptedUserMessageFixture());
     liveSession.pendingUserTurnCount = 1;
     const emit = (event: AgentEvent) => liveEvents.push(event);
-    const modelSelection = (model: string) => ({
-      providerId: "claude",
-      modelId: model,
-      runtimeKind: "claude" as const,
-    });
 
     handleClaudeSdkMessage({
       emit,
@@ -423,21 +401,7 @@ describe("Claude live and hydrated transcript parity", () => {
         parent_tool_use_id: null,
         event: {
           type: "message_start",
-          message: {
-            id: responseId,
-            type: "message",
-            role: "assistant",
-            model: "claude-sonnet-4-6",
-            content: [],
-            stop_reason: null,
-            stop_sequence: null,
-            usage: {
-              input_tokens: 0,
-              output_tokens: 0,
-              cache_creation_input_tokens: 0,
-              cache_read_input_tokens: 0,
-            },
-          },
+          message: { id: responseId, model: "claude-sonnet-4-6" },
         },
       }),
       modelSelection,
@@ -541,11 +505,6 @@ describe("Claude live and hydrated transcript parity", () => {
     const liveSession = createEventTestSession();
     liveSession.subagentTaskIdsByToolUseId.set(parentToolUseId, "agent-task");
     const emit = (event: AgentEvent) => liveEvents.push(event);
-    const modelSelection = (model: string) => ({
-      providerId: "claude",
-      modelId: model,
-      runtimeKind: "claude" as const,
-    });
 
     for (const message of [
       claudeSdkMessageFixture({
@@ -655,11 +614,6 @@ describe("Claude live and hydrated transcript parity", () => {
     const liveEvents: AgentEvent[] = [];
     const liveSession = createEventTestSession();
     const emit = (event: AgentEvent) => liveEvents.push(event);
-    const modelSelection = (model: string) => ({
-      providerId: "claude",
-      modelId: model,
-      runtimeKind: "claude" as const,
-    });
 
     handleClaudeSdkMessage({
       emit,
@@ -728,11 +682,6 @@ describe("Claude live and hydrated transcript parity", () => {
     liveSession.acceptedUserMessages.push(claudeAcceptedUserMessageFixture());
     liveSession.pendingUserTurnCount = 1;
     const emit = (event: AgentEvent) => liveEvents.push(event);
-    const modelSelection = (model: string) => ({
-      providerId: "claude",
-      modelId: model,
-      runtimeKind: "claude" as const,
-    });
 
     handleClaudeSdkMessage({
       emit,
@@ -743,21 +692,7 @@ describe("Claude live and hydrated transcript parity", () => {
         parent_tool_use_id: null,
         event: {
           type: "message_start",
-          message: {
-            id: responseId,
-            type: "message",
-            role: "assistant",
-            model: "claude-sonnet-4-6",
-            content: [],
-            stop_reason: null,
-            stop_sequence: null,
-            usage: {
-              input_tokens: 0,
-              output_tokens: 0,
-              cache_creation_input_tokens: 0,
-              cache_read_input_tokens: 0,
-            },
-          },
+          message: { id: responseId, model: "claude-sonnet-4-6" },
         },
       }),
       modelSelection,
@@ -909,22 +844,14 @@ describe("Claude live and hydrated transcript parity", () => {
           delta: { type: "text_delta", text: "Final answer" },
         },
       }),
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
+      modelSelection,
       session: liveSession,
       timestamp,
     });
     handleClaudeSdkMessage({
       emit: (event) => liveEvents.push(event),
       message: sdkMessage,
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
+      modelSelection,
       session: liveSession,
       timestamp,
     });
@@ -970,11 +897,7 @@ describe("Claude live and hydrated transcript parity", () => {
     handleClaudeSdkMessage({
       emit: (event) => liveEvents.push(event),
       message: sdkMessage,
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
+      modelSelection,
       session: liveSession,
       timestamp,
     });
@@ -1300,11 +1223,6 @@ describe("Claude live and hydrated transcript parity", () => {
     const liveEvents: AgentEvent[] = [];
     const liveSession = createEventTestSession();
     const emit = (event: AgentEvent) => liveEvents.push(event);
-    const modelSelection = (model: string) => ({
-      providerId: "claude",
-      modelId: model,
-      runtimeKind: "claude" as const,
-    });
 
     handleClaudeSdkMessage({
       emit,
@@ -1394,11 +1312,6 @@ describe("Claude live and hydrated transcript parity", () => {
     const liveEvents: AgentEvent[] = [];
     const liveSession = createEventTestSession();
     const emit = (event: AgentEvent) => liveEvents.push(event);
-    const modelSelection = (model: string) => ({
-      providerId: "claude",
-      modelId: model,
-      runtimeKind: "claude" as const,
-    });
 
     for (const [message, eventTimestamp] of [
       [toolUseMessage, timestamp],
@@ -1489,11 +1402,6 @@ describe("Claude live and hydrated transcript parity", () => {
     const liveEvents: AgentEvent[] = [];
     const liveSession = createEventTestSession();
     const emit = (event: AgentEvent) => liveEvents.push(event);
-    const modelSelection = (model: string) => ({
-      providerId: "claude",
-      modelId: model,
-      runtimeKind: "claude" as const,
-    });
 
     handleClaudeSdkMessage({
       emit,
@@ -1560,11 +1468,6 @@ describe("Claude live and hydrated transcript parity", () => {
     liveSession.acceptedUserMessages.push(claudeAcceptedUserMessageFixture());
     liveSession.pendingUserTurnCount = 1;
     const emit = (event: AgentEvent) => liveEvents.push(event);
-    const modelSelection = (model: string) => ({
-      providerId: "claude",
-      modelId: model,
-      runtimeKind: "claude" as const,
-    });
 
     handleClaudeSdkMessage({
       emit,
@@ -1651,11 +1554,6 @@ describe("Claude live and hydrated transcript parity", () => {
     const liveEvents: AgentEvent[] = [];
     const liveSession = createEventTestSession();
     const emit = (event: AgentEvent) => liveEvents.push(event);
-    const modelSelection = (model: string) => ({
-      providerId: "claude",
-      modelId: model,
-      runtimeKind: "claude" as const,
-    });
 
     handleClaudeSdkMessage({
       emit,

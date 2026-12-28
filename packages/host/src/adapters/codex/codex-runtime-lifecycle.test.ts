@@ -3,17 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
-import { terminateProcessTree } from "../../infrastructure/process/process-tree";
-import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
+import { processIsAlive, terminateProcessTree } from "../../infrastructure/process/process-tree";
 import type { RuntimeHandle } from "../../ports/runtime-registry-port";
 import { removeTestDirectory } from "../../test-support/temp-directory";
+import { waitFor } from "../../test-support/wait-for";
 import { createCodexAppServerTransportRegistry as createTransportRegistry } from "./codex-app-server-transport-registry";
 import {
   codexStartInput,
   createStarter,
-  processIsAlive,
   stubTools,
-  waitFor,
   writeCodex,
   PROCESS_TEST_TIMEOUT_MS,
   PROCESS_WAIT_MS,
@@ -72,7 +70,7 @@ describe("Codex runtime lifecycle", () => {
         // The OS reaps the process tree asynchronously after the exit report.
         await waitFor(
           () => !processIsAlive(pid) && childPids.every((child) => !processIsAlive(child)),
-          PROCESS_WAIT_MS,
+          { timeoutMs: PROCESS_WAIT_MS },
         );
         const replacement = await start();
         if (checkOrphanCleanup) {
@@ -93,7 +91,9 @@ describe("Codex runtime lifecycle", () => {
         ).toEqual({ data: [], nextCursor: null });
         await Effect.runPromise(replacement.stop());
         // The OS reaps the stopped process tree asynchronously.
-        await waitFor(() => childPids.every((child) => !processIsAlive(child)), PROCESS_WAIT_MS);
+        await waitFor(() => childPids.every((child) => !processIsAlive(child)), {
+          timeoutMs: PROCESS_WAIT_MS,
+        });
         expect(exits).toHaveLength(1);
       } finally {
         for (const handle of handles) await Effect.runPromise(handle.stop().pipe(Effect.ignore));
@@ -140,10 +140,6 @@ describe("Codex runtime lifecycle", () => {
                 releaseCount += 1;
                 return [];
               }),
-            createRuntimeRegistration: (binding) =>
-              new AgentSessionLiveRegistration(binding, (mutation) =>
-                mutation.pipe(Effect.map((result) => result.value)),
-              ),
           },
           processTreeTerminator: (input) =>
             Effect.gen(function* () {
@@ -164,7 +160,7 @@ describe("Codex runtime lifecycle", () => {
         );
         const pid = Number(await readFile(runtimePidPath, "utf8"));
         await writeFile(fatalMessagePath, line);
-        await waitFor(() => cleanupCount === 1, PROCESS_WAIT_MS);
+        await waitFor(() => cleanupCount === 1, { timeoutMs: PROCESS_WAIT_MS });
         expect(processIsAlive(pid)).toBe(true);
         expect(releaseCount).toBe(1);
         expect(cleanupCount).toBe(1);
@@ -181,7 +177,7 @@ describe("Codex runtime lifecycle", () => {
         expect(exits[0]).toContain(message);
         allowCleanup();
         const [firstResult, secondResult] = await Promise.all([firstStop, secondStop]);
-        await waitFor(() => !processIsAlive(pid), PROCESS_WAIT_MS);
+        await waitFor(() => !processIsAlive(pid), { timeoutMs: PROCESS_WAIT_MS });
         if (cleanupFails) {
           if (firstResult._tag !== "Failure" || secondResult._tag !== "Failure") {
             throw new Error("Both stop callers must receive the cleanup failure.");
@@ -189,7 +185,7 @@ describe("Codex runtime lifecycle", () => {
           expect(firstResult.failure).toEqual(secondResult.failure);
           expect(firstResult.failure.message).toContain("cleanup failed after child close");
           // A failed cleanup is reported with its cause.
-          await waitFor(() => cleanupFailures.length === 1, PROCESS_WAIT_MS);
+          await waitFor(() => cleanupFailures.length === 1, { timeoutMs: PROCESS_WAIT_MS });
           expect(cleanupFailures[0]).toContain("cleanup failed after child close");
           expect(exits).toHaveLength(1);
         } else {
@@ -209,7 +205,7 @@ describe("Codex runtime lifecycle", () => {
           expect(exits).toHaveLength(1);
           expect(cleanupFailures).toHaveLength(1);
         }
-        await waitFor(() => !processIsAlive(pid), PROCESS_WAIT_MS);
+        await waitFor(() => !processIsAlive(pid), { timeoutMs: PROCESS_WAIT_MS });
         await expect(
           Effect.runPromise(
             codexAppServer.request({

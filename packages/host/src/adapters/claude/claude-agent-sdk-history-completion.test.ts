@@ -8,7 +8,7 @@ import { claudeSubagentEventSession } from "./claude-agent-sdk-event-session";
 import { claudeLiveHistoryContext, loadClaudeHistory } from "./claude-agent-sdk-history-loader";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
 import { createClaudeSession } from "./claude-agent-sdk-session-io.test-support";
-import { readClaudeTranscript } from "./claude-transcript-reader";
+import { createClaudeTranscriptReader } from "./claude-transcript-reader";
 
 const sessionId = "00000000-0000-4000-8000-000000000001";
 const completedAt = "2026-10-21T10:00:10.000Z";
@@ -136,37 +136,34 @@ const withCompletionTranscript = async (
   }
 };
 
-for (const storage of ["memory", "disk"] as const) {
-  test(`restores the terminal reply after obsolete background launches with ${storage} storage`, async () => {
-    await withCompletionTranscript("end_turn", async (cwd, config) => {
-      const history = await Effect.runPromise(
-        loadClaudeHistory(historyInput(cwd), () => completedAt, undefined, {
-          processEnv: { CLAUDE_CONFIG_DIR: config },
-          storage,
-        }),
-      );
-      const final = history.at(-1);
-      expect(final?.parts).toContainEqual({
-        kind: "step",
-        phase: "finish",
-        reason: "stop",
-        messageId: "final-response",
-        partId: "final-response:finish",
-      });
-      expect(final).toMatchObject({
-        messageId: "final-response",
-        timestamp: completedAt,
-        text: "The files are ready.",
-        model: {
-          providerId: "claude",
-          modelId: "claude-opus-5-5",
-          runtimeKind: "claude",
-          variant: "xhigh",
-        },
-      });
+test("restores the terminal reply after obsolete background launches", async () => {
+  await withCompletionTranscript("end_turn", async (cwd, config) => {
+    const history = await Effect.runPromise(
+      loadClaudeHistory(historyInput(cwd), () => completedAt, undefined, {
+        reader: createClaudeTranscriptReader({ processEnv: { CLAUDE_CONFIG_DIR: config } }),
+      }),
+    );
+    const final = history.at(-1);
+    expect(final?.parts).toContainEqual({
+      kind: "step",
+      phase: "finish",
+      reason: "stop",
+      messageId: "final-response",
+      partId: "final-response:finish",
+    });
+    expect(final).toMatchObject({
+      messageId: "final-response",
+      timestamp: completedAt,
+      text: "The files are ready.",
+      model: {
+        providerId: "claude",
+        modelId: "claude-opus-5-5",
+        runtimeKind: "claude",
+        variant: "xhigh",
+      },
     });
   });
-}
+});
 
 test.each([
   { stopReason: null, activeTaskIds: [], interruptedByShutdown: false, completed: false },
@@ -194,7 +191,7 @@ test.each([
               source: "persisted",
               userMessages: [],
             },
-            { processEnv: { CLAUDE_CONFIG_DIR: config } },
+            { reader: createClaudeTranscriptReader({ processEnv: { CLAUDE_CONFIG_DIR: config } }) },
           ),
         );
         expect(
@@ -229,7 +226,7 @@ test.each(["root", "nested"])(
       }
       const history = await Effect.runPromise(
         loadClaudeHistory(input, () => completedAt, claudeLiveHistoryContext(session), {
-          processEnv: { CLAUDE_CONFIG_DIR: config },
+          reader: createClaudeTranscriptReader({ processEnv: { CLAUDE_CONFIG_DIR: config } }),
         }),
       );
       expect(history.at(-1)?.parts).toContainEqual(
@@ -298,7 +295,7 @@ test("keeps an earlier reply and starts a new clock after shutdown", async () =>
     ]);
     const history = await Effect.runPromise(
       loadClaudeHistory(historyInput(cwd), () => completedAt, undefined, {
-        processEnv: { CLAUDE_CONFIG_DIR: config },
+        reader: createClaudeTranscriptReader({ processEnv: { CLAUDE_CONFIG_DIR: config } }),
       }),
     );
     expect(history.at(-1)).toMatchObject({ messageId: "resumed-response", durationMs: 1_000 });
@@ -333,20 +330,22 @@ test.each([{ backgroundTaskId: null }, { backgroundTaskId: "old-bash" }])(
           loadClaudeHistory(input, () => completedAt, liveContext, {
             reader: {
               read: (target) =>
-                readClaudeTranscript(target, { processEnv: { CLAUDE_CONFIG_DIR: config } }).pipe(
-                  Effect.tap(() =>
-                    Effect.sync(() => {
-                      session.acceptedUserMessages.push({
-                        messageId: "new-prompt",
-                        text: "Check the next file",
-                        timestamp: "2026-10-21T10:00:11.000Z",
-                        parts: [],
-                      });
-                      session.backgroundToolActiveTaskIds = new Set(["new-task"]);
-                      session.pendingUserTurnCount = 1;
-                    }),
+                createClaudeTranscriptReader({ processEnv: { CLAUDE_CONFIG_DIR: config } })
+                  .read(target)
+                  .pipe(
+                    Effect.tap(() =>
+                      Effect.sync(() => {
+                        session.acceptedUserMessages.push({
+                          messageId: "new-prompt",
+                          text: "Check the next file",
+                          timestamp: "2026-10-21T10:00:11.000Z",
+                          parts: [],
+                        });
+                        session.backgroundToolActiveTaskIds = new Set(["new-task"]);
+                        session.pendingUserTurnCount = 1;
+                      }),
+                    ),
                   ),
-                ),
             },
           }),
         );
@@ -432,7 +431,7 @@ test.each([false, true])(
       await append(rows);
       const history = await Effect.runPromise(
         loadClaudeHistory(historyInput(cwd), () => completedAt, undefined, {
-          processEnv: { CLAUDE_CONFIG_DIR: config },
+          reader: createClaudeTranscriptReader({ processEnv: { CLAUDE_CONFIG_DIR: config } }),
         }),
       );
       const terminalId = laterWake ? "closing-response" : "final-response";

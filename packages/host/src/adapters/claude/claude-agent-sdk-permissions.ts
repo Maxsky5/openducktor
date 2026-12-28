@@ -119,7 +119,7 @@ export const authorizeClaudeToolUse = ({
     return { behavior: "deny", message: disabledToolReason(toolName) };
   }
   const binding = session.input.sessionScope.subagent?.binding;
-  const effectiveToolInput = normalizeToolInputForSession(session, toolName, toolInput);
+  const effectiveToolInput = normalizeToolInputForSession(session, toolInput);
   if (binding) {
     if (binding.mcpTools.some((name) => toolName === toClaudeOdtToolId(ODT_MCP_SERVER_NAME, name)))
       return { behavior: "allow", approval: "trusted_odt", toolInput: effectiveToolInput };
@@ -175,7 +175,7 @@ export const authorizeClaudeToolUse = ({
     return { behavior: "allow", approval: "workflow_role", toolInput: effectiveToolInput };
   }
 
-  const mutation = mutationForTool(toolName, effectiveToolInput);
+  const mutation = mutationForTool(toolName);
   if (rolePolicy?.readOnly) {
     const readOnlyDeny = (message: string): ClaudeToolUseAuthorization => ({
       behavior: "deny",
@@ -264,7 +264,7 @@ export const createClaudeCanUseTool = (input: CreateClaudeCanUseToolInput): CanU
         });
       }
 
-      const mutation = mutationForTool(toolName, effectiveToolInput);
+      const mutation = mutationForTool(toolName);
 
       if (options.signal.aborted) {
         return {

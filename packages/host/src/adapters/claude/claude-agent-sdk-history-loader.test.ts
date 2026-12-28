@@ -12,6 +12,7 @@ import {
 } from "./claude-agent-sdk-history-loader";
 import { claudeSubagentEventSession } from "./claude-agent-sdk-event-session";
 import { createClaudeSession } from "./claude-agent-sdk-session-io.test-support";
+import { createClaudeTranscriptReader } from "./claude-transcript-reader";
 
 const claudeRepoScope = {
   runnerId: TEST_RUNNER_ID,
@@ -120,6 +121,7 @@ describe("loadClaudeHistory", () => {
             source: "fresh",
             userMessages: [],
           },
+          { reader: createClaudeTranscriptReader() },
         ),
       ),
     ).resolves.toEqual([
@@ -157,7 +159,11 @@ describe("loadClaudeHistory", () => {
                 },
               ],
             },
-            { processEnv: { CLAUDE_CONFIG_DIR: workingDirectory } },
+            {
+              reader: createClaudeTranscriptReader({
+                processEnv: { CLAUDE_CONFIG_DIR: workingDirectory },
+              }),
+            },
           ),
         ),
       ).resolves.toEqual([
@@ -197,6 +203,7 @@ describe("loadClaudeHistory", () => {
             },
           ],
         },
+        { reader: createClaudeTranscriptReader() },
       ),
     );
 

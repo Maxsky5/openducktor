@@ -8,6 +8,7 @@ import {
   loadClaudeHistory,
   type ClaudeLiveHistoryContext,
 } from "./claude-agent-sdk-history-loader";
+import { createClaudeTranscriptReader } from "./claude-transcript-reader";
 
 const config = process.env.CLAUDE_CONFIG_DIR!;
 const project = join(config, "projects", "history-startup-fixture");
@@ -38,7 +39,13 @@ const writeTranscript = (entries: unknown[]) =>
   );
 const readHistory = async (context?: ClaudeLiveHistoryContext) => {
   try {
-    return { history: await Effect.runPromise(loadClaudeHistory(input, () => timestamp, context)) };
+    return {
+      history: await Effect.runPromise(
+        loadClaudeHistory(input, () => timestamp, context, {
+          reader: createClaudeTranscriptReader(),
+        }),
+      ),
+    };
   } catch (cause) {
     if (!(cause instanceof AgentRuntimeQueryError)) throw cause;
     return { code: cause.code, message: cause.message };

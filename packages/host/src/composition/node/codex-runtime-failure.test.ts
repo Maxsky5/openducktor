@@ -14,20 +14,20 @@ import { createCodexAppServerTransportRegistry } from "../../adapters/codex/code
 import {
   PROCESS_TEST_TIMEOUT_MS,
   PROCESS_WAIT_MS,
-  processIsAlive,
   stubCommands,
   stubTools,
-  waitFor,
   writeCodex,
 } from "../../adapters/codex/codex-runtime-starter.test-support";
 import type { McpHostBridgeServer } from "../../adapters/mcp/mcp-host-bridge-server";
 import type { HostOperationErrorAggregate } from "../../effect/host-errors";
+import { processIsAlive } from "../../infrastructure/process/process-tree";
 import { createHostEventBus, type HostEventBusPort } from "../../events/host-event-bus";
 import { createBrowserEngineTestDouble } from "../../test-support/browser-engine-test-double";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createGitPortTestDouble } from "../../test-support/service-test-doubles";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import { removeTestDirectory } from "../../test-support/temp-directory";
+import { waitFor } from "../../test-support/wait-for";
 import { embeddedRunnerId } from "../../test-support/embedded-runner";
 import type { HostLifecycleLogger } from "../host-lifecycle";
 import { createNodeEffectHostCommandRouter } from "./create-node-effect-host-command-router";
@@ -120,7 +120,7 @@ describe("Codex runtime failure reporting", () => {
         expect(errors).toHaveLength(1);
         expect(errors[0]).toContain(firstRuntimeId);
         expect(errors[0]).toContain(message);
-        await waitFor(() => !processIsAlive(pid), PROCESS_WAIT_MS);
+        await waitFor(() => !processIsAlive(pid), { timeoutMs: PROCESS_WAIT_MS });
         expect(await codexStatus(router)).toMatchObject({
           state: "error",
           runtimeId: firstRuntimeId,
@@ -218,7 +218,7 @@ describe("Codex runtime failure reporting", () => {
           operation: "host.lifecycle.log-error",
           cause: failure,
         });
-        await waitFor(() => !processIsAlive(pid), PROCESS_WAIT_MS);
+        await waitFor(() => !processIsAlive(pid), { timeoutMs: PROCESS_WAIT_MS });
       } finally {
         if (router) await Effect.runPromise(router.dispose());
         await removeTestDirectory(root);

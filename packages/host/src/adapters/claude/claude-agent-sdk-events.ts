@@ -201,7 +201,6 @@ export const handleClaudeSdkMessage = ({
     )
       return;
     clearClaudeStreamToolInputs(session);
-    emitRetractedTranscriptMessages({ emit, message, session, timestamp });
     handleClaudeResultMessage({ emit, message, session, timestamp });
     advanceStreamAssistantMessageIdentity(session);
     return;

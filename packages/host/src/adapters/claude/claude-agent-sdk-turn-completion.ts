@@ -8,13 +8,9 @@ export type ClaudeTurnCompletionSession = Parameters<typeof isClaudeForegroundTu
     | "sdkInitiatedTurnActive"
     | "lastAssistantNativeUuid"
     | "lastAssistantNativeUuidTurnIndex"
-    | "lastAssistantTextMessageId"
     | "lastAssistantText"
     | "lastAssistantTextFinal"
-    | "lastAssistantTextModel"
-    | "lastAssistantTextDurationMs"
     | "lastAssistantTextTurnIndex"
-    | "lastSuccessfulResultTurnIndex"
   >;
 
 export const clearClaudePreviousAssistantTracking = (

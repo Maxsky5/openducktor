@@ -26,10 +26,6 @@ describe("Claude session I/O attachments and invalid updates", () => {
       };
       const session = createClaudeSession({
         activity: "idle",
-        query: createClaudeQueryFixture({
-          applyFlagSettings: mock(async () => {}),
-          setModel: mock(async (_model?: string) => {}),
-        }),
         queue,
       });
 
@@ -133,10 +129,6 @@ describe("Claude session I/O attachments and invalid updates", () => {
       await writeFile(documentPath, Buffer.from("pdf-bytes"));
       const session = createClaudeSession({
         activity: "idle",
-        query: createClaudeQueryFixture({
-          applyFlagSettings: mock(async () => {}),
-          setModel: mock(async (_model?: string) => {}),
-        }),
       });
 
       const accepted = await sendClaudeUserMessage({
