@@ -6,7 +6,7 @@ import type {
   RuntimeKind,
 } from "@openducktor/contracts";
 import { ChevronDown } from "lucide-react";
-import type { AgentModelCatalog } from "@openducktor/core";
+import type { RuntimeModelCatalogResource } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import { memo, type ReactElement, type ReactNode, useId, useMemo, useState } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +19,7 @@ import type { AgentAssetFormController } from "./use-agent-asset-form";
 import type { NativeSection } from "./agent-asset-form-targets";
 import { displayPath, runtimeLabel, runtimeList, TRACKED_FILE_NOTICE } from "./agent-asset-labels";
 import { CodeText } from "./agent-asset-code-text";
+import { ModelReadFailure } from "./agent-asset-model-fields";
 import { modelOptions } from "./agent-asset-model-options";
 import { OptionControl } from "./agent-asset-option-controls";
 import { OptionGroup, OptionRowFrame } from "./agent-asset-option-rows";
@@ -96,6 +97,7 @@ const OptionRow = memo(function OptionRow({
   fallback,
   inactive,
   models,
+  modelResource,
   runtimeKind,
   runtimes,
   value,
@@ -106,6 +108,8 @@ const OptionRow = memo(function OptionRow({
   /** True while the option has no effect, because another option lacks the value it needs. */
   inactive: boolean;
   models: readonly ComboboxOption[];
+  /** The read of the models, for a field that picks one. */
+  modelResource: RuntimeModelCatalogResource | null;
   runtimeKind: RuntimeKind;
   /** The runtimes of the file, which share its options. */
   runtimes: readonly RuntimeKind[];
@@ -148,6 +152,7 @@ const OptionRow = memo(function OptionRow({
               Reset
             </button>
           )}
+          <ModelReadFailure resource={modelResource} />
         </>
       }
       description={
@@ -335,9 +340,13 @@ const WRITING_PAGES: ReadonlyArray<{ page: string; setBy: readonly AgentAssetFor
  * file in cards, then the text of the other fields.
  */
 export function RuntimePage(
-  props: RuntimePageProps & { model?: ReactNode; catalog: AgentModelCatalog | null },
+  props: RuntimePageProps & {
+    model?: ReactNode;
+    modelResource: RuntimeModelCatalogResource | null;
+  },
 ): ReactElement {
-  const { form, section, runtimeKind, model, catalog } = props;
+  const { form, section, runtimeKind, model, modelResource } = props;
+  const catalog = modelResource?.catalog ?? null;
   const { options, textOnly, setByForm } = useRuntimeFields(props);
   const picksModel = options.some((field) => field.models);
   // Only an option that picks a model needs the models of the catalog.
@@ -386,6 +395,7 @@ export function RuntimePage(
                   section.options[field.requires.key] !== field.requires.value
                 }
                 models={models}
+                modelResource={field.models ? modelResource : null}
                 runtimeKind={runtimeKind}
                 runtimes={section.runtimes}
                 value={section.options[field.key]}

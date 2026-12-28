@@ -5,9 +5,13 @@ import type {
 } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { useRuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { useRuntimeModelCatalogs } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
+import {
+  type RuntimeModelCatalogResource,
+  useRuntimeModelCatalogs,
+} from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import { effortLabel } from "@/lib/effort-label";
 import { type ReactElement, useId, useMemo } from "react";
+import { Button } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { SESSION_MODEL } from "./agent-asset-form-model";
 import { FieldIssues, type SectionProps } from "./agent-asset-form-sections";
@@ -32,6 +36,19 @@ const effortsFor = (
   return [...new Set(options.flatMap((option) => option.efforts))];
 };
 
+/** A new model keeps the effort only when it has that effort. */
+const choiceWithModel = (
+  choice: AgentAssetModelChoice,
+  model: string | null,
+  efforts: readonly string[],
+): AgentAssetModelChoice => {
+  if (model === choice.model) return choice;
+  return {
+    model,
+    effort: choice.effort && efforts.includes(choice.effort) ? choice.effort : null,
+  };
+};
+
 const withCurrent = (options: ComboboxOption[], value: string | null): ComboboxOption[] =>
   value && !options.some((option) => option.value === value)
     ? [...options, { value, label: value }]
@@ -46,22 +63,59 @@ const modelKeysOf = (fields: readonly AgentAssetNativeField[], runtimeKind: Runt
   return { model, effort: runtimeKind === "opencode" ? model : keys.find((key) => key !== model) };
 };
 
-const effortPlaceholder = (runtimeKind: RuntimeKind, model: string | null, noEffort: boolean) => {
+const effortPlaceholder = (
+  runtimeKind: RuntimeKind,
+  model: string | null,
+  catalog: AgentModelCatalog | null,
+  noEffort: boolean,
+) => {
   if (runtimeKind === "opencode" && model === null) return "Pick a model first";
-  return noEffort ? "No effort setting" : DEFAULT_EFFORT.label;
+  // Only loaded models can tell that a runtime or a model has no effort.
+  return catalog && noEffort ? "No effort setting" : DEFAULT_EFFORT.label;
 };
+
+/**
+ * The failure of the last read of the models, on the label line, so the row keeps its height. The
+ * full message opens on keyboard focus in the row, which must have the class `group`.
+ */
+export function ModelReadFailure({
+  resource,
+}: {
+  resource: RuntimeModelCatalogResource | null;
+}): ReactElement | null {
+  if (!resource?.error) return null;
+  return (
+    <span role="alert" className="flex min-w-0 flex-1 items-baseline gap-2">
+      <span
+        className="line-clamp-1 text-xs text-destructive group-has-[:focus-visible]:line-clamp-none dark:text-destructive-muted"
+        title={resource.error}
+      >
+        {resource.error}
+      </span>
+      <Button
+        type="button"
+        variant="outline"
+        size="xs"
+        className="-my-1"
+        disabled={resource.isLoading}
+        onClick={() => void resource.retry()}
+      >
+        Retry
+      </Button>
+    </span>
+  );
+}
 
 /** The model and the reasoning effort that one runtime runs the subagent with. */
 export function RuntimeModelFields({
   form,
   runtimeKind,
-  catalog,
-  isLoading,
+  modelResource,
 }: SectionProps & {
   runtimeKind: RuntimeKind;
-  catalog: AgentModelCatalog | null;
-  isLoading: boolean;
+  modelResource: RuntimeModelCatalogResource | null;
 }): ReactElement {
+  const catalog = modelResource?.catalog ?? null;
   const labelId = useId();
   const effortId = useId();
   const { workspace } = useAgentAssetScope();
@@ -97,9 +151,11 @@ export function RuntimeModelFields({
   return (
     <OptionGroup title={hasCatalog ? "Model and effort" : "Model"}>
       <OptionRowFrame
+        className="group"
         labelId={labelId}
         label="Model"
         nativeKey={keys.model}
+        extras={<ModelReadFailure resource={modelResource} />}
         description={
           <span className="text-xs text-muted-foreground">
             {workspace === null && hasCatalog
@@ -111,17 +167,13 @@ export function RuntimeModelFields({
         <Combobox
           value={choice.model ?? ""}
           options={modelChoices}
-          placeholder={isLoading ? "Loading models…" : SESSION_OPTION.label}
+          placeholder={modelResource?.isLoading ? "Loading models…" : SESSION_OPTION.label}
           searchPlaceholder={`Search ${label} models`}
           emptyText="No model matches."
           triggerAriaLabelledBy={labelId}
           onValueChange={(value) => {
             const model = value === "" ? null : value;
-            const allowed = effortsFor(runtimeKind, options, model);
-            setChoice({
-              model,
-              effort: choice.effort && allowed.includes(choice.effort) ? choice.effort : null,
-            });
+            setChoice(choiceWithModel(choice, model, effortsFor(runtimeKind, options, model)));
           }}
         />
       </OptionRowFrame>
@@ -147,7 +199,7 @@ export function RuntimeModelFields({
             searchable={false}
             disabled={noEffort}
             options={noEffort ? [] : effortChoices}
-            placeholder={effortPlaceholder(runtimeKind, choice.model, noEffort)}
+            placeholder={effortPlaceholder(runtimeKind, choice.model, catalog, noEffort)}
             triggerAriaLabelledBy={effortId}
             onValueChange={(value) => setChoice({ ...choice, effort: value === "" ? null : value })}
           />
@@ -180,8 +232,6 @@ export const useModelCatalogs = (form: SectionProps["form"]) => {
     enabledRuntimeKinds: catalogRuntimes,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
   });
-  return (runtimeKind: RuntimeKind) => {
-    const resource = resources.find((item) => item.runtimeKind === runtimeKind);
-    return { catalog: resource?.catalog ?? null, isLoading: resource?.isLoading ?? false };
-  };
+  return (runtimeKind: RuntimeKind): RuntimeModelCatalogResource | null =>
+    resources.find((item) => item.runtimeKind === runtimeKind) ?? null;
 };
