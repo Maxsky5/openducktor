@@ -1,4 +1,4 @@
-import { all, must, numberData } from "./dom";
+import { all, must, numberData } from "@openducktor/product-scenes/motion/dom";
 import { mountOnce } from "@openducktor/product-scenes/motion/once";
 import { typeText } from "@openducktor/product-scenes/motion/text";
 

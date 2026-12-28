@@ -40,8 +40,6 @@ import { ChatSheetStateScreen } from "./chat-sheet-states";
 import { useChatRecord } from "./use-chat-record";
 import { closeScreen } from "@/navigation/close-screen";
 
-const TITLE = "Archive session";
-
 /** What happens to the worktree, under the worktree switch. The branch name is code. */
 function WorktreeNotice({
   notice,
@@ -217,7 +215,7 @@ function ArchiveChatForm({
   };
   return (
     <SheetFrame
-      title={TITLE}
+      title={ARCHIVE_CHAT_TEXT.title}
       subtitle={ARCHIVE_CHAT_TEXT.description}
       closable={!archive.isPending}
       loading={
@@ -278,7 +276,8 @@ function ArchiveChatRead({ params }: { params: ChatSheetParams }): ReactElement 
   const navigation = useNavigation();
   const read = useChatRecord(params.workspaceId, params.sessionId);
   const archive = useArchiveWorkspaceSession(params.workspaceId, params.sessionId);
-  if (read.status !== "ready") return <ChatSheetStateScreen title={TITLE} read={read} />;
+  if (read.status !== "ready")
+    return <ChatSheetStateScreen title={ARCHIVE_CHAT_TEXT.title} read={read} />;
   return (
     <ArchiveChatForm
       target={read}
@@ -299,7 +298,8 @@ function ArchiveChatRead({ params }: { params: ChatSheetParams }): ReactElement 
  * Null params show a bad link.
  */
 export function ArchiveChatSheet({ params }: { params: ChatSheetParams | null }): ReactElement {
-  if (!params) return <ChatSheetStateScreen title={TITLE} read={{ status: "invalid" }} />;
+  if (!params)
+    return <ChatSheetStateScreen title={ARCHIVE_CHAT_TEXT.title} read={{ status: "invalid" }} />;
   return <ArchiveChatRead params={params} />;
 }
 

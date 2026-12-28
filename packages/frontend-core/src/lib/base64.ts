@@ -1,7 +1,6 @@
 /**
- * Base64 for terminal bytes between the app and the terminal page. Terminal output is not always
- * valid UTF-8, because a frame can end inside a character, so the bytes cross the page bridge as
- * base64. This module has no React Native import, so the page bundles it.
+ * Base64 without platform globals. Terminal output is not always valid UTF-8, because a frame can
+ * end inside a character, so its bytes cross the page bridge of the mobile app as base64.
  */
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const CODES = new Map(Array.from(ALPHABET, (character, index) => [character, index]));
@@ -28,8 +27,8 @@ export const encodeBase64 = (bytes: Uint8Array): string => {
   return parts.join("");
 };
 
-export const decodeBase64 = (text: string): Uint8Array => {
-  if (text.length % 4 !== 0) throw new Error("The terminal bytes are not valid base64.");
+export const decodeBase64 = (text: string): Uint8Array<ArrayBuffer> => {
+  if (text.length % 4 !== 0) throw new Error("The data is not valid base64.");
   const padding = text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0;
   const bytes = new Uint8Array((text.length / 4) * 3 - padding);
   let byteIndex = 0;
@@ -38,7 +37,7 @@ export const decodeBase64 = (text: string): Uint8Array => {
     for (let offset = 0; offset < 4; offset += 1) {
       const character = text[index + offset] ?? "";
       const code = character === "=" ? 0 : CODES.get(character);
-      if (code === undefined) throw new Error("The terminal bytes are not valid base64.");
+      if (code === undefined) throw new Error("The data is not valid base64.");
       triple = (triple << 6) | code;
     }
     if (byteIndex < bytes.length) bytes[byteIndex++] = (triple >> 16) & 255;

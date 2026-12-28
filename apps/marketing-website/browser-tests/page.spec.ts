@@ -1,6 +1,18 @@
+import type { Page } from "@playwright/test";
 import { commands, links } from "../src/content/site";
 import { expect, horizontalOverflow, reload, test } from "./fixtures";
 import { ORIGIN } from "./server";
+
+/** The source of each script that the page loaded. */
+const loadedScripts = async (page: Page): Promise<string[]> => {
+  const scripts = await page.evaluate(() =>
+    performance
+      .getEntriesByType("resource")
+      .map((entry) => entry.name)
+      .filter((name) => name.endsWith(".js")),
+  );
+  return Promise.all(scripts.map(async (url) => (await page.request.get(url)).text()));
+};
 
 test("the opening shows the claim, the download, and the browser command", async ({
   page,
@@ -304,16 +316,7 @@ test("the page makes no third-party, analytics, or agent requests", async ({ pag
 });
 
 test("the page scripts keep the GSAP license notices", async ({ page }) => {
-  const scripts = await page.evaluate(() =>
-    performance
-      .getEntriesByType("resource")
-      .map((entry) => entry.name)
-      .filter((name) => name.endsWith(".js")),
-  );
-  const sources = await Promise.all(
-    scripts.map(async (url) => (await page.request.get(url)).text()),
-  );
-  const notices = sources
+  const notices = (await loadedScripts(page))
     .join("\n")
     .match(/Subject to the terms at https:\/\/gsap\.com\/standard-license/g);
   // GSAP, CSSPlugin, CustomEase, and the paths utility of CustomEase each have a notice.
@@ -336,15 +339,7 @@ test("an unknown address shows the 404 page, which search engines do not index",
     "/#top",
   );
   // A page without product views loads no animation library.
-  const scripts = await page.evaluate(() =>
-    performance
-      .getEntriesByType("resource")
-      .map((entry) => entry.name)
-      .filter((name) => name.endsWith(".js")),
-  );
-  expect(scripts).not.toHaveLength(0);
-  const sources = await Promise.all(
-    scripts.map(async (url) => (await page.request.get(url)).text()),
-  );
+  const sources = await loadedScripts(page);
+  expect(sources).not.toHaveLength(0);
   expect(sources.join("\n")).not.toContain("gsap.com/standard-license");
 });

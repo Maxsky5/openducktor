@@ -1,4 +1,4 @@
-import type { AgentModelFavorite, RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeKind } from "@openducktor/contracts";
 import { type AgentModelSelection, STANDARD_SPEED } from "@openducktor/core";
 
 import type { SelectOption } from "@openducktor/frontend-core/lib/select-option";
@@ -7,7 +7,7 @@ import type {
   ModelPickerValue,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import type { SpeedControlModel } from "@openducktor/frontend-core/sessions/model-selection/use-speed-control";
-import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactElement, useCallback, useEffect, useState } from "react";
 import Animated from "react-native-reanimated";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { FormField, MenuSelect, SelectTrigger } from "@/ui/form-rows";
@@ -36,42 +36,6 @@ export type EffortChoice = {
 
 const NO_EFFORT_CHOICES: readonly SelectOption[] = [];
 
-/** The effort levels of a model as a stepped track. A tap or a drag changes the effort. */
-function EffortTrack({
-  options,
-  value,
-  caption,
-  disabled,
-  onSelect,
-}: {
-  options: readonly SelectOption[];
-  value: string;
-  caption: string;
-  disabled: boolean;
-  onSelect: (value: string) => Promise<void> | void;
-}): ReactElement {
-  const stops = useMemo(
-    () =>
-      options.map((option) => ({
-        value: option.value,
-        label: option.label,
-        disabled: option.disabled,
-      })),
-    [options],
-  );
-  return (
-    <StepTrack
-      stops={stops}
-      value={value}
-      caption={caption}
-      fills={EFFORT_FILLS}
-      disabled={disabled}
-      accessibilityLabel="Effort"
-      onChange={onSelect}
-    />
-  );
-}
-
 /**
  * The effort levels of the selected model, next to the model as on desktop. A few levels show as
  * a stepped track, and the field names the chosen level. Many levels open a menu.
@@ -82,12 +46,14 @@ export function EffortField({ effort }: { effort: EffortChoice }): ReactElement 
     const chosen = effort.options.find((option) => option.value === effort.value);
     return (
       <FormField label="Effort" value={chosen?.label} hint={chosen?.description}>
-        <EffortTrack
-          options={effort.options}
+        <StepTrack
+          stops={effort.options}
           value={effort.value}
           caption={effort.caption}
+          fills={EFFORT_FILLS}
           disabled={effort.disabled}
-          onSelect={effort.onSelect}
+          accessibilityLabel="Effort"
+          onChange={effort.onSelect}
         />
       </FormField>
     );
@@ -205,13 +171,11 @@ export function SpeedField({
 export function ModelField({
   runnerId,
   runtimes,
-  favorites,
   selection,
   fallbackRuntimeKind = null,
   placeholder,
   disabled = false,
   readOnlyReason = null,
-  pickerDisabled = false,
   hint,
   error,
   onOpen,
@@ -219,7 +183,6 @@ export function ModelField({
 }: {
   runnerId: string | null;
   runtimes: readonly ModelPickerRuntime[];
-  favorites: readonly AgentModelFavorite[] | null;
   selection: AgentModelSelection | null;
   /** The runtime of a session selection that does not name its runtime. */
   fallbackRuntimeKind?: RuntimeKind | null | undefined;
@@ -227,8 +190,6 @@ export function ModelField({
   disabled?: boolean | undefined;
   /** Why the model cannot change now, such as a reuse. It shows under the field. */
   readOnlyReason?: string | null | undefined;
-  /** True while a choice cannot apply, such as while the host connection is down. */
-  pickerDisabled?: boolean | undefined;
   hint?: string | null | undefined;
   error?: string | null | undefined;
   /** Runs when the picker opens, such as to read stale catalogs again. */
@@ -263,8 +224,7 @@ export function ModelField({
         visible={open}
         runtimes={runtimes}
         selection={selection}
-        favorites={favorites}
-        disabled={pickerDisabled}
+        disabled={disabled}
         onChoose={onChoose}
         onClose={close}
       />

@@ -82,12 +82,8 @@ export function CommentSheet({
           onChangeText={setText}
           style={styles.field}
         />
-      ) : comment.trim().length > 0 ? (
-        <Text style={styles.comment}>{comment}</Text>
       ) : (
-        <Text variant="footnote" tone="secondary">
-          No comment
-        </Text>
+        <Text style={styles.comment}>{comment}</Text>
       )}
     </InPlaceSheet>
   );

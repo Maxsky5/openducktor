@@ -32,8 +32,6 @@ import {
   type AgentSessionGoalCommand,
   classifySystemSlashCommandInvocation,
   goalCommandStartsWork,
-  isSystemPromptHistoryMessage,
-  projectSessionHistoryBackgroundQuestions,
 } from "@openducktor/core";
 import type { HostClient } from "@openducktor/host-client";
 import type { DemoRunScript, DemoRunStep } from "./demo-script";
@@ -43,7 +41,6 @@ import {
   DEMO_RUNNER_ID,
   demoUuid,
   findTask,
-  findWorkspace,
 } from "./demo-world";
 
 /** The time between two steps of a scripted run. A run of eight steps ends within 15 seconds. */
@@ -533,14 +530,8 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
       model: { ...session.model },
     };
     if (submissionId) accepted.submissionId = submissionId;
-    const {
-      type: _type,
-      externalSessionId: _id,
-      timestamp: _at,
-      sessionRef: _ref,
-      ...body
-    } = accepted;
-    transcript(session, { type: "user_message", ...body });
+    if (!session.quiet)
+      events.live({ type: "transcript_event", event: { ...accepted, sessionRef: session.ref } });
     return accepted;
   };
 
@@ -673,13 +664,16 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
     );
   };
 
-  /** Only a normal end sends the next queued message, as on a real host. */
-  const drainQueue = (session: DemoSession) => {
+  /**
+   * Only a normal end sends the next queued message, as on a real host. Returns the user message
+   * that the session took.
+   */
+  const drainQueue = (session: DemoSession): AcceptedAgentUserMessage | undefined => {
     // A command that starts no turn lets the next message go at once.
     while (!session.run && session.queue.pause === null) {
       // The queue keeps its order: a first message that the user edits holds the others.
       const next = session.queue.entries[0];
-      if (next?.state !== "queued") return;
+      if (next?.state !== "queued") return undefined;
       try {
         checkDeliverable(session, next);
       } catch (error) {
@@ -687,14 +681,16 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
         const reason = error instanceof Error ? error.message : String(error);
         session.queue.pause = `${reason} Edit or remove the first message, then resume the queue.`;
         publishQueue(session);
-        return;
+        return undefined;
       }
       session.queue.entries = session.queue.entries.filter(
         (entry) => entry.submissionId !== next.submissionId,
       );
       publishQueue(session);
-      deliver(session, next.parts, next.submissionId, next.buildScript);
+      const accepted = deliver(session, next.parts, next.submissionId, next.buildScript);
+      if (accepted.type === "user_message") return accepted;
     }
+    return undefined;
   };
 
   /** Stops the run at once and drops its pending requests. The outcome does not apply. */
@@ -771,18 +767,16 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
 
   /** Publishes the session records of a task, with the live state of one of its sessions. */
   const publishTaskRecords = (workspace: DemoWorkspace, taskId: string, live?: DemoSession) => {
-    const sequence = nextSequence(workspace.record.workspaceId);
     const envelope: TaskSessionRecordsEnvelope = {
       type: "task_session_records_updated",
       runnerId: DEMO_RUNNER_ID,
       workspaceId: workspace.record.workspaceId,
       taskId,
       agentSessions: taskSessions(workspace, taskId).map(taskRecordOf),
-      sequence,
+      sequence: nextSequence(workspace.record.workspaceId),
     };
     if (live) envelope.liveSession = snapshotOf(live);
     events.live(envelope);
-    return sequence;
   };
 
   const create = <Owner extends DemoSessionOwner>(input: {
@@ -873,7 +867,6 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
 
   const handlers = {
     agentSessionLiveAttach: async (scope) => snapshotEnvelope(scope),
-    agentSessionLiveList: async (scope) => snapshotEnvelope(scope).sessions,
     agentSessionLiveRefresh: async () => {},
     agentSessionLiveRead: async (ref) => {
       const session = sessions.get(keyOf(ref));
@@ -890,72 +883,31 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
         modelId: session.model.modelId,
       };
     },
-    agentSessionLiveLoadDiff: async (ref) => diffsOf(find(ref)),
-    agentRuntimeLoadSessionDiff: async (ref) => diffsOf(find(ref)),
-    agentRuntimeFileStatus: async () => [],
     agentRuntimeLoadSessionHistory: async (input) => historyOf(find(input)),
     // The reader takes only the subagents of a history, so the whole one gives the same result.
     agentRuntimeLoadSessionSubagentHistory: async (input) => historyOf(find(input)),
     agentRuntimeLoadSessionHistoryPage: async (input) => {
-      const fullHistory = historyOf(find(input));
-      const includeSystemPrompt = input.includeSystemPrompt !== false;
-      const history = includeSystemPrompt
-        ? fullHistory
-        : fullHistory.filter((message) => !isSystemPromptHistoryMessage(message));
-      let endExclusive = history.length;
+      const history = historyOf(find(input));
+      let end = history.length;
       if (input.beforeMessageId !== undefined) {
-        const cursorIndex = history.findIndex(
-          (message) => message.messageId === input.beforeMessageId,
-        );
-        if (cursorIndex < 0) {
+        end = history.findIndex((message) => message.messageId === input.beforeMessageId);
+        if (end < 0) {
           throw new Error(
             "The session history changed while loading earlier messages. Reload the session.",
           );
         }
-        endExclusive = cursorIndex;
       }
-      const limit = Math.max(1, input.limit ?? 500);
-      const maxBytes = input.maxBytes ?? 1_536 * 1024;
-      const reversed: typeof history = [];
-      let usedBytes = 0;
-      const encoder = new TextEncoder();
-      for (let index = endExclusive - 1; index >= 0; index -= 1) {
-        const message = history[index];
-        if (!message) continue;
-        const bytes = encoder.encode(JSON.stringify(message)).byteLength;
-        if (reversed.length > 0 && (reversed.length >= limit || usedBytes + bytes > maxBytes)) {
-          break;
-        }
-        reversed.push(message);
-        usedBytes += bytes;
-        if (reversed.length >= limit) break;
-      }
-      const messages = reversed.toReversed();
-      const startIndex = endExclusive - messages.length;
-      const hasEarlier = startIndex > 0;
+      const start = Math.max(0, end - (input.limit ?? history.length));
+      const messages = history.slice(start, end);
       const page: Awaited<ReturnType<HostClient["agentRuntimeLoadSessionHistoryPage"]>> = {
         messages,
-        hasEarlier,
+        hasEarlier: start > 0,
         totalMessages: history.length,
       };
-      if (hasEarlier && messages[0]) {
-        page.nextBeforeMessageId = messages[0].messageId;
-      }
-      if (input.beforeMessageId === undefined) {
-        page.pendingQuestions = projectSessionHistoryBackgroundQuestions(fullHistory);
-      }
+      if (start > 0 && messages[0]) page.nextBeforeMessageId = messages[0].messageId;
       return page;
     },
     agentRuntimeLoadSessionTodos: async (input) => find(input).todos,
-    agentRuntimeLoadSessionToolPart: async (input) => {
-      const session = find(input);
-      for (const message of session.history) {
-        for (const part of message.parts) {
-          if (part.kind === "tool" && part.partId === input.partId) return part;
-        }
-      }
-      throw new Error("This tool call is not in the session history. Refresh the session.");
-    },
     agentSessionMessageSubmit: async (input) => {
       const session = find(input);
       // A command that the host refuses fails at submit, before it waits in the queue.
@@ -1038,29 +990,10 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
           session.queue.pause = null;
           break;
       }
-      if (steered) {
-        publishQueue(session);
-        return { queue: queueOf(session), acceptedMessage: steered };
-      }
       publishQueue(session);
-      const before = session.history.length;
-      drainQueue(session);
-      const delivered = session.history[before];
-      return delivered?.role === "user"
-        ? {
-            queue: queueOf(session),
-            acceptedMessage: {
-              type: "user_message",
-              externalSessionId: session.ref.externalSessionId,
-              timestamp: delivered.timestamp,
-              sessionRef: session.ref,
-              messageId: delivered.messageId,
-              message: delivered.text,
-              parts: delivered.displayParts,
-              state: "read",
-            },
-          }
-        : { queue: queueOf(session) };
+      const acceptedMessage = steered ?? drainQueue(session);
+      const queue = queueOf(session);
+      return acceptedMessage ? { queue, acceptedMessage } : { queue };
     },
     agentSessionControlStop: async (ref) => stopRun(find(ref)),
     agentSessionGoalControl: async (input) => {
@@ -1070,8 +1003,6 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
       if (goalCommandStartsWork(command) && !session.run && session.goal)
         startRun(session, promptScript(session, session.goal.objective));
     },
-    agentSessionControlRelease: async () => {},
-    agentSessionUsageLimitAutoResumeCancel: async () => {},
     agentSessionControlUpdateModel: async (input) => {
       const session = find(input);
       if (input.model) session.model = { ...input.model, runtimeKind: session.ref.runtimeKind };
@@ -1125,11 +1056,6 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
     },
   } satisfies Partial<HostClient>;
 
-  const diffsOf = (session: DemoSession) =>
-    session.history.flatMap((message) =>
-      message.parts.flatMap((part) => (part.kind === "tool" ? (part.fileDiffs ?? []) : [])),
-    );
-
   return {
     sessions,
     handlers,
@@ -1142,20 +1068,15 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
     stopRun,
     continueRun,
     acceptUserMessage,
-    deliver,
     submitWorkflowInstruction,
     copyHistory,
     summaryOf,
     taskRecordOf,
     taskSessions,
     publishTaskRecords,
-    publishChat,
-    snapshotOf,
-    scopeOf,
     setPromptScript(build: typeof promptScript) {
       promptScript = build;
     },
-    findWorkspace: (workspaceId: string) => findWorkspace(world, workspaceId),
     /** Ends the sample data setup: the session sends live events from now on. */
     goLive(session: DemoSession) {
       session.quiet = false;

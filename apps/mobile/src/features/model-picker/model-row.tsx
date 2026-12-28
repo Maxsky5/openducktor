@@ -1,5 +1,6 @@
 import type { AgentModelAttachmentSupport } from "@openducktor/core";
 import { formatTokenCompact } from "@openducktor/frontend-core/lib/format-token-count";
+import type { ModelPickerItem } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import {
   MODEL_PICKER_CAPABILITIES,
   modelPickerMetadataDescription,
@@ -55,8 +56,8 @@ export const ModelRow = memo(function ModelRow({
   disabled: boolean;
   /** Why the star cannot change now, or null when it can. */
   favoriteDisabledReason: string | null;
-  onSelect: (key: string) => void;
-  onToggleFavorite: (key: string) => void;
+  onSelect: (item: ModelPickerItem) => void;
+  onToggleFavorite: (item: ModelPickerItem) => void;
 }): ReactElement {
   const { item, selected, detail } = row;
   const contextWindow = formatTokenCompact(item.model.contextWindow);
@@ -68,7 +69,7 @@ export const ModelRow = memo(function ModelRow({
         feedback="highlight"
         onPress={() => {
           haptics.selection();
-          onSelect(row.key);
+          onSelect(item);
         }}
         disabled={disabled}
         accessibilityRole="button"
@@ -98,7 +99,7 @@ export const ModelRow = memo(function ModelRow({
         feedback="opacity"
         onPress={() => {
           haptics.selection();
-          onToggleFavorite(row.key);
+          onToggleFavorite(item);
         }}
         disabled={favoriteDisabledReason !== null}
         accessibilityRole="button"

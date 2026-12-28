@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { decodeBase64 } from "@/rich-content/isolated-page/terminal-bytes";
+import { decodeBase64 } from "@openducktor/frontend-core/lib/base64";
 import { createTerminalPageBatcher } from "./terminal-page-batcher";
 import type { TerminalPageInbound } from "@/rich-content/isolated-page/terminal-page-messages";
 import { createManualFrames } from "@/test-support/manual-frames";

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { decodeBase64, encodeBase64 } from "./terminal-bytes";
+import { decodeBase64, encodeBase64 } from "./base64";
 
-describe("terminal bytes", () => {
+describe("base64", () => {
   test("encodes like standard base64 for every padding length", () => {
     for (let length = 0; length <= 7; length += 1) {
       const bytes = Uint8Array.from({ length }, (_, index) => (index * 97 + 13) % 256);

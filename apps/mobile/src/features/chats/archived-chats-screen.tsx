@@ -37,11 +37,6 @@ const typeOf = (item: ArchivedChatItem): string => item.type;
 
 const ARCHIVED_SKELETON = <ChatListSkeleton header={<ArchivedListHeader />} />;
 
-type RestoreState = {
-  pendingId: string | null;
-  failure: { sessionId: string; error: Error } | null;
-};
-
 function ArchivedChatList({
   workspace,
   filter,
@@ -54,10 +49,6 @@ function ArchivedChatList({
   const now = useMinuteClock();
   const archived = useQuery(workspaceSessionListQueryOptions(workspace.workspaceId, true));
   const restore = useRestoreWorkspaceSession(workspace.workspaceId);
-  const [restoreState, setRestoreState] = useState<RestoreState>({
-    pendingId: null,
-    failure: null,
-  });
   const records = useMemo(
     () => (archived.data ? filterWorkspaceSessions(archived.data, filter) : []),
     [archived.data, filter],
@@ -65,21 +56,17 @@ function ArchivedChatList({
   // The sections change at midnight, not with every minute of the clock.
   const today = startOfLocalDay(now);
   const items = useMemo(() => archivedChatItems(records, today), [records, today]);
-  const { mutate } = restore;
+  const { mutate, isPending: restoring, error: restoreError } = restore;
+  const restoredId = restore.variables?.sessionId;
   const restoreChat = useCallback(
     (record: WorkspaceSession) => {
-      setRestoreState({ pendingId: record.id, failure: null });
       mutate(
         { sessionId: record.id, runnerId: record.runnerId },
         {
-          onSuccess: () => {
-            setRestoreState({ pendingId: null, failure: null });
+          onSuccess: () =>
             feedback.show("success", "Session restored", {
               description: workspaceSessionTitle(record),
-            });
-          },
-          onError: (error) =>
-            setRestoreState({ pendingId: null, failure: { sessionId: record.id, error } }),
+            }),
         },
       );
     },
@@ -87,8 +74,11 @@ function ArchivedChatList({
   );
   const { refetch } = archived;
   const { pulling: refreshing, pull: refresh } = usePullRefresh(refetch);
-  const busy = restoreState.pendingId !== null || archived.isFetching;
-  const rowState = useMemo(() => ({ restoreState, busy }), [busy, restoreState]);
+  const busy = restoring || archived.isFetching;
+  const rowState = useMemo(
+    () => ({ restoring, restoredId, restoreError, busy }),
+    [busy, restoreError, restoredId, restoring],
+  );
   const renderItem = useCallback(
     ({ item, index }: { item: ArchivedChatItem; index: number }) => {
       if (item.type === "header") {
@@ -97,14 +87,14 @@ function ArchivedChatList({
         );
       }
       const { record } = item;
-      const { failure, pendingId } = rowState.restoreState;
+      const restored = rowState.restoredId === record.id;
       return (
         <ArchivedChatRow
           workspaceId={workspace.workspaceId}
           record={record}
-          restoring={pendingId === record.id}
+          restoring={restored && rowState.restoring}
           busy={rowState.busy}
-          failure={failure?.sessionId === record.id ? failure.error : null}
+          failure={restored ? rowState.restoreError : null}
           onRestore={restoreChat}
         />
       );
@@ -178,7 +168,9 @@ function ArchivedChatList({
       maintainVisibleContentPosition={KEEP_TOP_VISIBLE}
       keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.listContent, { paddingBottom: tabBarSpace }]}
+      // The tab bar sets this end padding. It changes only on rotation and moves no row.
+      // react-doctor-disable-next-line react-doctor/rn-scrollview-dynamic-padding
+      contentContainerStyle={{ paddingBottom: tabBarSpace }}
       ListHeaderComponent={
         <View>
           {notice}
@@ -260,5 +252,4 @@ const styles = StyleSheet.create((theme) => ({
     paddingTop: theme.space.md,
     paddingBottom: theme.space.xs,
   },
-  listContent: { paddingBottom: theme.space.xxxl },
 }));

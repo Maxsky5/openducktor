@@ -97,7 +97,7 @@ The views play with GSAP. The code in `packages/product-scenes/src/motion/` has 
 | `scene.ts` | The tools of a scene builder: the fresh stage, the paused timeline, the templates of the view, and the end of the scene. |
 | `effects.ts`, `text.ts` | Shared tweens, such as a pop or a height change, and text steps, such as typed input and streamed model output. |
 | `frame.ts` | The cover that holds the last frame during a fade, with the scroll offsets of the frame. |
-| `dom.ts`, `tabs.ts`, `tokens.ts` | Typed queries that fail loudly, the keyboard pattern of the step tabs, and the named eases of the views. The site scripts, such as the header and the brand links, use their own typed queries in `src/ui/dom.ts`. |
+| `dom.ts`, `tabs.ts`, `tokens.ts` | Typed queries that fail loudly, the keyboard pattern of the step tabs, and the named eases of the views. The site scripts, such as the header and the brand links, use the same queries. |
 | `offset.ts` | The position of an element in a replica, with the translation that GSAP gives it. |
 | `mount.ts` | The mount with a handle: play, pause, seek, duration, and stop, for a host that controls a scene, such as the app tour or a frame renderer. It watches no part of the screen, so the host decides when the scene plays. |
 

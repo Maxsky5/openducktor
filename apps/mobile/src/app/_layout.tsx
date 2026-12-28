@@ -1,6 +1,6 @@
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { Fragment, type ReactElement, useEffect, useState } from "react";
+import { Fragment, type ReactElement, useEffect } from "react";
 import { Platform, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
@@ -11,7 +11,7 @@ import {
   useHostSessionState,
 } from "@/app-shell/app-services";
 import { ConnectionTree } from "@/app-shell/connection-tree";
-import { appServicesForRoot } from "@/app-shell/startup-app-services";
+import { appServices } from "@/app-shell/startup-app-services";
 import {
   ClosingDemoScreen,
   InvalidRecordScreen,
@@ -71,7 +71,6 @@ function FeedbackLayer(): ReactElement {
 const ActivityPopovers = Platform.OS === "android" ? AndroidActivityPopovers : Fragment;
 
 export default function RootLayout(): ReactElement {
-  const [services] = useState(appServicesForRoot);
   return (
     <GestureHandlerRootView style={styles.fill}>
       {/* The theme background sits on a React Native view, so it follows a theme change. */}
@@ -80,7 +79,7 @@ export default function RootLayout(): ReactElement {
           <WindowMetricsProvider>
             {/* On iOS the first focus loads the keyboard. Preloading delays the first screen. */}
             <KeyboardProvider preload={Platform.OS !== "ios"}>
-              <AppServicesProvider services={services}>
+              <AppServicesProvider services={appServices}>
                 <ThemedSystemBars />
                 <ActivityPopovers>
                   <SwipeBackProvider>

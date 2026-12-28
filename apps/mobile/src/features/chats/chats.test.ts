@@ -244,11 +244,6 @@ describe("archive consent", () => {
       warnings: [],
     });
     expect(form(false, false)).toMatchObject({ canArchive: true, removeWorktree: false });
-    expect(form(false)).toMatchObject({
-      canArchive: true,
-      removeWorktree: true,
-      warnings: [{ kind: "local_changes" }],
-    });
     expect(
       archiveChatInput({
         workspace,

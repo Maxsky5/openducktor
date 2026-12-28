@@ -254,7 +254,6 @@ const statusLetter = (diff: GitFileDiff): string =>
  */
 export type DemoRepository = {
   readonly repoPath: string;
-  readonly targetBranch: string;
   checkout(workingDirectory: string): DemoCheckout;
   findCheckout(workingDirectory: string): DemoCheckout | null;
   /**
@@ -402,7 +401,6 @@ export const createDemoRepository = (input: {
 
   const repository: DemoRepository = {
     repoPath: input.repoPath,
-    targetBranch: input.targetBranch,
     checkout(workingDirectory) {
       const found = checkouts.get(workingDirectory);
       if (!found) throw new Error(`The demo has no checkout at ${workingDirectory}.`);
@@ -438,14 +436,12 @@ export const createDemoRepository = (input: {
       for (const path of changes.keys()) checkout.uncommitted.delete(path);
       checkout.revision = commitId(`${checkout.revision}:${message}`);
       checkout.log.push({ id: checkout.revision, changes: new Map(changes) });
-      treeRevision += 1;
       return diffs;
     },
     resetBranch(checkout, base) {
       checkout.log = [...checkoutOfRef(base).log];
       checkout.uncommitted.clear();
       checkout.revision = checkout.log.at(-1)?.id ?? initialRevision;
-      treeRevision += 1;
     },
     mergeInto(checkout, targetRef) {
       const into = checkoutOfRef(targetRef);
@@ -480,7 +476,6 @@ export const createDemoRepository = (input: {
       // A squash merge adds one commit to the target branch. The source branch keeps its commits.
       into.revision = commitId(`${into.revision}:squash:${checkout.branch}`);
       into.log.push({ id: into.revision, changes });
-      treeRevision += 1;
     },
     branchDiffs,
     localChanges(checkout, observedAtMs) {

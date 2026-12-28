@@ -125,6 +125,7 @@ A film puts scenes of the package together in one long video, for social media a
 | `./keys` | The key labels of macOS (`MAC_KEYS`) and of Windows and Linux (`PC_KEYS`) |
 | `./motion/preference` | The reduced motion query, the pause control of the page, and the check that a view is near the screen |
 | `./motion/state` | `PLAYER_ROOT`, the root of a view that a page player plays, and `MOTION_STATE`, the values of its `data-motion`: `running` while the view plays, and `paused` out of its play zone or while the visitor pauses motion. A root without `data-motion` has no player that plays it |
+| `./motion/dom` | The typed queries of the scenes, which fail loudly when the markup changed. It has no GSAP, so a page without scenes can use it |
 | `./motion/gsap`, `./motion/player`, `./motion/once`, `./motion/text`, `./motion/tokens` | GSAP, the page players with their play zones, and the motion helpers that site animations share with the scenes |
 | `./sample/tasks`, `./sample/workspace`, `./sample/chats` | The data of the sample story: the tasks, the workspaces, the task ids, and the session titles. The app tour builds its pictures from them. These modules hold data only and load no React |
 | `./vocabulary` | The words of the product that the replicas show, such as `LANE_TITLES`, the titles of the board lanes. A test checks the lane titles against the built-in workflow. The module holds data only and loads no React |

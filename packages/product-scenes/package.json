@@ -10,6 +10,7 @@
     "./styles.css": "./styles/index.css",
     "./page-styles": "./scripts/page-styles.ts",
     "./keys": "./src/replicas/keys.ts",
+    "./motion/dom": "./src/motion/dom.ts",
     "./motion/gsap": "./src/motion/gsap.ts",
     "./motion/once": "./src/motion/once.ts",
     "./motion/player": "./src/motion/player.ts",

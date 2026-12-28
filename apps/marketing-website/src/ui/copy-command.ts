@@ -1,4 +1,4 @@
-import { all } from "./dom";
+import { all } from "@openducktor/product-scenes/motion/dom";
 
 export function bindCopyCommands(root: Document): void {
   for (const block of all(root, "[data-command]")) {

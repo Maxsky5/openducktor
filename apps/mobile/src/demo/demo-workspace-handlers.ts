@@ -2,10 +2,7 @@ import {
   type AgentModelFavorite,
   isSameAgentModelFavorite,
   type AgentRuntimeCatalog,
-  CLAUDE_RUNTIME_DESCRIPTOR,
-  CODEX_RUNTIME_DESCRIPTOR,
   type HostRuntimeStatus,
-  OPENCODE_RUNTIME_DESCRIPTOR,
   RUNTIME_DESCRIPTORS_BY_KIND,
   type RuntimeKind,
   type SettingsSnapshot,
@@ -17,12 +14,6 @@ import { DEMO_RUNTIME_KINDS, isDemoRuntimeKind } from "./demo-models";
 import { runtimeIdOf } from "./demo-sessions";
 import { DEMO_DONE_VISIBLE_DAYS } from "./demo-tasks";
 import { DEMO_HOST_INSTANCE_ID, DEMO_RUNNER_ID, type DemoWorld, findWorkspace } from "./demo-world";
-
-const RUNTIME_DESCRIPTORS = {
-  opencode: OPENCODE_RUNTIME_DESCRIPTOR,
-  codex: CODEX_RUNTIME_DESCRIPTOR,
-  claude: CLAUDE_RUNTIME_DESCRIPTOR,
-} as const;
 
 /** The ID of a provider of the fictional catalogs, such as `kestrel-ai`. */
 const providerIdOf = (provider: string): string =>
@@ -52,11 +43,11 @@ const modelCatalog = (runtimeKind: RuntimeKind): AgentRuntimeCatalog => {
   const defaults: Record<string, string> = {};
   for (const model of models) defaults[model.providerId] ??= model.modelId;
   return {
-    runtime: RUNTIME_DESCRIPTORS[runtimeKind],
+    runtime: RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind],
     models: {
       status: "available",
       catalog: {
-        runtime: RUNTIME_DESCRIPTORS[runtimeKind],
+        runtime: RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind],
         models,
         defaultModelsByProvider: defaults,
         profiles:

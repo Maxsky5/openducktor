@@ -1,48 +1,5 @@
 import type { IconName } from "@/ui/icon";
 
-/**
- * The file kinds of the desktop file tree. Desktop draws the colored `complete` icon set of
- * `@pierre/trees`; the phone draws the nearest Lucide icon in the same color.
- */
-export type FileIconToken =
-  | "astro"
-  | "bash"
-  | "bun"
-  | "c"
-  | "claude"
-  | "cpp"
-  | "css"
-  | "database"
-  | "default"
-  | "docker"
-  | "font"
-  | "git"
-  | "go"
-  | "graphql"
-  | "html"
-  | "image"
-  | "javascript"
-  | "json"
-  | "markdown"
-  | "mcp"
-  | "python"
-  | "react"
-  | "ruby"
-  | "rust"
-  | "sass"
-  | "svelte"
-  | "svg"
-  | "swift"
-  | "table"
-  | "terraform"
-  | "text"
-  | "typescript"
-  | "vue"
-  | "wasm"
-  | "yml"
-  | "zig"
-  | "zip";
-
 /** The icon colors of `@pierre/trees`. `file-tree-colors.ts` holds their values. */
 export type FileIconColor =
   | "gray"
@@ -211,7 +168,13 @@ const TOKEN_ICONS = {
   yml: { icon: "file-cog", color: "red" },
   zig: { icon: "file-code", color: "orange" },
   zip: { icon: "file-archive", color: "orange" },
-} as const satisfies Record<FileIconToken, FileIcon>;
+} as const satisfies Record<string, FileIcon>;
+
+/**
+ * The file kinds of the desktop file tree. Desktop draws the colored `complete` icon set of
+ * `@pierre/trees`; the phone draws the nearest Lucide icon in the same color.
+ */
+export type FileIconToken = keyof typeof TOKEN_ICONS;
 
 /**
  * The kind of a file, as the desktop file tree finds it: the whole name first, then each

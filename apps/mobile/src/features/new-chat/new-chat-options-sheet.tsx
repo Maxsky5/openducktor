@@ -373,7 +373,6 @@ export function DraftModelOptionsSheet({
         <ModelField
           runnerId={runnerId}
           runtimes={model.runtimes}
-          favorites={model.favorites}
           selection={model.selection}
           placeholder="Select a model"
           disabled={disabled}

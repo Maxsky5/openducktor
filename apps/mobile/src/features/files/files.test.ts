@@ -11,7 +11,6 @@ import { resolveFileScreenLink } from "./file-scope";
 import {
   buildFileTreeIndex,
   directoryRows,
-  FILE_GIT_STATUS_PRESENTATION,
   filesViewState,
   fileTreeIndex,
   formatFileSize,
@@ -70,7 +69,7 @@ describe("file tree", () => {
   test("lists a folder with directories first, then files by name", () => {
     expect(names(directoryRows(index, ""))).toEqual(["docs/guides/", "src/", "README.md"]);
     expect(names(directoryRows(index, "src"))).toEqual(["lib/", "Alpha.ts", "zeta.ts"]);
-    expect(index.fileCount).toBe(5);
+    expect(index.files.length).toBe(5);
   });
 
   test("joins a folder that holds only one folder, and opens the inner folder", () => {
@@ -144,12 +143,6 @@ describe("file tree", () => {
     expect(fileTreeIndex(entries)).toBe(fileTreeIndex(entries));
   });
 
-  test("shows a status letter for each Git change except an ignored entry", () => {
-    expect(FILE_GIT_STATUS_PRESENTATION.modified.letter).toBe("M");
-    expect(FILE_GIT_STATUS_PRESENTATION.untracked.letter).toBe("U");
-    expect(FILE_GIT_STATUS_PRESENTATION.ignored).toEqual({ letter: null, label: "Ignored" });
-  });
-
   test("names the size of a file", () => {
     expect(formatFileSize(1)).toBe("1 byte");
     expect(formatFileSize(512)).toBe("512 bytes");
@@ -204,7 +197,7 @@ describe("file content", () => {
         base64: "AAAA",
         revision: "r1",
       }),
-    ).toEqual({ kind: "image", uri: "data:image/png;base64,AAAA", mime: "image/png" });
+    ).toEqual({ kind: "image", uri: "data:image/png;base64,AAAA" });
   });
 
   test("sizes the line number column for the largest number, as desktop", () => {

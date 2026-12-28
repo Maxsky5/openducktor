@@ -8,21 +8,15 @@ export async function prepareAssets(): Promise<void> {
   // This directory contains only generated assets. Remove retired output on every build.
   await rm(publicDir, { recursive: true, force: true });
   await mkdir(publicDir, { recursive: true });
-  await copyFile(
-    new URL("../artwork/space-grotesk-license.txt", import.meta.url),
-    new URL("space-grotesk-license.txt", publicDir),
-  );
-  await copyFile(
-    new URL("../artwork/ibm-plex-mono-license.txt", import.meta.url),
-    new URL("ibm-plex-mono-license.txt", publicDir),
-  );
-  await copyFile(
-    new URL("../artwork/favicon.svg", import.meta.url),
-    new URL("favicon.svg", publicDir),
-  );
-  await copyFile(
-    new URL("../artwork/lucide-license.txt", import.meta.url),
-    new URL("lucide-license.txt", publicDir),
+  await Promise.all(
+    [
+      "space-grotesk-license.txt",
+      "ibm-plex-mono-license.txt",
+      "favicon.svg",
+      "lucide-license.txt",
+    ].map((name) =>
+      copyFile(new URL(`../artwork/${name}`, import.meta.url), new URL(name, publicDir)),
+    ),
   );
   const og = await readFile(new URL("../artwork/open-graph.svg", import.meta.url));
   await sharp(og)

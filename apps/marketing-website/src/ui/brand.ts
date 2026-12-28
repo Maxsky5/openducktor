@@ -1,6 +1,6 @@
 // The duck of the brand links. CSS plays its motion: this script only starts it, so a page
 // without product views, such as the 404 page, loads no animation library.
-import { all, must } from "./dom";
+import { all, must } from "@openducktor/product-scenes/motion/dom";
 import { isPausedByVisitor, MOTION_QUERY } from "@openducktor/product-scenes/motion/preference";
 
 /**

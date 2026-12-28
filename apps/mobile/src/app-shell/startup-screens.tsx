@@ -80,7 +80,6 @@ export function InvalidRecordScreen({ invalid }: { invalid: InvalidDeviceRecord 
             label={`Reset ${invalid.name}`}
             variant="destructive"
             loading={pending}
-            disabled={pending}
             onPress={() => {
               setPending(true);
               setError(null);

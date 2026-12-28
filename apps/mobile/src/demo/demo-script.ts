@@ -56,3 +56,11 @@ export const asksForChange = (text: string): boolean =>
   /\b(add|change|create|edit|fix|implement|improve|make|move|refactor|remove|rename|replace|update|write)\b/i.test(
     text,
   );
+
+/** A title as a branch or file name part. It is empty for a title without letters or digits. */
+export const slugOf = (title: string, maxLength: number): string =>
+  title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, maxLength);

@@ -4,6 +4,7 @@ import { type ReactElement, useCallback, useMemo } from "react";
 import type { WorkOwner } from "@/features/work-owner/work-owner-context";
 import { WorkHeaderTitle } from "@/features/work-owner/work-header-title";
 import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
+import { nameOf, parentDirectory } from "@/features/files/file-path-parts";
 import { useCommandGate } from "@/host-session/active-session-context";
 import { IconButton } from "@/ui/icon-button";
 import { EmptyState, ErrorState, LoadingState } from "@/ui/states";
@@ -14,13 +15,6 @@ import {
   isChangedFileGroup,
 } from "./changes-model";
 import { FileDiffView } from "./file-diff-view";
-
-const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1) || path;
-
-const directoryOf = (path: string): string | null => {
-  const slash = path.lastIndexOf("/");
-  return slash > 0 ? path.slice(0, slash) : null;
-};
 
 /**
  * The whole File Diff of one changed file. The Changes view opens it from the file menu, and from
@@ -44,7 +38,7 @@ export function FileDiffScreen(): ReactElement {
     );
   }
   return (
-    <WorkOwnerScreen title={fileName(path)} diffs needsCheckout>
+    <WorkOwnerScreen title={nameOf(path)} diffs needsCheckout>
       {(owner) => <FileDiffContent owner={owner} path={path} group={group} />}
     </WorkOwnerScreen>
   );
@@ -87,8 +81,10 @@ function FileDiffContent({
   );
   const options = useMemo(
     () => ({
-      title: fileName(path),
-      headerTitle: () => <WorkHeaderTitle title={fileName(path)} subtitle={directoryOf(path)} />,
+      title: nameOf(path),
+      headerTitle: () => (
+        <WorkHeaderTitle title={nameOf(path)} subtitle={parentDirectory(path) || null} />
+      ),
       headerRight,
     }),
     [headerRight, path],

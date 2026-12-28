@@ -1,6 +1,6 @@
 import type { TerminalServerMessage } from "@openducktor/contracts";
 import type { TerminalFrameScheduler } from "@openducktor/frontend-core/terminals/terminal-viewport-policy";
-import { encodeBase64 } from "@/rich-content/isolated-page/terminal-bytes";
+import { encodeBase64 } from "@openducktor/frontend-core/lib/base64";
 import type {
   TerminalOutputChunk,
   TerminalPageInbound,

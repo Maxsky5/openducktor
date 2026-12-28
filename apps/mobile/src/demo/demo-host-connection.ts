@@ -81,8 +81,7 @@ export const createDemoHostConnection = (client: HostClient, clock: DemoClock) =
   const events: DemoEvents = {
     taskChanged(event) {
       sequence += 1;
-      const published = sequence;
-      const cursor: TaskEventCursor = { epoch, sequence: published };
+      const cursor: TaskEventCursor = { epoch, sequence };
       const frame: TaskEventStreamFrame = taskEventStreamFrameSchema.parse({
         type: "change",
         cursor,

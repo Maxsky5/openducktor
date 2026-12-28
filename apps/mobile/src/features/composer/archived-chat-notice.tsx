@@ -5,9 +5,10 @@ import {
   RESULT_UNKNOWN_TITLE,
 } from "@openducktor/frontend-core/lib/command-outcome";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { useSingleFlight } from "@openducktor/frontend-core/lib/use-single-flight";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { useRestoreWorkspaceSession } from "@openducktor/frontend-core/workspace-sessions/archived-workspace-sessions";
-import { type ReactElement, useCallback, useRef } from "react";
+import { type ReactElement, useCallback } from "react";
 import { ComposerTextButton } from "./composer-controls";
 import { ComposerNotice } from "./composer-failure-notice";
 
@@ -26,23 +27,18 @@ export function ArchivedChatNotice({
   const { feedback } = useClientConnection();
   const restore = useRestoreWorkspaceSession(workspace.workspaceId);
   const title = workspaceSessionTitle(record);
-  // A second press before the next render must not send the command again.
-  const running = useRef(false);
+  const flight = useSingleFlight();
   const { mutateAsync } = restore;
   const run = useCallback(() => {
-    if (running.current) return;
-    running.current = true;
     // The notice unmounts when the restore succeeds, so the toast waits for the result itself.
-    void mutateAsync({ sessionId: record.id, runnerId: record.runnerId })
-      .then(
+    void flight.start(() =>
+      mutateAsync({ sessionId: record.id, runnerId: record.runnerId }).then(
         () => feedback.show("success", "Session restored", { description: title }),
         // The notice shows the failure from the mutation state.
         () => undefined,
-      )
-      .finally(() => {
-        running.current = false;
-      });
-  }, [feedback, mutateAsync, record, title]);
+      ),
+    );
+  }, [feedback, flight, mutateAsync, record.id, record.runnerId, title]);
   const action = (
     <ComposerTextButton
       label="Restore Session"

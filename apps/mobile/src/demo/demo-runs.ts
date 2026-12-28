@@ -1,6 +1,12 @@
 import type { DemoDocumentCode, DemoTask, DemoWorkspace } from "./demo-world";
 import type { DemoCheckout, DemoFile, DemoRepository } from "./demo-repository";
-import { asksForChange, type DemoRunScript, type DemoRunStep, firstLine } from "./demo-script";
+import {
+  asksForChange,
+  type DemoRunScript,
+  type DemoRunStep,
+  firstLine,
+  slugOf,
+} from "./demo-script";
 
 /** How a document save ends: its review verdict, and whether it applies its submit event. */
 export type DemoDocumentSaveOptions = { verdict?: "approved" | "rejected"; submit: boolean };
@@ -20,12 +26,7 @@ export type DemoRoleOutcomes = {
 
 const text = (value: string): DemoFile => ({ kind: "text", text: value });
 
-const slugOf = (title: string): string =>
-  title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 40) || "change";
+const featureSlugOf = (task: DemoTask): string => slugOf(task.record.title, 40) || "change";
 
 const camelOf = (title: string): string => {
   const words = title
@@ -68,7 +69,7 @@ export const planMarkdown = (task: DemoTask): string => `# Plan: ${task.record.t
 
 ## Steps
 
-1. Add \`src/features/${slugOf(task.record.title)}.ts\` with the core logic.
+1. Add \`src/features/${featureSlugOf(task)}.ts\` with the core logic.
 2. Add unit tests next to it.
 3. Name the change in \`CHANGELOG.md\`.
 
@@ -93,7 +94,7 @@ Approved.
 
 /** The files that a Builder run writes for a task. */
 const buildChanges = (task: DemoTask, round: number): Map<string, DemoFile> => {
-  const slug = slugOf(task.record.title);
+  const slug = featureSlugOf(task);
   const name = camelOf(task.record.title);
   return new Map([
     [
@@ -136,6 +137,15 @@ const testOutput = `bun test v1.3.0
 
 src/features: 12 pass, 0 fail
 Ran 12 tests across 4 files. [0.41s]`;
+
+const bunTestStep = {
+  kind: "tool",
+  tool: "bash",
+  toolType: "bash",
+  title: "bun test",
+  input: { command: "bun test" },
+  output: testOutput,
+} satisfies DemoRunStep;
 
 export type DemoRunContext = {
   workspace: DemoWorkspace;
@@ -193,15 +203,7 @@ export const promptRun = (context: DemoRunContext, prompt: string): DemoRunScrip
         return repository.commit(checkout, new Map([[path, text(`${body}- ${line}\n`)]]), line);
       },
     },
-    {
-      kind: "tool",
-      tool: "bash",
-      toolType: "bash",
-      title: "bun test",
-      input: { command: "bun test" },
-      output: testOutput,
-      needsApproval: true,
-    },
+    { ...bunTestStep, needsApproval: true },
     {
       kind: "text",
       text: `Done: "${line}". I updated \`${path}\`, committed it, and ran the tests. All 12 tests pass.`,
@@ -339,14 +341,7 @@ export const roleRun = (
             input: { command: "git diff --stat origin/main" },
             output: `${repository.branchDiffs(checkout).length} files changed`,
           },
-          {
-            kind: "tool",
-            tool: "bash",
-            toolType: "bash",
-            title: "bun test",
-            input: { command: "bun test" },
-            output: testOutput,
-          },
+          bunTestStep,
           workflowTool("odt_set_qa_report", "Save QA Report", { taskId, verdict: "approved" }),
           {
             kind: "text",
@@ -396,14 +391,7 @@ export const roleRun = (
               return repository.commit(checkout, commit, task.record.title);
             },
           },
-          {
-            kind: "tool",
-            tool: "bash",
-            toolType: "bash",
-            title: "bun test",
-            input: { command: "bun test" },
-            output: testOutput,
-          },
+          bunTestStep,
           {
             kind: "todos",
             todos: [

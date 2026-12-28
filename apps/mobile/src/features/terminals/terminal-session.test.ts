@@ -7,7 +7,7 @@ import {
 } from "@openducktor/contracts";
 import type { TerminalFrameListener } from "@openducktor/frontend-core/terminals/terminal-transport-controller";
 import { remoteError } from "@openducktor/host-client/remote";
-import { decodeBase64 } from "@/rich-content/isolated-page/terminal-bytes";
+import { decodeBase64 } from "@openducktor/frontend-core/lib/base64";
 import type { TerminalPageInbound } from "@/rich-content/isolated-page/terminal-page-messages";
 import { createManualFrames } from "@/test-support/manual-frames";
 import {

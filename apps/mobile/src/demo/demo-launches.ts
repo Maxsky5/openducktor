@@ -17,6 +17,7 @@ import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import type { DemoCheckout } from "./demo-repository";
 import { DEMO_MODELS, isDemoRuntimeKind } from "./demo-models";
 import { type DemoRoleOutcomes, kickoffText, promptRun, roleRun } from "./demo-runs";
+import { slugOf } from "./demo-script";
 import type { DemoSession, DemoSessionEngine } from "./demo-sessions";
 import { runtimeIdOf } from "./demo-sessions";
 import type { DemoTaskStore } from "./demo-tasks";
@@ -80,6 +81,33 @@ export const createDemoLaunches = ({
     };
     events.startupProgress({ channel: "openducktor://session-startup-progress", payload: full });
     return full;
+  };
+
+  const completedSnapshot = (
+    session: DemoSession,
+    scope: StartupOperationSnapshot["scope"],
+    steps: StartupStep[],
+    liveStateSequence: number,
+  ): StartupSnapshotBody => {
+    const runtimeSession = engine.summaryOf(session);
+    return {
+      workspaceId: session.workspace.record.workspaceId,
+      scope,
+      phase: "completed",
+      steps,
+      ownership: {
+        state: "saved",
+        target:
+          session.owner.kind === "chat"
+            ? { kind: "workspace", record: session.owner.record, runtimeSession }
+            : { kind: "task", record: engine.taskRecordOf(session), runtimeSession },
+      },
+      prepared: {
+        ref: session.ref,
+        runtimeId: runtimeIdOf(session.ref.runtimeKind),
+        liveStateSequence,
+      },
+    };
   };
 
   /** Runs the worktree setup action in a host terminal and reports its steps. */
@@ -246,22 +274,7 @@ export const createDemoLaunches = ({
         )
       : undefined;
 
-    const record = engine.taskRecordOf(session);
-    const snapshot: StartupSnapshotBody = {
-      workspaceId: workspace.record.workspaceId,
-      scope,
-      phase: "completed",
-      steps,
-      ownership: {
-        state: "saved",
-        target: { kind: "task", record, runtimeSession: engine.summaryOf(session) },
-      },
-      prepared: {
-        ref: session.ref,
-        runtimeId: runtimeIdOf(session.ref.runtimeKind),
-        liveStateSequence,
-      },
-    };
+    const snapshot = completedSnapshot(session, scope, steps, liveStateSequence);
     if (acceptedMessage)
       snapshot.instruction = { state: "accepted", messageId: acceptedMessage.messageId };
     else if (parts) snapshot.instruction = { state: "queued" };
@@ -309,7 +322,7 @@ export const createDemoLaunches = ({
     return chat.owner.record;
   };
 
-  /** Starts a chat in a checkout and publishes its live state. Returns the live sequence. */
+  /** Creates a chat in a checkout and publishes its record. The caller publishes the live state. */
   const openChat = (input: {
     workspace: DemoWorkspace;
     runtimeKind: RuntimeKind;
@@ -375,21 +388,8 @@ export const createDemoLaunches = ({
     steps: StartupStep[],
   ) => {
     const liveStateSequence = engine.upsert(chat);
-    return progress(context, {
-      workspaceId: chat.workspace.record.workspaceId,
-      scope: { kind: "workspace", sessionId: chat.owner.record.id },
-      phase: "completed",
-      steps,
-      ownership: {
-        state: "saved",
-        target: {
-          kind: "workspace",
-          record: chat.owner.record,
-          runtimeSession: engine.summaryOf(chat),
-        },
-      },
-      prepared: { ref: chat.ref, runtimeId: runtimeIdOf(chat.ref.runtimeKind), liveStateSequence },
-    });
+    const scope = { kind: "workspace" as const, sessionId: chat.owner.record.id };
+    return progress(context, completedSnapshot(chat, scope, steps, liveStateSequence));
   };
 
   /** The other active chats and the tasks that use the worktree of a chat. */
@@ -437,21 +437,15 @@ export const createDemoLaunches = ({
       engine.publishTaskRecords(source.workspace, source.owner.taskId, fork);
       const liveStateSequence = engine.upsert(fork);
       const record = engine.taskRecordOf(fork);
-      const startupProgress = progress(input.startup, {
-        workspaceId: source.workspace.record.workspaceId,
-        scope: { kind: "task", taskId: source.owner.taskId, role: source.owner.role },
-        phase: "completed",
-        steps: [],
-        ownership: {
-          state: "saved",
-          target: { kind: "task", record, runtimeSession: engine.summaryOf(fork) },
-        },
-        prepared: {
-          ref: fork.ref,
-          runtimeId: runtimeIdOf(fork.ref.runtimeKind),
-          liveStateSequence,
-        },
-      });
+      const scope = {
+        kind: "task" as const,
+        taskId: source.owner.taskId,
+        role: source.owner.role,
+      };
+      const startupProgress = progress(
+        input.startup,
+        completedSnapshot(fork, scope, [], liveStateSequence),
+      );
       const result: AgentWorkflowSessionForkResult = {
         record,
         runtimeSession: engine.summaryOf(fork),
@@ -466,8 +460,6 @@ export const createDemoLaunches = ({
         agentSessions: engine.taskSessions(workspace, taskId).map(engine.taskRecordOf),
       }));
     },
-    agentSessionsList: async (scope, taskId) =>
-      engine.taskSessions(findWorkspace(world, scope.workspaceId), taskId).map(engine.taskRecordOf),
     workspaceSessionListActive: async (workspaceId) =>
       chats(findWorkspace(world, workspaceId))
         .map((chat) => chat.owner.record)
@@ -478,8 +470,6 @@ export const createDemoLaunches = ({
         .filter((record) => record.archivedAt !== null),
     workspaceSessionIdsList: async (workspaceId) =>
       chats(findWorkspace(world, workspaceId)).map((chat) => chat.owner.record.id),
-    workspaceSessionGet: async ({ workspaceId, sessionId }) =>
-      findChat(workspaceId, sessionId).owner.record,
     workspaceSessionWorktreesList: async ({ workspaceId }) => ({
       worktrees: findWorkspace(world, workspaceId)
         .repository.worktrees()
@@ -495,12 +485,7 @@ export const createDemoLaunches = ({
         .map((part) => part.text)
         .join(" ")
         .trim();
-      const slug =
-        firstText
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-+|-+$/g, "")
-          .slice(0, 32) || `session-${chatNumber}`;
+      const slug = slugOf(firstText, 32) || `session-${chatNumber}`;
       const title = firstText.slice(0, 48) || "New session";
       const scope = { kind: "workspace" as const, draftId: input.draftId };
       const steps: StartupStep[] = [];
@@ -618,24 +603,9 @@ export const createDemoLaunches = ({
           details: [],
         },
       );
+      const savedScope = { ...scope, sessionId: chat.owner.record.id };
       const startupProgress = progress(input.startup, {
-        workspaceId: workspace.record.workspaceId,
-        scope: { kind: "workspace", sessionId: chat.owner.record.id, draftId: input.draftId },
-        phase: "completed",
-        steps,
-        ownership: {
-          state: "saved",
-          target: {
-            kind: "workspace",
-            record: chat.owner.record,
-            runtimeSession: engine.summaryOf(chat),
-          },
-        },
-        prepared: {
-          ref: chat.ref,
-          runtimeId: runtimeIdOf(chat.ref.runtimeKind),
-          liveStateSequence,
-        },
+        ...completedSnapshot(chat, savedScope, steps, liveStateSequence),
         instruction: { state: "accepted", messageId: acceptedMessage.messageId },
       });
       const result: WorkspaceSessionLaunchResult = {
@@ -721,8 +691,6 @@ export const createDemoLaunches = ({
       chat.owner.record = record;
       return saveChat(chat, pullRequestMergeAction === null ? {} : { pullRequestMergeAction });
     },
-    workspaceSessionSetDraftModel: async ({ workspaceId, sessionId, selectedModel }) =>
-      saveChat(findChat(workspaceId, sessionId), { selectedModel }),
     workspaceSessionArchivePreview: async ({ workspaceId, sessionId }) => {
       const chat = findChat(workspaceId, sessionId);
       const target = chat.owner.record.executionTarget;

@@ -8,7 +8,7 @@ import type { ChatRecordRead } from "./use-chat-record";
 type ChatSheetRead = Exclude<ChatRecordRead, { status: "ready" }> | { status: "invalid" };
 
 /** The states of a chat sheet before its chat is known. */
-function ChatSheetState({ read }: { read: ChatSheetRead }): ReactElement {
+export function ChatSheetState({ read }: { read: ChatSheetRead }): ReactElement {
   if (read.status === "loading") return <LoadingState label="Loading session" />;
   if (read.status === "error") {
     return (

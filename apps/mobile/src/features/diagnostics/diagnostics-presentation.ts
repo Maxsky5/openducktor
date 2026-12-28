@@ -8,10 +8,8 @@ import type {
 } from "@openducktor/frontend-core/diagnostics/diagnostics-panel-model";
 import type { DiagnosticsSummaryTone } from "@openducktor/frontend-core/diagnostics/diagnostics-summary";
 import type { CalloutTone } from "@/ui/callout-colors";
+import type { IconName } from "@/ui/icon";
 import type { StatusPillVariant } from "@/ui/status-pill";
-
-/** A glyph name. The screen maps it to an icon, so this module stays free of native code. */
-export type DiagnosticsGlyph = "ok" | "progress" | "warning" | "failed";
 
 export type DiagnosticsStatusPresentation = {
   variant: StatusPillVariant;
@@ -38,16 +36,16 @@ export type DiagnosticsOverviewFamily = "success" | "neutral" | "warning" | "des
 
 export type DiagnosticsOverviewPresentation = {
   family: DiagnosticsOverviewFamily;
-  glyph: DiagnosticsGlyph;
+  icon: IconName;
   inProgress: boolean;
 };
 
 /** The desktop `TONE_CLASSES` and icons of `diagnostics-overview.tsx`. */
 const OVERVIEW_PRESENTATION = {
-  healthy: { family: "success", glyph: "ok", inProgress: false },
-  checking: { family: "neutral", glyph: "progress", inProgress: true },
-  warning: { family: "warning", glyph: "warning", inProgress: false },
-  critical: { family: "destructive", glyph: "failed", inProgress: false },
+  healthy: { family: "success", icon: "circle-check", inProgress: false },
+  checking: { family: "neutral", icon: "loader-circle", inProgress: true },
+  warning: { family: "warning", icon: "triangle-alert", inProgress: false },
+  critical: { family: "destructive", icon: "circle-alert", inProgress: false },
 } satisfies Record<DiagnosticsOverviewModel["tone"], DiagnosticsOverviewPresentation>;
 
 export const diagnosticsOverviewPresentation = (

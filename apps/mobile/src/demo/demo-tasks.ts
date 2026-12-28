@@ -16,8 +16,10 @@ import {
   type WorkflowTaskArtifact,
   workflowArtifactId,
 } from "@openducktor/contracts";
+import { encodeBase64 } from "@openducktor/frontend-core/lib/base64";
 import type { DemoHandlers, DemoHostResults } from "./demo-host-client";
 import type { DemoDocumentSaveOptions } from "./demo-runs";
+import { slugOf } from "./demo-script";
 import type { DemoTerminals } from "./demo-terminals";
 import {
   availableTaskActions,
@@ -72,18 +74,8 @@ const isDocumentCode = (code: string): code is DemoDocumentCode =>
   code === "spec" || code === "plan" || code === "qaReport";
 
 /** A saved document as the host sends it. The client reads this wire shape. */
-const documentResult = (
-  saved: DemoDocument | undefined,
-): DemoHostResults["workflowArtifactGet"] => {
-  if (!saved) return { markdown: "" };
-  const result: DemoHostResults["workflowArtifactGet"] = {
-    markdown: saved.markdown,
-    updatedAt: saved.updatedAt,
-    revision: saved.revision,
-  };
-  if (saved.verdict) result.verdict = saved.verdict;
-  return result;
-};
+const documentResult = (saved: DemoDocument | undefined): DemoHostResults["workflowArtifactGet"] =>
+  saved ?? { markdown: "" };
 
 /** The task card of a stored task, as the host builds it: the workflow projection of the task. */
 const taskCard = (task: DemoTask): TaskCard => {
@@ -300,14 +292,9 @@ export const createDemoTaskStore = (
         created: false,
         checkout: workspace.repository.checkout(task.worktree.workingDirectory),
       };
-    const slug = task.record.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 32);
     const worktree = {
       workingDirectory: `${workspace.worktreeRoot}/${taskId}`,
-      branch: `odt/${taskId}-${slug}`,
+      branch: `odt/${taskId}-${slugOf(task.record.title, 32)}`,
     };
     const checkout = workspace.repository.addWorktree({
       ...worktree,
@@ -315,6 +302,27 @@ export const createDemoTaskStore = (
     });
     task.worktree = worktree;
     return { created: true, checkout };
+  };
+
+  /** Closes a task, stops its sessions and terminals, and removes its worktree on request. */
+  const closeTask = (
+    workspace: DemoWorkspace,
+    task: DemoTask,
+    removeWorktree: boolean | undefined,
+  ) => {
+    const taskId = task.record.id;
+    world.sessions.stopTaskSessions(workspace, taskId);
+    terminals.closeTaskTerminals(workspace.record.workspaceId, taskId);
+    const previousStatus = task.record.status;
+    touch(task, { status: "closed" });
+    if (removeWorktree && task.worktree) {
+      workspace.repository.removeWorktree(task.worktree.workingDirectory);
+      task.worktree = null;
+    }
+    publish(workspace, {
+      taskIds: [taskId],
+      statusChanges: [{ previousStatus, task: snapshotOf(task) }],
+    });
   };
 
   const linkPullRequest = (
@@ -507,18 +515,7 @@ export const createDemoTaskStore = (
     taskClose: async (scope, taskId, removeWorktree) => {
       const workspace = workspaceOf(scope);
       const task = findTask(workspace, taskId);
-      world.sessions.stopTaskSessions(workspace, taskId);
-      terminals.closeTaskTerminals(scope.workspaceId, taskId);
-      const previousStatus = task.record.status;
-      touch(task, { status: "closed" });
-      if (removeWorktree && task.worktree) {
-        workspace.repository.removeWorktree(task.worktree.workingDirectory);
-        task.worktree = null;
-      }
-      publish(workspace, {
-        taskIds: [taskId],
-        statusChanges: [{ previousStatus, task: snapshotOf(task) }],
-      });
+      closeTask(workspace, task, removeWorktree);
       return taskCard(task);
     },
     taskReset: async (scope, taskId) => {
@@ -590,7 +587,10 @@ export const createDemoTaskStore = (
         throw new Error("This artifact is no longer in the demo task. Refresh the list.");
       if (artifact.classification === "workflow") {
         const saved = isDocumentCode(artifact.code) ? task.documents[artifact.code] : undefined;
-        return { artifact, dataBase64: toBase64(saved?.markdown ?? "") };
+        return {
+          artifact,
+          dataBase64: encodeBase64(new TextEncoder().encode(saved?.markdown ?? "")),
+        };
       }
       const free = task.freeArtifacts.find((item) => item.code === artifact.code);
       return { artifact, dataBase64: free?.base64 ?? "" };
@@ -717,20 +717,8 @@ export const createDemoTaskStore = (
         workspace.repository.checkout(task.worktree.workingDirectory),
         input.expected.targetBranch.branch,
       );
-      // The merge closes the task, so it stops the task sessions and terminals as Close Task does.
-      world.sessions.stopTaskSessions(workspace, taskId);
-      terminals.closeTaskTerminals(scope.workspaceId, taskId);
-      if (input.removeWorktree) {
-        workspace.repository.removeWorktree(task.worktree.workingDirectory);
-        task.worktree = null;
-      }
       // The demo repository has no publish target, so the merge closes the task at once.
-      const previousStatus = task.record.status;
-      touch(task, { status: "closed" });
-      publish(workspace, {
-        taskIds: [taskId],
-        statusChanges: [{ previousStatus, task: snapshotOf(task) }],
-      });
+      closeTask(workspace, task, input.removeWorktree);
       return { outcome: "completed", task: taskCard(task) };
     },
     taskPullRequestUpsert: async (scope, taskId, title, body) =>
@@ -871,51 +859,13 @@ export const createDemoTaskStore = (
 
   return {
     handlers,
-    publish,
     applyEvent,
     saveDocument,
     ensureWorktree,
     linkPullRequest,
     setTargetBranch,
-    taskCard,
   };
 };
 
 const decodedSize = (base64: string): number =>
   (base64.length / 4) * 3 - (base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0);
-
-const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/** UTF-8 text as base64, without platform globals. */
-const toBase64 = (text: string): string => {
-  const bytes = new TextEncoder().encode(text);
-  let output = "";
-  for (let index = 0; index < bytes.length; index += 3) {
-    const a = bytes[index] ?? 0;
-    const b = bytes[index + 1];
-    const c = bytes[index + 2];
-    output += BASE64[a >> 2];
-    output += BASE64[((a & 3) << 4) | ((b ?? 0) >> 4)];
-    output += b === undefined ? "=" : BASE64[((b & 15) << 2) | ((c ?? 0) >> 6)];
-    output += c === undefined ? "=" : BASE64[c & 63];
-  }
-  return output;
-};
-
-/** base64 text as bytes, without platform globals. */
-export const fromBase64 = (base64: string): Uint8Array<ArrayBuffer> => {
-  const clean = base64.replace(/=+$/, "");
-  const bytes = new Uint8Array(Math.floor((clean.length * 3) / 4));
-  let buffer = 0;
-  let bits = 0;
-  let index = 0;
-  for (const char of clean) {
-    buffer = (buffer << 6) | BASE64.indexOf(char);
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      bytes[index++] = (buffer >> bits) & 0xff;
-    }
-  }
-  return bytes;
-};

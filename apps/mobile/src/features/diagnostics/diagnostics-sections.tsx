@@ -23,21 +23,12 @@ import { Text } from "@/ui/text";
 import { useAnnounce } from "@/ui/use-announce";
 import {
   DIAGNOSTICS_ISSUE_SCOPE_LABELS,
-  type DiagnosticsGlyph,
   type DiagnosticsOverviewFamily,
   diagnosticsCheckErrorTone,
   diagnosticsOverviewPresentation,
   runtimeExecutableText,
 } from "./diagnostics-presentation";
 import { DiagnosticsStatusPill } from "./diagnostics-status-pill";
-
-/** The desktop overview icons (`diagnostics-overview.tsx`). */
-const DIAGNOSTICS_GLYPHS = {
-  ok: "circle-check",
-  progress: "loader-circle",
-  warning: "triangle-alert",
-  failed: "circle-alert",
-} satisfies Record<DiagnosticsGlyph, IconName>;
 
 const CHECK_ICONS = {
   path: "terminal",
@@ -105,7 +96,7 @@ export function DiagnosticsOverview({
         {presentation.inProgress ? (
           <LoaderSpinner size={20} color={colors.icon} />
         ) : (
-          <Icon name={DIAGNOSTICS_GLYPHS[presentation.glyph]} size={20} colorValue={colors.icon} />
+          <Icon name={presentation.icon} size={20} colorValue={colors.icon} />
         )}
       </View>
       <View style={styles.overviewCopy}>
