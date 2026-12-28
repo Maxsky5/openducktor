@@ -16,7 +16,7 @@ import { ActionKindFields } from "./action-kind-fields";
 import { SelectField } from "./reference-fields";
 import { IdField, OptionalTextField, TextField } from "./text-fields";
 import { useInspector } from "./inspector-context";
-import { InspectorSection } from "./inspector-section";
+import { PanelCard } from "./panel-card";
 import { MoreRules } from "./more-rules";
 import { hasProblemUnder } from "./problem-paths";
 import { useElementEdit } from "./use-element-edit";
@@ -52,7 +52,7 @@ export function ActionInspector({ action }: { action: Action }): ReactElement {
 
   return (
     <>
-      <InspectorSection>
+      <PanelCard>
         <TextField
           label="Name"
           path={["label"]}
@@ -67,9 +67,9 @@ export function ActionInspector({ action }: { action: Action }): ReactElement {
           onChange={(kind) => kind && change((current) => withActionKind(current, action.id, kind))}
         />
         <ActionKindFields action={action} />
-      </InspectorSection>
+      </PanelCard>
 
-      <InspectorSection title="Where it shows" Icon={Eye} color="teal">
+      <PanelCard title="Where it shows" Icon={Eye} color="teal">
         <ConditionField
           label="Show when"
           path={["availableWhen"]}
@@ -90,7 +90,7 @@ export function ActionInspector({ action }: { action: Action }): ReactElement {
             )
           }
         />
-      </InspectorSection>
+      </PanelCard>
 
       <MoreRules
         title="Display"

@@ -37,6 +37,7 @@ import { AppToaster } from "@/components/layout/app-toaster";
 import { SettingsModalContext } from "@/components/features/settings/settings-modal-context";
 import type { SettingsModalOpenRequest } from "@/components/features/settings/use-settings-modal-requests";
 import { WorkflowsPage } from "./workflows-page";
+import type { RepositoryWorkflowFile } from "@/features/workflows/library/repository/workflow-repository-model";
 
 export const builtinRole = BUILTIN_ROLES[0]!;
 
@@ -342,8 +343,6 @@ export const closeMenu = () =>
 
 // The shared workflow files of two repositories: "OpenDucktor" and "Team repo".
 
-export type WorkflowFile = RepoSharedSettingsReview["workflows"][number];
-
 export const mine = { workspaceId: "workspace-1" };
 export const team = { workspaceId: "workspace-2" };
 const workspaces = [
@@ -361,7 +360,7 @@ const workspaces = [
 ];
 
 /** The file of review flow with a revision: `rev-2` and `rev-1` are its published versions. */
-export const reviewFlowFile = (revision: string): WorkflowFile => ({
+export const reviewFlowFile = (revision: string): RepositoryWorkflowFile => ({
   state: "valid",
   path: ".openducktor/workflows/review-flow.workflow.yaml",
   authoredWorkflowId: "review-flow",
@@ -378,7 +377,7 @@ export const publishedVersions = async () => [
   { version: 1, revision: "rev-1" },
 ];
 
-export const teammateFile: WorkflowFile = {
+export const teammateFile: RepositoryWorkflowFile = {
   state: "valid",
   path: ".openducktor/workflows/bug-flow.workflow.yaml",
   authoredWorkflowId: "bug-flow",
@@ -389,7 +388,7 @@ export const teammateFile: WorkflowFile = {
   roles: [],
 };
 
-export const brokenFile: WorkflowFile = {
+export const brokenFile: RepositoryWorkflowFile = {
   state: "invalid",
   path: ".openducktor/workflows/broken.workflow.yaml",
   text: "not: [a workflow",
@@ -403,7 +402,7 @@ export const brokenFile: WorkflowFile = {
 
 /** The team repository has `files`, and the other repository has none. */
 export const teamFiles =
-  (files: WorkflowFile[], trust: RepoSharedSettingsReview["trust"] = "trusted") =>
+  (files: RepositoryWorkflowFile[], trust: RepoSharedSettingsReview["trust"] = "trusted") =>
   async (scope: WorkspaceRef) =>
     repositoryReview(scope.workspaceId === team.workspaceId ? files : [], trust, scope);
 

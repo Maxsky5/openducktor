@@ -3,7 +3,6 @@ import type { AppPlatform, RunnerId, TerminalLifecycle } from "@openducktor/cont
 import { MessageSquarePlus } from "lucide-react";
 import {
   type ReactElement,
-  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -37,11 +36,6 @@ type TerminalViewportProps = {
   onTitleChange: (title: string) => void;
 };
 
-type TerminalSelectionOffer = Readonly<{
-  token: number;
-  bindingKey: string;
-}>;
-
 export function TerminalViewport({
   runnerId,
   terminalId,
@@ -61,34 +55,26 @@ export function TerminalViewport({
   const openExternalUrl = useOpenExternalUrl();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<TerminalViewportMount | null>(null);
-  const platformRef = useRef(platform);
-  const callbacksRef = useRef({ onAttention, onLifecycle, onForgotten, onTitleChange });
   const [mountError, setMountError] = useState<string | null>(null);
   const [isImageDragActive, setIsImageDragActive] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
-  const [selectionOffer, setSelectionOffer] = useState<TerminalSelectionOffer | null>(null);
+  const [selectionOffer, setSelectionOffer] = useState<number | null>(null);
   const isActive = useEffectEvent(() => active);
   const isShown = useEffectEvent(() => shown);
-  const handleSelectionOfferChange = useEffectEvent((offerToken: number | null) => {
-    if (offerToken === null || !active || !chatTarget) {
-      setSelectionOffer(null);
-      return;
-    }
-    setSelectionOffer({ token: offerToken, bindingKey: chatTarget.bindingKey });
-  });
-
-  useEffect(() => {
-    platformRef.current = platform;
-  }, [platform]);
+  const getPlatform = useEffectEvent(() => platform);
+  const handleAttention = useEffectEvent(onAttention);
+  const handleLifecycle = useEffectEvent(onLifecycle);
+  const handleForgotten = useEffectEvent(onForgotten);
+  const handleTitleChange = useEffectEvent(onTitleChange);
+  const handleSelectionOfferChange = useEffectEvent((offerToken: number | null) =>
+    setSelectionOffer(active && chatTarget ? offerToken : null),
+  );
 
   const chatBindingKey = chatTarget?.bindingKey ?? null;
+  // An offer belongs to the target that showed when the user selected the text.
   useLayoutEffect(() => {
     setSelectionOffer(null);
   }, [active, chatBindingKey, terminalId]);
-
-  useEffect(() => {
-    callbacksRef.current = { onAttention, onLifecycle, onForgotten, onTitleChange };
-  }, [onAttention, onForgotten, onLifecycle, onTitleChange]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -107,7 +93,7 @@ export function TerminalViewport({
         controller,
         isActive,
         isShown,
-        getPlatform: () => platformRef.current,
+        getPlatform,
         openExternalUrl,
         stageFile: (file) => stageAttachment(file, runnerId),
         preparePathInput: async (paths) => {
@@ -119,10 +105,10 @@ export function TerminalViewport({
           return response.text;
         },
         writeClipboard: (text) => navigator.clipboard.writeText(text),
-        onAttention: (message) => callbacksRef.current.onAttention(message),
-        onLifecycle: (lifecycle, exit) => callbacksRef.current.onLifecycle(lifecycle, exit),
-        onForgotten: (message) => callbacksRef.current.onForgotten(message),
-        onTitleChange: (title) => callbacksRef.current.onTitleChange(title),
+        onAttention: handleAttention,
+        onLifecycle: handleLifecycle,
+        onForgotten: handleForgotten,
+        onTitleChange: handleTitleChange,
         onHydrated: () => setIsHydrated(true),
         onImageDragActiveChange: setIsImageDragActive,
         onSelectionOfferChange: handleSelectionOfferChange,
@@ -151,18 +137,9 @@ export function TerminalViewport({
     return () => cancelAnimationFrame(frameId);
   }, [active, focusRequest, isHydrated]);
 
-  const handleAddToChat = useCallback(() => {
-    if (
-      !selectionOffer ||
-      !active ||
-      !chatTarget ||
-      selectionOffer.bindingKey !== chatTarget.bindingKey
-    ) {
-      setSelectionOffer(null);
-      return;
-    }
-    const excerpt =
-      mountRef.current?.readSelectionOffer(selectionOffer.token, terminalName) ?? null;
+  const handleAddToChat = (): void => {
+    if (selectionOffer === null || !chatTarget) return;
+    const excerpt = mountRef.current?.readSelectionOffer(selectionOffer, terminalName) ?? null;
     if (!excerpt) {
       setSelectionOffer(null);
       return;
@@ -171,15 +148,10 @@ export function TerminalViewport({
       mountRef.current?.clearSelection();
       setSelectionOffer(null);
     }
-  }, [active, chatTarget, selectionOffer, terminalName]);
+  };
 
   const canOfferAddToChat =
-    isHydrated &&
-    mountError === null &&
-    active &&
-    chatTarget !== null &&
-    selectionOffer !== null &&
-    selectionOffer.bindingKey === chatTarget.bindingKey;
+    isHydrated && mountError === null && active && chatTarget !== null && selectionOffer !== null;
 
   return (
     <div className="relative h-full min-h-0 bg-[var(--terminal-panel)]">

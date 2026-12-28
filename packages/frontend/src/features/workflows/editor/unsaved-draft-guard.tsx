@@ -10,13 +10,6 @@ import { workflowPath } from "../workflow-routes";
 import type { SaveStatus } from "./model/draft-autosave";
 import type { EditorStore } from "./model/editor-store";
 
-/**
- * Holds a route change that leaves the editor while a draft save waits or runs, and lets it go
- * when the save ends. It asks only when a save failed or a newer host draft stopped the autosave,
- * because the change is only in the editor until the host saves it. The route change of a
- * draft-only workflow rename goes to the saved workflow ID, so it passes. A workflow that is no
- * longer on the host lets every route change pass, since nothing can save.
- */
 /** What staying in the editor keeps: the conflict choice, a retry, or the unsaved change. */
 const leaveWarning = (conflict: boolean, save: SaveStatus): string => {
   if (conflict) return "A newer draft is on the host. Stay to reload it or to keep your edits.";
@@ -24,6 +17,13 @@ const leaveWarning = (conflict: boolean, save: SaveStatus): string => {
   return "Stay to keep it.";
 };
 
+/**
+ * Holds a route change that leaves the editor while a draft save waits or runs, and lets it go
+ * when the save ends. It asks only when a save failed or a newer host draft stopped the autosave,
+ * because the change is only in the editor until the host saves it. The route change of a
+ * draft-only workflow rename goes to the saved workflow ID, so it passes. A workflow that is no
+ * longer on the host lets every route change pass, since nothing can save.
+ */
 export function UnsavedDraftGuard({ store }: { store: EditorStore }): ReactElement {
   const save = useStore(store, (state) => state.save);
   const conflict = useStore(store, (state) => state.syncNotice?.kind === "conflict");

@@ -8,7 +8,6 @@ import {
   WORKFLOW_LIST_ROW,
   WORKSPACE_TILE_ON_CARD,
 } from "../workflow-list-grid";
-import { WorkflowFileProblem } from "./workflow-repository-cells";
 import { useWorkflowRepositories } from "./workflow-repository-context";
 import {
   type RepositoryOnlyWorkflow,
@@ -84,14 +83,17 @@ function RepositoryOnlyRow({ workflow }: { workflow: RepositoryOnlyWorkflow }): 
                     label: "Remove from repository",
                     Icon: Trash2,
                     destructive: true,
-                    run: () =>
-                      repositories.confirmRemoval({ workspace, name, file, inLibrary: false }),
+                    run: () => repositories.confirmRemoval({ workspace, name, file }),
                   },
                 ]
           }
         />
       </div>
-      {file.state === "valid" ? null : <WorkflowFileProblem problem={file.problem} />}
+      {file.state === "valid" ? null : (
+        <p className="col-span-full text-xs text-destructive-muted">
+          {file.problem.message} {file.problem.nextAction}
+        </p>
+      )}
       {file.state === "unreadable" ? null : (
         <details className="col-span-full text-xs">
           <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">

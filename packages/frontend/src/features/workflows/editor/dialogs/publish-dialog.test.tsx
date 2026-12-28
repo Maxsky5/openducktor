@@ -4,7 +4,6 @@ import {
   createTestClientConnection,
   type TestClientConnectionOptions,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import { addEvent, addState, newWorkflowDocument } from "@openducktor/workflows";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -12,21 +11,12 @@ import { MemoryRouter } from "react-router";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createWorkspaceStateFixture } from "@/test-utils/shared-test-fixtures";
 import { WorkspaceProviders } from "@/test-utils/workspace-providers";
-import { EditorContext, type EditorEnvironment } from "../editor-context";
-import type { EditorCheckContext } from "../model/editor-derivation";
-import { createViewOf } from "../use-editor-derivation";
+import { EditorContext } from "../editor-context";
 import { createEditorStore } from "../model/editor-store";
 import { EditorPublishDialog } from "./editor-publish-dialog";
 import type { PublishRequest } from "./publish-dialog";
 import { VersionsDialog } from "./versions-dialog";
-
-const CONTEXT: EditorCheckContext = {
-  roles: builtinCompiledCatalogFixture.roles,
-  otherWorkflows: [],
-  takenWorkflowIds: new Set(),
-  sharedStateIds: new Set(),
-  sharedStates: new Map(),
-};
+import { editorEnvironmentFixture } from "../editor.test-support";
 
 const library: WorkflowLibrary = {
   workflows: [
@@ -66,16 +56,7 @@ function Editor({
     { workflowId: "flow", document, readOnly: false, hasDraft: true, viewPositions: {} },
     { saveDraft: async (workflowId) => ({ workflowId }) },
   );
-  const environment: EditorEnvironment = {
-    store,
-    viewOf: createViewOf(CONTEXT, true),
-    catalogRoles: [],
-    roles: { newRole: () => {}, editRole: () => {}, duplicateRole: () => {} },
-    published: false,
-    takenWorkflowIds: new Set(),
-    sharedStates: new Map(),
-  };
-  return <EditorContext value={environment}>{children}</EditorContext>;
+  return <EditorContext value={editorEnvironmentFixture(store)}>{children}</EditorContext>;
 }
 
 /** The publish dialog of a workflow that the editor opens. */

@@ -68,7 +68,7 @@ type MountTerminalViewportInput = {
   onHydrated: () => void;
   onImageDragActiveChange: (active: boolean) => void;
   onInteractionFailure: (title: string, cause: unknown) => void;
-  onSelectionOfferChange?: (offerToken: number | null) => void;
+  onSelectionOfferChange: (offerToken: number | null) => void;
 };
 
 export const mountTerminalViewport = ({
@@ -120,7 +120,7 @@ export const mountTerminalViewport = ({
   let deferredInputBytes = 0;
   const invalidateSelectionOffer = (): void => {
     selectionToken += 1;
-    if (!disposed) onSelectionOfferChange?.(null);
+    if (!disposed) onSelectionOfferChange(null);
   };
   const syncSelectionOffer = (): void => {
     if (pointerSelectionActive) {
@@ -128,15 +128,11 @@ export const mountTerminalViewport = ({
     }
     selectionToken += 1;
     if (disposed) return;
-    if (
-      terminal.hasSelection() &&
-      terminal.getSelection().length > 0 &&
-      terminal.getSelectionPosition() !== undefined
-    ) {
-      onSelectionOfferChange?.(selectionToken);
+    if (terminal.hasSelection() && terminal.getSelection().length > 0) {
+      onSelectionOfferChange(selectionToken);
       return;
     }
-    onSelectionOfferChange?.(null);
+    onSelectionOfferChange(null);
   };
   const resetTerminal = (): void => {
     selectionMode = "linear";
@@ -147,17 +143,7 @@ export const mountTerminalViewport = ({
     terminal.reset();
   };
   const fitViewport = (): void => {
-    if (restoringScreen) return;
-    const style = getComputedStyle(container);
-    const contentWidth =
-      container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const contentHeight =
-      container.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-    // FitAddon clamps a collapsed panel to 2x1, which can erase screen output.
-    if (contentWidth <= 0 || contentHeight <= 0) return;
-    const proposed = fitAddon.proposeDimensions();
-    if (!proposed || proposed.cols <= 2 || proposed.rows <= 1) return;
-    fitAddon.fit();
+    if (!restoringScreen) fitAddon.fit();
   };
   const activateViewport = createTerminalViewportActivator({
     fit: fitViewport,
@@ -224,7 +210,6 @@ export const mountTerminalViewport = ({
   });
   const oscClipboardSubscription = terminal.parser.registerOscHandler(52, () => true);
   const selectionSubscription = terminal.onSelectionChange(syncSelectionOffer);
-  const ownerWindow = container.ownerDocument?.defaultView ?? null;
   const handleSelectionMouseDown = (event: MouseEvent): void => {
     if (event.button !== 0) return;
     if (!event.shiftKey || !terminal.hasSelection()) {
@@ -245,7 +230,7 @@ export const mountTerminalViewport = ({
     }
   };
   container.addEventListener("mousedown", handleSelectionMouseDown, true);
-  ownerWindow?.addEventListener("mouseup", handleSelectionMouseUp);
+  window.addEventListener("mouseup", handleSelectionMouseUp);
   terminal.attachCustomKeyEventHandler(
     createTerminalKeyEventHandler({
       getPlatform,
@@ -388,7 +373,6 @@ export const mountTerminalViewport = ({
     },
     readSelectionOffer: (offerToken, terminalName) => {
       if (disposed || !isActive() || offerToken !== selectionToken) return null;
-      if (!terminal.hasSelection()) return null;
       const text = terminal.getSelection();
       const position = terminal.getSelectionPosition();
       return captureTerminalSelectionExcerpt({
@@ -415,7 +399,7 @@ export const mountTerminalViewport = ({
       observer.disconnect();
       fitScheduler.dispose();
       container.removeEventListener("mousedown", handleSelectionMouseDown, true);
-      ownerWindow?.removeEventListener("mouseup", handleSelectionMouseUp);
+      window.removeEventListener("mouseup", handleSelectionMouseUp);
       container.removeEventListener("paste", handleImagePaste, true);
       container.removeEventListener("dragenter", handleImageDragEnter);
       container.removeEventListener("dragover", handleImageDragOver);

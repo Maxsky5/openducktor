@@ -36,12 +36,12 @@ const reviewDocument = (): WorkflowDocument => {
 
 const edgeKeys = (document: WorkflowDocument) =>
   deriveCanvasGraph(document, new Map(), new Set()).edges.map(
-    ({ data, source, target }) => `${data.kind}:${data.eventIds.join("+")}:${source}->${target}`,
+    ({ data, source, target }) => `${data.kind}:${data.eventId}:${source}->${target}`,
   );
 
 const edgeOf = (document: WorkflowDocument, eventId: string) =>
-  deriveCanvasGraph(document, new Map(), new Set()).edges.find(({ data }) =>
-    data.eventIds.includes(eventId),
+  deriveCanvasGraph(document, new Map(), new Set()).edges.find(
+    ({ data }) => data.eventId === eventId,
   );
 
 describe("canvas graph", () => {
@@ -98,7 +98,7 @@ describe("canvas graph", () => {
     expect(line).toMatchObject({
       source: "closed",
       target: "closed",
-      data: { kind: "entry", eventIds: [], label: "Approve", sourceLabels: ["Review"] },
+      data: { kind: "entry", eventId: null, label: "Approve", sourceLabels: ["Review"] },
     });
   });
 
@@ -111,8 +111,7 @@ describe("canvas graph", () => {
     }));
     const arrows = (key: Parameters<typeof foldedLinks>[1]) =>
       foldedLinks(document.definition, key).map(
-        ({ kind, source, target, eventIds }) =>
-          `${kind}:${eventIds.join("+")}:${source}->${target}`,
+        ({ kind, source, target, eventId }) => `${kind}:${eventId}:${source}->${target}`,
       );
     // The target is a source too, and the entry already shows that move.
     expect(arrows(elementKey("event", "block"))).toEqual([
@@ -148,7 +147,7 @@ describe("canvas graph", () => {
 
   test("an event that draws several arrows labels only the first one", () => {
     const lines = deriveCanvasGraph(reviewDocument(), new Map(), new Set()).edges.filter(
-      ({ data }) => data.eventIds.includes("submit"),
+      ({ data }) => data.eventId === "submit",
     );
     expect(lines.map(({ data }) => data.labelled)).toEqual([true, false]);
   });
@@ -176,9 +175,7 @@ describe("canvas graph", () => {
     expect(build?.data.problem).toBe("warning");
     expect(review?.data.shared).toBe(true);
     expect(open?.data.core).toBe(true);
-    expect(graph.edges.find(({ data }) => data.eventIds.includes("reject"))?.data.problem).toBe(
-      "error",
-    );
+    expect(graph.edges.find(({ data }) => data.eventId === "reject")?.data.problem).toBe("error");
   });
 
   test("a line of one event names what sends it", () => {

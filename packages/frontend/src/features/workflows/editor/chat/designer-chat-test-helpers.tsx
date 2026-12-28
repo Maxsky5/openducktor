@@ -115,7 +115,7 @@ export const renderDesignerChat = (
                           <SettingsModalProvider>
                             <WorkspacePreviewTransitionGuardProvider>
                               {children}
-                              <WorkflowDesignerChat isShown />
+                              <WorkflowDesignerChat isShown toolbarSlot={document.body} />
                             </WorkspacePreviewTransitionGuardProvider>
                           </SettingsModalProvider>
                         </AgentOperationsContext>

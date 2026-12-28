@@ -9,13 +9,13 @@ import {
 import {
   addLaunchAction,
   addStep,
-  bindRole,
   childItems,
   LAUNCH_ACTIONS,
   renameLaunchAction,
   stepOfLaunch,
   updateDefinition,
   updateElement,
+  withBoundRole,
   withChildList,
 } from "./document-edits";
 import { elementIds, findElement } from "./document-elements";
@@ -47,12 +47,6 @@ type StepUpdate = NonNullable<WorkflowStepsEdit["update"]>[number];
 type StepFields = Omit<StepUpdate, "id">;
 type LaunchBatch = NonNullable<WorkflowStepsEdit["launchActions"]>;
 type LaunchFields = Omit<NonNullable<LaunchBatch["update"]>[number], "id">;
-
-/** The document with the role bound, as the editor binds the role of a new agent step. */
-const withBoundRole = (document: WorkflowDocument, roleId: string): WorkflowDocument =>
-  document.definition.roles.some(({ id }) => id === roleId)
-    ? document
-    : bindRole(document, roleId).document;
 
 /** Sets the fields of an item on a step. An agent role that is not bound becomes bound. */
 const setStepFields = (

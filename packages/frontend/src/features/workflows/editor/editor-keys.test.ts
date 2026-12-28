@@ -29,10 +29,10 @@ const stateBox = (id: string): HTMLElement => {
   return box;
 };
 
-/** The label button of a line on the canvas, with the transitions of the line. */
-const lineLabel = (...eventIds: string[]): HTMLElement => {
+/** The label button of a line on the canvas, with the transition of the line. */
+const lineLabel = (eventId: string): HTMLElement => {
   const label = document.createElement("button");
-  label.dataset.eventIds = eventIds.join(" ");
+  label.dataset.eventId = eventId;
   return label;
 };
 
@@ -71,8 +71,6 @@ describe("canvas delete keys", () => {
   test("Backspace on a line label removes its transition, not another selection", () => {
     const store = createStore();
     store.getState().select(DESIGN_REVIEW);
-    expect(press(store, "Backspace", lineLabel("other", "submit"))).toBe(false);
-
     expect(press(store, "Backspace", lineLabel("submit"))).toBe(true);
     expect(store.getState().deleteRequest).toBe(SUBMIT);
   });
@@ -194,16 +192,7 @@ describe("Escape", () => {
 
 describe("useEditorKeys", () => {
   const editedStore = () => {
-    const store = createEditorStore(
-      {
-        workflowId: "flow",
-        document: newWorkflowDocument("flow", "Flow"),
-        readOnly: false,
-        hasDraft: true,
-        viewPositions: {},
-      },
-      { saveDraft: async (workflowId) => ({ workflowId }) },
-    );
+    const store = createStore();
     store.getState().change((document) => ({
       ...document,
       definition: { ...document.definition, label: "Edited" },

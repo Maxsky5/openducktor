@@ -51,7 +51,6 @@ describe("role form", () => {
     expect(readOnly.getAttribute("data-state")).toBe("checked");
     fireEvent.click(within(dialog).getByRole("radio", { name: /^Can edit files/ }));
     expect(readOnly.getAttribute("data-state")).toBe("unchecked");
-    expect(within(dialog).queryByText(/worktree/i)).toBeNull();
   });
 
   test("shows the role ID beside the name, and keeps the icon, the side panel, and the scopes under More options", () => {

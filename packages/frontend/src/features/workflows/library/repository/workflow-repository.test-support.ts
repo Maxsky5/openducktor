@@ -1,9 +1,7 @@
 import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { RepoSharedSettingsReview, WorkflowLibraryEntry } from "@openducktor/contracts";
 import { createWorkspaceRecordFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import type { WorkspaceRepository } from "./workflow-repository-model";
-
-export type WorkflowFile = RepoSharedSettingsReview["workflows"][number];
+import type { RepositoryWorkflowFile, WorkspaceRepository } from "./workflow-repository-model";
 
 const entry = (id: string, latestVersion: number | null = 2): WorkflowLibraryEntry => ({
   id,
@@ -18,7 +16,7 @@ const entry = (id: string, latestVersion: number | null = 2): WorkflowLibraryEnt
 
 const builtin: WorkflowLibraryEntry = { ...entry("spec-plan-build", null), source: "builtin" };
 
-export const validFile = (id: string, revision = `${id}-revision`): WorkflowFile => ({
+export const validFile = (id: string, revision = `${id}-revision`): RepositoryWorkflowFile => ({
   state: "valid",
   path: `.openducktor/workflows/${id}.workflow.yaml`,
   authoredWorkflowId: id,
@@ -37,7 +35,7 @@ export const published = [
 ];
 export const reviewVersions = new Map([["review", published]]);
 
-export const invalidFile = (id: string): WorkflowFile => ({
+export const invalidFile = (id: string): RepositoryWorkflowFile => ({
   state: "invalid",
   path: `.openducktor/workflows/${id}.workflow.yaml`,
   text: "not: [yaml",
@@ -58,7 +56,7 @@ export const back = createWorkspaceRecordFixture({
 
 export const ready = (
   workspace: typeof front,
-  workflows: WorkflowFile[],
+  workflows: RepositoryWorkflowFile[],
   trust: RepoSharedSettingsReview["trust"] = "trusted",
 ): WorkspaceRepository => ({
   workspace,

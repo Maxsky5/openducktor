@@ -14,6 +14,7 @@ import { toneAccentClass } from "../../state-tone";
 import { KIND_ICON_CLASSES, type KindColor } from "../kind-styles";
 import { Dot } from "../panels/outline-group";
 import type { FieldOption } from "./field-shell";
+import { roleLabelsOf } from "../sender-icon";
 
 /** A declared element by its label, with the mark of its kind in pickers. */
 const option = (id: string, label: string | undefined, icon?: ReactNode): FieldOption =>
@@ -30,12 +31,12 @@ export const elementOptions = (
   catalogRoles: readonly WorkflowLibraryRole[],
 ) => {
   const definition = document.definition;
-  const roleLabels = new Map(catalogRoles.map(({ role }) => [role.id, role.label]));
+  const roleLabels = roleLabelsOf(catalogRoles);
   const eventTitles = eventNames(definition, roleLabels);
   const launchActions = definition.steps.flatMap((step) =>
     step.kind === "agent"
       ? step.launchActions.map((launch) => ({
-          ...option(launch.id, `${launch.label || launch.id}`),
+          ...option(launch.id, launch.label),
           group: step.label || step.id,
         }))
       : [],
@@ -57,16 +58,12 @@ export const elementOptions = (
         kindIcon(artifact.kind === "review" ? ClipboardCheck : FileText, "rose"),
       ),
     ),
-    documents: definition.artifacts
-      .filter((artifact) => artifact.kind === "document")
-      .map((artifact) => option(artifact.id, artifact.label, kindIcon(FileText, "rose"))),
     boundRoles: definition.roles.map((role) =>
       option(role.id, roleLabels.get(role.id), kindIcon(Bot, "emerald")),
     ),
     catalogRoles: catalogRoles.map(({ role }) =>
       option(role.id, role.label, kindIcon(Bot, "emerald")),
     ),
-    steps: definition.steps.map((step) => option(step.id, step.label)),
     agentSteps: definition.steps
       .filter((step) => step.kind === "agent")
       .map((step) => option(step.id, step.label)),

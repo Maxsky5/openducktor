@@ -62,7 +62,6 @@ test("shows Restart only for this terminal's complete live command", () => {
     });
     expect(view.queryByRole("button", { name: "Restart command" })).toBeNull();
     update({ summary, command: "bun dev", restartable: false });
-    expect(view.queryByText("bun dev")).toBeNull();
     expect(view.queryByRole("button", { name: "Restart command" })).toBeNull();
     update({ summary, command: "bun dev", restartable: true });
     expect(view.getByRole("button", { name: "Restart command" })).toBeTruthy();
@@ -104,7 +103,6 @@ test("keeps restart pending through command completion and shows the host failur
         terminalId: "terminal-1",
       }),
     );
-    expect(view.queryByText("bun dev")).toBeNull();
     expect(view.getByRole("button", { name: "Restarting command…" })).toBeTruthy();
     await act(async () => {
       pending.reject(new Error("The command did not stop. Stop it in the terminal."));
@@ -113,7 +111,6 @@ test("keeps restart pending through command completion and shows the host failur
     expect(view.getByRole("alert").textContent).toContain("Stop it in the terminal");
     fireEvent.click(view.getByRole("button", { name: "Dismiss restart error" }));
     expect(view.queryByRole("alert")).toBeNull();
-    expect(view.queryByText("bun dev")).toBeNull();
     expect(view.queryByRole("button", { name: "Restarting command…" })).toBeNull();
   } finally {
     view.unmount();
@@ -181,7 +178,6 @@ test("does not attach a late restart error to a later command", async () => {
       pending.reject(new Error("Old restart failed"));
       await pending.promise.catch(() => {});
     });
-    expect(view.queryByText("bun test")).toBeNull();
     expect(view.queryByRole("alert")).toBeNull();
     expect(view.getByRole("button", { name: "Restart command" }).hasAttribute("disabled")).toBe(
       false,

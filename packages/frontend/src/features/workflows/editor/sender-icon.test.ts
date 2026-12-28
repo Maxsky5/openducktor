@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { BUILTIN_ROLES, builtinWorkflowDocument, eventSenders } from "@openducktor/workflows";
-import { BuilderRoleIcon, QaRoleIcon, WORKFLOW_ICONS } from "@/lib/agent-role-presentation";
+import { WORKFLOW_ICONS } from "@/lib/agent-role-presentation";
 import { roleIconsOf, senderLook } from "./sender-icon";
 
 const roleIcons = roleIconsOf(
@@ -11,8 +11,8 @@ const firstLook = (eventId: string) => senderLook(senders.get(eventId)![0]!, rol
 
 describe("sender look", () => {
   test("a sender behind a role shows the icon of the role, as Agent Studio does", () => {
-    expect(firstLook("build-resumed").Icon).toBe(BuilderRoleIcon);
-    expect(firstLook("qa-rejected").Icon).toBe(QaRoleIcon);
+    expect(firstLook("build-resumed").Icon).toBe(WORKFLOW_ICONS.building);
+    expect(firstLook("qa-rejected").Icon).toBe(WORKFLOW_ICONS.quality);
     expect(firstLook("qa-rejected").color).toBe("emerald");
   });
 

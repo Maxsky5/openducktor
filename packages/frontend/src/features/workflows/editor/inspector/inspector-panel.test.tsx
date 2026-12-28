@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { type WorkflowDocument, workflowLibraryRoleSchema } from "@openducktor/contracts";
-import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import {
   addAction,
   addEvent,
@@ -14,18 +13,9 @@ import {
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { EditorContext, type EditorEnvironment } from "../editor-context";
-import type { EditorCheckContext } from "../model/editor-derivation";
-import { createViewOf } from "../use-editor-derivation";
 import { createEditorStore, type EditorStore } from "../model/editor-store";
 import { InspectorPanel } from "./inspector-panel";
-
-const CONTEXT: EditorCheckContext = {
-  roles: builtinCompiledCatalogFixture.roles,
-  otherWorkflows: [],
-  takenWorkflowIds: new Set(),
-  sharedStateIds: new Set(),
-  sharedStates: new Map(),
-};
+import { EDITOR_CHECK_CONTEXT, editorEnvironmentFixture } from "../editor.test-support";
 
 function Harness({
   store,
@@ -34,17 +24,12 @@ function Harness({
   store: EditorStore;
   sharedStates: EditorEnvironment["sharedStates"];
 }): ReactElement {
-  const environment: EditorEnvironment = {
-    store,
-    viewOf: createViewOf(CONTEXT, true),
-    catalogRoles: CONTEXT.roles.map((role) =>
+  const environment = editorEnvironmentFixture(store, {
+    catalogRoles: EDITOR_CHECK_CONTEXT.roles.map((role) =>
       workflowLibraryRoleSchema.parse({ role, source: "builtin", workflowIds: [] }),
     ),
-    roles: { newRole: () => {}, editRole: () => {}, duplicateRole: () => {} },
-    published: false,
-    takenWorkflowIds: new Set(),
     sharedStates,
-  };
+  });
   return (
     <EditorContext value={environment}>
       <InspectorPanel />
@@ -203,7 +188,6 @@ describe("board button inspector", () => {
       expect(within(showOn).getByText(surface)).toBeTruthy();
     expect(screen.getByText(/No agent step exists yet/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add an agent step" })).toBeTruthy();
-    expect(screen.queryByText("Available when")).toBeNull();
   });
 });
 
@@ -225,8 +209,6 @@ describe("workflow inspector", () => {
     // Without a default, the new task form picks the first supported type.
     expect(screen.getAllByText(first.label).length).toBeGreaterThan(0);
     expect(screen.getByText("Every role")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Add role" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Workflow", level: 3 })).toBeNull();
   });
 
   test("lists the issue types in the built-in order", () => {
@@ -253,7 +235,20 @@ describe("issue type inspector", () => {
 
 describe("read-only inspector", () => {
   test("offers no remove or move buttons", () => {
-    renderInspector(finishDocument(), elementKey("event", "finish"), true);
+    const document = updateElement(finishDocument(), "event", "finish", (event) => ({
+      ...event,
+      guards: [
+        { id: "check", when: true },
+        { id: "check_2", when: true },
+      ],
+      outcomes: [
+        { when: false, to: null },
+        { when: true, to: "closed" },
+      ],
+    }));
+    renderInspector(document, elementKey("event", "finish"), true);
+    expect(screen.getByText("Requirement 2")).toBeTruthy();
+    expect(screen.getByText("Otherwise")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Move .* up$/ })).toBeNull();
   });

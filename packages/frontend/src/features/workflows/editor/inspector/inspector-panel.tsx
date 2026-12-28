@@ -44,6 +44,7 @@ import { RuleListInspector } from "./rule-list-inspector";
 import { StateInspector } from "./state-inspector";
 import { StepInspector } from "./step-inspector";
 import { IssueTypeInspector, WorkflowInspector } from "./workflow-inspector";
+import { roleLabelsOf } from "../sender-icon";
 
 /** A fixed text, such as the ID after the first publication, keeps full-contrast text on a muted fill. */
 const FIXED_TEXT_CLASS =
@@ -71,7 +72,7 @@ function InspectorHeader({
   const document = useEditorState((state) => state.document);
   const readOnly = useEditorState((state) => state.readOnly);
   const { kind, id } = parseElementKey(key);
-  const roleLabels = new Map(catalogRoles.map(({ role }) => [role.id, role.label]));
+  const roleLabels = roleLabelsOf(catalogRoles);
   const name =
     kind === "role"
       ? (roleLabels.get(id) ?? elementName(document, key))
@@ -146,8 +147,7 @@ const NO_PROBLEMS: readonly LocatedProblem[] = [];
 
 /** The fields of the selected element. Without a selection, the workflow fields. */
 export function InspectorPanel(): ReactElement {
-  const environment = useEditor();
-  const { store, catalogRoles, roles, published, takenWorkflowIds } = environment;
+  const { store, catalogRoles, roles, published, takenWorkflowIds } = useEditor();
   const document = useEditorState((state) => state.document);
   const selection = useEditorState((state) => state.selection);
   const readOnly = useEditorState((state) => state.readOnly);

@@ -9,7 +9,6 @@ import { type KeyboardEvent, type ReactElement, useId, useRef, useState } from "
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ToolbarSearchField } from "@/components/ui/search-field";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { RepositoryChangeRow } from "./repository-change-row";
 import { RepositoryChangesConfirm } from "./repository-workflow-confirm";
 import type { WorkflowRepositories } from "./workflow-repository-context";
@@ -143,105 +142,99 @@ export function SaveInRepositories({
   };
 
   return (
-    <TooltipProvider>
-      {/* The popover hides while the confirmation shows, because popovers show above dialogs. */}
-      <div
-        className="flex flex-col"
-        data-confirming={review.open || undefined}
-        onKeyDown={moveFocus}
-      >
-        <div className="flex flex-col gap-0.5 px-3 pt-2.5 pb-2">
-          <h2 className="text-sm font-semibold">Save in repositories</h2>
-          <p className="text-xs text-muted-foreground">
-            Checked repositories get version {version} of {entry.name}. Apply removes the file from
-            the others. Commit and push the files to share them.
-          </p>
-        </div>
-        <div className="px-3 pb-2">
-          <ToolbarSearchField
-            ref={search}
-            id={searchId}
-            label="Search repositories"
-            placeholder="Search repositories"
-            value={query}
-            onValueChange={setQuery}
-          />
-        </div>
-        <ScrollArea className="[&>[data-slot=scroll-area-viewport]]:max-h-72">
-          {shown.length === 0 ? (
-            <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-              No repository matches “{query.trim()}”.
-            </p>
-          ) : (
-            <ul aria-label="Repositories" className="flex flex-col px-1">
-              {shown.map((state) => {
-                const workspaceId = checkoutKey(state.workspace);
-                return (
-                  <RepositoryChangeRow
-                    key={workspaceId}
-                    state={state}
-                    version={version}
-                    checked={isChecked(selection, state)}
-                    replace={isReplaced(selection, state)}
-                    result={selection.results.get(workspaceId)}
-                    disabled={writing}
-                    onCheckedChange={(on) =>
-                      setSelection((current) => toggleRepository(current, workspaceId, on))
-                    }
-                    onReplaceChange={(on) =>
-                      setSelection((current) => toggleReplace(current, workspaceId, on))
-                    }
-                    onUseVersion={() => onUseVersion(state)}
-                  />
-                );
-              })}
-            </ul>
-          )}
-        </ScrollArea>
-        {repositories.compareError ? (
-          <p className="px-3 pt-2 text-xs text-destructive-muted">
-            OpenDucktor could not read the published versions, so older and changed files do not
-            show. {repositories.compareError}
-          </p>
-        ) : null}
-        <div className="mt-1 flex items-center justify-between gap-3 border-t border-border px-3 py-2.5">
-          <span
-            aria-live="polite"
-            className="min-w-0 truncate text-xs whitespace-nowrap text-muted-foreground"
-          >
-            {changeSummary(counts)}
-          </span>
-          <Button
-            type="button"
-            size="sm"
-            className="shrink-0 gap-1.5"
-            disabled={changes.length === 0 || writing}
-            onClick={() =>
-              needsConfirmation(changes) ? setReview({ open: true, changes }) : apply(changes)
-            }
-          >
-            {writing ? <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" /> : null}
-            Apply
-          </Button>
-        </div>
-        <RepositoryChangesConfirm
-          open={review.open}
-          workflowName={entry.name}
-          version={version}
-          path={sharedWorkflowFilePath(entry.id)}
-          changes={review.changes}
-          onOpenChange={(open) => setReview((current) => ({ ...current, open }))}
-          onCloseAutoFocus={(event) => {
-            // Apply is off while the writes run, so the search field takes the focus back.
-            event.preventDefault();
-            search.current?.focus();
-          }}
-          onConfirm={() => {
-            setReview((current) => ({ ...current, open: false }));
-            apply(review.changes);
-          }}
+    // The popover hides while the confirmation shows, because popovers show above dialogs.
+    <div className="flex flex-col" data-confirming={review.open || undefined} onKeyDown={moveFocus}>
+      <div className="flex flex-col gap-0.5 px-3 pt-2.5 pb-2">
+        <h2 className="text-sm font-semibold">Save in repositories</h2>
+        <p className="text-xs text-muted-foreground">
+          Checked repositories get version {version} of {entry.name}. Apply removes the file from
+          the others. Commit and push the files to share them.
+        </p>
+      </div>
+      <div className="px-3 pb-2">
+        <ToolbarSearchField
+          ref={search}
+          id={searchId}
+          label="Search repositories"
+          placeholder="Search repositories"
+          value={query}
+          onValueChange={setQuery}
         />
       </div>
-    </TooltipProvider>
+      <ScrollArea className="[&>[data-slot=scroll-area-viewport]]:max-h-72">
+        {shown.length === 0 ? (
+          <p className="px-3 py-4 text-center text-xs text-muted-foreground">
+            No repository matches “{query.trim()}”.
+          </p>
+        ) : (
+          <ul aria-label="Repositories" className="flex flex-col px-1">
+            {shown.map((state) => {
+              const workspaceId = checkoutKey(state.workspace);
+              return (
+                <RepositoryChangeRow
+                  key={workspaceId}
+                  state={state}
+                  version={version}
+                  checked={isChecked(selection, state)}
+                  replace={isReplaced(selection, state)}
+                  result={selection.results.get(workspaceId)}
+                  disabled={writing}
+                  onCheckedChange={(on) =>
+                    setSelection((current) => toggleRepository(current, workspaceId, on))
+                  }
+                  onReplaceChange={(on) =>
+                    setSelection((current) => toggleReplace(current, workspaceId, on))
+                  }
+                  onUseVersion={() => onUseVersion(state)}
+                />
+              );
+            })}
+          </ul>
+        )}
+      </ScrollArea>
+      {repositories.compareError ? (
+        <p className="px-3 pt-2 text-xs text-destructive-muted">
+          OpenDucktor could not read the published versions, so older and changed files do not show.{" "}
+          {repositories.compareError}
+        </p>
+      ) : null}
+      <div className="mt-1 flex items-center justify-between gap-3 border-t border-border px-3 py-2.5">
+        <span
+          aria-live="polite"
+          className="min-w-0 truncate text-xs whitespace-nowrap text-muted-foreground"
+        >
+          {changeSummary(counts)}
+        </span>
+        <Button
+          type="button"
+          size="sm"
+          className="shrink-0 gap-1.5"
+          disabled={changes.length === 0 || writing}
+          onClick={() =>
+            needsConfirmation(changes) ? setReview({ open: true, changes }) : apply(changes)
+          }
+        >
+          {writing ? <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" /> : null}
+          Apply
+        </Button>
+      </div>
+      <RepositoryChangesConfirm
+        open={review.open}
+        workflowName={entry.name}
+        version={version}
+        path={sharedWorkflowFilePath(entry.id)}
+        changes={review.changes}
+        onOpenChange={(open) => setReview((current) => ({ ...current, open }))}
+        onCloseAutoFocus={(event) => {
+          // Apply is off while the writes run, so the search field takes the focus back.
+          event.preventDefault();
+          search.current?.focus();
+        }}
+        onConfirm={() => {
+          setReview((current) => ({ ...current, open: false }));
+          apply(review.changes);
+        }}
+      />
+    </div>
   );
 }

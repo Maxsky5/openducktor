@@ -27,7 +27,6 @@ import { EditorHeaderSlot } from "./editor-header-slot";
 import { VersionSwitcher } from "./version-switcher";
 
 export type EditorHeaderCommands = {
-  /** Null when another place offers Duplicate. */
   readonly duplicate: () => void;
   readonly openVersions: (() => void) | null;
   readonly openExport: (() => void) | null;

@@ -158,15 +158,8 @@ describe("edge routes", () => {
       ],
       boxes,
     );
-    const entryLabel = routes.get("in")!.labelBox;
+    // The entry comes in at the left of its box, so the arrow goes around the right side.
     const points = pathPoints(routes.get("a-b")!.path);
-    const crosses = points.some(
-      ({ x, y }) =>
-        x >= entryLabel.x &&
-        x <= entryLabel.x + entryLabel.width &&
-        y >= entryLabel.y &&
-        y <= entryLabel.y + entryLabel.height,
-    );
-    expect(crosses).toBe(false);
+    expect(points.every(({ x }) => x >= 400)).toBe(true);
   });
 });

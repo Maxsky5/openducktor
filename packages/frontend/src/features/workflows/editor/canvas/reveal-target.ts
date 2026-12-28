@@ -32,7 +32,7 @@ export const revealTarget = (
     };
   }
   if (kind !== "event") return null;
-  const edge = edges.find(({ data }) => data.eventIds.includes(id));
+  const edge = edges.find(({ data }) => data.eventId === id);
   const route = edge ? routes.get(edge.id) : undefined;
   if (!edge || !route) return null;
   const ends = [boxes.get(edge.source), boxes.get(edge.target)].filter(

@@ -24,6 +24,7 @@ import {
   lockReason,
   removeInput,
   saveInput,
+  type RepositoryWorkflowFile,
   checkoutKey,
 } from "./workflow-repository-model";
 import {
@@ -34,7 +35,6 @@ import {
   ready,
   reviewVersions,
   validFile,
-  type WorkflowFile,
 } from "./workflow-repository.test-support";
 
 describe("repository changes", () => {
@@ -81,7 +81,7 @@ describe("repository changes", () => {
       workspaceName: "Third",
       checkouts: testWorkspaceRecordCheckouts("/third"),
     });
-    const unreadable: WorkflowFile = {
+    const unreadable: RepositoryWorkflowFile = {
       state: "unreadable",
       path: ".openducktor/workflows/review.workflow.yaml",
       problem: { path: "review", message: "The file is too large.", nextAction: "Shrink it." },

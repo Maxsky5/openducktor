@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { useCreateWorkflow } from "../use-workflow-library-commands";
 import { WORKFLOW_DIALOG } from "../workflow-dialog";
 import { StatePipeline } from "./state-pipeline";
+import { plural } from "@openducktor/frontend-core/lib/plural";
 
 /** The choice of a blank workflow. Every other choice is a workflow ID. */
 const BLANK = "\u0000blank";
@@ -31,8 +32,6 @@ const BLANK_STATES: WorkflowLibraryState[] = [
   { id: "open", label: "Backlog" },
   { id: "closed", label: "Done", tone: "success" },
 ];
-
-const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 /** The choice of a copy of a custom workflow, which the picker under the choices names. */
 const OTHER = "\u0000other";

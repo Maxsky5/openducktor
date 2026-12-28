@@ -28,20 +28,19 @@ import { hasProblemUnder } from "./problem-paths";
 import { StateTransitions } from "./state-transitions";
 import { IdListField, SelectField } from "./reference-fields";
 import { IdField, OptionalTextField, TextField } from "./text-fields";
-import { InspectorSection } from "./inspector-section";
+import { PanelCard } from "./panel-card";
 import { fieldPathAttribute, useInspector } from "./inspector-context";
 import { useElementEdit } from "./use-element-edit";
 
-const NOTIFICATION_PREFIX = "workflow.";
 const SOUND_OPTIONS = vocabularyOptions(["inherit", "none", ...NOTIFICATION_CUE_VALUES], {
   inherit: "Use the app setting",
   none: "No sound",
 });
 
 const notificationKindProblem = (text: string): string | undefined =>
-  text.startsWith(NOTIFICATION_PREFIX) && text.length > NOTIFICATION_PREFIX.length
+  workflowNotificationKindSchema.safeParse(text).success
     ? undefined
-    : `A notification kind starts with "${NOTIFICATION_PREFIX}" and has a name after it.`;
+    : 'A notification kind starts with "workflow." and has a name after it.';
 
 /** The notification fields outside More options. */
 const NOTIFICATION_MAIN_PATHS = new Set([
@@ -117,7 +116,7 @@ export function StateInspector({ state }: { state: WorkflowStateDefinition }): R
   const builtin = builtinSharedState(state.id);
   return (
     <>
-      <InspectorSection>
+      <PanelCard>
         <TextField
           label="Name"
           path={["label"]}
@@ -145,11 +144,11 @@ export function StateInspector({ state }: { state: WorkflowStateDefinition }): R
             input.
           </p>
         ) : null}
-      </InspectorSection>
+      </PanelCard>
 
-      <InspectorSection title="Transitions" Icon={Spline} color="sky">
+      <PanelCard title="Transitions" Icon={Spline} color="sky">
         <StateTransitions state={state} />
-      </InspectorSection>
+      </PanelCard>
 
       <StateNotification state={state} />
       <StateStudio state={state} />
@@ -205,7 +204,7 @@ function StateNotification({ state }: { state: WorkflowStateDefinition }): React
     );
 
   return (
-    <InspectorSection
+    <PanelCard
       title="Notification"
       description={notification ? undefined : "Tell people when a task arrives here."}
       Icon={Bell}
@@ -356,7 +355,7 @@ function StateNotification({ state }: { state: WorkflowStateDefinition }): React
           </MoreRules>
         </>
       ) : null}
-    </InspectorSection>
+    </PanelCard>
   );
 }
 
@@ -365,7 +364,7 @@ function StateStudio({ state }: { state: WorkflowStateDefinition }): ReactElemen
   const { options, problemPaths } = useInspector();
   const { edit } = useElementEdit("state", state.id);
   return (
-    <InspectorSection
+    <PanelCard
       title="Agent Studio"
       description="What opens for a task in this state."
       Icon={Bot}
@@ -399,7 +398,6 @@ function StateStudio({ state }: { state: WorkflowStateDefinition }): ReactElemen
           path={["historyRoles"]}
           values={state.historyRoles ?? []}
           options={options.boundRoles}
-          ordered
           addLabel="Add a role"
           hint="The first of these roles that has a session. Empty uses the session above."
           onChange={(historyRoles) =>
@@ -425,7 +423,7 @@ function StateStudio({ state }: { state: WorkflowStateDefinition }): ReactElemen
           }
         />
       </MoreRules>
-    </InspectorSection>
+    </PanelCard>
   );
 }
 
@@ -433,7 +431,7 @@ function StateStudio({ state }: { state: WorkflowStateDefinition }): ReactElemen
 function StateMergeWatch({ state }: { state: WorkflowStateDefinition }): ReactElement {
   const { edit } = useElementEdit("state", state.id);
   return (
-    <InspectorSection
+    <PanelCard
       title="Watch for a merge"
       description="Check whether the task branch is merged while a task is here."
       Icon={GitMerge}
@@ -450,7 +448,7 @@ function StateMergeWatch({ state }: { state: WorkflowStateDefinition }): ReactEl
       }
     >
       {null}
-    </InspectorSection>
+    </PanelCard>
   );
 }
 

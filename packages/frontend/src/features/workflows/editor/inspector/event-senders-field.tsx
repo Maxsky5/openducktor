@@ -4,23 +4,23 @@ import type {
   WorkflowEventDefinition,
 } from "@openducktor/contracts";
 import { Bot, ChevronRight, Plus } from "lucide-react";
-import { type ReactElement, useId, useMemo, useState } from "react";
+import { type ReactElement, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
   addBoardButton,
-  bindRole,
   eventSenders,
   SENDER_KIND_TEXT,
   senderText,
   updateElement,
+  withBoundRole,
   withOptional,
 } from "@openducktor/workflows";
 import { LINK_BUTTON_CLASS } from "../panels/new-element-button";
 import { IconTile } from "../kind-theme";
-import { roleIconsOf, senderLook } from "../sender-icon";
+import { roleIconsOf, roleLabelsOf, senderLook } from "../sender-icon";
 import { fieldPathAttribute, useInspector } from "./inspector-context";
 import { SwitchField } from "./choice-fields";
 import { ChipsField } from "./toggle-chips";
@@ -43,11 +43,8 @@ const withAgentSending = (
 /** The buttons, saves, verdicts, and step starts that send the transition. A click opens one. */
 function BoardButtons({ event }: { event: WorkflowEventDefinition }): ReactElement {
   const { document, readOnly, change, select, catalogRoles } = useInspector();
-  const roleLabels = useMemo(
-    () => new Map(catalogRoles.map(({ role }) => [role.id, role.label])),
-    [catalogRoles],
-  );
-  const roleIcons = useMemo(() => roleIconsOf(catalogRoles), [catalogRoles]);
+  const roleLabels = roleLabelsOf(catalogRoles);
+  const roleIcons = roleIconsOf(catalogRoles);
   // Agents show in their own block below.
   const triggers = (eventSenders(document.definition).get(event.id) ?? []).filter(
     ({ kind }) => kind !== "agent",
@@ -63,9 +60,8 @@ function BoardButtons({ event }: { event: WorkflowEventDefinition }): ReactEleme
               <li key={`${sender.kind}:${sender.label}`}>
                 <button
                   type="button"
-                  disabled={key === null}
                   title={`Open ${text}`}
-                  className="group flex min-w-0 items-center gap-2.5 -mx-1.5 w-[calc(100%+0.75rem)] rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:hover:bg-transparent"
+                  className="group flex min-w-0 items-center gap-2.5 -mx-1.5 w-[calc(100%+0.75rem)] rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() => key && select(key)}
                 >
                   <IconTile {...senderLook(sender, roleIcons)} size="sm" />
@@ -75,12 +71,10 @@ function BoardButtons({ event }: { event: WorkflowEventDefinition }): ReactEleme
                       {SENDER_KIND_TEXT[sender.kind]}
                     </span>
                   </span>
-                  {key === null ? null : (
-                    <ChevronRight
-                      aria-hidden="true"
-                      className="size-4 text-faint-60 transition-colors group-hover:text-foreground"
-                    />
-                  )}
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="size-4 text-faint-60 transition-colors group-hover:text-foreground"
+                  />
                 </button>
               </li>
             );
@@ -115,19 +109,12 @@ const MOVE_TOOL = "odt_apply_workflow_event";
 /** The roles of the host that can move a task, so an agent pick never raises a problem. */
 const useMovers = () => {
   const { catalogRoles } = useInspector();
-  return useMemo(
-    () => catalogRoles.filter(({ role }) => role.tools.some((tool) => tool === MOVE_TOOL)),
-    [catalogRoles],
-  );
+  return catalogRoles.filter(({ role }) => role.tools.includes(MOVE_TOOL));
 };
 
 /** Adds the roles that the workflow does not have yet, so they can send the transition. */
-const withRoles = (document: WorkflowDocument, roles: readonly string[]): WorkflowDocument => {
-  const bound = new Set(document.definition.roles.map(({ id }) => id));
-  return roles
-    .filter((role) => !bound.has(role))
-    .reduce((current, role) => bindRole(current, role).document, document);
-};
+const withRoles = (document: WorkflowDocument, roles: readonly string[]): WorkflowDocument =>
+  roles.reduce(withBoundRole, document);
 
 /**
  * The agent picker of a transition without agents, while the workflow has no role that can move
@@ -137,12 +124,9 @@ const withRoles = (document: WorkflowDocument, roles: readonly string[]): Workfl
 function PickAgentRole({ event }: { event: WorkflowEventDefinition }): ReactElement {
   const { change } = useInspector();
   const movers = useMovers();
-  const [open, setOpen] = useState(false);
   return (
     <Combobox
       value=""
-      open={open}
-      onOpenChange={setOpen}
       options={movers.map(({ role, source }) => ({
         value: role.id,
         label: role.label,
@@ -269,7 +253,6 @@ function AgentTrigger({ event }: { event: WorkflowEventDefinition }): ReactEleme
             label="When to use it"
             path={["agent", "description"]}
             value={agent.description}
-            multiline
             hint="Such as: Send when the fix is done."
             requiredMessage="Tell the agent when to use this transition."
             onChange={(description) =>

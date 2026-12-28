@@ -99,12 +99,7 @@ test("asks before leaving while a draft save failed, and leaves on confirm", asy
 
 test("waits for the last edit to save, then leaves without a question", async () => {
   const { store, finishSave } = renderEditorRoute();
-  act(() =>
-    store.getState().change((document) => ({
-      ...document,
-      definition: { ...document.definition, label: "Renamed" },
-    })),
-  );
+  editLabel(store);
   fireEvent.click(screen.getByText("Open Kanban"));
   // The click starts the save at once, and the route waits for it.
   expect(screen.getByText("Editor")).toBeTruthy();

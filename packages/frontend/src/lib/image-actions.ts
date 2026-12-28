@@ -1,5 +1,7 @@
 import { basenameForPath } from "@openducktor/path-support";
 import { saveBlob } from "./save-blob";
+import { base64ToBlob } from "./image-object-url";
+import { readBlobAsDataUrl } from "./read-file-as-base64";
 
 const EXTENSION_BY_MIME = new Map<string, string>([
   ["image/png", "png"],
@@ -23,24 +25,8 @@ const dataUrlToBlob = (dataUrl: string): Blob | null => {
   if (!isBase64) {
     return new Blob([decodeURIComponent(payload)], { type: mediaType });
   }
-  const binary = atob(payload);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  return new Blob([bytes], { type: mediaType });
+  return base64ToBlob(mediaType, payload);
 };
-
-const readBlobAsDataUrl = (blob: Blob): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (reader.result && !(reader.result instanceof ArrayBuffer)) resolve(reader.result);
-      else reject(new Error("Could not encode image blob as data URL."));
-    };
-    reader.onerror = () => reject(new Error("Could not read image blob."));
-    reader.readAsDataURL(blob);
-  });
 
 /**
  * Converts a non-PNG image Blob to PNG using a canvas because Chromium and WebKit clipboards

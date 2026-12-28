@@ -12,7 +12,7 @@ import { useEditor, useEditorState } from "../editor-context";
 import type { EventEdgeData } from "../model/canvas-graph";
 import { ProblemMarker } from "../panels/problem-marker";
 import { KIND_ICON_CLASSES } from "../kind-styles";
-import { roleIconsOf, senderLook } from "../sender-icon";
+import { roleIconsOf, senderLook, roleLabelsOf } from "../sender-icon";
 import {
   edgeTitle,
   entrySources,
@@ -53,21 +53,16 @@ const LABEL_CLASSES = {
 
 type EventEdgeFullData = NonNullable<EventEdgeType["data"]>;
 
-/** The one-line label of a line. A click selects its transition, or the next one of the line. */
+/** The one-line label of a line. A click selects its transition. */
 function EdgeLabel({ data }: { data: EventEdgeFullData }): ReactElement {
   const { store, catalogRoles } = useEditor();
-  const roleLabels = useMemo(
-    () => new Map(catalogRoles.map(({ role }) => [role.id, role.label])),
-    [catalogRoles],
-  );
+  const roleLabels = useMemo(() => roleLabelsOf(catalogRoles), [catalogRoles]);
   const roleIcons = useMemo(() => roleIconsOf(catalogRoles), [catalogRoles]);
   const [first] = data.senders;
-  // An approval line draws one button, so it reads as one transition.
-  const single = data.eventIds.length === 1 || data.actionId !== null;
-  const untriggered = single && !data.triggered;
+  const untriggered = !data.triggered;
   const { labelBox } = data.route;
   // The first trigger names who acts, so every triggered line shows one icon.
-  const look = single && first && !untriggered ? senderLook(first, roleIcons) : null;
+  const look = first ? senderLook(first, roleIcons) : null;
   // An entry names its source count in a muted tail that never cuts, after a name that can.
   const sources = entrySources(data);
   const name = sources === null ? data.text : data.text.slice(0, -` · ${sources}`.length);
@@ -86,16 +81,12 @@ function EdgeLabel({ data }: { data: EventEdgeFullData }): ReactElement {
           // Whole pixels, so the border draws crisp and without colour fringes.
           transform: `translate(${Math.round(labelBox.x)}px, ${Math.round(labelBox.y)}px)`,
         }}
-        data-event-ids={data.eventIds.join(" ")}
+        data-event-id={data.eventId ?? ""}
         title={edgeTitle(data, roleLabels)}
         aria-label={`${data.text}. Select transition.`}
-        onMouseEnter={() => store.getState().hover(lineSelection(data, null))}
+        onMouseEnter={() => store.getState().hover(lineSelection(data))}
         onMouseLeave={() => store.getState().hover(null)}
-        // The click reads the selection, so a selection change does not render every label.
-        onClick={() => {
-          const state = store.getState();
-          state.select(lineSelection(data, state.selection?.key ?? null));
-        }}
+        onClick={() => store.getState().select(lineSelection(data))}
       >
         {untriggered ? <CircleDashed aria-hidden="true" className="size-3.5 shrink-0" /> : null}
         {data.resets ? (
@@ -117,9 +108,9 @@ function EdgeLabel({ data }: { data: EventEdgeFullData }): ReactElement {
   );
 }
 
-/** The ends that a drag can move: those of the selected line of one transition. */
+/** The ends that a drag can move: those of the selected line of a transition. */
 const movableEndsOf = (data: EventEdgeFullData, readOnly: boolean) =>
-  !readOnly && data.eventIds.length === 1 && data.selected && data.kind === "arrow"
+  !readOnly && data.eventId !== null && data.selected && data.kind === "arrow"
     ? data.route.ends
     : undefined;
 
@@ -136,7 +127,7 @@ export function EventEdge({
   markerEnd,
 }: EdgeProps<EventEdgeType>): ReactElement | null {
   const readOnly = useEditorState((state) => state.readOnly);
-  const { drag, handlers } = useEndDrag({ eventId: data?.eventIds[0] ?? "", source, target });
+  const { drag, handlers } = useEndDrag({ eventId: data?.eventId ?? "", source, target });
   const zoomShowsLabels = useViewportStore(selectZoomShowsLabels);
   if (!data) return null;
   const movableEnds = movableEndsOf(data, readOnly);

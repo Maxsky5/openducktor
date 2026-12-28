@@ -62,7 +62,7 @@ describe("WorkflowDesignerChat", () => {
       <QueryProvider connection={connection}>
         <MemoryRouter>
           <SwitchableWorkspace>
-            <WorkflowDesignerChat isShown />
+            <WorkflowDesignerChat isShown toolbarSlot={document.body} />
           </SwitchableWorkspace>
         </MemoryRouter>
       </QueryProvider>,
@@ -102,7 +102,6 @@ describe("WorkflowDesignerChat session switcher", () => {
         ...designerChatClient(),
         workspaceSessionListActive: async () => [
           session("s-1", "Add a QA state"),
-          session("s-2", "Archived", { archivedAt: 2 }),
           session("s-3", "Custom role", {
             roleSnapshot: { id: "reviewer", name: "Workflow designer", systemPrompt: "" },
           }),

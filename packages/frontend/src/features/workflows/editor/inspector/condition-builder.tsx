@@ -70,8 +70,6 @@ export function ConditionEditor({
   const reviews = new Set(
     definition.artifacts.filter(({ kind }) => kind === "review").map(({ id }) => id),
   );
-  const artifactOptions = (reviewsOnly: boolean): FieldOption[] =>
-    options.artifacts.filter(({ value }) => !reviewsOnly || reviews.has(value));
 
   const pick = (
     label: string,
@@ -91,9 +89,7 @@ export function ConditionEditor({
           value={value}
           options={[
             ...(known ? [] : [{ value, label: `${value} (not in this workflow)`, disabled: true }]),
-            ...choices.map(({ value: id, label: text, icon }) =>
-              icon === undefined ? { value: id, label: text } : { value: id, label: text, icon },
-            ),
+            ...choices,
           ]}
           disabled={readOnly}
           searchable={choices.length > 8}
@@ -138,7 +134,7 @@ export function ConditionEditor({
           "Artifact",
           [...path, "artifact"],
           condition.artifact,
-          artifactOptions(false),
+          options.artifacts,
           (artifact) => onChange({ artifact, present: condition.present }),
         );
       const review = definition.artifacts.find(({ id }) => id === condition.artifact);
@@ -149,7 +145,7 @@ export function ConditionEditor({
             "Review",
             [...path, "artifact"],
             condition.artifact,
-            artifactOptions(true),
+            options.artifacts.filter(({ value }) => reviews.has(value)),
             (id) => {
               if (id === condition.artifact) return;
               const next = definition.artifacts.find((artifact) => artifact.id === id);

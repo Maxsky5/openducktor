@@ -15,8 +15,8 @@ import {
   teamFiles,
   teammateFile,
   clickAndSettle,
-  type WorkflowFile,
 } from "./workflows-page.test-support";
+import type { RepositoryWorkflowFile } from "@/features/workflows/library/repository/workflow-repository-model";
 
 describe("WorkflowsPage repositories", () => {
   test("loads each checkout once, reads only shared versions and refreshes the files when opened", async () => {
@@ -73,7 +73,7 @@ describe("WorkflowsPage repositories", () => {
   });
 
   test("shows the repositories of a workflow without a published version, and asks to publish one", async () => {
-    const ideaFile: WorkflowFile = {
+    const ideaFile: RepositoryWorkflowFile = {
       state: "valid",
       path: ".openducktor/workflows/idea.workflow.yaml",
       authoredWorkflowId: "idea",

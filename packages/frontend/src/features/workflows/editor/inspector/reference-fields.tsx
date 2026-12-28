@@ -14,28 +14,13 @@ const NONE = "\u0000none";
 
 /** The options under their group headings, in the order of their first option. */
 const optionGroups = (options: readonly FieldOption[]): ComboboxGroup[] => {
-  const groups = new Map<string, ComboboxOption[]>();
-  for (const option of options) {
-    const label = option.group ?? "";
-    groups.set(label, [...(groups.get(label) ?? []), comboboxOption(option)]);
-  }
-  return [...groups].map(([label, groupOptions]) => ({ label, options: groupOptions }));
+  const groups = Map.groupBy(options, ({ group }) => group ?? "");
+  return [...groups].map(([label, grouped]) => ({ label, options: grouped.map(comboboxOption) }));
 };
 
-/** A field option as a combobox option. A search also matches its secondary label. */
-const comboboxOption = ({ value, label, description, secondaryLabel, icon }: FieldOption) => {
-  const option: ComboboxOption = { value, label };
-  if (description) {
-    option.description = description;
-    option.searchKeywords = [description];
-  }
-  if (icon) option.icon = icon;
-  if (secondaryLabel) {
-    option.secondaryLabel = secondaryLabel;
-    option.searchKeywords = [secondaryLabel];
-  }
-  return option;
-};
+/** A field option as a combobox option. A search also matches its description. */
+const comboboxOption = (option: FieldOption): ComboboxOption =>
+  option.description ? { ...option, searchKeywords: [option.description] } : option;
 
 type SelectFieldProps<Value extends string> = {
   label: string;
@@ -47,8 +32,6 @@ type SelectFieldProps<Value extends string> = {
   noneLabel?: string;
   hint?: ReactNode;
   fixed?: boolean;
-  /** `stack` gives the control the full width, for a field that carries the card. */
-  layout?: "row" | "stack";
 };
 
 /** A choice among declared elements or a fixed vocabulary. An unknown value stays visible. */
@@ -61,7 +44,6 @@ export function SelectField<Value extends string>({
   noneLabel,
   hint,
   fixed = false,
-  layout = "stack",
 }: SelectFieldProps<Value>): ReactElement {
   const { readOnly } = useInspector();
   const id = useId();
@@ -81,7 +63,6 @@ export function SelectField<Value extends string>({
       path={path}
       labelId={`${id}-label`}
       hint={hint}
-      layout={layout}
       locked={fixed && !readOnly}
     >
       <Combobox
@@ -109,18 +90,16 @@ type IdListFieldProps = {
   values: readonly string[];
   options: readonly FieldOption[];
   onChange: (values: string[]) => void;
-  /** The order counts, so each value can move. */
-  ordered?: boolean;
   min?: number;
   hint?: ReactNode;
-  addLabel?: string;
+  addLabel: string;
   /** What an empty list means, such as "Every role can create the pull request." */
   emptyText?: ReactNode;
 };
 
 /**
- * A list of element references. A value that names no declared element shows as missing. An empty
- * list shows what it means. The Add button shows only while an element is left to add.
+ * An ordered list of element references. A value that names no declared element shows as missing.
+ * An empty list shows what it means. The Add button shows only while an element is left to add.
  */
 export function IdListField({
   label,
@@ -128,10 +107,9 @@ export function IdListField({
   values,
   options,
   onChange,
-  ordered = false,
   min = 0,
   hint,
-  addLabel = "Add",
+  addLabel,
   emptyText,
 }: IdListFieldProps): ReactElement {
   const { readOnly } = useInspector();
@@ -159,11 +137,9 @@ export function IdListField({
                 data-field-path={fieldPathAttribute([...path, index])}
                 className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-card py-1 pr-1 pl-2 text-[13px]"
               >
-                {ordered ? (
-                  <span className="w-3 shrink-0 text-center text-xs text-muted-foreground tabular-nums">
-                    {index + 1}
-                  </span>
-                ) : null}
+                <span className="w-3 shrink-0 text-center text-xs text-muted-foreground tabular-nums">
+                  {index + 1}
+                </span>
                 <span className="min-w-0 flex-1 truncate" title={`${name} (${value})`}>
                   {name}
                   {option === undefined ? (
@@ -175,14 +151,14 @@ export function IdListField({
                     <span className="ml-1.5 text-xs text-muted-foreground">{option.group}</span>
                   ) : null}
                 </span>
-                {ordered && !readOnly ? (
+                {readOnly ? null : (
                   <MoveButtons
                     name={name}
-                    canMoveUp={!readOnly && index > 0}
-                    canMoveDown={!readOnly && index < values.length - 1}
+                    canMoveUp={index > 0}
+                    canMoveDown={index < values.length - 1}
                     onMove={(offset) => onChange(moveInList(values, index, offset))}
                   />
-                ) : null}
+                )}
                 {readOnly ? null : (
                   <RemoveButton
                     name={name}

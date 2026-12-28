@@ -6,7 +6,7 @@ import {
 } from "@openducktor/frontend-core/queries/workflow-library";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Trash2 } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import {
   ConfirmDialog,
   type ConfirmImpactCopy,
@@ -21,9 +21,7 @@ import { useWorkspaceState } from "@/state";
 import { dismissPublishedToast } from "../use-published-toast";
 import { useDeleteWorkflow } from "../use-workflow-library-commands";
 import type { RowDialogProps } from "./use-row-dialog";
-
-const countText = (count: number, one: string, many: string) =>
-  count === 1 ? `1 ${one}` : `${count} ${many}`;
+import { plural } from "@openducktor/frontend-core/lib/plural";
 
 /** What stops the delete: the default role and open tasks. Closed tasks keep the versions. */
 const useDeleteCheck = (entry: WorkflowLibraryEntry, isDefault: boolean, open: boolean) => {
@@ -74,7 +72,7 @@ const deleteImpact = (
 ): ConfirmImpactCopy | null => {
   if (blocked || checking) return null;
   const keepsVersions = closedTaskCount > 0 && versionCount > 0;
-  const versions = countText(versionCount, "published version", "published versions");
+  const versions = plural(versionCount, "published version");
   return {
     changes: [
       "Delete the workflow",
@@ -82,39 +80,11 @@ const deleteImpact = (
       ...(entry.draft === null ? [] : ["Delete its draft"]),
     ],
     kept: keepsVersions
-      ? [`Keep its ${versions} for ${countText(closedTaskCount, "closed task", "closed tasks")}`]
+      ? [`Keep its ${versions} for ${plural(closedTaskCount, "closed task")}`]
       : undefined,
     warning: "This cannot be undone.",
   };
 };
-
-/** A titled list of the blocker list, such as the open tasks of one repository. */
-function BlockerSection({
-  title,
-  leading,
-  count,
-  children,
-}: {
-  title: string;
-  leading?: ReactNode;
-  count?: number;
-  children: ReactNode;
-}): ReactElement {
-  return (
-    <section className="flex flex-col gap-2" aria-label={title}>
-      <h3 className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-        {leading}
-        {title}
-        {count === undefined ? null : (
-          <span className="rounded-full bg-muted px-1.5 py-px text-[11px] tabular-nums">
-            {count}
-          </span>
-        )}
-      </h3>
-      <ul className="flex flex-col rounded-lg border border-border p-1">{children}</ul>
-    </section>
-  );
-}
 
 type OpenTask = WorkflowTaskGroup["tasks"][number];
 
@@ -170,25 +140,28 @@ function TaskUses({
     <>
       {groups.map((group) => {
         const workspace = workspaces.find(({ workspaceId }) => workspaceId === group.workspaceId);
+        const title = `Open tasks in ${group.repoName}`;
         return (
-          <BlockerSection
-            key={group.workspaceId}
-            title={`Open tasks in ${group.repoName}`}
-            leading={
-              workspace ? (
+          <section key={group.workspaceId} className="flex flex-col gap-2" aria-label={title}>
+            <h3 className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+              {workspace ? (
                 <WorkspaceTile workspace={workspace} size="xs" className="shadow-none" />
-              ) : null
-            }
-            count={group.tasks.length}
-          >
-            {group.tasks.map((task) => (
-              <TaskRow
-                key={task.taskId}
-                task={task}
-                onOpen={() => onOpen(group.workspaceId, task.taskId)}
-              />
-            ))}
-          </BlockerSection>
+              ) : null}
+              {title}
+              <span className="rounded-full bg-muted px-1.5 py-px text-[11px] tabular-nums">
+                {group.tasks.length}
+              </span>
+            </h3>
+            <ul className="flex flex-col rounded-lg border border-border p-1">
+              {group.tasks.map((task) => (
+                <TaskRow
+                  key={task.taskId}
+                  task={task}
+                  onOpen={() => onOpen(group.workspaceId, task.taskId)}
+                />
+              ))}
+            </ul>
+          </section>
         );
       })}
     </>

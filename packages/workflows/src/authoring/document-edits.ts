@@ -305,9 +305,7 @@ export const addStep = (
     launchActions: [launch],
   };
   // The workflow takes the role of a new agent step, so the step starts valid.
-  const withRole = document.definition.roles.some(({ id: bound }) => bound === kind.roleId)
-    ? document
-    : bindRole(document, kind.roleId).document;
+  const withRole = withBoundRole(document, kind.roleId);
   const withStep = appendElement(withRole, "step", step);
   return {
     document: { ...withStep, prompts: [...withStep.prompts, prompt] },
@@ -439,6 +437,12 @@ export const bindRole = (document: WorkflowDocument, roleId: string): CreatedEle
   document: appendElement(document, "role", { id: roleId, writes: [] }),
   key: elementKey("role", roleId),
 });
+
+/** The document with the role bound. A role that the workflow has already changes nothing. */
+export const withBoundRole = (document: WorkflowDocument, roleId: string): WorkflowDocument =>
+  document.definition.roles.some(({ id }) => id === roleId)
+    ? document
+    : bindRole(document, roleId).document;
 
 /**
  * The name, description, and icon of each built-in issue type, as a new workflow has them. The

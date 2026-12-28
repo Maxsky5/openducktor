@@ -81,16 +81,12 @@ export const useEditorKeys = (store: EditorStore, enabled: boolean): void => {
 };
 
 /** The element that a key on the canvas acts on: the focused state box, or the line label. */
-const canvasTarget = (target: EventTarget | null, store: EditorStore) => {
+const canvasTarget = (target: EventTarget | null) => {
   if (!(target instanceof HTMLElement)) return null;
   const stateId = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
   if (stateId) return elementKey("state", stateId);
-  // A line label acts on its selected transition, or on its only transition.
-  const ids = target.closest<HTMLElement>("[data-event-ids]")?.dataset.eventIds?.split(" ") ?? [];
-  const keys = ids.map((id) => elementKey("event", id));
-  const selection = store.getState().selection?.key;
-  if (selection && keys.includes(selection)) return selection;
-  return keys.length === 1 ? keys[0]! : null;
+  const eventId = target.closest<HTMLElement>("[data-event-id]")?.dataset.eventId;
+  return eventId === undefined ? null : elementKey("event", eventId);
 };
 
 /**
@@ -102,7 +98,7 @@ export const deleteSelectionOnKey = (event: EditorKey, store: EditorStore): void
   if (event.key !== "Delete" && event.key !== "Backspace") return;
   if (isTextTarget(event.target)) return;
   if (store.getState().readOnly) return;
-  const key = canvasTarget(event.target, store);
+  const key = canvasTarget(event.target);
   if (key === null || !isDeletable(key)) return;
   event.preventDefault();
   store.getState().requestRemove(key);

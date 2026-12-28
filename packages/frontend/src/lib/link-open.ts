@@ -1,6 +1,8 @@
 import { isBrowserNavigableUrl } from "@openducktor/contracts";
 import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 import type { ExternalUrlOpener } from "./open-external-url";
+import { readDevicePlatform } from "./device-platform";
+import { hasPlatformModifier, platformKeyLabels } from "./keyboard-shortcuts";
 
 /** Where a link opens: the default browser of the system, or a browser tab of OpenDucktor. */
 export type LinkOpenChoice = "system" | "app";
@@ -19,16 +21,12 @@ export type LinkMenuRequest = { url: string; anchor: ViewportBox };
 
 export type LinkClick = Pick<MouseEvent, "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;
 
-/** The keyboard of this device, which can differ from the host in the web runner. */
-const usesMacKeys = (): boolean => /Mac|iPhone|iPad/u.test(globalThis.navigator.platform);
-
 /** The key cap label of the modifier that a click needs: ⌘ on macOS, Ctrl elsewhere. */
-export const linkModifierLabel = (): string => (usesMacKeys() ? "⌘" : "Ctrl");
+export const linkModifierLabel = (): string => platformKeyLabels(readDevicePlatform()).modifier;
 
 /** Mod+Click opens the system browser, and Shift+Mod+Click a browser tab. Other clicks ask. */
 export const linkOpenChoiceForClick = (click: LinkClick): LinkOpenChoice | null => {
-  const mod = usesMacKeys() ? click.metaKey && !click.ctrlKey : click.ctrlKey && !click.metaKey;
-  if (!mod || click.altKey) return null;
+  if (!hasPlatformModifier(click, readDevicePlatform()) || click.altKey) return null;
   return click.shiftKey ? "app" : "system";
 };
 

@@ -72,13 +72,10 @@ export function CollapsibleCard({
   color,
   open,
   onOpenChange,
-  marker,
   children,
 }: CardHeading & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Shown before the chevron, such as a count or a problem marker. */
-  marker?: ReactNode;
   children: ReactNode;
 }): ReactElement {
   const contentId = useId();
@@ -95,7 +92,6 @@ export function CollapsibleCard({
         )}
       >
         <HeadingText title={title} description={description} Icon={Icon} color={color} />
-        {marker}
         <ChevronRight
           aria-hidden="true"
           className={cn(

@@ -15,11 +15,7 @@ export type GettingStartedStep = {
  */
 export const gettingStartedSteps = (
   definition: WorkflowDocumentDefinition,
-  {
-    published,
-    hasDraft,
-    errorCount = 0,
-  }: { published: boolean; hasDraft: boolean; errorCount?: number },
+  errorCount: number,
 ): GettingStartedStep[] => {
   const senders = eventSenders(definition);
   const leaves = new Set(definition.events.flatMap(({ from }) => from));
@@ -65,7 +61,7 @@ export const gettingStartedSteps = (
           id: "publish",
           title: "Publish",
           how: "Publish also turns it on for this repository.",
-          done: published && !hasDraft,
+          done: false,
         },
   ];
 };
