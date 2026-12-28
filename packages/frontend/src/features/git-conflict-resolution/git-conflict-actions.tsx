@@ -1,6 +1,7 @@
 import { LoaderCircle, RotateCcw, Sparkles } from "lucide-react";
 import { memo, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { GitConflictActionsModel } from "@openducktor/frontend-core/git/conflicts/git-conflict-actions-model";
 
 type GitConflictActionsProps = {
@@ -9,6 +10,7 @@ type GitConflictActionsProps = {
   askBuilderTestId: string;
   size?: "default" | "sm" | "lg" | "icon";
   className?: string;
+  containerClassName?: string;
 };
 
 export const GitConflictActions = memo(function GitConflictActions({
@@ -17,10 +19,11 @@ export const GitConflictActions = memo(function GitConflictActions({
   askBuilderTestId,
   size = "sm",
   className,
+  containerClassName,
 }: GitConflictActionsProps): ReactElement {
   return (
-    <div className="flex flex-col items-end gap-2">
-      <div className={className}>
+    <div className={cn("flex min-w-0 flex-col items-end gap-2", containerClassName)}>
+      <div className={cn("min-w-0", className)}>
         <Button
           type="button"
           variant="outline"

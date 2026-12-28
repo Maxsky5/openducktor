@@ -41,7 +41,7 @@ async function compileFrontendStyles(): Promise<string> {
   return css;
 }
 
-// Compile the real frontend CSS and start one browser for the dialog scroll cases.
+// Compile the real frontend CSS and start one browser for the dialog layout cases.
 beforeAll(async () => {
   const css = await compileFrontendStyles();
   app = await serveFixturePage(
@@ -58,20 +58,41 @@ afterAll(() => {
   app.stop(true);
 });
 
-async function measureDialogScroll(
-  variant: "default-form" | "default-direct" | "bare-default" | "p0-form",
-  theme: "light" | "dark",
-): Promise<{ before: ScrollSnapshot; scrolled: ScrollSnapshot }> {
+async function openFixture(
+  variant:
+    | "default-form"
+    | "default-direct"
+    | "bare-default"
+    | "p0-form"
+    | "folder-picker"
+    | "terminal-close"
+    | "git-conflict",
+  options?: { theme?: "light" | "dark"; tall?: boolean; width?: number; height?: number },
+): Promise<void> {
+  await view.resize(options?.width ?? 1280, options?.height ?? 480);
   const url = new URL(app.url);
   url.searchParams.set("variant", variant);
-  url.searchParams.set("theme", theme);
+  url.searchParams.set("theme", options?.theme ?? "light");
+  if (options?.tall === false) url.searchParams.set("tall", "0");
   await view.navigate(url.href);
-  return view.evaluate(`(async () => {
+  await view.evaluate(`(async () => {
     for (let attempt = 0; attempt < 60 && !document.querySelector('[data-slot="dialog-content"]'); attempt += 1) {
       await new Promise((resolve) => requestAnimationFrame(resolve));
     }
     const dialog = document.querySelector('[data-slot="dialog-content"]');
     if (!dialog) throw new Error("Dialog content did not mount.");
+    // Wait two frames so ResizeObserver syncs any scrollbar gutter before measurements.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  })()`);
+}
+
+async function measureDialogScroll(
+  variant: "default-form" | "default-direct" | "bare-default" | "p0-form",
+  theme: "light" | "dark",
+): Promise<{ before: ScrollSnapshot; scrolled: ScrollSnapshot }> {
+  await openFixture(variant, { theme });
+  return view.evaluate(`(() => {
+    const dialog = document.querySelector('[data-slot="dialog-content"]');
     const header = document.querySelector('[data-slot="dialog-header"]');
     const body = document.querySelector('[data-slot="dialog-body"]');
     const footer = document.querySelector('[data-slot="dialog-footer"]');
@@ -163,6 +184,233 @@ test.each([
       expect(Math.round(before.body.left - before.dialog.left)).toBe(1);
       expect(Math.round(before.firstItem.left)).toBe(Math.round(before.header.left));
       expect(Math.round(before.firstItem.right)).toBe(Math.round(before.footer.right));
+    }
+  },
+  20_000,
+);
+
+test("padded bodies keep the same right inset with and without vertical overflow", async () => {
+  await openFixture("default-form", { theme: "light", tall: false });
+  const result = await view.evaluate<{
+    errors: string[];
+    fitting: {
+      insetRight: number;
+      insetLeft: number;
+      itemRight: number;
+      footerRight: number;
+      bodyOverflow: boolean;
+    };
+    overflowing: {
+      insetRight: number;
+      insetLeft: number;
+      itemRight: number;
+      footerRight: number;
+      bodyOverflow: boolean;
+    };
+    collapsed: {
+      insetRight: number;
+      insetLeft: number;
+      itemRight: number;
+      footerRight: number;
+      bodyOverflow: boolean;
+    };
+  }>(`(async () => {
+    const errors = [];
+    const onError = (event) => errors.push(String(event.message || event.error || "unknown"));
+    window.addEventListener("error", onError);
+    const measure = () => {
+      const dialog = document.querySelector('[data-slot="dialog-content"]');
+      const body = document.querySelector('[data-slot="dialog-body"]');
+      const footer = document.querySelector('[data-slot="dialog-footer"]');
+      const item = body.querySelector('[data-body-item="0"]');
+      const d = dialog.getBoundingClientRect();
+      const f = footer.getBoundingClientRect();
+      const i = item.getBoundingClientRect();
+      return {
+        insetLeft: Math.round(i.left - d.left),
+        insetRight: Math.round(d.right - i.right),
+        itemRight: Math.round(i.right),
+        footerRight: Math.round(f.right),
+        bodyOverflow: body.scrollHeight > body.clientHeight + 1,
+      };
+    };
+    // Wait three frames: frame 1 layout/ResizeObserver queues the gutter sync rAF, frame 2 runs
+    // it, and frame 3 reflects the updated padding-right.
+    const settle = () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+    try {
+      const fitting = measure();
+      window.setTallContent?.(true);
+      await settle();
+      const overflowing = measure();
+      window.setTallContent?.(false);
+      await settle();
+      const collapsed = measure();
+      return { errors, fitting, overflowing, collapsed };
+    } finally {
+      window.removeEventListener("error", onError);
+    }
+  })()`);
+
+  expect(result.errors).toEqual([]);
+  expect(result.fitting.bodyOverflow).toBe(false);
+  expect(result.fitting.insetLeft).toBe(25);
+  expect(result.fitting.insetRight).toBe(25);
+  expect(result.fitting.itemRight).toBe(result.fitting.footerRight);
+
+  expect(result.overflowing.bodyOverflow).toBe(true);
+  expect(result.overflowing.insetLeft).toBe(25);
+  expect(result.overflowing.insetRight).toBe(25);
+  expect(result.overflowing.itemRight).toBe(result.overflowing.footerRight);
+
+  expect(result.collapsed.bodyOverflow).toBe(false);
+  expect(result.collapsed.insetLeft).toBe(25);
+  expect(result.collapsed.insetRight).toBe(25);
+  expect(result.collapsed.itemRight).toBe(result.collapsed.footerRight);
+
+  // Folder picker preserves its 28 px desktop inset (24 px DialogContent + 4 px px-1) both when
+  // content fits and when it overflows.
+  for (const tall of [false, true]) {
+    await openFixture("folder-picker", { theme: "light", tall });
+    const folder = await view.evaluate<{
+      insetLeft: number;
+      insetRight: number;
+      itemRight: number;
+      footerRight: number;
+      bodyOverflow: boolean;
+    }>(`(() => {
+      const dialog = document.querySelector('[data-slot="dialog-content"]');
+      const body = document.querySelector('[data-slot="folder-picker-dialog-body"]');
+      const footer = document.querySelector('[data-slot="dialog-footer"] > div');
+      const item = body.querySelector('[data-body-item="0"]');
+      const d = dialog.getBoundingClientRect();
+      const f = footer.getBoundingClientRect();
+      const i = item.getBoundingClientRect();
+      return {
+        insetLeft: Math.round(i.left - d.left),
+        insetRight: Math.round(d.right - i.right),
+        itemRight: Math.round(i.right),
+        footerRight: Math.round(f.right),
+        bodyOverflow: body.scrollHeight > body.clientHeight + 1,
+      };
+    })()`);
+    expect(folder.bodyOverflow).toBe(tall);
+    expect(folder.insetLeft).toBe(29);
+    expect(folder.insetRight).toBe(29);
+    expect(folder.itemRight).toBe(folder.footerRight);
+  }
+}, 20_000);
+
+test("long unbroken paths and target branches wrap inside confirmation headers without clipping", async () => {
+  await openFixture("terminal-close", { width: 1280, height: 480 });
+  const terminal = await view.evaluate<{
+    dialogHorizontalOverflow: boolean;
+    titleRight: number;
+    headerRight: number;
+    titleFits: boolean;
+    closeHit: boolean;
+  }>(`(() => {
+    const dialog = document.querySelector('[data-slot="dialog-content"]');
+    const header = dialog.querySelector('[data-slot="dialog-header"]');
+    const title = header.querySelector('h2');
+    const close = dialog.querySelector(':scope > button');
+    const hr = header.getBoundingClientRect();
+    const tr = title.getBoundingClientRect();
+    const cr = close.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      Math.round((cr.left + cr.right) / 2),
+      Math.round((cr.top + cr.bottom) / 2),
+    );
+    return {
+      dialogHorizontalOverflow: dialog.scrollWidth > dialog.clientWidth + 1,
+      titleRight: tr.right,
+      headerRight: hr.right,
+      titleFits: title.scrollWidth <= title.clientWidth + 1,
+      closeHit: Boolean(hit && close.contains(hit)),
+    };
+  })()`);
+  expect(terminal.dialogHorizontalOverflow).toBe(false);
+  expect(terminal.titleFits).toBe(true);
+  expect(terminal.titleRight).toBeLessThanOrEqual(terminal.headerRight + 1);
+  expect(terminal.closeHit).toBe(true);
+
+  await openFixture("git-conflict", { width: 1280, height: 480 });
+  const conflictHeader = await view.evaluate<{
+    dialogHorizontalOverflow: boolean;
+    descFits: boolean;
+    codeRight: number;
+    headerRight: number;
+  }>(`(() => {
+    const dialog = document.querySelector('[data-slot="dialog-content"]');
+    const header = dialog.querySelector('[data-slot="dialog-header"]');
+    const desc = header.querySelector('p');
+    const code = desc.querySelector('code');
+    return {
+      dialogHorizontalOverflow: dialog.scrollWidth > dialog.clientWidth + 1,
+      descFits: desc.scrollWidth <= desc.clientWidth + 1,
+      codeRight: code.getBoundingClientRect().right,
+      headerRight: header.getBoundingClientRect().right,
+    };
+  })()`);
+  expect(conflictHeader.dialogHorizontalOverflow).toBe(false);
+  expect(conflictHeader.descFits).toBe(true);
+  expect(conflictHeader.codeRight).toBeLessThanOrEqual(conflictHeader.headerRight + 1);
+}, 20_000);
+
+test.each([
+  { width: 390, height: 680 },
+  { width: 320, height: 600 },
+])(
+  "GitConflictDialog keeps every footer action inside the dialog and clickable at $width x $height",
+  async ({ width, height }) => {
+    await openFixture("git-conflict", { width, height });
+    const measured = await view.evaluate<{
+      dialogHorizontalOverflow: boolean;
+      closeHit: boolean;
+      buttons: Array<{ label: string; insideDialog: boolean; labelFits: boolean; hit: boolean }>;
+    }>(`(() => {
+      const dialog = document.querySelector('[data-slot="dialog-content"]');
+      const footer = dialog.querySelector('[data-slot="dialog-footer"]');
+      const close = dialog.querySelector(':scope > button');
+      const dr = dialog.getBoundingClientRect();
+      const cr = close.getBoundingClientRect();
+      const closeEl = document.elementFromPoint(
+        Math.round((cr.left + cr.right) / 2),
+        Math.round((cr.top + cr.bottom) / 2),
+      );
+      const buttons = [...footer.querySelectorAll('button')].map((button) => {
+        const br = button.getBoundingClientRect();
+        const hitEl = document.elementFromPoint(
+          Math.round((br.left + br.right) / 2),
+          Math.round((br.top + br.bottom) / 2),
+        );
+        return {
+          label: button.textContent.trim(),
+          insideDialog: br.left >= dr.left && br.right <= dr.right && br.bottom <= dr.bottom,
+          labelFits: button.scrollWidth <= button.clientWidth + 1,
+          hit: Boolean(hitEl && button.contains(hitEl)),
+        };
+      });
+      return {
+        dialogHorizontalOverflow: dialog.scrollWidth > dialog.clientWidth + 1,
+        closeHit: Boolean(closeEl && close.contains(closeEl)),
+        buttons,
+      };
+    })()`);
+
+    expect(measured.dialogHorizontalOverflow).toBe(false);
+    expect(measured.closeHit).toBe(true);
+    expect(measured.buttons.map((button) => button.label)).toEqual([
+      "Close",
+      "Abort rebase",
+      "Resolve conflicts",
+    ]);
+    for (const button of measured.buttons) {
+      expect(button.insideDialog).toBe(true);
+      expect(button.labelFits).toBe(true);
+      expect(button.hit).toBe(true);
     }
   },
   20_000,

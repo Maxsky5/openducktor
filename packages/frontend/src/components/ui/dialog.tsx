@@ -11,6 +11,60 @@ import { DialogLoadingContent } from "./dialog-loading";
 import { DialogLoadingContext } from "./dialog-loading-context";
 import { afterDialogCloseAutoFocus } from "./open-dialogs";
 
+function assignRef<T>(ref: React.Ref<T> | undefined, value: T): () => void {
+  if (!ref) return () => {};
+  if ("current" in ref) {
+    ref.current = value;
+    return () => {
+      ref.current = null;
+    };
+  }
+  const releaseRef = ref(value);
+  return () => {
+    if (releaseRef) releaseRef();
+    else ref(null);
+  };
+}
+
+/**
+ * Tracks the vertical scrollbar gutter reserved by `DialogBody` in `--dialog-scrollbar-gutter`
+ * so padded bodies keep their right content inset whether the browser reserves 0 px or a classic
+ * scrollbar width.
+ */
+function observeDialogBodyGutter(element: HTMLDivElement): () => void {
+  let previousGutter = 0;
+  let frame: number | null = null;
+  const sync = () => {
+    const style = getComputedStyle(element);
+    const borderX =
+      (Number.parseFloat(style.borderLeftWidth) || 0) +
+      (Number.parseFloat(style.borderRightWidth) || 0);
+    const gutter = Math.max(0, Math.round(element.offsetWidth - element.clientWidth - borderX));
+    if (gutter === previousGutter) return;
+    previousGutter = gutter;
+    if (gutter === 0) {
+      element.style.removeProperty("--dialog-scrollbar-gutter");
+    } else {
+      element.style.setProperty("--dialog-scrollbar-gutter", `${gutter}px`);
+    }
+  };
+  const scheduleSync = () => {
+    if (frame !== null) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      sync();
+    });
+  };
+  sync();
+  const observer = new ResizeObserver(scheduleSync);
+  observer.observe(element);
+  return () => {
+    if (frame !== null) cancelAnimationFrame(frame);
+    observer.disconnect();
+    element.style.removeProperty("--dialog-scrollbar-gutter");
+  };
+}
+
 function Dialog(props: React.ComponentProps<typeof DialogRoot>) {
   return <DialogRoot {...props} data-slot="dialog" />;
 }
@@ -84,22 +138,11 @@ function DialogContent({
     (element: HTMLDivElement | null) => {
       if (!element) return;
       const stopObserving = shouldResize ? observeDialogResize(element) : () => {};
-      if (ref && "current" in ref) {
-        ref.current = element;
-        return () => {
-          stopObserving();
-          ref.current = null;
-        };
-      }
-      if (ref) {
-        const releaseRef = ref(element);
-        return () => {
-          stopObserving();
-          if (releaseRef) releaseRef();
-          else ref(null);
-        };
-      }
-      return stopObserving;
+      const releaseRef = assignRef(ref, element);
+      return () => {
+        stopObserving();
+        releaseRef();
+      };
     },
     [shouldResize, ref],
   );
@@ -166,17 +209,31 @@ function DialogContent({
 
 /**
  * Bleeds `DialogBody` to the edges of a default `p-6` `DialogContent` so its scrollbar sits at the
- * dialog border and focus rings stay visible. The 10 px scrollbar gutter takes the rest of the
- * 24 px right padding.
+ * dialog border and focus rings stay visible. Subtracts the live scrollbar gutter so content stays
+ * inset 24 px on both sides with or without a reserved scrollbar.
  */
-const DIALOG_PADDED_BODY_CLASS_NAME = "-mx-6 pr-3.5 pl-6";
+const DIALOG_PADDED_BODY_CLASS_NAME =
+  "-mx-6 pl-6 pr-[max(0px,calc(1.5rem-var(--dialog-scrollbar-gutter,0px)))]";
 
-function DialogBody({ className, children, ...props }: React.ComponentProps<"div">) {
+function DialogBody({ className, children, ref, ...props }: React.ComponentProps<"div">) {
   const state = useContext(DialogLoadingContext);
   const loading = state?.loading === true;
+  const setBodyRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (!element) return;
+      const stopObserving = observeDialogBodyGutter(element);
+      const releaseRef = assignRef(ref, element);
+      return () => {
+        stopObserving();
+        releaseRef();
+      };
+    },
+    [ref],
+  );
   return (
     <div
       data-slot="dialog-body"
+      ref={setBodyRef}
       className={cn(
         "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain",
         className,
@@ -200,7 +257,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex shrink-0 flex-col gap-1.5 bg-dialog pr-8", className)}
+      className={cn("flex min-w-0 shrink-0 flex-col gap-1.5 bg-dialog pr-8", className)}
       {...props}
     />
   );
@@ -230,7 +287,7 @@ function DialogFooter({ className, style, ...props }: React.ComponentProps<"div"
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
   return (
     <DialogPrimitive.Title
-      className={cn("text-lg font-semibold leading-6", className)}
+      className={cn("min-w-0 wrap-anywhere text-lg font-semibold leading-6", className)}
       {...props}
     />
   );
@@ -242,7 +299,7 @@ function DialogDescription({
 }: React.ComponentProps<typeof DialogPrimitive.Description>) {
   return (
     <DialogPrimitive.Description
-      className={cn("text-sm leading-6 text-muted-foreground", className)}
+      className={cn("min-w-0 wrap-anywhere text-sm leading-6 text-muted-foreground", className)}
       {...props}
     />
   );

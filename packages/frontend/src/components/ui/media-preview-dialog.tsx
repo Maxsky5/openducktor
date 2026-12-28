@@ -405,7 +405,7 @@ export function MediaPreviewDialog({
           </span>
         ) : null}
 
-        <DialogBody className="-mx-4 flex flex-col gap-3 px-4 sm:-mx-5 sm:px-5">
+        <DialogBody className="-mx-4 flex flex-col gap-3 pl-4 pr-[max(0px,calc(1rem-var(--dialog-scrollbar-gutter,0px)))] sm:-mx-5 sm:pl-5 sm:pr-[max(0px,calc(1.25rem-var(--dialog-scrollbar-gutter,0px)))]">
           <div className="relative flex min-h-[220px] max-h-[72vh] flex-1 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/40 p-2">
             {activeItem ? (
               <MediaPreviewStage
