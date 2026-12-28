@@ -24,17 +24,11 @@ type SettingsModalCatalogState = {
     runtimeKind: RuntimeKind,
     runtimeProfileId?: RuntimeProfileId,
   ) => AgentModelCatalog | null;
-  getCatalogErrorForRuntime: (
-    runtimeKind: RuntimeKind,
-    runtimeProfileId?: RuntimeProfileId,
-  ) => string | null;
   isCatalogLoadingForRuntime: (
     runtimeKind: RuntimeKind,
     runtimeProfileId?: RuntimeProfileId,
   ) => boolean;
 };
-
-const EMPTY_PROFILE_IDS: RuntimeProfileId[] = [];
 
 export const useSettingsModalCatalogState = ({
   enabled,
@@ -48,8 +42,7 @@ export const useSettingsModalCatalogState = ({
     [hostProfiles, runtimeKinds],
   );
   const enabledProfileIds = useMemo(
-    () =>
-      enabled ? runtimeProfiles.map((profile) => profile.runtimeProfileId) : EMPTY_PROFILE_IDS,
+    () => (enabled ? runtimeProfiles.map((profile) => profile.runtimeProfileId) : []),
     [enabled, runtimeProfiles],
   );
   const { resources } = useRuntimeModelCatalogs({
@@ -63,8 +56,6 @@ export const useSettingsModalCatalogState = ({
     resources,
     getCatalogForRuntime: (runtimeKind, runtimeProfileId) =>
       findRuntimeCatalogResource(resources, runtimeKind, runtimeProfileId)?.catalog ?? null,
-    getCatalogErrorForRuntime: (runtimeKind, runtimeProfileId) =>
-      findRuntimeCatalogResource(resources, runtimeKind, runtimeProfileId)?.error ?? null,
     isCatalogLoadingForRuntime: (runtimeKind, runtimeProfileId) =>
       findRuntimeCatalogResource(resources, runtimeKind, runtimeProfileId)?.isLoading ?? false,
   };

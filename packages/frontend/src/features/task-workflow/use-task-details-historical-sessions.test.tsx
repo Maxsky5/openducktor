@@ -31,10 +31,7 @@ describe("useTaskDetailsHistoricalSessions", () => {
       agentSessionQueryKeys.list(workspaceRefFixture(), "task-1"),
       [sessionFixture],
     );
-    const harness = createHarness(
-      { workspaceId: "workspace-1", taskId: "task-1", enabled: true },
-      connection,
-    );
+    const harness = createHarness({ workspaceId: "workspace-1", taskId: "task-1" }, connection);
 
     try {
       await harness.mount();
@@ -45,16 +42,13 @@ describe("useTaskDetailsHistoricalSessions", () => {
     }
   });
 
-  test("returns no records while disabled", async () => {
+  test("returns no records without a workspace", async () => {
     const connection = createTestClientConnection();
     connection.queryClient.setQueryData(
       agentSessionQueryKeys.list(workspaceRefFixture(), "task-1"),
       [sessionFixture],
     );
-    const harness = createHarness(
-      { workspaceId: "workspace-1", taskId: "task-1", enabled: false },
-      connection,
-    );
+    const harness = createHarness({ workspaceId: null, taskId: "task-1" }, connection);
 
     try {
       await harness.mount();
@@ -63,7 +57,6 @@ describe("useTaskDetailsHistoricalSessions", () => {
       await harness.update({
         workspaceId: "workspace-1",
         taskId: "task-1",
-        enabled: true,
       });
       expect(harness.getLatest()).toEqual([sessionFixture]);
     } finally {
@@ -84,7 +77,6 @@ describe("useTaskDetailsHistoricalSessions", () => {
       {
         workspaceId: "workspace-1",
         taskId: "task-1",
-        enabled: true,
       },
       connection,
     );
@@ -104,7 +96,6 @@ describe("useTaskDetailsHistoricalSessions", () => {
         await harness.update({
           workspaceId: "workspace-1",
           taskId: "task-2",
-          enabled: true,
         });
         await waitFor(() => {
           expect(toastErrorMock).toHaveBeenCalledTimes(2);

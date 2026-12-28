@@ -1,4 +1,3 @@
-import { createWireTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { createTaskWorkflowActionsFixture } from "@/test-utils/shared-test-fixtures";
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
@@ -10,28 +9,25 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import { taskQueryKeys } from "@openducktor/frontend-core/queries/tasks";
 import { toWireTaskCard } from "@/test-utils/shared-test-fixtures";
 import { withMockedToast } from "@/test-utils/mock-toast";
-import {
-  TaskWorkflowActionsContext,
-  type TaskWorkflowActions,
-} from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
+import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { RECENT_ITEMS_STORAGE_KEY } from "@/features/command-palette/constants";
-import type { TaskDetailsSheetControllerHandle } from "./task-details-sheet-controller";
+import * as taskDetailsSheetModule from "./task-details-sheet";
+import {
+  TaskDetailsSheetController,
+  type TaskDetailsSheetControllerHandle,
+} from "./task-details-sheet-controller";
 
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { RouterWithActivity } from "@/test-utils/router-with-activity";
 const render = (element: ReactElement) =>
   renderUi(element, {
-    wrapper: ({ children }) => createElement(QueryProvider, null, children),
+    wrapper: ({ children }) =>
+      createElement(QueryProvider, null, createElement(RouterWithActivity, null, children)),
   });
-const actualTaskDetailsSheetModule = await import("./task-details-sheet");
 
-type TaskDetailsSheetRenderProps = Parameters<
-  typeof actualTaskDetailsSheetModule.TaskDetailsSheet
->[0];
-
-type TaskDetailsSheetControllerComponent =
-  typeof import("./task-details-sheet-controller").TaskDetailsSheetController;
+type TaskDetailsSheetRenderProps = Parameters<typeof taskDetailsSheetModule.TaskDetailsSheet>[0];
 
 const activeWorkspace = {
   workspaceId: "workspace-a",
@@ -42,51 +38,20 @@ const activeWorkspace = {
 const taskDetailsSheetRenderMock = mock((_props: TaskDetailsSheetRenderProps) => null);
 let taskDetailsSheetSpy: { mockRestore(): void };
 
-const createWorkflowActions = (onDelete: TaskWorkflowActions["onDelete"]): TaskWorkflowActions =>
-  createTaskWorkflowActionsFixture({
-    onLaunch: () => {},
-    onCreateTask: () => {},
-    onOpenSession: () => {},
-    onEdit: () => {},
-    onOpenTaskDetails: () => {},
-    onResetTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
-    onCloseTask: async (taskId: string) =>
-      createWireTaskCardFixture({ id: taskId, status: "closed" }),
-    onRemoveTaskWorktree: async () => {},
-    onDelete,
-    onConfirmTaskAction: () => {},
-    onDetectPullRequest: () => {},
-    onUnlinkPullRequest: () => {},
-    detectingPullRequestTaskIds: new Set<string>(),
-    unlinkingPullRequestTaskIds: new Set<string>(),
-    gitProviderContext: undefined,
-    gitProviderReadError: null,
-    registerTaskDetailsClose: () => () => {},
-    taskSessionsByTaskId: new Map(),
-    activeTaskSessionContextByTaskId: new Map(),
-  });
-
-async function importMockedTaskDetailsSheetController(): Promise<TaskDetailsSheetControllerComponent> {
-  const { TaskDetailsSheetController } = await import("./task-details-sheet-controller");
-  return TaskDetailsSheetController;
-}
-
 describe("TaskDetailsSheetController", () => {
   test("does not report an unavailable task during deletion and a failed refresh", async () => {
-    const TaskDetailsSheetController = await importMockedTaskDetailsSheetController();
     const task = createTaskCardFixture({ id: "task-1" });
     const connection = createTestClientConnection();
     const client = connection.queryClient;
     const queryKey = taskQueryKeys.unfilteredRepoData(activeWorkspace);
     client.setQueryData(queryKey, { tasks: [task] });
     const ref = createRef<TaskDetailsSheetControllerHandle>();
-    let finishDelete = (): void => {};
-    const deletePending = new Promise<void>((resolve) => {
-      finishDelete = resolve;
-    });
-    const actions = createWorkflowActions(async () => {
-      client.setQueryData(queryKey, { tasks: [] });
-      await deletePending;
+    const deletePending = Promise.withResolvers<void>();
+    const actions = createTaskWorkflowActionsFixture({
+      onDelete: async () => {
+        client.setQueryData(queryKey, { tasks: [] });
+        await deletePending.promise;
+      },
     });
     const controller = (allTasks: TaskCard[]) =>
       createElement(
@@ -95,7 +60,12 @@ describe("TaskDetailsSheetController", () => {
         createElement(TaskDetailsSheetController, { ref, activeWorkspace, allTasks }),
       );
     const rendered = renderUi(controller([task]), {
-      wrapper: ({ children }) => createElement(ClientConnectionProvider, { connection }, children),
+      wrapper: ({ children }) =>
+        createElement(
+          ClientConnectionProvider,
+          { connection },
+          createElement(RouterWithActivity, null, children),
+        ),
     });
     try {
       await act(async () => ref.current?.openTask(task.id));
@@ -113,18 +83,15 @@ describe("TaskDetailsSheetController", () => {
         );
         expect(toastErrorMock).not.toHaveBeenCalled();
 
-        let failRead = (_error: Error): void => {};
-        const read = new Promise<never>((_resolve, reject) => {
-          failRead = reject;
-        });
+        const read = Promise.withResolvers<never>();
         let refresh: Promise<unknown> = Promise.resolve();
         await act(async () => {
           refresh = client
-            .fetchQuery({ queryKey, queryFn: () => read, staleTime: 0 })
+            .fetchQuery({ queryKey, queryFn: () => read.promise, staleTime: 0 })
             .catch(() => {});
         });
         await act(async () => {
-          failRead(new Error("Task read failed"));
+          read.reject(new Error("Task read failed"));
           await refresh;
           rendered.rerender(controller([]));
         });
@@ -132,7 +99,7 @@ describe("TaskDetailsSheetController", () => {
         expect(toastErrorMock).not.toHaveBeenCalled();
 
         await act(async () => {
-          finishDelete();
+          deletePending.resolve();
           await deletion;
         });
         expect(taskDetailsSheetRenderMock).toHaveBeenLastCalledWith(
@@ -155,18 +122,14 @@ describe("TaskDetailsSheetController", () => {
   });
 
   test("reports a task removed by another process while deletion fails", async () => {
-    const TaskDetailsSheetController = await importMockedTaskDetailsSheetController();
     const task = createTaskCardFixture({ id: "task-1" });
     const connection = createTestClientConnection();
     const client = connection.queryClient;
     const queryKey = taskQueryKeys.unfilteredRepoData(activeWorkspace);
     client.setQueryData(queryKey, { tasks: [task] });
     const ref = createRef<TaskDetailsSheetControllerHandle>();
-    let failDelete = (_error: Error): void => {};
-    const deletePending = new Promise<void>((_resolve, reject) => {
-      failDelete = reject;
-    });
-    const actions = createWorkflowActions(() => deletePending);
+    const deletePending = Promise.withResolvers<void>();
+    const actions = createTaskWorkflowActionsFixture({ onDelete: () => deletePending.promise });
     const controller = (allTasks: TaskCard[]) =>
       createElement(
         TaskWorkflowActionsContext.Provider,
@@ -174,7 +137,12 @@ describe("TaskDetailsSheetController", () => {
         createElement(TaskDetailsSheetController, { ref, activeWorkspace, allTasks }),
       );
     const rendered = renderUi(controller([task]), {
-      wrapper: ({ children }) => createElement(ClientConnectionProvider, { connection }, children),
+      wrapper: ({ children }) =>
+        createElement(
+          ClientConnectionProvider,
+          { connection },
+          createElement(RouterWithActivity, null, children),
+        ),
     });
     try {
       await act(async () => ref.current?.openTask(task.id));
@@ -193,7 +161,7 @@ describe("TaskDetailsSheetController", () => {
         expect(toastErrorMock).not.toHaveBeenCalled();
 
         await act(async () => {
-          failDelete(new Error("Delete failed"));
+          deletePending.reject(new Error("Delete failed"));
           await expect(deletion).rejects.toThrow("Delete failed");
         });
         expect(taskDetailsSheetRenderMock).toHaveBeenLastCalledWith(
@@ -213,7 +181,6 @@ describe("TaskDetailsSheetController", () => {
   test.each([false, true])(
     "handles a cached task refresh failure, visible on board=%s",
     async (visibleOnBoard) => {
-      const TaskDetailsSheetController = await importMockedTaskDetailsSheetController();
       const task = createTaskCardFixture({ id: "task-1", status: "closed" });
       const connection = createTestClientConnection();
       const client = connection.queryClient;
@@ -228,27 +195,28 @@ describe("TaskDetailsSheetController", () => {
         }),
         {
           wrapper: ({ children }) =>
-            createElement(ClientConnectionProvider, { connection }, children),
+            createElement(
+              ClientConnectionProvider,
+              { connection },
+              createElement(RouterWithActivity, null, children),
+            ),
         },
       );
       try {
         await act(async () => ref.current?.openTask(task.id));
         await withMockedToast(async ({ toastErrorMock }) => {
-          let failRead = (_error: Error): void => {};
-          const read = new Promise<never>((_resolve, reject) => {
-            failRead = reject;
-          });
+          const read = Promise.withResolvers<never>();
           let refresh: Promise<unknown> = Promise.resolve();
           await act(async () => {
             refresh = client
-              .fetchQuery({ queryKey, queryFn: () => read, staleTime: 0 })
+              .fetchQuery({ queryKey, queryFn: () => read.promise, staleTime: 0 })
               .catch(() => {});
           });
           expect(taskDetailsSheetRenderMock).toHaveBeenLastCalledWith(
             expect.objectContaining({ task, open: true }),
           );
           await act(async () => {
-            failRead(new Error("Task read failed"));
+            read.reject(new Error("Task read failed"));
             await refresh;
           });
           await waitFor(() => {
@@ -278,7 +246,6 @@ describe("TaskDetailsSheetController", () => {
   );
   test("opens a closed task and clears selection when its workspace ID changes", async () => {
     const next = { workspaceId: "workspace-b" };
-    const TaskDetailsSheetController = await importMockedTaskDetailsSheetController();
     const task = createTaskCardFixture({ id: "closed-task", status: "closed" });
     const connection = createTestClientConnection({
       client: { tasksList: async () => [], tasksListAll: async () => [toWireTaskCard(task)] },
@@ -295,7 +262,12 @@ describe("TaskDetailsSheetController", () => {
         allTasks: [],
       });
     const rendered = renderUi(controller(activeWorkspace), {
-      wrapper: ({ children }) => createElement(ClientConnectionProvider, { connection }, children),
+      wrapper: ({ children }) =>
+        createElement(
+          ClientConnectionProvider,
+          { connection },
+          createElement(RouterWithActivity, null, children),
+        ),
     });
     await act(async () => ref.current?.openTask(task.id));
     // The sheet gets the host read of the task, which carries its own compiled workflow.
@@ -320,26 +292,20 @@ describe("TaskDetailsSheetController", () => {
   });
 
   beforeEach(() => {
-    taskDetailsSheetSpy = spyOn(
-      actualTaskDetailsSheetModule,
-      "TaskDetailsSheet",
-    ).mockImplementation((props: TaskDetailsSheetRenderProps): ReactElement => {
-      taskDetailsSheetRenderMock(props);
-      return createElement("div");
-    });
+    taskDetailsSheetRenderMock.mockClear();
+    taskDetailsSheetSpy = spyOn(taskDetailsSheetModule, "TaskDetailsSheet").mockImplementation(
+      (props: TaskDetailsSheetRenderProps): ReactElement => {
+        taskDetailsSheetRenderMock(props);
+        return createElement("div");
+      },
+    );
   });
 
   afterEach(() => {
     taskDetailsSheetSpy.mockRestore();
   });
 
-  beforeEach(() => {
-    taskDetailsSheetRenderMock.mockClear();
-  });
-
   test("opens the details sheet without rerendering the parent component", async () => {
-    const TaskDetailsSheetController = await importMockedTaskDetailsSheetController();
-
     const task = createTaskCardFixture({ id: "task-1", title: "Task 1" });
     const controllerRef = createRef<TaskDetailsSheetControllerHandle>();
     let parentRenderCount = 0;
@@ -383,7 +349,6 @@ describe("TaskDetailsSheetController", () => {
   });
 
   test("opens the task and records it as recent", async () => {
-    const TaskDetailsSheetController = await importMockedTaskDetailsSheetController();
     const task = createTaskCardFixture({ id: "task-1", title: "Task 1" });
     const controllerRef = createRef<TaskDetailsSheetControllerHandle>();
     const connection = createTestClientConnection();
@@ -395,7 +360,11 @@ describe("TaskDetailsSheetController", () => {
       }),
       {
         wrapper: ({ children }) =>
-          createElement(ClientConnectionProvider, { connection }, children),
+          createElement(
+            ClientConnectionProvider,
+            { connection },
+            createElement(RouterWithActivity, null, children),
+          ),
       },
     );
 
@@ -423,8 +392,6 @@ describe("TaskDetailsSheetController", () => {
   });
 
   test("closes the sheet when the selected task disappears from the task list", async () => {
-    const TaskDetailsSheetController = await importMockedTaskDetailsSheetController();
-
     const task = createTaskCardFixture({ id: "task-1", title: "Task 1" });
     const controllerRef = createRef<TaskDetailsSheetControllerHandle>();
 

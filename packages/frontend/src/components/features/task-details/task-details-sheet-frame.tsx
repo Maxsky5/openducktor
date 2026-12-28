@@ -1,6 +1,6 @@
 import {
   TaskWorkflowDialogOwnerContext,
-  useTaskWorkflowActions,
+  useRequiredTaskWorkflowActions,
 } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import {
   createContext,
@@ -41,12 +41,9 @@ export function TaskDetailsSheetFrame({
   const contentRef = useRef<HTMLDivElement>(null);
   const dialogOwner = useId();
   const ownsWorkflowDialog = useContext(TaskWorkflowDialogOwnerContext) === dialogOwner;
-  const claimWorkflowDialog = useTaskWorkflowActions()?.claimWorkflowDialog;
+  const claimWorkflowDialog = useRequiredTaskWorkflowActions().claimWorkflowDialog;
   const claimDialog = useCallback<ClaimDialog>(
-    (run) => {
-      if (claimWorkflowDialog) claimWorkflowDialog(dialogOwner, run);
-      else run();
-    },
+    (run) => claimWorkflowDialog(dialogOwner, run),
     [claimWorkflowDialog, dialogOwner],
   );
   return (

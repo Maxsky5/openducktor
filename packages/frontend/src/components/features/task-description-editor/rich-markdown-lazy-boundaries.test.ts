@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
 
-const readSource = (relativePath: string): Promise<string> =>
-  Bun.file(new URL(relativePath, import.meta.url)).text();
-
 const FRONTEND_SRC_URL = new URL("../../../", import.meta.url);
 
 const resolveLocalModule = async (specifier: string, parentUrl: URL): Promise<URL | undefined> => {
@@ -67,23 +64,16 @@ const readStaticModuleGraph = async (
 
 describe("rich Markdown lazy module boundaries", () => {
   test("loads the lightweight editor shell with the task form", async () => {
-    const taskForm = await readSource("../task-composer/task-details-form.tsx");
+    const { files } = await readStaticModuleGraph("../task-composer/task-details-form.tsx");
 
-    expect(taskForm).toContain(
-      'import TaskDescriptionEditor from "@/components/features/task-description-editor/task-description-editor"',
-    );
-    expect(taskForm).not.toContain(
-      'import("@/components/features/task-description-editor/task-description-editor")',
-    );
+    expect([...files].some((path) => path.endsWith("/task-description-editor.tsx"))).toBe(true);
   });
 
   test("keeps TipTap out of the source-mode editor module graph", async () => {
     const { packages } = await readStaticModuleGraph("./task-description-editor.tsx");
-    const compatibility = await readSource("./task-description-markdown-compatibility.ts");
 
     expect(packages.has("react")).toBe(true);
     expect([...packages].filter((name) => name.startsWith("@tiptap/"))).toEqual([]);
-    expect(compatibility).not.toContain("@tiptap/");
   });
 
   test("loads diagrams and code highlighting only when a Markdown view shows them", async () => {

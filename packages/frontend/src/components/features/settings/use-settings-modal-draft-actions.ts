@@ -116,9 +116,7 @@ const createDraftActions = ({
       });
     };
 
-  const updateSelectedRepoConfig = (
-    updater: (current: SettingsRepoConfig) => SettingsRepoConfig,
-  ): void => {
+  const updateSelectedRepoConfig: UpdateSelectedRepoConfig = (updater) => {
     setSnapshotDraft((current) => {
       if (!current || !selectedWorkspaceId) {
         return current;
@@ -151,7 +149,6 @@ const createDraftActions = ({
     updateGlobalChatSettings: createSectionUpdater("chat"),
     updateGlobalSystemSettings: createSectionUpdater("system"),
     updateNotificationSettings: createSectionUpdater("notifications"),
-    updateGlobalGeneralSettings: createSectionUpdater("general"),
     updateGlobalAppearanceSettings: createSectionUpdater("appearance"),
     updateAgentRuntimes: (updater: (current: AgentRuntimes) => AgentRuntimes): void => {
       setSnapshotDraft((current) => {

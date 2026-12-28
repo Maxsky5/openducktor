@@ -5,7 +5,6 @@ import {
   CODEX_RUNTIME_DESCRIPTOR,
   OPENCODE_RUNTIME_DESCRIPTOR,
   type RuntimeDescriptor,
-  type SettingsRepoConfig,
 } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { fireEvent, screen, within } from "@testing-library/react";
@@ -18,24 +17,7 @@ import {
   loadedCatalogResource,
   speedCodexCatalog,
 } from "./repository-model-defaults.test-support";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
-
-const repoConfig: SettingsRepoConfig = {
-  workspaceId: "repo",
-  workspaceName: "Repo",
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
-};
 
 const codexCatalog: AgentModelCatalog = {
   runtime: CODEX_RUNTIME_DESCRIPTOR,
@@ -75,13 +57,13 @@ const renderBlock = ({
 }: {
   descriptor: RuntimeDescriptor;
   catalog: AgentModelCatalog;
-  defaultModel: SettingsRepoConfig["defaultModel"];
+  defaultModel: WorkspaceModelDefaultsDraft["defaultModel"];
   onUpdateField?: (field: string, value: string) => void;
 }) =>
   render(
     <RepositoryDefaultModelBlock
       runnerId={null}
-      selectedRepoConfig={{ ...repoConfig, defaultModel }}
+      selectedRepoConfig={{ agentDefaults: {}, defaultModel }}
       availableRuntimeDefinitions={[descriptor]}
       catalogResources={[loadedCatalogResource({ ...catalog, runtime: descriptor })]}
       favoriteState={favoriteState}

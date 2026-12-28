@@ -6,6 +6,5 @@ export type TaskDetailsSheetProps = {
   task: TaskCard | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onEdit?: (taskId: string) => void;
   onDelete?: (taskId: string) => Promise<void>;
 };

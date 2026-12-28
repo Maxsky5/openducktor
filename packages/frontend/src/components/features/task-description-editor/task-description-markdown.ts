@@ -1,9 +1,9 @@
 import { Editor, type JSONContent } from "@tiptap/core";
 import { splitTaskDescriptionFrontMatter } from "@openducktor/frontend-core/tasks/description/task-description-front-matter";
 import {
-  assessVisualMarkdownSyntaxCompatibility,
   canonicalRendererMathSemantics,
   canonicalRendererOrderedListSemantics,
+  findUnsupportedSyntax,
   hasEquivalentCanonicalRendererSemantics,
   type MarkdownMathSemantic,
   type MarkdownOrderedListSemantic,
@@ -24,27 +24,6 @@ const readMarkdownEditor = <Value>(body: string, read: (editor: Editor) => Value
     editor.destroy();
   }
 };
-
-type MarkdownJsonContent = JSONContent & {
-  position?: unknown;
-  spread?: unknown;
-};
-
-const semanticTree: (node: MarkdownJsonContent) => JSONContent = ({
-  position: _position,
-  spread: _spread,
-  content,
-  ...node
-}) => {
-  const semanticNode: JSONContent = { ...node };
-  if (content !== undefined) {
-    semanticNode.content = content.map(semanticTree);
-  }
-  return semanticNode;
-};
-
-const readEditorTree = (editor: Editor): JSONContent =>
-  semanticTree(structuredClone(editor.getJSON()));
 
 const visualEditorMathSemantics = (tree: JSONContent): MarkdownMathSemantic[] => {
   const semantics: MarkdownMathSemantic[] = [];
@@ -79,25 +58,22 @@ const orderedListsInVisualTree = (node: JSONContent): MarkdownOrderedListSemanti
 export const assessVisualMarkdownCompatibility = (
   markdown: string,
 ): VisualMarkdownCompatibility => {
-  const syntaxCompatibility = assessVisualMarkdownSyntaxCompatibility(markdown);
-  if (!syntaxCompatibility.compatible) {
-    return syntaxCompatibility;
-  }
-
   const frontMatter = splitTaskDescriptionFrontMatter(markdown);
   if (frontMatter.kind === "malformed") {
     return {
       compatible: false,
-      reason: "Malformed front matter cannot enter Visual mode.",
+      reason: `Close the leading ${frontMatter.syntax} front matter with a ${frontMatter.closingDelimiter} line before using Visual mode.`,
     };
   }
+  const unsupportedReason = findUnsupportedSyntax(frontMatter.body);
+  if (unsupportedReason !== undefined) return { compatible: false, reason: unsupportedReason };
 
   try {
     const { canonicalBody, originalTree } = readMarkdownEditor(frontMatter.body, (editor) => ({
       canonicalBody: editor.getMarkdown(),
-      originalTree: readEditorTree(editor),
+      originalTree: editor.getJSON(),
     }));
-    const canonicalTree = readMarkdownEditor(canonicalBody, readEditorTree);
+    const canonicalTree = readMarkdownEditor(canonicalBody, (editor) => editor.getJSON());
     const visualMath = visualEditorMathSemantics(originalTree);
     const rendererMath = canonicalRendererMathSemantics(frontMatter.body);
     if (JSON.stringify(visualMath) !== JSON.stringify(rendererMath)) {

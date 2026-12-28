@@ -26,7 +26,7 @@ type TaskDetailsSheetHeaderProps = {
   /** The workspace that owns the Git provider. */
   workspaceId: string | null;
   taskLabels: string[];
-  onDetectPullRequest?: () => void;
+  onDetectPullRequest?: (() => void) | undefined;
   gitProviderContext?: RepositoryGitProviderContext | undefined;
   gitProviderReadError?: string | null;
   onUnlinkPullRequest?: () => void;

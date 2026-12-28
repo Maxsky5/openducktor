@@ -222,25 +222,20 @@ describe("task artifacts collection", () => {
     async (code) => {
       const workflow = workflowArtifact(code, "Workflow output");
       const view = setup([workflow]);
-      try {
-        fireEvent.click(await screen.findByRole("button", { name: /^Workflow output / }));
-        expect(await screen.findByText("hello")).toBeTruthy();
-        expect(
-          await loadTaskDocumentFromQuery(
-            view.connection.queryClient,
-            workspaceRefFixture(),
-            "task-1",
-            code,
-          ),
-        ).toEqual({
-          markdown: "hello",
-          updatedAt: null,
-        });
-        expect(view.read.mock.calls.length + view.readWorkflow.mock.calls.length).toBe(1);
-      } finally {
-        view.unmount();
-        view.connection.queryClient.clear();
-      }
+      fireEvent.click(await screen.findByRole("button", { name: /^Workflow output / }));
+      expect(await screen.findByText("hello")).toBeTruthy();
+      expect(
+        await loadTaskDocumentFromQuery(
+          view.connection.queryClient,
+          workspaceRefFixture(),
+          "task-1",
+          code,
+        ),
+      ).toEqual({
+        markdown: "hello",
+        updatedAt: null,
+      });
+      expect(view.read.mock.calls.length + view.readWorkflow.mock.calls.length).toBe(1);
     },
   );
 
@@ -345,43 +340,38 @@ describe("task artifacts collection", () => {
     async (result) => {
       const workflow = workflowArtifact("spec", "Specification");
       const view = setup([workflow]);
-      try {
-        fireEvent.click(await screen.findByRole("button", { name: /^Specification / }));
-        const preview = await screen.findByText("hello");
-        expect(screen.getByRole("button", { name: "Copy artifact content" })).toBeTruthy();
-        expect(screen.getByRole("button", { name: "Expand" })).toBeTruthy();
-        const failure = new Error("The workflow output is unavailable.");
-        view.readWorkflow.mockImplementationOnce(async () => {
-          if (result === "rejected read") throw failure;
-          return result === "missing"
-            ? { markdown: "", updatedAt: null }
-            : { markdown: "hello", updatedAt: null, error: failure.message };
+      fireEvent.click(await screen.findByRole("button", { name: /^Specification / }));
+      const preview = await screen.findByText("hello");
+      expect(screen.getByRole("button", { name: "Copy artifact content" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Expand" })).toBeTruthy();
+      const failure = new Error("The workflow output is unavailable.");
+      view.readWorkflow.mockImplementationOnce(async () => {
+        if (result === "rejected read") throw failure;
+        return result === "missing"
+          ? { markdown: "", updatedAt: null }
+          : { markdown: "hello", updatedAt: null, error: failure.message };
+      });
+      await act(async () => {
+        await view.connection.queryClient.invalidateQueries({
+          queryKey: documentQueryKeys.document(workspaceRefFixture(), "task-1", "spec"),
+          exact: true,
         });
-        await act(async () => {
-          await view.connection.queryClient.invalidateQueries({
-            queryKey: documentQueryKeys.document(workspaceRefFixture(), "task-1", "spec"),
-            exact: true,
-          });
-        });
-        if (result === "missing") {
-          expect(await screen.findByText("Specification has not been created yet.")).toBeTruthy();
-          expect(screen.queryByRole("alert")).toBeNull();
-        } else {
-          expect((await screen.findByRole("alert")).textContent).toContain(
-            'Cannot read "Specification". The workflow output is unavailable.',
-          );
-          expect(screen.getByRole("button", { name: "Retry read" })).toBeTruthy();
-        }
-        expect(preview.isConnected).toBe(false);
-        expect(screen.queryByRole("region", { name: "Specification preview" })).toBeNull();
-        expect(screen.queryByText("hello")).toBeNull();
-        expect(screen.queryByText("Loading artifact…")).toBeNull();
-        expect(screen.queryByRole("button", { name: "Copy artifact content" })).toBeNull();
-        expect(screen.queryByRole("button", { name: "Expand" })).toBeNull();
-      } finally {
-        view.unmount();
-        view.connection.queryClient.clear();
+      });
+      if (result === "missing") {
+        expect(await screen.findByText("Specification has not been created yet.")).toBeTruthy();
+        expect(screen.queryByRole("alert")).toBeNull();
+      } else {
+        expect((await screen.findByRole("alert")).textContent).toContain(
+          'Cannot read "Specification". The workflow output is unavailable.',
+        );
+        expect(screen.getByRole("button", { name: "Retry read" })).toBeTruthy();
       }
+      expect(preview.isConnected).toBe(false);
+      expect(screen.queryByRole("region", { name: "Specification preview" })).toBeNull();
+      expect(screen.queryByText("hello")).toBeNull();
+      expect(screen.queryByText("Loading artifact…")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Copy artifact content" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Expand" })).toBeNull();
     },
   );
 
@@ -390,17 +380,12 @@ describe("task artifacts collection", () => {
     const view = setup([freeArtifact(), workflow], {
       selection: { kind: "workflow", code: "qaReport" },
     });
-    try {
-      expect(await screen.findByText("hello")).toBeTruthy();
-      expect(screen.getByRole("heading", { name: "QA report" })).toBeTruthy();
-      expect(view.readWorkflow).toHaveBeenCalledWith(workspaceRefFixture(), "task-1", "qaReport");
-      expect(view.read).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("button", { name: "All artifacts" }));
-      expect(view.onSelectionChange.mock.calls).toEqual([[{ kind: "collection" }]]);
-    } finally {
-      view.unmount();
-      view.connection.queryClient.clear();
-    }
+    expect(await screen.findByText("hello")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "QA report" })).toBeTruthy();
+    expect(view.readWorkflow).toHaveBeenCalledWith(workspaceRefFixture(), "task-1", "qaReport");
+    expect(view.read).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "All artifacts" }));
+    expect(view.onSelectionChange.mock.calls).toEqual([[{ kind: "collection" }]]);
   });
 
   test("uses the workflow summary before the collection to detect and read a new plan", async () => {
@@ -459,35 +444,24 @@ describe("task artifacts collection", () => {
     const view = setup([freeArtifact()], {
       selection: { kind: "workflow", code: "plan" },
     });
-    try {
-      expect(await screen.findByText("Implementation Plan has not been created yet.")).toBeTruthy();
-      expect(screen.getByRole("heading", { name: "Implementation Plan" })).toBeTruthy();
-      expect(view.readWorkflow).not.toHaveBeenCalled();
-      const workflow: TaskArtifact = {
-        artifactId: "imported-plan",
-        taskId: "task-1",
-        name: "Implementation plan",
-        revision: 1,
-        updatedAt: null,
-        classification: "workflow",
-        code: "plan",
-        mediaType: "text/markdown",
-      };
-      act(() =>
-        view.connection.queryClient.setQueryData<TaskArtifactCollection>(
-          artifactQueryKeys.collection(workspaceRefFixture(), "task-1"),
-          { artifacts: [freeArtifact(), workflow], canManageFree: true },
-        ),
-      );
-      expect(await screen.findByText("hello")).toBeTruthy();
-      expect(screen.queryByText(/has not been created yet/)).toBeNull();
-      expect(view.readWorkflow).toHaveBeenCalledWith(workspaceRefFixture(), "task-1", "plan");
-      expect(view.read).not.toHaveBeenCalled();
-      expect(view.onSelectionChange).not.toHaveBeenCalled();
-    } finally {
-      view.unmount();
-      view.connection.queryClient.clear();
-    }
+    expect(await screen.findByText("Implementation Plan has not been created yet.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Implementation Plan" })).toBeTruthy();
+    expect(view.readWorkflow).not.toHaveBeenCalled();
+    const workflow = {
+      ...workflowArtifact("plan", "Implementation plan"),
+      artifactId: "imported-plan",
+    };
+    act(() =>
+      view.connection.queryClient.setQueryData<TaskArtifactCollection>(
+        artifactQueryKeys.collection(workspaceRefFixture(), "task-1"),
+        { artifacts: [freeArtifact(), workflow], canManageFree: true },
+      ),
+    );
+    expect(await screen.findByText("hello")).toBeTruthy();
+    expect(screen.queryByText(/has not been created yet/)).toBeNull();
+    expect(view.readWorkflow).toHaveBeenCalledWith(workspaceRefFixture(), "task-1", "plan");
+    expect(view.read).not.toHaveBeenCalled();
+    expect(view.onSelectionChange).not.toHaveBeenCalled();
   });
 
   test("keeps the preview and scroll position during a rename and equal-byte refresh", async () => {
@@ -535,28 +509,23 @@ describe("task artifacts collection", () => {
   test("disposes a stale preview when the refreshed content cannot be read", async () => {
     const artifact = freeArtifact();
     const view = setup([artifact]);
-    try {
-      fireEvent.click(await screen.findByRole("button", { name: /^Notes / }));
-      const preview = await screen.findByText("hello");
-      view.read.mockImplementationOnce(async () => {
-        throw new Error("The file is missing.");
+    fireEvent.click(await screen.findByRole("button", { name: /^Notes / }));
+    const preview = await screen.findByText("hello");
+    view.read.mockImplementationOnce(async () => {
+      throw new Error("The file is missing.");
+    });
+    await act(async () => {
+      await view.connection.queryClient.invalidateQueries({
+        queryKey: artifactQueryKeys.content(workspaceRefFixture(), "task-1", artifact.artifactId),
+        exact: true,
       });
-      await act(async () => {
-        await view.connection.queryClient.invalidateQueries({
-          queryKey: artifactQueryKeys.content(workspaceRefFixture(), "task-1", artifact.artifactId),
-          exact: true,
-        });
-      });
-      expect(await screen.findByRole("alert")).toBeTruthy();
-      expect(screen.getByText('Cannot read "Notes". The file is missing.')).toBeTruthy();
-      expect(preview.isConnected).toBe(false);
-      expect(screen.queryByText("hello")).toBeNull();
-      expect(screen.queryByLabelText("Download")).toBeNull();
-      expect(screen.getByRole("button", { name: "Retry read" })).toBeTruthy();
-    } finally {
-      view.unmount();
-      view.connection.queryClient.clear();
-    }
+    });
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByText('Cannot read "Notes". The file is missing.')).toBeTruthy();
+    expect(preview.isConnected).toBe(false);
+    expect(screen.queryByText("hello")).toBeNull();
+    expect(screen.queryByLabelText("Download")).toBeNull();
+    expect(screen.getByRole("button", { name: "Retry read" })).toBeTruthy();
   });
 
   test("free Expand keeps loaded bytes while the inline preview refreshes and returns focus", async () => {
@@ -649,59 +618,47 @@ describe("task artifacts collection", () => {
     const first = freeArtifact();
     const second = freeArtifact("file-2", "Other notes");
     const view = setup([first, second]);
-    try {
-      await waitFor(() => expect(screen.getByRole("button", { name: /^Notes / })).toBeTruthy());
-      expect(view.read).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("button", { name: /^Notes / }));
-      await waitFor(() => expect(screen.getByText("hello")).toBeTruthy());
-      act(() =>
-        view.connection.queryClient.setQueryData<TaskArtifactCollection>(
-          artifactQueryKeys.collection(workspaceRefFixture(), "task-1"),
-          { artifacts: [first, { ...second, name: "Renamed" }], canManageFree: true },
-        ),
-      );
-      expect(screen.getByRole("heading", { name: "Notes" })).toBeTruthy();
-      expect(view.read).toHaveBeenCalledTimes(1);
-      act(() =>
-        view.connection.queryClient.setQueryData<TaskArtifactCollection>(
-          artifactQueryKeys.collection(workspaceRefFixture(), "task-1"),
-          { artifacts: [second], canManageFree: true },
-        ),
-      );
-      await waitFor(() =>
-        expect(screen.getByText(/This artifact is no longer available/)).toBeTruthy(),
-      );
-      fireEvent.click(screen.getByRole("button", { name: "All artifacts" }));
-      expect(screen.getByRole("button", { name: /^Other notes / })).toBeTruthy();
-    } finally {
-      view.unmount();
-      view.connection.queryClient.clear();
-    }
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Notes / })).toBeTruthy());
+    expect(view.read).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^Notes / }));
+    await waitFor(() => expect(screen.getByText("hello")).toBeTruthy());
+    act(() =>
+      view.connection.queryClient.setQueryData<TaskArtifactCollection>(
+        artifactQueryKeys.collection(workspaceRefFixture(), "task-1"),
+        { artifacts: [first, { ...second, name: "Renamed" }], canManageFree: true },
+      ),
+    );
+    expect(screen.getByRole("heading", { name: "Notes" })).toBeTruthy();
+    expect(view.read).toHaveBeenCalledTimes(1);
+    act(() =>
+      view.connection.queryClient.setQueryData<TaskArtifactCollection>(
+        artifactQueryKeys.collection(workspaceRefFixture(), "task-1"),
+        { artifacts: [second], canManageFree: true },
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByText(/This artifact is no longer available/)).toBeTruthy(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "All artifacts" }));
+    expect(screen.getByRole("button", { name: /^Other notes / })).toBeTruthy();
   });
 
   test("requires named confirmation before deletion and shows the list after it", async () => {
     const view = setup([freeArtifact(), freeArtifact("file-2", "Other notes")]);
-    try {
-      const notes = await screen.findByRole("button", { name: /^Notes / });
-      await act(async () => fireEvent.click(notes));
-      const actions = await screen.findByRole("button", { name: "Artifact actions" });
-      await act(async () => fireEvent.click(actions));
-      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Delete" })));
-      expect(screen.getByText("Delete this artifact? This cannot be undone.")).toBeTruthy();
-      expect(screen.getByRole("dialog").textContent).toContain("Notes");
-      expect(view.remove).not.toHaveBeenCalled();
-      await act(async () =>
-        fireEvent.click(screen.getByRole("button", { name: "Delete artifact" })),
-      );
-      expect(view.remove).toHaveBeenCalledTimes(1);
-      await waitFor(() => expect(screen.getByRole("heading", { name: "Artifacts" })).toBeTruthy());
-      expect(screen.getByRole("button", { name: /^Other notes / })).toBeTruthy();
-      expect(screen.queryByRole("button", { name: /^Notes / })).toBeNull();
-      expect(screen.queryByText(/This artifact is no longer available/)).toBeNull();
-    } finally {
-      view.unmount();
-      view.connection.queryClient.clear();
-    }
+    const notes = await screen.findByRole("button", { name: /^Notes / });
+    await act(async () => fireEvent.click(notes));
+    const actions = await screen.findByRole("button", { name: "Artifact actions" });
+    await act(async () => fireEvent.click(actions));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Delete" })));
+    expect(screen.getByText("Delete this artifact? This cannot be undone.")).toBeTruthy();
+    expect(screen.getByRole("dialog").textContent).toContain("Notes");
+    expect(view.remove).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Delete artifact" })));
+    expect(view.remove).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Artifacts" })).toBeTruthy());
+    expect(screen.getByRole("button", { name: /^Other notes / })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Notes / })).toBeNull();
+    expect(screen.queryByText(/This artifact is no longer available/)).toBeNull();
   });
 
   test.each(["text/plain", "text/markdown", "image/png", "application/pdf"])(
@@ -720,81 +677,64 @@ describe("task artifacts collection", () => {
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZFAAAAAASUVORK5CYII=",
         }));
       }
-      try {
-        fireEvent.click(await screen.findByRole("button", { name: /^Notes / }));
-        const expand = await screen.findByRole("button", { name: "Expand" });
-        expect(screen.getByRole("link", { name: "Download" })).toBeTruthy();
-        for (const name of ["Add artifact", "Rename", "Replace content", "Delete"])
-          expect(screen.queryByRole("button", { name })).toBeNull();
-        expect(screen.getByText(/Free artifacts are read-only/)).toBeTruthy();
-        fireEvent.click(expand);
-        const dialog = screen.getByRole("dialog", { name: "Notes" });
-        if (mediaType === "image/png") {
-          expect(await within(dialog).findByRole("img", { name: "Notes" })).toBeTruthy();
-        } else if (mediaType === "application/pdf") {
-          expect(
-            within(dialog).getByText(/No preview is available for application\/pdf/),
-          ).toBeTruthy();
-        } else {
-          expect(within(dialog).getByText("hello")).toBeTruthy();
-        }
-        expect(view.read).toHaveBeenCalledTimes(1);
-      } finally {
-        view.unmount();
-        view.connection.queryClient.clear();
+      fireEvent.click(await screen.findByRole("button", { name: /^Notes / }));
+      const expand = await screen.findByRole("button", { name: "Expand" });
+      expect(screen.getByRole("link", { name: "Download" })).toBeTruthy();
+      for (const name of ["Add artifact", "Rename", "Replace content", "Delete"])
+        expect(screen.queryByRole("button", { name })).toBeNull();
+      expect(screen.getByText(/Free artifacts are read-only/)).toBeTruthy();
+      fireEvent.click(expand);
+      const dialog = screen.getByRole("dialog", { name: "Notes" });
+      if (mediaType === "image/png") {
+        expect(await within(dialog).findByRole("img", { name: "Notes" })).toBeTruthy();
+      } else if (mediaType === "application/pdf") {
+        expect(
+          within(dialog).getByText(/No preview is available for application\/pdf/),
+        ).toBeTruthy();
+      } else {
+        expect(within(dialog).getByText("hello")).toBeTruthy();
       }
+      expect(view.read).toHaveBeenCalledTimes(1);
     },
   );
   test("workflow Expand keeps its snapshot, hides free controls, and returns focus on close", async () => {
     const workflow = workflowArtifact("spec", "Specification");
     const view = setup([workflow]);
-    try {
-      fireEvent.click(await screen.findByRole("button", { name: /^Specification / }));
-      const expand = await screen.findByRole("button", { name: "Expand" });
-      act(() => expand.focus());
-      fireEvent.click(expand);
-      expect(screen.getByRole("dialog").textContent).toContain("hello");
-      act(() => {
-        view.connection.queryClient.setQueryData(
-          documentQueryKeys.document(workspaceRefFixture(), "task-1", "spec"),
-          {
-            markdown: "Changed content",
-            updatedAt: "2026-10-22T13:00:00Z",
-          },
-        );
-      });
-      await waitFor(() => expect(screen.getByText("Changed content")).toBeTruthy());
-      expect(screen.getByRole("dialog").textContent).toContain("hello");
-      expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Replace content" })).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Close" }));
-      await waitFor(() =>
-        expect(document.activeElement?.getAttribute("aria-label")).toBe("Expand"),
+    fireEvent.click(await screen.findByRole("button", { name: /^Specification / }));
+    const expand = await screen.findByRole("button", { name: "Expand" });
+    act(() => expand.focus());
+    fireEvent.click(expand);
+    expect(screen.getByRole("dialog").textContent).toContain("hello");
+    act(() => {
+      view.connection.queryClient.setQueryData(
+        documentQueryKeys.document(workspaceRefFixture(), "task-1", "spec"),
+        {
+          markdown: "Changed content",
+          updatedAt: "2026-10-22T13:00:00Z",
+        },
       );
-    } finally {
-      view.unmount();
-      view.connection.queryClient.clear();
-    }
+    });
+    await waitFor(() => expect(screen.getByText("Changed content")).toBeTruthy());
+    expect(screen.getByRole("dialog").textContent).toContain("hello");
+    expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Replace content" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Expand"));
   });
 
   describe("section layout", () => {
     const toggle = () => screen.getByRole("button", { name: /^Artifacts/ });
 
     test("opens with a count when the task has artifacts", async () => {
-      const view = setup([freeArtifact(), freeArtifact("file-2", "Other notes")], {
+      setup([freeArtifact(), freeArtifact("file-2", "Other notes")], {
         variant: "section",
       });
-      try {
-        expect(await within(toggle()).findByText("2")).toBeTruthy();
-        expect(toggle().getAttribute("aria-expanded")).toBe("true");
-      } finally {
-        view.unmount();
-        view.connection.queryClient.clear();
-      }
+      expect(await within(toggle()).findByText("2")).toBeTruthy();
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
     });
 
     test("opens from the workflow summary before the list loads", () => {
-      const view = setup([], {
+      setup([], {
         variant: "section",
         artifactSummary: {
           spec: { present: true },
@@ -802,51 +742,31 @@ describe("task artifacts collection", () => {
           qaReport: { present: false },
         },
       });
-      try {
-        expect(toggle().getAttribute("aria-expanded")).toBe("true");
-      } finally {
-        view.unmount();
-        view.connection.queryClient.clear();
-      }
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
     });
 
     test("stays collapsed without artifacts, and Add artifact does not toggle it", async () => {
-      const view = setup([], { variant: "section" });
-      try {
-        const header = toggle();
-        fireEvent.click(await screen.findByRole("button", { name: "Add artifact" }));
-        expect(await screen.findByRole("dialog", { name: "Add artifact" })).toBeTruthy();
-        expect(header.getAttribute("aria-expanded")).toBe("false");
-      } finally {
-        view.unmount();
-        view.connection.queryClient.clear();
-      }
+      setup([], { variant: "section" });
+      const header = toggle();
+      fireEvent.click(await screen.findByRole("button", { name: "Add artifact" }));
+      expect(await screen.findByRole("dialog", { name: "Add artifact" })).toBeTruthy();
+      expect(header.getAttribute("aria-expanded")).toBe("false");
     });
 
     test("shows a one-line empty state and no Add artifact on a closed task", async () => {
-      const view = setup([], { canManageFree: false, variant: "section" });
-      try {
-        fireEvent.click(toggle());
-        expect(toggle().getAttribute("aria-expanded")).toBe("true");
-        expect(await screen.findByText("No artifacts yet.")).toBeTruthy();
-        expect(screen.getByText("This task is closed. Free artifacts are read-only.")).toBeTruthy();
-        expect(screen.queryByRole("button", { name: "Add artifact" })).toBeNull();
-      } finally {
-        view.unmount();
-        view.connection.queryClient.clear();
-      }
+      setup([], { canManageFree: false, variant: "section" });
+      fireEvent.click(toggle());
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
+      expect(await screen.findByText("No artifacts yet.")).toBeTruthy();
+      expect(screen.getByText("This task is closed. Free artifacts are read-only.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Add artifact" })).toBeNull();
     });
 
     test("opens the card to show a failed read and its retry", async () => {
-      const view = setup([], { variant: "section", listError: new Error("Disk is offline.") });
-      try {
-        expect((await screen.findByRole("alert")).textContent).toContain("Disk is offline.");
-        expect(toggle().getAttribute("aria-expanded")).toBe("true");
-        expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
-      } finally {
-        view.unmount();
-        view.connection.queryClient.clear();
-      }
+      setup([], { variant: "section", listError: new Error("Disk is offline.") });
+      expect((await screen.findByRole("alert")).textContent).toContain("Disk is offline.");
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
+      expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     });
   });
 });

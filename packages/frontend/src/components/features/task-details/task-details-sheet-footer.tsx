@@ -22,15 +22,15 @@ export type TaskDetailsSheetFooterProps = {
   task: TaskCard;
   onOpenChange: (open: boolean) => void;
   onEdit?: (taskId: string) => void;
-  includeActions?: readonly TaskWorkflowAction[];
+  includeActions: readonly TaskWorkflowAction[];
   hasActiveSession?: boolean;
-  activeSessionRole?: AgentRole;
+  activeSessionRole?: AgentRole | undefined;
   historicalSessionRoles?: readonly AgentRole[];
-  onWorkflowAction?: (action: TaskWorkflowAction) => void;
+  onWorkflowAction: (action: TaskWorkflowAction) => void;
   /** Shows Close Task and Reset Task, which OpenDucktor gives every task. */
   onCoreTaskAction?: (action: CoreTaskAction) => void;
   /** Shows Remove Worktree. The sheet passes it only while a closed task keeps its worktree. */
-  onRemoveWorktreeSelect?: () => void;
+  onRemoveWorktreeSelect?: (() => void) | undefined;
   onDeleteSelect?: () => void;
 };
 
@@ -97,20 +97,18 @@ export function TaskDetailsSheetFooter(props: TaskDetailsSheetFooterProps): Reac
           ) : null}
         </div>
 
-        {includeActions && onWorkflowAction ? (
-          <TaskWorkflowActionGroup
-            shortcutsAvailable
-            task={task}
-            includeActions={includeActions}
-            hasActiveSession={hasActiveSession}
-            {...(activeSessionRole ? { activeSessionRole } : {})}
-            {...(historicalSessionRoles ? { historicalSessionRoles } : {})}
-            onAction={onWorkflowAction}
-            className="min-w-[240px] justify-end"
-            primaryClassName="font-semibold"
-            extraMenuActions={extraMenuActions}
-          />
-        ) : null}
+        <TaskWorkflowActionGroup
+          shortcutsAvailable
+          task={task}
+          includeActions={includeActions}
+          hasActiveSession={hasActiveSession}
+          {...(activeSessionRole ? { activeSessionRole } : {})}
+          {...(historicalSessionRoles ? { historicalSessionRoles } : {})}
+          onAction={onWorkflowAction}
+          className="min-w-[240px] justify-end"
+          primaryClassName="font-semibold"
+          extraMenuActions={extraMenuActions}
+        />
       </SheetFooter>
     </ShortcutScope>
   );

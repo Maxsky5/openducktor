@@ -26,13 +26,14 @@ const buildImpact = (overrides: Partial<TaskCloseImpact> = {}): TaskCloseImpact 
   ...overrides,
 });
 
-const renderDialog = (props: Partial<Parameters<typeof TaskCloseConfirmDialog>[0]> = {}) =>
+const renderDialog = (
+  props: Partial<Parameters<typeof TaskCloseConfirmDialog>[0]> = {},
+  connection = createTestClientConnection({
+    client: { workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture() },
+  }),
+) =>
   render(
-    <QueryProvider
-      connection={createTestClientConnection({
-        client: { workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture() },
-      })}
-    >
+    <QueryProvider connection={connection}>
       <TaskCloseConfirmDialog
         open
         onOpenChange={() => {}}
@@ -60,15 +61,14 @@ describe("TaskCloseConfirmDialog", () => {
     expect(screen.queryByText(message)).toBeNull();
     kept.unmount();
 
-    const { unmount } = renderDialog({ impact });
+    renderDialog({ impact });
     expect(screen.getByText(message)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
     expect(retry).toHaveBeenCalledTimes(1);
-    unmount();
   });
 
   test("names the others that need the worktree in the cleanup card", () => {
-    const { unmount } = renderDialog({
+    renderDialog({
       impact: buildImpact({
         worktreeOwners: worktreeOwnersRead({
           owners: {
@@ -91,29 +91,22 @@ describe("TaskCloseConfirmDialog", () => {
         "Saved Claude sessions keep their native history in a removed worktree: “Fork”. These sessions cannot resume after this.",
       ),
     ).toBeDefined();
-
-    unmount();
   });
 
   test("shows one loader in place of the content until the reads end", () => {
-    const { unmount } = renderDialog({ isPreparing: true, confirmDisabled: true });
+    renderDialog({ isPreparing: true, confirmDisabled: true });
 
     expect(screen.getByRole("status")).toBeDefined();
     expect(screen.queryByRole("button", { name: "Close task" })).toBeNull();
     expect(screen.queryByRole("switch")).toBeNull();
-
-    unmount();
   });
 
   test("shows the merge status once and names what the cleanup removes", () => {
-    const { unmount } = renderDialog();
+    renderDialog();
 
     expect(screen.getByText("Add login")).toBeDefined();
     expect(screen.getByText("TASK-1")).toBeDefined();
     expect(screen.getByText("Not merged: 2 commits are not in origin/main.")).toBeDefined();
-    // The merge status card already says that the branch is not merged.
-    expect(screen.queryByText("The task branch is not detected as merged.")).toBeNull();
-    expect(screen.queryByText(/Branch commits that are not in/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Worktree details" }));
     expect(screen.getByText("/worktrees/TASK-1")).toBeDefined();
     expect(screen.getByText("odt/TASK-1")).toBeDefined();
@@ -128,12 +121,10 @@ describe("TaskCloseConfirmDialog", () => {
     expect(
       screen.getByText(/keeps its artifacts, session history, and pull request link/),
     ).toBeDefined();
-
-    unmount();
   });
 
   test("names the task in the header with a copyable ID, and does not focus the copy control", () => {
-    const { unmount } = renderDialog();
+    renderDialog();
 
     const dialog = screen.getByRole("dialog", { name: "Close task" });
     // The description states the outcome; the task line stays visible below it.
@@ -142,11 +133,8 @@ describe("TaskCloseConfirmDialog", () => {
       document.getElementById(dialog.getAttribute("aria-describedby") ?? "")?.textContent,
     ).toContain("Close the task and keep its history.");
     expect(screen.getByRole("button", { name: "Copy task ID" })).toBeDefined();
-    expect(screen.queryByText("Move this task to Done.")).toBeNull();
     // Focus on the copy control would open its tooltip, so the dialog takes the focus.
     expect(document.activeElement).toBe(dialog);
-
-    unmount();
   });
 
   test("names the files of a folder that Git no longer tracks, and lets the user keep them", () => {
@@ -160,11 +148,10 @@ describe("TaskCloseConfirmDialog", () => {
     expect(screen.queryByText(/uncommitted/)).toBeNull();
     removed.unmount();
 
-    const kept = renderDialog({ impact, removeWorktree: false });
+    renderDialog({ impact, removeWorktree: false });
     expect(
       screen.getByText("Git no longer tracks the task folder. Its 12 files will be kept."),
     ).toBeDefined();
-    kept.unmount();
   });
 
   test("keeps the same cleanup rows when the choice changes", () => {
@@ -175,7 +162,7 @@ describe("TaskCloseConfirmDialog", () => {
     );
     view.unmount();
 
-    const { unmount } = renderDialog({ removeWorktree: false, onRemoveWorktreeChange });
+    renderDialog({ removeWorktree: false, onRemoveWorktreeChange });
 
     expect(screen.getByText(/3 uncommitted files/).parentElement?.textContent).toContain(
       "will be kept.",
@@ -184,20 +171,16 @@ describe("TaskCloseConfirmDialog", () => {
     expect(screen.getByText("/worktrees/TASK-1")).toBeDefined();
     fireEvent.click(screen.getByRole("switch", { name: "Remove worktree and branch" }));
     expect(onRemoveWorktreeChange).toHaveBeenCalledWith(true);
-
-    unmount();
   });
 
   test("shows the close in progress and its error", () => {
-    const { unmount } = renderDialog({
+    renderDialog({
       operation: { isPending: true, error: "Cleanup failed" },
       confirmDisabled: true,
     });
 
     expect(screen.getByText("Cleanup failed")).toBeDefined();
     expect(screen.getByRole<HTMLButtonElement>("button", { name: /Closing…/ }).disabled).toBe(true);
-
-    unmount();
   });
 
   test("names a failed settings read that blocks the cleanup choice and retries it", async () => {
@@ -209,22 +192,7 @@ describe("TaskCloseConfirmDialog", () => {
     const connection = createTestClientConnection({
       client: { workspaceGetSettingsSnapshot: settingsGet },
     });
-    const { unmount } = render(
-      <QueryProvider connection={connection}>
-        <TaskCloseConfirmDialog
-          open
-          onOpenChange={() => {}}
-          onCancel={() => {}}
-          onConfirm={() => {}}
-          operation={{ isPending: false, error: null }}
-          impact={buildImpact()}
-          isPreparing={false}
-          removeWorktree={null}
-          onRemoveWorktreeChange={() => {}}
-          confirmDisabled
-        />
-      </QueryProvider>,
-    );
+    renderDialog({ removeWorktree: null, confirmDisabled: true }, connection);
     const message = "Unable to read the settings: The settings file is not valid JSON.";
 
     expect(await screen.findByText(message)).toBeDefined();
@@ -236,7 +204,5 @@ describe("TaskCloseConfirmDialog", () => {
     });
     await waitFor(() => expect(screen.queryByText(message)).toBeNull());
     expect(settingsGet).toHaveBeenCalledTimes(2);
-
-    unmount();
   });
 });

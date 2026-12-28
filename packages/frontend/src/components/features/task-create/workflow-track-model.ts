@@ -11,8 +11,6 @@ export type Station = {
   readonly kind: "column" | "agent" | "person" | "end";
   readonly Icon: LucideIcon | null;
   readonly label: string;
-  /** A new task of the type can skip the step. Only the screen reader text tells it. */
-  readonly optional: boolean;
 };
 
 /** The track of a new task, with the Lucide icon of each station. */
@@ -39,13 +37,11 @@ const stationIcon = (station: WorkflowTrackStation): StationIcon => {
   }
 };
 
-/** The track of a new task, with the Lucide icon of each station. */
 export const workflowTrackModel = (track: WorkflowTrack): WorkflowTrackModel => ({
   text: track.text,
   stations: track.stations.map((station) => ({
     key: station.key,
     ...stationIcon(station),
     label: station.label,
-    optional: station.optional,
   })),
 });

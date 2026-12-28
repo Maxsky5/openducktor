@@ -1,4 +1,12 @@
-import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useEffectEvent,
+} from "react";
 import {
   recordingModifierNames,
   spokenShortcut,
@@ -108,16 +116,10 @@ export function useShortcutEditor({
         : `Removed the shortcut for ${labelOf(id)}.`,
     );
   };
-  // The recorder reports keys from its own listener, so it reads the latest draft through a ref.
-  const latest = useRef({ draft, assign });
-  useLayoutEffect(() => {
-    latest.current = { draft, assign };
-  });
   const recorder = useShortcutRecorder({
     platform,
     onRecorded: (id, combination) => {
-      const base = latest.current.draft.preferences;
-      if (base) latest.current.assign(base, id, combination);
+      if (draft.preferences) assign(draft.preferences, id, combination);
     },
     onError: setError,
   });
@@ -265,17 +267,14 @@ const liveStatus = ({
 
 /** Escape closes a proposal before the Settings dialog sees it, so the dialog stays open. */
 function useEscapeToCancel(active: boolean, cancel: () => void) {
-  const latest = useRef(cancel);
-  useLayoutEffect(() => {
-    latest.current = cancel;
-  });
+  const onEscape = useEffectEvent(cancel);
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      latest.current();
+      onEscape();
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);

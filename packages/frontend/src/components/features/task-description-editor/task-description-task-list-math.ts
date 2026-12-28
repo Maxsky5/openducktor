@@ -1,4 +1,4 @@
-import type { BlockContent, ListItem, Root } from "mdast";
+import type { BlockContent, ListItem, Root, RootContent } from "mdast";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
@@ -7,7 +7,7 @@ import { visit } from "unist-util-visit";
 
 const TASK_ITEM_PREFIX = /^([ \t]*[-+*][ \t]+\[[ xX]\][ \t]+)(.*)$/;
 
-const sourceForNode = (markdown: string, node: ListItem): string => {
+export const sourceForNode = (markdown: string, node: Root | RootContent): string => {
   const start = node.position?.start.offset;
   const end = node.position?.end.offset;
   return start === undefined || end === undefined ? "" : markdown.slice(start, end);

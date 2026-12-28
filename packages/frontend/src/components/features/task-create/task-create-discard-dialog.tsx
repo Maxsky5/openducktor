@@ -13,16 +13,13 @@ import {
 } from "@/components/ui/dialog";
 
 type TaskCreateDiscardDialogProps = {
-  /** What the discard does next. Null closes the dialog. */
   intent: PendingDiscardIntent | null;
-  onOpenChange: (open: boolean) => void;
   onKeepEditing: () => void;
   onDiscardChanges: () => void;
 };
 
 export function TaskCreateDiscardDialog({
   intent,
-  onOpenChange,
   onKeepEditing,
   onDiscardChanges,
 }: TaskCreateDiscardDialogProps): ReactElement {
@@ -30,7 +27,7 @@ export function TaskCreateDiscardDialog({
   const [shownIntent, setShownIntent] = useState(intent);
   if (intent !== null && intent !== shownIntent) setShownIntent(intent);
   return (
-    <Dialog open={intent !== null} onOpenChange={onOpenChange}>
+    <Dialog open={intent !== null} onOpenChange={(nextOpen) => !nextOpen && onKeepEditing()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Discard unsaved changes?</DialogTitle>

@@ -38,7 +38,7 @@ export const buildRuntimeAvailabilityValidationState = ({
 }: {
   runtimeDefinitions: RuntimeDescriptor[];
   snapshotDraft: SettingsSnapshot;
-  runtimeExecutableResults?: RuntimeExecutableValidationResult[];
+  runtimeExecutableResults?: RuntimeExecutableValidationResult[] | undefined;
   checkingRuntimeKinds?: readonly RuntimeKind[];
   hostProfilesById?: HostRuntimeProfileEntryMap | undefined;
 }): RuntimeAvailabilityValidationState => {
@@ -110,24 +110,21 @@ export const useSettingsModalRuntimeValidation = ({
 }: {
   runtimeDefinitions: RuntimeDescriptor[];
   snapshotDraft: SettingsSnapshot | null;
-  runtimeExecutableResults?: RuntimeExecutableValidationResult[];
-  checkingRuntimeKinds?: readonly RuntimeKind[];
+  runtimeExecutableResults: RuntimeExecutableValidationResult[] | undefined;
+  checkingRuntimeKinds: readonly RuntimeKind[];
 }): RuntimeAvailabilityValidationState => {
   const hostProfilesById = use(HostRuntimeStatusContext)?.profilesById;
   return useMemo(() => {
     if (!snapshotDraft) {
       return EMPTY_RUNTIME_AVAILABILITY_VALIDATION_STATE;
     }
-    const input: Parameters<typeof buildRuntimeAvailabilityValidationState>[0] = {
+    return buildRuntimeAvailabilityValidationState({
       runtimeDefinitions,
       snapshotDraft,
       hostProfilesById,
-    };
-    if (runtimeExecutableResults) input.runtimeExecutableResults = runtimeExecutableResults;
-    if (checkingRuntimeKinds) {
-      input.checkingRuntimeKinds = checkingRuntimeKinds;
-    }
-    return buildRuntimeAvailabilityValidationState(input);
+      runtimeExecutableResults,
+      checkingRuntimeKinds,
+    });
   }, [
     checkingRuntimeKinds,
     hostProfilesById,
@@ -158,10 +155,13 @@ const getRepoWarnings = ({
       : null;
   const warnIfUnavailable = (
     label: string,
-    runtimeKind: RuntimeKind | undefined,
-    runtimeProfileId: RuntimeProfileId | undefined,
+    model:
+      | { runtimeKind?: RuntimeKind; runtimeProfileId?: RuntimeProfileId | undefined }
+      | undefined,
   ) => {
-    if (!runtimeKind) return;
+    // A draft default of a role can miss its runtime.
+    if (!model?.runtimeKind) return;
+    const { runtimeKind, runtimeProfileId } = model;
     if (profilesById) {
       const resolvedId = resolveRuntimeProfileId(runtimeKind, runtimeProfileId);
       const profile = profilesById.get(resolvedId);
@@ -184,22 +184,9 @@ const getRepoWarnings = ({
       `${label} runtime "${runtimeLabelFor({ runtimeDefinitions: allRuntimeDefinitions, runtimeKind })}" is disabled.`,
     );
   };
-  warnIfUnavailable(
-    "Default Model",
-    repoConfig.defaultModel?.runtimeKind,
-    repoConfig.defaultModel?.runtimeProfileId,
-  );
-  warnIfUnavailable(
-    "Naming model",
-    repoConfig.namingModel?.runtimeKind,
-    repoConfig.namingModel?.runtimeProfileId,
-  );
-  for (const role of Object.keys(repoConfig.agentDefaults)) {
-    warnIfUnavailable(
-      `${role} agent`,
-      repoConfig.agentDefaults[role]?.runtimeKind,
-      repoConfig.agentDefaults[role]?.runtimeProfileId,
-    );
-  }
+  warnIfUnavailable("Default Model", repoConfig.defaultModel);
+  warnIfUnavailable("Naming model", repoConfig.namingModel);
+  for (const [role, model] of Object.entries(repoConfig.agentDefaults))
+    warnIfUnavailable(`${role} agent`, model);
   return warnings;
 };

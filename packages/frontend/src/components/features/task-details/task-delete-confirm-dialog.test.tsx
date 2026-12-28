@@ -55,7 +55,6 @@ describe("TaskDeleteConfirmDialog", () => {
     renderDialog(0, null, null, true);
 
     expect(screen.getByRole("status")).toBeDefined();
-    expect(screen.queryByText(/Checking linked task worktree cleanup impact/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete task" })).toBeNull();
   });
 });

@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 import { waitFor } from "@testing-library/react";
-import type { SettingsSnapshot } from "@openducktor/contracts";
 import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
 import { prepareSettingsSnapshotForSave } from "./settings-save/settings-snapshot";
-import { diffSettingsSnapshot } from "@openducktor/contracts";
+import { diffSettingsSnapshot, type SettingsSnapshot } from "@openducktor/contracts";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
@@ -141,10 +140,7 @@ test("a failed runner change hides the previous machine settings and keeps serve
 });
 
 test("a failed settings read ends loading and shows its error only while open", async () => {
-  let rejectRead!: (cause: Error) => void;
-  const pending = new Promise<SettingsSnapshot>((_resolve, reject) => {
-    rejectRead = reject;
-  });
+  const { promise: pending, reject: rejectRead } = Promise.withResolvers<SettingsSnapshot>();
   const connection = createTestClientConnection({
     client: { workspaceGetSettingsSnapshot: () => pending },
   });

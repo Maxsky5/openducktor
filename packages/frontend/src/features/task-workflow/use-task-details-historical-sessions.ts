@@ -26,17 +26,15 @@ export function useTaskSessionHistoryErrorToast(
 export function useTaskDetailsHistoricalSessions({
   workspaceId,
   taskId,
-  enabled,
 }: {
   workspaceId: string | null;
   taskId: string;
-  enabled: boolean;
 }): AgentSessionRecord[] {
   const queryClient = useQueryClient();
   const sessionLists = useAgentSessionLists({
     workspaceId,
     taskIds: [taskId],
-    enabled,
+    enabled: true,
     queryClient,
   });
   useTaskSessionHistoryErrorToast(

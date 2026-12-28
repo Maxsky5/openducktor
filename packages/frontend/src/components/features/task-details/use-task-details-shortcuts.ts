@@ -25,7 +25,6 @@ export function useTaskDetailsShortcuts(
     activeSessionRole: props.activeSessionRole,
     historicalSessionRoles: props.historicalSessionRoles,
   });
-  const menuAvailable = props.includeActions !== undefined && onWorkflowAction !== undefined;
   return useLocalShortcuts(
     root,
     [
@@ -38,31 +37,28 @@ export function useTaskDetailsShortcuts(
       {
         id: "task-delete" as const,
         run: () => onDeleteSelect?.(),
-        disabledReason: menuAvailable && onDeleteSelect ? null : "Task deletion is unavailable.",
+        disabledReason: onDeleteSelect ? null : "Task deletion is unavailable.",
         localOnly: true,
       },
       {
         id: "task-remove-worktree" as const,
         run: () => onRemoveWorktreeSelect?.(),
-        disabledReason:
-          menuAvailable && onRemoveWorktreeSelect ? null : "This task has no removable worktree.",
+        disabledReason: onRemoveWorktreeSelect ? null : "This task has no removable worktree.",
         localOnly: true,
       },
-      ...(menuAvailable && onCoreTaskAction
+      ...(onCoreTaskAction
         ? coreTaskActions(task).map((action) => ({
             id: coreTaskActionShortcutId(action.id),
             run: () => onCoreTaskAction(action),
             localOnly: true,
           }))
         : []),
-      ...(menuAvailable && onWorkflowAction
-        ? actions.allActions.map((action) => ({
-            id: workflowShortcutActionId(task.taskWorkflow.definition.id, action),
-            label: taskActionLabel(action, task),
-            run: () => onWorkflowAction(action),
-            localOnly: true,
-          }))
-        : []),
+      ...actions.allActions.map((action) => ({
+        id: workflowShortcutActionId(task.taskWorkflow.definition.id, action),
+        label: taskActionLabel(action, task),
+        run: () => onWorkflowAction(action),
+        localOnly: true,
+      })),
     ],
     '[role="dialog"]',
   );

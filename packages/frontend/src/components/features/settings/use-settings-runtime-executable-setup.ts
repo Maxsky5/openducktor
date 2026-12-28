@@ -26,12 +26,8 @@ const replaceUneditedRuntimeExecutablePaths = (
 ): AgentRuntimes => {
   let next = replaceRuntimeExecutablePaths(current, discovered);
   for (const kind of knownRuntimeKindValues) {
-    if (current[kind].executablePath === pathsAtDiscoveryStart[kind].executablePath) continue;
-    if (next[kind].executablePath === current[kind].executablePath) continue;
-    next = {
-      ...next,
-      [kind]: { ...next[kind], executablePath: current[kind].executablePath },
-    };
+    if (current[kind].executablePath !== pathsAtDiscoveryStart[kind].executablePath)
+      next = { ...next, [kind]: current[kind] };
   }
   return next;
 };
@@ -66,17 +62,13 @@ export const useSettingsRuntimeExecutableSetup = ({
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
 
   useEffect(() => {
-    const currentVisit = visit.current + 1;
-    visit.current = currentVisit;
     if (!open) {
       discoveryInFlight.current = false;
       setIsCheckingDiscovery(false);
       setDiscoveryError(null);
     }
     return () => {
-      if (visit.current === currentVisit) {
-        visit.current += 1;
-      }
+      visit.current += 1;
     };
   }, [open, runnerId]);
 

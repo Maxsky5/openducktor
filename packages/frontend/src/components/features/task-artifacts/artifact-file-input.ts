@@ -1,7 +1,4 @@
-import {
-  TASK_ARTIFACT_MAX_FILE_BYTES,
-  type FreeArtifactContentInput,
-} from "@openducktor/contracts";
+import type { FreeArtifactContentInput } from "@openducktor/contracts";
 
 const mediaTypes = new Map<string, string>(
   Object.entries({
@@ -20,9 +17,6 @@ const mediaTypes = new Map<string, string>(
 );
 
 export async function artifactFileInput(file: File): Promise<FreeArtifactContentInput> {
-  if (file.size > TASK_ARTIFACT_MAX_FILE_BYTES) {
-    throw new Error(`"${file.name}" exceeds the 10 MiB limit. Select a smaller file.`);
-  }
   const bytes = new Uint8Array(await file.arrayBuffer());
   let binary = "";
   for (let offset = 0; offset < bytes.length; offset += 8192) {

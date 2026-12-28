@@ -24,7 +24,7 @@ const requireMarkdownHook = <Hook>(
 ): Hook => {
   if (hook === undefined) {
     throw new Error(
-      `TipTap 3.30.0 ${extensionName}.${hookName} is required by the task-description Markdown dialect. Align all TipTap packages before starting the editor.`,
+      `TipTap ${extensionName}.${hookName} is required by the task-description Markdown dialect. Align all TipTap packages before starting the editor.`,
     );
   }
   return hook;
@@ -228,7 +228,7 @@ const findTrailingTokens = (
   }
 
   throw new Error(
-    `TipTap 3.30.0 ${tokenKind} tokens do not expose the trailing Markdown after block math. Align all TipTap packages before starting the editor.`,
+    `TipTap ${tokenKind} tokens do not expose the trailing Markdown after block math. Align all TipTap packages before starting the editor.`,
   );
 };
 

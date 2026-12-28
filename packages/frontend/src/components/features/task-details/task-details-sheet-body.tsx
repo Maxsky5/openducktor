@@ -27,9 +27,7 @@ export function TaskDetailsSheetBody({
           title={TASK_DOCUMENT_SECTION_COPY.description.title}
           markdown={task.description}
           empty={TASK_DOCUMENT_SECTION_COPY.description.empty}
-          defaultExpanded
           taskId={task.id}
-          stripTaskDescriptionFrontMatter
           {...(workspaceId && task.sourceIssue
             ? {
                 issueImageContext: {

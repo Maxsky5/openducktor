@@ -113,46 +113,35 @@ describe("artifact action dialog", () => {
     }
   });
 
-  test.each([
-    {
-      message: "The artifact was removed. Open the collection again.",
-      visible: "The artifact was removed. Open the collection again.",
-    },
-    {
-      message: "Failed to fetch",
-      visible: "Cannot reach the host. Check your host connection and try again.",
-    },
-  ])(
-    "keeps the form disabled during a save and shows $message after failure",
-    async ({ message, visible }) => {
-      let rejectSave!: (reason: Error) => void;
-      const rename = mock(
-        () =>
-          new Promise<ArtifactSaveResult>((_resolve, reject) => {
-            rejectSave = reject;
-          }),
-      );
-      const view = setup({ kind: "rename", artifact }, { taskArtifactRename: rename });
-      try {
-        const dialog = screen.getByRole("dialog");
-        const name = within(dialog).getByLabelText<HTMLInputElement>("Display name");
-        fireEvent.change(name, { target: { value: "Updated notes" } });
-        fireEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
-        await waitFor(() => expect(rename).toHaveBeenCalledTimes(1));
-        expect(isDisabled(name)).toBe(true);
-        expect(isDisabled(within(dialog).getByRole("button", { name: "Cancel" }))).toBe(true);
-        expect(isDisabled(within(dialog).getByRole("button", { name: "Renaming…" }))).toBe(true);
-        expect(within(dialog).queryByRole("button", { name: "Close" })).toBeNull();
-        await act(async () => rejectSave(new Error(message)));
-        await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toBe(visible));
-        expect(isDisabled(name)).toBe(false);
-        expect(name.value).toBe("Updated notes");
-        expect(view.onOpenChange).not.toHaveBeenCalled();
-      } finally {
-        view.close();
-      }
-    },
-  );
+  test("keeps the form disabled during a save and shows the failure", async () => {
+    const message = "The artifact was removed. Open the collection again.";
+    let rejectSave!: (reason: Error) => void;
+    const rename = mock(
+      () =>
+        new Promise<ArtifactSaveResult>((_resolve, reject) => {
+          rejectSave = reject;
+        }),
+    );
+    const view = setup({ kind: "rename", artifact }, { taskArtifactRename: rename });
+    try {
+      const dialog = screen.getByRole("dialog");
+      const name = within(dialog).getByLabelText<HTMLInputElement>("Display name");
+      fireEvent.change(name, { target: { value: "Updated notes" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+      await waitFor(() => expect(rename).toHaveBeenCalledTimes(1));
+      expect(isDisabled(name)).toBe(true);
+      expect(isDisabled(within(dialog).getByRole("button", { name: "Cancel" }))).toBe(true);
+      expect(isDisabled(within(dialog).getByRole("button", { name: "Renaming…" }))).toBe(true);
+      expect(within(dialog).queryByRole("button", { name: "Close" })).toBeNull();
+      await act(async () => rejectSave(new Error(message)));
+      await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toBe(message));
+      expect(isDisabled(name)).toBe(false);
+      expect(name.value).toBe("Updated notes");
+      expect(view.onOpenChange).not.toHaveBeenCalled();
+    } finally {
+      view.close();
+    }
+  });
 });
 
 // Happy DOM does not include an ancestor fieldset in its :disabled selector.

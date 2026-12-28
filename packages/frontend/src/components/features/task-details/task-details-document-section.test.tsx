@@ -12,7 +12,6 @@ test("shows the description in the first render", () => {
       icon={<FileText />}
       markdown="The whole description"
       empty="No description."
-      defaultExpanded
     />,
   );
   expect(view.getByText("The whole description")).toBeTruthy();
@@ -29,7 +28,6 @@ test("keeps the fullscreen description readable and copyable after the task desc
         icon={<FileText />}
         markdown={markdown}
         empty="No description."
-        defaultExpanded
       />
     );
 

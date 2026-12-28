@@ -6,9 +6,11 @@ import {
   OPENCODE_RUNTIME_DESCRIPTOR,
   type SettingsSnapshot,
 } from "@openducktor/contracts";
-import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
+import {
+  createSettingsSnapshotFixture,
+  createRepoSettingsConfigFixture,
+} from "@/test-utils/shared-test-fixtures";
 import { buildRuntimeAvailabilityValidationState } from "./use-settings-modal-runtime-validation";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createSnapshot = (): SettingsSnapshot =>
   createSettingsSnapshotFixture({
@@ -31,11 +33,7 @@ const createSnapshot = (): SettingsSnapshot =>
     },
     workspaces: {
       repo: {
-        workspaceId: "repo",
-        workspaceName: "Repo",
-        environment: {},
-        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-        branchPrefix: "odt",
+        ...createRepoSettingsConfigFixture("repo", "/repo"),
         defaultModel: {
           runtimeKind: "codex",
           providerId: "codex",
@@ -43,13 +41,6 @@ const createSnapshot = (): SettingsSnapshot =>
           variant: "medium",
           profileId: "",
         },
-        defaultTargetBranch: { remote: "origin", branch: "main" },
-        git: {},
-        hooks: { beforeWorktreeRemoval: [] },
-        actions: { items: [], defaultActionId: null },
-        worktreeCopyPaths: [],
-        promptOverrides: {},
-        promptAppends: {},
         agentDefaults: {
           build: {
             runtimeKind: "codex",

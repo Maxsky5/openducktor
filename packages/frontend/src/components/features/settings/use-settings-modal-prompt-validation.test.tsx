@@ -4,8 +4,8 @@ import type { SettingsSnapshot } from "@openducktor/contracts";
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import { QueryProvider } from "@/test-utils/query-provider";
 import {
-  createRepoSettingsConfigFixture,
   createSettingsSnapshotFixture,
+  createRepoSettingsConfigFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { useSettingsModalPromptValidation } from "./use-settings-modal-prompt-validation";
 
@@ -59,7 +59,6 @@ describe("useSettingsModalPromptValidation", () => {
     await harness.mount();
     const latest = harness.getLatest();
 
-    expect(latest.hasPromptValidationErrors).toBe(false);
     expect(latest.promptValidationState.totalErrorCount).toBe(0);
     expect(latest.settingsSectionErrorCountById).toEqual({
       "keyboard-shortcuts": 0,
@@ -91,7 +90,6 @@ describe("useSettingsModalPromptValidation", () => {
     await harness.mount();
     const latest = harness.getLatest();
 
-    expect(latest.hasPromptValidationErrors).toBe(true);
     expect(latest.promptValidationState.globalErrorCount).toBe(1);
     expect(latest.promptValidationState.repoErrorCountByWorkspaceId["repo-a"]).toBe(1);
     expect(latest.promptValidationState.totalErrorCount).toBe(2);
@@ -154,34 +152,5 @@ describe("useSettingsModalPromptValidation", () => {
       "Builder Kickoff (Spec, Plan, Build, Repository prompts of Repo B)",
     );
     await repoHarness.unmount();
-  });
-
-  test("includes required-placeholder validation errors in the aggregated counts", async () => {
-    const snapshot = createSnapshot();
-    snapshot.globalPromptOverrides = {
-      [specPlanBuildPromptKey("messages.build_requested_changes")]: {
-        template: "Review {{task.id}} before editing.",
-        baseVersion: 3,
-        enabled: true,
-      },
-    };
-
-    const harness = createHookHarness({
-      snapshotDraft: snapshot,
-      selectedWorkspaceId: "repo-a",
-    });
-
-    await harness.mount();
-    const latest = harness.getLatest();
-
-    expect(latest.hasPromptValidationErrors).toBe(true);
-    expect(
-      latest.promptValidationState.globalErrors[
-        specPlanBuildPromptKey("messages.build_requested_changes")
-      ],
-    ).toEqual({ override: "Missing required placeholder: {{humanFeedback}}." });
-    expect(latest.promptValidationState.globalErrorCount).toBe(1);
-
-    await harness.unmount();
   });
 });

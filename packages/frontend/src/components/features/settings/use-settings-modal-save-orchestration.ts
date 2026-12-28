@@ -1,4 +1,5 @@
 import {
+  jsonValuesEqual,
   knownRuntimeKindValues,
   resolveRuntimeProfileId,
   type RuntimeKind,
@@ -19,19 +20,15 @@ import {
 } from "@/components/features/runtimes/runtime-impact-review";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { SettingsSaveOutcome } from "@/types/state-slices";
-import {
-  getSettingsSaveBlocker,
-  hasAnyDirtySections,
-  type SettingsSaveValidation,
-} from "./settings-modal-save-policy";
+import { getSettingsSaveBlocker, type SettingsSaveValidation } from "./settings-modal-save-policy";
 import type { RuntimeProfileConfirmEntry } from "./settings-runtime-profile-confirm-dialog";
 import {
   findDefaultsUsingProfile,
+  hasPendingSecretEdits,
   type PendingRuntimeProfileSecrets,
 } from "./settings-runtime-profiles-model";
 import { reportSettingsSaveFollowUps } from "./settings-save/runtime-settings-application";
 import { prepareSettingsSnapshotForSave } from "./settings-save/settings-snapshot";
-import type { DirtySections } from "./use-settings-modal-dirty-state";
 
 type UseSettingsModalSaveOrchestrationArgs = {
   runnerId: string | null;
@@ -44,7 +41,6 @@ type UseSettingsModalSaveOrchestrationArgs = {
   workspaces?: readonly WorkspaceRecord[];
   pendingSecrets?: PendingRuntimeProfileSecrets;
   clearPendingSecrets?: () => void;
-  dirtySections: DirtySections;
   /** The shared settings files. A save writes them before the local settings. */
   sharedFiles: { dirty: boolean; save: () => Promise<void> };
   validation: SettingsSaveValidation;
@@ -86,24 +82,12 @@ const liveSessionCountForProfile = (
   kind: RuntimeKind,
 ): number => {
   if (!impact) return 0;
-  const affectedKind = impact.kinds.some(
-    (entry) =>
-      entry.kind === kind &&
-      (entry.runtimeProfileId === profileId || (!entry.runtimeProfileId && profileId === kind)),
-  );
-  if (!affectedKind) return 0;
-  let count = 0;
-  for (const workspace of impact.workspaces) {
-    for (const session of workspace.sessions) {
-      if (
-        session.ref.runtimeKind === kind &&
-        resolveRuntimeProfileId(session.ref.runtimeKind, session.runtimeProfileId) === profileId
-      ) {
-        count += 1;
-      }
-    }
-  }
-  return count;
+  const matches = (entryKind: RuntimeKind, entryProfileId: string | undefined): boolean =>
+    entryKind === kind && resolveRuntimeProfileId(entryKind, entryProfileId) === profileId;
+  if (!impact.kinds.some((entry) => matches(entry.kind, entry.runtimeProfileId))) return 0;
+  return impact.workspaces
+    .flatMap((workspace) => workspace.sessions)
+    .filter((session) => matches(session.ref.runtimeKind, session.runtimeProfileId)).length;
 };
 
 export const useSettingsModalSaveOrchestration = ({
@@ -115,7 +99,6 @@ export const useSettingsModalSaveOrchestration = ({
   workspaces = [],
   pendingSecrets = {},
   clearPendingSecrets,
-  dirtySections,
   sharedFiles,
   validation,
   onRuntimeAvailabilityError,
@@ -139,19 +122,14 @@ export const useSettingsModalSaveOrchestration = ({
     cancel: cancelRuntimeReview,
   } = useRuntimeImpactReview({ runnerId, kinds: knownRuntimeKindValues });
 
-  const confirmProfileConfirm = useCallback((): void => {
+  const settleConfirm = useCallback((confirmed: boolean): void => {
     const resolve = profileConfirmResolverRef.current;
     profileConfirmResolverRef.current = null;
     setProfileConfirmEntries(null);
-    resolve?.(true);
+    resolve?.(confirmed);
   }, []);
-
-  const cancelProfileConfirm = useCallback((): void => {
-    const resolve = profileConfirmResolverRef.current;
-    profileConfirmResolverRef.current = null;
-    setProfileConfirmEntries(null);
-    resolve?.(false);
-  }, []);
+  const confirmProfileConfirm = useCallback(() => settleConfirm(true), [settleConfirm]);
+  const cancelProfileConfirm = useCallback(() => settleConfirm(false), [settleConfirm]);
 
   const askProfileConfirmation = useCallback(
     (entries: readonly RuntimeProfileConfirmEntry[]): Promise<boolean> =>
@@ -321,7 +299,8 @@ export const useSettingsModalSaveOrchestration = ({
 
     setSaveError(null);
 
-    const localDirty = hasAnyDirtySections(dirtySections);
+    const localDirty =
+      hasPendingSecretEdits(pendingSecrets) || !jsonValuesEqual(loadedSnapshot, snapshotDraft);
     if (!localDirty && !sharedFiles.dirty) {
       return true;
     }
@@ -356,7 +335,6 @@ export const useSettingsModalSaveOrchestration = ({
       setIsSaving(false);
     }
   }, [
-    dirtySections,
     sharedFiles,
     loadedSnapshot,
     onRuntimeAvailabilityError,

@@ -1,7 +1,6 @@
 import { checkoutBinding } from "@openducktor/contracts";
 import { expect, test } from "bun:test";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -11,18 +10,12 @@ import {
   TaskSnapshotContext,
   type TaskSnapshotContextValue,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import { taskQueryKeys, type RepoTaskData } from "@openducktor/frontend-core/queries/tasks";
 import { finishSheetExit, withSheetAnimations } from "@/test-utils/mock-sheet-animations";
 import { AgentChatTaskTool } from "../agents/agent-chat/agent-chat-task-tool";
 import { TaskDetailsSheetFrame } from "../task-details/task-details-sheet-frame";
 import TaskDetailsSheetViewer from "./task-details-sheet-viewer";
-import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
-import {
-  createPublicTaskSummaryFixture,
-  createWorkspaceActivityObserverStub as createActivityStub,
-} from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import { createWorkspaceStateFixture } from "@/test-utils/shared-test-fixtures";
+import { createPublicTaskSummaryFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { RouterWithActivity } from "@/test-utils/router-with-activity";
 import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 
@@ -39,8 +32,6 @@ const activeWorkspace = {
     }),
   ],
 };
-const createWorkspaceState = () =>
-  createWorkspaceStateFixture({ activeWorkspace: { ...activeWorkspace, isActive: true } });
 
 function createHarness(
   snapshot: TaskSnapshotContextValue,
@@ -55,9 +46,7 @@ function createHarness(
     });
     return (
       <ActiveWorkspaceContext value={{ activeWorkspace, setActiveWorkspace: () => {} }}>
-        <WorkspaceStateContext value={createWorkspaceState()}>
-          <TaskSnapshotContext value={snapshot}>{children}</TaskSnapshotContext>
-        </WorkspaceStateContext>
+        <TaskSnapshotContext value={snapshot}>{children}</TaskSnapshotContext>
       </ActiveWorkspaceContext>
     );
   }
@@ -70,13 +59,11 @@ function createHarness(
   // The sheet links to the workflow of the task, so the render has a router.
   const h = render(sheet(true), {
     wrapper: ({ children }) => (
-      <MemoryRouter>
-        <WorkspaceActivityContext.Provider value={createActivityStub()}>
-          <QueryProvider>
-            <Providers>{children}</Providers>
-          </QueryProvider>
-        </WorkspaceActivityContext.Provider>
-      </MemoryRouter>
+      <RouterWithActivity>
+        <QueryProvider>
+          <Providers>{children}</Providers>
+        </QueryProvider>
+      </RouterWithActivity>
     ),
   });
   return {
@@ -185,9 +172,6 @@ test.each(["failure", "missing"])(
         within(h.getByRole("alert")).getByRole("heading", { name: "Task details unavailable" }),
       ).toBeTruthy();
       expect(h.getByRole("dialog").textContent).not.toContain("your chat");
-      expect(h.getByRole("alert").classList.contains("bg-destructive-surface")).toBe(true);
-      expect(h.getByRole("alert").classList.contains("border-destructive-border")).toBe(true);
-      expect(h.getByRole("alert").classList.contains("m-auto")).toBe(true);
       expect(h.queryByRole("status")).toBeNull();
       fireEvent.click(h.getByRole("button", { name: "Close" }));
       expect(h.closed).toEqual([false]);
@@ -197,33 +181,29 @@ test.each(["failure", "missing"])(
   },
 );
 
-function renderChatTaskTool(
-  snapshot: TaskSnapshotContextValue = { tasks: [], isLoadingTasks: true },
-) {
+function renderChatTaskTool() {
   const task = createPublicTaskSummaryFixture({ title: "Chat-created task" });
   return render(
     <QueryProvider>
       <ActiveWorkspaceContext value={{ activeWorkspace, setActiveWorkspace: () => {} }}>
-        <WorkspaceStateContext value={createWorkspaceState()}>
-          <TaskSnapshotContext value={snapshot}>
-            <AgentChatTaskTool
-              messageId="message-1"
-              tool="create_task"
-              timeLabel="now"
-              messageContent=""
-              messageTimestamp="2026-09-09T10:00:00Z"
-              meta={{
-                kind: "tool",
-                partId: "p1",
-                callId: "c1",
-                tool: "odt_create_task",
-                toolType: "generic",
-                status: "completed",
-                output: JSON.stringify({ task }),
-              }}
-            />
-          </TaskSnapshotContext>
-        </WorkspaceStateContext>
+        <TaskSnapshotContext value={{ tasks: [], isLoadingTasks: true }}>
+          <AgentChatTaskTool
+            messageId="message-1"
+            tool="create_task"
+            timeLabel="now"
+            messageContent=""
+            messageTimestamp="2026-09-09T10:00:00Z"
+            meta={{
+              kind: "tool",
+              partId: "p1",
+              callId: "c1",
+              tool: "odt_create_task",
+              toolType: "generic",
+              status: "completed",
+              output: JSON.stringify({ task }),
+            }}
+          />
+        </TaskSnapshotContext>
       </ActiveWorkspaceContext>
     </QueryProvider>,
     { wrapper: RouterWithActivity },

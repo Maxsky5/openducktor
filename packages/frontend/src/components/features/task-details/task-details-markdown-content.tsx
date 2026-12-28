@@ -1,9 +1,8 @@
 import { ShortcutScope } from "@/features/shortcuts/shortcut-controls";
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import type { TaskAssetRenderContext } from "@openducktor/contracts";
-import { type MouseEvent, memo, type ReactElement, useCallback, useRef } from "react";
+import { type MouseEvent, memo, type ReactElement, useRef } from "react";
 import { CopyIconButton } from "@/components/ui/copy-icon-button";
-import { cn } from "@/lib/utils";
 import {
   IssueMarkdownRenderer,
   type IssueImageContext,
@@ -14,16 +13,12 @@ import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 type TaskDetailsMarkdownContentProps = {
   /** Markdown with content. The caller shows the empty state. */
   markdown: string;
-  copyableMarkdown?: string;
-  stripTaskDescriptionFrontMatter?: boolean;
   taskAssetContext?: Omit<TaskAssetRenderContext, "assetId">;
   issueImageContext?: IssueImageContext;
 };
 
 export const TaskDetailsMarkdownContent = memo(function TaskDetailsMarkdownContent({
   markdown,
-  copyableMarkdown,
-  stripTaskDescriptionFrontMatter = false,
   taskAssetContext,
   issueImageContext,
 }: TaskDetailsMarkdownContentProps): ReactElement {
@@ -33,51 +28,43 @@ export const TaskDetailsMarkdownContent = memo(function TaskDetailsMarkdownConte
   });
 
   const shortcutRoot = useRef<HTMLDivElement>(null);
-  const copyContent = useCallback(() => {
-    if (copyableMarkdown) void copyToClipboard(copyableMarkdown);
-  }, [copyToClipboard, copyableMarkdown]);
+  const copyContent = () => void copyToClipboard(markdown);
   const shortcutOwner = useLocalShortcuts(
     shortcutRoot,
     [
       {
         id: "content-copy" as const,
         run: copyContent,
-        disabledReason: copyableMarkdown ? null : "There is no description to copy.",
+        disabledReason: null,
       },
     ],
     '[class~="group/card"]',
   );
-  const handleCopy = useCallback(
-    (e: MouseEvent<HTMLButtonElement>): void => {
-      e.stopPropagation();
-      e.preventDefault();
-      copyContent();
-    },
-    [copyContent],
-  );
+  const handleCopy = (e: MouseEvent<HTMLButtonElement>): void => {
+    e.stopPropagation();
+    e.preventDefault();
+    copyContent();
+  };
 
   return (
     <ShortcutScope owners={[shortcutOwner]}>
       <div ref={shortcutRoot} className="relative">
-        <div className={cn("max-h-84 overflow-y-auto", copyableMarkdown && "pr-9")}>
+        <div className="max-h-84 overflow-y-auto pr-9">
           <IssueMarkdownRenderer
             markdown={markdown}
             variant="document"
-            stripTaskDescriptionFrontMatter={stripTaskDescriptionFrontMatter}
+            stripTaskDescriptionFrontMatter
             {...(taskAssetContext ? { taskAssetContext } : {})}
             {...(issueImageContext ? { issueImageContext } : {})}
           />
         </div>
-        {copyableMarkdown ? (
-          <CopyIconButton
-            shortcutId="content-copy"
-            copied={copied}
-            ariaLabel="Copy description content"
-            dataTestId="copy-document-content"
-            className="absolute top-2 right-2 z-10"
-            onClick={handleCopy}
-          />
-        ) : null}
+        <CopyIconButton
+          shortcutId="content-copy"
+          copied={copied}
+          ariaLabel="Copy description content"
+          className="absolute top-2 right-2 z-10"
+          onClick={handleCopy}
+        />
       </div>
     </ShortcutScope>
   );

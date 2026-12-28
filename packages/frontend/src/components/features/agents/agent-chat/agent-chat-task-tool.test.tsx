@@ -4,6 +4,7 @@ import { createPublicTaskSummaryFixture } from "@openducktor/frontend-core/test-
 import { TaskSnapshotContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
+import { RouterWithActivity } from "@/test-utils/router-with-activity";
 import { WorkflowTestProvider } from "@/test-utils/workflow-provider";
 import { createMessageCardElement } from "./agent-chat-message-card-test-harness";
 
@@ -279,4 +280,8 @@ test("falls back to the live task description on update_task and hides it when c
 });
 
 const renderToStaticMarkup = (element: Parameters<typeof renderMarkup>[0]) =>
-  renderMarkup(<WorkflowTestProvider>{element}</WorkflowTestProvider>);
+  renderMarkup(
+    <WorkflowTestProvider>
+      <RouterWithActivity>{element}</RouterWithActivity>
+    </WorkflowTestProvider>,
+  );

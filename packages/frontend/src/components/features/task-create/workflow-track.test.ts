@@ -5,7 +5,7 @@ import { WORKFLOW_ICONS } from "@/lib/agent-role-presentation";
 import { workflowTrackModel } from "./workflow-track-model";
 
 describe("workflowTrackModel", () => {
-  test("maps each station to its desktop kind, icon, label, and optional flag", () => {
+  test("maps each station to its desktop kind, icon, and label", () => {
     const track: WorkflowTrack = {
       text: "Backlog, then Triage, then Builder, then You approve, then Done",
       stations: [
@@ -26,23 +26,21 @@ describe("workflowTrackModel", () => {
     expect(workflowTrackModel(track)).toEqual({
       text: track.text,
       stations: [
-        { key: "column-open", kind: "column", Icon: null, label: "Backlog", optional: false },
-        { key: "triage", kind: "person", Icon: User, label: "Triage", optional: true },
+        { key: "column-open", kind: "column", Icon: null, label: "Backlog" },
+        { key: "triage", kind: "person", Icon: User, label: "Triage" },
         {
           key: "build",
           kind: "agent",
           Icon: WORKFLOW_ICONS.building,
           label: "Builder",
-          optional: false,
         },
         {
           key: "approval",
           kind: "person",
           Icon: UserCheck,
           label: "You approve",
-          optional: false,
         },
-        { key: "end", kind: "end", Icon: Check, label: "Done", optional: false },
+        { key: "end", kind: "end", Icon: Check, label: "Done" },
       ],
     });
   });

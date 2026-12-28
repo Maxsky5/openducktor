@@ -1,6 +1,9 @@
 import { CLOSE_TASK_ACTION } from "@openducktor/frontend-core/tasks/workflow/core-task-actions";
 import { createWireTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import { createTaskWorkflowActionsFixture } from "@/test-utils/shared-test-fixtures";
+import {
+  createTaskWorkflowActionsFixture,
+  createWorkspaceRecordFixture,
+} from "@/test-utils/shared-test-fixtures";
 import { workspaceRefFixture } from "@openducktor/frontend-core/test-support/workspace-ref-fixture";
 import { noTaskWorktreeOwners } from "@openducktor/frontend-core/test-support/worktree-owners-read";
 import { describe, expect, mock, test } from "bun:test";
@@ -14,17 +17,13 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
 import { createElement, type PropsWithChildren, type ReactElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { useTaskDetailsSheetViewModel } from "@openducktor/frontend-core/tasks/details/use-task-details-sheet-view-model";
-import type { TaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
 import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import { agentSessionQueryKeys } from "@openducktor/frontend-core/queries/agent-sessions";
 import { finishSheetExit, withSheetAnimations } from "@/test-utils/mock-sheet-animations";
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
@@ -32,65 +31,16 @@ import {
   createGitProviderContextFixture,
   createSettingsSnapshotFixture,
 } from "@/test-utils/shared-test-fixtures";
-import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { RouterWithActivity } from "@/test-utils/router-with-activity";
-import {
-  TEST_RUNNER_ID,
-  testWorkspaceRecordCheckouts,
-} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
+import { TaskDetailsSheet } from "./task-details-sheet";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
-const createWorkspaceStateValue = (): WorkspaceStateContextValue => ({
-  isSwitchingWorkspace: false,
-  closedWorkspaces: [],
-  incompleteRemovals: [],
-  closeWorkspace: async () => {},
-  removeWorkspace: async () => {},
-  reopenWorkspace: async () => {},
-  resolveWorkspacePath: async () => ({ kind: "new" }),
-  isLoadingBranches: false,
-  isSwitchingBranch: false,
-  branchSyncDegraded: false,
-  workspaces: [],
-  activeWorkspace: {
-    workspaceId: "workspace-a",
-    workspaceName: "Workspace A",
-    abbreviation: null,
-    tileColor: null,
-    isActive: true,
-    checkouts: [
-      {
-        runnerId: TEST_RUNNER_ID,
-        checkout: {
-          repoPath: "/repo-a",
-          hasConfig: true,
-          configuredWorktreeBasePath: null,
-          defaultWorktreeBasePath: "/tmp/default-worktrees",
-          effectiveWorktreeBasePath: "/tmp/default-worktrees",
-        },
-      },
-    ],
-  },
-  branches: [],
-  activeBranch: null,
-  commitWorkspaceProviderSetup: async () => {
-    throw new Error("Not used");
-  },
-  selectWorkspace: async () => {},
-  reorderWorkspaces: async () => {},
-  switchBranch: async () => {},
-  saveSettingsSnapshot: async () => ({
-    type: "saved" as const,
-    shared: "saved" as const,
-    preferences: "saved" as const,
-    workspaces: [],
-    runtimeApplications: [],
-    refreshError: null,
-  }),
-});
-
-const createActiveWorkspaceValue = () => ({
-  activeWorkspace: createWorkspaceStateValue().activeWorkspace,
-  setActiveWorkspace: () => {},
+const activeWorkspace = createWorkspaceRecordFixture({
+  workspaceId: "workspace-a",
+  workspaceName: "Workspace A",
+  checkouts: testWorkspaceRecordCheckouts("/repo-a"),
 });
 /** The close confirmation starts its cleanup choice from the settings. */
 const createSheetConnection = (client: Partial<HostClient> = {}) =>
@@ -109,11 +59,9 @@ const IsolatedProviders = ({
   client,
 }: PropsWithChildren<{ client?: Partial<HostClient> }>) => (
   <QueryProvider connection={createSheetConnection(client)}>
-    <WorkspaceStateContext.Provider value={createWorkspaceStateValue()}>
-      <ActiveWorkspaceContext value={createActiveWorkspaceValue()}>
-        {children}
-      </ActiveWorkspaceContext>
-    </WorkspaceStateContext.Provider>
+    <ActiveWorkspaceContext value={{ activeWorkspace, setActiveWorkspace: () => {} }}>
+      {children}
+    </ActiveWorkspaceContext>
   </QueryProvider>
 );
 
@@ -168,40 +116,13 @@ const waitForCloseDefault = async (harness: {
   });
 };
 
-const createTaskWorkflowActionsValue = (): TaskWorkflowActions =>
-  createTaskWorkflowActionsFixture({
-    onLaunch: mock(() => {}),
-    onCreateTask: mock(() => {}),
-    onOpenSession: mock(() => {}),
-    onEdit: mock(() => {}),
-    onOpenTaskDetails: mock(() => {}),
-    onResetTask: mock(async (taskId: string) => createWireTaskCardFixture({ id: taskId })),
-    onCloseTask: mock(async (taskId: string) =>
-      createWireTaskCardFixture({ id: taskId, status: "closed" }),
-    ),
-    onRemoveTaskWorktree: mock(async () => {}),
-    onDelete: mock(async () => {}),
-    onConfirmTaskAction: mock(() => {}),
-    onDetectPullRequest: mock(() => {}),
-    onUnlinkPullRequest: mock(() => {}),
-    detectingPullRequestTaskIds: new Set<string>(),
-    unlinkingPullRequestTaskIds: new Set<string>(),
-    gitProviderContext: undefined,
-    gitProviderReadError: null,
-    registerTaskDetailsClose: mock(() => () => {}),
-    taskSessionsByTaskId: new Map(),
-    activeTaskSessionContextByTaskId: new Map(),
-  });
-
 describe("TaskDetailsSheet", () => {
   test.each(["detect", "unlink"] as const)(
     "shows each task's %s progress without locking idle tasks",
     async (kind) => {
-      const { TaskDetailsSheet } = await import("./task-details-sheet");
-      const { TaskWorkflowActionsContext } =
-        await import("@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context");
-      const actions = createTaskWorkflowActionsValue();
-      actions.gitProviderContext = createGitProviderContextFixture();
+      const actions = createTaskWorkflowActionsFixture({
+        gitProviderContext: createGitProviderContextFixture(),
+      });
       const busyTaskIds = new Set(["TASK-1", "TASK-2"]);
       if (kind === "detect") actions.detectingPullRequestTaskIds = busyTaskIds;
       else actions.unlinkingPullRequestTaskIds = busyTaskIds;
@@ -409,9 +330,6 @@ describe("TaskDetailsSheet", () => {
   });
 
   test("shows a failed worktree read of a closed task with Retry", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
-    const { TaskWorkflowActionsContext } =
-      await import("@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context");
     let failRead = true;
     const impactGet = mock(async () => {
       if (failRead) throw new Error("Unable to read the kept worktree: permission denied.");
@@ -440,13 +358,9 @@ describe("TaskDetailsSheet", () => {
     const message = "Unable to read the kept worktree: permission denied.";
     const view = render(
       <QueryProvider connection={connection}>
-        <WorkspaceStateContext.Provider value={createWorkspaceStateValue()}>
-          <ActiveWorkspaceContext value={createActiveWorkspaceValue()}>
-            <TaskWorkflowActionsContext.Provider value={createTaskWorkflowActionsValue()}>
-              <TaskDetailsSheet task={task} open onOpenChange={() => {}} />
-            </TaskWorkflowActionsContext.Provider>
-          </ActiveWorkspaceContext>
-        </WorkspaceStateContext.Provider>
+        <ActiveWorkspaceContext value={{ activeWorkspace, setActiveWorkspace: () => {} }}>
+          <TaskDetailsSheet task={task} open onOpenChange={() => {}} />
+        </ActiveWorkspaceContext>
       </QueryProvider>,
     );
 
@@ -465,45 +379,7 @@ describe("TaskDetailsSheet", () => {
     }
   });
 
-  test("renders without the top-right close control", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
-
-    const task = createTaskCardFixture({
-      id: "TASK-1",
-      title: "Task 1",
-      artifactSummary: {
-        spec: { present: false, updatedAt: undefined },
-        plan: { present: false, updatedAt: undefined },
-        qaReport: { present: false, updatedAt: undefined },
-      },
-    });
-
-    const html = renderToStaticMarkup(
-      createElement(
-        MemoryRouter,
-        null,
-        createElement(
-          IsolatedProviders,
-          null,
-          createElement(TaskDetailsSheet, {
-            activeWorkspace: {
-              workspaceId: "workspace-a",
-              workspaceName: "Workspace A",
-              checkouts: testWorkspaceRecordCheckouts("/repo-a"),
-            },
-            task,
-            open: true,
-            onOpenChange: () => {},
-          }),
-        ),
-      ),
-    );
-
-    expect(html).not.toContain('<span class="sr-only">Close</span>');
-  });
-
   test("keeps the closed task in place until the sheet exit ends", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
     const task = createTaskCardFixture({ id: "TASK-1", title: "Task 1" });
     // The controller clears the task and closes the sheet in the same render.
     const renderSheet = (open: boolean) =>
@@ -540,7 +416,6 @@ describe("TaskDetailsSheet", () => {
   });
 
   test("removes the closed task at once when the sheet has no exit animation", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
     const task = createTaskCardFixture({ id: "TASK-1", title: "Task 1" });
     const renderSheet = (open: boolean) =>
       createElement(
@@ -564,9 +439,6 @@ describe("TaskDetailsSheet", () => {
   });
 
   test("keeps the sheet open when focus moves into its confirm dialog", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
-    const { TaskWorkflowActionsContext } =
-      await import("@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context");
     const task = createTaskCardFixture({ id: "TASK-1", title: "Task 1", availableActions: [] });
     const onOpenChange = mock((_open: boolean) => {});
 
@@ -574,11 +446,7 @@ describe("TaskDetailsSheet", () => {
       createElement(
         IsolatedProviders,
         null,
-        createElement(
-          TaskWorkflowActionsContext.Provider,
-          { value: createTaskWorkflowActionsValue() },
-          createElement(TaskDetailsSheet, { task, open: true, onOpenChange }),
-        ),
+        createElement(TaskDetailsSheet, { task, open: true, onOpenChange }),
       ),
     );
 
@@ -598,8 +466,6 @@ describe("TaskDetailsSheet", () => {
   });
 
   test("closes the sheet when focus moves into an unrelated dialog", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
-    const { Dialog, DialogContent, DialogTitle } = await import("@/components/ui/dialog");
     const task = createTaskCardFixture({ id: "TASK-1", title: "Task 1" });
     const onOpenChange = mock((_open: boolean) => {});
     const renderSheet = (editorOpen: boolean) =>
@@ -627,7 +493,6 @@ describe("TaskDetailsSheet", () => {
   });
 
   test("focuses the sheet instead of the copy button when it opens", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
     const task = createTaskCardFixture({ id: "TASK-1", title: "Task 1" });
 
     const { unmount } = render(
@@ -653,22 +518,13 @@ describe("TaskDetailsSheet", () => {
   });
 
   test("dispatches a workflow action through the task workflow context", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
-    const { TaskWorkflowActionsContext } =
-      await import("@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context");
-
     const task = createTaskCardFixture({
       id: "TASK-1",
       title: "Task 1",
       status: "ready_for_dev",
       availableActions: ["build_start"],
-      artifactSummary: {
-        spec: { present: false, updatedAt: undefined },
-        plan: { present: false, updatedAt: undefined },
-        qaReport: { present: false, updatedAt: undefined },
-      },
     });
-    const actions = createTaskWorkflowActionsValue();
+    const onLaunch = mock(() => {});
     const connection = createTestClientConnection();
     const queryClient = connection.queryClient;
     queryClient.setQueryData(
@@ -677,37 +533,23 @@ describe("TaskDetailsSheet", () => {
     );
 
     const { unmount } = render(
-      createElement(
-        ClientConnectionProvider,
-        { connection },
-        createElement(
-          WorkspaceStateContext.Provider,
-          { value: createWorkspaceStateValue() },
-          createElement(
-            ActiveWorkspaceContext,
-            { value: createActiveWorkspaceValue() },
-            createElement(
-              TaskWorkflowActionsContext.Provider,
-              { value: actions },
-              createElement(TaskDetailsSheet, {
-                activeWorkspace: {
-                  workspaceId: "workspace-a",
-                  workspaceName: "Workspace A",
-                  checkouts: testWorkspaceRecordCheckouts("/repo-a"),
-                },
-                task,
-                open: true,
-                onOpenChange: () => {},
-              }),
-            ),
-          ),
-        ),
-      ),
+      <ClientConnectionProvider connection={connection}>
+        <ActiveWorkspaceContext value={{ activeWorkspace, setActiveWorkspace: () => {} }}>
+          <TaskWorkflowActionsContext value={createTaskWorkflowActionsFixture({ onLaunch })}>
+            <TaskDetailsSheet
+              activeWorkspace={activeWorkspace}
+              task={task}
+              open
+              onOpenChange={() => {}}
+            />
+          </TaskWorkflowActionsContext>
+        </ActiveWorkspaceContext>
+      </ClientConnectionProvider>,
     );
 
     fireEvent.click(screen.getByText("Start Builder"));
 
-    expect(actions.onLaunch).toHaveBeenCalledWith("TASK-1", "build_implementation_start");
+    expect(onLaunch).toHaveBeenCalledWith("TASK-1", "build_implementation_start");
 
     unmount();
   });

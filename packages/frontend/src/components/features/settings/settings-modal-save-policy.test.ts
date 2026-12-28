@@ -3,24 +3,10 @@ import {
   createRepoSettingsConfigFixture,
   createSettingsSnapshotFixture,
 } from "@/test-utils/shared-test-fixtures";
-import {
-  getSettingsSaveBlocker,
-  hasAnyDirtySections,
-  validateGitProviderDrafts,
-} from "./settings-modal-save-policy";
+import { getSettingsSaveBlocker, validateGitProviderDrafts } from "./settings-modal-save-policy";
 import { createValidation } from "./settings-save-validation.test-support";
-import { EMPTY_DIRTY_SECTIONS } from "./use-settings-modal-dirty-state";
 
 describe("settings-modal-save-policy", () => {
-  test("detects a dirty settings section", () => {
-    expect(hasAnyDirtySections(EMPTY_DIRTY_SECTIONS)).toBe(false);
-    const globalGitOnly = {
-      ...EMPTY_DIRTY_SECTIONS,
-      globalGit: true,
-    };
-    expect(hasAnyDirtySections(globalGitOnly)).toBe(true);
-  });
-
   test("allows a disabled Azure provider without repository details", () => {
     const snapshot = createSettingsSnapshotFixture({
       workspaces: {
@@ -56,10 +42,10 @@ describe("settings-modal-save-policy", () => {
       const blocker = getSettingsSaveBlocker(
         createValidation({
           openCodePermissions,
-          prompt: { hasErrors: true, errorCount: 2 },
-          reusablePrompts: { hasErrors: true, errorCount: 3 },
+          prompt: { errorCount: 2 },
+          reusablePrompts: { errorCount: 3 },
           runtimeRequest: { isPending: true, error: "request failed" },
-          runtimeAvailability: { hasErrors: true, errorCount: 1, invalidKind: "claude" },
+          runtimeAvailability: { errorCount: 1, invalidKind: "claude" },
           hasUnacknowledgedCodexDangerousSettings: true,
         }),
       );
@@ -75,7 +61,6 @@ describe("settings-modal-save-policy", () => {
     const blocker = getSettingsSaveBlocker(
       createValidation({
         gitProvider: {
-          hasErrors: true,
           errorCount: 2,
           invalidWorkspaceIds: [],
           selectedWorkspaceId: "repo",
@@ -89,7 +74,7 @@ describe("settings-modal-save-policy", () => {
   test("returns runtime focus metadata for an executable blocker", () => {
     const blocker = getSettingsSaveBlocker(
       createValidation({
-        runtimeAvailability: { hasErrors: true, errorCount: 1, invalidKind: "codex" },
+        runtimeAvailability: { errorCount: 1, invalidKind: "codex" },
       }),
     );
 
@@ -101,7 +86,7 @@ describe("settings-modal-save-policy", () => {
 
   test("blocks save while a reusable prompt field is invalid", () => {
     const blocker = getSettingsSaveBlocker(
-      createValidation({ reusablePrompts: { hasErrors: true, errorCount: 1 } }),
+      createValidation({ reusablePrompts: { errorCount: 1 } }),
     );
 
     expect(blocker?.reason).toBe("Fix 1 reusable prompt field error before saving.");

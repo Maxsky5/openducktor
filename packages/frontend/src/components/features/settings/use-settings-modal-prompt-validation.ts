@@ -32,7 +32,6 @@ type UseSettingsModalPromptValidationArgs = {
 
 type SettingsModalPromptValidation = {
   promptValidationState: PromptValidationState;
-  hasPromptValidationErrors: boolean;
   selectedRepoPromptValidationErrors: PromptValidationErrors;
   selectedRepoPromptValidationErrorCount: number;
   settingsSectionErrorCountById: Record<SettingsSectionId, number>;
@@ -181,7 +180,6 @@ export const useSettingsModalPromptValidation = ({
 
   return {
     promptValidationState,
-    hasPromptValidationErrors: promptValidationState.totalErrorCount > 0,
     selectedRepoPromptValidationErrors,
     selectedRepoPromptValidationErrorCount,
     settingsSectionErrorCountById,

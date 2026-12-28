@@ -1,4 +1,4 @@
-import type { TaskAssetStageResult } from "@openducktor/contracts";
+import { type TaskAssetStageResult, taskAssetMediaTypeSchema } from "@openducktor/contracts";
 import { ImagePlus } from "lucide-react";
 import { type ReactElement, type Ref, useImperativeHandle, useRef } from "react";
 import type { EditorFocus } from "@/types/editor-focus";
@@ -10,7 +10,6 @@ export function TaskDescriptionMarkdownSource({
   markdown,
   onChange,
   onUpload,
-  onEdit,
   uploads,
   disabled = false,
   editorRef,
@@ -19,7 +18,6 @@ export function TaskDescriptionMarkdownSource({
   onChange: (markdown: string) => void;
   onUpload?: ((file: File) => Promise<TaskAssetStageResult>) | undefined;
   disabled?: boolean;
-  onEdit: () => void;
   uploads: TaskDescriptionAssetUpload[];
   editorRef?: Ref<EditorFocus> | undefined;
 }): ReactElement {
@@ -38,7 +36,7 @@ export function TaskDescriptionMarkdownSource({
   const uploadFiles = (files: File[]): void => {
     if (disabled || uploading || !onUpload || files.length === 0) return;
     const insertAt = insertionOffset.current;
-    void Promise.allSettled(files.map(onUpload)).then((results) => {
+    void Promise.allSettled(files.map((file) => onUpload(file))).then((results) => {
       const textarea = textareaRef.current;
       if (!textarea || textarea.disabled) return;
       const images = results.flatMap((result, index) => {
@@ -81,7 +79,7 @@ export function TaskDescriptionMarkdownSource({
             aria-label="Task description images"
             type="file"
             className="sr-only"
-            accept="image/png,image/jpeg,image/webp,image/gif"
+            accept={taskAssetMediaTypeSchema.options.join(",")}
             multiple
             onChange={(event) => {
               uploadFiles(Array.from(event.currentTarget.files ?? []));
@@ -100,10 +98,7 @@ export function TaskDescriptionMarkdownSource({
         value={markdown}
         placeholder="Problem context, scope, and expected output."
         className="min-h-64 resize-y font-sans text-sm"
-        onChange={(event) => {
-          onEdit();
-          onChange(event.currentTarget.value);
-        }}
+        onChange={(event) => onChange(event.currentTarget.value)}
       />
     </div>
   );

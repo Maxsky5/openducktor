@@ -40,17 +40,13 @@ describe("TaskDescriptionImageNode", () => {
         </TaskDescriptionImageContext.Provider>
       </QueryProvider>,
     );
-    try {
-      const image = await view.findByRole("img", { name: "Issue image" });
-      expect(image.getAttribute("src")).toBe("data:image/png;base64,aW1hZ2U=");
-      expect(imageGet).toHaveBeenCalledWith({
-        workspaceId: "workspace-1",
-        sourceId: "132",
-        url,
-      });
-    } finally {
-      view.unmount();
-    }
+    const image = await view.findByRole("img", { name: "Issue image" });
+    expect(image.getAttribute("src")).toBe("data:image/png;base64,aW1hZ2U=");
+    expect(imageGet).toHaveBeenCalledWith({
+      workspaceId: "workspace-1",
+      sourceId: "132",
+      url,
+    });
   });
 
   test("does not resolve the same durable image again when its context object is recreated", async () => {

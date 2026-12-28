@@ -37,7 +37,7 @@ type TaskDescriptionEditorProps = {
   previews: ReadonlyMap<string, string>;
 };
 
-function useVisualMarkdownCompatibility(markdown: string, mode: "auto" | "visual" | "markdown") {
+function useVisualMarkdownCompatibility(markdown: string, mode: "visual" | "markdown") {
   const [state, setState] = useState<{
     markdown: string;
     result: VisualMarkdownCompatibility | null;
@@ -102,7 +102,7 @@ function useVisualMarkdownCompatibility(markdown: string, mode: "auto" | "visual
 
 /** Visual mode shows a read-only preview of a text that the visual editor cannot keep intact. */
 function descriptionEditorMode(
-  mode: "auto" | "visual" | "markdown",
+  mode: "visual" | "markdown",
   compatibility: VisualMarkdownCompatibility | null,
 ): "loading" | "markdown" | "visual" | "preview" {
   if (mode === "markdown") return "markdown";
@@ -143,7 +143,7 @@ function TaskDescriptionEditorSession({
   uploads,
   previews,
 }: TaskDescriptionEditorProps): ReactElement {
-  const [mode, setMode] = useState<"auto" | "visual" | "markdown">("auto");
+  const [mode, setMode] = useState<"visual" | "markdown">("visual");
   const { compatibility, markVisualChange } = useVisualMarkdownCompatibility(markdown, mode);
   const frontMatter = splitTaskDescriptionFrontMatter(markdown);
   const renderContext = useMemo(
@@ -151,26 +151,10 @@ function TaskDescriptionEditorSession({
     [taskId, workspaceId],
   );
 
-  const visualAllowed = compatibility?.compatible === true;
   const effectiveMode = descriptionEditorMode(mode, compatibility);
   const checkingVisual = effectiveMode === "loading";
   const effectiveGateMessage =
     compatibility && !compatibility.compatible ? compatibility.reason : null;
-
-  // A text that is not checked yet, or that the editor cannot keep, gets its check and then the
-  // editor or the preview.
-  const enterVisualMode = (): void => {
-    setMode(visualAllowed ? "visual" : "auto");
-  };
-
-  const stageImage = onUpload
-    ? async (file: File): Promise<TaskAssetStageResult> => {
-        if (!workspaceId) {
-          throw new Error("Select a workspace before adding task images.");
-        }
-        return onUpload(file);
-      }
-    : undefined;
 
   const hasPreservedFrontMatter = frontMatter.kind === "valid";
   const visualBody = frontMatter.kind === "valid" ? frontMatter.body : markdown;
@@ -189,7 +173,7 @@ function TaskDescriptionEditorSession({
             markVisualChange(nextMarkdown);
             onChange(nextMarkdown);
           }}
-          onUpload={stageImage}
+          onUpload={onUpload}
           uploads={uploads}
           previews={previews}
           renderContext={renderContext}
@@ -214,9 +198,8 @@ function TaskDescriptionEditorSession({
       <TaskDescriptionMarkdownSource
         markdown={markdown}
         onChange={onChange}
-        onUpload={stageImage}
+        onUpload={onUpload}
         disabled={disabled}
-        onEdit={() => setMode("markdown")}
         uploads={uploads}
         editorRef={editorRef}
       />
@@ -232,7 +215,7 @@ function TaskDescriptionEditorSession({
             size="sm"
             variant={effectiveMode === "markdown" ? "ghost" : "secondary"}
             className="h-8 gap-1.5"
-            onClick={enterVisualMode}
+            onClick={() => setMode("visual")}
             disabled={checkingVisual}
           >
             <Eye className="size-3.5" /> Visual

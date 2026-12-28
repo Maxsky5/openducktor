@@ -310,7 +310,6 @@ function TaskCloseMergeStatus({
         "flex items-center justify-between gap-3 rounded-lg border p-3",
         MERGE_STATUS_CLASS_NAME[shown.kind],
       )}
-      data-testid="task-close-merge-status"
     >
       <div className="flex min-w-0 items-center gap-2.5">
         <GitMerge className="size-4 shrink-0" aria-hidden="true" />
