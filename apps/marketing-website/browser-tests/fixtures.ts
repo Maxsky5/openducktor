@@ -109,10 +109,13 @@ export async function runUntil(
 
 /**
  * The text that a visitor reads in an element, with the white space of the layout folded. The
- * parts that match `without` do not count.
+ * parts that match `without` do not count. The browser gives no text for an app window that it
+ * skips, so the element comes on the screen first.
  */
-export function shownText(page: Page, selector: string, without?: string): Promise<string> {
-  return page.locator(selector).evaluate((element, skipped) => {
+export async function shownText(page: Page, selector: string, without?: string): Promise<string> {
+  const shown = page.locator(selector);
+  await shown.scrollIntoViewIfNeeded();
+  return shown.evaluate((element, skipped) => {
     if (!(element instanceof HTMLElement)) throw new Error("The text needs an HTML element.");
     const parts = skipped ? [...element.querySelectorAll<HTMLElement>(skipped)] : [];
     const shown = parts.map((part) => part.hidden);

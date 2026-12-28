@@ -1,0 +1,45 @@
+---
+import SceneTabs from "../ui/SceneTabs.astro";
+import WideHead from "../ui/WideHead.astro";
+---
+
+<section id="sessions" class="section sessions" aria-labelledby="sessions-title">
+  <div class="wrap-wide">
+    <WideHead eyebrow="Sessions" id="sessions-title">
+      <Fragment slot="title">Plan in a session, test your app, and set a goal.</Fragment>A session
+      works on a task, or outside a task on the same repository. Sessions and the board use the same
+      local task store, so a task that an agent creates in a session shows on the board at once.
+    </WideHead>
+    <SceneTabs
+      name="sessions"
+      label="Sessions"
+      tabs={[
+        {
+          scene: { name: "chat" },
+          label: "Plan",
+          text: "The agent searches your tasks and creates the missing ones. Start their Builder from the session.",
+        },
+        {
+          scene: { name: "html-preview" },
+          label: "Explore",
+          text: "The agent answers with an interactive page that you can use in the conversation.",
+        },
+        {
+          scene: { name: "agent-browser" },
+          label: "Test",
+          text: "The agent opens your app in its own browser tab. It types, clicks, and takes screenshots.",
+        },
+        {
+          scene: { name: "annotate" },
+          label: "Point",
+          text: "Select an element of the page and write a comment. The agent gets the element with it.",
+        },
+        {
+          scene: { name: "goal-mode" },
+          label: "Goal",
+          text: "The Builder gets a goal in place of a first message, and works turn after turn until it is met.",
+        },
+      ]}
+    />
+  </div>
+</section>

@@ -127,7 +127,7 @@
     animation: caret-blink 1.1s steps(1) infinite;
   }
   /* The install scene hides text that is not shown yet, but keeps its place. */
-  [data-pending] {
+  .terminal [data-pending] {
     visibility: hidden;
   }
   /* The cursor covers the next character, so the typed text does not move. */

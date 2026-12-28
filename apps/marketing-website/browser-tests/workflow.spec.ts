@@ -50,7 +50,7 @@ test("on a phone, a longer workflow text moves the start line of the view below"
   if (!viewport) throw new Error("The phone project needs a viewport size.");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await reload(page);
-  const chapters = page.locator(".chapters");
+  const chapters = page.locator('[data-chapters="workflow"]');
   const before = await chapters.evaluate((element) => element.getBoundingClientRect().height);
   await page.getByRole("tab", { name: "03 Build" }).click();
   // At this width, the Build text takes one more line than the Spec text.
@@ -84,21 +84,22 @@ test(
       still.set(id, await shownText(page, `#workflow-panel-${id} [data-stage]`));
     }
     await playOnFakeClock(page);
-    const chapters = page.locator(".chapters");
+    const chapters = page.locator('[data-chapters="workflow"]');
     const cover = chapters.locator("[data-stage-cover]");
     const stage = chapters.locator("[data-chapter-panel]:not([hidden]) [data-stage]");
     await scrollIntoPlayZone(chapters);
     for (const [index, id] of steps.entries()) {
       const next = steps[(index + 1) % steps.length];
       await runUntil(page, async () => (await cover.count()) > 0, 90);
-      await expect(page.getByRole("tab", { selected: true })).toHaveAttribute(
+      await expect(chapters.getByRole("tab", { selected: true })).toHaveAttribute(
         "data-chapter",
         next ?? "",
       );
       // The cover holds the last frame of the step before. The stage holds the first frame.
-      expect(await shownText(page, ".chapters [data-stage-cover]"), `the last frame of ${id}`).toBe(
-        still.get(id),
-      );
+      expect(
+        await shownText(page, '[data-chapters="workflow"] [data-stage-cover]'),
+        `the last frame of ${id}`,
+      ).toBe(still.get(id));
       const [last, first] = await chapters.evaluate((root) =>
         ["[data-stage-cover]", "[data-chapter-panel]:not([hidden]) [data-stage]"].map(
           (selector) => {
@@ -141,7 +142,7 @@ test(
     test.skip(testInfo.project.name !== "desktop-light", "One project plays the long scenes.");
     test.setTimeout(120_000);
     await playOnFakeClock(page);
-    await scrollIntoPlayZone(page.locator(".chapters"));
+    await scrollIntoPlayZone(page.locator('[data-chapters="workflow"]'));
     const stage = page.locator("#workflow-panel-spec [data-stage]");
     const input = stage.locator('[data-rail-tile="fieldnotes"] [data-rail-badge="input"]');
     const waiting = stage.locator('[data-nav-count="needs_you"]');

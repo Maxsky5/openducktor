@@ -34,11 +34,17 @@
     align-items: center;
     justify-content: space-between;
     gap: 20px;
-    padding: 22px 0;
+    /* The room at the sides holds the focus ring, and the text stays on the edge of the list. */
+    margin-inline: -10px;
+    padding: 22px 10px;
     cursor: pointer;
     list-style: none;
     font-size: 1rem;
     font-weight: 600;
+  }
+  /* The answer starts at the bottom edge of its question, so the ring stays inside the question. */
+  .faq-answers summary:focus-visible {
+    outline-offset: -3px;
   }
   .faq-answers summary::-webkit-details-marker {
     display: none;

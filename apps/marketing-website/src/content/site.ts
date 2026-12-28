@@ -17,6 +17,7 @@ export const links = {
   installation: `${docs}/install-and-update/`,
   webRunner: `${docs}/install-and-update/#browser-runner`,
   mcp: `${docs}/external-mcp/`,
+  mobile: `${docs}/mobile/#get-the-app`,
 } as const;
 /** The claim of the site. The opening heading shows it on two lines. */
 export const claim = ["Open-source mission control", "for coding agents"] as const;

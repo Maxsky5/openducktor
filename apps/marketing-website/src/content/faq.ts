@@ -20,7 +20,7 @@ export const FAQS = [
   {
     question: "Can agents merge code without me?",
     answer:
-      "The workflow cannot. A task goes to Done when you approve a direct merge, or when a pull request that was merged on GitHub, GitLab, or Azure DevOps closes it. Autopilot can start agents and open a pull request. It cannot approve or merge.",
+      "The workflow cannot. A task goes to Done when you approve a direct merge, when a pull request that was merged on GitHub, GitLab, or Azure DevOps closes it, or when you close the task yourself. Autopilot can start agents and open a pull request. It cannot approve or merge.",
   },
   {
     question: "Must every task go through every step?",
@@ -37,8 +37,13 @@ export const FAQS = [
     answer: `macOS, Windows, and Linux. The desktop app is for macOS on Apple silicon or Intel, Windows x64, and Linux x64. The browser version runs on macOS, Windows, and Linux with Node.js ${nodeVersion} or later.`,
   },
   {
-    question: "Can I use it from another device?",
+    question: "Can I use it from my phone or another computer?",
     answer:
-      "Yes. Pair the mobile app or another computer with Remote control in Settings. You can also run the browser version: by default it accepts connections only from your computer. For remote use, bind it to a private network such as Tailscale. Do not expose it to the public internet.",
+      "Yes. Turn on Remote control in Settings, and pair the mobile app, another desktop app, or a browser. The agents still run on your computer, so keep OpenDucktor open there. Use a trusted private network, such as your home network or Tailscale, and do not expose OpenDucktor to the public internet.",
+  },
+  {
+    question: "Can my team use the same setup?",
+    answer:
+      "Yes. You can save the models, the prompts, the actions, and the custom workflows of a repository in Git. Each teammate reviews them and trusts the checkout once. Tasks and sessions stay on the computer of each person.",
   },
 ];
