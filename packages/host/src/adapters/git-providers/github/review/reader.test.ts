@@ -1265,6 +1265,39 @@ describe("createGithubPullRequestReviewReader", () => {
     }
   });
 
+  // gh puts these states in the pending bucket. A failed start is a finished check.
+  for (const [state, aggregateStatus, check] of [
+    ["WAITING", "pending", { status: "queued", conclusion: null }],
+    ["REQUESTED", "pending", { status: "queued", conclusion: null }],
+    ["STARTUP_FAILURE", "failure", { status: "completed", conclusion: "failure" }],
+  ] as const) {
+    test(`reads a ${state} check beside a passed check as ${aggregateStatus}`, async () => {
+      const context = await Effect.runPromise(
+        createGithubPullRequestReviewReader().read({
+          githubCli: createCommands({
+            checksResponse: {
+              ok: false,
+              exitCode: 8,
+              stdout: [
+                { name: "build", state: "SUCCESS", bucket: "pass" },
+                { name: "deploy", state, bucket: "pending" },
+              ],
+            },
+          }),
+          repoPath: "/repo",
+          repository: { host: "github.com", owner: "openai", name: "openducktor" },
+          pullRequestNumber: 42,
+        }),
+      );
+
+      expect(context).toMatchObject({
+        status: "loaded",
+        aggregateStatus,
+        checks: [{ name: "build" }, { name: "deploy", ...check }],
+      });
+    });
+  }
+
   test("maps the gh cancel bucket to a cancelled check", async () => {
     const provider = createGithubPullRequestReviewReader();
 
