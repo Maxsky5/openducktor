@@ -13,7 +13,7 @@
     "test": "bun test --only-failures --timeout 1000"
   },
   "dependencies": {
-    "@opencode/client": "2.6.1",
+    "@opencode/client": "2.6.7",
     "@openducktor/contracts": "workspace:*",
     "@openducktor/core": "workspace:*",
     "@openducktor/path-support": "workspace:*",
