@@ -30,7 +30,7 @@ const ref = {
   externalSessionId: "ses_saved",
 };
 
-const createReadDirectory = (): ReadOpencodeDirectory => {
+const createReadDirectory = (gates = createWorktreeGates()): ReadOpencodeDirectory => {
   let readDirectory: ReadOpencodeDirectory | undefined;
   const prepareRuntime = sessionRuntime.createPrepareOpencodeSessionRuntime;
   // Capture the production hook without replacing the runtime or leaving a spy across an await.
@@ -61,7 +61,7 @@ const createReadDirectory = (): ReadOpencodeDirectory => {
         resolveLaunchSettings: () => Effect.die("No runtime should start during composition."),
       },
       filesystem: { exists: () => Effect.succeed(true) },
-      taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
+      taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(gates),
       toolDiscovery: {
         discoverTool: () => Effect.die("No tool discovery should run during composition."),
         resolveTool: () => Effect.die("No tool should resolve during composition."),
@@ -75,6 +75,29 @@ const createReadDirectory = (): ReadOpencodeDirectory => {
   if (!readDirectory) throw new Error("The composition did not supply a directory guard.");
   return readDirectory;
 };
+
+const createController = (endpoint: string, readDirectory: ReadOpencodeDirectory) =>
+  new OpencodeSdkAdapter(
+    {
+      runtimeId: "runtime-1",
+      endpoint,
+      authentication: { type: "basic", username: "opencode", password: "test-password" },
+    },
+    {
+      resolveCreationSettings: async () => ({ defaults: [], role: [] }),
+      resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+    },
+    {
+      readDirectory,
+      ensureMcp: async () => {},
+      restoreMcp: async () => {},
+      awaitGenerationModel: async () => {},
+      admitted: () => {},
+      projectHistory: () => {
+        throw new Error("Unexpected history read");
+      },
+    },
+  );
 
 describe("OpenCode runtime composition directory guard", () => {
   test.each([
@@ -122,29 +145,11 @@ describe("OpenCode runtime composition directory guard", () => {
           throw new Error(`Unexpected native request ${request.method} ${pathname}`);
         },
       });
-      const controller = new OpencodeSdkAdapter(
-        {
-          runtimeId: "runtime-1",
-          endpoint: server.url.origin,
-          authentication: { type: "basic", username: "opencode", password: "test-password" },
-        },
-        {
-          resolveCreationSettings: async () => ({ defaults: [], role: [] }),
-          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        },
-        {
-          readDirectory: createReadDirectory(),
-          ensureMcp: async () => {},
-          restoreMcp: async () => {},
-          awaitGenerationModel: async () => {},
-          admitted: () => {},
-          projectHistory: () => {
-            throw new Error("Unexpected history read");
-          },
-        },
-      );
+      const controller = createController(server.url.origin, createReadDirectory());
       try {
-        const failure = await controller.stopSession(ref).catch((cause: unknown) => cause);
+        const failure = await controller
+          .updateSessionModel({ ...ref, model: { providerId: "test", modelId: "test-model" } })
+          .catch((cause: unknown) => cause);
         expect(failure).toBeInstanceOf(OpenCodeOperationError);
         if (!(failure instanceof OpenCodeOperationError))
           throw new Error("Expected a native failure.");
@@ -152,7 +157,7 @@ describe("OpenCode runtime composition directory guard", () => {
         if (!detail) throw new Error("Expected a runtime operation failure.");
         expect(detail).toMatchObject({
           ...ref,
-          operation: "interrupt the conversation",
+          operation: "change the selected model",
           code,
           nextAction,
         });
@@ -168,6 +173,46 @@ describe("OpenCode runtime composition directory guard", () => {
       }
     },
   );
+
+  test("stops a session while an archive or a task close holds its worktree", async () => {
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const { pathname } = new URL(request.url);
+        if (pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
+        if (pathname.endsWith("/interrupt")) return Response.json({ interrupted: true });
+        if (pathname === "/api/session/ses_saved")
+          return Response.json({
+            data: {
+              id: "ses_saved",
+              title: "Saved",
+              projectID: "project-1",
+              location: { directory: "/repo" },
+              time: { created: 1, updated: 2 },
+              cost: 0,
+              tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            },
+          });
+        throw new Error(`Unexpected native request ${request.method} ${pathname}`);
+      },
+    });
+    const gates = createWorktreeGates();
+    const controller = createController(server.url.origin, createReadDirectory(gates));
+    try {
+      const interrupted = await Effect.runPromise(
+        Effect.scoped(
+          gates
+            .acquireWorktreeLifecycle([ref.workingDirectory])
+            .pipe(Effect.andThen(Effect.promise(() => controller.stopSession(ref)))),
+        ),
+      );
+      expect(interrupted).toBe(true);
+    } finally {
+      controller.close();
+      await server.stop(true);
+    }
+  });
 
   test("maps other directory read failures to host operation errors", async () => {
     const failure = new Error("Directory read failed.");
