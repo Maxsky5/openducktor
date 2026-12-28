@@ -74,8 +74,6 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-    }
-    .diag-detail .path {
       font-family: var(--mono);
       font-size: calc(11 * var(--u));
     }

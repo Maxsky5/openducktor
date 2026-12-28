@@ -33,7 +33,8 @@
       width: calc(14 * var(--u));
       height: calc(14 * var(--u));
     }
-    /* The skill icon: bg-purple-100 text-purple-700, dark:bg-purple-500/25 dark:text-purple-300. */
+    /* The skill icon: bg-purple-100 text-purple-700, dark:bg-purple-500/(--chip-fill)
+       dark:text-purple-300. */
     .cm-row-icon[data-tone="skill"] {
       background: var(--purple-100);
       color: var(--purple-700);

@@ -2,20 +2,14 @@
 // the short label of the desktop sidebar. The board state of each status names its tone. A scene
 // changes `data-status` and the text.
 import type { ComponentProps, ReactElement } from "react";
-import { classes } from "../classes";
 import { type LaneId, statusPillLabel } from "../vocabulary";
 import "./MobileBadge.css";
 
 type MobileBadgeProps = ComponentProps<"span"> & { status: LaneId | undefined };
 
-export function MobileBadge({ status, className, ...attributes }: MobileBadgeProps): ReactElement {
+export function MobileBadge({ status, ...attributes }: MobileBadgeProps): ReactElement {
   return (
-    <span
-      className={classes("mob-badge", className)}
-      hidden={!status}
-      data-status={status}
-      {...attributes}
-    >
+    <span className="mob-badge" hidden={!status} data-status={status} {...attributes}>
       {status && statusPillLabel(status, true)}
     </span>
   );

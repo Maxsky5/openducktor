@@ -13,7 +13,7 @@ import {
   waitSession,
 } from "./session";
 
-/** The templates of BuildStep.tsx. */
+/** The templates of BuildStock in steps.tsx. */
 export type BuildTemplate = "builder-dialog" | "approval";
 
 /**

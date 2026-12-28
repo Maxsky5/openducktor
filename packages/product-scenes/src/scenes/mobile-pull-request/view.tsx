@@ -15,10 +15,10 @@
 // phone stage shows only the phone.
 import type { ReactElement } from "react";
 import { SceneFrame, type SceneViewProps } from "../../frame/SceneFrame";
+import { ActionMenu } from "../../replicas/mobile/ActionMenu";
 import { ApproveTaskSheet } from "../../replicas/mobile/ApproveSheet";
 import { MobileStage } from "../../replicas/mobile/MobileStage";
 import { PhoneFrame } from "../../replicas/mobile/PhoneFrame";
-import { QuickActionsMenu } from "../../replicas/mobile/QuickActionsMenu";
 import { HUMAN_REVIEW_ACTIONS } from "../../replicas/mobile/review-actions";
 import { SessionScreen } from "../../replicas/mobile/SessionScreen";
 import { StartSessionSheet } from "../../replicas/mobile/StartSessionSheet";
@@ -81,7 +81,7 @@ export function MobilePullRequestView(props: SceneViewProps): ReactElement {
           <PhoneFrame
             overlay={
               <>
-                <QuickActionsMenu items={HUMAN_REVIEW_ACTIONS} />
+                <ActionMenu menu="quick" title="Quick Actions" actions={HUMAN_REVIEW_ACTIONS} />
                 <Touch />
               </>
             }

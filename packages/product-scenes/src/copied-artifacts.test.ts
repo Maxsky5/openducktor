@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { artifactFormat, fileSize } from "./replicas/format";
 import { artifactCardTitle } from "./replicas/transcript/ArtifactCard";
 import { TASK_ID } from "./sample/studio";
-import { ARTIFACT_GROUPS, MOCKUP, MOCKUP_CODE, MOCKUP_FILE } from "./scenes/artifacts/sample";
+import { MOCKUP, MOCKUP_CODE, MOCKUP_FILE } from "./scenes/artifacts/sample";
 import { importProduct } from "./test-support/product-source";
 
 type ToolCall = {
@@ -39,12 +39,6 @@ describe("the artifacts copied from the app", () => {
       expect(artifactFormat(mediaType)).toBe(presentation.artifactFormatLabel(mediaType));
     for (const bytes of [0, 1023, 1024, MOCKUP.bytes, 1024 * 1024, 10 * 1024 * 1024])
       expect(fileSize(bytes)).toBe(presentation.formatFileSize(bytes));
-    const artifacts = [...ARTIFACT_GROUPS.workflow, ...ARTIFACT_GROUPS.files];
-    expect(artifacts.map(({ mediaType }) => artifactFormat(mediaType))).toEqual([
-      "Markdown",
-      "Markdown",
-      "HTML",
-    ]);
   });
 
   test("the card of the save shows the title of the app, while it runs and after it", () => {

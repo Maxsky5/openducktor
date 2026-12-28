@@ -30,11 +30,8 @@ export function MobileStage({
   lead,
   overlay,
 }: MobileStageProps): ReactElement {
-  let layout = "phone";
-  if (lead) layout = "split";
-  else if (steps) layout = "steps";
   return (
-    <Replica className="mob-stage" data-layout={layout}>
+    <Replica className="mob-stage" data-layout={lead ? "split" : "steps"}>
       {lead && (
         <div className="mob-stage-lead" data-stage-lead="">
           {lead}

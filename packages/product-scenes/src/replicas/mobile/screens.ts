@@ -157,13 +157,11 @@ export function screens(scene: Scene, root: HTMLElement) {
     });
 
   /** Replaces `current` with `next` at once at `at`, as the app does when it switches the host. */
-  const replace = (current: string, next: string, at: number): number => {
+  const replace = (current: string, next: string, at: number): void =>
     scene.at(at, () => {
       screen(next).hidden = false;
       screen(current).hidden = true;
     });
-    return at;
-  };
 
   /** Sets the color of the status bar icons at `at`. */
   const bar = (colors: "dark" | "light", at: number): void =>

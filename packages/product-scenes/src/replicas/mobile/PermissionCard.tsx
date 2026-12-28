@@ -1,7 +1,7 @@
 // A Permission Prompt of a mobile session, as permission-prompt-card.tsx in
 // apps/mobile/src/features/session/pending-input: the amber request card with the details of the
-// request in short lines, and the replies that the runtime offers, in request order. Two replies
-// share one row, and more replies stack at the full width.
+// request in short lines, and the replies that the runtime offers, in request order. More than two
+// replies stack at the full width, as here.
 import type { ReactElement } from "react";
 import { ReplyButton, type ReplyVariant, RequestCard, REQUEST_LABELS } from "./RequestCard";
 import "./PermissionCard.css";
@@ -18,7 +18,6 @@ export type PermissionRequest = {
   command?: string;
   workingDirectory?: string;
   action?: string;
-  tool?: string;
   replies: readonly PermissionReply[];
 };
 
@@ -29,13 +28,12 @@ export function PermissionCard({
   request: PermissionRequest;
   hidden?: boolean | undefined;
 }): ReactElement {
-  const { title, mutation, summary, command, workingDirectory, action, tool, replies } = request;
+  const { title, mutation, summary, command, workingDirectory, action, replies } = request;
   return (
     <RequestCard
       kind="permission"
       description={title}
       status={REQUEST_LABELS.permissionStatus}
-      request="permission"
       hidden={hidden}
     >
       <div className="mob-approval">
@@ -49,9 +47,8 @@ export function PermissionCard({
           </div>
         )}
         {action && <p>Action: {action}</p>}
-        {tool && <p>Tool: {tool}</p>}
       </div>
-      <div className="mob-replies" data-stack={replies.length > 2 ? "column" : "row"}>
+      <div className="mob-replies">
         {replies.map((reply) => (
           <ReplyButton
             key={reply.outcome}

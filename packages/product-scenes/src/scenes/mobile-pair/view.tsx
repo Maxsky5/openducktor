@@ -54,7 +54,6 @@ export function MobilePairView(props: SceneViewProps): ReactElement {
             overlay={
               <>
                 <MobileToast
-                  kind="success"
                   message={CONNECTED.message}
                   description={CONNECTED.description}
                   toast="connected"
@@ -64,7 +63,7 @@ export function MobilePairView(props: SceneViewProps): ReactElement {
               </>
             }
           >
-            <SetupScreen step="pairing" endpoint={HOST_ENDPOINT} code={PAIRING_CODE} hidden />
+            <SetupScreen endpoint={HOST_ENDPOINT} code={PAIRING_CODE} hidden />
             <ScanScreen rows={PAIRING_QR} hidden />
             <SessionsTab entries={PHONE_SESSIONS} />
           </PhoneFrame>

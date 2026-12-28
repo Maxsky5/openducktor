@@ -57,8 +57,6 @@
       --lane-surface: var(--board-lane);
       background: var(--lane-surface);
       --lane-head: transparent;
-      --lane-count-border: var(--input);
-      --lane-count-ink: var(--foreground);
       --lane-empty-border: var(--board-lane-empty-border);
       --lane-empty-ink: var(--board-lane-empty-foreground);
     }

@@ -3,7 +3,6 @@
   "version": "1.5.0",
   "type": "module",
   "exports": {
-    "./react": "./src/react/Scene.tsx",
     "./react/tour": "./src/react/tour.ts",
     "./react/page": "./src/react/PageScene.tsx",
     "./astro": "./src/astro/Scene.astro",

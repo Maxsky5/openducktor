@@ -23,7 +23,7 @@ import {
   startSession,
 } from "./session";
 
-/** The templates of QaStep.tsx. */
+/** The templates of QaStock in steps.tsx. */
 export type QaTemplate = "qa-dialog" | "fix-dialog";
 
 /**

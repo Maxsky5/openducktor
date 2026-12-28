@@ -40,7 +40,7 @@ export function SessionsHeader(): ReactElement {
 /** The header of a task session. The title opens the task details, so it shows the open icon. */
 export function SessionHeader({ title }: { title: string }): ReactElement {
   return (
-    <div className="mob-header" data-kind="session">
+    <div className="mob-header" data-kind="stack">
       <span className="mob-header-nav">
         <span className="mob-header-back" data-back="" data-feedback="opacity">
           <ArrowLeft />

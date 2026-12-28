@@ -36,9 +36,6 @@
       background: var(--raised);
       color: var(--tone-text);
     }
-    .mob-rail-step[data-tone="optional"] {
-      border-style: dashed;
-    }
     .mob-rail-step[data-tone="in_progress"] {
       --tone-text: var(--info-muted);
       --tone-icon: var(--info-muted);
@@ -56,18 +53,6 @@
       --tone-icon: var(--warning-muted);
       border-color: var(--warning-border);
       background: var(--warning-tint);
-    }
-    .mob-rail-step[data-tone="rejected"] {
-      --tone-text: var(--rejected-muted);
-      --tone-icon: var(--rejected-muted);
-      border-color: var(--rejected-border);
-      background: var(--rejected-tint);
-    }
-    .mob-rail-step[data-tone="failed"] {
-      --tone-text: var(--destructive-muted);
-      --tone-icon: var(--destructive-muted);
-      border-color: var(--destructive-border);
-      background: var(--destructive-tint);
     }
     .mob-rail-step[data-tone="blocked"] {
       --tone-text: var(--muted-foreground);
@@ -90,10 +75,6 @@
     }
     .mob-rail-step[data-viewed][data-tone="in_progress"] {
       --viewed-fill: var(--solid-info);
-    }
-    .mob-rail-step[data-viewed]:is([data-tone="rejected"], [data-tone="failed"]) {
-      --viewed-fill: var(--destructive-fill);
-      --tone-text: var(--destructive-foreground);
     }
     .mob-rail-step[data-viewed][data-tone="waiting_input"] {
       --viewed-fill: var(--solid-warning);
@@ -121,10 +102,8 @@
       .mob-rail-step[data-mark="done"] [data-for="done"],
       .mob-rail-step[data-mark="waiting"] [data-for="waiting"],
       .mob-rail-step[data-mark="working"] [data-for="working"],
-      .mob-rail-step[data-mark="paused"] [data-for="paused"],
       .mob-rail-step[data-mark="available"] [data-for="available"],
-      .mob-rail-step[data-mark="optional"] [data-for="optional"],
-      .mob-rail-step[data-mark="alert"] [data-for="alert"]
+      .mob-rail-step[data-mark="paused"] [data-for="paused"]
     ) {
       display: block;
     }

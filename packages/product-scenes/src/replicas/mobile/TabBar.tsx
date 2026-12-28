@@ -83,7 +83,7 @@ function Tab({
 
 export function TabBar({ selected, needsYou }: TabBarProps): ReactElement {
   return (
-    <nav className="mob-tabbar" data-tabbar="">
+    <nav className="mob-tabbar">
       <svg className="mob-tabbar-surface" viewBox={`0 -1 ${BAR.width} 65`} aria-hidden="true">
         <path className="mob-tabbar-fill" d={`${TAB_BAR_EDGE} L ${BAR.width} 64 L 0 64 Z`} />
         <path className="mob-tabbar-edge" d={TAB_BAR_EDGE} />

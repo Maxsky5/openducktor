@@ -24,13 +24,12 @@ export const SETUP_TEXT = {
 } as const;
 
 type SetupScreenProps = {
-  step: "address" | "pairing";
   endpoint: string;
   code: string;
   hidden?: boolean | undefined;
 };
 
-export function SetupScreen({ step, endpoint, code, hidden }: SetupScreenProps): ReactElement {
+export function SetupScreen({ endpoint, code, hidden }: SetupScreenProps): ReactElement {
   return (
     <MobileScreen id="setup" hidden={hidden}>
       <div className="mob-setup">
@@ -47,7 +46,7 @@ export function SetupScreen({ step, endpoint, code, hidden }: SetupScreenProps):
             <p className="mob-setup-description">{SETUP_TEXT.description}</p>
           </div>
           <div className="mob-setup-content">
-            <HostForm step={step} endpoint={endpoint} code={code} />
+            <HostForm endpoint={endpoint} code={code} />
           </div>
         </div>
         <p className="mob-setup-version">OpenDucktor {APP_VERSION_LABEL}</p>

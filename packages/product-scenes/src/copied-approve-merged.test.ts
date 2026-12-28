@@ -11,7 +11,7 @@ import {
   TASK_IDENTITY,
 } from "./scenes/approve-merged/sample";
 import { importProduct, readProduct } from "./test-support/product-source";
-import { reviewTask, type TaskCard } from "./test-support/review-task";
+import { featureTask, type TaskCard } from "./test-support/feature-task";
 type Footer = {
   leadingCoreAction: { label: string; emphasis: string; confirmation: string } | null;
   shortcuts: readonly { label: string }[];
@@ -112,7 +112,7 @@ const session = (role: string, task: TaskCard): SavedSession => ({
 
 describe("the close of a merged task copied from the app", () => {
   test("the merged card leads with Close Task, which opens the close confirmation", () => {
-    const task = reviewTask(TASK_IDENTITY.id);
+    const task = featureTask(TASK_IDENTITY.id, "human_review");
     const footer = getTaskFooter({
       task,
       taskSessions: [],

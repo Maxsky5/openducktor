@@ -1,4 +1,4 @@
-// The menus of ActionMenu.tsx and QuickActionsMenu.tsx in the display of a phone. A menu opens
+// The menus of ActionMenu.tsx in the display of a phone. A menu opens
 // next to its trigger, as placePopover of popover-placement.ts places it: below the trigger, or
 // above it when it fits only there, aligned with the trigger edge nearer to the screen edge. As
 // PopoverCard of anchored-popover.tsx on Android, the card and the scrim show at once, and one
@@ -55,7 +55,7 @@ export function menus(scene: Scene, root: HTMLElement) {
   };
 
   /** Closes the menu `name` at `at`, as a chosen action closes it. */
-  const close = (name: string, at: number): number => {
+  const close = (name: string, at: number): void =>
     scene.at(at, () => {
       const layer = layerOf(name);
       scene.run(
@@ -69,8 +69,6 @@ export function menus(scene: Scene, root: HTMLElement) {
         }),
       );
     });
-    return at + MENU_CLOSE;
-  };
 
   return { item, open, close };
 }

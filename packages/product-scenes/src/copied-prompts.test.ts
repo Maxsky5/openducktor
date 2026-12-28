@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { KICKOFF, TASK_ID } from "./sample/studio";
 import { taskId } from "./sample/workspace";
 import { KICKOFF_MESSAGE, TASK as QUESTION_TASK } from "./scenes/mobile-question/sample";
-import { QA_KICKOFF } from "./scenes/prompts/sample";
 import { importProduct } from "./test-support/product-source";
 
 type BuiltinPrompt = {
@@ -47,9 +46,5 @@ describe("prompts copied from the product", () => {
     expect(KICKOFF_MESSAGE.text).toBe(
       template("messages.spec_start").replaceAll("{{task.id}}", taskId(QUESTION_TASK)),
     );
-  });
-
-  test("the prompts view shows the built-in QA Kickoff prompt", () => {
-    expect(QA_KICKOFF).toBe(template("messages.qa_review"));
   });
 });

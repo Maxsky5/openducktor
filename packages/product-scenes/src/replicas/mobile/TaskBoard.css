@@ -1,17 +1,6 @@
 @layer replica {
   :where(.stage) {
-    /* The Android navigation bar of the Tasks tab, 56 points high: the workspace title on the
-       left, then the plain 44 point icon button of the task actions and the native search button
-       on the right, 16 points from the edge. */
-    .mob-board-head {
-      display: flex;
-      flex: 0 0 auto;
-      align-items: center;
-      gap: calc(4 * var(--u));
-      height: calc(56 * var(--u));
-      padding: 0 calc(16 * var(--u));
-      color: var(--foreground);
-    }
+    /* The workspace title of the Android navigation bar. */
     .mob-board-workspace {
       display: flex;
       flex: 1;
@@ -50,24 +39,6 @@
       width: calc(14 * var(--u));
       height: calc(14 * var(--u));
       color: var(--muted-foreground);
-    }
-    .mob-board-icon {
-      display: flex;
-      flex: 0 0 auto;
-      align-items: center;
-      justify-content: center;
-      width: calc(44 * var(--u));
-      height: calc(44 * var(--u));
-    }
-    /* IconButton draws a 22 point glyph. The native search button of the Android header draws
-       a 24 point icon. */
-    .mob-board-icon .lucide {
-      width: calc(22 * var(--u));
-      height: calc(22 * var(--u));
-    }
-    .mob-board-icon[data-native] .lucide {
-      width: calc(24 * var(--u));
-      height: calc(24 * var(--u));
     }
 
     /* The pager: one page for each lane on the wash of the shown lane. While a swipe moves the

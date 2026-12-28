@@ -2,13 +2,13 @@
 // its actions, the workflow rail, the Builder chat, and the right panel on the Artifacts tab. The
 // Builder saves an HTML wireframe of the search dialog on the task. The file shows in the Artifacts
 // tab under the workflow documents. The visitor opens it and expands its preview. The preview
-// dialog is a template. Sources: task-artifacts.tsx, artifact-controls.tsx,
-// task-artifact-preview-dialog.tsx, and task-artifact-html-preview.tsx in
-// packages/frontend/src/components/features/task-artifacts, and
+// dialog is a template. Sources: task-artifacts.tsx, artifact-controls.tsx, and
+// task-artifact-preview-dialog.tsx in packages/frontend/src/components/features/task-artifacts,
+// isolated-html-preview.tsx in packages/frontend/src/components/features/file-preview, and
 // agent-chat-artifact-tool-message.tsx in
-// packages/frontend/src/components/features/agents/agent-chat. The markup holds the last frame:
-// the file is open in the tab, and the dialog is closed. A narrow stage shows one column at a time:
-// the chat, then the Artifacts tab from the save.
+// packages/frontend/src/components/features/agents/agent-chat. The markup holds the last frame: the
+// file is open in the tab, and the dialog is closed. A narrow stage shows one column at a time: the
+// chat, then the Artifacts tab from the save.
 import type { ReactElement } from "react";
 import { SceneFrame, type SceneViewProps } from "../../frame/SceneFrame";
 import { Stock } from "../../frame/Stock";

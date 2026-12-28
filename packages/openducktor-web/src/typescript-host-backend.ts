@@ -16,11 +16,7 @@ import { REMOTE_ACCESS_PATH } from "./remote-access-path";
 import { stripMountPath } from "@openducktor/remote-host/request-path";
 import webPackage from "../package.json";
 import { localAttachmentPreviewResponse } from "@openducktor/remote-host/local-attachment-preview";
-import {
-  type HostCommandInputRecord,
-  type HostErrorResponse,
-  hostErrorResponseSchema,
-} from "@openducktor/contracts";
+import type { HostCommandInputRecord, HostErrorResponse } from "@openducktor/contracts";
 import {
   createFilesystemRemoteApprovalStore,
   remoteHostOwnerFromEnvironment,
@@ -33,7 +29,6 @@ import {
   type OpenDucktorConfigDirScope,
   resolveDevelopmentInstanceIdFromEnvironment,
   type TaskAssetReadService,
-  type ToolDiscoveryId,
 } from "@openducktor/host";
 import { createChromeForTestingBrowserEngine } from "@openducktor/host/chrome-for-testing";
 import { createNodePtyPort } from "@openducktor/host/node-pty";
@@ -93,7 +88,6 @@ export type TypescriptHostBackendOptions = {
   mcpBridgeDiscoveryMode: McpBridgeDiscoveryMode;
   onBackgroundFailure(cause: unknown): void;
   processEnv?: NodeJS.ProcessEnv;
-  providedToolPaths?: Partial<Record<ToolDiscoveryId, string>>;
 };
 
 const scheduleNonFatalWebEventFailure = (
@@ -123,7 +117,6 @@ type TypescriptHostBackendServer = NodeFetchServer<HostWebSocketData>;
 const LOCALHOST = "127.0.0.1";
 const CONTROL_TOKEN_HEADER = "x-openducktor-control-token";
 const APP_TOKEN_HEADER = "x-openducktor-app-token";
-const HOST_IDLE_TIMEOUT_SECONDS = 0;
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
 const SHUTDOWN_MESSAGE = "Browser backend is shutting down and is no longer accepting new work.";
 
@@ -198,17 +191,12 @@ const tryUpgradeHostWebSocket = ({
   };
 };
 
-const jsonResponseBody = <const Payload>(payload: Payload): string => {
-  const serialized = JSON.stringify(payload);
-  return serialized === undefined ? "null" : serialized;
-};
-
 const jsonResponse = <const Payload>(
   payload: Payload,
   init: ResponseInit = {},
   corsHeaders?: HeadersInit,
 ): Response =>
-  new Response(jsonResponseBody(payload), {
+  new Response(JSON.stringify(payload), {
     ...init,
     headers: {
       ...JSON_HEADERS,
@@ -218,11 +206,7 @@ const jsonResponse = <const Payload>(
   });
 
 const errorResponse = (message: string, status: number, corsHeaders?: HeadersInit): Response =>
-  jsonResponse(
-    hostErrorResponseSchema.parse({ error: message, message } satisfies HostErrorResponse),
-    { status },
-    corsHeaders,
-  );
+  jsonResponse({ error: message, message } satisfies HostErrorResponse, { status }, corsHeaders);
 
 const corsHeadersForRequest = (
   request: Request,
@@ -321,50 +305,46 @@ const validateControlToken = (
     "Invalid OpenDucktor web host control token.",
   );
 
+const validateAppToken = (
+  receivedToken: string | null,
+  expectedToken: string,
+): Effect.Effect<void, WebHostRequestError> =>
+  validateExpectedToken(
+    receivedToken,
+    expectedToken,
+    "Missing OpenDucktor web host app token.",
+    "Invalid OpenDucktor web host app token.",
+  );
+
 const validateAppTokenHeader = (
   request: Request,
   expectedToken: string,
 ): Effect.Effect<void, WebHostRequestError> =>
-  validateExpectedToken(
-    request.headers.get(APP_TOKEN_HEADER),
-    expectedToken,
-    "Missing OpenDucktor web host app token.",
-    "Invalid OpenDucktor web host app token.",
-  );
-
-const validateAppSessionCookie = (
-  request: Request,
-  expectedToken: string,
-  appSessionCookieName: string,
-): Effect.Effect<void, WebHostRequestError> =>
-  validateExpectedToken(
-    readCookie(request, appSessionCookieName),
-    expectedToken,
-    "Missing OpenDucktor web host app token.",
-    "Invalid OpenDucktor web host app token.",
-  );
-
-const validateAppCookieOrHeader = (
-  request: Request,
-  expectedToken: string,
-  appSessionCookieName: string,
-): Effect.Effect<void, WebHostRequestError> =>
-  validateExpectedToken(
-    readCookie(request, appSessionCookieName) ?? request.headers.get(APP_TOKEN_HEADER),
-    expectedToken,
-    "Missing OpenDucktor web host app token.",
-    "Invalid OpenDucktor web host app token.",
-  );
+  validateAppToken(request.headers.get(APP_TOKEN_HEADER), expectedToken);
 
 const rejectWebHostRequest = (
   message: string,
   status: number,
 ): Effect.Effect<never, WebHostRequestError> =>
   Effect.fail(new WebHostRequestError({ message, status }));
-const webHostRequestErrorResponse = (
-  error: WebHostRequestError,
-  corsHeaders: HeadersInit,
-): Response => errorResponse(error.message, error.status, corsHeaders);
+
+type HostRequestInput = {
+  allowedOrigins: Set<string>;
+  appSessionCookieName: string;
+  appToken: string;
+  browserPreviews: BrowserPreviewProxies;
+  controlToken: string;
+  taskAssetReadService: TaskAssetReadService;
+  previewAttachment: EffectNodeHostCommandRouter["previewAttachment"];
+  logger: WebLogger;
+  request: Request;
+  remoteAccess?: RemoteAccessOperator;
+  sessionCookieSecure: boolean;
+  shutdownStarted: boolean;
+  beginShutdown: () => void;
+  stop: () => Promise<void>;
+};
+
 const routeCorsRequest = ({
   appSessionCookieName,
   appToken,
@@ -380,21 +360,8 @@ const routeCorsRequest = ({
   shutdownStarted,
   beginShutdown,
   stop,
-}: {
-  appSessionCookieName: string;
-  appToken: string;
-  browserPreviews: BrowserPreviewProxies;
-  controlToken: string;
+}: Omit<HostRequestInput, "allowedOrigins"> & {
   corsHeaders: HeadersInit;
-  taskAssetReadService: TaskAssetReadService;
-  previewAttachment: EffectNodeHostCommandRouter["previewAttachment"];
-  logger: WebLogger;
-  request: Request;
-  remoteAccess?: RemoteAccessOperator;
-  sessionCookieSecure: boolean;
-  shutdownStarted: boolean;
-  beginShutdown: () => void;
-  stop: () => Promise<void>;
 }): Effect.Effect<Response, WebHostRequestError> =>
   Effect.gen(function* () {
     const requestUrl = new URL(request.url);
@@ -444,7 +411,10 @@ const routeCorsRequest = ({
     }
 
     if (remoteAccess && requestUrl.pathname.startsWith(REMOTE_ACCESS_PATH)) {
-      yield* validateAppCookieOrHeader(request, appToken, appSessionCookieName);
+      yield* validateAppToken(
+        readCookie(request, appSessionCookieName) ?? request.headers.get(APP_TOKEN_HEADER),
+        appToken,
+      );
       if (shutdownStarted) {
         return yield* rejectWebHostRequest("The host is shutting down. Reopen OpenDucktor.", 503);
       }
@@ -462,13 +432,13 @@ const routeCorsRequest = ({
     }
 
     if (requestUrl.pathname === "/local-attachment-preview" && request.method === "GET") {
-      yield* validateAppSessionCookie(request, appToken, appSessionCookieName);
+      yield* validateAppToken(readCookie(request, appSessionCookieName), appToken);
       return yield* localAttachmentPreviewResponse(request, previewAttachment, corsHeaders);
     }
 
     const taskAssetResponse = yield* routeTaskAssetHttpRequest({
       authorize: Effect.suspend(() =>
-        validateAppSessionCookie(request, appToken, appSessionCookieName),
+        validateAppToken(readCookie(request, appSessionCookieName), appToken),
       ),
       corsHeaders,
       request,
@@ -495,63 +465,22 @@ const routeCorsRequest = ({
 
 export const handleTypescriptHostBackendRequest = ({
   allowedOrigins,
-  appSessionCookieName,
-  appToken,
-  browserPreviews,
-  controlToken,
-  taskAssetReadService,
-  previewAttachment,
-  logger,
-  request,
-  remoteAccess,
-  sessionCookieSecure,
-  shutdownStarted,
-  beginShutdown,
-  stop,
-}: {
-  allowedOrigins: Set<string>;
-  appSessionCookieName: string;
-  appToken: string;
-  browserPreviews: BrowserPreviewProxies;
-  controlToken: string;
-  taskAssetReadService: TaskAssetReadService;
-  previewAttachment: EffectNodeHostCommandRouter["previewAttachment"];
-  logger: WebLogger;
-  request: Request;
-  remoteAccess?: RemoteAccessOperator;
-  sessionCookieSecure: boolean;
-  shutdownStarted: boolean;
-  beginShutdown: () => void;
-  stop: () => Promise<void>;
-}): Effect.Effect<Response> =>
+  ...input
+}: HostRequestInput): Effect.Effect<Response> =>
   Effect.gen(function* () {
-    if (request.method === "OPTIONS") {
-      return preflightResponse(request, allowedOrigins);
+    if (input.request.method === "OPTIONS") {
+      return preflightResponse(input.request, allowedOrigins);
     }
 
-    const corsHeaders = corsHeadersForRequest(request, allowedOrigins);
+    const corsHeaders = corsHeadersForRequest(input.request, allowedOrigins);
     if (corsHeaders instanceof Response) {
       return corsHeaders;
     }
 
-    const routeInput: Parameters<typeof routeCorsRequest>[0] = {
-      appSessionCookieName,
-      appToken,
-      browserPreviews,
-      controlToken,
-      corsHeaders,
-      taskAssetReadService,
-      previewAttachment,
-      logger,
-      request,
-      sessionCookieSecure,
-      shutdownStarted,
-      beginShutdown,
-      stop,
-    };
-    if (remoteAccess) routeInput.remoteAccess = remoteAccess;
-    return yield* routeCorsRequest(routeInput).pipe(
-      Effect.catch((error) => Effect.succeed(webHostRequestErrorResponse(error, corsHeaders))),
+    return yield* routeCorsRequest({ ...input, corsHeaders }).pipe(
+      Effect.catch((error) =>
+        Effect.succeed(errorResponse(error.message, error.status, corsHeaders)),
+      ),
     );
   });
 
@@ -566,13 +495,12 @@ const stripBasePath = (basePath: string | undefined, requestUrl: string): string
   return parsed.toString();
 };
 
-type HostFetchInput = Omit<Parameters<typeof handleTypescriptHostBackendRequest>[0], "request"> & {
+type HostFetchInput = HostRequestInput & {
   allowedHostnames: ReadonlySet<string>;
   basePath: string | undefined;
   createChannel(origin: string): HostChannelSocketData;
   hostCommandRouter: EffectNodeHostCommandRouter;
   onBackgroundFailure(cause: unknown): void;
-  request: Request;
   server: TypescriptHostBackendServer;
   mediaPreviews: MediaPreviews;
 };
@@ -634,7 +562,6 @@ export const startTypescriptHostBackendEffect = ({
   mcpBridgeDiscoveryMode,
   onBackgroundFailure,
   processEnv,
-  providedToolPaths,
 }: TypescriptHostBackendOptions): Effect.Effect<TypescriptHostBackend, WebOperationError> =>
   Effect.gen(function* () {
     const configRoot = path.resolve(
@@ -709,9 +636,6 @@ export const startTypescriptHostBackendEffect = ({
     };
     if (processEnv) {
       routerInput.processEnvironmentInput = { baseEnv: processEnv };
-    }
-    if (providedToolPaths) {
-      routerInput.providedToolPaths = providedToolPaths;
     }
     const originalRouter: EffectNodeHostCommandRouter = yield* createNodeEffectHostCommandRouter(
       routerInput,
@@ -847,7 +771,6 @@ export const startTypescriptHostBackendEffect = ({
           try: () =>
             startNodeFetchServer<HostWebSocketData>({
               hostname: host ?? LOCALHOST,
-              idleTimeoutSeconds: HOST_IDLE_TIMEOUT_SECONDS,
               port,
               onError: onBackgroundFailure,
               onListening(server) {

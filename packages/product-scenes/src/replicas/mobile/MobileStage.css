@@ -15,9 +15,6 @@
       --design-width: 1185;
       gap: calc(56 * var(--u));
     }
-    .mob-stage[data-layout="phone"] {
-      --design-width: 470;
-    }
     .mob-stage-lead {
       flex: 0 0 auto;
       align-self: stretch;

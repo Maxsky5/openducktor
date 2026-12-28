@@ -4,7 +4,7 @@
 import type { Framing, Shot } from "../engine/camera";
 import type { Film } from "../engine/film";
 import { CAPTIONS } from "./captions";
-import { BESIDE, CHAPTER_TRAVEL, POINTER, partOf, playBeat, REST } from "./shots";
+import { BESIDE, CHAPTER_TRAVEL, POINTER, partOf, playBeat, REST, shotOf } from "./shots";
 
 /** The framing of the whole window. */
 const WINDOW: Framing = { ...BESIDE, maxZoom: 1 };
@@ -19,8 +19,7 @@ export function artifactsChapter(film: Film, at: number): number {
       set: "artifacts",
       caption: CAPTIONS.artifacts.id,
       mark: "saved",
-      part: "[data-root]",
-      framing: WINDOW,
+      shot: shotOf(film, partOf(film, "artifacts", "[data-root]"), WINDOW),
       lead: 0.4,
       result: { mark: "preview", hold: 1.9 },
       travel: CHAPTER_TRAVEL,

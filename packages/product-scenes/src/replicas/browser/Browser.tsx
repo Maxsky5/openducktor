@@ -1,11 +1,11 @@
 // The body of a browser tab in a session panel, from browser-tab-content.tsx: the Electron toolbar
 // of browser-toolbar.tsx, then the page area. A tab with no address shows the new tab page of
 // browser-new-tab-view.tsx. A tab with a page shows the Fieldnotes app of the dev server, and the
-// overlays of browser-page-overlays.tsx over it: the numbered annotation markers, the element
-// picker, the comment box of a selection, and the pulse of browser-agent-marker.tsx where an agent
-// clicks or types. A user tab has Share with agents in the toolbar, and a tab that an agent opened
-// has the Agent badge in its place. The overlays are hidden in the markup, and browsing.ts and
-// agent-marker.ts place them. It fills its parent.
+// overlays over it: the numbered annotation markers and the pulse where an agent clicks or types,
+// of browser-page-scripts.ts in packages/host/src/application/browser, the element picker of
+// browser-picker-overlay.tsx, and the comment box of a selection. A user tab has Share with agents
+// in the toolbar, and a tab that an agent opened has the Agent badge in its place. The overlays are
+// hidden in the markup, and browsing.ts and agent-marker.ts place them. It fills its parent.
 import {
   ArrowLeft,
   ArrowRight,
@@ -23,23 +23,19 @@ import { AGENT_BADGE, BROWSER_ADDRESS_PLACEHOLDER, NEW_TAB_PAGE } from "../../sa
 import { Button } from "../ui/Button";
 import { Switch } from "../ui/Switch";
 import { FieldnotesPage, type Notebook, type PageVersion } from "./FieldnotesPage";
-import type { BrowserAccess } from "./model";
+import type { BrowserOwner } from "./model";
 import "./Browser.css";
 import "./BrowserAgent.css";
 
 type BrowserProps = {
-  /** `blank` is a new tab with no address, and `page` shows the Fieldnotes app. */
-  state?: "blank" | "page";
   /** The page address without its scheme, as the address bar shows it without the focus. */
-  address?: string;
-  notebook?: Notebook;
-  version?: PageVersion;
+  address: string;
+  notebook: Notebook;
+  version: PageVersion;
   /** Annotate is on. */
-  annotate?: boolean;
-  access: BrowserAccess;
+  annotate: boolean;
+  owner: BrowserOwner;
 };
-
-const pressed = (on: boolean): "true" | "false" => (on ? "true" : "false");
 
 function CommentBox(): ReactElement {
   return (
@@ -76,15 +72,14 @@ function CommentBox(): ReactElement {
 }
 
 export function Browser({
-  state = "page",
-  address = "localhost:5173",
-  notebook = "inbox",
-  version = "before",
-  annotate = false,
-  access,
+  address,
+  notebook,
+  version,
+  annotate,
+  owner,
 }: BrowserProps): ReactElement {
   return (
-    <div className="bw" data-bw="" data-state={state}>
+    <div className="bw" data-bw="" data-state="page">
       <div className="bw-toolbar">
         <div className="bw-toolbar-row">
           <span className="bw-tool" data-bw-tool="back" data-disabled="">
@@ -106,26 +101,26 @@ export function Browser({
               data-bw-address=""
               data-placeholder={BROWSER_ADDRESS_PLACEHOLDER}
             >
-              {state === "blank" ? "" : address}
+              {address}
             </span>
           </span>
           <span className="bw-tool" data-popover="" data-bw-tool="size">
             <Proportions />
           </span>
-          <span className="bw-tool" data-bw-tool="annotate" aria-pressed={pressed(annotate)}>
+          <span className="bw-tool" data-bw-tool="annotate" aria-pressed={annotate}>
             <SquareDashedMousePointer />
           </span>
           <span className="bw-tool" data-popover="" data-bw-tool="annotations">
             <MessageSquareText />
             <span className="bw-count" data-bw-count="" hidden />
           </span>
-          {access.owner === "agent" ? (
+          {owner === "agent" ? (
             <span className="bw-agent-badge" data-bw-agent-badge="">
               <Bot />
               {AGENT_BADGE}
             </span>
           ) : (
-            <span className="bw-tool" data-bw-tool="share" aria-pressed={pressed(access.shared)}>
+            <span className="bw-tool" data-bw-tool="share" aria-pressed="true">
               <Bot />
             </span>
           )}

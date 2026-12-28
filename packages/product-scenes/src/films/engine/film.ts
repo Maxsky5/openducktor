@@ -13,8 +13,6 @@ import { type Captions, captionTrack, type KeyCastTrack, keyTrack } from "./capt
 import { type Chapters, chapterBar } from "./chapters";
 import { createRun, type SetRun } from "./run";
 
-export type { SetRun } from "./run";
-
 export type Film = {
   timeline: gsap.core.Timeline;
   root: HTMLElement;

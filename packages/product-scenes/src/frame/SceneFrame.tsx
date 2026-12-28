@@ -16,13 +16,12 @@ import type { SceneName, SceneOptions } from "../registry";
 /** The theme of a scene. Without a theme, the scene follows `data-theme` of the page root. */
 export type SceneTheme = "light" | "dark" | "midnight";
 
+type SceneThemeAttributes = { "data-theme"?: "light" | "dark"; "data-midnight"?: "" };
+
 /**
  * The theme attributes of a scene root. Midnight keeps `data-theme="dark"`, so the dark rules apply, and
  * `data-midnight` selects its tokens over the dark tokens.
  */
-/** The theme attributes of a scene root. */
-type SceneThemeAttributes = { "data-theme"?: "light" | "dark"; "data-midnight"?: "" };
-
 export const sceneThemeAttributes = (theme: SceneTheme | undefined): SceneThemeAttributes => {
   if (theme === undefined) return {};
   if (theme === "midnight") return { "data-theme": "dark", "data-midnight": "" };

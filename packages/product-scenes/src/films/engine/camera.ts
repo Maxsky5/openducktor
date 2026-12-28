@@ -36,15 +36,14 @@ type FollowShot = Framed & Shot;
 
 /**
  * How a shot frames a box. The zoom fits the box in the frame minus `margin` on each side, up to
- * `maxZoom`, unless `zoom` sets it. `offsetX` and `offsetY` move the box away from the center of
- * the frame, in frame pixels, such as to leave room for a caption.
+ * `maxZoom`, unless `zoom` sets it. `offsetX` moves the box away from the center of the frame, in
+ * frame pixels, such as to leave room for a caption.
  */
 export type Framing = {
   margin?: number;
   maxZoom?: number;
   zoom?: number;
   offsetX?: number;
-  offsetY?: number;
 };
 
 export type Camera = {
@@ -56,8 +55,8 @@ export type Camera = {
   place: (shot: Shot) => void;
   /** Puts the camera at `at` on the shot that `shot` finds then, with no move. */
   cut: (shot: () => Shot, at: number) => void;
-  /** Moves the camera from `at` to the shot that `shot` finds then. Returns the end time. */
-  move: (shot: () => Shot, at: number, duration: number, ease?: string) => number;
+  /** Moves the camera from `at` to the shot that `shot` finds then. */
+  move: (shot: () => Shot, at: number, duration: number, ease?: string) => void;
   /**
    * Moves the camera from the shot `from` to the shot `to` from `at`, and keeps a box that moves in
    * the world in view: `box` gives the box at each progress of `ease`, from 0 to 1. The box moves
@@ -109,17 +108,17 @@ export function camera(timeline: gsap.core.Timeline, root: HTMLElement, size: Fr
   };
 
   const frame = (box: Box, framing: Framing = {}): Framed => {
-    const { margin = 80, maxZoom = 2.4, offsetX = 0, offsetY = 0 } = framing;
+    const { margin = 80, maxZoom = 2.4, offsetX = 0 } = framing;
     const zoom =
       framing.zoom ??
       Math.min(
         maxZoom,
         (size.width - margin * 2 - Math.abs(offsetX) * 2) / box.width,
-        (size.height - margin * 2 - Math.abs(offsetY) * 2) / box.height,
+        (size.height - margin * 2) / box.height,
       );
     return {
       x: box.x + box.width / 2 - offsetX / zoom,
-      y: box.y + box.height / 2 - offsetY / zoom,
+      y: box.y + box.height / 2,
       zoom,
     };
   };
@@ -130,17 +129,10 @@ export function camera(timeline: gsap.core.Timeline, root: HTMLElement, size: Fr
   };
 
   const cut = (shot: () => Shot, at: number): void => {
-    timeline.call(
-      () => {
-        Object.assign(state, shot());
-        apply();
-      },
-      [],
-      at,
-    );
+    timeline.call(() => place(shot()), [], at);
   };
 
-  const move = (shot: () => Shot, at: number, duration: number, ease = "power3.inOut"): number => {
+  const move = (shot: () => Shot, at: number, duration: number, ease = "power3.inOut"): void => {
     moves.push({ from: at, to: at + duration });
     timeline.call(
       () => {
@@ -152,7 +144,6 @@ export function camera(timeline: gsap.core.Timeline, root: HTMLElement, size: Fr
       [],
       at,
     );
-    return at + duration;
   };
 
   const follow: Camera["follow"] = (box, { from, to }, at, duration, ease) => {

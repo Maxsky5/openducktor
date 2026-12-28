@@ -45,9 +45,6 @@
       inset: 0;
       overflow: hidden;
     }
-    .bs-view[hidden] {
-      display: none;
-    }
     /* Back to workspace and the shell show only in the bottom panel of a narrow window. */
     .bs-back,
     .bs-panel [data-ptab="shell"],

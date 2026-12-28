@@ -167,7 +167,6 @@
       display: flex;
       align-items: baseline;
       gap: calc(8 * var(--u));
-      margin: 0;
       font-size: calc(16 * var(--u));
       font-weight: 650;
       line-height: calc(24 * var(--u));
@@ -232,7 +231,6 @@
       gap: calc(12 * var(--u));
     }
     .fn-note-title {
-      margin: 0;
       color: var(--fn-ink);
       font-size: calc(14 * var(--u));
       font-weight: 600;

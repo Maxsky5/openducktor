@@ -113,6 +113,6 @@ export const build: SceneBuilder = (scene) => {
   const connected = closed + CONNECT;
   desktop.paired(connected);
   scene.mark("paired", connected);
-  const opened = phone.replace("setup", "sessions", connected);
-  scene.endAt(connectedToast.show(opened) + 1.6);
+  phone.replace("setup", "sessions", connected);
+  scene.endAt(connectedToast.show(connected) + 1.6);
 };

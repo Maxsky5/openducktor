@@ -164,25 +164,17 @@ export function typeText(
   return at + duration;
 }
 
-/** How a counter shows its number. */
-export type Counting = { duration?: number; prefix?: string };
-
 /**
- * A tween that counts the number of `element` from its text to `to`. The text starts with `prefix`,
- * such as "+".
+ * Counts added lines from the current text, such as +12, to `to`.
  */
-export function countUp(
-  element: HTMLElement,
-  to: number,
-  { duration = 0.5, prefix = "" }: Counting = {},
-): gsap.core.Tween {
-  const value = { n: Number(element.textContent.slice(prefix.length)) };
+export function countUp(element: HTMLElement, to: number): gsap.core.Tween {
+  const value = { n: Number(element.textContent.slice(1)) };
   return gsap.to(value, {
     n: to,
-    duration,
+    duration: 0.5,
     ease: EASE.gentle,
     onUpdate: () => {
-      element.textContent = `${prefix}${Math.round(value.n)}`;
+      element.textContent = `+${Math.round(value.n)}`;
     },
   });
 }
@@ -191,15 +183,9 @@ export function countUp(
  * Counts the number of `element` to `to` from `at`, with a short pop. The count reads its start value
  * when it starts, so several counts can follow on one element.
  */
-export function countTo(
-  scene: Scene,
-  element: HTMLElement,
-  to: number,
-  at: number,
-  counting: Counting = {},
-): void {
+export function countTo(scene: Scene, element: HTMLElement, to: number, at: number): void {
   scene.at(at, () => {
-    scene.run(countUp(element, to, counting));
+    scene.run(countUp(element, to));
     scene.run(pop(element, 1.25).duration(0.16));
   });
 }

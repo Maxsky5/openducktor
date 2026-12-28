@@ -11,6 +11,7 @@ import {
   RANGE,
   SESSION_ACTIONS,
 } from "./scenes/mobile-diff-comment/sample";
+import { componentName } from "./test-support/lucide-name";
 import { importProduct, readProduct } from "./test-support/product-source";
 
 // SAFETY: diff-comment-model.ts exports this function and imports only types of the app.
@@ -65,13 +66,6 @@ const { ICONS } = await importProduct<{ ICONS: Record<string, string> }>(
   "apps/mobile/src/ui/icon-names.ts",
 );
 
-/** The component name of a Lucide icon, such as FileDiff for file-diff. */
-const lucideComponent = (name: string): string =>
-  name
-    .split("-")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join("");
-
 describe("the work views of the mobile app copied in the replicas", () => {
   test("the queue cards show the delivery labels of the app", () => {
     for (const [state, label] of Object.entries(QUEUE_STATUS_LABELS)) {
@@ -118,13 +112,12 @@ describe("the work views of the mobile app copied in the replicas", () => {
     const places = written.map(({ title }) => header.indexOf(`title: "${title}"`));
     expect(places).not.toContain(-1);
     expect(places).toEqual([...places].sort((a, b) => a - b));
-    expect(views.map(({ id, title }) => [id, title])).toEqual(
+    expect<string[][]>(views.map(({ id, title }) => [id, title])).toEqual(
       links.map(({ key, label }) => [key, label]),
     );
-    // An app icon without a Lucide name gives undefined, so the test fails on it.
-    const names = links.map(({ icon }) => ICONS[icon]);
+    // An app icon without a Lucide name gives an empty name, so the test fails on it.
     expect(views.map(({ icon }) => icon.displayName)).toEqual(
-      names.map((name) => name && lucideComponent(name)),
+      links.map(({ icon }) => componentName(ICONS[icon])),
     );
   });
 

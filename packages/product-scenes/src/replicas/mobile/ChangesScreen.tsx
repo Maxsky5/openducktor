@@ -155,9 +155,7 @@ function Row({ row, open }: { row: ChangesRow; open: boolean }): ReactElement {
         <ChevronRight className="mob-change-closed" />
         <ChevronDown className="mob-change-open" />
         <Icon className="mob-change-status" data-change={row.change} />
-        <span className="mob-change-name" data-file-name="">
-          {row.name}
-        </span>
+        <span className="mob-change-name">{row.name}</span>
         {open && (
           <span className="mob-change-comments" data-comment-count="" hidden>
             <MessageSquare />1
@@ -234,14 +232,14 @@ export function ChangesScreen({
           </span>
           {NO_CHANGES}
         </div>
-        <div className="mob-changes-list" data-scope-panel="target">
+        <div data-scope-panel="target">
           {rows.map((row) => {
             const isOpen = row.kind === "file" && row.id === open;
             return (
               <div key={row.kind === "file" ? row.id : `${row.depth}/${row.name}`}>
                 <Row row={row} open={isOpen} />
                 {isOpen && (
-                  <div className="mob-changes-diff mob-review-page" data-file-diff="" hidden>
+                  <div className="mob-review-page" data-file-diff="" hidden>
                     {diff}
                     <i className="mob-changes-diff-end" />
                   </div>

@@ -4,6 +4,7 @@
 // with an optional second line, such as the folder of a file, and Refresh.
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import type { ReactElement } from "react";
+import "./MobileHeader.css";
 import "./StackHeader.css";
 
 /** The stack header of a work view: Back, the title with an optional second line, and Refresh. */
@@ -15,9 +16,9 @@ export function StackHeader({
   subtitle?: string;
 }): ReactElement {
   return (
-    <div className="mob-stack-header">
-      <span className="mob-stack-nav">
-        <span className="mob-stack-back" data-back="" data-feedback="opacity">
+    <div className="mob-header" data-kind="stack">
+      <span className="mob-header-nav">
+        <span className="mob-header-back" data-back="" data-feedback="opacity">
           <ArrowLeft />
         </span>
       </span>
@@ -25,7 +26,7 @@ export function StackHeader({
         <strong>{title}</strong>
         {subtitle && <span>{subtitle}</span>}
       </span>
-      <span className="mob-stack-action">
+      <span className="mob-header-action">
         <RefreshCw />
       </span>
     </div>

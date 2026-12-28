@@ -1,7 +1,7 @@
 @layer replica {
   :where(.stage) {
     /* Dialogs over the window: components/ui/dialog.tsx and session-start-modal.tsx. DialogOverlay
-       is bg-black/45 backdrop-blur-sm, which is 8px in Tailwind 4. */
+       is bg-scrim backdrop-blur-sm, which is 8px in Tailwind 4. */
     .st-overlay {
       position: absolute;
       inset: 0;

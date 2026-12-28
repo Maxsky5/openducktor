@@ -98,7 +98,7 @@ export function studioPanels(scene: Scene, root: HTMLElement) {
   /** Counts the totals of the Diffs tab from their current values. */
   const totals = (files: readonly GitFile[], at: number): void => {
     const { add, del } = lineTotals(files);
-    countTo(scene, must(git(), "[data-total-add]"), add, at, { prefix: "+" });
+    countTo(scene, must(git(), "[data-total-add]"), add, at);
     const removed = must(git(), "[data-total-del]");
     scene.at(at, () => {
       if (removed.textContent === `-${del}`) return;
@@ -145,7 +145,6 @@ export function studioPanels(scene: Scene, root: HTMLElement) {
     scene.at(at, () => setChecks(state, updated));
 
   return {
-    panel,
     setPanel,
     setTab,
     showTab,

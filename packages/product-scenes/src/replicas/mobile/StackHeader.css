@@ -1,40 +1,6 @@
 @layer replica {
   :where(.stage) {
-    /* The toolbar of stack-header.tsx: 56 points high, the 56 point navigation box, a 4 point
-       gap, the title with 16 points at its start, and 16 points after the last control. */
-    .mob-stack-header {
-      display: flex;
-      flex: 0 0 auto;
-      align-items: center;
-      gap: calc(4 * var(--u));
-      height: calc(56 * var(--u));
-      padding-right: calc(16 * var(--u));
-      color: var(--foreground);
-    }
-    .mob-stack-nav {
-      display: flex;
-      flex: 0 0 auto;
-      justify-content: center;
-      width: calc(56 * var(--u));
-    }
-    /* The plain IconButton: a 44 point touch area, a 24 point arrow and a 22 point icon. */
-    .mob-stack-back,
-    .mob-stack-action {
-      display: flex;
-      flex: 0 0 auto;
-      align-items: center;
-      justify-content: center;
-      width: calc(44 * var(--u));
-      height: calc(44 * var(--u));
-    }
-    .mob-stack-back .lucide {
-      width: calc(24 * var(--u));
-      height: calc(24 * var(--u));
-    }
-    .mob-stack-action .lucide {
-      width: calc(22 * var(--u));
-      height: calc(22 * var(--u));
-    }
+    /* The title column of a work view. MobileHeader.css has the bar and its buttons. */
     .mob-stack-title {
       display: grid;
       flex: 1;

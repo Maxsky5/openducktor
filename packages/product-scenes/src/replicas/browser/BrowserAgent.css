@@ -25,10 +25,9 @@
       height: calc(12 * var(--u));
     }
 
-    /* The pulse of browser-agent-marker.tsx where an agent clicks, hovers, or types: absolute
-       size-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-sky-500, with
-       bg-sky-400/40 for a click and bg-sky-400/25 for text entry. agent-marker.ts scales it from
-       0.5 to 1.5 while it fades out in 700 ms. */
+    /* The agent marker of browser-page-scripts.ts where an agent clicks or types: a ring of 28
+       pixels with a 2 pixel sky-500 border, with sky-400 at 40% for a click and at 25% for text
+       entry. agent-marker.ts scales it from 0.5 to 1.5 while it fades out in 700 ms. */
     .bw-agent-marker {
       position: absolute;
       width: calc(28 * var(--u));
@@ -37,9 +36,6 @@
       border-radius: 50%;
       background: color-mix(in oklab, var(--sky-400) 40%, transparent);
       translate: -50% -50%;
-    }
-    .bw-agent-marker[data-action="hover"] {
-      background: transparent;
     }
     .bw-agent-marker[data-action="type"] {
       background: color-mix(in oklab, var(--sky-400) 25%, transparent);

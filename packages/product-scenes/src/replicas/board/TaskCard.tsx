@@ -1,5 +1,5 @@
 // A task card of kanban-task-card.tsx: the title, the kind and the priority with the task ID, the
-// Merged badge, the QA verdict, and the pull request, the links to the saved sessions, and the
+// Merged badge and the pull request, the links to the saved sessions, and the
 // workflow actions. The whole card opens the task details. A card with an active session shows the
 // running beam, and a session that waits for input glows. A card with a name holds a hidden link for
 // each other role, which cards.ts shows when the session of the role ends.
@@ -30,7 +30,6 @@ export function TaskCard({
   session,
   menu,
   pr,
-  rejected = false,
   merged = false,
   links = [],
 }: CardData): ReactElement {
@@ -52,11 +51,6 @@ export function TaskCard({
             <Badge tone="merged" data-merged-badge>
               <GitMerge />
               Merged
-            </Badge>
-          )}
-          {rejected && (
-            <Badge tone="rejected" data-qa-badge>
-              QA Rejected
             </Badge>
           )}
           {pr && <PrBadge number={pr} />}

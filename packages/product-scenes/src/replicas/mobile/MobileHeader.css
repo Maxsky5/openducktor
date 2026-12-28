@@ -10,7 +10,7 @@
       align-items: center;
       gap: calc(4 * var(--u));
       height: calc(56 * var(--u));
-      padding: 0 calc(10 * var(--u)) 0 calc(16 * var(--u));
+      padding: 0 calc(16 * var(--u));
       color: var(--foreground);
     }
     .mob-header-title {
@@ -22,10 +22,6 @@
       line-height: calc(22 * var(--u));
       white-space: nowrap;
       text-overflow: ellipsis;
-    }
-    /* The actions of a tab end 16 dp from the right edge, as the title starts 16 dp from the left. */
-    .mob-header[data-kind="tab"] {
-      padding-right: calc(16 * var(--u));
     }
     /* The native title of Android includes the font padding, so its text sits 1 dp lower than a
        centered line. */
@@ -49,9 +45,9 @@
       width: calc(24 * var(--u));
       height: calc(24 * var(--u));
     }
-    /* The bar of stack-header.tsx: a 4 dp gap between its parts and 16 dp at the end. */
-    .mob-header[data-kind="session"] {
-      gap: calc(4 * var(--u));
+    /* The bar of stack-header.tsx: it starts with the navigation column and ends 16 dp from the
+       edge. */
+    .mob-header[data-kind="stack"] {
       padding: 0 calc(16 * var(--u)) 0 0;
     }
     /* The navigation column: 56 dp wide, with the 24 dp back arrow in a plain IconButton. */

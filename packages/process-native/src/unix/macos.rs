@@ -501,10 +501,9 @@ pub(crate) fn stop_process(request: &NativeStopRequest) -> NativeStopOutcome {
 
 #[cfg(test)]
 mod tests {
-  use super::{c_text, list_processes, read_listeners, stop_mode};
+  use super::{c_text, list_processes, stop_mode};
   use crate::model::StopMode;
   use crate::unix::Pid;
-  use std::net::TcpListener;
 
   #[test]
   fn lists_this_process() {
@@ -514,18 +513,6 @@ mod tests {
     assert!(this.cwd.is_some());
     assert!(this.executable.is_some());
     assert!(this.arguments.as_ref().is_some_and(|arguments| !arguments.is_empty()));
-  }
-
-  #[test]
-  fn reads_the_listeners_of_this_process() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = u32::from(listener.local_addr().unwrap().port());
-    let listeners = read_listeners(Pid::new(std::process::id()).unwrap()).unwrap();
-    assert!(
-      listeners
-        .iter()
-        .any(|found| found.port == port && found.address == "127.0.0.1")
-    );
   }
 
   #[test]

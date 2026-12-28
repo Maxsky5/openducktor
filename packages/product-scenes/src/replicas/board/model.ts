@@ -26,8 +26,6 @@ export type CardData = {
   menu?: boolean;
   /** The number of the pull request of the task. */
   pr?: number;
-  /** The last QA review rejected the build. */
-  rejected?: boolean;
   /**
    * The target branch holds the work of the task branch. The card shows the Merged badge and
    * proposes Close Task.

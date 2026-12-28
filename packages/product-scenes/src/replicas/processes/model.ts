@@ -48,7 +48,6 @@ export const PROCESSES_LABELS = {
   railTip: "Running processes and ports",
   filter: "Search commands",
   detach: "Detach into a floating window",
-  attach: "Attach to the rail",
   focused: "This task",
   stopping: "Stopping…",
   stop: "Stop",

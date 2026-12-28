@@ -11,6 +11,7 @@ import { LaneSwitcher, PHONE_LANES } from "./LaneSwitcher";
 import { MobileScreen } from "./MobileScreen";
 import { type CardStart, MobileTaskCard } from "./MobileTaskCard";
 import { TabBar } from "./TabBar";
+import "./MobileHeader.css";
 import "./TaskBoard.css";
 
 /** A card of a lane page: the task and its next workflow action. */
@@ -23,7 +24,6 @@ type TaskBoardProps = {
   cards: Partial<Record<LaneId, readonly BoardCard[]>>;
   /** The index of the lane that the board shows. */
   selected: number;
-  hidden?: boolean | undefined;
 };
 
 /** WorkspaceHeaderTitle: the active tile of the desktop rail, the name, and the chevrons. */
@@ -37,16 +37,16 @@ function WorkspaceTitle(): ReactElement {
   );
 }
 
-export function TaskBoard({ counts, cards, selected, hidden }: TaskBoardProps): ReactElement {
+export function TaskBoard({ counts, cards, selected }: TaskBoardProps): ReactElement {
   const progress: CSSProperties & { "--lane-progress": number } = { "--lane-progress": selected };
   return (
-    <MobileScreen id="tasks" hidden={hidden}>
-      <header className="mob-board-head">
+    <MobileScreen id="tasks">
+      <header className="mob-header" data-kind="tab">
         <WorkspaceTitle />
-        <span className="mob-board-icon">
+        <span className="mob-header-icon">
           <Ellipsis />
         </span>
-        <span className="mob-board-icon" data-native="">
+        <span className="mob-header-icon" data-search="">
           <Search />
         </span>
       </header>
@@ -54,7 +54,7 @@ export function TaskBoard({ counts, cards, selected, hidden }: TaskBoardProps): 
       <div className="mob-board" data-tone={PHONE_LANES[selected]?.tone} data-board="">
         <div className="mob-board-pages" style={progress} data-board-pages="">
           {PHONE_LANES.map((lane) => (
-            <div key={lane.id} className="mob-board-page" data-lane-page={lane.id}>
+            <div key={lane.id} className="mob-board-page">
               {cards[lane.id]?.map((card) => (
                 <MobileTaskCard key={card.task} {...card} />
               ))}

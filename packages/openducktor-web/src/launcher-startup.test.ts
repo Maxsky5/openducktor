@@ -12,7 +12,6 @@ import { runLauncherEffect } from "./launcher";
 import * as nodeServer from "@openducktor/remote-host/node-fetch-server";
 import * as support from "./launcher-support";
 import * as backend from "./typescript-host-backend";
-import * as discovery from "./web-tool-discovery";
 
 const silentLogger = {
   error: () => Effect.void,
@@ -27,39 +26,33 @@ test.each([
   ["127.0.0.1", "http://[::ffff:100.64.0.1]:1420", "Network browser pages require HTTPS"],
   ["127.0.0.1", "", "--external-url is invalid"],
   ["127.0.0.1", " \t\n ", "--external-url is invalid"],
-])(
-  "rejects bind %s with external URL %j before discovery or binds",
-  async (host, externalUrl, message) => {
-    const discover = spyOn(discovery, "resolveWebProvidedToolPathsEffect");
-    const serve = spyOn(nodeServer, "startNodeFetchServer");
-    try {
-      await expect(
-        runWebBoundary(
-          runLauncherEffect(
-            {
-              packageRoot: "/missing-web-package",
-              workspaceMode: false,
-              frontendPort: 0,
-              backendPort: 0,
-              host,
-              externalUrl,
-            },
-            silentLogger,
-          ),
+])("rejects bind %s with external URL %j before binds", async (host, externalUrl, message) => {
+  const serve = spyOn(nodeServer, "startNodeFetchServer");
+  try {
+    await expect(
+      runWebBoundary(
+        runLauncherEffect(
+          {
+            packageRoot: "/missing-web-package",
+            workspaceMode: false,
+            frontendPort: 0,
+            backendPort: 0,
+            host,
+            externalUrl,
+          },
+          silentLogger,
         ),
-      ).rejects.toMatchObject({
-        _tag: "WebValidationError",
-        field: "externalUrl",
-        message: expect.stringContaining(message),
-      });
-      expect(discover).not.toHaveBeenCalled();
-      expect(serve).not.toHaveBeenCalled();
-    } finally {
-      discover.mockRestore();
-      serve.mockRestore();
-    }
-  },
-);
+      ),
+    ).rejects.toMatchObject({
+      _tag: "WebValidationError",
+      field: "externalUrl",
+      message: expect.stringContaining(message),
+    });
+    expect(serve).not.toHaveBeenCalled();
+  } finally {
+    serve.mockRestore();
+  }
+});
 
 test.each([false, true])(
   "rejects invalid settings before starting services in workspace mode %s",

@@ -68,10 +68,10 @@ const createHarness = () => {
 const taskFrames = (socket: FakeChannelSocket): TaskEventStreamFrame[] =>
   socket.ofType("task_frame").map(({ header }) => header.frame);
 
-/** Reads and acknowledges frames until the client applied `last`, as a client does. */
 /** The host stream delivers frames in a microtask. */
 const delivered = () => new Promise<void>((resolve) => queueMicrotask(resolve));
 
+/** Reads and acknowledges frames until the client applied `last`, as a client does. */
 const drainTo = async (socket: FakeChannelSocket, subscriptionId: string, last: number) => {
   const applied: TaskEventStreamFrame[] = [];
   let read = 0;

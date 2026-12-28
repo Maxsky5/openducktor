@@ -9,6 +9,7 @@
       --film-muted: #5a6478;
       --film-brand: #5100ff;
       --film-brand-soft: #7c4dff;
+      --film-gradient: linear-gradient(100deg, #7c4dff 0%, #5100ff 45%, #2aa8ff 100%);
       --film-card: rgb(255 255 255 / 0.72);
       --film-card-line: rgb(20 26 43 / 0.08);
       position: absolute;
@@ -24,6 +25,7 @@
       --film-muted: #a3adc2;
       --film-brand: #a28aff;
       --film-brand-soft: #8b6dff;
+      --film-gradient: linear-gradient(100deg, #b9a6ff 0%, #8b6dff 45%, #5cc8ff 100%);
       --film-card: rgb(17 20 34 / 0.7);
       --film-card-line: rgb(255 255 255 / 0.08);
     }

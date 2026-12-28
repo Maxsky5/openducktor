@@ -140,7 +140,6 @@ const contentTypeForPath = (filePath: string): string => {
     case ".mjs":
       return "text/javascript; charset=utf-8";
     case ".json":
-      return "application/json; charset=utf-8";
     case ".map":
       return "application/json; charset=utf-8";
     case ".svg":

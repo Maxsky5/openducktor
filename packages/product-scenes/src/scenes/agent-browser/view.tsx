@@ -1,12 +1,12 @@
 // The Builder checks its work in its own browser tab. It calls odt_browser_open, and a new agent
 // tab with the Agent badge opens at the end of the right panel and becomes the selected tab. Then
-// it reads the page with odt_browser_snapshot, types a query in the search field and presses
-// Enter, clicks the Travel notebook, and takes a screenshot. Each call shows as a Browser card in
-// the chat, and a sky ring pulses on the page where the agent types or clicks. Sources:
-// agent-chat-browser-tool.tsx, browser-tool-summary.ts, browser-agent-marker.tsx, and
-// browser-toolbar.tsx in packages/frontend/src, and docs/browser-tabs.md. The markup holds the
-// last frame. A phone stage shows one panel at a time, so the visitor opens the panel to watch the
-// agent, then goes back to the chat for its answer.
+// it reads the page with odt_browser_snapshot, types a query in the search field and presses Enter,
+// clicks the Travel notebook, and takes a screenshot. Each call shows as a Browser card in the
+// chat, and a sky ring pulses on the page where the agent types or clicks. Sources:
+// agent-chat-browser-tool.tsx, browser-tool-summary.ts, and browser-toolbar.tsx in
+// packages/frontend/src, browser-page-scripts.ts in packages/host/src, and docs/browser-tabs.md.
+// The markup holds the last frame. A phone stage shows one panel at a time, so the visitor opens
+// the panel to watch the agent, then goes back to the chat for its answer.
 import type { ReactElement } from "react";
 import { SceneFrame, type SceneViewProps } from "../../frame/SceneFrame";
 import { BrowserSession } from "../../replicas/browser/BrowserSession";

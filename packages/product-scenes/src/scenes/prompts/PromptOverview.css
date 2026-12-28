@@ -1,6 +1,6 @@
 @layer views {
   :where(.stage) {
-    /* The prompt overview of settings-prompt-overview.tsx: gap-4 p-4. */
+    /* The prompt overview of settings-prompt-home.tsx: gap-4 p-4. */
     .po {
       display: flex;
       flex: 1 1 0;

@@ -3,7 +3,8 @@
 // its caption, and holds its result.
 import { must } from "../../motion/dom";
 import type { Framed, Framing, Shot } from "../engine/camera";
-import type { Film, SetRun } from "../engine/film";
+import type { Film } from "../engine/film";
+import type { SetRun } from "../engine/run";
 
 /** The framing of a part next to the captions, in the right part of the frame. */
 export const BESIDE: Framing = { margin: 70, offsetX: 440, maxZoom: 2.1 };
@@ -34,7 +35,7 @@ export function partOf(film: Film, name: string, selector?: string): () => HTMLE
 export function unionShot(
   film: Film,
   finds: readonly (() => HTMLElement)[],
-  framing: Framing = BESIDE,
+  framing: Framing,
 ): () => Framed {
   return () => {
     const boxes = finds.map((find) => film.camera.boxOf(find()));
@@ -50,11 +51,7 @@ export function unionShot(
 }
 
 /** The shot that frames the part that `find` returns. */
-export function shotOf(
-  film: Film,
-  find: () => HTMLElement,
-  framing: Framing = BESIDE,
-): () => Framed {
+export function shotOf(film: Film, find: () => HTMLElement, framing: Framing): () => Framed {
   return () => film.camera.frame(film.camera.boxOf(find()), framing);
 }
 
@@ -66,12 +63,9 @@ export type Beat = {
   caption: string;
   /** The mark of the scene that happens `lead` seconds after the camera arrives. */
   mark: string;
-  lead?: number;
-  /** The part of the set that the camera frames first, and how. */
-  part?: string;
-  /** The shot of the camera on the set, in place of `part`. */
-  shot?: () => Shot;
-  framing?: Framing;
+  lead: number;
+  /** The first shot of the camera on the set. */
+  shot: () => Shot;
   /** The result of the beat: the beat ends `hold` seconds after this mark of the scene. */
   result: { mark: string; hold: number };
   /** Seconds of the camera travel to the set. */
@@ -101,10 +95,9 @@ export type BeatRun = {
  */
 export function playBeat(film: Film, beat: Beat, at: number): BeatRun {
   const arrived = at + beat.travel;
-  const run = film.play(beat.set, beat.mark, arrived + (beat.lead ?? 0));
+  const run = film.play(beat.set, beat.mark, arrived + beat.lead);
   film.light(beat.set, at, arrived);
-  const shot = beat.shot ?? shotOf(film, partOf(film, beat.set, beat.part), beat.framing);
-  film.camera.move(shot, at, beat.travel, TRAVEL_EASE);
+  film.camera.move(beat.shot, at, beat.travel, TRAVEL_EASE);
   // The caption shows while the camera travels, and at once on a beat with no travel.
   film.captions.show(beat.caption, at + Math.min(0.45, beat.travel / 2));
   const hideCaption = (): number => {

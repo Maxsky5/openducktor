@@ -33,13 +33,7 @@ export function FilmFrame({
   overlay,
 }: FilmFrameProps): ReactElement {
   return (
-    <div
-      className="film-root"
-      data-film={name}
-      {...sceneThemeAttributes(theme)}
-      role="img"
-      aria-label={alt}
-    >
+    <div data-film={name} {...sceneThemeAttributes(theme)} role="img" aria-label={alt}>
       <div className="stage film-stage" style={size}>
         <div className="film" data-motion="paused">
           <div className="film-backdrop">

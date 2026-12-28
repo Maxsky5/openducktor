@@ -67,6 +67,19 @@
       height: calc(17 * var(--u));
       color: var(--m-secondary);
     }
+    .mob-menu-item[data-destructive],
+    .mob-menu-item[data-destructive] .lucide {
+      color: var(--rose-700);
+    }
+    :where([data-theme="dark"]) & .mob-menu-item[data-destructive],
+    :where([data-theme="dark"]) & .mob-menu-item[data-destructive] .lucide {
+      color: var(--rose-300);
+    }
+    .mob-menu-divider {
+      height: calc(1 * var(--u));
+      margin: calc(4 * var(--u));
+      background: var(--m-separator);
+    }
     .mob-menu-item-text {
       display: flex;
       flex: 1;

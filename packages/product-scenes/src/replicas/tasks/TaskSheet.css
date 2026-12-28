@@ -1,6 +1,6 @@
 @layer replica {
   :where(.stage) {
-    /* The sheet and its overlay cover the window: bg-black/45 with backdrop-blur-sm. */
+    /* The sheet and its overlay cover the window: bg-scrim with backdrop-blur-sm. */
     .ts-layer {
       position: absolute;
       inset: 0;

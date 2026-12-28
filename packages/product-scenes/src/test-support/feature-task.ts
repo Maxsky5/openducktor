@@ -1,9 +1,14 @@
-// The task card of the product in Human Review that the tests of the approval scenes give to the
-// rules of the app.
+// The task card of the product that the tests of the task and approval scenes give to the rules of
+// the app.
 import { importProduct } from "./product-source";
 
 /** The workflow of a task card, as the tests read it. */
-export type TaskWorkflow = { createsPullRequest: (role: string) => boolean };
+export type TaskWorkflow = {
+  createsPullRequest: (role: string) => boolean;
+  definition: {
+    states: { id: string; label: string; title?: string; shortLabel?: string; tone?: string }[];
+  };
+};
 /** A task card of the product, with the fields that the tests read. */
 export type TaskCard = { id: string; taskWorkflow: TaskWorkflow };
 type ArtifactState = { present: boolean; verdict?: string };
@@ -19,8 +24,8 @@ const workflowSupport = await importProduct<{
   emptyArtifactSummary: () => Record<string, ArtifactState>;
 }>("packages/workflows/test-support/index.ts");
 
-/** The feature task `id` in Human Review, with each artifact and an approved QA report. */
-export function reviewTask(id: string): TaskCard {
+/** The feature task `id` in `status`, with each artifact and an approved QA report. */
+export function featureTask(id: string, status: string): TaskCard {
   const artifacts: Record<string, ArtifactState> = {};
   for (const code of Object.keys(workflowSupport.emptyArtifactSummary())) {
     artifacts[code] =
@@ -29,7 +34,7 @@ export function reviewTask(id: string): TaskCard {
   return workflowSupport.createTaskCardFixture({
     id,
     issueType: "feature",
-    status: "human_review",
+    status,
     artifactSummary: artifacts,
   });
 }

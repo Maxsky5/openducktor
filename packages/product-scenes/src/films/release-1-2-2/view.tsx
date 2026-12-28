@@ -17,11 +17,12 @@ import { KeyCast } from "../frame/KeyCast";
 import { FilmFrame } from "../frame/FilmFrame";
 import { FilmSet } from "../frame/FilmSet";
 import { IntroCard, OutroCard } from "../frame/Titles";
+import { FILMS } from "../registry";
 import type { FilmViewProps } from "../views";
 import { keyPlatform } from "../../replicas/keys";
 import { CAPTIONS, CHAPTERS, INTRO_LINE, KEY_CHORDS, OUTRO, RELEASE } from "./captions";
 
-export const FRAME = { width: 1920, height: 1080 } as const;
+export const FRAME = FILMS["release-1-2-2"].size;
 
 /**
  * The place of each set in the world, in world pixels: the top left corner of its scene. The sets

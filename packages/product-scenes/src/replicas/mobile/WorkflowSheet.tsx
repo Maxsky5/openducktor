@@ -55,7 +55,7 @@ export function WorkflowSheet({
   return (
     <MobileScreen id={id} over hidden={hidden} className={classes("mob-fsheet", className)}>
       <header className="mob-fsheet-head">
-        <strong data-sheet-title="">{title}</strong>
+        <strong>{title}</strong>
         <span className="mob-fsheet-close">
           <X />
         </span>

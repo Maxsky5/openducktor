@@ -6,32 +6,11 @@ import { START_SHEET_TEXT } from "./replicas/mobile/StartSessionSheet";
 import { SQUASH_HINT } from "./sample/mobile-review";
 import { BRANCH, DONE, REMOTE_BRANCH } from "./scenes/mobile-approve/sample";
 import { CARDS } from "./scenes/mobile-start-builder/sample";
+import { featureTask, type TaskCard } from "./test-support/feature-task";
 import { importProduct, readProduct } from "./test-support/product-source";
 
-type TaskCard = {
-  id: string;
-  availableActions: string[];
-  taskWorkflow: {
-    definition: {
-      states: { id: string; label: string; title?: string; shortLabel?: string; tone?: string }[];
-    };
-  };
-};
-type ArtifactState = { present: boolean; verdict?: string };
-type TaskOverrides = {
-  id: string;
-  issueType: string;
-  status: string;
-  artifactSummary: Record<string, ArtifactState>;
-};
-type TaskFixture = (overrides: TaskOverrides) => TaskCard;
 type PublishTarget = { branch: string; remote: string };
 
-// SAFETY: the test support of the workflows exports these fixtures.
-const workflowSupport = await importProduct<{
-  createTaskCardFixture: TaskFixture;
-  emptyArtifactSummary: () => Record<string, { present: boolean }>;
-}>("packages/workflows/test-support/index.ts");
 // SAFETY: the workflows package exports the action labels.
 const workflows = await importProduct<{
   taskActionLabel: (action: string, task: TaskCard) => string;
@@ -40,13 +19,9 @@ const workflows = await importProduct<{
 const { taskActionTone } = await importProduct<{
   taskActionTone: (action: string, task: TaskCard) => string;
 }>("packages/frontend-core/src/tasks/board/task-action-presentation.ts");
-// SAFETY: session-start-modal-text.ts exports these functions.
+// SAFETY: session-start-modal-text.ts exports the title function.
 const start = await importProduct<{
   buildSessionStartModalTitle: (role: string, workflow: TaskCard["taskWorkflow"]) => string;
-  buildSessionStartModalDescription: (args: {
-    launchActionId: string;
-    taskWorkflow: TaskCard["taskWorkflow"];
-  }) => string;
 }>("packages/frontend-core/src/sessions/start/session-start-modal-text.ts");
 // SAFETY: task-approval-copy.ts exports these values.
 const approval = await importProduct<{
@@ -68,25 +43,9 @@ const { canonicalTargetBranch } = await importProduct<{
   canonicalTargetBranch: (target: PublishTarget) => string;
 }>("packages/frontend-core/src/lib/target-branch.ts");
 
-/** A task of the built-in workflow in `status` whose spec, plan, and QA report are present. */
-const taskIn = (status: string): TaskCard => {
-  const artifacts: Record<string, ArtifactState> = {};
-  for (const code of Object.keys(workflowSupport.emptyArtifactSummary())) {
-    const state: ArtifactState = { present: true };
-    if (code === "qaReport") state.verdict = "approved";
-    artifacts[code] = state;
-  }
-  return workflowSupport.createTaskCardFixture({
-    id: "fieldnotes-k3x9",
-    issueType: "feature",
-    status,
-    artifactSummary: artifacts,
-  });
-};
-
 describe("the task screens of the mobile app copied in the replicas", () => {
   test("the lane switcher shows the states of the built-in workflow in board order", () => {
-    const { states } = taskIn("open").taskWorkflow.definition;
+    const { states } = featureTask("fieldnotes-k3x9", "open").taskWorkflow.definition;
     const lanes = states.map((state) => ({
       id: state.id,
       title: state.title ?? state.label,
@@ -99,17 +58,17 @@ describe("the task screens of the mobile app copied in the replicas", () => {
   });
 
   test("the Ready for Dev cards offer Start Builder as the violet next step", () => {
-    const task = taskIn("ready_for_dev");
+    const task = featureTask("fieldnotes-k3x9", "ready_for_dev");
     expect(workflows.taskActionLabel("build_start", task)).toBe("Start Builder");
     expect(taskActionTone("build_start", task)).toBe("prominent");
     for (const card of CARDS.ready_for_dev) expect(card.start.appearance).toBe("filled");
-    const backlog = taskIn("open");
+    const backlog = featureTask("fieldnotes-k3x9", "open");
     expect(workflows.taskActionLabel("set_spec", backlog)).toBe(CARDS.open[0].start.label);
     expect(taskActionTone("set_spec", backlog)).toBe("neutral");
   });
 
   test("the start sheet of the Builder has the title of the app", () => {
-    const { taskWorkflow } = taskIn("ready_for_dev");
+    const { taskWorkflow } = featureTask("fieldnotes-k3x9", "ready_for_dev");
     expect(start.buildSessionStartModalTitle("build", taskWorkflow)).toBe("Start Builder session");
   });
 
