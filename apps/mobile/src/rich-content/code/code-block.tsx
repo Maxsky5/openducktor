@@ -13,6 +13,8 @@ import { ONE_THEME_COLORS } from "./one-theme";
 
 export type CodeBlockProps = {
   code: string;
+  /** The text that the copy button copies, when `code` is only a part of it. */
+  fullCode?: string | undefined;
   /** A fence info string or language name. An unknown language shows plain text. */
   language?: string | null | undefined;
   showLineNumbers?: boolean | undefined;
@@ -39,6 +41,7 @@ export type CodeBlockProps = {
  */
 export const CodeBlock = memo(function CodeBlock({
   code,
+  fullCode = code,
   language,
   showLineNumbers = false,
   firstLineNumber = 1,
@@ -47,8 +50,6 @@ export const CodeBlock = memo(function CodeBlock({
   streaming = false,
   variant = "document",
 }: CodeBlockProps): ReactElement {
-  const theme = useAppTheme();
-  const { copyText } = useClipboardCopy();
   const highlighted = useMemo(
     () => (plain ? null : highlightOneLines(code, language)),
     [code, language, plain],
@@ -75,9 +76,6 @@ export const CodeBlock = memo(function CodeBlock({
         : null,
     [code, plain, showLineNumbers, streaming],
   );
-  const copy = useCallback(() => {
-    void copyText(code, { copied: "Code copied", failed: "Could not copy code" });
-  }, [code, copyText]);
   const syntax = lines !== null;
   const compact = variant === "compact";
   // A transcript renders many code blocks, so a block picks plain style entries instead of
@@ -94,22 +92,7 @@ export const CodeBlock = memo(function CodeBlock({
   return (
     <View style={styles.block}>
       {copyable ? (
-        <View style={styles.header}>
-          <Text style={styles.language} numberOfLines={1}>
-            {highlighted?.language ?? language ?? ""}
-          </Text>
-          <Touchable
-            feedback="opacity"
-            radius={theme.radius.md}
-            onPress={copy}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Copy code"
-            style={styles.copy}
-          >
-            <Icon name="copy" size={14} colorValue={theme.desktop.mutedForeground} />
-          </Touchable>
-        </View>
+        <CodeHeader code={fullCode} language={highlighted?.language ?? language} />
       ) : null}
       <View style={styles.body}>
         {lineNumbers === null ? null : (
@@ -160,6 +143,36 @@ export const CodeBlock = memo(function CodeBlock({
     </View>
   );
 });
+
+/** The bar above a code view: the language and a button that copies `code`. */
+export function CodeHeader({
+  code,
+  language,
+}: Pick<CodeBlockProps, "code" | "language">): ReactElement {
+  const theme = useAppTheme();
+  const { copyText } = useClipboardCopy();
+  const copy = useCallback(() => {
+    void copyText(code, { copied: "Code copied", failed: "Could not copy code" });
+  }, [code, copyText]);
+  return (
+    <View style={styles.header}>
+      <Text style={styles.language} numberOfLines={1}>
+        {language ?? ""}
+      </Text>
+      <Touchable
+        feedback="opacity"
+        radius={theme.radius.md}
+        onPress={copy}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Copy code"
+        style={styles.copy}
+      >
+        <Icon name="copy" size={14} colorValue={theme.desktop.mutedForeground} />
+      </Touchable>
+    </View>
+  );
+}
 
 const PlainCodeSection = memo(function PlainCodeSection({
   text,

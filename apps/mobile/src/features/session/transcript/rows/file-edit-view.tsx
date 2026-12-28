@@ -15,7 +15,6 @@ import { memo, type ReactElement, useCallback, useLayoutEffect, useMemo } from "
 import { Text as NativeText, ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { CodeBlock } from "@/rich-content/code/code-block";
-import { languageForFilePath } from "@/rich-content/code/highlight";
 import type { DiffRow } from "@/rich-content/diff/diff-row-model";
 import { DiffRowView } from "@/rich-content/diff/diff-rows";
 import { useInViewport } from "@/rich-content/viewport/use-in-viewport";
@@ -26,10 +25,10 @@ import { Icon, type IconName } from "@/ui/icon";
 import { LoaderSpinner } from "@/ui/loader-spinner";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
-import { inlineDiffPreview, previewLines, truncateForDisplay } from "../transcript-text";
+import { inlineDiffPreview } from "../transcript-text";
 import { useTranscriptRows } from "../transcript-rows-context";
 import { useDisclosure } from "./disclosure";
-import { fileEditBody } from "./file-edit-body";
+import { fileEditBody, newFileView } from "./file-edit-body";
 import { DisclosureMarker } from "./row-parts";
 
 const STATUS_LABELS = {
@@ -366,27 +365,29 @@ function ContentPreview({
   filePath: string;
 }): ReactElement {
   const { openFullView } = useTranscriptRows();
-  const shown = useMemo(() => truncateForDisplay(content).text, [content]);
-  const { preview, hiddenLines } = useMemo(() => previewLines(shown), [shown]);
-  const language = languageForFilePath(filePath);
-  const openFull = useCallback(
-    () => openFullView({ kind: "content", title: filePath, code: shown, language }),
-    [filePath, language, openFullView, shown],
+  const { preview, hiddenLines, complete, fullView } = useMemo(
+    () => newFileView(filePath, content),
+    [content, filePath],
   );
+  const openFull = useCallback(() => openFullView(fullView), [fullView, openFullView]);
   return (
     <View>
-      <CodeBlock code={preview} language={language} />
-      {hiddenLines > 0 ? (
+      <CodeBlock code={preview} fullCode={content} language={fullView.language} />
+      {complete ? null : (
         <View style={styles.more}>
           <Button
             label="Show All Lines"
-            accessibilityHint={`Opens the whole file. ${hiddenLines.toLocaleString("en-US")} lines are not shown here.`}
+            accessibilityHint={
+              hiddenLines > 0
+                ? `Opens the whole file. ${hiddenLines.toLocaleString("en-US")} lines are not shown here.`
+                : "Opens the whole file. The end of the text is not shown here."
+            }
             size="sm"
             variant="plain"
             onPress={openFull}
           />
         </View>
-      ) : null}
+      )}
     </View>
   );
 }

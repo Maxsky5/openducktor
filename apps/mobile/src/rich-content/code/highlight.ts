@@ -5,7 +5,8 @@
  *
  * `highlightLines` highlights in chunks of `HIGHLIGHT_CHUNK_LINES` lines, only when a caller asks
  * for a line of that chunk. A virtualized file view then highlights only the rows it shows. A token
- * that crosses a chunk edge, such as a long block comment, can lose its color at that edge.
+ * that crosses a chunk edge, such as a long block comment, can lose its color at that edge. A line
+ * over `MAX_HIGHLIGHT_LINE_LENGTH` shows plain text.
  */
 import { refractor } from "refractor/core";
 import bash from "refractor/bash";
@@ -151,6 +152,12 @@ export type HighlightedCode = HighlightedLines<HighlightTone>;
 export type OneHighlightedCode = HighlightedLines<OneTone>;
 
 export const HIGHLIGHT_CHUNK_LINES = 200;
+/**
+ * The longest line that gets highlight colors, as the `tokenizeMaxLineLength` of the desktop file
+ * view. Each token is a nested text, and thousands of them in one line, as in a minified file,
+ * stop the app for many seconds.
+ */
+export const MAX_HIGHLIGHT_LINE_LENGTH = 1_000;
 const MAX_CACHED_CODE = 64;
 const MAX_CACHED_CHUNKS = 48;
 const EMPTY_LINE: readonly never[] = [];
@@ -226,6 +233,8 @@ const toneOf = <Tone extends string>(
   return inherited;
 };
 
+const isTooLong = (line: string): boolean => line.length > MAX_HIGHLIGHT_LINE_LENGTH;
+
 /** Splits highlighted code into exactly `lineCount` token lines. */
 const tokenizeLines = <Tone extends string>(
   code: string,
@@ -274,7 +283,15 @@ const createHighlightedCode = <Tone extends string>(
     const lines =
       language === null
         ? chunkTexts.map(plainLine)
-        : tokenizeLines(chunkTexts.join("\n"), language, chunkTexts.length, scheme);
+        : tokenizeLines(
+            chunkTexts.map((text) => (isTooLong(text) ? "" : text)).join("\n"),
+            language,
+            chunkTexts.length,
+            scheme,
+          ).map((line, index) => {
+            const text = chunkTexts[index] ?? "";
+            return isTooLong(text) ? plainLine(text) : line;
+          });
     chunks.set(chunkIndex, lines);
     return lines;
   };

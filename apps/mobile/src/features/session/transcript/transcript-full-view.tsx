@@ -1,10 +1,9 @@
 import { type ListRenderItem } from "@shopify/flash-list";
 import { FlashList } from "@/ui/flash-list";
 import type { ReactElement } from "react";
-import { ScrollView } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { CodeLines } from "@/features/files/file-viewer";
 import { InPlaceSheet } from "@/ui/in-place-sheet";
-import { CodeBlock } from "@/rich-content/code/code-block";
+import { CodeHeader } from "@/rich-content/code/code-block";
 import type { DiffRow } from "@/rich-content/diff/diff-row-model";
 import { diffRowType } from "@/rich-content/diff/diff-row-model";
 import { DiffRowView } from "@/rich-content/diff/diff-rows";
@@ -33,9 +32,10 @@ export function TranscriptFullViewSheet({
           getItemType={diffRowType}
         />
       ) : (
-        <ScrollView contentContainerStyle={styles.content}>
-          <CodeBlock code={view.code} language={view.language} showLineNumbers />
-        </ScrollView>
+        <>
+          <CodeHeader code={view.code} language={view.language} />
+          <CodeLines path={view.title} contents={view.code} />
+        </>
       )}
     </InPlaceSheet>
   );
@@ -43,7 +43,3 @@ export function TranscriptFullViewSheet({
 
 const renderDiffRow: ListRenderItem<DiffRow> = ({ item }) => <DiffRowView row={item} />;
 const diffRowKey = (row: DiffRow): string => row.key;
-
-const styles = StyleSheet.create((theme) => ({
-  content: { padding: theme.layout.screenPadding },
-}));
