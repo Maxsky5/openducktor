@@ -1,4 +1,4 @@
-import { createContext, use } from "react";
+import { use } from "react";
 import { useAgentSessionReadModelStateContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { Button } from "@/components/ui/button";
 import { toAgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
@@ -10,10 +10,10 @@ import type { ChatFileLinkOwner } from "@/components/features/agents/agent-chat/
 import { useAgentStudioOrchestrationController } from "../use-agent-studio-orchestration-controller";
 import { useAgentStudioSelectionController } from "../use-agent-studio-selection-controller";
 import { toAgentStudioSessionSelection } from "./agent-studio-selection-state";
-
-export type TaskSideChatController = Parameters<typeof useAgentStudioOrchestrationController>[0];
-
-export const TaskSideChatControllerContext = createContext<TaskSideChatController | null>(null);
+import {
+  TaskSideChatControllerContext,
+  type TaskSideChatController,
+} from "./task-side-chat-controller-context";
 
 type Props = {
   row: SideChatRow;

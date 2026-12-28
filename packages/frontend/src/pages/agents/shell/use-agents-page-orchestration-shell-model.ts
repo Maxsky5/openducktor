@@ -1,5 +1,6 @@
 import { createElement, type ReactElement } from "react";
-import { TaskSideChat, type TaskSideChatController } from "./task-side-chat";
+import { TaskSideChat } from "./task-side-chat";
+import type { TaskSideChatController } from "./task-side-chat-controller-context";
 import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
 import type { ChatFileLinkOwner } from "@/components/features/agents/agent-chat/agent-chat-file-link-context";
 import { useAgentMessageSendPolicy } from "@openducktor/frontend-core/sessions/send/use-agent-message-send-policy";

@@ -1,8 +1,7 @@
 import * as PopoverPrimitive from "@radix-ui/react-popover";
-import { createContext, type ComponentProps, type ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
+import { PopoverMountedContext } from "./popover-mounted-context";
 import { useOverlayOpenState } from "./use-overlay-open-state";
-
-export const PopoverMountedContext = createContext(true);
 
 export function Popover({
   open,

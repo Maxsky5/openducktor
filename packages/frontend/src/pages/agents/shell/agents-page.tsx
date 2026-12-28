@@ -3,7 +3,7 @@ import { ChildSurfaceContext } from "@/features/session-panels/session-child-tab
 
 import { memo, type ReactElement, useMemo } from "react";
 import { AgentsPageLayout } from "./agents-page-layout";
-import { TaskSideChatControllerContext } from "./task-side-chat";
+import { TaskSideChatControllerContext } from "./task-side-chat-controller-context";
 import { useAgentsPageShellModel } from "./use-agents-page-shell-model";
 
 export const AgentsPage = memo(function AgentsPage(): ReactElement {
