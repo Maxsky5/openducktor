@@ -200,6 +200,26 @@ describe("useTaskDocumentEditorState", () => {
     await restored.unmount();
   });
 
+  test("keeps the saved base version of text that joins a save in one render", async () => {
+    const retainedDrafts = new Map<string, RetainedTaskDocument>();
+    const harness = createHookHarness(createBaseProps({ retainedDrafts }));
+    await harness.mount();
+    await harness.waitFor((state) => state.documents.spec!.loaded);
+    await harness.run((state) => {
+      state.applySaved("spec", "# Saved", "2026-02-21T10:00:00Z");
+      state.updateDraft("spec", "# Saved, and more");
+    });
+
+    expect([...retainedDrafts.values()]).toEqual([
+      {
+        draftMarkdown: "# Saved, and more",
+        serverMarkdown: "# Saved",
+        updatedAt: "2026-02-21T10:00:00Z",
+      },
+    ]);
+    await harness.unmount();
+  });
+
   test("captures loader failure and clears loading", async () => {
     const harness = createHookHarness(
       createBaseProps({

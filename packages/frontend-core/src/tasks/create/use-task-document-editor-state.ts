@@ -258,7 +258,21 @@ export function useTaskDocumentEditorState({
 
   useLayoutEffect(() => {
     documentsRef.current = currentState.documents;
-  }, [currentState.documents]);
+    // An edit that joins a load or a save result in one render gets the base version of that result.
+    if (editorContext.open && editorContext.workspaceId !== null && editorContext.taskId !== null) {
+      for (const [code, document] of Object.entries(currentState.documents)) {
+        const key = taskEditorDraftKey(editorContext.workspaceId, editorContext.taskId, code);
+        if (document.draftMarkdown === document.serverMarkdown)
+          editorContext.retainedDrafts?.delete(key);
+        else
+          editorContext.retainedDrafts?.set(key, {
+            draftMarkdown: document.draftMarkdown,
+            serverMarkdown: document.serverMarkdown,
+            updatedAt: document.updatedAt,
+          });
+      }
+    }
+  }, [currentState.documents, editorContext]);
 
   const loadSection = useCallback(
     (section: TaskDocumentSection, force = false): Promise<void> => {

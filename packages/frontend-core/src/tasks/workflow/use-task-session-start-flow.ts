@@ -279,10 +279,19 @@ export function useTaskSessionStartFlow({
         sessions.filter((session) => session.taskId === taskId).map(toKanbanTaskSession),
         role,
       );
-      if (sessionToOpen) openStartedSession({ taskId, role }, sessionToOpen);
-      else openAgents(taskId, role);
+      if (!sessionToOpen) {
+        openAgents(taskId, role);
+        return;
+      }
+      if (!tasks.some((task) => task.id === taskId)) {
+        feedback.show("error", "Could not open session", {
+          description: "The task workflow is not available. Reload the task.",
+        });
+        return;
+      }
+      openStartedSession({ taskId, role }, sessionToOpen);
     },
-    [activeWorkspaceId, feedback, openTaskView, openAgents, openStartedSession, sessions],
+    [activeWorkspaceId, feedback, openTaskView, openAgents, openStartedSession, sessions, tasks],
   );
 
   const onHumanFeedback = useCallback(
