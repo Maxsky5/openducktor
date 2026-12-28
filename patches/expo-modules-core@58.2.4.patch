@@ -1,0 +1,14 @@
+diff --git a/ExpoModulesWorkletsAdapter.podspec b/ExpoModulesWorkletsAdapter.podspec
+--- a/ExpoModulesWorkletsAdapter.podspec
++++ b/ExpoModulesWorkletsAdapter.podspec
+@@ -42,3 +42,4 @@
+   s.dependency 'ExpoModulesCore'
+   s.dependency 'ExpoModulesWorklets'
+   s.dependency 'RNWorklets'
++  s.compiler_flags = '-DWORKLETS_STABLE_API_TARGET=\"0.14.0\"'
+diff --git a/android/cmake/worklets.cmake b/android/cmake/worklets.cmake
+--- a/android/cmake/worklets.cmake
++++ b/android/cmake/worklets.cmake
+@@ -15,1 +15,2 @@
+ use_expo_common(expo-modules-worklets)
++target_compile_definitions(expo-modules-worklets PRIVATE "WORKLETS_STABLE_API_TARGET=\"0.14.0\"")

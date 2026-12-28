@@ -10,7 +10,7 @@
     "test": "bun test --only-failures --timeout 1000"
   },
   "dependencies": {
-    "@noble/hashes": "^2.5.0",
+    "@noble/hashes": "^2.5.1",
     "@openducktor/contracts": "workspace:*",
     "@openducktor/core": "workspace:*",
     "@openducktor/path-support": "workspace:*",

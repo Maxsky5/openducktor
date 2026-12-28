@@ -83,14 +83,15 @@ test("a result on the current page moves focus to its section", async ({ page })
 test("a result in a closed accordion on the current page opens it", async ({ page }) => {
   await page.goto("/tasks-and-workflows/");
   const header = page.locator("#remove-worktree");
-  await expect(header).toHaveAttribute("data-state", "closed");
+  const trigger = header.locator("button[aria-expanded]");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
   await openSearch(page);
   await page.getByRole("combobox", { name: "Search" }).fill("Remove Worktree");
   const result = page.getByRole("option").filter({ hasText: "Remove Worktree" }).first();
   await expect(result).toBeVisible();
   await result.click();
   await expect(page).toHaveURL("/tasks-and-workflows/#remove-worktree");
-  await expect(header).toHaveAttribute("data-state", "open");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
   await expect(header).toBeFocused();
   await expect(header).toBeInViewport();
 });

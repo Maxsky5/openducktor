@@ -108,10 +108,13 @@ test("after Back between sections of a page, the next page still gets focus", as
   await expect(page.locator("#docs-title")).toBeFocused();
 });
 
-test("a link to a closed accordion on the same page opens it", async ({ page }) => {
-  await page.goto("/troubleshooting/");
+test("a section link opens its accordion and closes the previous one", async ({ page }) => {
+  await page.goto("/troubleshooting/#path-issue");
+  const previous = page.locator("#path-issue button[aria-expanded]");
+  await expect(previous).toHaveAttribute("aria-expanded", "true");
   const header = page.locator("#git-issue");
-  await expect(header).toHaveAttribute("data-state", "closed");
+  const trigger = header.locator("button[aria-expanded]");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
   await page.evaluate(() => {
     const link = document.createElement("a");
     link.href = "#git-issue";
@@ -120,7 +123,8 @@ test("a link to a closed accordion on the same page opens it", async ({ page }) 
     link.remove();
   });
   await expect(page).toHaveURL("/troubleshooting/#git-issue");
-  await expect(header).toHaveAttribute("data-state", "open");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(previous).toHaveAttribute("aria-expanded", "false");
   await expect(header).toBeFocused();
   await expect(header).toBeInViewport();
 });

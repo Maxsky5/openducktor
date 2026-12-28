@@ -1,7 +1,7 @@
 "use client";
-import { useSearchContext } from "fumadocs-ui/contexts/search";
+import { type SharedProps, useSearchContext } from "fumadocs-ui/contexts/search";
 import { RootProvider } from "fumadocs-ui/provider/next";
-import { lazy, type ReactNode, useEffect } from "react";
+import { lazy, type ReactNode, useEffect, useState } from "react";
 import { AppearanceProvider } from "./appearance";
 import { IntentLink } from "./intent-link";
 import { SEARCH_TAP } from "./search-tap";
@@ -25,7 +25,13 @@ function loadSearchDialog(): Promise<SearchDialogModule> {
 }
 
 /** The search dialog loads when the reader opens search for the first time. */
-const DocsSearchDialog = lazy(loadSearchDialog);
+const LazySearchDialog = lazy(loadSearchDialog);
+
+function DocsSearchDialog(props: SharedProps) {
+  const [opened, setOpened] = useState(false);
+  if (props.open && !opened) setOpened(true);
+  return opened ? <LazySearchDialog {...props} /> : null;
+}
 
 /** The search buttons of the header and the navigation. */
 const SEARCH_BUTTON = "[data-search], [data-search-full]";
@@ -77,7 +83,7 @@ export function Provider({ children }: { children: ReactNode }) {
     <AppearanceProvider>
       <RootProvider
         theme={{ enabled: false }}
-        search={{ SearchDialog: DocsSearchDialog, preload: false }}
+        search={{ SearchDialog: DocsSearchDialog }}
         components={{ Link: IntentLink }}
       >
         <HydrationSignal />

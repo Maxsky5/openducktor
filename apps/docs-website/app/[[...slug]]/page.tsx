@@ -14,10 +14,10 @@ export const dynamicParams = false;
 export default async function Page({ params }: PageProps) {
   const page = source.getPage((await params).slug);
   if (!page) notFound();
-  const Content = page.data.body;
+  const { body: Content, toc } = await page.data.load();
   return (
     <DocsPage
-      toc={page.data.toc}
+      toc={toc}
       full={page.data.full}
       tableOfContent={{ style: "clerk" }}
       // The Overview ends with its own start cards, which replace the next page link.

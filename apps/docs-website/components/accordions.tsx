@@ -8,7 +8,7 @@ import { onOpenSection, sectionId } from "@/lib/focus";
 
 type AccordionsProps = Omit<
   ComponentProps<typeof FumadocsAccordions>,
-  "type" | "value" | "defaultValue" | "onValueChange"
+  "multiple" | "value" | "defaultValue" | "onValueChange"
 >;
 
 /**
@@ -18,14 +18,14 @@ type AccordionsProps = Omit<
  */
 export function Accordions(props: AccordionsProps) {
   const root = useRef<HTMLDivElement>(null);
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState<unknown[]>([]);
 
   useEffect(() => {
     /** Opens the item of the header `id` when this group holds it. */
     const open = (id: string | null): boolean => {
       const header = id ? document.getElementById(id) : null;
       if (!header || !root.current?.contains(header)) return false;
-      setValue(header.id);
+      setValue([header.id]);
       return true;
     };
     open(sectionId(window.location.hash));
@@ -42,15 +42,7 @@ export function Accordions(props: AccordionsProps) {
     });
   }, []);
 
-  return (
-    <FumadocsAccordions
-      ref={root}
-      type="single"
-      value={value}
-      onValueChange={setValue}
-      {...props}
-    />
-  );
+  return <FumadocsAccordions ref={root} value={value} onValueChange={setValue} {...props} />;
 }
 
 /** An accordion item. An item with an `id` has the id as its value, so a link to it opens it. */

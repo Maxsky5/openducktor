@@ -37,25 +37,16 @@ export default function DocsSearchDialog(props: SharedProps) {
   const loading = search.isLoading && !search.data;
   const failed = search.error !== undefined && !search.isLoading;
   const input = useRef<HTMLInputElement>(null);
-  const opener = useRef<Element | null>(null);
   const opened = useRef<string | null>(null);
 
   const onSelect = (item: SearchItemType) => {
     opened.current = "url" in item ? item.url : null;
   };
-  const onOpenAutoFocus = () => {
-    opener.current = document.activeElement;
+  const finalFocus = () => {
+    if (opened.current === null) return true;
+    openSection(opened.current);
     opened.current = null;
-  };
-  // The dialog has no Radix trigger, so it returns focus here: to the control that opened it, or
-  // to the section of a result on the same page. A result on another page gets focus on arrival.
-  const onCloseAutoFocus = (event: Event) => {
-    event.preventDefault();
-    if (opened.current !== null) {
-      openSection(opened.current);
-      return;
-    }
-    if (opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus();
+    return false;
   };
   const retry = () => {
     setAttempt((value) => value + 1);
@@ -65,7 +56,7 @@ export default function DocsSearchDialog(props: SharedProps) {
   return (
     <SearchDialog {...search} {...props} onSelect={onSelect}>
       <SearchDialogOverlay />
-      <SearchDialogContent onOpenAutoFocus={onOpenAutoFocus} onCloseAutoFocus={onCloseAutoFocus}>
+      <SearchDialogContent finalFocus={finalFocus}>
         <SearchDialogHeader>
           <SearchDialogIcon />
           <SearchDialogInput ref={input} className="docs-search-input" />
