@@ -226,9 +226,9 @@ test("runs command lines from a batch file that stops after the first failed lin
     windowsBatchScript: [
       "@echo off",
       "cd app",
-      "if %errorlevel% neq 0 exit /b %errorlevel%",
+      "if %errorlevel% neq 0 exit %errorlevel%",
       'echo "done" && exit /b 0',
-      "if %errorlevel% neq 0 exit /b %errorlevel%",
+      "if %errorlevel% neq 0 exit %errorlevel%",
     ].join("\r\n"),
   });
 });
@@ -264,6 +264,7 @@ test.each([
   "npm ls | findstr react",
   'npm install "react@^19"',
   "curl http://localhost/?page=1",
+  'curl "%URL%"',
 ])("keeps the Windows line %s unchanged", async (line) => {
   expect(await windowsBatchLine(line)).toBe(line);
 });

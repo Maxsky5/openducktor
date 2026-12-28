@@ -18,8 +18,11 @@ const COMMAND_START = (() => {
 const NOT_A_PROGRAM =
   /^(?![\w./\\-]+\.(?:cmd|bat)(?![\w.]))(?:(?:assoc|call|cd|chdir|cls|color|copy|date|del|dir|echo|endlocal|erase|exit|for|ftype|goto|if|md|mkdir|mklink|move|path|pause|popd|prompt|pushd|rd|rem|ren|rename|rmdir|set|setlocal|shift|start|time|title|type|ver|verify|vol)(?![\w-])|[a-z]:(?!\S)|[:<>&|)])/iu;
 
-/** `call` reads these again: it doubles a quoted `^`, expands `%`, and prints its help for `/?`. */
-const CHANGED_BY_CALL = /\^|%%|\/\?/u;
+/**
+ * `call` reads these again: it doubles a quoted `^` and prints its help for `/?`. It also expands `%`
+ * again, and the value of a variable can hold each of them.
+ */
+const CHANGED_BY_CALL = /[\^%]|\/\?/u;
 
 /**
  * Puts `call` before each program of a batch line. Without `call`, a program that is a batch file,
@@ -37,7 +40,9 @@ export const callBatchPrograms = (line: string): string => {
 
 const callProgram = (command: string): string => {
   const start = COMMAND_START.exec(command)?.[0];
-  if (start === undefined || CHANGED_BY_CALL.test(command)) return command;
+  if (start === undefined) return command;
   const program = command.slice(start.length);
-  return NOT_A_PROGRAM.test(program) ? command : `${start}call ${program}`;
+  return NOT_A_PROGRAM.test(program) || CHANGED_BY_CALL.test(program)
+    ? command
+    : `${start}call ${program}`;
 };
