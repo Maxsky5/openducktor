@@ -15,7 +15,7 @@ import { SessionViewControls } from "./session-view-controls";
 /** A palette that keeps the page commands that are registered now. */
 const recordingPalette = (shortcutLabel?: (id: string) => string | null) => {
   const commands = new Map<string, CommandPalettePageCommand>();
-  const value: CommandPaletteContextValue = { open: () => {}, platform: null };
+  const value: CommandPaletteContextValue = { open: () => {}, platform: "darwin" };
   const registerPageCommand = (command: CommandPalettePageCommand) => {
     commands.set(command.id, command);
     return () => {

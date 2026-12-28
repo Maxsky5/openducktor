@@ -28,7 +28,7 @@ export function AgentStudioGitPanelDialogs({
   const discardDialog = getDiscardDialog(pendingDiscard);
   return (
     <>
-      {conflict.modalActions ? (
+      {conflict.active && conflict.modalActions ? (
         <GitConflictDialog
           conflict={conflict.active}
           open={conflict.hasConflict && conflict.isModalOpen}

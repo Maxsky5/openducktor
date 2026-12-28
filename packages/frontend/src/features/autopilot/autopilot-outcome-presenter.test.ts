@@ -74,27 +74,19 @@ const failed = (launchResult?: WorkflowLaunchResult): FailedOutcome => {
 };
 
 const createPorts = () => {
-  const claims: AutopilotRecoveryClaimInput[] = [];
-  const sends: Array<[AgentSessionIdentity, AgentSessionUserMessagePart[]]> = [];
   const ports = {
-    claimRecovery: mock(async (input: AutopilotRecoveryClaimInput) => {
-      claims.push(input);
-      return { claimed: true };
-    }),
+    claimRecovery: mock(async (_input: AutopilotRecoveryClaimInput) => ({ claimed: true })),
     sendMessage: mock(
       async (
         identity: AgentSessionIdentity,
-        instruction: AgentSessionUserMessagePart[],
-      ): Promise<AgentMessageSendReceipt | null> => {
-        sends.push([identity, instruction]);
-        return { outcome: "queued", recipient: identity };
-      },
+        _instruction: AgentSessionUserMessagePart[],
+      ): Promise<AgentMessageSendReceipt | null> => ({ outcome: "queued", recipient: identity }),
     ),
     markInAppFeedbackHandled: mock((_errorId: string) => {}),
     isWorkspaceSelected: mock((workspaceId: string) => workspaceId === "alpha"),
     refreshTaskViews: mock(async (_scope: WorkspaceRef, _taskId: string) => {}),
   } satisfies AutopilotOutcomePresenterPorts;
-  return { ports, claims, sends };
+  return { ports };
 };
 
 type ToastCall = Parameters<typeof toast.error>;
@@ -175,7 +167,7 @@ describe("Autopilot outcome presenter", () => {
   });
 
   test("Retry message claims the recovery once and sends the unsent instruction", async () => {
-    const { ports, claims, sends } = createPorts();
+    const { ports } = createPorts();
     const presenter = createAutopilotOutcomePresenter(ports);
     const instruction = [{ kind: "text" as const, text: "Kickoff" }];
     ports.sendMessage.mockImplementationOnce(async () => {
@@ -201,7 +193,9 @@ describe("Autopilot outcome presenter", () => {
     clickAction(error.mock.calls[1]);
     await flush();
 
-    expect(claims).toEqual([{ workspaceId: "alpha", outcomeId: "failed-1" }]);
+    expect(ports.claimRecovery.mock.calls).toEqual([
+      [{ workspaceId: "alpha", outcomeId: "failed-1" }],
+    ]);
     const identity: AgentSessionIdentity = {
       runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
@@ -213,7 +207,6 @@ describe("Autopilot outcome presenter", () => {
       [identity, instruction],
       [identity, instruction],
     ]);
-    expect(sends).toEqual([[identity, instruction]]);
   });
 
   test("Retry message shows Result not confirmed when the send result is lost", async () => {
@@ -292,7 +285,7 @@ describe("Autopilot outcome presenter", () => {
   });
 
   test("Retry message from another workspace keeps the recovery for the selected workspace", async () => {
-    const { ports, claims, sends } = createPorts();
+    const { ports } = createPorts();
     const presenter = createAutopilotOutcomePresenter(ports);
     const outcome = failed(
       launch({ session, unsentInstruction: [{ kind: "text", text: "Kickoff" }] }),
@@ -302,8 +295,8 @@ describe("Autopilot outcome presenter", () => {
     clickAction(error.mock.calls[0]);
     await flush();
 
-    expect(claims).toEqual([]);
-    expect(sends).toEqual([]);
+    expect(ports.claimRecovery).not.toHaveBeenCalled();
+    expect(ports.sendMessage).not.toHaveBeenCalled();
     expect(error.mock.calls[1]?.[1]).toMatchObject({
       description: "Select the workspace of task-1, then send the message again.",
       action: { label: "Send again" },
@@ -398,7 +391,7 @@ describe("Autopilot outcome presenter", () => {
   });
 
   test("Retry message does not send when another client already claimed the recovery", async () => {
-    const { ports, sends } = createPorts();
+    const { ports } = createPorts();
     ports.claimRecovery.mockImplementationOnce(async () => ({ claimed: false }));
     const presenter = createAutopilotOutcomePresenter(ports);
 
@@ -408,7 +401,7 @@ describe("Autopilot outcome presenter", () => {
     clickAction(error.mock.calls[0]);
     await flush();
 
-    expect(sends).toEqual([]);
+    expect(ports.sendMessage).not.toHaveBeenCalled();
     expect(info.mock.calls[0]?.[0]).toBe("Autopilot did not send the message for task-1 again.");
   });
 

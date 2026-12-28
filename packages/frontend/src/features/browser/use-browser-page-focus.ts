@@ -1,14 +1,5 @@
-import { type FocusEvent, useCallback, useEffect, useState } from "react";
+import { type FocusEvent, useEffect, useState } from "react";
 import { useBrowserRuntime } from "./browser-runtime";
-
-type PageSlotProps = {
-  role?: "group";
-  "aria-label"?: string;
-  tabIndex?: number;
-  onFocus?: (event: FocusEvent<HTMLElement>) => void;
-};
-
-const NO_SLOT_PROPS: PageSlotProps = {};
 
 /**
  * The keyboard route of a web runner page. Its iframe lives in the browser layer, outside the tab
@@ -23,10 +14,7 @@ export const useBrowserPageFocus = (tabId: string, showsPage: boolean) => {
     () => focus.registerAddressBar(tabId, () => setAddressFocusRequests((count) => count + 1)),
     [focus, tabId],
   );
-  const focusPage = useCallback(
-    () => focus.focusPage(tabId, { fromKeyboard: true }),
-    [focus, tabId],
-  );
+  const focusPage = () => focus.focusPage(tabId, { fromKeyboard: true });
   const takesFocus = surface === "frame" && showsPage;
   return {
     addressFocusRequests,
@@ -42,6 +30,6 @@ export const useBrowserPageFocus = (tabId: string, showsPage: boolean) => {
             if (event.target === event.currentTarget) focusPage();
           },
         }
-      : NO_SLOT_PROPS,
+      : {},
   };
 };

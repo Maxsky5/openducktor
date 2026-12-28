@@ -20,11 +20,7 @@ const renderList = (
   return props;
 };
 
-const getButton = (name: string): HTMLButtonElement => {
-  const button = screen.getByRole("button", { name });
-  if (!(button instanceof HTMLButtonElement)) throw new Error(`Expected the ${name} button`);
-  return button;
-};
+const getButton = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
 
 describe("BrowserAnnotationList", () => {
   test("shows the number, comment, element, page, and screenshot of each annotation", () => {

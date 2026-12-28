@@ -223,7 +223,7 @@ function GitTargetBranchEditorHelp({
             variant="outline"
             size="sm"
             disabled={isSaving}
-            onClick={() => void control.retryTargetBranches?.().catch(() => {})}
+            onClick={() => void control.retryTargetBranches?.()}
           >
             Retry branches
           </Button>

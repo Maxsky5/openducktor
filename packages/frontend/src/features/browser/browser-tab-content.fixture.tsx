@@ -37,14 +37,7 @@ function Panel() {
       <button type="button" data-toggle-tab disabled={!listed} onClick={() => setOpen(!open)}>
         {open ? "Hide browser tab" : "Show browser tab"}
       </button>
-      {open && listed ? (
-        <BrowserTabContent
-          entry={{ id: `browser:${tab.tabId}`, kind: "browser", tabId: tab.tabId }}
-          tab={listed}
-          isShown
-          addressFocusRequest={0}
-        />
-      ) : null}
+      {open && listed ? <BrowserTabContent tab={listed} isShown addressFocusRequest={0} /> : null}
       <BrowserLayer />
     </>
   );

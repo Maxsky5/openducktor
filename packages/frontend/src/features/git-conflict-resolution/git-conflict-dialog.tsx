@@ -20,13 +20,11 @@ import { GitConflictActions } from "./git-conflict-actions";
 import type { GitConflictActionsModel } from "@openducktor/frontend-core/git/conflicts/git-conflict-actions-model";
 
 type GitConflictDialogProps = {
-  conflict: GitConflict | null;
+  conflict: GitConflict;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   actions: GitConflictActionsModel;
   testId?: string;
-  abortTestId?: string;
-  askBuilderTestId?: string;
 };
 
 export const GitConflictDialog = memo(function GitConflictDialog({
@@ -35,8 +33,6 @@ export const GitConflictDialog = memo(function GitConflictDialog({
   onOpenChange,
   actions,
   testId = GIT_CONFLICT_TEST_IDS.dialog,
-  abortTestId = GIT_CONFLICT_TEST_IDS.abortButton,
-  askBuilderTestId = GIT_CONFLICT_TEST_IDS.askBuilderButton,
 }: GitConflictDialogProps): ReactElement {
   return (
     <Dialog
@@ -50,35 +46,31 @@ export const GitConflictDialog = memo(function GitConflictDialog({
     >
       <DialogContent className="max-w-xl" data-testid={testId}>
         <DialogHeader>
-          <DialogTitle>
-            {conflict ? getGitConflictCopy(conflict.operation).title : "Git conflict detected"}
-          </DialogTitle>
+          <DialogTitle>{getGitConflictCopy(conflict.operation).title}</DialogTitle>
           <DialogDescription>
-            {conflict ? toConflictDescription(conflict, actions.help?.recipientLabel) : null}
+            {toConflictDescription(conflict, actions.help?.recipientLabel)}
           </DialogDescription>
         </DialogHeader>
 
         <DialogBody bleed className="pt-4">
-          {conflict ? (
-            <div className="space-y-4">
-              <div>
-                <p className="text-sm font-medium text-foreground">Conflicted files</p>
-                <ul className="mt-2 max-h-40 list-disc space-y-1 overflow-auto pl-5 text-sm text-muted-foreground">
-                  {conflict.conflictedFiles.map((file) => (
-                    <li key={file}>{file}</li>
-                  ))}
-                  {conflict.conflictedFiles.length === 0 ? <li>Unavailable</li> : null}
-                </ul>
-              </div>
-
-              <div>
-                <p className="text-sm font-medium text-foreground">Git output</p>
-                <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap text-foreground">
-                  {conflict.output || "Unavailable"}
-                </pre>
-              </div>
+          <div className="space-y-4">
+            <div>
+              <p className="text-sm font-medium text-foreground">Conflicted files</p>
+              <ul className="mt-2 max-h-40 list-disc space-y-1 overflow-auto pl-5 text-sm text-muted-foreground">
+                {conflict.conflictedFiles.map((file) => (
+                  <li key={file}>{file}</li>
+                ))}
+                {conflict.conflictedFiles.length === 0 ? <li>Unavailable</li> : null}
+              </ul>
             </div>
-          ) : null}
+
+            <div>
+              <p className="text-sm font-medium text-foreground">Git output</p>
+              <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap text-foreground">
+                {conflict.output || "Unavailable"}
+              </pre>
+            </div>
+          </div>
         </DialogBody>
 
         <DialogFooter className="mt-0 flex flex-row flex-wrap items-center gap-2 border-t border-border pt-5">
@@ -93,10 +85,10 @@ export const GitConflictDialog = memo(function GitConflictDialog({
 
           <GitConflictActions
             actions={actions}
-            abortTestId={abortTestId}
-            askBuilderTestId={askBuilderTestId}
+            abortTestId={GIT_CONFLICT_TEST_IDS.abortButton}
+            askBuilderTestId={GIT_CONFLICT_TEST_IDS.askBuilderButton}
             size="default"
-            className="flex flex-wrap items-center gap-2"
+            wrap
           />
         </DialogFooter>
       </DialogContent>

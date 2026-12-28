@@ -1,28 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  resolveBuildToolsOpenInTarget,
-  resolveBuildToolsSelectedTaskId,
-} from "./build-tools-paths";
-
-describe("resolveBuildToolsSelectedTaskId", () => {
-  test("uses the stable tab task id while selected task hydration is still pending", () => {
-    expect(
-      resolveBuildToolsSelectedTaskId({
-        viewTaskId: "task-24",
-        viewSelectedTaskId: null,
-      }),
-    ).toBe("task-24");
-  });
-
-  test("prefers the hydrated selected task id when available", () => {
-    expect(
-      resolveBuildToolsSelectedTaskId({
-        viewTaskId: "task-24",
-        viewSelectedTaskId: "task-24-hydrated",
-      }),
-    ).toBe("task-24-hydrated");
-  });
-});
+import { resolveBuildToolsOpenInTarget } from "./build-tools-paths";
 
 describe("resolveBuildToolsOpenInTarget", () => {
   test("uses the repository root in repository mode even without a worktree path", () => {

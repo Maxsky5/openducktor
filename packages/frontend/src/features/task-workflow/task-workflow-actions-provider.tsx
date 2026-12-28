@@ -34,7 +34,7 @@ export function TaskWorkflowActionsProvider({ children }: PropsWithChildren): Re
           activeWorkspace={controller.taskDetailsSheet.activeWorkspace}
           allTasks={controller.taskDetailsSheet.allTasks}
         />
-        {controller.taskGitConflictDialog && controller.gitConflictActions ? (
+        {controller.taskGitConflictDialog?.conflict && controller.gitConflictActions ? (
           <GitConflictDialog
             conflict={controller.taskGitConflictDialog.conflict}
             open={controller.taskGitConflictDialog.open}

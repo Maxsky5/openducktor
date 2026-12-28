@@ -23,6 +23,7 @@ const browserAnnotationAnchorSchema = z.strictObject({
 });
 export type BrowserAnnotationAnchor = z.infer<typeof browserAnnotationAnchorSchema>;
 
+export const BROWSER_CHANNEL_MAX_ANCHORS = 200;
 const browserClientMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("picker_hover"),
@@ -35,7 +36,7 @@ const browserClientMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("anchors"),
     tabId: browserTabIdSchema,
-    anchors: z.array(browserAnnotationAnchorSchema).max(200),
+    anchors: z.array(browserAnnotationAnchorSchema).max(BROWSER_CHANNEL_MAX_ANCHORS),
   }),
   /** Scrolls the page to the first element of an anchor that the client sent. */
   z.strictObject({

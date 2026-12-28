@@ -19,7 +19,6 @@
       },
       {
         "files": [
-          "src/features/agent-studio-build-tools/use-agent-studio-build-worktree-refresh.ts",
           "src/pages/agents/query-sync/use-navigation-url-sync.ts",
           "src/pages/agents/use-agent-studio-git-conflict-controller.ts"
         ],

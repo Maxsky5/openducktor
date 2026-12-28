@@ -275,18 +275,16 @@ export function NewCommentCard({
   editing,
   requiresText = false,
   placeholder,
-  surface,
 }: {
   kind: FeedbackKind;
   target: string;
   editing: CommentEditing;
   requiresText?: boolean;
   placeholder?: string | undefined;
-  surface: CommentSurface;
 }): ReactElement {
   const { icon: KindIcon, className: iconClassName } = FEEDBACK_KIND_ICONS[kind];
   return (
-    <div className={cn(CARD_CLASS_NAME, SURFACES[surface])} data-testid="new-comment-card">
+    <div className={cn(CARD_CLASS_NAME, SURFACES.card)} data-testid="new-comment-card">
       <div className="flex items-center gap-2">
         <KindIcon aria-hidden="true" className={cn("size-4 shrink-0", iconClassName)} />
         <p className="truncate text-sm font-medium text-foreground">{target}</p>
@@ -301,10 +299,6 @@ export function NewCommentCard({
   );
 }
 
-/**
- * The edit state of a comment that its card keeps: Edit opens the field with the saved text, and
- * Save or Cancel closes it.
- */
 /** The edit state of a comment, and the action that opens its text field. */
 type CommentEditState = { editing: CommentEditing | null; startEditing: () => void };
 

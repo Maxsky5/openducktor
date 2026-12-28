@@ -6,7 +6,7 @@ import {
 
 const TEST_COMMAND_PALETTE: CommandPaletteContextValue = {
   open: () => {},
-  platform: null,
+  platform: "darwin",
 };
 
 /** A closed palette for components that add page commands outside the app shell. */

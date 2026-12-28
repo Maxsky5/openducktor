@@ -1,7 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import { renderHook, waitFor } from "@testing-library/react";
 import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
-import { useWorkspaceSessionToolRefresh } from "./use-workspace-session-tool-refresh";
+import { useToolCompletionRefresh } from "./use-tool-completion-refresh";
 
 const identity = {
   runtimeKind: "opencode" as const,
@@ -33,10 +33,9 @@ test("new file-edit tool completion refreshes the selected chat once", async () 
     });
   const refresh = mock(async () => {});
   const emptyMessages: (typeof tool)[] = [];
-  const view = renderHook(
-    ({ messages }) => useWorkspaceSessionToolRefresh(session(messages), refresh),
-    { initialProps: { messages: emptyMessages } },
-  );
+  const view = renderHook(({ messages }) => useToolCompletionRefresh(session(messages), refresh), {
+    initialProps: { messages: emptyMessages },
+  });
   try {
     view.rerender({ messages: [tool] });
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));

@@ -187,16 +187,6 @@ const sampleChat = (
   archivedAt: null,
 });
 
-/** The workspace of a sidebar session. */
-const NAVIGATION_WORKSPACE: SessionNavigationEntry["workspace"] = {
-  workspaceId: fieldnotes.workspaceId,
-  workspaceName: fieldnotes.workspaceName,
-  checkouts: fieldnotes.checkouts,
-  abbreviation: fieldnotes.abbreviation,
-  tileColor: fieldnotes.tileColor,
-  iconDataUrl: fieldnotes.iconDataUrl ?? null,
-};
-
 /** The sidebar state of a task session: it runs, it waits for an answer, or it is done. */
 type TaskSessionState = "running" | "question" | "done";
 
@@ -235,7 +225,7 @@ const taskSession = (
   return {
     key: sessionNavigationTargetKey(target),
     target,
-    workspace: NAVIGATION_WORKSPACE,
+    workspace: fieldnotes,
     title: task.title,
     runtimeKind,
     workflowTone: WORKFLOW_TONES[state],
@@ -259,7 +249,7 @@ const chatSession = (session: WorkspaceSession): SessionNavigationEntry => {
   return {
     key: sessionNavigationTargetKey(target),
     target,
-    workspace: NAVIGATION_WORKSPACE,
+    workspace: fieldnotes,
     title: session.manualTitle ?? "Session",
     runtimeKind: session.runtimeKind,
     workflowTone: null,

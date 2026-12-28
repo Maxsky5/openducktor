@@ -1,7 +1,6 @@
 export { PANEL_TAB_KIND_RULES, type ToolTabKind } from "./panel-tab-kinds";
 export {
   appendRightPanelEntry,
-  type BrowserTabEntry,
   browserEntryId,
   browserTabEntry,
   findPanelTab,

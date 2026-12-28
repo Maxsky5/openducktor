@@ -29,12 +29,7 @@ export function MergeCheckDialog({
 }): ReactElement {
   const { workspaces } = useWorkspaceState();
   const { pendingScope, check } = useManualMergeCheckState();
-  const id = useId();
-  const workspaceLabelId = `${id}-workspace-label`;
-  const workspacePathId = `${id}-workspace-path`;
-  const workspaceHintId = `${id}-workspace-hint`;
-  const allLabelId = `${id}-all-label`;
-  const allCountId = `${id}-all-count`;
+  const workspaceHintId = useId();
   const chosen = workspaces.find((entry) => entry.workspaceId === workspace?.workspaceId);
   const workspaceHint = chosen
     ? null
@@ -64,12 +59,10 @@ export function MergeCheckDialog({
             label={workspace ? `Check workspace ${workspace.workspaceName}` : "Check workspace"}
             detail={workspaceScopeDetail(workspace)}
             detailTitle={workspaceScopeDetail(workspace)}
-            labelId={workspaceLabelId}
-            detailId={workspacePathId}
-            describedBy={workspaceHint ? `${workspacePathId} ${workspaceHintId}` : workspacePathId}
+            hintId={workspaceHint ? workspaceHintId : undefined}
             disabled={!chosen || pendingScope !== null}
             onChoose={() => {
-              if (!chosen || pendingScope) return;
+              if (!chosen) return;
               void check({
                 kind: "workspace",
                 label: `workspace ${chosen.workspaceName}`,
@@ -83,12 +76,8 @@ export function MergeCheckDialog({
             icon={Folders}
             label="Check all open workspaces"
             detail={`${workspaces.length} open ${workspaces.length === 1 ? "workspace" : "workspaces"}`}
-            labelId={allLabelId}
-            detailId={allCountId}
-            describedBy={allCountId}
             disabled={!canCheckAll}
             onChoose={() => {
-              if (!canCheckAll) return;
               void check({ kind: "all", label: "all open workspaces", targets: workspaces });
               onClose();
             }}

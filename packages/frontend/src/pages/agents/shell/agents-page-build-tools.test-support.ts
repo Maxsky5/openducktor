@@ -24,14 +24,6 @@ export const createBuildToolsSnapshotFixture = ({
   refreshWorktree = async () => {},
 }: { refreshWorktree?: BuildToolsSnapshot["refreshWorktree"] } = {}): BuildToolsSnapshot => ({
   isEnabled: true,
-  context: {
-    repoPath: "/repo",
-    taskId: "task-1",
-    selectedTaskId: "task-1",
-    viewRole: "build",
-    sessionWorkingDirectory: "/repo",
-    hasSelectedTask: true,
-  },
   diffData: {
     branch: null,
     fileStatuses: [],

@@ -1,4 +1,5 @@
 import { isBrowserNavigableUrl } from "@openducktor/contracts";
+import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 import type { ExternalUrlOpener } from "./open-external-url";
 
 /** Where a link opens: the default browser of the system, or a browser tab of OpenDucktor. */
@@ -33,18 +34,9 @@ export const linkOpenChoiceForClick = (click: LinkClick): LinkOpenChoice | null 
 
 const targets: InAppLinkTarget[] = [];
 let menu: LinkMenuRequest | null = null;
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
-const notify = (): void => {
-  for (const listener of Array.from(listeners)) listener();
-};
-
-export const subscribeLinkOpen = (listener: () => void): (() => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
+export const subscribeLinkOpen = listeners.subscribe;
 
 /** The browser tabs that open links now: the page that registered last. */
 export const inAppLinkTarget = (): InAppLinkTarget | null => targets[targets.length - 1] ?? null;
@@ -52,11 +44,11 @@ export const inAppLinkTarget = (): InAppLinkTarget | null => targets[targets.len
 /** Lets the page that shows open links in its browser tabs, until the returned call. */
 export const registerInAppLinkTarget = (target: InAppLinkTarget): (() => void) => {
   targets.push(target);
-  notify();
+  listeners.notify();
   return () => {
     const index = targets.lastIndexOf(target);
     if (index >= 0) targets.splice(index, 1);
-    notify();
+    listeners.notify();
   };
 };
 
@@ -65,7 +57,7 @@ export const linkMenuRequest = (): LinkMenuRequest | null => menu;
 export const closeLinkMenu = (): void => {
   if (menu === null) return;
   menu = null;
-  notify();
+  listeners.notify();
 };
 
 /** Opens a link in the chosen browser. A browser tab fails with the reason when none can open. */
@@ -90,7 +82,7 @@ export const openLink = async (
 /** Shows the link menu, such as for a right-click. The menu says why a choice cannot run. */
 export const showLinkMenu = (url: string, anchor: ViewportBox): void => {
   menu = { url, anchor };
-  notify();
+  listeners.notify();
 };
 
 /** Why the link cannot open in a browser tab of OpenDucktor now, or null when it can. */

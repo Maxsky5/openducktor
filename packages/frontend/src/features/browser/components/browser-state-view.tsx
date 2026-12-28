@@ -15,7 +15,7 @@ export type BrowserStateViewProps = {
   icon: LucideIcon;
   tone: BrowserStateTone;
   title: string;
-  children?: ReactNode;
+  children: ReactNode;
   actions?: ReactNode;
 };
 
@@ -43,11 +43,9 @@ export function BrowserStateView({
         <h2 id={titleId} className="text-sm font-semibold text-foreground">
           {title}
         </h2>
-        {children ? (
-          <div className="flex w-full flex-col items-center gap-2 text-xs leading-relaxed text-muted-foreground wrap-anywhere">
-            {children}
-          </div>
-        ) : null}
+        <div className="flex w-full flex-col items-center gap-2 text-xs leading-relaxed text-muted-foreground wrap-anywhere">
+          {children}
+        </div>
         {actions ? (
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">{actions}</div>
         ) : null}

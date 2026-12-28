@@ -62,7 +62,7 @@ export const createBrowserTabRequests = (
   const whenReady =
     (operation: () => Promise<void>) =>
     async (queue: TabQueue): Promise<void> => {
-      await engineReady();
+      if (ports.hostPage) await engineReady();
       if (queue.canceled) return;
       await operation();
     };
@@ -71,11 +71,7 @@ export const createBrowserTabRequests = (
     open: (request: BrowserTabOpenInput) =>
       enqueue(
         request.tabId,
-        ports.hostPage
-          ? whenReady(() => ports.open(request))
-          : async (queue) => {
-              if (!queue.canceled) await ports.open(request);
-            },
+        whenReady(() => ports.open(request)),
       ),
     start: (tabId: string) =>
       enqueue(

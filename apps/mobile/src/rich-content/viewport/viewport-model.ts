@@ -1,3 +1,5 @@
+import { createListeners } from "@openducktor/frontend-core/lib/listeners";
+
 /** The visible area of a scrolling list, in window coordinates. */
 export type ViewportBounds = { top: number; bottom: number };
 
@@ -15,24 +17,16 @@ export type ViewportStore = {
 
 export const createViewportStore = (): ViewportStore => {
   let current: ViewportBounds | null = null;
-  const listeners = new Set<() => void>();
-  const notify = () => {
-    for (const listener of Array.from(listeners)) listener();
-  };
+  const listeners = createListeners();
   return {
     bounds: () => current,
     setBounds(next) {
       if (current?.top === next.top && current.bottom === next.bottom) return;
       current = next;
-      notify();
+      listeners.notify();
     },
-    notify,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    notify: listeners.notify,
+    subscribe: listeners.subscribe,
   };
 };
 

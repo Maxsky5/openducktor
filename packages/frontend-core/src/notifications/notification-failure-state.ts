@@ -2,14 +2,12 @@ import type { NotificationDispatchFailure } from "./notification-policy";
 
 export type NotificationFailureState = {
   coordination: NotificationDispatchFailure | null;
-  settings: NotificationDispatchFailure | null;
   os: NotificationDispatchFailure | null;
   sound: NotificationDispatchFailure | null;
 };
 
 export const createNotificationFailureState = (): NotificationFailureState => ({
   coordination: null,
-  settings: null,
   os: null,
   sound: null,
 });
@@ -18,10 +16,6 @@ export const recordNotificationFailure = (
   state: NotificationFailureState,
   failure: NotificationDispatchFailure,
 ): NotificationFailureState => {
-  if (failure.channel === "settings") {
-    if (state.settings) return state;
-    return { ...state, settings: failure };
-  }
   if (failure.channel === "coordination") {
     if (state.coordination) return state;
     return { ...state, coordination: failure };
@@ -55,16 +49,9 @@ export const selectNotificationFailure = (
   state: NotificationFailureState,
 ): NotificationDispatchFailure | null => {
   const osError = state.os?.osStatus === "denied" ? null : state.os;
-  return state.settings ?? state.coordination ?? osError ?? state.sound ?? state.os;
+  return state.coordination ?? osError ?? state.sound ?? state.os;
 };
 
 export const clearSoundNotificationFailure = (
   state: NotificationFailureState,
 ): NotificationFailureState => (state.sound ? { ...state, sound: null } : state);
-
-export const clearSettingsNotificationFailure = (
-  state: NotificationFailureState,
-): NotificationFailureState => {
-  if (!state.settings) return state;
-  return { ...state, settings: null };
-};

@@ -25,6 +25,7 @@ import { createShellBridgeFixture, withShellPlatform } from "@/test-utils/focuse
 import {
   browserTabIdFixture,
   createBrowserTabSummaryFixture,
+  createElectronBrowserBridgeFixture,
 } from "@/test-utils/session-panel-fixtures";
 import { BrowserLayer } from "./browser-layer";
 import {
@@ -96,33 +97,28 @@ const createChannelFixture = () => {
 
 const renderTab = (
   tab: BrowserTabSummary,
-  engine: BrowserEngineState = READY,
   options: {
+    engine?: BrowserEngineState;
     withLayer?: boolean;
     frames?: BrowserFrameBridge | null;
     listed?: boolean;
   } = {},
 ) => {
+  const { engine = READY } = options;
   const channel = createChannelFixture();
   const setSurface = mock<ElectronBrowserBridge["setSurface"]>(async () => {});
   let panListener: (pan: ElectronPagePan) => void = () => {};
   const openExternalUrl = mock(async (_url: string) => {});
   const browser: BrowserBridge =
     options.frames === undefined
-      ? {
-          surface: "electron",
-          setPan: async () => {},
+      ? createElectronBrowserBridgeFixture({
           subscribePan: (listener) => {
             panListener = listener;
             return () => {};
           },
-          zoomFactor: () => 1,
           connect: channel.connect,
           setSurface,
-          focusPage: async () => {},
-          capturePage: async () => "data:image/png;base64,",
-          pickFiles: async () => [],
-        }
+        })
       : { surface: "frame", frames: options.frames };
   const pickerSet = mock(async () => {});
   const navigate = mock(async () => {});
@@ -154,11 +150,6 @@ const renderTab = (
           <Probe />
           {options.withLayer ? <BrowserLayer /> : null}
           <BrowserTabContent
-            entry={{
-              id: `browser:${TAB_ID}`,
-              kind: "browser",
-              tabId: TAB_ID,
-            }}
             tab={options.listed === false ? null : tab}
             isShown
             addressFocusRequest={0}
@@ -208,10 +199,7 @@ describe("BrowserTabContent", () => {
   });
 
   test("docks DevTools in the tab, and they open again at the size the user chose", async () => {
-    const { runtime } = renderTab(createBrowserTabSummaryFixture({ tabId: TAB_ID }), {
-      kind: "ready",
-      engine: "electron_webview",
-    });
+    const { runtime } = renderTab(createBrowserTabSummaryFixture({ tabId: TAB_ID }));
     const devTools = await screen.findByRole("button", { name: "DevTools" });
 
     fireEvent.click(devTools);
@@ -265,7 +253,7 @@ describe("BrowserTabContent", () => {
 
   test("hides the page while no window can show it", async () => {
     const { runtime } = renderTab(createBrowserTabSummaryFixture({ tabId: TAB_ID }), {
-      kind: "no_window",
+      engine: { kind: "no_window" },
     });
 
     expect(await screen.findByText("No window can show this page")).toBeTruthy();
@@ -459,7 +447,6 @@ describe("BrowserTabContent page size", () => {
   test("an overlay beside a narrow page leaves the live page, and an overlay over it covers it", async () => {
     const { setSurface } = renderTab(
       createBrowserTabSummaryFixture({ tabId: TAB_ID, viewport: { width: 390, height: null } }),
-      READY,
       { withLayer: true },
     );
     const slot = document.querySelector<HTMLElement>(`[data-browser-tab-id="${TAB_ID}"]`);
@@ -534,7 +521,6 @@ describe("BrowserTabContent in the web runner", () => {
           message: "github.com does not let other sites show its pages in a frame.",
         },
       }),
-      READY,
       { frames },
     );
 
@@ -548,7 +534,6 @@ describe("BrowserTabContent in the web runner", () => {
   test("keeps the toolbar in place and the page hidden until the host lists a new tab", async () => {
     const { runtime } = renderTab(
       createBrowserTabSummaryFixture({ tabId: TAB_ID, started: false, url: "about:blank" }),
-      READY,
       { frames, withLayer: true, listed: false },
     );
 
@@ -562,7 +547,6 @@ describe("BrowserTabContent in the web runner", () => {
   test("shows the new tab page in place of a blank iframe", async () => {
     const { runtime } = renderTab(
       createBrowserTabSummaryFixture({ tabId: TAB_ID, started: false, url: "about:blank" }),
-      READY,
       { frames },
     );
 
@@ -575,7 +559,6 @@ describe("BrowserTabContent in the web runner", () => {
   test("says why an app on another machine cannot show pages", async () => {
     const { runtime } = renderTab(
       createBrowserTabSummaryFixture({ tabId: TAB_ID, page: "frame", started: false }),
-      READY,
       { frames: null },
     );
 

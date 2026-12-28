@@ -9,21 +9,6 @@ export type BuildToolsOpenInTarget = {
   disabledReason: string | null;
 };
 
-export const resolveBuildToolsSelectedTaskId = ({
-  viewTaskId,
-  viewSelectedTaskId,
-}: {
-  viewTaskId: string;
-  viewSelectedTaskId: string | null;
-}): string | null => {
-  const hydratedTaskId = viewSelectedTaskId?.trim() ? viewSelectedTaskId : null;
-  if (hydratedTaskId) {
-    return hydratedTaskId;
-  }
-
-  return viewTaskId.trim().length > 0 ? viewTaskId : null;
-};
-
 export const resolveDirectBuildWorktreePath = ({
   repoPath,
   sessionWorkingDirectory,

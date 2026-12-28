@@ -1,5 +1,5 @@
 import { ArrowRight, type LucideIcon, TriangleAlert } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useId } from "react";
 import { Button } from "@/components/ui/button";
 
 /** One scope choice of a palette run, such as one workspace or all open workspaces. */
@@ -7,9 +7,7 @@ export function ScopeChoiceButton({
   icon: Icon,
   label,
   detail,
-  labelId,
-  detailId,
-  describedBy,
+  hintId,
   detailTitle,
   disabled,
   onChoose,
@@ -17,20 +15,21 @@ export function ScopeChoiceButton({
   icon: LucideIcon;
   label: string;
   detail: string;
-  labelId: string;
-  detailId: string;
-  /** The IDs that describe the choice, the detail first. */
-  describedBy: string;
+  /** The ID of a warning that also describes the choice. */
+  hintId?: string | undefined;
   detailTitle?: string | undefined;
   disabled: boolean;
   onChoose: () => void;
 }): ReactElement {
+  const id = useId();
+  const labelId = `${id}-label`;
+  const detailId = `${id}-detail`;
   return (
     <Button
       variant="outline"
       className="h-auto w-full justify-start gap-3 p-3 text-left"
       aria-labelledby={labelId}
-      aria-describedby={describedBy}
+      aria-describedby={hintId ? `${detailId} ${hintId}` : detailId}
       disabled={disabled}
       onClick={onChoose}
     >

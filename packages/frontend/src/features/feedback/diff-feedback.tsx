@@ -7,13 +7,7 @@ import { reviewCommentTarget } from "@openducktor/frontend-core/drafts/review-co
 import type { ReactElement } from "react";
 import type { FeedbackItem } from "./feedback-item";
 
-type DiffTarget = Pick<
-  SentReviewComment,
-  "filePath" | "folder" | "diffScope" | "startLine" | "endLine"
-> & {
-  change: SentReviewComment["change"];
-  codeLines: SentReviewComment["codeLines"];
-};
+type DiffTarget = Omit<SentReviewComment, "language" | "comment">;
 
 const DIFF_NAMES = { uncommitted: "Uncommitted changes", target: "Branch changes" } as const;
 

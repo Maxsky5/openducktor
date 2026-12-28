@@ -108,7 +108,6 @@ const deliveryFailureLabels = {
   in_app: "Last in-app error",
   os: "Last system notification error",
   sound: "Last sound error",
-  settings: "Last notification settings error",
   coordination: "Last browser notification coordination error",
 };
 

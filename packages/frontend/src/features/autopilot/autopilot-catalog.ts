@@ -1,7 +1,7 @@
 import type { AutopilotRule, AutopilotSettings } from "@openducktor/contracts";
-export const AUTOPILOT_DISABLED_VALUE = "disabled" as const;
+import { arraysEqual } from "@/lib/arrays-equal";
 
-export type AutopilotSelectValue = string;
+export const AUTOPILOT_DISABLED_VALUE = "disabled" as const;
 
 export const getAutopilotRule = (
   settings: AutopilotSettings,
@@ -14,23 +14,16 @@ export const getAutopilotRule = (
     actionIds: [],
   };
 
-export const getAutopilotSelectedValue = (rule: AutopilotRule): AutopilotSelectValue => {
+export const getAutopilotSelectedValue = (rule: AutopilotRule): string => {
   const actionId = rule.actionIds[0];
   return actionId === undefined ? AUTOPILOT_DISABLED_VALUE : `action:${actionId}`;
-};
-
-const hasSameActionIds = (
-  left: AutopilotRule["actionIds"],
-  right: AutopilotRule["actionIds"],
-): boolean => {
-  return left.length === right.length && left.every((actionId, index) => actionId === right[index]);
 };
 
 export const setAutopilotRuleAction = (
   settings: AutopilotSettings,
   workflowId: string,
   eventId: string,
-  value: AutopilotSelectValue,
+  value: string,
 ): AutopilotSettings => {
   const current = getAutopilotRule(settings, workflowId, eventId);
   const selected = value.slice("action:".length);
@@ -38,7 +31,7 @@ export const setAutopilotRuleAction = (
     value === AUTOPILOT_DISABLED_VALUE
       ? []
       : [selected, ...current.actionIds.filter((id) => id !== selected)];
-  if (hasSameActionIds(current.actionIds, actionIds)) return settings;
+  if (arraysEqual(current.actionIds, actionIds, Object.is)) return settings;
   const next = { workflowId, eventId, actionIds };
   const matches = (rule: AutopilotRule) =>
     rule.workflowId === workflowId && rule.eventId === eventId;

@@ -15,6 +15,7 @@ import {
 } from "@openducktor/frontend-core/recovery/remote-host-connection";
 import { parseRemoteHostEndpoint } from "@openducktor/frontend-core/recovery/remote-host-endpoint";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 import { createRemoteTerminalBridge } from "@openducktor/frontend-core/terminals/remote-terminal-bridge";
 import type { TerminalBridge } from "@openducktor/frontend-core/terminals/terminal-bridge";
 import type { HostClient } from "@openducktor/host-client";
@@ -218,7 +219,7 @@ const defaultLabel = (endpoint: string): string =>
   new URL(endpoint).hostname.replace(/^\[|\]$/g, "");
 
 export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessionOwner => {
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   let record: SavedHostsRecord = { activeHostId: null, hosts: [], damagedHosts: [] };
   let state: HostSessionState = { status: "no_host", hosts: [], damagedHosts: [] };
   let session: ActiveHostSession | null = null;
@@ -233,7 +234,7 @@ export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessi
 
   const publish = (next: HostSessionState) => {
     state = next;
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
 
   const saveRecord = (next: SavedHostsRecord) => {
@@ -641,12 +642,7 @@ export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessi
 
   const owner: HostSessionOwner = {
     getState: () => state,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     start() {
       const read = readSavedHosts(deps.appStore);
       if (!read.ok) {

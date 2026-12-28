@@ -31,7 +31,7 @@ export type NotificationDispatchResult = {
 };
 
 export type NotificationDispatchFailure = {
-  channel: "coordination" | "in_app" | "os" | "sound" | "settings";
+  channel: "coordination" | "in_app" | "os" | "sound";
   kind: NotificationOccurrence["kind"];
   occurrenceId: string;
   workspaceId: string;
@@ -51,7 +51,6 @@ type CreateNotificationPolicyOptions = {
   os: OsNotificationAdapter;
   sound: SoundNotificationAdapter;
   onFailure(failure: NotificationDispatchFailure): void;
-  onSettingsRecovered?(): void;
 };
 
 type DeliveryChannel = "in_app" | "os" | "sound";
@@ -66,7 +65,6 @@ export const createNotificationPolicy = ({
   os,
   sound,
   onFailure,
-  onSettingsRecovered = () => {},
 }: CreateNotificationPolicyOptions) => {
   const localOccurrences = new Set<string>();
   const externalOccurrences = new Set<string>();
@@ -87,7 +85,6 @@ export const createNotificationPolicy = ({
   ): Promise<NotificationDispatchResult> => {
     const occurrence = notificationOccurrenceSchema.parse(rawOccurrence);
     const selectedSettings = notificationSettingsSchema.removeDefault().parse(settings);
-    onSettingsRecovered();
     const kindSettings = notificationKindSettingOf(selectedSettings, occurrence.kind);
     if (!kindSettings) {
       throw new Error(

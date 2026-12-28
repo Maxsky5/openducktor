@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import type { AppPlatform } from "@openducktor/contracts";
 import {
   createTaskCardFixture,
@@ -34,28 +35,24 @@ const chat: PaletteChat = {
   key: "chat:w:c-1",
   workspace,
   title: "Release notes",
-  session: {
-    id: "c-1",
-    runnerId: TEST_RUNNER_ID,
-    runtimeKind: "codex",
-    externalSessionId: "native-c-1",
-    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-    roleSnapshot: null,
-    selectedModel: null,
-    generatedTitle: "Release notes",
-    manualTitle: null,
-    targetBranch: null,
-    createdAt: 0,
-    lastActivityAt: 0,
-    updatedAt: 0,
-    archivedAt: null,
-  },
+  session: workspaceSessionRecord("c-1"),
+};
+
+const action: PaletteAction = {
+  key: "action:settings",
+  label: "Open settings",
+  workspaceName: null,
+  icon: null,
+  keywords: [],
+  suggested: true,
+  disabledReason: null,
+  checked: false,
+  run: () => {},
 };
 
 const taskView = (overrides: Partial<PaletteTaskView> = {}): PaletteTaskView => ({
   open: { kind: "open_session", session: builderSession },
   sessionsNote: null,
-  nextStep: "build_start",
   actions: [],
   sessionOptionsByRole: {},
   ...overrides,
@@ -75,18 +72,14 @@ type ModifierKey = "altKey" | "ctrlKey" | "metaKey" | "shiftKey";
 const mainList = ({
   platform = "darwin",
   entry = { kind: "task", item: task },
-  view = taskView(),
   caretAtEnd = true,
 }: {
-  platform?: AppPlatform | null;
+  platform?: AppPlatform;
   entry?: PaletteEntry;
-  view?: PaletteTaskView;
   caretAtEnd?: boolean;
 } = {}) => {
   const handlers = {
     back: mock(() => {}),
-    runTaskCommand: mock(() => {}),
-    renameChat: mock(() => {}),
     showActions: mock(() => {}),
     openScope: mock(() => {}),
   };
@@ -95,7 +88,6 @@ const mainList = ({
     rowListOpen: false,
     query: "polish",
     entry,
-    taskView: entry.kind === "task" ? view : null,
     caretAtEnd: () => caretAtEnd,
     ...handlers,
   });
@@ -116,12 +108,10 @@ const hintLabels = (bindings: ReturnType<typeof mainList>["bindings"]) => {
 };
 
 describe("command palette key bindings", () => {
-  test("leaves task assignments to the shared dispatcher and prevents modified Enter from selecting a row", () => {
-    const { bindings, runTaskCommand } = mainList();
+  test("prevents modified Enter from selecting a row", () => {
+    const { bindings } = mainList();
     const enter = keyEvent("Enter", { metaKey: true });
     handlePaletteKeyDown(enter, bindings);
-    handlePaletteKeyDown(keyEvent("e", { metaKey: true }), bindings);
-    expect(runTaskCommand).not.toHaveBeenCalled();
     expect(enter.preventDefault).toHaveBeenCalled();
     expect(hintLabels(bindings)).toEqual({ item: ["Actions"], palette: ["Workspace", "Close"] });
   });
@@ -149,25 +139,23 @@ describe("command palette key bindings", () => {
     expect(openScope).toHaveBeenCalledTimes(1);
   });
 
-  test("has no keys before the platform is known, and Tab never leaves the palette", () => {
-    const { bindings, showActions } = mainList({ platform: null });
+  test("keeps Tab in the palette on a row without an action list", () => {
+    const { bindings, showActions } = mainList({ entry: { kind: "action", item: action } });
     const tab = keyEvent("Tab");
 
     handlePaletteKeyDown(tab, bindings);
 
     expect(showActions).not.toHaveBeenCalled();
     expect(tab.preventDefault).toHaveBeenCalled();
-    expect(hintLabels(bindings)).toEqual({ item: [], palette: ["Close"] });
+    expect(hintLabels(bindings)).toEqual({ item: [], palette: ["Workspace", "Close"] });
   });
 
-  test("keeps chat rename unassigned and opens its actions with Tab", () => {
+  test("opens the chat actions with Tab", () => {
     const chatEntry: PaletteEntry = { kind: "chat", item: chat };
-    const { bindings, renameChat, showActions } = mainList({ entry: chatEntry });
+    const { bindings, showActions } = mainList({ entry: chatEntry });
 
-    handlePaletteKeyDown(keyEvent("e", { metaKey: true }), bindings);
     handlePaletteKeyDown(keyEvent("Tab"), bindings);
 
-    expect(renameChat).not.toHaveBeenCalled();
     expect(showActions).toHaveBeenCalledWith(chatEntry);
     expect(hintLabels(bindings).item).toEqual(["Actions"]);
   });
@@ -181,9 +169,6 @@ describe("command palette key bindings", () => {
         query,
         back,
         entry: undefined,
-        taskView: null,
-        runTaskCommand: () => {},
-        renameChat: () => {},
         showActions: () => {},
         caretAtEnd: () => true,
         openScope: () => {},
@@ -205,17 +190,6 @@ describe("command palette key bindings", () => {
 });
 
 describe("mainListEnterHint", () => {
-  const action: PaletteAction = {
-    key: "action:settings",
-    label: "Open settings",
-    workspaceName: null,
-    icon: null,
-    keywords: [],
-    suggested: true,
-    disabledReason: null,
-    checked: false,
-    run: () => {},
-  };
   const createFromQuery: PaletteAction = { ...action, key: "action:new-task-from-query" };
   const enterLabel = (
     entry: Parameters<typeof mainListEnterHint>[0]["entry"],

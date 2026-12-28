@@ -8,7 +8,7 @@ import {
 } from "@openducktor/frontend-core/drafts/pending-send-batch";
 import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { perConnection } from "@openducktor/frontend-core/lib/per-connection";
-import type { BrowserAnnotationOwner, BrowserAnnotationStatus } from "./browser-annotation-types";
+import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inline-comment-owner";
 
 /** A pending annotation. It stays in memory until a send, a removal, or an app reload. */
 export type BrowserAnnotation = {
@@ -23,7 +23,7 @@ export type BrowserAnnotation = {
   image: BrowserAnnotationCapture["image"];
   revision: number;
   submissionId: string | null;
-  status: BrowserAnnotationStatus;
+  status: "pending" | "submitting";
 };
 
 type BrowserAnnotationSnapshot = Pick<BrowserAnnotation, "id" | "revision">;
@@ -46,7 +46,7 @@ export type BrowserAnnotationStore = {
   updateAnnotation: (ownerKey: string, id: string, changes: BrowserAnnotationChanges) => void;
   removeAnnotation: (ownerKey: string, id: string) => void;
   /** Removes all annotations of an owner that no longer exists. */
-  removeOwner: (owner: BrowserAnnotationOwner) => void;
+  removeOwner: (owner: InlineCommentOwner) => void;
   getPendingAnnotations: (ownerKey: string) => BrowserAnnotation[];
   beginSubmittingAnnotations: (
     ownerKey: string,
@@ -143,7 +143,7 @@ const createBrowserAnnotationStore = (): StoreApi<BrowserAnnotationStore> => {
       },
 
       removeOwner: (owner) => {
-        const ownerKey = toBrowserAnnotationOwnerKey(owner);
+        const ownerKey = toInlineCommentDraftOwnerKey(owner);
         if (ownerKey === null) return;
         set((state) => {
           const annotationsByOwner = { ...state.annotationsByOwner };
@@ -183,10 +183,10 @@ export const useBrowserAnnotationStore = (): StoreApi<BrowserAnnotationStore> =>
 
 /**
  * The annotations of an owner in number order. The list also holds the annotations of a send that
- * did not finish.
+ * did not finish. Annotations and review comments have the same owners, so they use the same keys.
  */
-export function useBrowserAnnotations(owner: BrowserAnnotationOwner | null) {
-  const ownerKey = toBrowserAnnotationOwnerKey(owner);
+export function useBrowserAnnotations(owner: InlineCommentOwner | null) {
+  const ownerKey = toInlineCommentDraftOwnerKey(owner);
   const annotations = useStore(useBrowserAnnotationStore(), (store) =>
     ownerKey === null
       ? EMPTY_ANNOTATIONS
@@ -194,13 +194,6 @@ export function useBrowserAnnotations(owner: BrowserAnnotationOwner | null) {
   );
   return { ownerKey, annotations };
 }
-
-/**
- * Returns the store key of an owner, or null when the owner is not complete. Annotations and
- * review comments have the same owners, so they use the same keys.
- */
-export const toBrowserAnnotationOwnerKey = (owner: BrowserAnnotationOwner | null): string | null =>
-  toInlineCommentDraftOwnerKey(owner);
 
 const EMPTY_ANNOTATIONS: BrowserAnnotation[] = [];
 

@@ -16,7 +16,10 @@ import { createShellBridgeFixture, withShellPlatform } from "@/test-utils/focuse
 import { withMockedToast } from "@/test-utils/mock-toast";
 import { editFileTab, startFileTabSave } from "@/test-utils/file-tab-edits";
 import { useFileTabRegistry } from "@/features/file-tabs/file-tab-registry";
-import { createTerminalSessionsFixture } from "@/test-utils/session-panel-fixtures";
+import {
+  createElectronBrowserBridgeFixture,
+  createTerminalSessionsFixture,
+} from "@/test-utils/session-panel-fixtures";
 import {
   appendRightPanelEntry,
   browserTabEntry,
@@ -648,17 +651,7 @@ describe("useSessionPanels browser tabs", () => {
     });
     const shellPlatform = createShellBridgeFixture({
       bridge: {
-        browser: {
-          surface: "electron",
-          setPan: async () => {},
-          subscribePan: () => () => {},
-          zoomFactor: () => 1,
-          connect: async () => ({ send: async () => {}, close: () => {} }),
-          setSurface: async () => {},
-          focusPage: async () => {},
-          capturePage: async () => "data:image/png;base64,",
-          pickFiles: async () => [],
-        },
+        browser: createElectronBrowserBridgeFixture(),
       },
     });
     // Both views use the real browser models of one runtime, as kept role views do.

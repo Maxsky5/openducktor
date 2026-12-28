@@ -1,6 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
-import type { WorkspaceSession } from "@openducktor/contracts";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { createElement } from "react";
 import { workspaceSessionEntry } from "@/components/layout/sidebar/session-navigation.test-support";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
@@ -21,26 +20,10 @@ const paletteTask = (title: string): PaletteTask => ({
   task: createTaskCardFixture({ id: "odt-1", title }),
 });
 const task = paletteTask("Polish the palette");
-const session: WorkspaceSession = {
-  id: "c-1",
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex",
-  externalSessionId: null,
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: "Release notes",
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 0,
-  lastActivityAt: 0,
-  updatedAt: 0,
-  archivedAt: null,
-};
 const paletteChat = (title: string): PaletteChat => ({
   key: "chat:w:c-1",
   workspace,
-  session,
+  session: workspaceSessionRecord("c-1"),
   title,
 });
 const chat = paletteChat("Release notes");
@@ -56,7 +39,6 @@ const taskAction = (key: string, label: string): PaletteTaskAction => ({
 const taskView: PaletteTaskView = {
   open: { kind: "details" },
   sessionsNote: "Loading sessions…",
-  nextStep: null,
   actions: [taskAction("edit", "Edit task"), taskAction("details", "Open task details")],
   sessionOptionsByRole: {},
 };

@@ -234,7 +234,6 @@ describe("SettingsNotificationsSection", () => {
     );
     for (const [channel, label] of [
       ["sound", "Last sound error"],
-      ["settings", "Last notification settings error"],
       ["coordination", "Last browser notification coordination error"],
       ["os", "Last system notification error"],
     ] as const) {

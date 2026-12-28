@@ -1,5 +1,5 @@
 import { WorkerPoolContextProvider } from "@pierre/diffs/react";
-import { type ReactElement, type ReactNode, useMemo } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { PIERRE_DIFF_THEME } from "@/lib/diff/pierre-config";
 import { workerFactory } from "@/lib/diff/workerFactory";
 
@@ -8,14 +8,7 @@ import { workerFactory } from "@/lib/diff/workerFactory";
  * Pierre also initializes Highlights on the main thread for the editor.
  */
 export function DiffWorkerProvider({ children }: { children: ReactNode }): ReactElement {
-  const poolSize = useMemo(() => {
-    if (globalThis.navigator === undefined) {
-      return 2;
-    }
-
-    const concurrency = navigator.hardwareConcurrency || 2;
-    return Math.min(Math.max(1, concurrency - 1), 3);
-  }, []);
+  const poolSize = Math.min(Math.max(1, (navigator.hardwareConcurrency || 2) - 1), 3);
 
   return (
     <WorkerPoolContextProvider

@@ -48,7 +48,7 @@ type CommandPaletteDialogProps = {
   open: boolean;
   /** Opens the workspace choice of an action, such as Sync pull requests. */
   openScopeChoice: (action: WorkspaceScopeAction, workspace: WorkspaceScopeTarget | null) => void;
-  platform: AppPlatform | null;
+  platform: AppPlatform;
   shell: CommandPaletteShell;
   pageCommands: readonly CommandPalettePageCommand[];
   close: () => void;
@@ -164,9 +164,6 @@ function CommandPaletteView({
     query: nav.query,
     back: nav.back,
     entry: highlight.entry,
-    taskView: highlight.taskView,
-    runTaskCommand: runners.runTaskCommand,
-    renameChat: runners.renameChat,
     showActions: nav.showActions,
     caretAtEnd: () => isCaretAtEnd(inputRef.current),
     openScope: () => scope.setOpen(true),
@@ -258,7 +255,7 @@ function CommandPaletteView({
                 workspaces={workspaces}
                 workspace={scope.workspace}
                 open={scope.open}
-                shortcutKeys={platform ? scopeKeys(platform) : null}
+                shortcutKeys={scopeKeys(platform)}
                 portalContainer={content}
                 onOpenChange={scope.setOpen}
                 onChange={(workspaceId) => {

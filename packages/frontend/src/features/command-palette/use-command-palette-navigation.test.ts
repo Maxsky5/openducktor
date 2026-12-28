@@ -45,7 +45,6 @@ const rowAction = (key: string, disabled = false): PaletteRowAction => ({
 const taskView: PaletteTaskView = {
   open: { kind: "details" },
   sessionsNote: "Loading sessions…",
-  nextStep: null,
   actions: [taskAction("edit", "Edit task"), taskAction("details", "Open task details")],
   sessionOptionsByRole: {},
 };

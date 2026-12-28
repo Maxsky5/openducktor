@@ -8,9 +8,8 @@ import type { CommandPaletteCommandRegistration } from "./command-palette-types"
 export type CommandPaletteContextValue = {
   open: () => void;
   runPageCommand?: (id: ShortcutActionId) => void;
-  /** Add a command while the page is mounted. The returned function removes it. */
   /** The platform of this device. Key caps depend on it. */
-  platform: AppPlatform | null;
+  platform: AppPlatform;
 };
 
 export const CommandPaletteContext = createContext<CommandPaletteContextValue | null>(null);
@@ -70,6 +69,11 @@ export function useCommandPalettePageCommands(
         current.label ?? commandDefinition(current.id)?.label;
       const label = labelOf(command);
       if (!label) throw new Error(`Shortcut action ${command.id} has no label.`);
+      /** The command that the caller renders now, or null when it replaced this one. */
+      const currentCommand = () => {
+        const current = latest.current[index];
+        return current?.id === id && current.target?.key === targetKey ? current : null;
+      };
       return registerPageCommand({
         ...command,
         get label() {
@@ -78,21 +82,15 @@ export function useCommandPalettePageCommands(
         },
         icon: command.icon ?? Command,
         keywords: command.keywords ?? [label],
-        resolveRun: () => {
-          const current = latest.current[index];
-          return current?.id === id && current.target?.key === targetKey ? current.run : null;
-        },
-        run: () => {
-          const current = latest.current[index];
-          if (current?.id === id && current.target?.key === targetKey) current.run();
-        },
+        resolveRun: () => currentCommand()?.run ?? null,
+        run: () => currentCommand()?.run(),
         focusRoot: command.focusRoot
           ? () => latest.current[index]?.focusRoot?.() ?? null
           : undefined,
-        isVisible: () =>
-          latest.current[index]?.id === id &&
-          latest.current[index]?.target?.key === targetKey &&
-          latest.current[index]?.isVisible?.() !== false,
+        isVisible: () => {
+          const current = currentCommand();
+          return current !== null && current.isVisible?.() !== false;
+        },
         disabledReason: () => latest.current[index]?.disabledReason?.() ?? null,
       });
     });

@@ -4,6 +4,7 @@ import type { BrowserViewport } from "@openducktor/contracts";
 import type { ElectronBrowserBridge, ElectronPagePan } from "@/lib/shell-bridge";
 import { createBrowserFocusRegistry } from "./browser-focus-registry";
 import { withMockedToast } from "@/test-utils/mock-toast";
+import { createElectronBrowserBridgeFixture } from "@/test-utils/session-panel-fixtures";
 import { createBrowserPagePans } from "./browser-page-pans";
 import { ElectronPageSurface } from "./electron-page-surface";
 import type { BrowserSurfacePlacement } from "./use-browser-surface-placement";
@@ -23,11 +24,8 @@ const createBridge = () => {
     focusPage,
     /** Sends a pan from the host, as the main process does. */
     pan: (pan: ElectronPagePan) => panListener(pan),
-    bridge: {
-      surface: "electron",
-      connect: async () => ({ send: async () => {}, close: () => {} }),
+    bridge: createElectronBrowserBridgeFixture({
       setSurface,
-      setPan: async () => {},
       subscribePan: (listener) => {
         panListener = listener;
         return () => {};
@@ -35,8 +33,7 @@ const createBridge = () => {
       zoomFactor: () => 1.25,
       capturePage,
       focusPage,
-      pickFiles: async () => [],
-    } satisfies ElectronBrowserBridge,
+    }),
   };
 };
 

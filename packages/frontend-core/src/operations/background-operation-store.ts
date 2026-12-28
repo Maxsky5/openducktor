@@ -9,6 +9,7 @@ import { type BackgroundOperationInvocation, HostInvokeError } from "@openduckto
 import { HostChannelRequestError, isHostInvocationRefused } from "@openducktor/host-client/channel";
 import type { HostConnection } from "../connection/host-connection";
 import { errorMessage } from "../lib/errors";
+import { createListeners } from "../lib/listeners";
 import type { BackgroundOperationAction } from "./background-operation-presentation";
 
 export type ArchiveFileDraft = {
@@ -105,7 +106,7 @@ export const createBackgroundOperationStore = (
       ? "An operation is running for this target. Wait for it to finish."
       : null;
   };
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   const expiry = new Map<string, ReturnType<typeof setTimeout>>();
   let snapshot: readonly BackgroundAttempt[] = [];
   let disposed = false;
@@ -113,7 +114,7 @@ export const createBackgroundOperationStore = (
   let stop: (() => void) | undefined;
   const publish = () => {
     snapshot = Array.from(entries.values(), (entry) => entry.attempt);
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
   const remove = (id: string) => {
     clearTimeout(expiry.get(id));
@@ -296,12 +297,7 @@ export const createBackgroundOperationStore = (
       return true;
     },
     getSnapshot: () => snapshot,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     async run<T>(
       origin: Origin,
       invoke: (tracking: BackgroundOperationInvocation) => Promise<T>,

@@ -164,7 +164,7 @@ function GitHistoryComparisonView({
   const queryClient = useQueryClient();
   // A retry reads the checkout too, so a branch that moved since the last read reads again.
   const retry = useCallback(() => {
-    void refreshGitWorkingDirectory(queryClient, repo, workingDir).catch(() => undefined);
+    void refreshGitWorkingDirectory(queryClient, repo, workingDir);
   }, [queryClient, repo, workingDir]);
   const { fetchNextPage } = history;
   // A page load during a refresh joins that refresh instead of cancelling it.

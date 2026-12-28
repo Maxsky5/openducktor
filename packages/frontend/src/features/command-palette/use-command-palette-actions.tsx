@@ -115,7 +115,7 @@ export type CommandPaletteActions = {
   createFromQuery: PaletteAction | null;
 };
 
-const renderIcon = (Icon: typeof Plus): ReactNode => <Icon />;
+const icon = (Icon: typeof Plus): ReactNode => <Icon />;
 
 const MERGE_CHECK_KEYWORDS = [
   "merge detection",
@@ -175,7 +175,6 @@ export function useCommandPaletteActions({
   const mergeCheckDisabledReason = useMergeCheckDisabledReason(workspaces.length);
 
   return useMemo(() => {
-    const icon = renderIcon;
     const appAction = (
       key:
         | ShortcutActionId

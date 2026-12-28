@@ -3,7 +3,7 @@ import type { AppPlatform } from "@openducktor/contracts";
 import { hasPlatformModifier, platformKeyLabels } from "@/lib/keyboard-shortcuts";
 import type { CommandPaletteHint } from "./command-palette-footer";
 import type { PaletteEntry } from "./command-palette-groups";
-import type { PaletteTaskCommand, PaletteTaskView } from "./command-palette-task-model";
+import type { PaletteTaskView } from "./command-palette-task-model";
 import type {
   PaletteAction,
   PaletteChat,
@@ -29,17 +29,9 @@ type PaletteKeyBindings = { item: PaletteKeyBinding[]; palette: PaletteKeyBindin
 type PaletteFooterHints = { itemHints: CommandPaletteHint[]; paletteHints: CommandPaletteHint[] };
 
 type MainListKeyArgs = {
-  platform: AppPlatform | null;
+  platform: AppPlatform;
   /** The highlighted row of the main list. */
   entry: PaletteEntry | undefined;
-  /** The task view of a highlighted task row. */
-  taskView: PaletteTaskView | null;
-  runTaskCommand: (
-    task: PaletteTask,
-    command: PaletteTaskCommand,
-    taskView: PaletteTaskView,
-  ) => void;
-  renameChat: (chat: PaletteChat) => void;
   showActions: (entry: PaletteRowEntry) => void;
   caretAtEnd: () => boolean;
   openScope: () => void;
@@ -151,7 +143,6 @@ const mainListBindings = ({
   caretAtEnd,
   openScope,
 }: MainListKeyArgs): PaletteKeyBindings => {
-  if (!platform) return { item: [], palette: [] };
   const item: PaletteKeyBinding[] = [];
   if (entry?.kind === "task" || entry?.kind === "chat")
     item.push(...actionListKeys(entry, showActions, caretAtEnd));

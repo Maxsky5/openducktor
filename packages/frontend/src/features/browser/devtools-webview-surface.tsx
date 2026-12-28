@@ -12,6 +12,5 @@ export function DevToolsWebviewSurface({ frontendUrl }: { frontendUrl: string })
     partition: DEVTOOLS_PARTITION,
     src: frontendUrl,
     className: "flex h-full w-full bg-background",
-    "data-testid": "browser-devtools-webview",
   });
 }

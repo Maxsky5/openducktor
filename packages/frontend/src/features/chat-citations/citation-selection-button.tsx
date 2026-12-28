@@ -86,7 +86,6 @@ const readSelectionTarget = (container: HTMLElement | null): SelectionTarget | n
 const COMMENT_BOX_HEIGHT_PX = 176;
 const COMMENT_BOX_WIDTH_PX = 320;
 
-/** The comment box opens at the end of the selection, inside the window. */
 type BoxPlace = { top: number; left: number };
 
 /** The box reads its place once when it opens, not on each key that the user types. */
@@ -215,7 +214,6 @@ export const CitationSelectionButton = memo(function CitationSelectionButton({
             onCancel: close,
             onSave: () => save(draft),
           }}
-          surface="card"
         />
       </section>,
       document.body,

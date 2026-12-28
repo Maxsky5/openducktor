@@ -191,7 +191,4 @@ export const useBrowserChannelStatus = (channel: BrowserChannel) =>
 export const useBrowserOverlayHost = (
   overlays: BrowserSurfaceRegistry<HTMLElement>,
   key: string,
-): HTMLElement | null => {
-  useSyncExternalStore(overlays.subscribe, overlays.version);
-  return overlays.get(key) ?? null;
-};
+): HTMLElement | null => useSyncExternalStore(overlays.subscribe, () => overlays.get(key) ?? null);

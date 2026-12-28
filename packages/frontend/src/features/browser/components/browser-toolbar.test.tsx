@@ -44,17 +44,9 @@ const renderToolbar = (
   return { props, tools, view, rerenderTab, rerenderTools };
 };
 
-const getButton = (name: string): HTMLButtonElement => {
-  const button = screen.getByRole("button", { name });
-  if (!(button instanceof HTMLButtonElement)) throw new Error(`Expected the ${name} button`);
-  return button;
-};
+const getButton = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
 
-const getAddress = (): HTMLInputElement => {
-  const input = screen.getByRole("textbox", { name: "Address" });
-  if (!(input instanceof HTMLInputElement)) throw new Error("Expected the address input");
-  return input;
-};
+const getAddress = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Address" });
 
 const typeAddress = (text: string): void => {
   fireEvent.change(getAddress(), { target: { value: text } });

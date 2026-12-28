@@ -38,7 +38,6 @@ export const createNotificationRuntime = ({
   onCoordinationRecovered,
   onPermissionGranted = () => {},
   onOsShown = () => {},
-  onSettingsRecovered = () => {},
   onSoundPlayed = () => {},
   inApp,
   sound,
@@ -55,7 +54,6 @@ export const createNotificationRuntime = ({
   onCoordinationRecovered(): void;
   onPermissionGranted?: () => void;
   onOsShown?: () => void;
-  onSettingsRecovered?: () => void;
   onSoundPlayed?: () => void;
   inApp: InAppNotificationAdapter;
   sound: SoundNotificationAdapter;
@@ -82,7 +80,6 @@ export const createNotificationRuntime = ({
     os,
     sound: { play: playSound },
     onFailure,
-    onSettingsRecovered,
   });
 
   const testOccurrence: NotificationOccurrence = {

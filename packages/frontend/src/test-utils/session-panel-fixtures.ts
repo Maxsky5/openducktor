@@ -16,6 +16,7 @@ import {
 } from "@/features/session-panels/session-panel-layout";
 import { fileTabLabels } from "@/features/session-panels/file-tab-labels";
 import { createPanelContentFocusStore } from "@/features/session-panels/panel-content-focus";
+import type { ElectronBrowserBridge } from "@/lib/shell-bridge";
 import type { ChatLinkedFile } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 
 export const createTerminalSessionsFixture = (
@@ -54,6 +55,22 @@ export {
   browserTabIdFixture,
   createBrowserTabSummaryFixture,
 } from "@openducktor/frontend-core/test-support/browser-tab-fixtures";
+
+/** An Electron browser bridge that accepts each call and shows no page. */
+export const createElectronBrowserBridgeFixture = (
+  overrides: Partial<ElectronBrowserBridge> = {},
+): ElectronBrowserBridge => ({
+  surface: "electron",
+  setPan: async () => {},
+  subscribePan: () => () => {},
+  zoomFactor: () => 1,
+  connect: async () => ({ send: async () => {}, close: () => {} }),
+  setSurface: async () => {},
+  focusPage: async () => {},
+  capturePage: async () => "data:image/png;base64,",
+  pickFiles: async () => [],
+  ...overrides,
+});
 
 /** The browser model of a synced owner with no tabs. */
 export const createSessionPanelBrowserFixture = (

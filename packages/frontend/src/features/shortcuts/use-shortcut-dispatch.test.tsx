@@ -11,6 +11,7 @@ import type {
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { createUnavailableShellBridge, type ShellBridge } from "@/lib/shell-bridge";
 import { ShellPlatformContext } from "@/lib/shell-platform";
+import { createElectronBrowserBridgeFixture } from "@/test-utils/session-panel-fixtures";
 import { ShortcutTestProviders } from "@/test-utils/shortcut-providers";
 import { useCommandPalettePageCommands } from "../command-palette/command-palette-context";
 import type { CommandPaletteCommandRegistration } from "../command-palette/command-palette-types";
@@ -30,19 +31,11 @@ function createNativeBridge(apply: ElectronShortcutBridge["apply"]) {
   const native = { input: ignore };
   const shellPlatform: ShellBridge = {
     ...createUnavailableShellBridge(),
-    browser: {
-      surface: "electron",
-      setPan: async () => {},
-      subscribePan: () => () => {},
-      zoomFactor: () => 1,
+    browser: createElectronBrowserBridgeFixture({
       connect: async () => {
         throw new Error("No guest is used in this test.");
       },
-      setSurface: async () => {},
-      focusPage: async () => {},
-      capturePage: async () => "",
-      pickFiles: async () => [],
-    },
+    }),
     shortcuts: {
       apply,
       subscribe: (listener) => {

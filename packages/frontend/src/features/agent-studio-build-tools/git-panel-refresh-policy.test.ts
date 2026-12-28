@@ -23,26 +23,12 @@ const buildToolMeta = (
 };
 
 describe("shouldRefreshGitPanelAfterToolCompletion", () => {
-  test("refreshes for known file-editing tools", () => {
-    const editTools = [
-      "apply_patch",
-      "edit",
-      "file_write",
-      "multiedit",
-      "multi_edit",
-      "patch",
-      "str_replace",
-      "str_replace_based_edit_tool",
-      "write",
-      "create",
-      "insert",
-      "replace",
-      "ast_grep_replace",
-      "lsp_rename",
-    ];
-
-    for (const tool of editTools) {
-      expect(shouldRefreshGitPanelAfterToolCompletion(buildToolMeta(tool, "file_edit"))).toBe(true);
+  test("refreshes for file edits and for edit tools with the generic type", () => {
+    expect(shouldRefreshGitPanelAfterToolCompletion(buildToolMeta("write", "file_edit"))).toBe(
+      true,
+    );
+    for (const tool of ["multi_edit", "ast_grep_replace", "lsp_rename"]) {
+      expect(shouldRefreshGitPanelAfterToolCompletion(buildToolMeta(tool, "generic"))).toBe(true);
     }
   });
 

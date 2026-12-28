@@ -12,16 +12,12 @@ import { isShownInPanel } from "./panel-shown-sessions";
 import { NotificationOpenLabel } from "@/components/ui/sonner";
 import { notificationClassNames } from "@/lib/sonner-feedback";
 
-type SonnerNotificationOptions = {
+export type SonnerNotificationOptions = {
   id: string;
   description: string;
   duration: number;
   closeButton: boolean;
-  classNames: {
-    toast: string;
-    content: string;
-    actionButton: string;
-  };
+  classNames: typeof notificationClassNames;
   action: {
     label: ReactNode;
     onClick(): void;
@@ -32,18 +28,16 @@ type ShowToast = (title: string, options: SonnerNotificationOptions) => string |
 
 export const createSonnerNotificationAdapter = ({
   showToast = (title, options) => toast(title, options),
-  dismissToast = (id) => toast.dismiss(id),
   isShown = isShownInPanel,
   navigate,
 }: {
   showToast?: ShowToast;
-  dismissToast?: (id: string) => void;
   /** True when a side panel shows the target, so a toast would cover it. */
   isShown?: (target: NotificationNavigationTarget) => boolean;
   navigate(target: NotificationNavigationTarget): Promise<void>;
 }) => ({
   dismiss(occurrenceId: string): void {
-    dismissToast(occurrenceId);
+    toast.dismiss(occurrenceId);
   },
   async deliver(copy: NotificationCopy, occurrence: NotificationOccurrence): Promise<void> {
     if (isShown(occurrence.navigationTarget)) return;
@@ -71,24 +65,14 @@ export const createCuelumeNotificationSoundAdapter = (play: PlayCuelume = playCu
   },
 });
 
-export type GestureTarget = {
-  addEventListener(type: string, listener: EventListener, options?: AddEventListenerOptions): void;
-  removeEventListener(type: string, listener: EventListener): void;
-};
-
 export const installCuelumeGestureUnlock = ({
   unlock = unlockCuelume,
   target = document,
 }: {
   unlock?: typeof unlockCuelume;
-  target?: GestureTarget;
+  target?: EventTarget;
 } = {}): (() => void) => {
-  let attempted = false;
   const onGesture = (): void => {
-    if (attempted) {
-      return;
-    }
-    attempted = true;
     target.removeEventListener("pointerdown", onGesture);
     target.removeEventListener("keydown", onGesture);
     void unlock();

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
-import type { WorkspaceSession } from "@openducktor/contracts";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import {
   createTaskCardFixture,
   createWorkspaceRecordFixture,
@@ -20,22 +19,7 @@ const paletteTask = (task: Partial<TaskCard>): PaletteTask => {
 const paletteChat = (id: string, title: string, lastActivityAt: number): PaletteChat => ({
   key: `chat:${workspace.workspaceId}:${id}`,
   workspace,
-  session: {
-    id,
-    runnerId: TEST_RUNNER_ID,
-    runtimeKind: "codex",
-    externalSessionId: `native-${id}`,
-    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-    roleSnapshot: null,
-    selectedModel: null,
-    generatedTitle: title,
-    manualTitle: null,
-    targetBranch: null,
-    createdAt: 0,
-    lastActivityAt,
-    updatedAt: 0,
-    archivedAt: null,
-  } satisfies WorkspaceSession,
+  session: workspaceSessionRecord(id, { lastActivityAt }),
   title,
 });
 

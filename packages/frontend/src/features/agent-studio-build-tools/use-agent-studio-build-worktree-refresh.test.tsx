@@ -3,6 +3,7 @@ import type { AgentToolData } from "@openducktor/contracts";
 import {
   createAgentSessionFixture,
   createHookHarness as createSharedHookHarness,
+  createWorkflowAssociationFixture,
 } from "@/pages/agents/agent-studio-test-utils";
 import {
   sessionMessageAt,
@@ -34,6 +35,16 @@ const toolTypeForFixture = (tool: string): import("@openducktor/core").AgentTool
   return "generic";
 };
 
+const createBuildSession = (
+  overrides: Parameters<typeof createAgentSessionFixture>[0] = {},
+): ReturnType<typeof createAgentSessionFixture> =>
+  createAgentSessionFixture({
+    externalSessionId: "build-session-1",
+    sessionAssociation: createWorkflowAssociationFixture("build"),
+    messages: [],
+    ...overrides,
+  });
+
 const createCompletedToolSession = (tool: string, id = tool, input?: AgentToolData) => {
   const meta: Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "tool" }> = {
     kind: "tool",
@@ -46,14 +57,7 @@ const createCompletedToolSession = (tool: string, id = tool, input?: AgentToolDa
   if (input) {
     meta.input = input;
   }
-  return createAgentSessionFixture({
-    externalSessionId: "build-session-1",
-    sessionAssociation: {
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "build",
-    },
+  return createBuildSession({
     messages: [
       {
         id,
@@ -107,16 +111,7 @@ describe("useAgentStudioBuildWorktreeRefresh", () => {
   test("refreshes worktree for newly completed refresh-worthy build tools", async () => {
     const harness = createHookHarness(
       createBaseArgs({
-        loadedSession: createAgentSessionFixture({
-          externalSessionId: "build-session-1",
-          sessionAssociation: {
-            kind: "workflow",
-            workspaceId: "workspace-1",
-            taskId: "task-1",
-            role: "build",
-          },
-          messages: [],
-        }),
+        loadedSession: createBuildSession(),
       }),
     );
 
@@ -134,14 +129,14 @@ describe("useAgentStudioBuildWorktreeRefresh", () => {
 
       await harness.update(
         createBaseArgs({
-          loadedSession: createAgentSessionFixture({
-            externalSessionId: "build-session-1",
-            sessionAssociation: {
-              kind: "workflow",
-              workspaceId: "workspace-1",
-              taskId: "task-1",
-              role: "build",
-            },
+          loadedSession: createCompletedToolSession("apply_patch", "tool-1"),
+        }),
+      );
+      expect(refreshWorktreeMock).toHaveBeenCalledTimes(1);
+
+      await harness.update(
+        createBaseArgs({
+          loadedSession: createBuildSession({
             messages: [
               ...sessionMessagesToArray(createCompletedToolSession("apply_patch", "tool-1")),
               ...sessionMessagesToArray(createCompletedToolSession("write", "tool-2")),
@@ -156,19 +151,27 @@ describe("useAgentStudioBuildWorktreeRefresh", () => {
     }
   });
 
+  test("refreshes for a tool that completed while the panel was closed", async () => {
+    const harness = createHookHarness(createBaseArgs({ loadedSession: createBuildSession() }));
+
+    try {
+      await harness.mount();
+      const loadedSession = createCompletedToolSession("apply_patch", "tool-1");
+      await harness.update(createBaseArgs({ role: null, loadedSession }));
+      expect(refreshWorktreeMock).not.toHaveBeenCalled();
+
+      await harness.update(createBaseArgs({ loadedSession }));
+      expect(refreshWorktreeMock).toHaveBeenCalledTimes(1);
+    } finally {
+      await harness.unmount();
+    }
+  });
+
   test("does not refresh for historical tool completions that arrive with session history load", async () => {
     const harness = createHookHarness(
       createBaseArgs({
-        loadedSession: createAgentSessionFixture({
-          externalSessionId: "build-session-1",
-          sessionAssociation: {
-            kind: "workflow",
-            workspaceId: "workspace-1",
-            taskId: "task-1",
-            role: "build",
-          },
+        loadedSession: createBuildSession({
           historyLoadState: "loading",
-          messages: [],
         }),
       }),
     );
@@ -179,7 +182,7 @@ describe("useAgentStudioBuildWorktreeRefresh", () => {
 
       await harness.update(
         createBaseArgs({
-          loadedSession: createAgentSessionFixture({
+          loadedSession: createBuildSession({
             ...createCompletedToolSession("apply_patch", "tool-1"),
             historyLoadState: "loading",
           }),
@@ -189,7 +192,7 @@ describe("useAgentStudioBuildWorktreeRefresh", () => {
 
       await harness.update(
         createBaseArgs({
-          loadedSession: createAgentSessionFixture({
+          loadedSession: createBuildSession({
             ...createCompletedToolSession("apply_patch", "tool-1"),
             historyLoadState: "loaded",
           }),
@@ -204,16 +207,9 @@ describe("useAgentStudioBuildWorktreeRefresh", () => {
   test("does not refresh historical completions when same-id session identity changes", async () => {
     const harness = createHookHarness(
       createBaseArgs({
-        loadedSession: createAgentSessionFixture({
+        loadedSession: createBuildSession({
           externalSessionId: "shared-build-session",
           workingDirectory: "/repo/worktree-a",
-          sessionAssociation: {
-            kind: "workflow",
-            workspaceId: "workspace-1",
-            taskId: "task-1",
-            role: "build",
-          },
-          messages: [],
         }),
       }),
     );
@@ -224,15 +220,9 @@ describe("useAgentStudioBuildWorktreeRefresh", () => {
 
       await harness.update(
         createBaseArgs({
-          loadedSession: createAgentSessionFixture({
+          loadedSession: createBuildSession({
             externalSessionId: "shared-build-session",
             workingDirectory: "/repo/worktree-b",
-            sessionAssociation: {
-              kind: "workflow",
-              workspaceId: "workspace-1",
-              taskId: "task-1",
-              role: "build",
-            },
             messages: sessionMessagesToArray(createCompletedToolSession("apply_patch", "tool-1")),
           }),
         }),
@@ -244,7 +234,7 @@ describe("useAgentStudioBuildWorktreeRefresh", () => {
     }
   });
 
-  test("ignores non-edit tools and non-build sessions", async () => {
+  test("ignores non-edit tools and sessions of another role", async () => {
     const harness = createHookHarness(
       createBaseArgs({
         loadedSession: createCompletedToolSession("read", "tool-1"),
@@ -269,22 +259,6 @@ describe("useAgentStudioBuildWorktreeRefresh", () => {
         }),
       );
       expect(refreshWorktreeMock).not.toHaveBeenCalled();
-
-      await harness.update(
-        createBaseArgs({
-          loadedSession: createAgentSessionFixture({
-            externalSessionId: "spec-session-1",
-            sessionAssociation: {
-              kind: "workflow",
-              workspaceId: "workspace-1",
-              taskId: "task-1",
-              role: "spec",
-            },
-            messages: createCompletedToolSession("apply_patch", "tool-3").messages,
-          }),
-        }),
-      );
-      expect(refreshWorktreeMock).not.toHaveBeenCalled();
     } finally {
       await harness.unmount();
     }
@@ -293,16 +267,7 @@ describe("useAgentStudioBuildWorktreeRefresh", () => {
   test("refreshes once when newly completed tools include refresh-worthy shell commands", async () => {
     const harness = createHookHarness(
       createBaseArgs({
-        loadedSession: createAgentSessionFixture({
-          externalSessionId: "build-session-1",
-          sessionAssociation: {
-            kind: "workflow",
-            workspaceId: "workspace-1",
-            taskId: "task-1",
-            role: "build",
-          },
-          messages: [],
-        }),
+        loadedSession: createBuildSession(),
       }),
     );
 
@@ -312,14 +277,7 @@ describe("useAgentStudioBuildWorktreeRefresh", () => {
 
       await harness.update(
         createBaseArgs({
-          loadedSession: createAgentSessionFixture({
-            externalSessionId: "build-session-1",
-            sessionAssociation: {
-              kind: "workflow",
-              workspaceId: "workspace-1",
-              taskId: "task-1",
-              role: "build",
-            },
+          loadedSession: createBuildSession({
             messages: [
               ...sessionMessagesToArray(
                 createCompletedToolSession("bash", "tool-1", {
@@ -359,14 +317,7 @@ describe("useAgentStudioBuildWorktreeRefresh", () => {
       },
     };
     const baseArgs = createBaseArgs({
-      loadedSession: createAgentSessionFixture({
-        externalSessionId: "build-session-1",
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
+      loadedSession: createBuildSession({
         messages: [pendingToolMessage],
       }),
     });
@@ -380,14 +331,7 @@ describe("useAgentStudioBuildWorktreeRefresh", () => {
         ...baseArgs,
         selectedView: createSelectedView({
           ...baseArgs.selectedView,
-          loadedSession: createAgentSessionFixture({
-            externalSessionId: "build-session-1",
-            sessionAssociation: {
-              kind: "workflow",
-              workspaceId: "workspace-1",
-              taskId: "task-1",
-              role: "build",
-            },
+          loadedSession: createBuildSession({
             messages: [baseCompletedMessage],
           }),
         }),

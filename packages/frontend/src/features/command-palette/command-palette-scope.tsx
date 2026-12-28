@@ -14,8 +14,8 @@ export type CommandPaletteScopeProps = {
   /** The scope workspace, or null for all workspaces. */
   workspace: WorkspaceRecord | null;
   open: boolean;
-  /** The key caps that open the scope list, or null until the platform is known. */
-  shortcutKeys: readonly string[] | null;
+  /** The key caps that open the scope list. */
+  shortcutKeys: readonly string[];
   portalContainer: HTMLElement | null;
   onOpenChange: (open: boolean) => void;
   onChange: (workspaceId: string | null) => void;
@@ -76,7 +76,7 @@ export function CommandPaletteScope({
           </TooltipTrigger>
           <TooltipContent side="bottom" className="flex items-center gap-2">
             Filter by workspace
-            {shortcutKeys ? <KeyCaps keys={shortcutKeys} /> : null}
+            <KeyCaps keys={shortcutKeys} />
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>

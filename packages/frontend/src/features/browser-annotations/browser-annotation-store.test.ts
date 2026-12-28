@@ -1,27 +1,24 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import type { StoreApi } from "zustand";
-import {
-  type BrowserAnnotationStore,
-  browserAnnotationStoreOf,
-  toBrowserAnnotationOwnerKey,
-} from "./browser-annotation-store";
-import type { BrowserAnnotationOwner } from "./browser-annotation-types";
+import { type BrowserAnnotationStore, browserAnnotationStoreOf } from "./browser-annotation-store";
+import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
+import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inline-comment-owner";
 import { buildCapture } from "./browser-annotation-test-support";
 
-const OWNER: BrowserAnnotationOwner = {
+const OWNER: InlineCommentOwner = {
   kind: "task",
   workspaceId: "workspace-1",
   taskId: "task-1",
 };
-const OTHER_OWNER: BrowserAnnotationOwner = {
+const OTHER_OWNER: InlineCommentOwner = {
   kind: "workspace_session",
   workspaceId: "workspace-1",
   sessionId: "task-1",
 };
 
-const keyOf = (owner: BrowserAnnotationOwner): string => {
-  const key = toBrowserAnnotationOwnerKey(owner);
+const keyOf = (owner: InlineCommentOwner): string => {
+  const key = toInlineCommentDraftOwnerKey(owner);
   if (key === null) throw new Error("Expected an owner key");
   return key;
 };
@@ -147,9 +144,9 @@ describe("browser annotation store", () => {
   });
 
   test("builds no owner key for an incomplete owner", () => {
-    expect(toBrowserAnnotationOwnerKey(null)).toBeNull();
-    expect(toBrowserAnnotationOwnerKey({ ...OWNER, workspaceId: " " })).toBeNull();
-    expect(toBrowserAnnotationOwnerKey({ ...OWNER, taskId: "" })).toBeNull();
+    expect(toInlineCommentDraftOwnerKey(null)).toBeNull();
+    expect(toInlineCommentDraftOwnerKey({ ...OWNER, workspaceId: " " })).toBeNull();
+    expect(toInlineCommentDraftOwnerKey({ ...OWNER, taskId: "" })).toBeNull();
     expect(OWNER_KEY).not.toBe(OTHER_KEY);
   });
 });

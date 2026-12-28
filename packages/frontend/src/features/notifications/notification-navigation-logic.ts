@@ -13,7 +13,10 @@ import {
   type SessionsPageKind,
 } from "@/features/session-navigation/sessions-route";
 import { findWorkspaceSessionByIdentity } from "@openducktor/frontend-core/queries/agent-session-association";
-import { matchesAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
+import {
+  matchesAgentSessionIdentity,
+  toAgentSessionIdentity,
+} from "@openducktor/frontend-core/lib/agent-session-identity";
 import { buildKanbanTaskHref } from "@/pages/kanban/kanban-task-link";
 
 export const ATTENTION_KIND_QUERY_KEY = "attention";
@@ -35,14 +38,6 @@ export const addNotificationAttention = (
   );
   return `${path}?${search.toString()}`;
 };
-
-export const matchesNotificationSession = (
-  session: AgentSessionRecord,
-  target: Extract<
-    NotificationNavigationTarget,
-    { type: "agent_session" | "pending_input" | "session_error" }
-  >,
-): boolean => matchesAgentSessionIdentity(session, target.session);
 
 export type NotificationNavigationDependencies<Workspace extends { workspaceId: string }> = {
   activeWorkspaceId: string | null;
@@ -97,12 +92,7 @@ export const navigateToNotificationTarget = async <Workspace extends { workspace
     return;
   }
 
-  const taskId = "taskId" in target ? target.taskId : undefined;
-  if (!taskId) {
-    if (target.type === "agent_studio_task" || target.type === "kanban_task") {
-      await open();
-      return;
-    }
+  if ("session" in target && target.taskId === undefined) {
     const [records] = await Promise.all([
       dependencies.loadWorkspaceSessions(workspace.workspaceId),
       workspaceSelection,
@@ -124,9 +114,9 @@ export const navigateToNotificationTarget = async <Workspace extends { workspace
   }
 
   const [tasks] = await Promise.all([dependencies.loadTasks(workspace), workspaceSelection]);
-  const task = tasks.find((entry) => entry.id === taskId);
+  const task = tasks.find((entry) => entry.id === target.taskId);
   if (!task) {
-    dependencies.reportStale(`Task ${taskId} no longer exists in this repository.`);
+    dependencies.reportStale(`Task ${target.taskId} no longer exists in this repository.`);
     return;
   }
 
@@ -141,16 +131,14 @@ export const navigateToNotificationTarget = async <Workspace extends { workspace
         kind: "task",
         workspaceId: workspace.workspaceId,
         taskId: task.id,
-        role: target.preferredRole
-          ? target.preferredRole
-          : resolveAgentStudioDefaultRoleForTask(task),
+        role: target.preferredRole ?? resolveAgentStudioDefaultRoleForTask(task),
       }),
     );
     return;
   }
 
-  const sessions = await dependencies.loadTaskSessions(workspace, taskId);
-  const session = sessions.find((entry) => matchesNotificationSession(entry, target));
+  const sessions = await dependencies.loadTaskSessions(workspace, task.id);
+  const session = sessions.find((entry) => matchesAgentSessionIdentity(entry, target.session));
   if (!session) {
     dependencies.reportStale("The exact Agent Session is no longer available.");
     return;
@@ -159,14 +147,9 @@ export const navigateToNotificationTarget = async <Workspace extends { workspace
   const href = buildSessionNavigationHref({
     kind: "task_session",
     workspaceId: workspace.workspaceId,
-    taskId,
+    taskId: task.id,
     role: session.role,
-    identity: {
-      runnerId: session.runnerId,
-      externalSessionId: session.externalSessionId,
-      runtimeKind: session.runtimeKind,
-      workingDirectory: session.workingDirectory,
-    },
+    identity: toAgentSessionIdentity(session),
   });
   await open(target.type === "agent_session" ? href : addNotificationAttention(href, target), {
     state: { notificationTarget: target },
@@ -193,15 +176,15 @@ const notificationTargetContentKind = (
  */
 export const notificationTargetReplacesContent = (
   target: NotificationNavigationTarget,
-  targetWorkspaceId: string,
   activeWorkspaceId: string | null,
   visibleKind: SessionsPageKind | null,
 ): boolean => {
   if (target.type === "notification_settings" || visibleKind === null) return false;
   // Archived sessions opens a dialog over the current content.
-  if (target.type === "archived_workspace_session") return targetWorkspaceId !== activeWorkspaceId;
+  if (target.type === "archived_workspace_session") return target.workspaceId !== activeWorkspaceId;
   return (
-    targetWorkspaceId !== activeWorkspaceId || notificationTargetContentKind(target) !== visibleKind
+    target.workspaceId !== activeWorkspaceId ||
+    notificationTargetContentKind(target) !== visibleKind
   );
 };
 
@@ -215,7 +198,6 @@ export const findNotificationAttentionTarget = (
   kind: string,
   id: string,
 ): HTMLElement | null => {
-  if (!isNotificationAttentionKind(kind)) return null;
   const candidates = root.querySelectorAll<HTMLElement>("[data-notification-attention-kind]");
   return (
     Array.from(candidates).find(

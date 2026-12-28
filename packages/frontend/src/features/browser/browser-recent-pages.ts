@@ -6,6 +6,7 @@ import {
 } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 import type { ClientStorage } from "@openducktor/frontend-core/platform/client-storage";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -57,13 +58,9 @@ const storageKey = (workspaceId: string): string =>
 
 const createBrowserRecentPages = (storage: ClientStorage): BrowserRecentPages => {
   const pagesByWorkspace = new Map<string, readonly BrowserRecentPage[]>();
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   let readErrorShown = false;
   let writeErrorShown = false;
-
-  const notify = (): void => {
-    for (const listener of Array.from(listeners)) listener();
-  };
 
   const load = (workspaceId: string): readonly BrowserRecentPage[] => {
     try {
@@ -103,17 +100,12 @@ const createBrowserRecentPages = (storage: ClientStorage): BrowserRecentPages =>
         });
       }
     }
-    notify();
+    listeners.notify();
   };
 
   return {
     read,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     record: (tab) => {
       if (tab.createdBy !== "user" || tab.loading || tab.error !== null) return;
       if (!isBrowserNavigableUrl(tab.url)) return;
@@ -154,7 +146,7 @@ const createBrowserRecentPages = (storage: ClientStorage): BrowserRecentPages =>
         pagesByWorkspace.delete(workspaceId);
         removed = true;
       }
-      if (removed) notify();
+      if (removed) listeners.notify();
     },
   };
 };

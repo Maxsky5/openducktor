@@ -1,19 +1,9 @@
 import { useSyncExternalStore } from "react";
+import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 
 /** Heights of the elements at the screen bottom that toasts must not cover. */
 const insets = new Map<symbol, number>();
-const listeners = new Set<() => void>();
-
-const emit = (): void => {
-  for (const listener of listeners) listener();
-};
-
-const subscribe = (listener: () => void): (() => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
+const listeners = createListeners();
 
 const bottomInset = (): number => Math.max(0, ...insets.values());
 
@@ -27,7 +17,7 @@ export const reserveToasterInset = (element: HTMLElement | null): (() => void) |
   const key = Symbol("toaster-inset");
   const measure = (): void => {
     insets.set(key, element.offsetHeight);
-    emit();
+    listeners.notify();
   };
   const observer = new ResizeObserver(measure);
   observer.observe(element);
@@ -35,9 +25,10 @@ export const reserveToasterInset = (element: HTMLElement | null): (() => void) |
   return () => {
     observer.disconnect();
     insets.delete(key);
-    emit();
+    listeners.notify();
   };
 };
 
 /** The height that toasts must leave free at the bottom of the screen. */
-export const useToasterBottomInset = (): number => useSyncExternalStore(subscribe, bottomInset);
+export const useToasterBottomInset = (): number =>
+  useSyncExternalStore(listeners.subscribe, bottomInset);

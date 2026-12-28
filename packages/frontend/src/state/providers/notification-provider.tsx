@@ -18,7 +18,6 @@ import { createNotificationRuntime } from "@openducktor/frontend-core/notificati
 import {
   clearCoordinationNotificationFailure,
   clearOsNotificationFailure,
-  clearSettingsNotificationFailure,
   clearSoundNotificationFailure,
   createNotificationFailureState,
   type NotificationFailureState,
@@ -92,7 +91,6 @@ export function NotificationProvider({ children }: PropsWithChildren): ReactElem
       onCoordinationRecovered: () => setFailureState(clearCoordinationNotificationFailure),
       onPermissionGranted: () => setFailureState(clearDeniedOsNotificationFailure),
       onOsShown: () => setFailureState(clearOsNotificationFailure),
-      onSettingsRecovered: () => setFailureState(clearSettingsNotificationFailure),
       onSoundPlayed: () => setFailureState(clearSoundNotificationFailure),
     });
   }, [host, shellNotifications]);

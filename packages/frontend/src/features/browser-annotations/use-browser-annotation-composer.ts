@@ -5,6 +5,7 @@ import {
   appendAttachmentsToDraft,
   appendTextToDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inline-comment-owner";
 import type { AgentChatComposerModel } from "@/components/features/agents/agent-chat/agent-chat.types";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { sendWithPendingItems } from "@openducktor/frontend-core/sessions/composer/agent-chat-pending-send";
@@ -23,7 +24,6 @@ import {
   useBrowserAnnotationStore,
   useBrowserAnnotations,
 } from "./browser-annotation-store";
-import type { BrowserAnnotationOwner } from "./browser-annotation-types";
 
 /** Adds the pending annotations of the owner to the next regular message. */
 export function useBrowserAnnotationComposer({
@@ -31,13 +31,10 @@ export function useBrowserAnnotationComposer({
   workingDirectory,
   onSend,
 }: {
-  owner: BrowserAnnotationOwner | null;
+  owner: InlineCommentOwner | null;
   workingDirectory: string | null;
   onSend: AgentChatComposerModel["onSend"];
-}): {
-  pendingSendItems: AgentChatPendingSendGroup | null;
-  onSend: AgentChatComposerModel["onSend"];
-} {
+}) {
   const annotationStore = useBrowserAnnotationStore();
   const { feedback } = useClientConnection();
   const { ownerKey, annotations } = useBrowserAnnotations(owner);
@@ -72,10 +69,7 @@ export function useBrowserAnnotationComposer({
     [annotationStore, feedback, onSend, ownerKey, workingDirectory],
   );
 
-  return useMemo(
-    () => ({ pendingSendItems, onSend: submitDraft }),
-    [pendingSendItems, submitDraft],
-  );
+  return { pendingSendItems, onSend: submitDraft };
 }
 
 /** The Send button count and the image files that the next message adds. */

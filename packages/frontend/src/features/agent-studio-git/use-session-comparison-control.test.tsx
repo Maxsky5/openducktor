@@ -26,6 +26,24 @@ const initial: SessionComparisonInput = {
   branchReady: true,
 };
 
+const mountControl = (connection: ReturnType<typeof createTestClientConnection>) => {
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
+  );
+  return renderHook(
+    () => ({
+      comparison: useSessionComparison(initial),
+      control: useSessionComparisonControl({
+        checkout: initial.repo,
+        target: initial.target,
+        editable: true,
+        applyTarget: async () => {},
+      }),
+    }),
+    { wrapper },
+  );
+};
+
 test("branch list failure does not invalidate a valid comparison and retry exposes its error", async () => {
   const read = mock(async () => ({
     kind: "available" as const,
@@ -38,21 +56,7 @@ test("branch list failure does not invalidate a valid comparison and retry expos
     client: { gitGetComparisonTarget: read, gitGetBranches: branches },
   });
   const client = connection.queryClient;
-  const wrapper = ({ children }: PropsWithChildren) => (
-    <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-  );
-  const hook = renderHook(
-    () => ({
-      comparison: useSessionComparison(initial),
-      control: useSessionComparisonControl({
-        checkout: initial.repo,
-        target: initial.target,
-        editable: true,
-        applyTarget: async () => {},
-      }),
-    }),
-    { wrapper },
-  );
+  const hook = mountControl(connection);
   try {
     await waitFor(() =>
       expect(hook.result.current.control.targetBranchesError).toBe(
@@ -91,21 +95,7 @@ test.each(["fetched", "skipped_recent"] as const)(
       },
     });
     const client = connection.queryClient;
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-    );
-    const hook = renderHook(
-      () => ({
-        comparison: useSessionComparison(initial),
-        control: useSessionComparisonControl({
-          checkout: initial.repo,
-          target: initial.target,
-          editable: true,
-          applyTarget: async () => {},
-        }),
-      }),
-      { wrapper },
-    );
+    const hook = mountControl(connection);
     try {
       await waitFor(() => expect(hook.result.current.control.targetBranchesPending).toBe(false));
       await act(async () => {

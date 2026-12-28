@@ -10,6 +10,7 @@ import type {
 import type { HostConnection } from "../../connection/host-connection";
 import { HostInvokeError } from "@openducktor/host-client";
 import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
+import { createListeners } from "../../lib/listeners";
 import type { SessionNavigationTarget } from "../navigation/session-navigation-target";
 import {
   canOpenStartupSession,
@@ -89,14 +90,14 @@ export const createStartupAttemptStore = (
 ) => {
   const entries = new Map<string, AttemptEntry>();
   const inlineViewCounts = new Map<string, number>();
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   let snapshot: readonly StartupAttempt[] = [];
   let disposed = false;
   let subscription: Promise<() => void> | null = null;
   let unsubscribe: (() => void) | null = null;
   const publish = () => {
     snapshot = [...entries.values()].map((entry) => entry.attempt);
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
   const update = (id: string, change: (current: StartupAttempt) => StartupAttempt) => {
     const entry = entries.get(id);
@@ -282,12 +283,7 @@ export const createStartupAttemptStore = (
     return subscription.then(() => undefined);
   };
   return {
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     getSnapshot: () => snapshot,
     getAttempt: (id: string) => entries.get(id)?.attempt ?? null,
     isReadyForHandoff(id: string): boolean {

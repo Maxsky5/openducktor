@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
-import { shouldRefreshGitPanelAfterToolCompletion } from "@/features/agent-studio-build-tools/git-panel-refresh-policy";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { forEachSessionMessage } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { shouldRefreshGitPanelAfterToolCompletion } from "./git-panel-refresh-policy";
 
 type SeenTools = {
   sessionKey: string;
@@ -10,17 +10,18 @@ type SeenTools = {
   ids: Set<string>;
 };
 
-export function useWorkspaceSessionToolRefresh(
+/**
+ * Calls `refresh` once when a tool that can change the Git panel completes. While no session shows,
+ * the known tools stay, so a tool that completes meanwhile refreshes when the session returns.
+ */
+export function useToolCompletionRefresh(
   session: AgentSessionState | null,
   refresh: () => void,
 ): void {
   const seen = useRef<SeenTools | null>(null);
 
   useEffect(() => {
-    if (!session) {
-      seen.current = null;
-      return;
-    }
+    if (!session) return;
     const sessionKey = agentSessionIdentityKey(session);
     const isLoading = session.historyLoadState === "loading";
     if (

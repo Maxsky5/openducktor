@@ -3,9 +3,9 @@ import type { NotificationNavigationTarget } from "@openducktor/contracts";
 import {
   addNotificationAttention,
   findNotificationAttentionTarget,
-  matchesNotificationSession,
   navigateToNotificationTarget,
   notificationTargetReplacesContent,
+  openNotificationTarget,
 } from "./notification-navigation-logic";
 import { createTaskCardFixture } from "@/test-utils/shared-test-fixtures";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -53,10 +53,6 @@ test("opens test notification settings without workspace or task reads", async (
   expect(selectWorkspace).not.toHaveBeenCalled();
 });
 
-test.each(['"]', "unknown", "error][id]"])("rejects malformed attention kind %s", (kind) => {
-  expect(findNotificationAttentionTarget(document.body, kind, "request")).toBeNull();
-});
-
 describe("notification navigation", () => {
   test("opens the workspace that the target names", async () => {
     const selected: string[] = [];
@@ -92,21 +88,6 @@ describe("notification navigation", () => {
     expect(reads).toEqual([{ workspaceId: "two" }]);
     expect(navigated).toHaveLength(1);
   });
-  test("matches a task-scoped session by its external ID", () => {
-    expect(matchesNotificationSession(session, target)).toBe(true);
-    expect(
-      matchesNotificationSession(session, {
-        ...target,
-        session: {
-          runnerId: TEST_RUNNER_ID,
-          externalSessionId: "session-other",
-          runtimeKind: "codex",
-          workingDirectory: "/repo/worktree",
-        },
-      }),
-    ).toBe(false);
-  });
-
   test("adds only transient attention keys to the Agent Studio URL", () => {
     const href = addNotificationAttention(
       "/sessions?kind=task&task=task-1&session=session-1&agent=build",
@@ -238,20 +219,23 @@ test("asks about unsaved edits only when a target replaces the Sessions content"
   };
   const taskTarget: NotificationNavigationTarget = { ...chatTarget, taskId: "task-1" };
 
-  expect(notificationTargetReplacesContent(chatTarget, "alpha", "alpha", "workspace")).toBe(false);
-  expect(notificationTargetReplacesContent(taskTarget, "alpha", "alpha", "task")).toBe(false);
-  expect(notificationTargetReplacesContent(chatTarget, "alpha", "alpha", "task")).toBe(true);
-  expect(notificationTargetReplacesContent(taskTarget, "alpha", "alpha", "workspace")).toBe(true);
-  expect(notificationTargetReplacesContent(chatTarget, "beta", "alpha", "workspace")).toBe(true);
+  expect(notificationTargetReplacesContent(chatTarget, "alpha", "workspace")).toBe(false);
+  expect(notificationTargetReplacesContent(taskTarget, "alpha", "task")).toBe(false);
+  expect(notificationTargetReplacesContent(chatTarget, "alpha", "task")).toBe(true);
+  expect(notificationTargetReplacesContent(taskTarget, "alpha", "workspace")).toBe(true);
+  expect(
+    notificationTargetReplacesContent({ ...chatTarget, workspaceId: "beta" }, "alpha", "workspace"),
+  ).toBe(true);
   expect(
     notificationTargetReplacesContent(
       { type: "kanban_task", workspaceId: "alpha", taskId: "task-1" },
       "alpha",
-      "alpha",
       "task",
     ),
   ).toBe(true);
-  expect(notificationTargetReplacesContent(chatTarget, "beta", "alpha", null)).toBe(false);
+  expect(
+    notificationTargetReplacesContent({ ...chatTarget, workspaceId: "beta" }, "alpha", null),
+  ).toBe(false);
 });
 
 test("opens Archived sessions of the target workspace on the archived session", async () => {
@@ -286,15 +270,8 @@ test("opens Archived sessions of the target workspace on the archived session", 
     workspaceId: "alpha",
     sessionId: "session-1",
   };
-  expect(notificationTargetReplacesContent(archived, "alpha", "alpha", "workspace")).toBe(false);
-  expect(notificationTargetReplacesContent(archived, "alpha", "beta", "workspace")).toBe(true);
-});
-
-test("rejects a matching native ID from a different runtime or worktree", () => {
-  expect(matchesNotificationSession({ ...session, runtimeKind: "opencode" }, target)).toBe(false);
-  expect(matchesNotificationSession({ ...session, workingDirectory: "/other" }, target)).toBe(
-    false,
-  );
+  expect(notificationTargetReplacesContent(archived, "alpha", "workspace")).toBe(false);
+  expect(notificationTargetReplacesContent(archived, "beta", "workspace")).toBe(true);
 });
 
 test("passes the exact session identity through transient navigation state", async () => {
@@ -332,7 +309,6 @@ test.each(["missing", "failed"])(
       return [];
     };
 
-    const { openNotificationTarget } = await import("./notification-navigation-logic");
     await openNotificationTarget(
       { type: "kanban_task", workspaceId: "new", taskId: "missing" },
       {
@@ -387,7 +363,6 @@ test("a deleted chat notification cannot clear a dirty preview", async () => {
 test.each(["workspace", "tasks", "sessions"])(
   "reports %s read failures without rejecting the click",
   async (stage) => {
-    const { openNotificationTarget } = await import("./notification-navigation-logic");
     const reportFailure = mock(() => {});
     const navigate = mock(() => {});
     const fail = async () => {

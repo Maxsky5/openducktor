@@ -2,7 +2,7 @@ import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-
 import { taskGitConflictLaunch } from "@openducktor/workflows";
 import type { GitCurrentBranch } from "@openducktor/contracts";
 import { useMemo } from "react";
-import type { BuildToolsSelectedView } from "@/features/agent-studio-build-tools/use-agent-studio-build-tools-bootstrap";
+import type { BuildToolsSelectedView } from "@/features/agent-studio-build-tools/use-agent-studio-build-tools-worktree-snapshot";
 import {
   type AgentStudioBuildToolsWorktreeSnapshot,
   useAgentStudioBuildToolsWorktreeSnapshot,

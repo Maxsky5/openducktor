@@ -1,5 +1,5 @@
 import { AlertTriangle } from "lucide-react";
-import { memo, type ReactElement, type ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { GitConflict } from "@openducktor/frontend-core/git/contracts";
 import {
@@ -33,7 +33,7 @@ const toConflictDescription = (conflict: GitConflict): ReactNode => {
   );
 };
 
-export const GitConflictStrip = memo(function GitConflictStrip({
+export function GitConflictStrip({
   conflict,
   actions,
   onViewDetails,
@@ -80,10 +80,9 @@ export const GitConflictStrip = memo(function GitConflictStrip({
             actions={actions}
             abortTestId={GIT_CONFLICT_TEST_IDS.abortStripButton}
             askBuilderTestId={GIT_CONFLICT_TEST_IDS.askBuilderStripButton}
-            className="flex items-center gap-2"
           />
         </div>
       </div>
     </div>
   );
-});
+}

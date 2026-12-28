@@ -1,10 +1,12 @@
-import type { BrowserAnnotationAnchor, BrowserBox } from "@openducktor/contracts";
+import {
+  BROWSER_CHANNEL_MAX_ANCHORS,
+  type BrowserAnnotationAnchor,
+  type BrowserBox,
+} from "@openducktor/contracts";
 import { useEffect, useMemo, useState } from "react";
 import type { BrowserAnnotation } from "@/features/browser-annotations";
 import type { BrowserChannel } from "./browser-channel";
 import { useBrowserChannelStatus } from "./browser-runtime";
-
-const MAX_ANCHORS = 200;
 
 /**
  * Follows the annotated elements of the current page. The host reports their boxes when the page
@@ -63,7 +65,7 @@ export const browserAnnotationAnchors = (
 ): BrowserAnnotationAnchor[] =>
   annotations
     .filter((annotation) => pageAddress(annotation.page.url) === pageAddress(url))
-    .slice(0, MAX_ANCHORS)
+    .slice(0, BROWSER_CHANNEL_MAX_ANCHORS)
     .map((annotation) => ({
       annotationId: annotation.id,
       number: annotation.number,

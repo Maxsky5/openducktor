@@ -1,4 +1,4 @@
-import { createWireTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { createTasksStateFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { WorkspaceRecord } from "@openducktor/contracts";
@@ -20,7 +20,6 @@ import {
   createWorkspaceRecordFixture,
   createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
-import type { TasksStateContextValue } from "@openducktor/frontend-core/types/state-slices";
 import {
   useWorkspaceIntentRunner,
   type WorkspaceIntent,
@@ -44,31 +43,6 @@ type HarnessOptions = {
   /** A visible page that asks before a transition. It cancels every request. */
   cancelTransitions?: boolean;
 };
-
-const createTasksState = (tasks: TaskCard[]): TasksStateContextValue => ({
-  tasksAreCurrent: true,
-  isForegroundLoadingTasks: false,
-  isRefreshingTasksInBackground: false,
-  isLoadingTasks: false,
-  detectingPullRequestTaskIds: new Set<string>(),
-  linkingMergedPullRequestTaskId: null,
-  unlinkingPullRequestTaskIds: new Set<string>(),
-  pendingMergedPullRequest: null,
-  tasks,
-  refreshTasks: async () => {},
-  syncPullRequests: async () => {},
-  linkMergedPullRequest: async () => {},
-  cancelLinkMergedPullRequest: () => {},
-  unlinkPullRequest: async () => {},
-  createTask: async () => {},
-  updateTask: async () => {},
-  setTaskTargetBranch: async () => {},
-  deleteTask: async () => {},
-  closeTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId, status: "closed" }),
-  removeTaskWorktree: async () => {},
-  resetTaskImplementation: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
-  resetTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
-});
 
 let runIntent: ((intent: WorkspaceIntent) => void) | null = null;
 let cancelIntent: (() => void) | null = null;
@@ -96,11 +70,11 @@ function Harness({
 }: HarnessOptions): ReactElement {
   const [active, setActive] = useState<WorkspaceRecord>(alpha);
   const [isSwitchingWorkspace, setSwitching] = useState(false);
-  const tasksState = {
-    ...createTasksState(tasksByWorkspace[active.workspaceId] ?? []),
+  const tasksState = createTasksStateFixture({
+    tasks: tasksByWorkspace[active.workspaceId] ?? [],
     tasksAreCurrent: taskRead === "current",
     isRefreshingTasksInBackground: taskRead === "refreshing",
-  };
+  });
   return (
     <MemoryRouter initialEntries={["/kanban"]}>
       <WorkspacePreviewTransitionGuardProvider>

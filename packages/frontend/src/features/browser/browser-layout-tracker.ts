@@ -8,7 +8,7 @@ let frame = 0;
 let pointerPressed = false;
 let settlePending = false;
 let settleUntilTimestamp: number | null = null;
-let listenersAttached = false;
+let windowListeners: AbortController | null = null;
 
 const hasActiveFiniteAnimation = (): boolean => {
   const getAnimations = document.getAnimations?.bind(document);
@@ -22,15 +22,6 @@ const hasActiveFiniteAnimation = (): boolean => {
 };
 
 const scheduleFrame = (): void => {
-  if (observers.size === 0) {
-    settlePending = false;
-    settleUntilTimestamp = null;
-    if (frame !== 0) {
-      cancelAnimationFrame(frame);
-      frame = 0;
-    }
-    return;
-  }
   if (frame === 0) {
     frame = requestAnimationFrame(tick);
   }
@@ -38,22 +29,14 @@ const scheduleFrame = (): void => {
 
 const tick = (timestamp: number): void => {
   frame = 0;
-  if (observers.size === 0) {
-    settlePending = false;
-    settleUntilTimestamp = null;
-    return;
-  }
   let anyChanged = false;
   for (const measure of Array.from(observers)) {
     if (measure()) {
       anyChanged = true;
     }
   }
-  if (observers.size === 0) {
-    settlePending = false;
-    settleUntilTimestamp = null;
-    return;
-  }
+  // A measure can dispose the last observer.
+  if (observers.size === 0) return;
   if (anyChanged || settlePending) {
     settleUntilTimestamp = timestamp + LAYOUT_SETTLE_MS;
     settlePending = false;
@@ -97,46 +80,32 @@ const handlePointerMove = (event: PointerEvent): void => {
 };
 
 const attachWindowListeners = (): void => {
-  if (listenersAttached) return;
-  listenersAttached = true;
-  window.addEventListener("resize", wakeLayoutTracker, { passive: true });
-  window.addEventListener("scroll", wakeLayoutTracker, { capture: true, passive: true });
-  window.addEventListener("pointerdown", handlePointerDown, { capture: true, passive: true });
-  window.addEventListener("pointermove", handlePointerMove, { capture: true, passive: true });
-  window.addEventListener("pointerup", handlePointerEnd, { capture: true, passive: true });
-  window.addEventListener("pointercancel", handlePointerEnd, { capture: true, passive: true });
-  window.addEventListener("blur", handlePointerEnd);
-  window.addEventListener("dragover", wakeLayoutTracker, { capture: true, passive: true });
-  window.addEventListener("drop", wakeLayoutTracker, { capture: true, passive: true });
-  window.addEventListener("transitionrun", wakeLayoutTracker, { capture: true, passive: true });
-  window.addEventListener("transitionstart", wakeLayoutTracker, { capture: true, passive: true });
-  window.addEventListener("transitionend", wakeLayoutTracker, { capture: true, passive: true });
-  window.addEventListener("transitioncancel", wakeLayoutTracker, { capture: true, passive: true });
-  window.addEventListener("animationstart", wakeLayoutTracker, { capture: true, passive: true });
-  window.addEventListener("animationend", wakeLayoutTracker, { capture: true, passive: true });
-  window.addEventListener("animationcancel", wakeLayoutTracker, { capture: true, passive: true });
+  if (windowListeners) return;
+  windowListeners = new AbortController();
+  const { signal } = windowListeners;
+  const captured = { capture: true, passive: true, signal };
+  window.addEventListener("resize", wakeLayoutTracker, { passive: true, signal });
+  window.addEventListener("scroll", wakeLayoutTracker, captured);
+  window.addEventListener("pointerdown", handlePointerDown, captured);
+  window.addEventListener("pointermove", handlePointerMove, captured);
+  window.addEventListener("pointerup", handlePointerEnd, captured);
+  window.addEventListener("pointercancel", handlePointerEnd, captured);
+  window.addEventListener("blur", handlePointerEnd, { signal });
+  window.addEventListener("dragover", wakeLayoutTracker, captured);
+  window.addEventListener("drop", wakeLayoutTracker, captured);
+  window.addEventListener("transitionrun", wakeLayoutTracker, captured);
+  window.addEventListener("transitionstart", wakeLayoutTracker, captured);
+  window.addEventListener("transitionend", wakeLayoutTracker, captured);
+  window.addEventListener("transitioncancel", wakeLayoutTracker, captured);
+  window.addEventListener("animationstart", wakeLayoutTracker, captured);
+  window.addEventListener("animationend", wakeLayoutTracker, captured);
+  window.addEventListener("animationcancel", wakeLayoutTracker, captured);
 };
 
 const detachWindowListeners = (): void => {
-  if (!listenersAttached) return;
-  listenersAttached = false;
+  windowListeners?.abort();
+  windowListeners = null;
   pointerPressed = false;
-  window.removeEventListener("resize", wakeLayoutTracker);
-  window.removeEventListener("scroll", wakeLayoutTracker, { capture: true });
-  window.removeEventListener("pointerdown", handlePointerDown, { capture: true });
-  window.removeEventListener("pointermove", handlePointerMove, { capture: true });
-  window.removeEventListener("pointerup", handlePointerEnd, { capture: true });
-  window.removeEventListener("pointercancel", handlePointerEnd, { capture: true });
-  window.removeEventListener("blur", handlePointerEnd);
-  window.removeEventListener("dragover", wakeLayoutTracker, { capture: true });
-  window.removeEventListener("drop", wakeLayoutTracker, { capture: true });
-  window.removeEventListener("transitionrun", wakeLayoutTracker, { capture: true });
-  window.removeEventListener("transitionstart", wakeLayoutTracker, { capture: true });
-  window.removeEventListener("transitionend", wakeLayoutTracker, { capture: true });
-  window.removeEventListener("transitioncancel", wakeLayoutTracker, { capture: true });
-  window.removeEventListener("animationstart", wakeLayoutTracker, { capture: true });
-  window.removeEventListener("animationend", wakeLayoutTracker, { capture: true });
-  window.removeEventListener("animationcancel", wakeLayoutTracker, { capture: true });
 };
 
 export type BrowserLayoutObserverHandle = {

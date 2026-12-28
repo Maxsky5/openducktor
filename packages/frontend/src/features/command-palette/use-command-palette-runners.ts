@@ -26,7 +26,6 @@ export type CommandPaletteRunners = {
   /** Open the latest session or the details. Does nothing while the saved sessions load. */
   openTask: (task: PaletteTask) => void;
   openChat: (chat: PaletteChat) => void;
-  renameChat: (chat: PaletteChat) => void;
   chatHandlers: (chat: PaletteChat) => PaletteChatHandlers;
 };
 
@@ -102,19 +101,18 @@ export function useCommandPaletteRunners({
       }),
     );
   };
-  const renameChat = (chat: PaletteChat): void => openChatDialog(chat, "rename");
   const chatHandlers = (chat: PaletteChat): PaletteChatHandlers => ({
     open: () => openChat(chat),
     setUnread: (unread) =>
       runAfterClose(() =>
         setUnread(workspaceSessionReadKey(chat.workspace.workspaceId, chat.session), unread),
       ),
-    rename: () => renameChat(chat),
+    rename: () => openChatDialog(chat, "rename"),
     archive: () => openChatDialog(chat, "archive"),
     copy: (value) => copyAndClose(copyChatValue, value),
     copyLink: (link) => copyAndClose(copySessionLink, link),
   });
-  return { runAction, runTaskCommand, openTask, openChat, renameChat, chatHandlers };
+  return { runAction, runTaskCommand, openTask, openChat, chatHandlers };
 }
 
 /** The task view of a row, with the pending workflow state when its workspace is active. */

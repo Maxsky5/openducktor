@@ -37,13 +37,13 @@ const renderView = (isPreview: boolean, onKeep: () => void = () => {}) => {
     registry = useFileTabRegistry();
     return null;
   }
-  const ui = (key: string): ReactElement => (
+  const ui = (key: string, shown = file): ReactElement => (
     <QueryProvider>
       <Probe />
       <FileTabView
         runnerId={TEST_RUNNER_ID}
         key={key}
-        tab={fileTabEntry(file, isPreview)}
+        tab={fileTabEntry(shown, isPreview)}
         ownerKey={OWNER}
         isShown
         focusRequest={0}
@@ -57,6 +57,7 @@ const renderView = (isPreview: boolean, onKeep: () => void = () => {}) => {
   return {
     rendered,
     remount: (key: string) => rendered.rerender(ui(key)),
+    show: (shown: typeof file) => rendered.rerender(ui("right", shown)),
     registry: () => registry,
   };
 };
@@ -91,32 +92,12 @@ test("the first edit keeps a preview tab", () => {
 });
 
 test("a preview tab that shows another file edits the state of that file", () => {
-  let registry!: FileTabRegistry;
-  function Probe(): null {
-    registry = useFileTabRegistry();
-    return null;
-  }
   const other = { rootPath: "/repo", relativePath: "b.ts" };
-  const ui = (shown: typeof file): ReactElement => (
-    <QueryProvider>
-      <Probe />
-      <FileTabView
-        runnerId={TEST_RUNNER_ID}
-        tab={fileTabEntry(shown, true)}
-        ownerKey={OWNER}
-        isShown
-        focusRequest={0}
-        onFocusDone={() => {}}
-        onKeep={() => {}}
-        onFileSaved={() => {}}
-      />
-    </QueryProvider>
-  );
-  const rendered = render(ui(file));
+  const { rendered, show, registry } = renderView(true);
   try {
-    rendered.rerender(ui(other));
+    show(other);
 
-    expect(previews.at(-1)?.store).toBe(registry.editor(OWNER, other).store);
+    expect(previews.at(-1)?.store).toBe(registry().editor(OWNER, other).store);
   } finally {
     rendered.unmount();
   }

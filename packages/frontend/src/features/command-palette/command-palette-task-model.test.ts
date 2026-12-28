@@ -122,7 +122,6 @@ describe("command palette task model", () => {
     });
 
     expect(view.open).toEqual({ kind: "details" });
-    expect(view.nextStep).toBe("build_start");
   });
 
   test("waits for the saved sessions before it opens or runs anything", () => {
@@ -139,7 +138,6 @@ describe("command palette task model", () => {
 
     expect(loading.open).toBeNull();
     expect(loading.sessionsNote).toBe("Loading sessions…");
-    expect(loading.nextStep).toBeNull();
     expect(failed.open).toBeNull();
     expect(failed.sessionsNote).toBe("Sessions could not load: Host offline");
     expect(failed.actions.map((action) => action.key)).toEqual([
@@ -152,7 +150,7 @@ describe("command palette task model", () => {
     ]);
   });
 
-  test("opens the details of a closed task and offers no session or next step", () => {
+  test("opens the details of a closed task and offers no session", () => {
     const view = buildPaletteTaskView({
       task: createTaskCardFixture({ status: "closed" }),
       sessions: ready([record("build-1", "build", "2026-03-04T00:00:00.000Z")]),
@@ -160,7 +158,6 @@ describe("command palette task model", () => {
     });
 
     expect(view.open).toEqual({ kind: "details" });
-    expect(view.nextStep).toBeNull();
     expect(view.actions.map((action) => action.key)).toEqual([
       "edit",
       "details",

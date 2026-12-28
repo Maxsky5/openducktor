@@ -2,14 +2,14 @@ import { describe, expect, mock, test } from "bun:test";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { NotificationOccurrence } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
+import { createElement } from "react";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import {
   createCuelumeNotificationSoundAdapter,
   createSonnerNotificationAdapter,
-  type GestureTarget,
   installCuelumeGestureUnlock,
+  type SonnerNotificationOptions,
 } from "./notification-delivery";
 
 const occurrence: NotificationOccurrence = {
@@ -32,19 +32,9 @@ const occurrence: NotificationOccurrence = {
   },
 };
 
-type TestToastOptions = {
-  description: string;
-  duration: number;
-  closeButton: boolean;
-  action: {
-    label: ReactNode;
-    onClick(): void;
-  };
-};
-
 describe("notification delivery adapters", () => {
   test("shows a closeable 10-second toast with a session action", async () => {
-    const showToast = mock((_title: string, _options: TestToastOptions) => "toast-id");
+    const showToast = mock((_title: string, _options: SonnerNotificationOptions) => "toast-id");
     const navigate = mock(async () => {});
     const adapter = createSonnerNotificationAdapter({ showToast, navigate });
 
@@ -65,7 +55,7 @@ describe("notification delivery adapters", () => {
   });
 
   test("shows no toast for a session that a side panel shows", async () => {
-    const showToast = mock((_title: string, _options: TestToastOptions) => "toast-id");
+    const showToast = mock((_title: string, _options: SonnerNotificationOptions) => "toast-id");
     const isShown = mock((_target: typeof occurrence.navigationTarget) => true);
     const adapter = createSonnerNotificationAdapter({
       showToast,
@@ -150,23 +140,11 @@ describe("notification delivery adapters", () => {
     "unlocks audio without playing a cue on the first %s gesture",
     (gesture) => {
       const unlock = mock(async () => true);
-      const listeners = new Map<string, EventListener>();
-      const target = {
-        addEventListener(type: string, listener: EventListener) {
-          listeners.set(type, listener);
-        },
-        removeEventListener(type: string) {
-          listeners.delete(type);
-        },
-      } satisfies GestureTarget;
-
+      const target = new EventTarget();
       const dispose = installCuelumeGestureUnlock({ unlock, target });
-      const firstGesture = listeners.get(gesture);
-      firstGesture?.(new Event(gesture));
-      firstGesture?.(new Event(gesture));
+      for (const type of [gesture, "pointerdown", "keydown"]) target.dispatchEvent(new Event(type));
 
       expect(unlock).toHaveBeenCalledTimes(1);
-      expect(listeners.size).toBe(0);
       dispose();
     },
   );

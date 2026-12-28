@@ -14,6 +14,7 @@ import type {
 import { agentSessionRefKey } from "@openducktor/core";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import { agentSessionIdentityKey, handoffLinkIdentities } from "../lib/agent-session-identity";
+import { createListeners } from "../lib/listeners";
 import {
   type AgentSessionCollection,
   type AgentSessionCollectionUpdater,
@@ -65,7 +66,6 @@ export {
   toAgentSessionSummary,
 } from "./agent-session-snapshots";
 
-type Listener = () => void;
 type LiveSessionStateEnvelope = Extract<
   AgentSessionLiveEnvelope,
   {
@@ -96,9 +96,9 @@ type AgentSessionSource = {
 export type AgentSessionsStore = {
   getWorkspaceStore: (workspaceId: string) => AgentSessionsStore | null;
   getSessionSource: (identity: AgentSessionIdentity) => AgentSessionSource | null;
-  subscribe: (listener: Listener) => () => void;
+  subscribe: (listener: () => void) => () => void;
   /** Subscribes to updates across all open workspaces when backed by a multi-workspace view. */
-  subscribeAll?: (listener: Listener) => () => void;
+  subscribeAll?: (listener: () => void) => () => void;
   getActivitySnapshot: () => AgentActivitySessionsSnapshot;
   listSessionSnapshots: () => AgentSessionState[];
   getSessionSnapshot: (identity: AgentSessionIdentity | null) => AgentSessionState | null;
@@ -153,7 +153,7 @@ export const createAgentSessionsStore = (
     string | null,
     AgentSessionVisiblePendingInput
   > | null = null;
-  const listeners = new Set<Listener>();
+  const listeners = createListeners();
   // Keep the current notices of each live identity, including roots not registered yet. History
   // reloads replace messages, so each commit puts the notices back.
   const policyNotices = new Map<string, AgentChatMessage>();
@@ -392,18 +392,6 @@ export const createAgentSessionsStore = (
     approvalFailures.delete(key);
   };
 
-  const notifyListeners = (): void => {
-    if (listeners.size === 0) return;
-    if (listeners.size === 1) {
-      listeners.values().next().value?.();
-      return;
-    }
-    // oxlint-disable-next-line unicorn/no-useless-spread -- listeners can unsubscribe during delivery
-    for (const listener of [...listeners]) {
-      listener();
-    }
-  };
-
   const commitSessionCollection = <Result>(
     commit: AgentSessionCollectionCommit<Result>,
   ): Result => {
@@ -486,7 +474,7 @@ export const createAgentSessionsStore = (
         pendingHandoffMembers,
       });
     }
-    notifyListeners();
+    listeners.notify();
     return result;
   };
 
@@ -539,12 +527,7 @@ export const createAgentSessionsStore = (
       if (scope.workspaceId !== workspaceId || taskIds.length === 0) return;
       setSessionCollection((current) => withoutTasks(current, scope.workspaceId, new Set(taskIds)));
     },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     getActivitySnapshot: () => activitySnapshot,
     listSessionSnapshots: () => listAgentSessions(sessionCollection),
     getSessionSnapshot: (identity) => getAgentSession(sessionCollection, identity),
