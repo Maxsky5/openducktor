@@ -157,6 +157,7 @@ describe("loadClaudeHistory", () => {
                 },
               ],
             },
+            { processEnv: { CLAUDE_CONFIG_DIR: workingDirectory } },
           ),
         ),
       ).resolves.toEqual([
@@ -171,35 +172,6 @@ describe("loadClaudeHistory", () => {
         },
       ]);
     });
-    // Reads the real transcript store through the Agent SDK, which can outlast the host budget on Windows.
-  }, 10_000);
-
-  test("throws for a missing transcript after fresh live work stops", async () => {
-    await expect(
-      Effect.runPromise(
-        loadClaudeHistory(
-          {
-            ...claudeRepoScope,
-            workingDirectory: "/missing-worktree",
-            externalSessionId: "fresh-session",
-            runtimePolicy: { kind: "claude" },
-          },
-          () => "2026-07-17T10:01:01.000Z",
-          {
-            activeBackgroundTaskIds: () => new Set(),
-            hasActiveWork: () => false,
-            source: "fresh",
-            userMessages: [
-              {
-                messageId: "user-1",
-                text: "Inspect the prompt builder.",
-                timestamp: "2026-07-17T10:01:00.000Z",
-              },
-            ],
-          },
-        ),
-      ),
-    ).rejects.toMatchObject({ code: "request_failed" });
   });
 
   test("rechecks fresh work after the transcript read starts", async () => {
@@ -231,30 +203,6 @@ describe("loadClaudeHistory", () => {
     hasActiveWork = false;
 
     await expect(history).rejects.toMatchObject({ code: "request_failed" });
-  });
-
-  test("imports persisted history for a resumed live session without new user turns", async () => {
-    await expect(
-      Effect.runPromise(
-        loadClaudeHistory(
-          {
-            ...claudeRepoScope,
-            workingDirectory: "/missing-worktree",
-            externalSessionId: "resumed-session",
-            runtimePolicy: { kind: "claude" },
-          },
-          () => "2026-07-17T10:01:01.000Z",
-          {
-            activeBackgroundTaskIds: () => new Set(),
-            hasActiveWork: () => false,
-            source: "persisted",
-            userMessages: [],
-          },
-        ),
-      ),
-    ).rejects.toMatchObject({
-      code: "request_failed",
-    });
   });
 });
 

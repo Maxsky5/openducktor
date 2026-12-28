@@ -204,7 +204,7 @@ export const createClaudeLiveSessionAdapterPreparer =
         requireSessionContext,
         send: (input, options) =>
           service
-            .sendUserMessage(toClaudeSendInput(input), runtime.runtimeId, options)
+            .sendUserMessage(toClaudeSendInput(input), options)
             .pipe(
               Effect.mapError(
                 sessionError("claude-live-session.send-user-message", input.externalSessionId),

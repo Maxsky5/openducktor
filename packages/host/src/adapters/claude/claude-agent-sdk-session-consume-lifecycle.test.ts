@@ -1,4 +1,3 @@
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, mock, test } from "bun:test";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentEvent } from "@openducktor/core";
@@ -15,12 +14,32 @@ import {
   openClaudeQueryWithMessages,
   throwingClaudeQuery,
   waitForTimers,
+  messageInput,
 } from "./claude-agent-sdk-session-io.test-support";
 import { createClaudeAgentSdkSessionStore } from "./claude-agent-sdk-session-store";
 import { claudeSdkMessageFixture } from "./claude-agent-sdk-test-messages";
-import type { ClaudeAgentSdkEventEmitter } from "./claude-agent-sdk-types";
+import type {
+  ClaudeAgentSdkEventEmitter,
+  ClaudeSession,
+  ClaudeSessionStore,
+} from "./claude-agent-sdk-types";
 
 const MESSAGE_ID = "00000000-0000-4000-8000-000000000001";
+
+const consume = (
+  session: ClaudeSession,
+  sessionStore: ClaudeSessionStore,
+  overrides: Partial<Parameters<typeof consumeClaudeSession>[0]> = {},
+) =>
+  consumeClaudeSession({
+    emitLive: () => {},
+    session,
+    sessionStore,
+    emit: () => {},
+    now: () => "2026-06-25T20:00:00.000Z",
+    onBackgroundFailure: ignoreClaudeBackgroundFailure,
+    ...overrides,
+  });
 
 describe("consumeClaudeSession lifecycle", () => {
   test.each(["session", "runtime"])("%s stop joins native consumer teardown", async (scope) => {
@@ -40,14 +59,7 @@ describe("consumeClaudeSession lifecycle", () => {
     };
     const session = createClaudeSession({ query: open.query });
     sessionStore.set(session);
-    const consumption = consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      sessionStore,
-      emit,
-      now: () => "2026-06-25T20:00:00.000Z",
-      onBackgroundFailure: ignoreClaudeBackgroundFailure,
-    });
+    const consumption = consume(session, sessionStore, { emit });
     let stopped = false;
     const stopping = Effect.runPromise(
       scope === "runtime"
@@ -88,15 +100,10 @@ describe("consumeClaudeSession lifecycle", () => {
     });
     sessionStore.set(session);
     const published: unknown[] = [];
-    await consumeClaudeSession({
+    await consume(session, sessionStore, {
       emitLive: (_session, event) => {
         if (event.type === "session_background_tasks_updated") published.push(event.sessions);
       },
-      session,
-      sessionStore,
-      emit: () => {},
-      now: () => "2026-11-21T10:00:00.000Z",
-      onBackgroundFailure: ignoreClaudeBackgroundFailure,
     });
 
     expect(published).toEqual([
@@ -125,14 +132,7 @@ describe("consumeClaudeSession lifecycle", () => {
     };
     const session = createClaudeSession({ query });
     sessionStore.set(session);
-    const consumption = consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      sessionStore,
-      emit: () => {},
-      now: () => "2026-06-25T20:00:00.000Z",
-      onBackgroundFailure: ignoreClaudeBackgroundFailure,
-    });
+    const consumption = consume(session, sessionStore);
     await returning.promise;
     expect(sessionStore.get(session.externalSessionId)).toBeUndefined();
     let stopped = false;
@@ -169,19 +169,10 @@ describe("consumeClaudeSession lifecycle", () => {
       }
     };
     const sessionStore = createClaudeAgentSdkSessionStore({ emit });
-    const consume = (target: typeof session) =>
-      consumeClaudeSession({
-        emitLive: () => {},
-        session: target,
-        sessionStore,
-        emit,
-        now: () => "2026-06-25T20:00:00.000Z",
-        onBackgroundFailure: ignoreClaudeBackgroundFailure,
-      });
     sessionStore.set(session);
-    const oldConsumption = consume(session);
+    const oldConsumption = consume(session, sessionStore, { emit });
     sessionStore.set(replacement);
-    const consumption = consume(replacement);
+    const consumption = consume(replacement, sessionStore, { emit });
     const stopping = Effect.runPromise(sessionStore.stopSessionsForRuntime(session.runtimeId));
     await replacementFinished.promise;
     oldReturned.resolve();
@@ -205,11 +196,7 @@ describe("consumeClaudeSession lifecycle", () => {
       });
       sessionStore.set(session);
 
-      const failure = await consumeClaudeSession({
-        emitLive: () => {},
-        session,
-        sessionStore,
-        now: () => "2026-06-25T20:00:00.000Z",
+      const failure = await consume(session, sessionStore, {
         emit: (_session, event) => {
           events.push(event.type);
           if (event.type === failingEvent) throw deliveryError;
@@ -260,11 +247,7 @@ describe("consumeClaudeSession lifecycle", () => {
       throw cleanupError;
     });
     sessionStore.set(session);
-    const consumption = consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      sessionStore,
-      now: () => "2026-06-25T20:00:00.000Z",
+    const consumption = consume(session, sessionStore, {
       emit: (_session, event) => {
         if (event.type === "session_error") throw deliveryError;
       },
@@ -314,12 +297,7 @@ describe("consumeClaudeSession lifecycle", () => {
       throw returnError;
     });
     sessionStore.set(session);
-    const failure = await consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      sessionStore,
-      now: () => "2026-06-25T20:00:00.000Z",
-      emit: () => {},
+    const failure = await consume(session, sessionStore, {
       onBackgroundFailure: (cause) =>
         Effect.sync(() => {
           failures.push(cause);
@@ -362,11 +340,7 @@ describe("consumeClaudeSession lifecycle", () => {
       return context.promise;
     };
     sessionStore.set(session);
-    const consumption = consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      sessionStore,
-      now: () => "2026-06-25T20:00:00.000Z",
+    const consumption = consume(session, sessionStore, {
       emit: (_session, event) => {
         events.push(event.type);
         if (event.type === "session_context_updated" || event.type === "session_context_error")
@@ -417,13 +391,8 @@ describe("consumeClaudeSession lifecycle", () => {
     });
     sessionStore.set(session);
 
-    const consumePromise = consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      sessionStore,
-      now: () => "2026-06-25T20:00:00.000Z",
+    const consumePromise = consume(session, sessionStore, {
       emit: (_session, event) => events.push(event),
-      onBackgroundFailure: ignoreClaudeBackgroundFailure,
     });
     await waitForTimers();
 
@@ -432,17 +401,7 @@ describe("consumeClaudeSession lifecycle", () => {
       now: () => "2026-06-25T20:00:01.000Z",
       randomId: () => MESSAGE_ID,
       emit: (_session, event) => events.push(event),
-      messageInput: {
-        externalSessionId: "session-1",
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "claude",
-        workingDirectory: "/repo",
-        runtimePolicy: { kind: "claude" },
-        delivery: "new_turn",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        parts: [{ kind: "text", text: "Hi" }],
-      },
+      messageInput: messageInput({ parts: [{ kind: "text", text: "Hi" }] }),
     });
 
     expect(accepted.state).toBe("read");
@@ -492,13 +451,8 @@ describe("consumeClaudeSession lifecycle", () => {
     });
     sessionStore.set(session);
 
-    const consumePromise = consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      sessionStore,
-      now: () => "2026-06-25T20:00:02.000Z",
+    const consumePromise = consume(session, sessionStore, {
       emit: (_session, event) => events.push(event),
-      onBackgroundFailure: ignoreClaudeBackgroundFailure,
     });
 
     await waitForTimers();
@@ -522,14 +476,7 @@ describe("consumeClaudeSession lifecycle", () => {
     });
     sessionStore.set(session);
 
-    await consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      sessionStore,
-      now: () => "2026-06-25T20:00:00.000Z",
-      emit: (_session, event) => events.push(event),
-      onBackgroundFailure: ignoreClaudeBackgroundFailure,
-    });
+    await consume(session, sessionStore, { emit: (_session, event) => events.push(event) });
 
     expect(session.activity).toBe("stopped");
     expect(sessionStore.get(session.externalSessionId)).toBeUndefined();
@@ -553,11 +500,7 @@ describe("consumeClaudeSession lifecycle", () => {
     });
     sessionStore.set(session);
 
-    const consumption = consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      sessionStore,
-      now: () => "2026-06-25T20:00:00.000Z",
+    const consumption = consume(session, sessionStore, {
       emit: (_session, event) => events.push(event),
       onBackgroundFailure,
     });
@@ -589,17 +532,7 @@ describe("consumeClaudeSession lifecycle", () => {
         now: () => "2026-06-25T20:00:01.000Z",
         randomId: () => MESSAGE_ID,
         emit: () => {},
-        messageInput: {
-          externalSessionId: "session-1",
-          runnerId: TEST_RUNNER_ID,
-          workspaceId: "repo",
-          runtimeKind: "claude",
-          workingDirectory: "/repo",
-          runtimePolicy: { kind: "claude" },
-          delivery: "new_turn",
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-          parts: [{ kind: "text", text: "retry" }],
-        },
+        messageInput: messageInput({ parts: [{ kind: "text", text: "retry" }] }),
       }),
     ).rejects.toThrow(
       "Claude Agent SDK session is no longer accepting messages after its SDK stream stopped.",
@@ -652,11 +585,7 @@ describe("consumeClaudeSession lifecycle", () => {
     });
     sessionStore.set(session);
 
-    const consumePromise = consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      sessionStore,
-      now: () => "2026-06-25T20:00:02.000Z",
+    const consumePromise = consume(session, sessionStore, {
       emit,
       onBackgroundFailure: (failure) =>
         Effect.sync(() => {
@@ -723,14 +652,7 @@ describe("consumeClaudeSession lifecycle", () => {
       sessionStore.set(replacement);
     };
 
-    await consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      sessionStore,
-      now: () => "2026-06-25T20:00:02.000Z",
-      emit,
-      onBackgroundFailure: ignoreClaudeBackgroundFailure,
-    });
+    await consume(session, sessionStore, { emit });
 
     expect(session.activity).toBe("stopped");
     expect(sessionStore.get(session.externalSessionId)).toBe(replacement);

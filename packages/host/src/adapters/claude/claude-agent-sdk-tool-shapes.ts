@@ -342,3 +342,12 @@ export const decodeClaudeToolResultValue = (
   }
   return result;
 };
+
+/** Puts the structured tool output beside the raw result, where the result readers look for it. */
+export const mergeTopLevelToolUseResult = (
+  result: ClaudeDecodedToolResult,
+  toolUseResult: ClaudeProtocolObject | null | undefined,
+): ClaudeDecodedToolResult =>
+  toolUseResult
+    ? { ...result, raw: { ...result.raw, structuredContent: toolUseResult, toolUseResult } }
+    : result;

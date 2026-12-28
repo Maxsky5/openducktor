@@ -5,13 +5,10 @@ import { join } from "node:path";
 import type { AgentSessionHistoryMessage, AgentSessionTodoItem } from "@openducktor/core";
 
 type Measurement = {
-  view: string;
   reads: Record<string, number>;
   diskBytes: number;
   selectedBytes: number;
   serializedBytes: number;
-  responseBytes: number;
-  elapsedMs: number;
   result: AgentSessionHistoryMessage[];
 };
 type TodoMeasurement = Omit<Measurement, "result"> & { result: AgentSessionTodoItem[] };

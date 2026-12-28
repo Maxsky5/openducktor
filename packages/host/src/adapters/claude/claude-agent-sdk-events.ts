@@ -1,3 +1,4 @@
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { emitBackgroundTaskSnapshot } from "./claude-agent-sdk-background-task-events";
 import type { AgentEvent, AgentModelSelection } from "@openducktor/core";
 import { handleAssistantError, updateRateLimit } from "./claude-agent-sdk-errors";
@@ -62,14 +63,11 @@ import {
 } from "./claude-agent-sdk-transcript-retractions";
 import { isClaudeWakeUserMessage } from "./claude-agent-sdk-user-messages";
 import { readStringProp, textFromContentBlocks } from "./claude-agent-sdk-utils";
-import type {
-  ClaudeSdkAssistantMessageProjection,
-  ClaudeSdkMessageProjection,
-} from "./claude-agent-sdk-message-projection";
+import type { ClaudeSdkAssistantMessageProjection } from "./claude-agent-sdk-message-projection";
 
 type SdkMessageHandlerInput = {
   emit: (event: AgentEvent) => void;
-  message: ClaudeSdkMessageProjection;
+  message: SDKMessage;
   modelSelection: (model: string) => AgentModelSelection;
   parsedUserToolResult?: ClaudeUserToolResultIngress | undefined;
   session: ClaudeEventSession;
@@ -84,7 +82,6 @@ export const handleClaudeSdkMessage = ({
   session,
   timestamp,
 }: SdkMessageHandlerInput): void => {
-  const messageValue = message;
   if (message.type === "rate_limit_event") {
     updateRateLimit({ info: message.rate_limit_info, session, emit, timestamp });
     return;
@@ -92,7 +89,7 @@ export const handleClaudeSdkMessage = ({
   // Restores and SDK echoes can replay a prompt after its turn has settled.
   if (
     message.type === "user" &&
-    (("isReplay" in message && message.isReplay) || isClaudeMetaStreamMessage(messageValue))
+    (("isReplay" in message && message.isReplay) || isClaudeMetaStreamMessage(message))
   ) {
     return;
   }
@@ -149,7 +146,7 @@ export const handleClaudeSdkMessage = ({
   }
   const isRootSession = !isClaudeSubagentTranscriptTarget(session.externalSessionId);
   if (message.type === "assistant") {
-    if (!message.error && isClaudeSyntheticAssistantMessage(messageValue)) {
+    if (!message.error && isClaudeSyntheticAssistantMessage(message)) {
       return;
     }
     if (isRootSession && message.parent_tool_use_id === null) {
@@ -271,7 +268,7 @@ export const handleClaudeSdkMessage = ({
     const taskSession =
       findClaudeSubagentTaskSession(
         session,
-        readStringProp(messageValue, "tool_use_id"),
+        readStringProp(message, "tool_use_id"),
         message.task_id,
       ) ??
       ("parent_task_id" in message && message.parent_task_id
@@ -325,10 +322,7 @@ const handleSessionStateChanged = ({
   session,
   timestamp,
 }: Pick<SdkMessageHandlerInput, "emit" | "session" | "timestamp"> & {
-  message: Extract<
-    ClaudeSdkMessageProjection,
-    { type: "system"; subtype: "session_state_changed" }
-  >;
+  message: Extract<SDKMessage, { type: "system"; subtype: "session_state_changed" }>;
 }): void => {
   const awaitedIdle = session.resultAwaitsSdkIdle === true;
   applyClaudeLifecycleEvent({

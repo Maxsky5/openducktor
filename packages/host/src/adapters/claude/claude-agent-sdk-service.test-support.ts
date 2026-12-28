@@ -13,6 +13,7 @@ export const createClaudeServiceFixture = (
   emit?: ClaudeLiveEventEmitter,
   existingSessionStore?: ClaudeSessionStore,
   overrides: Partial<Parameters<typeof createClaudeAgentSdkService>[0]> = {},
+  dependencies?: Parameters<typeof createClaudeAgentSdkService>[1],
 ) => {
   const sessionStore =
     existingSessionStore ??
@@ -56,5 +57,5 @@ export const createClaudeServiceFixture = (
   if (emit) {
     serviceInput.emit = emit;
   }
-  return createClaudeAgentSdkService(serviceInput);
+  return createClaudeAgentSdkService(serviceInput, dependencies);
 };

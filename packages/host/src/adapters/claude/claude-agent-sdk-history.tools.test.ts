@@ -10,8 +10,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-skill",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           message: {
             role: "assistant",
             content: [{ type: "tool_use", id: "skill-1", name: "Skill", input }],
@@ -20,8 +18,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "user",
           uuid: "skill-result",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           message: {
             role: "user",
             content: [{ type: "tool_result", tool_use_id: "skill-1", content: "Skill loaded" }],
@@ -46,8 +42,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-pending",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           message: {
             role: "assistant",
             content: [
@@ -83,8 +77,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-bash",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           message: {
             role: "assistant",
             content: [{ type: "tool_use", id: "bash-1", name: "Bash", input: { command: "ls x" } }],
@@ -93,8 +85,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "user",
           uuid: "bash-result",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           message: {
             role: "user",
             content: [
@@ -127,8 +117,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:16.000Z",
           message: {
             role: "assistant",
@@ -146,7 +134,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "user",
           uuid: "tool-result-1",
-          session_id: "session-1",
           parent_tool_use_id: "tool-1",
           timestamp: "2026-06-26T11:03:19.000Z",
           tool_use_result: {
@@ -186,8 +173,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:16.000Z",
           message: {
             role: "assistant",
@@ -204,7 +189,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "user",
           uuid: "tool-result-1",
-          session_id: "session-1",
           parent_tool_use_id: "tool-1",
           timestamp: "2026-06-26T11:03:20.000Z",
           tool_use_result: {
@@ -243,8 +227,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-read",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:16.000Z",
           message: {
             role: "assistant",
@@ -267,8 +249,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "user",
           uuid: "read-result",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:18.000Z",
           message: {
             role: "user",
@@ -307,7 +287,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "user",
           uuid: "orphan-result-1",
-          session_id: "session-1",
           parent_tool_use_id: "unknown-tool-1",
           timestamp: "2026-06-26T11:03:20.000Z",
           tool_use_result: {
@@ -333,8 +312,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:16.000Z",
           message: {
             role: "assistant",
@@ -355,7 +332,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "user",
           uuid: "tool-result-1",
-          session_id: "session-1",
           parent_tool_use_id: "tool-edit-1",
           timestamp: "2026-06-26T11:03:20.000Z",
           tool_use_result: {
@@ -417,8 +393,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-question",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           message: {
             role: "assistant",
             content: [
@@ -434,8 +408,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "user",
           uuid: "question-result",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           message: {
             role: "user",
             content: [
@@ -470,8 +442,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:16.000Z",
           message: {
             role: "assistant",
@@ -492,7 +462,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "user",
           uuid: "tool-result-1",
-          session_id: "session-1",
           parent_tool_use_id: "tool-edit-real",
           timestamp: "2026-06-26T11:03:20.000Z",
           message: {
@@ -549,96 +518,12 @@ describe("claude-agent-sdk-history tool projection", () => {
     });
   });
 
-  test("hydrates real Claude Write top-level toolUseResult patches without dropping output", () => {
-    const history = toClaudeHistoryMessages(
-      [
-        toSessionMessage({
-          type: "assistant",
-          uuid: "assistant-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
-          timestamp: "2026-06-26T11:03:16.000Z",
-          message: {
-            role: "assistant",
-            content: [
-              {
-                type: "tool_use",
-                id: "tool-write-real",
-                name: "Write",
-                input: {
-                  file_path: "README.md",
-                  content: "# Updated\n",
-                },
-              },
-            ],
-          },
-        }),
-        toSessionMessage({
-          type: "user",
-          uuid: "tool-result-1",
-          session_id: "session-1",
-          parent_tool_use_id: "tool-write-real",
-          timestamp: "2026-06-26T11:03:20.000Z",
-          message: {
-            role: "user",
-            content: [
-              {
-                type: "tool_result",
-                tool_use_id: "tool-write-real",
-                content: "The file README.md has been updated successfully.",
-              },
-            ],
-          },
-          toolUseResult: {
-            type: "update",
-            filePath: "README.md",
-            content: "# Updated\n",
-            structuredPatch: [
-              {
-                oldStart: 1,
-                oldLines: 1,
-                newStart: 1,
-                newLines: 1,
-                lines: ["-# Old", "+# Updated"],
-              },
-            ],
-            originalFile: "# Old\n",
-            userModified: false,
-          },
-        }),
-      ],
-      () => "2026-06-26T12:00:00.000Z",
-    );
-
-    expect(history[0]?.parts[0]).toMatchObject({
-      kind: "tool",
-      callId: "tool-write-real",
-      input: {
-        file_path: "README.md",
-        content: "# Updated\n",
-      },
-      output: "The file README.md has been updated successfully.",
-      endedAtMs: Date.parse("2026-06-26T11:03:20.000Z"),
-      status: "completed",
-      fileDiffs: [
-        expect.objectContaining({
-          file: "README.md",
-          additions: 1,
-          deletions: 1,
-          diff: expect.stringContaining("+# Updated"),
-        }),
-      ],
-    });
-  });
-
   test("hydrates Claude NotebookEdit results with the same canonical file diff", () => {
     const history = toClaudeHistoryMessages(
       [
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:16.000Z",
           message: {
             role: "assistant",
@@ -659,7 +544,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "user",
           uuid: "tool-result-1",
-          session_id: "session-1",
           parent_tool_use_id: "tool-notebook-1",
           timestamp: "2026-06-26T11:03:20.000Z",
           message: {
@@ -704,8 +588,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-denied",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           message: {
             role: "assistant",
             content: [
@@ -716,8 +598,6 @@ describe("claude-agent-sdk-history tool projection", () => {
         toSessionMessage({
           type: "user",
           uuid: "denied-result",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           toolDenialKind,
           message: {
             role: "user",

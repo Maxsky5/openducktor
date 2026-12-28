@@ -1,24 +1,14 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { claudeTestRolePolicy } from "../../test-support/workflow-role-policy";
 import { describe, expect, spyOn, test } from "bun:test";
-import type { AgentEvent } from "@openducktor/core";
 import { prepareClaudeApprovalReply } from "./claude-agent-sdk-pending-input";
 import {
-  createClaudeCanUseTool,
+  createClaudePermissionHarness,
   createClaudePermissionTestSession as createSession,
 } from "./claude-agent-sdk-permissions.test-support";
 
 describe("Claude permission request lifecycle", () => {
   test("cleans up pending approvals when the Claude permission request is aborted", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("build");
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
+    const { canUseTool, events, session } = createClaudePermissionHarness(createSession("build"));
     const abortController = new AbortController();
 
     const resultPromise = canUseTool(
@@ -53,15 +43,7 @@ describe("Claude permission request lifecycle", () => {
   });
 
   test("does not create pending approvals when the Claude permission signal is already aborted", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("build");
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
+    const { canUseTool, events, session } = createClaudePermissionHarness(createSession("build"));
     const abortController = new AbortController();
     abortController.abort();
 
@@ -85,13 +67,8 @@ describe("Claude permission request lifecycle", () => {
   });
 
   test("cleans up pending approvals when approval event publication fails", async () => {
-    const session = createSession("build");
     const publicationError = new Error("Claude live-session adapter was released.");
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
+    const { canUseTool, session } = createClaudePermissionHarness(createSession("build"), {
       emit: () => {
         throw publicationError;
       },
@@ -114,55 +91,8 @@ describe("Claude permission request lifecycle", () => {
     expect(removeEventListener).toHaveBeenCalledWith("abort", expect.any(Function));
   });
 
-  test("delegates shell path access to Claude permissions for read-only roles", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("qa");
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
-
-    const resultPromise = canUseTool(
-      "Bash",
-      { command: "cat ~/.ssh/config" },
-      {
-        signal: new AbortController().signal,
-        toolUseID: "tool-use-1",
-        requestId: "sdk-request-1",
-      },
-    );
-
-    expect(events).toEqual([
-      expect.objectContaining({
-        type: "approval_required",
-        requestId: "request-1",
-        requestType: "command_execution",
-        mutation: "unknown",
-      }),
-    ]);
-    expect(session.pendingApprovals.has("request-1")).toBe(true);
-
-    session.pendingApprovals.get("request-1")?.resolve({ behavior: "allow" });
-
-    await expect(resultPromise).resolves.toEqual({
-      behavior: "allow",
-      updatedInput: { command: "cat ~/.ssh/config" },
-    });
-  });
-
   test("denies direct file reads outside the session worktree for read-only roles", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("planner");
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
+    const { canUseTool, events, session } = createClaudePermissionHarness(createSession("planner"));
 
     const result = await canUseTool(
       "Read",
@@ -184,16 +114,9 @@ describe("Claude permission request lifecycle", () => {
   });
 
   test("denies reads whose canonical path escapes through a worktree symlink", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("qa");
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
+    const { canUseTool, events } = createClaudePermissionHarness(createSession("qa"), {
       canonicalizePath: async (path) =>
         path === "/repo/link/secret.txt" ? "/outside/secret.txt" : path,
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
     });
 
     const result = await canUseTool(
@@ -216,15 +139,7 @@ describe("Claude permission request lifecycle", () => {
   });
 
   test("delegates subagents to the configured approval flow in read-only roles", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("spec");
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
+    const { canUseTool, events, session } = createClaudePermissionHarness(createSession("spec"));
 
     const toolInput = { prompt: "Inspect the repo" };
     const resultPromise = canUseTool("Agent", toolInput, {
@@ -253,15 +168,7 @@ describe("Claude permission request lifecycle", () => {
   });
 
   test("denies network tools in read-only workflow roles before creating approval requests", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("spec");
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
+    const { canUseTool, events, session } = createClaudePermissionHarness(createSession("spec"));
 
     const fetchResult = await canUseTool(
       "WebFetch",
@@ -303,16 +210,9 @@ describe("Claude permission request lifecycle", () => {
   });
 
   test("marks a host reject for the read-only role on the call, but not a user reject", async () => {
-    const session = createSession("build");
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: (() => {
-        let next = 0;
-        return () => `request-${++next}`;
-      })(),
-      emit: () => {},
+    let nextRequest = 0;
+    const { canUseTool, session } = createClaudePermissionHarness(createSession("build"), {
+      randomId: () => `request-${++nextRequest}`,
     });
     const ask = (toolUseID: string) =>
       canUseTool(

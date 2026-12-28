@@ -66,17 +66,8 @@ export const emitClaudeRunningToolPart = ({
   session.toolNamesByCallId.set(toolUse.callId, toolUse.toolName);
   if (executionStartedAtMs !== undefined)
     session.toolStartedAtMsByCallId.set(toolUse.callId, executionStartedAtMs);
-  if (toolUse.input) {
-    session.toolInputsByCallId.set(toolUse.callId, toolUse.input);
-  }
-  const cachedInput = session.toolInputsByCallId.get(toolUse.callId);
-  const effectiveToolUse =
-    !toolUse.input && cachedInput
-      ? {
-          ...toolUse,
-          input: cachedInput,
-        }
-      : toolUse;
+  const input = toolUse.input ?? session.toolInputsByCallId.get(toolUse.callId);
+  if (input) session.toolInputsByCallId.set(toolUse.callId, input);
 
   emit({
     type: "assistant_part",
@@ -86,7 +77,7 @@ export const emitClaudeRunningToolPart = ({
     part: createClaudeRunningToolPart({
       messageId,
       startedAtMs: executionStartedAtMs,
-      toolUse: effectiveToolUse,
+      toolUse: input ? { ...toolUse, input } : toolUse,
     }),
   });
 };

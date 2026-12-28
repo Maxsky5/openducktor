@@ -77,7 +77,7 @@ type BuildClaudeAgentSdkOptionsInput = {
   resolvedDependencies: ClaudeAgentSdkOptionsDependencies;
   resumeInterruptedTurn?: boolean;
   preserveNativeSettings?: boolean;
-  claudePolicy?: ClaudePolicyFields | null;
+  claudePolicy: ClaudePolicyFields | null;
 };
 
 /** Claude asks the user before each call of these tools, also when a user rule allows it. */
@@ -135,6 +135,8 @@ export const buildClaudeAgentSdkBaseOptions = ({
       : env,
     skills: "all",
     tools: { type: "preset", preset: "claude_code" },
+    pathToClaudeCodeExecutable: claudeExecutablePath,
+    settingsDelivery: "argv",
   };
   if ((profileArguments && profileArguments.length > 0) || redact) {
     options.spawnClaudeCodeProcess = createClaudeProfileProcessSpawner({
@@ -142,7 +144,6 @@ export const buildClaudeAgentSdkBaseOptions = ({
       redact,
     });
   }
-  applyClaudeCodeExecutablePath(options, claudeExecutablePath);
   return options;
 };
 
@@ -185,8 +186,7 @@ export const buildClaudeAgentSdkOptions = async ({
   const resolvedSettings = await (
     serviceInput.sdkHelpers ?? defaultDirectClaudeSdkHelpers
   ).resolveSettings({ cwd: input.workingDirectory });
-  const overlay = claudePolicy;
-  const permissionMode = overlay?.permissionMode;
+  const permissionMode = claudePolicy?.permissionMode;
   const model = input.model;
   const readOnlyWorkflowRole = rolePolicy?.readOnly === true;
   const systemPrompt = [
@@ -263,21 +263,19 @@ export const buildClaudeAgentSdkOptions = async ({
       (sessionOptions.resume &&
         !sessionOptions.forkSession &&
         !("parentExternalSessionId" in input) &&
-        input.sessionScope?.kind === "repository" &&
+        input.sessionScope.kind === "repository" &&
         !("systemPrompt" in input && input.systemPrompt)))
   ) {
     delete options.systemPrompt;
   }
-  const nativePreservation =
-    claudePolicy === null || (claudePolicy === undefined && preserveNativeSettings);
+  const nativePreservation = claudePolicy === null;
   // The supported SDK leaves an omitted mode to Claude Code's native settings and policy.
-  if (permissionMode === undefined) delete options.permissionMode;
-  else options.permissionMode = permissionMode;
+  if (permissionMode) options.permissionMode = permissionMode;
   const managedSandbox = resolvedSettings.sources.findLast((source) => source.source === "managed")
     ?.settings.sandbox;
   const sandboxEnabled =
     managedSandbox?.enabled ??
-    overlay?.sandbox?.enabled ??
+    claudePolicy?.sandbox?.enabled ??
     resolvedSettings.effective.sandbox?.enabled;
   if (!nativePreservation && sandboxEnabled && managedSandbox?.failIfUnavailable === false)
     throw new HostValidationError({
@@ -286,10 +284,10 @@ export const buildClaudeAgentSdkOptions = async ({
         "Managed Claude settings permit execution when isolation is unavailable. Ask your administrator to set sandbox.failIfUnavailable to true before launching an enabled sandbox.",
     });
   const settings: Exclude<Options["settings"], string | undefined> = {};
-  if (overlay?.permissions) {
+  if (claudePolicy?.permissions) {
     const permissions: NonNullable<typeof settings.permissions> = {};
     for (const action of ["allow", "ask", "deny"] as const) {
-      const rules = overlay.permissions[action];
+      const rules = claudePolicy.permissions[action];
       if (rules !== undefined) permissions[action] = rules;
     }
     settings.permissions = permissions;
@@ -312,7 +310,7 @@ export const buildClaudeAgentSdkOptions = async ({
   options.settingsDelivery = "initialize";
   // Enforce failure on unsupported isolation, including an inherited enabled sandbox.
   if (!nativePreservation) {
-    const sandbox = structuredClone(overlay?.sandbox ?? {});
+    const sandbox = structuredClone(claudePolicy?.sandbox ?? {});
     const path = (value: string) =>
       isAbsolute(value) || value.startsWith("~/") ? value : resolve(input.workingDirectory, value);
     if (sandbox.filesystem) {
@@ -346,13 +344,6 @@ export const buildClaudeAgentSdkOptions = async ({
     options.tools = delegatedClaudeTools(readOnlyWorkflowRole);
   }
   return { options, mcpNotices };
-};
-
-const applyClaudeCodeExecutablePath = (options: Options, executablePath: string): void => {
-  options.pathToClaudeCodeExecutable = executablePath;
-  // The installed Claude Code can be older than the SDK's bundled one and then cannot read inline
-  // settings from the initialize request. They hold no secret.
-  options.settingsDelivery = "argv";
 };
 
 const buildClaudeMcpServers = ({

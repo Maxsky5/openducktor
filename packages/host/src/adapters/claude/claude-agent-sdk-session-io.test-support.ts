@@ -7,6 +7,7 @@ import type {
   SDKMessage,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import type { SendAgentUserMessageInput } from "@openducktor/core";
 import { Effect } from "effect";
 import type { HostOperationErrorAggregate } from "../../effect/host-errors";
 import { AsyncInputQueue } from "./claude-agent-sdk-queue";
@@ -259,3 +260,18 @@ export const waitForTimers = async (): Promise<void> => {
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   await Promise.resolve();
 };
+
+export const messageInput = (
+  overrides: Partial<Pick<SendAgentUserMessageInput, "delivery" | "parts" | "systemPrompt">> = {},
+): SendAgentUserMessageInput => ({
+  externalSessionId: "session-1",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  runtimeKind: "claude",
+  workingDirectory: "/repo",
+  runtimePolicy: { kind: "claude" },
+  sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+  delivery: "new_turn",
+  parts: [{ kind: "text", text: "Continue" }],
+  ...overrides,
+});

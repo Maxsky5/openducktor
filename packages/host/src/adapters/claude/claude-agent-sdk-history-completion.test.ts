@@ -10,10 +10,16 @@ import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
 import { createClaudeSession } from "./claude-agent-sdk-session-io.test-support";
 import { readClaudeTranscript } from "./claude-transcript-reader";
 
-const repoScope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo" } as const;
-
 const sessionId = "00000000-0000-4000-8000-000000000001";
 const completedAt = "2026-10-21T10:00:10.000Z";
+const historyInput = (cwd: string) => ({
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  workingDirectory: cwd,
+  externalSessionId: sessionId,
+  runtimeKind: "claude" as const,
+  runtimePolicy: { kind: "claude" as const },
+});
 
 const withCompletionTranscript = async (
   stopReason: string | null,
@@ -134,18 +140,10 @@ for (const storage of ["memory", "disk"] as const) {
   test(`restores the terminal reply after obsolete background launches with ${storage} storage`, async () => {
     await withCompletionTranscript("end_turn", async (cwd, config) => {
       const history = await Effect.runPromise(
-        loadClaudeHistory(
-          {
-            ...repoScope,
-            workingDirectory: cwd,
-            externalSessionId: sessionId,
-            runtimeKind: "claude",
-            runtimePolicy: { kind: "claude" },
-          },
-          () => completedAt,
-          undefined,
-          { processEnv: { CLAUDE_CONFIG_DIR: config }, storage },
-        ),
+        loadClaudeHistory(historyInput(cwd), () => completedAt, undefined, {
+          processEnv: { CLAUDE_CONFIG_DIR: config },
+          storage,
+        }),
       );
       const final = history.at(-1);
       expect(final?.parts).toContainEqual({
@@ -188,13 +186,7 @@ test.each([
       async (cwd, config) => {
         const history = await Effect.runPromise(
           loadClaudeHistory(
-            {
-              ...repoScope,
-              workingDirectory: cwd,
-              externalSessionId: sessionId,
-              runtimeKind: "claude",
-              runtimePolicy: { kind: "claude" },
-            },
+            historyInput(cwd),
             () => completedAt,
             {
               activeBackgroundTaskIds: () => new Set(activeTaskIds),
@@ -218,13 +210,7 @@ test.each(["root", "nested"])(
   "keeps a terminal task reply complete without a fork while a live %s subagent runs",
   async (scope) => {
     await withCompletionTranscript("end_turn", async (cwd, config) => {
-      const input = {
-        ...repoScope,
-        workingDirectory: cwd,
-        externalSessionId: sessionId,
-        runtimeKind: "claude" as const,
-        runtimePolicy: { kind: "claude" as const },
-      };
+      const input = historyInput(cwd);
       const session = createClaudeSession({
         externalSessionId: sessionId,
         input: {
@@ -311,18 +297,9 @@ test("keeps an earlier reply and starts a new clock after shutdown", async () =>
       },
     ]);
     const history = await Effect.runPromise(
-      loadClaudeHistory(
-        {
-          ...repoScope,
-          workingDirectory: cwd,
-          externalSessionId: sessionId,
-          runtimeKind: "claude",
-          runtimePolicy: { kind: "claude" },
-        },
-        () => completedAt,
-        undefined,
-        { processEnv: { CLAUDE_CONFIG_DIR: config } },
-      ),
+      loadClaudeHistory(historyInput(cwd), () => completedAt, undefined, {
+        processEnv: { CLAUDE_CONFIG_DIR: config },
+      }),
     );
     expect(history.at(-1)).toMatchObject({ messageId: "resumed-response", durationMs: 1_000 });
     const earlierReply = history.find((message) => message.messageId === "final-response");
@@ -338,13 +315,7 @@ test.each([{ backgroundTaskId: null }, { backgroundTaskId: "old-bash" }])(
     await withCompletionTranscript(
       "end_turn",
       async (cwd, config) => {
-        const input = {
-          ...repoScope,
-          workingDirectory: cwd,
-          externalSessionId: sessionId,
-          runtimeKind: "claude" as const,
-          runtimePolicy: { kind: "claude" as const },
-        };
+        const input = historyInput(cwd);
         const session = createClaudeSession({
           externalSessionId: sessionId,
           input: {
@@ -460,18 +431,9 @@ test.each([false, true])(
       );
       await append(rows);
       const history = await Effect.runPromise(
-        loadClaudeHistory(
-          {
-            ...repoScope,
-            workingDirectory: cwd,
-            externalSessionId: sessionId,
-            runtimeKind: "claude",
-            runtimePolicy: { kind: "claude" },
-          },
-          () => completedAt,
-          undefined,
-          { processEnv: { CLAUDE_CONFIG_DIR: config } },
-        ),
+        loadClaudeHistory(historyInput(cwd), () => completedAt, undefined, {
+          processEnv: { CLAUDE_CONFIG_DIR: config },
+        }),
       );
       const terminalId = laterWake ? "closing-response" : "final-response";
       const terminal = history.find((message) => message.messageId === terminalId);

@@ -126,12 +126,6 @@ const claudeHistoryAssistantEntrySchema = z.object({
   message: claudeAssistantMessagePayloadSchema,
 });
 
-const claudeTaskUsageSchema = z.object({
-  total_tokens: z.number(),
-  tool_uses: z.number(),
-  duration_ms: z.number(),
-});
-
 const claudeTaskMessageSchema = z.object({
   type: z.literal("system"),
   task_id: z.string(),
@@ -151,7 +145,6 @@ const claudeTaskStartedMessageSchema = claudeTaskMessageSchema.extend({
   skip_transcript: z.boolean().optional(),
   ambient: z.boolean().optional(),
   is_backgrounded: z.boolean().optional(),
-  parent_task_id: z.string().optional(),
 });
 
 const claudeTaskProgressMessageSchema = claudeTaskMessageSchema.extend({
@@ -159,8 +152,6 @@ const claudeTaskProgressMessageSchema = claudeTaskMessageSchema.extend({
   tool_use_id: z.string().optional(),
   description: z.string(),
   subagent_type: z.string().optional(),
-  usage: claudeTaskUsageSchema,
-  last_tool_name: z.string().optional(),
   summary: z.string().optional(),
 });
 
@@ -170,7 +161,6 @@ const claudeTaskUpdatedMessageSchema = claudeTaskMessageSchema.extend({
     status: z.enum(["pending", "running", "completed", "failed", "killed", "paused"]).optional(),
     description: z.string().optional(),
     end_time: z.number().optional(),
-    total_paused_ms: z.number().optional(),
     error: z.string().optional(),
     is_backgrounded: z.boolean().optional(),
   }),
@@ -182,7 +172,6 @@ const claudeTaskNotificationMessageSchema = claudeTaskMessageSchema.extend({
   status: z.enum(["completed", "failed", "stopped"]),
   output_file: z.string(),
   summary: z.string(),
-  usage: claudeTaskUsageSchema.optional(),
   resource_links: z
     .array(
       z.object({
@@ -265,7 +254,7 @@ export type ClaudeHistoryTaskUpdatedPatch = Extract<
   ClaudeHistorySubagentSystemMessageIngress,
   { subtype: "task_updated" }
 >["patch"];
-export type ClaudeToolResultIngress = {
+type ClaudeToolResultIngress = {
   raw: z.output<typeof claudeToolResultBlockSchema>;
   structuredOutput?: z.output<typeof claudeStructuredToolUseResultSchema>;
 };
@@ -355,13 +344,10 @@ export const parseClaudeUserToolResultIngress = (
   if (message.uuid !== undefined) {
     normalizedMessage.uuid = message.uuid;
   }
-  const parsedTopLevelToolUseResult =
+  const topLevelToolUseResult =
     value.tool_use_result !== undefined
-      ? claudeTopLevelToolUseResultSchema.safeParse(value.tool_use_result)
-      : null;
-  const topLevelToolUseResult = parsedTopLevelToolUseResult?.success
-    ? parsedTopLevelToolUseResult.data
-    : undefined;
+      ? claudeTopLevelToolUseResultSchema.safeParse(value.tool_use_result).data
+      : undefined;
   if (topLevelToolUseResult?.kind === "tool_result") {
     return {
       ...normalizedMessage,

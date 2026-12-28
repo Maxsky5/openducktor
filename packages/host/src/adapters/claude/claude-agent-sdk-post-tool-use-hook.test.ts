@@ -7,12 +7,8 @@ import { createClaudeSession } from "./claude-agent-sdk-session-io.test-support"
 describe("createClaudePostToolUseHook", () => {
   test("records authoritative execution timing for ordinary tools", async () => {
     const session = createClaudeSession();
-    const timedSession: typeof session & {
-      toolEndedAtMsByCallId: Map<string, number>;
-    } = session;
-    timedSession.toolEndedAtMsByCallId = new Map();
     const hook = createClaudePostToolUseHook({
-      session: timedSession,
+      session,
       now: () => "2026-06-25T20:00:01.000Z",
       emit: () => {},
     });
@@ -36,17 +32,15 @@ describe("createClaudePostToolUseHook", () => {
     expect(session.toolStartedAtMsByCallId.get("tool-read-1")).toBe(
       Date.parse("2026-06-25T20:00:00.750Z"),
     );
-    expect(timedSession.toolEndedAtMsByCallId.get("tool-read-1")).toBe(
+    expect(session.toolEndedAtMsByCallId.get("tool-read-1")).toBe(
       Date.parse("2026-06-25T20:00:01.000Z"),
     );
   });
 
   test("records authoritative execution timing for failed tools", async () => {
     const session = createClaudeSession();
-    const timedSession = session;
-    timedSession.toolEndedAtMsByCallId = new Map();
     const hook = createClaudePostToolUseHook({
-      session: timedSession,
+      session,
       now: () => "2026-06-25T20:00:02.000Z",
       emit: () => {},
     });
@@ -70,7 +64,7 @@ describe("createClaudePostToolUseHook", () => {
     expect(session.toolStartedAtMsByCallId.get("tool-bash-1")).toBe(
       Date.parse("2026-06-25T20:00:01.600Z"),
     );
-    expect(timedSession.toolEndedAtMsByCallId.get("tool-bash-1")).toBe(
+    expect(session.toolEndedAtMsByCallId.get("tool-bash-1")).toBe(
       Date.parse("2026-06-25T20:00:02.000Z"),
     );
   });

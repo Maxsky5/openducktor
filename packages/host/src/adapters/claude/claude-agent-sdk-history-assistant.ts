@@ -1,7 +1,10 @@
 import type { AgentSessionHistoryMessage, AgentStreamPart } from "@openducktor/core";
 import { z } from "zod";
 import { readHistoryAssistantModel } from "./claude-agent-sdk-history-entry";
-import type { ClaudeHistoryMessage } from "./claude-agent-sdk-history-messages";
+import type {
+  ClaudeHistoryConversationMessage,
+  ClaudeHistoryMessage,
+} from "./claude-agent-sdk-history-messages";
 import { parseClaudeHistoryAssistantEntry } from "./claude-agent-sdk-ingress-schemas";
 import { isClaudeSyntheticAssistantMessage } from "./claude-agent-sdk-local-commands";
 import { finishReasonForClaudeStopReason } from "./claude-agent-sdk-result-lifecycle";
@@ -157,7 +160,7 @@ export const moveNestedResultToEnd = (
 };
 
 type ProjectClaudeHistoryAssistantMessageInput = {
-  entry: ClaudeHistoryMessage;
+  entry: ClaudeHistoryConversationMessage;
   timestamp: string;
   toolInputsByCallId: Map<string, ClaudeToolInput>;
   toolMessageIdsByCallId: Map<string, string>;
@@ -176,9 +179,6 @@ export const projectClaudeHistoryAssistantMessage = ({
   toolMessageIdsByCallId,
   toolNamesByCallId,
 }: ProjectClaudeHistoryAssistantMessageInput): ClaudeHistoryAssistantProjection | null => {
-  if (entry.type !== "assistant") {
-    return null;
-  }
   if (isClaudeSyntheticAssistantMessage(entry)) {
     return null;
   }
@@ -197,7 +197,6 @@ export const projectClaudeHistoryAssistantMessage = ({
     isClaudeToolUseBlockType(readStringProp(block, "type")),
   );
   for (const [index, block] of content.entries()) {
-    const type = readStringProp(block, "type");
     const part = projectClaudeAssistantBlock({ block, index, messageId, hasToolUse });
     if (part) {
       // Final text uses the response identity, as the live assistant_message does.
@@ -206,21 +205,14 @@ export const projectClaudeHistoryAssistantMessage = ({
       }
       continue;
     }
-    if (isClaudeToolUseBlockType(type)) {
-      const toolUse = decodeClaudeToolUseBlock({
-        block,
-        fallbackMessageId: entry.uuid,
-        index,
-      });
-      if (toolUse) {
-        parts.push(createClaudeRunningToolPart({ messageId, startedAtMs, toolUse }));
-        toolMessageIdsByCallId.set(toolUse.callId, messageId);
-        toolNamesByCallId.set(toolUse.callId, toolUse.toolName);
-        if (toolUse.input) {
-          toolInputsByCallId.set(toolUse.callId, toolUse.input);
-        }
+    const toolUse = decodeClaudeToolUseBlock({ block, fallbackMessageId: entry.uuid, index });
+    if (toolUse) {
+      parts.push(createClaudeRunningToolPart({ messageId, startedAtMs, toolUse }));
+      toolMessageIdsByCallId.set(toolUse.callId, messageId);
+      toolNamesByCallId.set(toolUse.callId, toolUse.toolName);
+      if (toolUse.input) {
+        toolInputsByCallId.set(toolUse.callId, toolUse.input);
       }
-      continue;
     }
   }
   if (text.trim().length === 0 && parts.length === 0) {

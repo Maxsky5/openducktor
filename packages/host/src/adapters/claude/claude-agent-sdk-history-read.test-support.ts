@@ -244,17 +244,14 @@ const input: LoadAgentSessionHistoryInput = {
   runtimePolicy: { kind: "claude" },
 };
 const measure = async (
-  view: string,
   selectedPath: string,
   run: () => Promise<AgentSessionHistoryMessage[] | AgentSessionTodoItem[]>,
 ) => {
   reads = new Map();
   diskBytes = 0;
   serializedBytes = 0;
-  const started = performance.now();
   const result = await run();
   return {
-    view,
     reads: Object.fromEntries(
       [...reads].map(([path, count]) => [
         path.slice(project.length + 1).replaceAll("\\", "/"),
@@ -264,30 +261,24 @@ const measure = async (
     diskBytes,
     selectedBytes: (await fsPromises.stat(selectedPath)).size,
     serializedBytes,
-    responseBytes: Buffer.byteLength(JSON.stringify(result)),
-    elapsedMs: performance.now() - started,
     result,
   };
 };
-const rootResult = await measure("root transcript", join(project, `${sessionId}.jsonl`), () =>
+const rootResult = await measure(join(project, `${sessionId}.jsonl`), () =>
   Effect.runPromise(loadClaudeHistory(input, () => timestamp)),
 );
-const childResult = await measure(
-  "child transcript",
-  join(project, sessionId, "subagents", "agent-child.jsonl"),
-  () =>
-    Effect.runPromise(
-      loadClaudeHistory(
-        { ...input, externalSessionId: claudeSubagentExternalSessionId(sessionId, "child") },
-        () => timestamp,
-      ),
+const childResult = await measure(join(project, sessionId, "subagents", "agent-child.jsonl"), () =>
+  Effect.runPromise(
+    loadClaudeHistory(
+      { ...input, externalSessionId: claudeSubagentExternalSessionId(sessionId, "child") },
+      () => timestamp,
     ),
+  ),
 );
-const todoResult = await measure("root todos", join(project, `${sessionId}.jsonl`), () =>
+const todoResult = await measure(join(project, `${sessionId}.jsonl`), () =>
   Effect.runPromise(loadClaudeTodos(input)),
 );
 const nestedResult = await measure(
-  "nested child transcript",
   join(project, sessionId, "subagents", "team", "agent-grandchild.jsonl"),
   () =>
     Effect.runPromise(

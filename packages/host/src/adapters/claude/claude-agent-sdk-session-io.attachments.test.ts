@@ -1,4 +1,3 @@
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, mock, test } from "bun:test";
 import { mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,6 +9,7 @@ import { applyClaudeSessionModel, sendClaudeUserMessage } from "./claude-agent-s
 import {
   createClaudeQueryFixture,
   createClaudeSession,
+  messageInput,
 } from "./claude-agent-sdk-session-io.test-support";
 import type { ClaudeSession } from "./claude-agent-sdk-types";
 
@@ -39,15 +39,7 @@ describe("Claude session I/O attachments and invalid updates", () => {
         now: () => "2026-06-25T20:00:00.000Z",
         randomId: () => messageId,
         emit: () => {},
-        messageInput: {
-          externalSessionId: "session-1",
-          runnerId: TEST_RUNNER_ID,
-          workspaceId: "repo",
-          runtimeKind: "claude",
-          workingDirectory: "/repo",
-          runtimePolicy: { kind: "claude" },
-          delivery: "new_turn",
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+        messageInput: messageInput({
           parts: [
             { kind: "text", text: "Inspect this" },
             {
@@ -61,7 +53,7 @@ describe("Claude session I/O attachments and invalid updates", () => {
               },
             },
           ],
-        },
+        }),
       });
 
       expect(accepted).toMatchObject({
@@ -152,15 +144,7 @@ describe("Claude session I/O attachments and invalid updates", () => {
         now: () => "2026-06-25T20:00:00.000Z",
         randomId: () => "00000000-0000-4000-8000-000000000002",
         emit: () => {},
-        messageInput: {
-          externalSessionId: "session-1",
-          runnerId: TEST_RUNNER_ID,
-          workspaceId: "repo",
-          runtimeKind: "claude",
-          workingDirectory: "/repo",
-          runtimePolicy: { kind: "claude" },
-          delivery: "new_turn",
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+        messageInput: messageInput({
           parts: [
             { kind: "text", text: "Before" },
             {
@@ -183,7 +167,7 @@ describe("Claude session I/O attachments and invalid updates", () => {
               },
             },
           ],
-        },
+        }),
       });
 
       expect(accepted.message).toBe("Before\n @src/after.ts");

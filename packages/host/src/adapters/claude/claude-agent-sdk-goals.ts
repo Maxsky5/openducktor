@@ -43,8 +43,7 @@ const goalStatusRecordSchema = z.looseObject({
 const readClaudeGoalRecord = (record: ClaudeProtocolObject): ClaudeGoalRecord | null => {
   const parsed = goalStatusRecordSchema.safeParse(record);
   if (!parsed.success) return null;
-  const { condition, met, failed, sentinel } = parsed.data.attachment;
-  const objective = condition;
+  const { condition: objective, met, failed, sentinel } = parsed.data.attachment;
   if (sentinel === true) return { kind: met === true ? "clear" : "set", objective };
   if (failed === true) return { kind: "failed", objective };
   return { kind: met === true ? "met" : "not_met", objective };
@@ -59,14 +58,14 @@ const graphRecordSchema = z.looseObject({
 
 const CHAIN_RECORD_TYPES = new Set(["user", "assistant", "attachment", "system"]);
 
+type GoalGraphEntry = { parentUuid?: string; goal: ClaudeGoalRecord | null };
+
 /**
  * The goal that Claude restores from a transcript. It follows `parentUuid` back from the leaf and
  * takes the last `goal_status` record, as Claude does. A compact boundary has no parent, so the
  * walk stops there, and it never follows `logicalParentUuid`. A met, failed, or cleared goal does
  * not come back.
  */
-type GoalGraphEntry = { parentUuid?: string; goal: ClaudeGoalRecord | null };
-
 export const restoreClaudeGoalFromRecords = (
   records: readonly ClaudeProtocolObject[],
 ): ClaudeNativeGoal | null => {
@@ -152,17 +151,10 @@ const transcriptPath = async (session: ClaudeGoalSession): Promise<string | null
 
 const readRecords = (
   path: string,
-  startByte: number | undefined,
+  startByte: number,
 ): Promise<{ records: ClaudeProtocolObject[]; end: number }> => {
   const records: ClaudeProtocolObject[] = [];
-  let end = startByte ?? 0;
-  const options: Parameters<typeof scanClaudeTranscriptBatches>[2] = {
-    mode: "goal",
-    onEnd: (value) => {
-      end = value;
-    },
-  };
-  if (startByte !== undefined) options.range = { startByte };
+  let end = startByte;
   return Effect.runPromise(
     scanClaudeTranscriptBatches(
       path,
@@ -170,7 +162,13 @@ const readRecords = (
         Effect.sync(() => {
           for (const record of batch) records.push(record);
         }),
-      options,
+      {
+        mode: "goal",
+        range: { startByte },
+        onEnd: (value) => {
+          end = value;
+        },
+      },
     ),
   ).then(() => ({ records, end }));
 };
@@ -395,15 +393,15 @@ export const observeClaudeGoalFrame = ({
   if (message.type === "result" && tracking.goal && !tracking.goal.end) void read();
 };
 
-/**
- * Registers a goal command before the adapter sends it. The returned Promise settles when Claude
- * reports the outcome of the command.
- */
 export type ClaudeGoalCommandWait = {
   readonly outcome: Promise<void>;
   readonly cancel: () => void;
 };
 
+/**
+ * Registers a goal command before the adapter sends it. The returned Promise settles when Claude
+ * reports the outcome of the command.
+ */
 export const beginClaudeGoalCommand = (
   session: ClaudeGoalSession,
   command: ClaudeGoalCommand,

@@ -1,5 +1,9 @@
-import type { AgentUserMessagePart } from "../types/agent-orchestrator";
+import type {
+  AgentUserMessageDisplayPart,
+  AgentUserMessagePart,
+} from "../types/agent-orchestrator";
 
+type AgentTextPart = Extract<AgentUserMessagePart, { kind: "text" }>;
 type CodeRange = { start: number; end: number };
 
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
@@ -140,12 +144,14 @@ export const findAgentMessageTextTokens = (text: string): AgentMessageTextToken[
  * Message parts from text and the part of each token. A token with no part stays text, so text
  * that only looks like a token, such as an unknown skill, reaches the runtime as it was written.
  */
-export const agentMessagePartsFromText = (
+export const agentMessagePartsFromText = <
+  Part extends AgentUserMessagePart | AgentUserMessageDisplayPart,
+>(
   text: string,
   tokens: readonly AgentMessageTextToken[],
-  partOf: (token: AgentMessageTextToken) => AgentUserMessagePart | null,
-): AgentUserMessagePart[] => {
-  const parts: AgentUserMessagePart[] = [];
+  partOf: (token: AgentMessageTextToken) => Part | null,
+): (Part | AgentTextPart)[] => {
+  const parts: (Part | AgentTextPart)[] = [];
   const pushText = (value: string): void => {
     if (value.length === 0) return;
     const last = parts.at(-1);

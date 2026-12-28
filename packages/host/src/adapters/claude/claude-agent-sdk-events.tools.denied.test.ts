@@ -1,114 +1,84 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentEvent } from "@openducktor/core";
 import type { ClaudeEventSession } from "./claude-agent-sdk-event-session";
-import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
-import { createEventTestSession as createSession } from "./claude-agent-sdk-events.test-support";
-import { claudeSdkMessageFixture } from "./claude-agent-sdk-test-messages";
+import {
+  createEventTestHarness,
+  createEventTestSession as createSession,
+} from "./claude-agent-sdk-events.test-support";
 
 describe("handleClaudeSdkMessage denied tool events", () => {
   test("keeps the original tool identity and detailed reason across denial messages", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession();
+    const { events, send, session } = createEventTestHarness(createSession());
     session.disabledTools = new Set(["Agent"]);
-    const modelSelection = (model: string) => ({
-      providerId: "claude",
-      modelId: model,
-      runtimeKind: "claude" as const,
-    });
-    const emit = (event: AgentEvent) => events.push(event);
     const detailedReason =
       "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [User Deny Rules] The delegated sub-agent is instructed to use Bash, which the user has explicitly denied.";
 
-    handleClaudeSdkMessage({
-      emit,
-      modelSelection,
-      session,
-      timestamp: "2026-07-20T20:48:15.000Z",
-      message: claudeSdkMessageFixture({
-        type: "assistant",
-        uuid: "157faa7e-ec81-4b09-8ca5-51cfb3d63955",
-        session_id: "session-1",
-        parent_tool_use_id: null,
-        message: {
-          role: "assistant",
-          content: [
-            {
-              type: "tool_use",
-              id: "agent-call",
-              name: "Agent",
-              input: {
-                description: "Complete timed TODO sequence",
-                prompt: "Use Bash sleep between TaskUpdate calls.",
-                subagent_type: "general-purpose",
-                run_in_background: false,
-              },
-            },
-          ],
-          stop_reason: "tool_use",
-        },
-      }),
-    });
-    handleClaudeSdkMessage({
-      emit,
-      modelSelection,
-      session,
-      timestamp: "2026-07-20T20:48:15.010Z",
-      message: claudeSdkMessageFixture({
-        type: "system",
-        subtype: "permission_denied",
-        uuid: "be536a91-a420-4f7d-8758-c66aae8a5d95",
-        session_id: "session-1",
-        tool_use_id: "agent-call",
-        tool_name: "Task",
-        message: detailedReason,
-        decision_reason_type: "classifier",
-        decision_reason: "[User Deny Rules] Bash is denied.",
-      }),
-    });
-    handleClaudeSdkMessage({
-      emit,
-      modelSelection,
-      session,
-      timestamp: "2026-07-20T20:48:15.020Z",
-      message: claudeSdkMessageFixture({
-        type: "user",
-        uuid: "052e4215-3d49-42b0-8022-aa8454eb34bf",
-        session_id: "session-1",
-        parent_tool_use_id: null,
-        message: {
-          role: "user",
-          content: [
-            {
-              type: "tool_result",
-              tool_use_id: "agent-call",
-              is_error: true,
-              content: detailedReason,
-            },
-          ],
-        },
-      }),
-    });
-    handleClaudeSdkMessage({
-      emit,
-      modelSelection,
-      session,
-      timestamp: "2026-07-20T20:48:15.029Z",
-      message: claudeSdkMessageFixture({
-        type: "result",
-        subtype: "success",
-        session_id: "session-1",
-        duration_ms: 29,
-        duration_api_ms: 20,
-        is_error: false,
-        num_turns: 1,
-        permission_denials: [
+    send("2026-07-20T20:48:15.000Z", {
+      type: "assistant",
+      uuid: "157faa7e-ec81-4b09-8ca5-51cfb3d63955",
+      session_id: "session-1",
+      parent_tool_use_id: null,
+      message: {
+        role: "assistant",
+        content: [
           {
-            tool_name: "Task",
-            tool_use_id: "agent-call",
-            tool_input: { description: "Complete timed TODO sequence" },
+            type: "tool_use",
+            id: "agent-call",
+            name: "Agent",
+            input: {
+              description: "Complete timed TODO sequence",
+              prompt: "Use Bash sleep between TaskUpdate calls.",
+              subagent_type: "general-purpose",
+              run_in_background: false,
+            },
           },
         ],
-      }),
+        stop_reason: "tool_use",
+      },
+    });
+    send("2026-07-20T20:48:15.010Z", {
+      type: "system",
+      subtype: "permission_denied",
+      uuid: "be536a91-a420-4f7d-8758-c66aae8a5d95",
+      session_id: "session-1",
+      tool_use_id: "agent-call",
+      tool_name: "Task",
+      message: detailedReason,
+      decision_reason_type: "classifier",
+      decision_reason: "[User Deny Rules] Bash is denied.",
+    });
+    send("2026-07-20T20:48:15.020Z", {
+      type: "user",
+      uuid: "052e4215-3d49-42b0-8022-aa8454eb34bf",
+      session_id: "session-1",
+      parent_tool_use_id: null,
+      message: {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "agent-call",
+            is_error: true,
+            content: detailedReason,
+          },
+        ],
+      },
+    });
+    send("2026-07-20T20:48:15.029Z", {
+      type: "result",
+      subtype: "success",
+      session_id: "session-1",
+      duration_ms: 29,
+      duration_api_ms: 20,
+      is_error: false,
+      num_turns: 1,
+      permission_denials: [
+        {
+          tool_name: "Task",
+          tool_use_id: "agent-call",
+          tool_input: { description: "Complete timed TODO sequence" },
+        },
+      ],
     });
 
     const toolParts = events.flatMap((event) =>
@@ -129,30 +99,19 @@ describe("handleClaudeSdkMessage denied tool events", () => {
   });
 
   test("emits permission_denied events as errored tool parts with input and duration", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession();
+    const { events, send, session } = createEventTestHarness(createSession());
     session.disabledTools = new Set(["Bash"]);
     session.toolInputsByCallId.set("tool-1", { command: "rm -rf dist" });
     session.toolStartedAtMsByCallId.set("tool-1", Date.parse("2026-06-25T20:00:00.000Z"));
 
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:03.000Z",
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
-      emit: (event) => events.push(event),
-      message: claudeSdkMessageFixture({
-        type: "system",
-        subtype: "permission_denied",
-        uuid: "ed94e41d-b99d-4cf0-85de-a9b94b807576",
-        session_id: "session-1",
-        tool_use_id: "tool-1",
-        tool_name: "Bash",
-        message: "Denied by policy",
-      }),
+    send("2026-06-25T20:00:03.000Z", {
+      type: "system",
+      subtype: "permission_denied",
+      uuid: "ed94e41d-b99d-4cf0-85de-a9b94b807576",
+      session_id: "session-1",
+      tool_use_id: "tool-1",
+      tool_name: "Bash",
+      message: "Denied by policy",
     });
 
     expect(events).toEqual([
@@ -178,65 +137,41 @@ describe("handleClaudeSdkMessage denied tool events", () => {
   test.each(["task", "agent"] as const)(
     "routes subagent permission denials through the %s ID map",
     (idMap) => {
-      const events: AgentEvent[] = [];
-      const session: ClaudeEventSession = createSession();
+      const { events, send, session } = createEventTestHarness<ClaudeEventSession>(createSession());
       session.disabledTools = new Set(["Bash"]);
       if (idMap === "task") {
         session.subagentTaskIdsByToolUseId.set("agent-call", "agent-1");
       } else {
         session.subagentAgentIdsByToolUseId = new Map([["agent-call", "agent-1"]]);
       }
-      const handleMessage = (
-        message: Parameters<typeof handleClaudeSdkMessage>[0]["message"],
-        timestamp: string,
-      ) => {
-        handleClaudeSdkMessage({
-          session,
-          timestamp,
-          modelSelection: (model) => ({
-            providerId: "claude",
-            modelId: model,
-            runtimeKind: "claude",
-          }),
-          emit: (event) => events.push(event),
-          message,
-        });
-      };
-
-      handleMessage(
-        claudeSdkMessageFixture({
-          type: "assistant",
-          uuid: "6d20b6bd-01fa-491e-8ad1-57da1660d4e2",
-          session_id: "session-1",
-          parent_tool_use_id: "agent-call",
-          message: {
-            role: "assistant",
-            content: [
-              {
-                type: "tool_use",
-                id: "bash-call",
-                name: "Bash",
-                input: { command: "rm -rf dist" },
-              },
-            ],
-            stop_reason: "tool_use",
-          },
-        }),
-        "2026-06-25T20:00:00.000Z",
-      );
-      handleMessage(
-        claudeSdkMessageFixture({
-          type: "system",
-          subtype: "permission_denied",
-          uuid: "21b0a2cf-46e0-49d8-8121-77070d2718a5",
-          session_id: "session-1",
-          tool_use_id: "bash-call",
-          tool_name: "Bash",
-          message: "Denied by policy",
-          agent_id: "agent-1",
-        }),
-        "2026-06-25T20:00:03.000Z",
-      );
+      send("2026-06-25T20:00:00.000Z", {
+        type: "assistant",
+        uuid: "6d20b6bd-01fa-491e-8ad1-57da1660d4e2",
+        session_id: "session-1",
+        parent_tool_use_id: "agent-call",
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_use",
+              id: "bash-call",
+              name: "Bash",
+              input: { command: "rm -rf dist" },
+            },
+          ],
+          stop_reason: "tool_use",
+        },
+      });
+      send("2026-06-25T20:00:03.000Z", {
+        type: "system",
+        subtype: "permission_denied",
+        uuid: "21b0a2cf-46e0-49d8-8121-77070d2718a5",
+        session_id: "session-1",
+        tool_use_id: "bash-call",
+        tool_name: "Bash",
+        message: "Denied by policy",
+        agent_id: "agent-1",
+      });
 
       const toolEvents = events.filter(
         (event) =>
@@ -261,34 +196,23 @@ describe("handleClaudeSdkMessage denied tool events", () => {
   );
 
   test("does not turn result permission summaries into duplicate tool parts", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession();
+    const { events, send, session } = createEventTestHarness(createSession());
 
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:03.000Z",
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
-      emit: (event) => events.push(event),
-      message: claudeSdkMessageFixture({
-        type: "result",
-        subtype: "success",
-        session_id: "session-1",
-        duration_ms: 3000,
-        duration_api_ms: 2000,
-        is_error: false,
-        num_turns: 1,
-        permission_denials: [
-          {
-            tool_name: "Bash",
-            tool_use_id: "tool-1",
-            tool_input: { command: "touch /tmp/outside" },
-          },
-        ],
-      }),
+    send("2026-06-25T20:00:03.000Z", {
+      type: "result",
+      subtype: "success",
+      session_id: "session-1",
+      duration_ms: 3000,
+      duration_api_ms: 2000,
+      is_error: false,
+      num_turns: 1,
+      permission_denials: [
+        {
+          tool_name: "Bash",
+          tool_use_id: "tool-1",
+          tool_input: { command: "touch /tmp/outside" },
+        },
+      ],
     });
 
     expect(events.some((event) => event.type === "assistant_part")).toBe(false);
@@ -300,12 +224,6 @@ describe("handleClaudeSdkMessage denied tool events", () => {
     expect(session.activity).toBe("idle");
   });
 
-  const modelSelection = (model: string) => ({
-    providerId: "claude",
-    modelId: model,
-    runtimeKind: "claude" as const,
-  });
-
   const denyBash = (
     session: ClaudeEventSession,
     fields: {
@@ -315,29 +233,22 @@ describe("handleClaudeSdkMessage denied tool events", () => {
       agent_id?: string;
     },
   ): AgentEvent[] => {
-    const events: AgentEvent[] = [];
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:03.000Z",
-      modelSelection,
-      emit: (event) => events.push(event),
-      message: claudeSdkMessageFixture({
-        type: "system",
-        subtype: "permission_denied",
-        uuid: "0c7b3a55-24a3-4cbd-9a43-4c2b6d1c9d10",
-        session_id: "session-1",
-        tool_use_id: "tool-1",
-        tool_name: "Bash",
-        message: "Permission for this action was denied by the auto mode classifier.",
-        ...fields,
-      }),
+    const { events, send } = createEventTestHarness(session);
+    send("2026-06-25T20:00:03.000Z", {
+      type: "system",
+      subtype: "permission_denied",
+      uuid: "0c7b3a55-24a3-4cbd-9a43-4c2b6d1c9d10",
+      session_id: "session-1",
+      tool_use_id: "tool-1",
+      tool_name: "Bash",
+      message: "Permission for this action was denied by the auto mode classifier.",
+      ...fields,
     });
     return events;
   };
 
   test("marks a classifier denial as auto mode and offers Allow for the main session", () => {
     const session = createSession();
-    session.toolDenialsByCallId = new Map();
     session.toolInputsByCallId.set("tool-1", { command: "git push --force" });
 
     const events = denyBash(session, {
@@ -363,7 +274,6 @@ describe("handleClaudeSdkMessage denied tool events", () => {
 
   test("offers no Allow when auto mode could not review a changed call input", () => {
     const session = createSession();
-    session.toolDenialsByCallId = new Map();
     session.toolInputsByCallId.set("tool-1", { command: "ls" });
 
     denyBash(session, {
@@ -379,7 +289,6 @@ describe("handleClaudeSdkMessage denied tool events", () => {
 
   test("uses the denial message when the classifier gives no reason", () => {
     const session = createSession();
-    session.toolDenialsByCallId = new Map();
 
     denyBash(session, { decision_reason_type: "classifier" });
 
@@ -393,7 +302,6 @@ describe("handleClaudeSdkMessage denied tool events", () => {
     "marks a %s denial as permission settings without Allow",
     (decisionReasonType) => {
       const session = createSession();
-      session.toolDenialsByCallId = new Map();
 
       const events = denyBash(session, {
         decision_reason_type: decisionReasonType,
@@ -413,36 +321,28 @@ describe("handleClaudeSdkMessage denied tool events", () => {
 
   test("keeps a denial of another kind as a plain failed tool", () => {
     const session = createSession();
-    session.toolDenialsByCallId = new Map();
 
     const events = denyBash(session, { decision_reason_type: "hook" });
 
     expect(events).toEqual([
-      expect.objectContaining({ part: expect.not.objectContaining({ denial: expect.anything() }) }),
+      expect.objectContaining({ part: expect.objectContaining({ status: "error" }) }),
     ]);
     expect(session.toolDenialsByCallId.size).toBe(0);
   });
 
   test("offers no Allow for a subagent classifier denial", () => {
-    const session = createSession();
-    session.toolDenialsByCallId = new Map();
+    const { send, session } = createEventTestHarness(createSession());
     session.subagentTaskIdsByToolUseId.set("agent-call", "agent-1");
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection,
-      emit: () => {},
-      message: claudeSdkMessageFixture({
-        type: "assistant",
-        uuid: "6d20b6bd-01fa-491e-8ad1-57da1660d4e3",
-        session_id: "session-1",
-        parent_tool_use_id: "agent-call",
-        message: {
-          role: "assistant",
-          content: [{ type: "tool_use", id: "tool-1", name: "Bash", input: { command: "ls" } }],
-          stop_reason: "tool_use",
-        },
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "assistant",
+      uuid: "6d20b6bd-01fa-491e-8ad1-57da1660d4e3",
+      session_id: "session-1",
+      parent_tool_use_id: "agent-call",
+      message: {
+        role: "assistant",
+        content: [{ type: "tool_use", id: "tool-1", name: "Bash", input: { command: "ls" } }],
+        stop_reason: "tool_use",
+      },
     });
 
     denyBash(session, { decision_reason_type: "classifier", agent_id: "agent-1" });

@@ -3,6 +3,7 @@ import { claudeProtocolObjectSchema } from "./claude-agent-sdk-ingress-schemas";
 import { basename } from "node:path";
 import { z } from "zod";
 import {
+  agentMessagePartsFromText,
   detectAgentFileReferenceKind,
   findAgentMessageTextTokens,
   type AgentFileReference,
@@ -17,6 +18,7 @@ import type { ClaudeAcceptedUserMessage } from "./claude-agent-sdk-types";
 import {
   type ClaudeDecodedToolResult,
   decodeClaudeToolResultValue,
+  mergeTopLevelToolUseResult,
 } from "./claude-agent-sdk-tool-shapes";
 
 export type ClaudeLiveUserMessage = Omit<ClaudeAcceptedUserMessage, "parts" | "submissionId"> & {
@@ -83,8 +85,6 @@ export const mergeUnmatchedLiveUserMessages = (
   return merged.concat(unmatched.slice(nextUserIndex));
 };
 
-type MutableAssistantHistoryMessage = Extract<AgentSessionHistoryMessage, { role: "assistant" }>;
-
 const CLAUDE_HISTORY_ATTACHMENT_PATH_PREFIX = "claude-history://attachment/";
 
 const MIME_EXTENSIONS = new Map<string, string>([
@@ -101,12 +101,6 @@ const extensionForMime = (mime: string | undefined): string =>
 const claudeHistoryAttachmentPath = (messageId: string, index: number): string =>
   `${CLAUDE_HISTORY_ATTACHMENT_PATH_PREFIX}${encodeURIComponent(messageId)}/${index}`;
 
-type ClaudeHistoryReferenceRange = {
-  start: number;
-  end: number;
-  part: Extract<AgentUserMessageDisplayPart, { kind: "file_reference" }>;
-};
-
 const claudeFileReference = (path: string): AgentFileReference => ({
   id: path,
   path,
@@ -115,50 +109,20 @@ const claudeFileReference = (path: string): AgentFileReference => ({
 });
 
 /** The `@path` references of Claude prompt text, read with the token grammar of every runtime. */
-const readClaudeHistoryReferenceRanges = (text: string): ClaudeHistoryReferenceRange[] =>
-  findAgentMessageTextTokens(text).flatMap((token): ClaudeHistoryReferenceRange[] =>
+const readClaudeHistoryTextDisplayParts = (text: string): AgentUserMessageDisplayPart[] =>
+  agentMessagePartsFromText(text, findAgentMessageTextTokens(text), (token) =>
     token.kind === "file_reference"
-      ? [
-          {
+      ? {
+          kind: "file_reference",
+          file: claudeFileReference(token.path),
+          sourceText: {
+            value: text.slice(token.start, token.end),
             start: token.start,
             end: token.end,
-            part: {
-              kind: "file_reference",
-              file: claudeFileReference(token.path),
-              sourceText: {
-                value: text.slice(token.start, token.end),
-                start: token.start,
-                end: token.end,
-              },
-            },
           },
-        ]
-      : [],
+        }
+      : null,
   );
-
-const readClaudeHistoryTextDisplayParts = (text: string): AgentUserMessageDisplayPart[] => {
-  const ranges = readClaudeHistoryReferenceRanges(text);
-  if (ranges.length === 0) {
-    return text.length > 0 ? [{ kind: "text", text }] : [];
-  }
-
-  const parts: AgentUserMessageDisplayPart[] = [];
-  let cursor = 0;
-  for (const range of ranges) {
-    if (range.start < cursor) {
-      continue;
-    }
-    if (range.start > cursor) {
-      parts.push({ kind: "text", text: text.slice(cursor, range.start) });
-    }
-    parts.push(range.part);
-    cursor = range.end;
-  }
-  if (cursor < text.length) {
-    parts.push({ kind: "text", text: text.slice(cursor) });
-  }
-  return parts;
-};
 
 export const readClaudeHistoryDisplayParts = (
   messageId: string,
@@ -212,22 +176,17 @@ export const readClaudeHistoryDisplayParts = (
     if (type === "image") {
       const source = claudeHistorySourceSchema.safeParse(blockValue.source);
       const mime = source.success ? source.data.media_type : undefined;
+      const attachment = {
+        id: `${messageId}:attachment:${index}`,
+        path: claudeHistoryAttachmentPath(messageId, index),
+        name: `Claude image attachment${extensionForMime(mime)}`,
+        kind: "image" as const,
+        localPreviewAvailable: false,
+      };
       parts.push({
         kind: "attachment",
-        attachment: {
-          id: `${messageId}:attachment:${index}`,
-          path: claudeHistoryAttachmentPath(messageId, index),
-          name: `Claude image attachment${extensionForMime(mime)}`,
-          kind: "image",
-          localPreviewAvailable: false,
-        },
+        attachment: mime ? { ...attachment, mime } : attachment,
       });
-      if (mime) {
-        const attachmentPart = parts.at(-1);
-        if (attachmentPart?.kind === "attachment") {
-          attachmentPart.attachment.mime = mime;
-        }
-      }
       continue;
     }
     if (type === "document") {
@@ -256,18 +215,10 @@ export const createLiveUserMessageResolver = (
   liveUserMessages: readonly ClaudeLiveUserMessage[],
 ) => {
   const consumedIndexes = new Set<number>();
-  const findUnconsumedIndex = (predicate: (message: ClaudeLiveUserMessage) => boolean): number => {
-    for (let index = 0; index < liveUserMessages.length; index += 1) {
-      if (consumedIndexes.has(index)) {
-        continue;
-      }
-      const liveUserMessage = liveUserMessages[index];
-      if (liveUserMessage && predicate(liveUserMessage)) {
-        return index;
-      }
-    }
-    return -1;
-  };
+  const findUnconsumedIndex = (predicate: (message: ClaudeLiveUserMessage) => boolean): number =>
+    liveUserMessages.findIndex(
+      (message, index) => !consumedIndexes.has(index) && predicate(message),
+    );
   return (
     fallbackMessageId: string,
     text: string,
@@ -280,7 +231,7 @@ export const createLiveUserMessageResolver = (
       );
     }
     const liveUserMessage = liveUserMessages[matchingIndex];
-    if (matchingIndex < 0 || !liveUserMessage) {
+    if (!liveUserMessage) {
       return undefined;
     }
     consumedIndexes.add(matchingIndex);
@@ -289,47 +240,28 @@ export const createLiveUserMessageResolver = (
 };
 
 export const readHistoryToolResults = (message: ClaudeHistoryConversationMessage) => {
-  const messageRecord = message;
   const readTopLevelToolUseResult = (): ClaudeDecodedToolResult["raw"] | null => {
-    const camelCaseToolUseResult = messageRecord.toolUseResult;
-    const camelCase = claudeProtocolObjectSchema.safeParse(camelCaseToolUseResult);
+    const camelCase = claudeProtocolObjectSchema.safeParse(message.toolUseResult);
     if (camelCase.success) {
       return camelCase.data;
     }
-    const snakeCaseToolUseResult = messageRecord.tool_use_result;
-    const snakeCase = claudeProtocolObjectSchema.safeParse(snakeCaseToolUseResult);
+    const snakeCase = claudeProtocolObjectSchema.safeParse(message.tool_use_result);
     return snakeCase.success ? snakeCase.data : null;
   };
-  const mergeTopLevelToolUseResult = (result: ClaudeDecodedToolResult): ClaudeDecodedToolResult => {
-    const toolUseResult = readTopLevelToolUseResult();
-    if (!toolUseResult) {
-      return result;
-    }
-    return {
-      ...result,
-      raw: {
-        ...result.raw,
-        structuredContent: toolUseResult,
-        toolUseResult,
-      },
-    };
-  };
-  const direct = decodeClaudeToolResultValue(
-    messageRecord.tool_use_result,
-    message.parent_tool_use_id,
-    { allowNonToolResultType: true },
-  );
+  const direct = decodeClaudeToolResultValue(message.tool_use_result, message.parent_tool_use_id, {
+    allowNonToolResultType: true,
+  });
   if (direct) {
-    return [mergeTopLevelToolUseResult(direct)];
+    return [mergeTopLevelToolUseResult(direct, readTopLevelToolUseResult())];
   }
-  const parsedMessage = claudeHistoryMessageContentSchema.safeParse(messageRecord.message);
+  const parsedMessage = claudeHistoryMessageContentSchema.safeParse(message.message);
   const content = parsedMessage.success ? parsedMessage.data.content : undefined;
   if (Array.isArray(content)) {
     const results: ClaudeDecodedToolResult[] = [];
     for (const block of content) {
       const result = decodeClaudeToolResultValue(block, message.parent_tool_use_id);
       if (result) {
-        results.push(mergeTopLevelToolUseResult(result));
+        results.push(mergeTopLevelToolUseResult(result, readTopLevelToolUseResult()));
       }
     }
     if (results.length > 0) {
@@ -337,7 +269,7 @@ export const readHistoryToolResults = (message: ClaudeHistoryConversationMessage
     }
   }
   const camelCaseResult = decodeClaudeToolResultValue(
-    messageRecord.toolUseResult,
+    message.toolUseResult,
     message.parent_tool_use_id,
     { allowNonToolResultType: true },
   );
@@ -357,7 +289,7 @@ export const retractedHistoryMessageIds = (entry: ClaudeHistoryMessage): string[
   ...readStringArrayProp(entry, "retracted_message_uuids"),
 ];
 
-export const hasFinalStopStep = (message: MutableAssistantHistoryMessage): boolean =>
+export const hasFinalStopStep = (message: Pick<AgentSessionHistoryMessage, "parts">): boolean =>
   message.parts.some(
     (part) => part.kind === "step" && part.phase === "finish" && part.reason === "stop",
   );

@@ -134,7 +134,6 @@ export type ClaudeAgentSdkService = {
    */
   sendUserMessage(
     input: SendAgentUserMessageInput,
-    runtimeId: string,
     options?: Pick<AgentSessionSendOptions, "onSent" | "assertCurrent"> & {
       hidden?: true | undefined;
     },

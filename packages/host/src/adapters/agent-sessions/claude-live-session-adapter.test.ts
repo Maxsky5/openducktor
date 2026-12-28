@@ -310,9 +310,8 @@ const createHarness = async (
     ) => loadSessionContextUsageImpl(input),
     sendUserMessage: (
       input: Parameters<ClaudeAgentSdkService["sendUserMessage"]>[0],
-      runtimeId: string,
-      options?: Parameters<ClaudeAgentSdkService["sendUserMessage"]>[2],
-    ) => sendUserMessageImpl(input, runtimeId, options),
+      options?: Parameters<ClaudeAgentSdkService["sendUserMessage"]>[1],
+    ) => sendUserMessageImpl(input, options),
     prepareApprovalReply: (
       input: Parameters<ClaudeAgentSdkService["prepareApprovalReply"]>[0],
       denialSource?: Parameters<ClaudeAgentSdkService["prepareApprovalReply"]>[1],
@@ -465,7 +464,7 @@ describe("Claude host live-session adapter", () => {
     harness.setStartSession(() => Effect.succeed(current.summary));
     harness.setLoadSessionContextUsage(() => Effect.succeed(null));
     const sent = Promise.withResolvers<void>();
-    harness.setSendUserMessage((messageInput, _runtimeId, options) =>
+    harness.setSendUserMessage((messageInput, options) =>
       Effect.tryPromise({
         try: () =>
           sendClaudeUserMessage({
@@ -1141,7 +1140,7 @@ describe("Claude host live-session adapter", () => {
       title: "Repository session",
       sessionAssociation: { kind: "repository", workspaceId: "repo" } as const,
     };
-    const calls: Array<{ operation: string; sessionScope: unknown; runtimeId: string }> = [];
+    const calls: Array<{ operation: string; sessionScope: unknown; runtimeId?: string }> = [];
     harness.setStartSession((input, runtimeId) => {
       calls.push({ operation: "start", sessionScope: input.sessionScope, runtimeId });
       return Effect.succeed(repositorySummary);
@@ -1159,8 +1158,8 @@ describe("Claude host live-session adapter", () => {
       loadContextScopes.push(input.sessionScope);
       return Effect.succeed(null);
     });
-    harness.setSendUserMessage((input, runtimeId, options) => {
-      calls.push({ operation: "send", sessionScope: input.sessionScope, runtimeId });
+    harness.setSendUserMessage((input, options) => {
+      calls.push({ operation: "send", sessionScope: input.sessionScope });
       options?.onSent?.();
       return Effect.succeed({
         type: "user_message",
@@ -1231,7 +1230,6 @@ describe("Claude host live-session adapter", () => {
       {
         operation: "send",
         sessionScope: { kind: "repository", workspaceId: "repo" },
-        runtimeId: "runtime-1",
       },
     ]);
     expect(loadContextScopes).toEqual([{ kind: "repository", workspaceId: "repo" }]);
@@ -3360,7 +3358,7 @@ describe("Claude host live-session adapter denied calls", () => {
     expect(await deniedActions(harness)).toEqual([{ callId: "tool-1", state: "available" }]);
     const sent: unknown[] = [];
     let stateWhileSending: unknown;
-    harness.setSendUserMessage((input, _runtimeId, options) =>
+    harness.setSendUserMessage((input, options) =>
       Effect.promise(async () => {
         sent.push({ parts: input.parts, delivery: input.delivery, hidden: options?.hidden });
         stateWhileSending = await deniedActions(harness);

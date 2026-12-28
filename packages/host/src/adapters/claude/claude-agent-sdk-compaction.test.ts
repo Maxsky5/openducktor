@@ -1,8 +1,7 @@
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { MANUAL_SESSION_COMPACTION_SLASH_COMMAND } from "@openducktor/contracts";
-import type { AgentEvent, SendAgentUserMessageInput } from "@openducktor/core";
+import type { AgentEvent } from "@openducktor/core";
 import type { ClaudeEventSession } from "./claude-agent-sdk-event-session";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
 import {
@@ -12,7 +11,7 @@ import {
 import { toClaudeHistoryMessages } from "./claude-agent-sdk-history";
 import { AsyncInputQueue } from "./claude-agent-sdk-queue";
 import { sendClaudeUserMessage } from "./claude-agent-sdk-session-io";
-import { createClaudeSession } from "./claude-agent-sdk-session-io.test-support";
+import { createClaudeSession, messageInput } from "./claude-agent-sdk-session-io.test-support";
 import {
   claudeHistoryMessagesFixture,
   claudeSdkMessageFixture,
@@ -20,22 +19,15 @@ import {
 
 const COMPACTION_MESSAGE_ID = "00000000-0000-4000-8000-000000000005";
 
-const compactMessageInput = (): SendAgentUserMessageInput => ({
-  externalSessionId: "session-1",
-  runnerId: TEST_RUNNER_ID,
-  workspaceId: "repo",
-  runtimeKind: "claude",
-  workingDirectory: "/repo",
-  runtimePolicy: { kind: "claude" },
-  delivery: "new_turn",
-  sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-  parts: [
-    {
-      kind: "slash_command",
-      command: MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
-    },
-  ],
-});
+const compactMessageInput = () =>
+  messageInput({
+    parts: [
+      {
+        kind: "slash_command",
+        command: MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
+      },
+    ],
+  });
 
 const modelSelection = (model: string) => ({
   providerId: "claude",

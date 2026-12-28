@@ -5,7 +5,7 @@ import { HostValidationError } from "../../effect/host-errors";
 import {
   claudePendingInputResolutionRoute,
   claudeSubagentPendingInputRoute,
-  emitClaudePendingInputEvent,
+  routeClaudePendingInputEvent,
 } from "./claude-agent-sdk-pending-input-routing";
 import {
   isClaudeProtocolObject,
@@ -204,13 +204,7 @@ export const buildClaudeAskUserQuestionResult = ({
     answersByQuestion[question.question] = answerString(answers[index] ?? []);
   });
 
-  return {
-    questions: payload.sdkQuestions,
-    answers: answersByQuestion,
-  } satisfies {
-    questions: ClaudeAskUserQuestion[];
-    answers: Record<string, string>;
-  };
+  return { questions: payload.sdkQuestions, answers: answersByQuestion };
 };
 
 export const requestClaudeAskUserQuestion = async ({
@@ -251,7 +245,6 @@ export const requestClaudeAskUserQuestion = async ({
     ...claudeSubagentPendingInputRoute(session, agentID),
   };
   const answers = await new Promise<string[][] | null>((resolve, reject) => {
-    let requestPublished = false;
     const cleanup = () => {
       signal.removeEventListener("abort", onAbort);
       session.abortController.signal.removeEventListener("abort", onAbort);
@@ -261,23 +254,20 @@ export const requestClaudeAskUserQuestion = async ({
         return;
       }
       cleanup();
-      if (requestPublished) {
-        try {
-          emitClaudePendingInputEvent({
-            emit,
-            session,
-            event: {
-              type: "question_resolved",
-              externalSessionId: session.externalSessionId,
-              timestamp: now(),
-              requestId,
-              ...claudePendingInputResolutionRoute(event),
-            },
-          });
-        } catch (error) {
-          reject(error);
-          return;
-        }
+      try {
+        emit(
+          session,
+          routeClaudePendingInputEvent({
+            type: "question_resolved",
+            externalSessionId: session.externalSessionId,
+            timestamp: now(),
+            requestId,
+            ...claudePendingInputResolutionRoute(event),
+          }),
+        );
+      } catch (error) {
+        reject(error);
+        return;
       }
       resolve(null);
     };
@@ -296,13 +286,8 @@ export const requestClaudeAskUserQuestion = async ({
         resolve(nextAnswers);
       },
     });
-    if (signal.aborted || session.abortController.signal.aborted) {
-      onAbort();
-      return;
-    }
     try {
-      emitClaudePendingInputEvent({ emit, event, session });
-      requestPublished = true;
+      emit(session, routeClaudePendingInputEvent(event));
     } catch (error) {
       session.pendingQuestions.delete(requestId);
       cleanup();

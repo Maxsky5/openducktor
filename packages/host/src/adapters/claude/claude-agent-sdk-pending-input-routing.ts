@@ -4,7 +4,6 @@ import {
   findClaudeSubagentOwnerByAgentId,
 } from "./claude-agent-sdk-event-session";
 import { claudeSubagentExternalSessionId } from "./claude-agent-sdk-subagent-transcripts";
-import type { ClaudeSessionContext } from "./claude-agent-sdk-types";
 
 type ClaudePendingInputEvent = Extract<
   AgentEvent,
@@ -27,18 +26,6 @@ export const claudeSubagentPendingInputRoute = (
     childExternalSessionId: claudeSubagentExternalSessionId(parentExternalSessionId, agentId),
     subagentCorrelationKey: agentId,
   };
-};
-
-export const emitClaudePendingInputEvent = <Session extends ClaudeSessionContext>({
-  emit,
-  event,
-  session,
-}: {
-  emit: (session: Session, event: AgentEvent) => void;
-  event: ClaudePendingInputEvent;
-  session: Session;
-}): void => {
-  emit(session, routeClaudePendingInputEvent(event));
 };
 
 export const routeClaudePendingInputEvent = <Event extends ClaudePendingInputEvent>(

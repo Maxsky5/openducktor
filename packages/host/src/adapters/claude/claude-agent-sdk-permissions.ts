@@ -22,7 +22,7 @@ import { claudeReadOnlyRoleDenial, recordClaudeToolDenial } from "./claude-agent
 import {
   claudePendingInputResolutionRoute,
   claudeSubagentPendingInputRoute,
-  emitClaudePendingInputEvent,
+  routeClaudePendingInputEvent,
 } from "./claude-agent-sdk-pending-input-routing";
 import {
   isClaudeAskUserQuestionTool,
@@ -240,13 +240,6 @@ export const createClaudeCanUseTool = (input: CreateClaudeCanUseToolInput): CanU
       }
       const effectiveToolInput = authorization.toolInput;
       if (isClaudeAskUserQuestionTool(toolName)) {
-        if (options.signal.aborted) {
-          return {
-            behavior: "deny",
-            message: "Claude question request was aborted.",
-            interrupt: true,
-          };
-        }
         return requestClaudeAskUserQuestion({
           emit,
           now,
@@ -264,16 +257,10 @@ export const createClaudeCanUseTool = (input: CreateClaudeCanUseToolInput): CanU
               interrupt: true,
             };
           }
-          return withAllowedToolInput(
-            {
-              behavior: "allow",
-              updatedInput: {
-                ...effectiveToolInput,
-                answers: result.answers,
-              },
-            },
-            effectiveToolInput,
-          );
+          return {
+            behavior: "allow",
+            updatedInput: { ...effectiveToolInput, answers: result.answers },
+          };
         });
       }
 
@@ -338,28 +325,24 @@ export const createClaudeCanUseTool = (input: CreateClaudeCanUseToolInput): CanU
         };
       }
       return new Promise<PermissionResult>((resolveResult, rejectResult) => {
-        let requestPublished = false;
         const onAbort = () => {
           if (!session.pendingApprovals.delete(requestId)) {
             return;
           }
-          if (requestPublished) {
-            try {
-              emitClaudePendingInputEvent({
-                emit,
-                session,
-                event: {
-                  type: "approval_resolved",
-                  externalSessionId: session.externalSessionId,
-                  timestamp: now(),
-                  requestId,
-                  ...claudePendingInputResolutionRoute(event),
-                },
-              });
-            } catch (error) {
-              rejectResult(error);
-              return;
-            }
+          try {
+            emit(
+              session,
+              routeClaudePendingInputEvent({
+                type: "approval_resolved",
+                externalSessionId: session.externalSessionId,
+                timestamp: now(),
+                requestId,
+                ...claudePendingInputResolutionRoute(event),
+              }),
+            );
+          } catch (error) {
+            rejectResult(error);
+            return;
           }
           resolveResult({
             behavior: "deny",
@@ -376,13 +359,8 @@ export const createClaudeCanUseTool = (input: CreateClaudeCanUseToolInput): CanU
             resolveResult(withAllowedToolInput(result, effectiveToolInput));
           },
         });
-        if (options.signal.aborted) {
-          onAbort();
-          return;
-        }
         try {
-          emitClaudePendingInputEvent({ emit, event, session });
-          requestPublished = true;
+          emit(session, routeClaudePendingInputEvent(event));
         } catch (error) {
           options.signal.removeEventListener("abort", onAbort);
           session.pendingApprovals.delete(requestId);

@@ -77,7 +77,7 @@ export type CreateClaudeAgentSdkServiceInput = {
    */
   composerPredictionsEnabled: () => boolean;
   readRuntimeVersion?: () => string | null;
-  sessionStore?: ClaudeSessionStore;
+  sessionStore: ClaudeSessionStore;
   toolDiscovery: ToolDiscoveryPort;
   now?: () => string;
   randomId?: () => string;

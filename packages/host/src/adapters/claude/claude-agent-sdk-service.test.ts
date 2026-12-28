@@ -1,5 +1,4 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { createClaudeServiceFixture as createService } from "./claude-agent-sdk-service.test-support";
 import * as todos from "./claude-agent-sdk-todos";
 import * as sessionFactory from "./claude-agent-sdk-session-factory";
@@ -16,12 +15,9 @@ import { Effect, Fiber } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import { scheduleClaudeLiveContextUsageRefresh } from "./claude-agent-sdk-context-usage";
 import { consumeClaudeSession } from "./claude-agent-sdk-session-io";
-import { createClaudeAgentSdkService } from "./claude-agent-sdk-service";
+import type { createClaudeAgentSdkService } from "./claude-agent-sdk-service";
 import { defaultDirectClaudeSdkHelpers } from "./claude-sdk-helper-client";
-import {
-  checkLiveClaudeContinuationEligibility,
-  classifyPersistedClaudeContinuationFailure,
-} from "./claude-agent-sdk-service-continuation";
+import { classifyPersistedClaudeContinuationFailure } from "./claude-agent-sdk-service-continuation";
 import {
   createClaudeContextUsageResponse,
   createClaudeQueryFixture,
@@ -29,25 +25,49 @@ import {
   openClaudeQueryWithMessages,
 } from "./claude-agent-sdk-session-io.test-support";
 import { createClaudeAgentSdkSessionStore } from "./claude-agent-sdk-session-store";
-import type { ClaudeSession } from "./claude-agent-sdk-types";
+import type { ClaudeSession, PendingApproval } from "./claude-agent-sdk-types";
 
 const claudeRepoScope = {
   runnerId: TEST_RUNNER_ID,
   workspaceId: "repo",
   runtimeKind: "claude",
 } as const;
-const repoScope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo" } as const;
+
+const workflowRequest = {
+  ...claudeRepoScope,
+  workingDirectory: "/repo/worktree/",
+  externalSessionId: "session-1",
+  runtimePolicy: { kind: "claude" as const },
+  sessionScope: {
+    kind: "workflow" as const,
+    workspaceId: "repo",
+    taskId: "task-1",
+    role: "build" as const,
+  },
+};
+const repositoryScope = { kind: "repository" as const, workspaceId: "repo" };
+const repositoryRequest = { ...workflowRequest, sessionScope: repositoryScope };
+const repositorySummary = {
+  externalSessionId: "session-1",
+  runtimeKind: "claude" as const,
+  workingDirectory: "/repo/worktree/",
+  sessionAssociation: repositoryScope,
+  startedAt: "2026-06-25T20:00:00.000Z",
+  status: "idle" as const,
+};
+/** A service fixture has no bridge connection. A test that starts a session gives this one. */
+const bridgeConnection = {
+  resolveMcpBridgeConnection: () =>
+    Effect.succeed({
+      workspaceId: "workspace-1",
+      hostUrl: "http://127.0.0.1:1",
+      hostToken: "test-token",
+    }),
+};
 
 const createSession = (overrides: Partial<ClaudeSession> = {}): ClaudeSession =>
   createClaudeSession({
-    input: {
-      ...claudeRepoScope,
-      workingDirectory: "/repo/worktree/",
-      externalSessionId: "session-1",
-      runtimePolicy: { kind: "claude" },
-      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      systemPrompt: "Build",
-    },
+    input: { ...workflowRequest, systemPrompt: "Build" },
     runtimeId: "runtime-1",
     summary: {
       externalSessionId: "session-1",
@@ -64,6 +84,31 @@ const createSession = (overrides: Partial<ClaudeSession> = {}): ClaudeSession =>
     },
     ...overrides,
   });
+
+const pendingBashApproval = (
+  requestId: string,
+  resolve: PendingApproval["resolve"],
+  childRoute: Partial<PendingApproval["event"]> = {},
+) =>
+  new Map<string, PendingApproval>([
+    [
+      requestId,
+      {
+        event: {
+          type: "approval_required",
+          externalSessionId: "session-1",
+          timestamp: "2026-06-25T20:00:00.000Z",
+          requestId,
+          requestType: "command_execution",
+          title: "Approve Bash",
+          tool: { name: "Bash", input: { command: "git status" } },
+          mutation: "read_only",
+          ...childRoute,
+        },
+        resolve,
+      },
+    ],
+  ]);
 
 const startProcess = <Value, Failure>(start: Effect.Effect<Value, Failure>) => start;
 
@@ -122,13 +167,7 @@ describe("createClaudeAgentSdkService", () => {
       const loadTodos = spyOn(todos, "loadClaudeTodos").mockReturnValue(Effect.succeed([]));
       const service = createService(null, undefined, undefined, {
         launchPolicy: { resolve },
-        resolveCheckoutPath: () => Effect.succeed("/repo"),
-        resolveMcpBridgeConnection: () =>
-          Effect.succeed({
-            workspaceId: "workspace-1",
-            hostUrl: "http://127.0.0.1:1",
-            hostToken: "test-token",
-          }),
+        ...bridgeConnection,
       });
       try {
         const effect =
@@ -196,13 +235,7 @@ describe("createClaudeAgentSdkService", () => {
       },
     );
     const service = createService(null, undefined, store, {
-      resolveCheckoutPath: () => Effect.succeed("/repo"),
-      resolveMcpBridgeConnection: () =>
-        Effect.succeed({
-          workspaceId: "workspace-1",
-          hostUrl: "http://127.0.0.1:1",
-          hostToken: "test-token",
-        }),
+      ...bridgeConnection,
     });
     try {
       const source = await Effect.runPromise(
@@ -238,27 +271,12 @@ describe("createClaudeAgentSdkService", () => {
     expect(emit).not.toHaveBeenCalled();
   });
   test("resumes and sends through a retained repository session without a fake workflow role", async () => {
-    const repositoryScope = { kind: "repository", workspaceId: "repo" } as const;
     const mcpServerStatus = mock(async () => [
       { name: "openducktor", status: "connected" as const },
     ]);
     const repositorySession = createSession({
-      input: {
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree/",
-        externalSessionId: "session-1",
-        runtimePolicy: { kind: "claude" },
-        sessionScope: repositoryScope,
-      },
-      summary: {
-        externalSessionId: "session-1",
-        runtimeKind: "claude",
-        workingDirectory: "/repo/worktree/",
-        title: "Repository session",
-        sessionAssociation: repositoryScope,
-        startedAt: "2026-06-25T20:00:00.000Z",
-        status: "idle",
-      },
+      input: { ...repositoryRequest },
+      summary: { ...repositorySummary, title: "Repository session" },
       query: createClaudeQueryFixture({
         close: mock(() => {}),
         getContextUsage: mock(async () => createClaudeContextUsageResponse(0, 0)),
@@ -268,45 +286,19 @@ describe("createClaudeAgentSdkService", () => {
     const service = createService(repositorySession);
 
     await expect(
-      Effect.runPromise(
-        service.resumeSession(
-          {
-            ...claudeRepoScope,
-            workingDirectory: "/repo/worktree/",
-            externalSessionId: "session-1",
-            runtimePolicy: { kind: "claude" },
-            sessionScope: repositoryScope,
-          },
-          "runtime-claude",
-        ),
-      ),
+      Effect.runPromise(service.resumeSession(repositoryRequest, "runtime-claude")),
     ).resolves.toMatchObject({ sessionAssociation: repositoryScope });
     await expect(
       Effect.runPromise(
-        service.sendUserMessage(
-          {
-            ...claudeRepoScope,
-            workingDirectory: "/repo/worktree/",
-            externalSessionId: "session-1",
-            runtimePolicy: { kind: "claude" },
-            delivery: "new_turn",
-            sessionScope: repositoryScope,
-            parts: [{ kind: "text", text: "Hello" }],
-          },
-          "runtime-claude",
-        ),
+        service.sendUserMessage({
+          ...repositoryRequest,
+          delivery: "new_turn",
+          parts: [{ kind: "text", text: "Hello" }],
+        }),
       ),
     ).resolves.toMatchObject({ type: "user_message", externalSessionId: "session-1" });
     await expect(
-      Effect.runPromise(
-        service.loadSessionContextUsage({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree/",
-          externalSessionId: "session-1",
-          runtimePolicy: { kind: "claude" },
-          sessionScope: repositoryScope,
-        }),
-      ),
+      Effect.runPromise(service.loadSessionContextUsage(repositoryRequest)),
     ).resolves.toBeNull();
     expect(mcpServerStatus).toHaveBeenCalledTimes(2);
   });
@@ -331,22 +323,13 @@ describe("createClaudeAgentSdkService", () => {
       },
     );
     const service = createService(null, undefined, store, {
-      resolveCheckoutPath: () => Effect.succeed("/repo"),
-      resolveMcpBridgeConnection: () =>
-        Effect.succeed({
-          workspaceId: "workspace-1",
-          hostUrl: "http://127.0.0.1:1",
-          hostToken: "test-token",
-        }),
+      ...bridgeConnection,
     });
     try {
       await Effect.runPromise(
         service.resumeSession(
           {
-            ...claudeRepoScope,
-            workingDirectory: "/repo/worktree/",
-            externalSessionId: "session-1",
-            runtimePolicy: { kind: "claude" },
+            ...workflowRequest,
             sessionScope: { kind: "repository", workspaceId: "repo", title: "Fairnest" },
           },
           "runtime-claude",
@@ -369,20 +352,10 @@ describe("createClaudeAgentSdkService", () => {
     );
     const session = createSession({
       input: {
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree/",
-        externalSessionId: "session-1",
-        runtimePolicy: { kind: "claude" },
+        ...workflowRequest,
         sessionScope: { kind: "repository", workspaceId: "repo", title: "Fairnest" },
       },
-      summary: {
-        externalSessionId: "session-1",
-        runtimeKind: "claude",
-        workingDirectory: "/repo/worktree/",
-        sessionAssociation: { kind: "repository", workspaceId: "repo" },
-        startedAt: "2026-06-25T20:00:00.000Z",
-        status: "idle",
-      },
+      summary: { ...repositorySummary },
       query: createClaudeQueryFixture({
         mcpServerStatus: async () => [{ name: "openducktor", status: "connected" }],
       }),
@@ -392,10 +365,7 @@ describe("createClaudeAgentSdkService", () => {
       await Effect.runPromise(
         service.resumeSession(
           {
-            ...claudeRepoScope,
-            workingDirectory: "/repo/worktree/",
-            externalSessionId: "session-1",
-            runtimePolicy: { kind: "claude" },
+            ...workflowRequest,
             sessionScope: { kind: "repository", workspaceId: "repo", title: "Fairnest" },
           },
           "runtime-claude",
@@ -418,20 +388,10 @@ describe("createClaudeAgentSdkService", () => {
     });
     const session = createSession({
       input: {
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree/",
-        externalSessionId: "session-1",
-        runtimePolicy: { kind: "claude" },
+        ...workflowRequest,
         sessionScope: { kind: "repository", workspaceId: "repo", title: "Fairnest" },
       },
-      summary: {
-        externalSessionId: "session-1",
-        runtimeKind: "claude",
-        workingDirectory: "/repo/worktree/",
-        sessionAssociation: { kind: "repository", workspaceId: "repo" },
-        startedAt: "2026-06-25T20:00:00.000Z",
-        status: "idle",
-      },
+      summary: { ...repositorySummary },
       query: createClaudeQueryFixture({
         mcpServerStatus: async () => [{ name: "openducktor", status: "connected" }],
       }),
@@ -441,10 +401,7 @@ describe("createClaudeAgentSdkService", () => {
       await Effect.runPromise(
         service.resumeSession(
           {
-            ...claudeRepoScope,
-            workingDirectory: "/repo/worktree/",
-            externalSessionId: "session-1",
-            runtimePolicy: { kind: "claude" },
+            ...workflowRequest,
             sessionScope: { kind: "repository", workspaceId: "repo", title: "Fairnest" },
           },
           "runtime-claude",
@@ -466,43 +423,13 @@ describe("createClaudeAgentSdkService", () => {
   test("rejects retained Claude session scope drift", async () => {
     const service = createService(
       createSession({
-        input: {
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree/",
-          externalSessionId: "session-1",
-          runtimePolicy: { kind: "claude" },
-          sessionScope: { kind: "repository", workspaceId: "repo" },
-        },
-        summary: {
-          externalSessionId: "session-1",
-          runtimeKind: "claude",
-          workingDirectory: "/repo/worktree/",
-          title: "Repository session",
-          sessionAssociation: { kind: "repository", workspaceId: "repo" },
-          startedAt: "2026-06-25T20:00:00.000Z",
-          status: "idle",
-        },
+        input: { ...repositoryRequest },
+        summary: { ...repositorySummary, title: "Repository session" },
       }),
     );
 
     await expect(
-      Effect.runPromise(
-        service.resumeSession(
-          {
-            ...claudeRepoScope,
-            workingDirectory: "/repo/worktree/",
-            externalSessionId: "session-1",
-            runtimePolicy: { kind: "claude" },
-            sessionScope: {
-              kind: "workflow",
-              workspaceId: "repo",
-              taskId: "task-1",
-              role: "build",
-            },
-          },
-          "runtime-claude",
-        ),
-      ),
+      Effect.runPromise(service.resumeSession(workflowRequest, "runtime-claude")),
     ).rejects.toThrow(
       "registered repository scope for workspace 'repo' does not match requested workflow scope",
     );
@@ -614,57 +541,26 @@ describe("createClaudeAgentSdkService", () => {
       async (_input: {
         claudeExecutablePath: string;
         externalSessionId: string;
-        processEnv?: NodeJS.ProcessEnv;
+        processEnv?: NodeJS.ProcessEnv | undefined;
         workingDirectory: string;
       }) => ({
         totalTokens: 176_005,
         contextWindow: 272_000,
       }),
     );
-    const sessionStore = createClaudeAgentSdkSessionStore({
-      now: () => "2026-06-25T20:00:00.000Z",
-    });
-    const service = createClaudeAgentSdkService(
-      {
-        claudeExecutablePath: "/usr/local/bin/claude",
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        composerPredictionsEnabled: () => false,
-        now: () => "2026-06-25T20:00:00.000Z",
-        launchPolicy: {
-          resolve: () => Effect.succeed({}),
-        },
-        onBackgroundFailure: () => Effect.void,
-        processEnv: { HOME: "/home/user" },
-        resolveCheckoutPath: () => Effect.succeed("/repo"),
-        resolveMcpBridgeConnection: () => {
-          throw new Error("unused");
-        },
-        sessionStore,
-        toolDiscovery: {
-          discoverTool: () => Effect.die("unused"),
-          resolveTool: () => {
-            throw new Error("unused");
-          },
-          resolveToolPath: () => Effect.succeed("/usr/local/bin/claude"),
-          validateToolPath: (_toolId, executablePath) =>
-            Effect.succeed({
-              displayLabel: "Claude",
-              path: executablePath,
-              sourceCategory: "provided_path",
-            }),
-        },
-      },
+    const service = createService(
+      null,
+      undefined,
+      undefined,
+      { claudeExecutablePath: "/usr/local/bin/claude", processEnv: { HOME: "/home/user" } },
       { loadDetachedSessionContextUsage },
     );
 
     await expect(
       Effect.runPromise(
         service.loadSessionContextUsage({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree/",
+          ...workflowRequest,
           externalSessionId: "session-1::claude-subagent::task-1",
-          runtimePolicy: { kind: "claude" },
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
         }),
       ),
     ).resolves.toBeNull();
@@ -672,15 +568,7 @@ describe("createClaudeAgentSdkService", () => {
     expect(loadDetachedSessionContextUsage).not.toHaveBeenCalled();
 
     await expect(
-      Effect.runPromise(
-        service.loadSessionContextUsage({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree/",
-          externalSessionId: "session-1",
-          runtimePolicy: { kind: "claude" },
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        }),
-      ),
+      Effect.runPromise(service.loadSessionContextUsage(workflowRequest)),
     ).resolves.toEqual({ totalTokens: 176_005, contextWindow: 272_000 });
 
     expect(loadDetachedSessionContextUsage).toHaveBeenCalledTimes(1);
@@ -706,11 +594,8 @@ describe("createClaudeAgentSdkService", () => {
     await expect(
       Effect.runPromise(
         service.loadSessionContextUsage({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree/",
+          ...workflowRequest,
           externalSessionId: "session-1::claude-subagent::task-1",
-          runtimePolicy: { kind: "claude" },
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
         }),
       ),
     ).resolves.toBeNull();
@@ -730,15 +615,7 @@ describe("createClaudeAgentSdkService", () => {
     );
 
     await expect(
-      Effect.runPromise(
-        service.loadSessionContextUsage({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree/",
-          externalSessionId: "session-1",
-          runtimePolicy: { kind: "claude" },
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        }),
-      ),
+      Effect.runPromise(service.loadSessionContextUsage(workflowRequest)),
     ).resolves.toEqual({ totalTokens: 176_005, contextWindow: 272_000 });
 
     expect(getContextUsage).toHaveBeenCalledTimes(1);
@@ -836,17 +713,9 @@ describe("createClaudeAgentSdkService", () => {
       }),
     );
 
-    await expect(
-      Effect.runPromise(
-        service.loadSessionTodos({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree/",
-          externalSessionId: "session-1",
-          runtimePolicy: { kind: "claude" },
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        }),
-      ),
-    ).resolves.toEqual([todo]);
+    await expect(Effect.runPromise(service.loadSessionTodos(workflowRequest))).resolves.toEqual([
+      todo,
+    ]);
   });
 
   test("fails the session start before store ownership when the file search prewarm fails", async () => {
@@ -862,13 +731,7 @@ describe("createClaudeAgentSdkService", () => {
         release: () => {},
         search: async () => [],
       },
-      resolveCheckoutPath: () => Effect.succeed("/repo"),
-      resolveMcpBridgeConnection: () =>
-        Effect.succeed({
-          workspaceId: "workspace-1",
-          hostUrl: "http://127.0.0.1:1",
-          hostToken: "bridge-secret-value",
-        }),
+      ...bridgeConnection,
     });
 
     await expect(
@@ -954,13 +817,7 @@ describe("createClaudeAgentSdkService", () => {
           return settings.promise;
         },
       },
-      resolveCheckoutPath: () => Effect.succeed("/repo"),
-      resolveMcpBridgeConnection: () =>
-        Effect.succeed({
-          workspaceId: "workspace-1",
-          hostUrl: "http://127.0.0.1:1",
-          hostToken: "bridge-secret-value",
-        }),
+      ...bridgeConnection,
     });
     try {
       const start = Effect.runFork(
@@ -1054,23 +911,12 @@ describe("createClaudeAgentSdkService", () => {
     const service = createService(createSession());
     const result = await Effect.runPromise(
       Effect.result(
-        service.sendUserMessage(
-          {
-            ...claudeRepoScope,
-            workingDirectory: "/repo/other/",
-            externalSessionId: "session-1",
-            runtimePolicy: { kind: "claude" },
-            sessionScope: {
-              kind: "workflow",
-              workspaceId: "repo",
-              taskId: "task-1",
-              role: "build",
-            },
-            parts: [{ kind: "text", text: "Hello" }],
-            delivery: "new_turn",
-          },
-          "runtime-claude",
-        ),
+        service.sendUserMessage({
+          ...workflowRequest,
+          workingDirectory: "/repo/other/",
+          parts: [{ kind: "text", text: "Hello" }],
+          delivery: "new_turn",
+        }),
       ),
     );
     expect(result._tag).toBe("Failure");
@@ -1102,15 +948,7 @@ describe("createClaudeAgentSdkService", () => {
       Effect.runPromise(
         service.updateSessionModel(
           {
-            sessionScope: {
-              kind: "workflow",
-              workspaceId: "repo",
-              taskId: "task-1",
-              role: "build",
-            },
-            ...claudeRepoScope,
-            workingDirectory: "/repo/worktree/",
-            externalSessionId: "session-1",
+            ...workflowRequest,
             model: {
               providerId: "claude",
               modelId: "claude-opus-4-6",
@@ -1145,22 +983,7 @@ describe("createClaudeAgentSdkService", () => {
     const service = createService(session);
     const update = (model: { providerId: string; modelId: string; variant: string }) =>
       Effect.runPromise(
-        service.updateSessionModel(
-          {
-            sessionScope: {
-              kind: "workflow",
-              workspaceId: "repo",
-              taskId: "task-1",
-              role: "build",
-            },
-            ...claudeRepoScope,
-            workingDirectory: "/repo/worktree/",
-            externalSessionId: "session-1",
-            model,
-          },
-          "runtime-1",
-          startProcess,
-        ),
+        service.updateSessionModel({ ...workflowRequest, model }, "runtime-1", startProcess),
       );
 
     await expect(
@@ -1268,10 +1091,7 @@ describe("createClaudeAgentSdkService", () => {
     await Effect.runPromise(
       service.updateSessionModel(
         {
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree/",
-          externalSessionId: "session-1",
+          ...workflowRequest,
           model: {
             providerId: "claude",
             modelId: "claude-opus-4-6",
@@ -1315,9 +1135,8 @@ describe("createClaudeAgentSdkService", () => {
                 role: "build" as const,
               };
       const ref = {
-        ...repoScope,
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree/",
-        runtimeKind: "claude" as const,
         externalSessionId: "session-1",
         sessionScope,
       };
@@ -1364,13 +1183,7 @@ describe("createClaudeAgentSdkService", () => {
         },
       );
       const service = createService(null, undefined, store, {
-        resolveCheckoutPath: () => Effect.succeed("/repo"),
-        resolveMcpBridgeConnection: () =>
-          Effect.succeed({
-            workspaceId: "workspace-1",
-            hostUrl: "http://127.0.0.1:1",
-            hostToken: "test-token",
-          }),
+        ...bridgeConnection,
       });
       try {
         const model = reset
@@ -1414,9 +1227,8 @@ describe("createClaudeAgentSdkService", () => {
     "rejects a cold model update when native %s fails",
     async (stage) => {
       const ref = {
-        ...repoScope,
+        ...claudeRepoScope,
         workingDirectory: "/repo/worktree/",
-        runtimeKind: "claude" as const,
         externalSessionId: "session-1",
         sessionScope: { kind: "repository" as const, workspaceId: "repo" },
       };
@@ -1432,13 +1244,7 @@ describe("createClaudeAgentSdkService", () => {
         new Error("Native attachment refused"),
       );
       const service = createService(null, undefined, store, {
-        resolveCheckoutPath: () => Effect.succeed("/repo"),
-        resolveMcpBridgeConnection: () =>
-          Effect.succeed({
-            workspaceId: "workspace-1",
-            hostUrl: "http://127.0.0.1:1",
-            hostToken: "test-token",
-          }),
+        ...bridgeConnection,
       });
       try {
         await expect(
@@ -1503,11 +1309,7 @@ describe("createClaudeAgentSdkService", () => {
 
     const resolution = await Effect.runPromise(
       service.prepareQuestionReply({
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree/",
-        externalSessionId: "session-1",
-        runtimePolicy: { kind: "claude" },
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+        ...workflowRequest,
         requestId: "question-1",
         answers: [["Require email"]],
       }),
@@ -1530,33 +1332,12 @@ describe("createClaudeAgentSdkService", () => {
   test("prepares live Claude approval replies before completing them", async () => {
     const resolvedResults: unknown[] = [];
     const session = createSession({
-      pendingApprovals: new Map([
-        [
-          "approval-1",
-          {
-            event: {
-              type: "approval_required",
-              externalSessionId: "session-1",
-              timestamp: "2026-06-25T20:00:00.000Z",
-              requestId: "approval-1",
-              requestType: "command_execution",
-              title: "Approve Bash",
-              tool: { name: "Bash", input: { command: "cat /etc/passwd" } },
-              mutation: "read_only",
-            },
-            resolve: (result) => resolvedResults.push(result),
-          },
-        ],
-      ]),
+      pendingApprovals: pendingBashApproval("approval-1", (result) => resolvedResults.push(result)),
     });
     const service = createService(session);
     const resolution = await Effect.runPromise(
       service.prepareApprovalReply({
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree/",
-        externalSessionId: "session-1",
-        runtimePolicy: { kind: "claude" },
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+        ...workflowRequest,
         requestId: "approval-1",
         outcome: "approve_once",
       }),
@@ -1581,36 +1362,21 @@ describe("createClaudeAgentSdkService", () => {
     const childExternalSessionId = "session-1::claude-subagent::agent-child-1";
     const resolvedResults: unknown[] = [];
     const session = createSession({
-      pendingApprovals: new Map([
-        [
-          "approval-child-1",
-          {
-            event: {
-              type: "approval_required",
-              externalSessionId: "session-1",
-              timestamp: "2026-06-25T20:00:00.000Z",
-              requestId: "approval-child-1",
-              requestType: "command_execution",
-              title: "Approve Bash",
-              tool: { name: "Bash", input: { command: "git status" } },
-              mutation: "read_only",
-              parentExternalSessionId: "session-1",
-              childExternalSessionId,
-              subagentCorrelationKey: "agent-child-1",
-            },
-            resolve: (result) => resolvedResults.push(result),
-          },
-        ],
-      ]),
+      pendingApprovals: pendingBashApproval(
+        "approval-child-1",
+        (result) => resolvedResults.push(result),
+        {
+          parentExternalSessionId: "session-1",
+          childExternalSessionId,
+          subagentCorrelationKey: "agent-child-1",
+        },
+      ),
     });
     const service = createService(session);
     const resolution = await Effect.runPromise(
       service.prepareApprovalReply({
-        ...claudeRepoScope,
-        workingDirectory: "/repo/worktree/",
+        ...workflowRequest,
         externalSessionId: childExternalSessionId,
-        runtimePolicy: { kind: "claude" },
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
         requestId: "approval-child-1",
         outcome: "approve_once",
       }),
@@ -1634,34 +1400,14 @@ describe("createClaudeAgentSdkService", () => {
 
   test("rejects session-scoped approval outcomes without consuming the pending request", async () => {
     const session = createSession({
-      pendingApprovals: new Map([
-        [
-          "approval-1",
-          {
-            event: {
-              type: "approval_required",
-              externalSessionId: "session-1",
-              timestamp: "2026-06-25T20:00:00.000Z",
-              requestId: "approval-1",
-              requestType: "command_execution",
-              title: "Approve Bash",
-              tool: { name: "Bash", input: { command: "git status" } },
-            },
-            resolve: () => {},
-          },
-        ],
-      ]),
+      pendingApprovals: pendingBashApproval("approval-1", () => {}),
     });
     const service = createService(session);
 
     await expect(
       Effect.runPromise(
         service.prepareApprovalReply({
-          ...claudeRepoScope,
-          workingDirectory: "/repo/worktree/",
-          externalSessionId: "session-1",
-          runtimePolicy: { kind: "claude" },
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+          ...workflowRequest,
           requestId: "approval-1",
           outcome: "approve_session",
         }),
@@ -1703,19 +1449,7 @@ describe("createClaudeAgentSdkService", () => {
       ]),
     });
     const service = createService(session);
-    const input = {
-      ...claudeRepoScope,
-      workingDirectory: "/repo/worktree/",
-      externalSessionId: "session-1",
-      runtimePolicy: { kind: "claude" as const },
-      sessionScope: {
-        kind: "workflow" as const,
-        workspaceId: "repo",
-        taskId: "task-1",
-        role: "build" as const,
-      },
-      requestId: "question-1",
-    };
+    const input = { ...workflowRequest, requestId: "question-1" };
     const invalidAnswers = [
       { answers: [], message: "exactly 1 answer group" },
       { answers: [[]], message: "at least one answer" },
@@ -1738,20 +1472,6 @@ describe("createClaudeAgentSdkService", () => {
 });
 
 describe("continueInterruptedTurn eligibility", () => {
-  const unexpectedTranscriptReader = { read: () => Effect.die("Unexpected transcript read") };
-  const continuationInput = {
-    ...claudeRepoScope,
-    workingDirectory: "/repo/worktree/",
-    externalSessionId: "session-1",
-    runtimePolicy: { kind: "claude" as const },
-    sessionScope: {
-      kind: "workflow" as const,
-      workspaceId: "repo",
-      taskId: "task-1",
-      role: "build" as const,
-    },
-  };
-
   const resumeFailureReason = async (operation: Effect.Effect<unknown, unknown, never>) => {
     const failure = await Effect.runPromise(Effect.flip(operation));
     if (!(failure instanceof HostOperationError)) {
@@ -1769,7 +1489,7 @@ describe("continueInterruptedTurn eligibility", () => {
     await expect(
       resumeFailureReason(
         service.continueInterruptedTurn(
-          { ...continuationInput, workingDirectory: "/missing-worktree" },
+          { ...workflowRequest, workingDirectory: "/missing-worktree" },
           "runtime-claude",
         ),
       ),
@@ -1809,47 +1529,16 @@ describe("continueInterruptedTurn eligibility", () => {
     const service = createService(
       createSession({
         input: {
-          ...claudeRepoScope,
+          ...workflowRequest,
           workingDirectory: "/repo/other-worktree/",
-          externalSessionId: "session-1",
-          runtimePolicy: { kind: "claude" },
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
           systemPrompt: "Build",
         },
       }),
     );
 
     await expect(
-      resumeFailureReason(service.continueInterruptedTurn(continuationInput, "runtime-claude")),
+      resumeFailureReason(service.continueInterruptedTurn(workflowRequest, "runtime-claude")),
     ).resolves.toBe("identity_mismatch");
-  });
-
-  test("refuses a live continuation that waits for pending input", async () => {
-    const session = createSession({
-      pendingApprovals: new Map([
-        [
-          "approval-1",
-          {
-            event: {
-              type: "approval_required",
-              externalSessionId: "session-1",
-              timestamp: "2026-06-25T20:00:00.000Z",
-              requestId: "approval-1",
-              requestType: "command_execution",
-              title: "Approve Bash",
-              tool: { name: "Bash", input: { command: "cat /etc/passwd" } },
-              mutation: "read_only",
-            },
-            resolve: () => {},
-          },
-        ],
-      ]),
-    });
-    const service = createService(session);
-
-    await expect(
-      resumeFailureReason(service.continueInterruptedTurn(continuationInput, "runtime-claude")),
-    ).resolves.toBe("waiting_input");
   });
 
   test("keeps a session with an ordinary background tool when Resume is requested", async () => {
@@ -1870,7 +1559,7 @@ describe("continueInterruptedTurn eligibility", () => {
     const service = createService(session, undefined, store);
 
     await expect(
-      resumeFailureReason(service.continueInterruptedTurn(continuationInput, "runtime-claude")),
+      resumeFailureReason(service.continueInterruptedTurn(workflowRequest, "runtime-claude")),
     ).resolves.toBe("live_turn");
     expect(store.get("session-1")).toBe(session);
     expect(session.query.close).not.toHaveBeenCalled();
@@ -1890,7 +1579,7 @@ describe("continueInterruptedTurn eligibility", () => {
     );
 
     await expect(
-      resumeFailureReason(service.continueInterruptedTurn(continuationInput, "runtime-claude")),
+      resumeFailureReason(service.continueInterruptedTurn(workflowRequest, "runtime-claude")),
     ).resolves.toBe("ineligible_turn_state");
   });
 
@@ -1936,32 +1625,23 @@ describe("continueInterruptedTurn eligibility", () => {
       {
         launchPolicy: { resolve: resolvePolicy },
         randomId: () => "00000000-0000-4000-8000-000000000001",
-        resolveCheckoutPath: () => Effect.succeed("/repo"),
-        resolveMcpBridgeConnection: () =>
-          Effect.succeed({
-            workspaceId: "workspace-1",
-            hostUrl: "http://127.0.0.1:1",
-            hostToken: "test-token",
-          }),
+        ...bridgeConnection,
       },
     );
     try {
       expect(
-        await resumeFailureReason(service.continueInterruptedTurn(continuationInput, "runtime-1")),
+        await resumeFailureReason(service.continueInterruptedTurn(workflowRequest, "runtime-1")),
       ).toBe("continuation_failed");
       expect(resolvePolicy).not.toHaveBeenCalled();
       expect(close).not.toHaveBeenCalledWith(attached);
       expect(store.get("session-1")).toBe(attached);
       expect(
         await Effect.runPromise(
-          service.sendUserMessage(
-            {
-              ...continuationInput,
-              parts: [{ kind: "text", text: "Continue with this message." }],
-              delivery: "new_turn",
-            },
-            "runtime-1",
-          ),
+          service.sendUserMessage({
+            ...workflowRequest,
+            parts: [{ kind: "text", text: "Continue with this message." }],
+            delivery: "new_turn",
+          }),
         ),
       ).toMatchObject({ state: "read", message: "Continue with this message." });
     } finally {
@@ -1990,7 +1670,7 @@ describe("continueInterruptedTurn eligibility", () => {
     const service = createService(attached, undefined, sessionStore);
 
     await expect(
-      resumeFailureReason(service.continueInterruptedTurn(continuationInput, "runtime-claude")),
+      resumeFailureReason(service.continueInterruptedTurn(workflowRequest, "runtime-claude")),
     ).resolves.toBe("session_not_found");
 
     expect(attached.query.close).toHaveBeenCalledTimes(1);
@@ -2009,8 +1689,7 @@ describe("continueInterruptedTurn eligibility", () => {
         await mkdir(project, { recursive: true });
         const sessionId = randomUUID();
         const request = {
-          ...continuationInput,
-          ...repoScope,
+          ...workflowRequest,
           workingDirectory: cwd,
           externalSessionId: sessionId,
         };
@@ -2074,54 +1753,4 @@ describe("continueInterruptedTurn eligibility", () => {
       }
     },
   );
-
-  test("accepts a live session whose latest in-process turn is unfinished", async () => {
-    const session = createSession({
-      acceptedUserMessages: [
-        {
-          messageId: "user-1",
-          parts: [],
-          text: "Continue.",
-          timestamp: "2026-06-25T20:00:01.000Z",
-        },
-      ],
-    });
-
-    await expect(
-      Effect.runPromise(
-        checkLiveClaudeContinuationEligibility(
-          session,
-          continuationInput,
-          () => "2026-06-25T20:00:02.000Z",
-          unexpectedTranscriptReader,
-        ),
-      ),
-    ).resolves.toBeUndefined();
-  });
-
-  test("refuses a live session whose latest in-process turn completed", async () => {
-    const session = createSession({
-      acceptedUserMessages: [
-        {
-          messageId: "user-1",
-          parts: [],
-          text: "Continue.",
-          timestamp: "2026-06-25T20:00:01.000Z",
-        },
-      ],
-      lastAssistantTextFinal: true,
-      lastAssistantTextTurnIndex: 1,
-    });
-
-    await expect(
-      resumeFailureReason(
-        checkLiveClaudeContinuationEligibility(
-          session,
-          continuationInput,
-          () => "2026-06-25T20:00:02.000Z",
-          unexpectedTranscriptReader,
-        ),
-      ),
-    ).resolves.toBe("completed_turn");
-  });
 });

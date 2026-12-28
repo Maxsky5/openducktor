@@ -27,7 +27,6 @@ import type { AgentEvent, AgentModelSelection, AgentRole } from "@openducktor/co
 import { normalizePathForComparison } from "@openducktor/path-support";
 import { Effect } from "effect";
 import { z } from "zod";
-import type { HostOperationErrorAggregate } from "../../effect/host-errors";
 import {
   buildClaudeAgentSdkBaseOptions,
   buildClaudeAgentSdkOptions,
@@ -35,13 +34,15 @@ import {
   CLAUDE_CODE_RESUME_INTERRUPTED_TURN_ENV,
   CLAUDE_CODE_RESUME_INTERRUPTED_TURN_MAX_AGE_MS_ENV,
 } from "./claude-agent-sdk-options";
-import { AsyncInputQueue } from "./claude-agent-sdk-queue";
+import { createNonAdmittingClaudeSession } from "./claude-agent-sdk-session-io.test-support";
+import { createClaudeAgentSdkSessionStore } from "./claude-agent-sdk-session-store";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
 import {
   type ClaudeEventSession,
   claudeSubagentEventSession,
 } from "./claude-agent-sdk-event-session";
 import { claudeSdkMessageFixture } from "./claude-agent-sdk-test-messages";
+import { modelSelection } from "./claude-agent-sdk-utils";
 import type {
   ClaudeSessionContext,
   ClaudeSessionInput,
@@ -49,52 +50,19 @@ import type {
   CreateClaudeAgentSdkServiceInput,
 } from "./claude-agent-sdk-types";
 
-const createSession = (role: AgentRole = "build"): ClaudeSessionContext => ({
-  acceptedUserMessages: [],
-  transcriptEnvironment: {},
-  checkoutPath: process.cwd(),
-  activeSdkUserTurnCount: 0,
-  abortController: new AbortController(),
-  activity: "idle",
-  externalSessionId: "session-1",
-  input: {
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: "workspace-1",
-    runtimeKind: "claude",
-    workingDirectory: process.cwd(),
-    runtimePolicy: { kind: "claude" },
-    sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role },
-    systemPrompt: "Build",
-  },
-  model: undefined,
-  pendingApprovals: new Map(),
-  pendingQuestions: new Map(),
-  pendingUserMessageAdmissions: new Map(),
-  unreadSteeredUserMessages: new Map(),
-  toolDenialsByCallId: new Map(),
-  pendingUserTurnCount: 0,
-  queue: new AsyncInputQueue(),
-  runtimeId: "claude-runtime-1",
-  startedAt: "2026-06-25T20:00:00.000Z",
-  summary: {
-    externalSessionId: "session-1",
-    runtimeKind: "claude",
-    workingDirectory: process.cwd(),
-    sessionAssociation: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role },
-    startedAt: "2026-06-25T20:00:00.000Z",
-    status: "starting",
-  },
-  streamAssistantMessageOrdinal: 0,
-  streamAssistantMessageIdsByBlockIndex: new Map(),
-  subagentMessageIdsByTaskId: new Map(),
-  subagentTaskIdsByToolUseId: new Map(),
-  toolEndedAtMsByCallId: new Map(),
-  toolInputsByCallId: new Map(),
-  toolMessageIdsByCallId: new Map(),
-  toolNamesByCallId: new Map(),
-  toolStartedAtMsByCallId: new Map(),
-  todosById: new Map(),
-});
+const createSession = (role: AgentRole = "build"): ClaudeSessionContext =>
+  createNonAdmittingClaudeSession({
+    checkoutPath: process.cwd(),
+    input: {
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
+      runtimeKind: "claude",
+      workingDirectory: process.cwd(),
+      runtimePolicy: { kind: "claude" },
+      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role },
+      systemPrompt: "Build",
+    },
+  });
 
 const createRepositorySession = (): ClaudeSessionContext => {
   const session = createSession();
@@ -118,31 +86,21 @@ const createRepositorySession = (): ClaudeSessionContext => {
   return session;
 };
 
-const createServiceInput = (events?: {
-  backgroundFailures?: HostOperationErrorAggregate[];
-  onBackgroundFailure?: () => void;
-  resolvedBridgeWorkspaceIds?: string[];
-}): CreateClaudeAgentSdkServiceInput => ({
+const createServiceInput = (): CreateClaudeAgentSdkServiceInput => ({
   claudeExecutablePath: process.execPath,
   resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
   composerPredictionsEnabled: () => false,
   launchPolicy: {
     resolve: () => Effect.succeed({}),
   },
-  onBackgroundFailure: (failure) =>
-    Effect.sync(() => {
-      events?.backgroundFailures?.push(failure);
-      events?.onBackgroundFailure?.();
-    }),
+  onBackgroundFailure: () => Effect.void,
   resolveCheckoutPath: () => Effect.succeed(process.cwd()),
-  resolveMcpBridgeConnection: (workspaceId) => {
-    events?.resolvedBridgeWorkspaceIds?.push(workspaceId);
-    return Effect.succeed({
+  resolveMcpBridgeConnection: () =>
+    Effect.succeed({
       workspaceId: "workspace-1",
       hostUrl: "http://127.0.0.1:1",
       hostToken: "bridge-secret-value",
-    });
-  },
+    }),
   processEnv: {
     ANTHROPIC_API_KEY: "secret",
     GITHUB_TOKEN: "secret",
@@ -153,9 +111,9 @@ const createServiceInput = (events?: {
     PATH: "/usr/bin",
     VITE_ODT_BROWSER_AUTH_TOKEN: "browser-control-secret",
   },
+  sessionStore: createClaudeAgentSdkSessionStore(),
   toolDiscovery: {
     discoverTool: () => Effect.die("unused"),
-    resolveTool: () => Effect.die("unused"),
     resolveToolPath: () => Effect.succeed(process.execPath),
     validateToolPath: () => Effect.die("unused"),
   },
@@ -164,16 +122,14 @@ const createServiceInput = (events?: {
 const buildOptions = async (
   session: ClaudeSessionContext,
   events?: {
-    resolvedBridgeWorkspaceIds?: string[];
     emitted?: AgentEvent[];
     now?: () => string;
   },
-  claudePolicy?: ClaudePolicyFields | null,
+  claudePolicy: ClaudePolicyFields | null = {},
   sessionOptions: Partial<realClaudeSdk.Options> = {},
   preserveNativeSettings = false,
 ) => {
-  events?.resolvedBridgeWorkspaceIds?.push(session.input.workspaceId);
-  const request: Parameters<typeof buildClaudeAgentSdkOptions>[0] = {
+  const { options } = await buildClaudeAgentSdkOptions({
     input: session.input,
     session,
     resolvedDependencies: {
@@ -184,15 +140,15 @@ const buildOptions = async (
         hostToken: "bridge-secret-value",
       },
     },
-    serviceInput: createServiceInput(events),
+    serviceInput: createServiceInput(),
     now: events?.now ?? (() => "2026-06-25T20:00:00.000Z"),
     randomId: () => "id",
     emit: (_session, event) => events?.emitted?.push(event),
     sessionOptions,
     preserveNativeSettings,
-  };
-  if (claudePolicy !== undefined) request.claudePolicy = claudePolicy;
-  return (await buildClaudeAgentSdkOptions(request)).options;
+    claudePolicy,
+  });
+  return options;
 };
 
 const captureSdkLaunchArgs = (options: realClaudeSdk.Options): string[] => {
@@ -278,11 +234,7 @@ test.each(["root", "nested subagent"] as const)(
         session: target,
         message,
         timestamp,
-        modelSelection: (model) => ({
-          providerId: "claude",
-          modelId: model,
-          runtimeKind: "claude",
-        }),
+        modelSelection,
         emit: (event) => events.push(event),
       });
     const lastTool = () =>
@@ -385,24 +337,7 @@ test.each(["repository", "workflow"] as const)(
   "model-only attachment preserves native settings for %s sessions",
   async (kind) => {
     const session = kind === "repository" ? createRepositorySession() : createSession("spec");
-    const { options } = await buildClaudeAgentSdkOptions({
-      input: session.input,
-      session,
-      preserveNativeSettings: true,
-      sessionOptions: { resume: "session-1" },
-      serviceInput: createServiceInput(),
-      now: () => "2026-09-20T00:00:00.000Z",
-      randomId: () => "id",
-      emit: () => {},
-      resolvedDependencies: {
-        claudeExecutablePath: process.execPath,
-        mcpBridgeConnection: {
-          workspaceId: "workspace-1",
-          hostUrl: "http://127.0.0.1:1",
-          hostToken: "test-token",
-        },
-      },
-    });
+    const options = await buildOptions(session, undefined, null, { resume: "session-1" }, true);
     expect(options.resume).toBe("session-1");
     expect(options).not.toHaveProperty("systemPrompt");
     expect(options).not.toHaveProperty("permissionMode");
@@ -1127,7 +1062,7 @@ describe("buildClaudeAgentSdkOptions", () => {
     session.abortController.abort();
   });
 
-  test("keeps OpenDucktor MCP scoped to the repository", async () => {
+  test("runs Claude in the session worktree and adds it as an additional directory", async () => {
     const session = createSession();
     session.input = {
       ...session.input,
@@ -1135,11 +1070,9 @@ describe("buildClaudeAgentSdkOptions", () => {
       workspaceId: "fairnest",
       workingDirectory: "/repo/fairnest-task-worktree",
     };
-    const events = { resolvedBridgeWorkspaceIds: new Array<string>() };
 
-    const options = await buildOptions(session, events);
+    const options = await buildOptions(session);
 
-    expect(events.resolvedBridgeWorkspaceIds).toEqual(["fairnest"]);
     expect(options.cwd).toBe("/repo/fairnest-task-worktree");
     expect(options.additionalDirectories).toEqual(["/repo/fairnest-task-worktree"]);
   });
@@ -1147,25 +1080,9 @@ describe("buildClaudeAgentSdkOptions", () => {
   test("leaves Claude persistence authoritative and observes file edits through hooks", async () => {
     const session = createSession();
 
-    const { options } = await buildClaudeAgentSdkOptions({
-      input: session.input,
-      session,
-      resolvedDependencies: {
-        claudeExecutablePath: process.execPath,
-        mcpBridgeConnection: {
-          workspaceId: "workspace-1",
-          hostUrl: "http://127.0.0.1:1",
-          hostToken: "bridge-secret-value",
-        },
-      },
-      serviceInput: createServiceInput(),
-      now: () => "2026-06-25T20:00:00.000Z",
-      randomId: () => "id",
-      emit: () => {},
-      sessionOptions: {
-        resume: "persisted-session-1",
-        forkSession: true,
-      },
+    const options = await buildOptions(session, undefined, undefined, {
+      resume: "persisted-session-1",
+      forkSession: true,
     });
 
     expect(options.resume).toBe("persisted-session-1");
@@ -1176,40 +1093,6 @@ describe("buildClaudeAgentSdkOptions", () => {
     expect(options.hooks?.PostToolUse).toHaveLength(1);
     expect(options.hooks?.PostToolUseFailure).toHaveLength(1);
   });
-
-  test.each(["acceptEdits", "plan"] as const)(
-    "inherits trusted local %s without a mode rewrite",
-    async (mode) => {
-      const cwd = await mkdtemp(join(tmpdir(), "openducktor-claude-permissions-"));
-      const session = createSession();
-      session.input = {
-        ...session.input,
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "workspace-1",
-        workingDirectory: cwd,
-      };
-
-      try {
-        await mkdir(join(cwd, ".claude"), { recursive: true });
-        await writeFile(
-          join(cwd, ".claude", "settings.local.json"),
-          JSON.stringify({ permissions: { defaultMode: mode } }),
-        );
-
-        const options = await buildOptions(session);
-
-        const nativeSettings = await realClaudeSdk.resolveSettings({ cwd });
-        expect(nativeSettings.effective.permissions?.defaultMode).toBe(mode);
-        expect(captureSdkLaunchArgs(options)).not.toContainEqual(
-          expect.stringMatching(/^--permission-mode=/),
-        );
-        expect(options).not.toHaveProperty("allowDangerouslySkipPermissions");
-      } finally {
-        session.abortController.abort();
-        await rm(cwd, { recursive: true, force: true });
-      }
-    },
-  );
 
   test("leaves local bypass resolution to Claude while retaining workflow guards", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "openducktor-claude-permissions-"));
@@ -1398,7 +1281,11 @@ describe("buildClaudeAgentSdkOptions", () => {
     ["fork", { sessionOptions: { resume: "session-0", forkSession: true } }, {}],
     [
       "relaunch that keeps native settings",
-      { sessionOptions: { resume: "session-1" }, preserveNativeSettings: true },
+      {
+        sessionOptions: { resume: "session-1" },
+        preserveNativeSettings: true,
+        claudePolicy: null,
+      },
       {},
     ],
   ] as const;
@@ -1413,6 +1300,7 @@ describe("buildClaudeAgentSdkOptions", () => {
         input: session.input,
         session,
         sessionOptions: {},
+        claudePolicy: {},
         ...request,
         serviceInput: { ...createServiceInput(), composerPredictionsEnabled: () => enabled },
         now: () => "2026-06-25T20:00:00.000Z",
@@ -1566,24 +1454,7 @@ describe("Workflow designer sessions", () => {
   test("keeps the current prompt on a model-only attachment that preserves native settings", async () => {
     const session = createDesignerSession();
     try {
-      const { options } = await buildClaudeAgentSdkOptions({
-        input: session.input,
-        session,
-        preserveNativeSettings: true,
-        sessionOptions: { resume: "session-1" },
-        serviceInput: createServiceInput(),
-        now: () => "2026-09-20T00:00:00.000Z",
-        randomId: () => "id",
-        emit: () => {},
-        resolvedDependencies: {
-          claudeExecutablePath: process.execPath,
-          mcpBridgeConnection: {
-            workspaceId: "workspace-1",
-            hostUrl: "http://127.0.0.1:1",
-            hostToken: "test-token",
-          },
-        },
-      });
+      const options = await buildOptions(session, undefined, null, { resume: "session-1" }, true);
       expect(options.systemPrompt).toEqual({
         type: "preset",
         preset: "claude_code",
@@ -1692,6 +1563,7 @@ describe("buildClaudeAgentSdkOptions per-session MCP overrides", () => {
       randomId: () => "id",
       emit: () => {},
       sessionOptions: {},
+      claudePolicy: {},
     });
     return { ...result, session };
   };

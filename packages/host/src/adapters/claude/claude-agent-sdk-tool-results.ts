@@ -16,7 +16,6 @@ import {
   rememberClaudeTodoToolResult,
 } from "./claude-agent-sdk-todos";
 import {
-  type ClaudeToolResultIngress,
   type ClaudeUserToolResultIngress,
   parseClaudeUserToolResultIngress,
 } from "./claude-agent-sdk-ingress-schemas";
@@ -24,6 +23,7 @@ import {
   type ClaudeDecodedToolResult,
   type ClaudeDecodedToolUse,
   decodeClaudeToolResultValue,
+  mergeTopLevelToolUseResult,
   timestampMs,
 } from "./claude-agent-sdk-tool-shapes";
 import { isClaudeToolUseRetracted } from "./claude-agent-sdk-transcript-correlation";
@@ -46,23 +46,6 @@ type ClaudeToolResultSession = ClaudeBackgroundToolState & {
   toolStartedAtMsByCallId: Map<string, number>;
   todoProjection?: ClaudeTodoProjection;
   todosById: ClaudeTodoState;
-};
-
-const mergeTopLevelToolUseResult = (
-  result: ClaudeDecodedToolResult,
-  toolUseResult: ClaudeToolResultIngress["structuredOutput"],
-): ClaudeDecodedToolResult => {
-  if (!toolUseResult) {
-    return result;
-  }
-  return {
-    ...result,
-    raw: {
-      ...result.raw,
-      structuredContent: toolUseResult,
-      toolUseResult,
-    },
-  };
 };
 
 const readToolUseResults = (message: ClaudeUserToolResultIngress): ClaudeDecodedToolResult[] => {

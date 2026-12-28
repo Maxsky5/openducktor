@@ -129,8 +129,11 @@ describe("Claude native termination", () => {
     const session = createClaudeSession({ query });
     const events: ClaudeAgentSdkEvent[] = [];
     const onBackgroundFailure = mock(() => Effect.void);
-    const child = createClaudeNativeProcessSpawner(session, (text) => {
-      if (text.includes("native setting failed")) diagnosticsRead.resolve();
+    const child = createClaudeNativeProcessSpawner(session, {
+      redact: (text) => {
+        if (text.includes("native setting failed")) diagnosticsRead.resolve();
+        return text;
+      },
     })({
       command: process.execPath,
       args: ["-e", "process.stderr.write('native setting failed\\n'); process.exitCode = 1;"],

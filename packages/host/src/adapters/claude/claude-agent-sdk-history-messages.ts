@@ -47,9 +47,7 @@ export type ClaudeHistoryResultMessage = ClaudeHistoryEntry & {
   type: "result";
   errors?: unknown;
   is_error?: unknown;
-  retracted_message_uuids?: unknown;
   result?: unknown;
-  subtype?: unknown;
   stop_reason?: string | null;
   terminal_reason?: unknown;
   usage?: unknown;
@@ -59,7 +57,6 @@ export type ClaudeHistoryResultMessage = ClaudeHistoryEntry & {
 type ClaudeHistoryRetractionMessage = ClaudeHistoryEntry & {
   type: "system";
   subtype: "model_refusal_fallback";
-  retracted_message_uuids?: unknown;
 };
 
 export type ClaudeHistorySubagentSystemMessage = ClaudeHistoryEntry &

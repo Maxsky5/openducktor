@@ -1,4 +1,3 @@
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import type { AgentEvent } from "@openducktor/core";
 import {
@@ -6,87 +5,27 @@ import {
   isClaudeAskUserQuestionTool,
   readClaudeAskUserQuestionResultAnswers,
 } from "./claude-agent-sdk-questions";
-import { AsyncInputQueue } from "./claude-agent-sdk-queue";
-import type { ClaudeSessionContext } from "./claude-agent-sdk-types";
+import {
+  createClaudePermissionTestSession as createSession,
+  createQuestionPayload,
+} from "./claude-agent-sdk-permissions.test-support";
 
-const createSession = (): ClaudeSessionContext => ({
-  acceptedUserMessages: [],
-  transcriptEnvironment: {},
-  checkoutPath: "/repo",
-  activeSdkUserTurnCount: 0,
-  abortController: new AbortController(),
-  activity: "idle",
-  externalSessionId: "session-1",
-  input: {
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: "repo",
-    runtimeKind: "claude",
-    workingDirectory: "/repo",
-    externalSessionId: "session-1",
-    runtimePolicy: { kind: "claude" },
-    sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
-  },
-  model: undefined,
-  pendingApprovals: new Map(),
-  pendingQuestions: new Map(),
-  pendingUserMessageAdmissions: new Map(),
-  unreadSteeredUserMessages: new Map(),
-  toolDenialsByCallId: new Map(),
-  pendingUserTurnCount: 0,
-  queue: new AsyncInputQueue(),
-  runtimeId: "runtime-1",
-  startedAt: "2026-06-25T12:00:00.000Z",
-  summary: {
-    externalSessionId: "session-1",
-    runtimeKind: "claude",
-    workingDirectory: "/repo",
-    sessionAssociation: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "spec" },
-    startedAt: "2026-06-25T12:00:00.000Z",
-    status: "idle",
-  },
-  streamAssistantMessageOrdinal: 0,
-  streamAssistantMessageIdsByBlockIndex: new Map(),
-  subagentMessageIdsByTaskId: new Map(),
-  subagentTaskIdsByToolUseId: new Map(),
-  toolEndedAtMsByCallId: new Map(),
-  toolInputsByCallId: new Map(),
-  toolMessageIdsByCallId: new Map(),
-  toolNamesByCallId: new Map(),
-  toolStartedAtMsByCallId: new Map(),
-  todosById: new Map(),
-});
-
-const createQuestionPayload = () => ({
-  questions: [
-    {
-      question: "How should X sign-in handle missing email?",
-      header: "X email",
-      multiSelect: false,
-      options: [
-        {
-          label: "Require email",
-          description: "Reject sign-in when X does not return email.",
-        },
-        {
-          label: "Allow without email",
-          description: "Allow X accounts without email.",
-        },
-      ],
-    },
-  ],
-});
+const createDialogHarness = () => {
+  const events: AgentEvent[] = [];
+  const session = createSession();
+  const handler = createClaudeUserDialogHandler({
+    session,
+    now: () => "2026-06-25T12:00:00.000Z",
+    randomId: () => "request-1",
+    emit: (_session, event) => events.push(event),
+  });
+  return { events, handler, session };
+};
 
 describe("createClaudeUserDialogHandler", () => {
   test("cancels disabled question tools before parsing or publishing a native dialog", async () => {
-    const session = createSession();
+    const { events, handler, session } = createDialogHarness();
     session.disabledTools = new Set(["AskUserQuestion"]);
-    const events: AgentEvent[] = [];
-    const handler = createClaudeUserDialogHandler({
-      session,
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
     await expect(
       handler(
         {
@@ -132,14 +71,7 @@ describe("createClaudeUserDialogHandler", () => {
   });
 
   test("rejects non-JSON question dialog payloads before publishing a question", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession();
-    const handler = createClaudeUserDialogHandler({
-      session,
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
+    const { events, handler, session } = createDialogHarness();
 
     await expect(
       handler(
@@ -159,14 +91,7 @@ describe("createClaudeUserDialogHandler", () => {
   });
 
   test("maps Claude AskUserQuestion dialogs to pending questions and returns answers", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession();
-    const handler = createClaudeUserDialogHandler({
-      session,
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
+    const { events, handler, session } = createDialogHarness();
     const questionPayload = createQuestionPayload();
 
     const resultPromise = handler(
@@ -220,15 +145,8 @@ describe("createClaudeUserDialogHandler", () => {
   });
 
   test("cleans up pending questions when a Claude question dialog is aborted", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession();
+    const { events, handler, session } = createDialogHarness();
     const abortController = new AbortController();
-    const handler = createClaudeUserDialogHandler({
-      session,
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
     const questionPayload = createQuestionPayload();
 
     const resultPromise = handler(
@@ -258,16 +176,9 @@ describe("createClaudeUserDialogHandler", () => {
   });
 
   test("cancels a Claude question dialog whose signal is already aborted", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession();
+    const { events, handler, session } = createDialogHarness();
     const abortController = new AbortController();
     abortController.abort();
-    const handler = createClaudeUserDialogHandler({
-      session,
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
 
     await expect(
       handler(
@@ -309,14 +220,7 @@ describe("createClaudeUserDialogHandler", () => {
   });
 
   test("cancels unrecognized dialog kinds", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession();
-    const handler = createClaudeUserDialogHandler({
-      session,
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
+    const { events, handler, session } = createDialogHarness();
 
     await expect(
       handler(
@@ -333,14 +237,7 @@ describe("createClaudeUserDialogHandler", () => {
   });
 
   test("rejects recognized question dialogs with malformed payloads", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession();
-    const handler = createClaudeUserDialogHandler({
-      session,
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
+    const { events, handler, session } = createDialogHarness();
 
     await expect(
       handler(
@@ -357,14 +254,7 @@ describe("createClaudeUserDialogHandler", () => {
   });
 
   test("rejects duplicate normalized question texts", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession();
-    const handler = createClaudeUserDialogHandler({
-      session,
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
+    const { events, handler, session } = createDialogHarness();
     const question = createQuestionPayload().questions[0];
     expect(question).toBeDefined();
     if (!question) {

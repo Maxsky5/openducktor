@@ -152,14 +152,10 @@ export const createClaudeAgentSdkSession = async ({
     });
     if (mcpNotices.length > 0) sessionContext.summary.mcpNotices = mcpNotices;
     if (options.permissionMode) sessionContext.requestedPermissionMode = options.permissionMode;
-    options.spawnClaudeCodeProcess = createClaudeNativeProcessSpawner(
-      sessionContext,
-      options.stderr,
-      {
-        profileArguments: serviceInput.profileArguments,
-        redact: serviceInput.redact,
-      },
-    );
+    options.spawnClaudeCodeProcess = createClaudeNativeProcessSpawner(sessionContext, {
+      profileArguments: serviceInput.profileArguments,
+      redact: serviceInput.redact,
+    });
     startSignal?.throwIfAborted();
     input.workStartGuard?.assertCurrent();
     sdkQuery = query({ prompt: queue, options });

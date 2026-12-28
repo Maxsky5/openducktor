@@ -1,4 +1,3 @@
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import type { AgentEvent, AgentUserMessagePart } from "@openducktor/core";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
@@ -9,7 +8,7 @@ import {
 import { toClaudeHistoryMessages } from "./claude-agent-sdk-history";
 import { toClaudeMessageFromParts } from "./claude-agent-sdk-messages";
 import { sendClaudeUserMessage } from "./claude-agent-sdk-session-io";
-import { createClaudeSession } from "./claude-agent-sdk-session-io.test-support";
+import { createClaudeSession, messageInput } from "./claude-agent-sdk-session-io.test-support";
 import {
   claudeHistoryMessagesFixture,
   claudeSdkMessageFixture,
@@ -1247,17 +1246,7 @@ describe("Claude live and hydrated transcript parity", () => {
     const session = createClaudeSession();
     const accepted = await sendClaudeUserMessage({
       emit: () => {},
-      messageInput: {
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "claude",
-        runtimePolicy: { kind: "claude" },
-        delivery: "new_turn",
-        workingDirectory: "/repo",
-        externalSessionId: "session-1",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        parts,
-      },
+      messageInput: messageInput({ parts }),
       now: () => timestamp,
       randomId: () => STRUCTURED_USER_MESSAGE_ID,
       session,

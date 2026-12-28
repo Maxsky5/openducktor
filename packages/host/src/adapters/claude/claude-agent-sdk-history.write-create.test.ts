@@ -9,8 +9,6 @@ describe("Claude Write creation history", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:16.000Z",
           message: {
             role: "assistant",
@@ -30,7 +28,6 @@ describe("Claude Write creation history", () => {
         toSessionMessage({
           type: "user",
           uuid: "tool-result-1",
-          session_id: "session-1",
           parent_tool_use_id: "tool-write-1",
           timestamp: "2026-06-26T11:03:20.000Z",
           message: {

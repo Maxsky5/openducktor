@@ -71,7 +71,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-shells",
-          session_id: "session-1",
           message: {
             role: "assistant",
             content: ["shell-1", "shell-2"].map((id) => ({
@@ -86,7 +85,6 @@ describe("claude-agent-sdk-history subagents", () => {
           toSessionMessage({
             type: "user",
             uuid: `${id}-result`,
-            session_id: "session-1",
             message: {
               role: "user",
               content: [{ type: "tool_result", tool_use_id: id, content: "Running" }],
@@ -97,7 +95,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "user",
           uuid: "shells-stopped",
-          session_id: "session-1",
           message: {
             role: "user",
             content: `<task-notification>
@@ -133,7 +130,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-bash",
-          session_id: "session-1",
           message: {
             role: "assistant",
             content: [
@@ -149,7 +145,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "user",
           uuid: "bash-result",
-          session_id: "session-1",
           message: {
             role: "user",
             content: [{ type: "tool_result", tool_use_id: "bash-tool-1", content: "Tests passed" }],
@@ -158,7 +153,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "user",
           uuid: "bash-notification",
-          session_id: "session-1",
           message: {
             role: "user",
             content: `<task-notification>
@@ -192,7 +186,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-forwarded-text",
-          session_id: "session-1",
           parent_tool_use_id: "task-tool-1",
           timestamp: "2026-06-26T11:04:10.000Z",
           message: {
@@ -205,7 +198,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-read",
-          session_id: "session-1",
           parent_tool_use_id: "task-tool-1",
           timestamp: "2026-06-26T11:04:11.000Z",
           message: {
@@ -224,7 +216,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "user",
           uuid: "read-result-1",
-          session_id: "session-1",
           parent_tool_use_id: "task-tool-1",
           timestamp: "2026-06-26T11:04:12.000Z",
           message: {
@@ -280,7 +271,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "subagent-forwarded-parent-tool",
-          session_id: "session-1",
           parent_tool_use_id: "task-tool-1",
           timestamp: "2026-06-26T11:04:13.782Z",
           message: {
@@ -291,7 +281,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "user",
           uuid: "subagent-user-parent-tool",
-          session_id: "session-1",
           parent_tool_use_id: "task-tool-1",
           timestamp: "2026-06-26T11:04:14.000Z",
           message: {
@@ -302,8 +291,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "subagent-assistant",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:04:14.782Z",
           isSidechain: true,
           message: {
@@ -314,8 +301,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "subagent-forwarded",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:04:15.020Z",
           subagent_type: "Explore",
           message: {
@@ -326,8 +311,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "parent-assistant",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:04:16.254Z",
           message: {
             role: "assistant",
@@ -353,7 +336,6 @@ describe("claude-agent-sdk-history subagents", () => {
           type: "assistant",
           uuid: "assistant-1",
           sessionId: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:04:10.000Z",
           message: {
             role: "assistant",
@@ -416,8 +398,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:04:10.000Z",
           message: {
             role: "assistant",
@@ -474,87 +454,88 @@ describe("claude-agent-sdk-history subagents", () => {
     ]);
   });
 
-  test("hydrates Claude Agent tool results with the stored subagent transcript id", () => {
-    const history = toClaudeHistoryMessages(
-      [
-        toSessionMessage({
-          type: "assistant",
-          uuid: "assistant-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
-          timestamp: "2026-06-26T11:04:10.000Z",
-          message: {
-            role: "assistant",
-            content: [
-              {
-                type: "tool_use",
-                id: "toolu_agent_1",
-                name: "Agent",
-                input: {
-                  description: "Locate package.json path",
-                  subagent_type: "Explore",
-                  prompt: "Locate package.json",
+  test.each(["Agent", "Task"])(
+    "hydrates Claude %s tool results with the stored subagent transcript id",
+    (name) => {
+      const history = toClaudeHistoryMessages(
+        [
+          toSessionMessage({
+            type: "assistant",
+            uuid: "assistant-1",
+            timestamp: "2026-06-26T11:04:10.000Z",
+            message: {
+              role: "assistant",
+              content: [
+                {
+                  type: "tool_use",
+                  id: "toolu_agent_1",
+                  name,
+                  input: {
+                    description: "Locate package.json path",
+                    subagent_type: "Explore",
+                    prompt: "Locate package.json",
+                  },
                 },
-              },
-            ],
-            stop_reason: "tool_use",
-          },
-        }),
-        toSessionMessage({
-          type: "user",
-          uuid: "agent-result-1",
-          sessionId: "session-1",
-          timestamp: "2026-06-26T11:04:13.000Z",
-          message: {
-            role: "user",
-            content: [
-              {
-                type: "tool_result",
-                tool_use_id: "toolu_agent_1",
-                content: [{ type: "text", text: "Found package.json" }],
-              },
-            ],
-          },
-          toolUseResult: {
-            status: "completed",
-            prompt: "Locate package.json",
+              ],
+              stop_reason: "tool_use",
+            },
+          }),
+          toSessionMessage({
+            type: "user",
+            uuid: "agent-result-1",
+            sessionId: "session-1",
+            timestamp: "2026-06-26T11:04:13.000Z",
+            message: {
+              role: "user",
+              content: [
+                {
+                  type: "tool_result",
+                  tool_use_id: "toolu_agent_1",
+                  content: [{ type: "text", text: "Found package.json" }],
+                },
+              ],
+            },
+            toolUseResult: {
+              status: "completed",
+              prompt: "Locate package.json",
+              agentId: "aef1c17051550cb2b",
+              agentType: "Explore",
+              content: [{ type: "text", text: "Found package.json" }],
+              totalDurationMs: 1200,
+              totalTokens: 42,
+            },
+          }),
+        ],
+        () => "2026-06-26T12:00:00.000Z",
+      );
+
+      const subagentParts = history.flatMap((message) =>
+        message.parts.filter((part) => part.kind === "subagent"),
+      );
+      expect(subagentParts).toEqual([
+        expect.objectContaining({
+          kind: "subagent",
+          messageId: "assistant-1",
+          partId: "claude-subagent:toolu_agent_1",
+          correlationKey: "toolu_agent_1",
+          status: "completed",
+          responsePreview: "Found package.json",
+          agent: "Explore",
+          prompt: "Locate package.json",
+          description: "Locate package.json path",
+          externalSessionId: "session-1::claude-subagent::aef1c17051550cb2b",
+          startedAtMs: Date.parse("2026-06-26T11:04:11.800Z"),
+          endedAtMs: Date.parse("2026-06-26T11:04:13.000Z"),
+          metadata: expect.objectContaining({
             agentId: "aef1c17051550cb2b",
-            agentType: "Explore",
-            content: [{ type: "text", text: "Found package.json" }],
+            sourceToolUseId: "toolu_agent_1",
             totalDurationMs: 1200,
             totalTokens: 42,
-          },
+          }),
         }),
-      ],
-      () => "2026-06-26T12:00:00.000Z",
-    );
-
-    const subagentParts = history.flatMap((message) =>
-      message.parts.filter((part) => part.kind === "subagent"),
-    );
-    expect(subagentParts).toEqual([
-      expect.objectContaining({
-        kind: "subagent",
-        messageId: "assistant-1",
-        partId: "claude-subagent:toolu_agent_1",
-        correlationKey: "toolu_agent_1",
-        status: "completed",
-        responsePreview: "Found package.json",
-        agent: "Explore",
-        prompt: "Locate package.json",
-        description: "Locate package.json path",
-        externalSessionId: "session-1::claude-subagent::aef1c17051550cb2b",
-        startedAtMs: Date.parse("2026-06-26T11:04:11.800Z"),
-        endedAtMs: Date.parse("2026-06-26T11:04:13.000Z"),
-        metadata: expect.objectContaining({
-          agentId: "aef1c17051550cb2b",
-          sourceToolUseId: "toolu_agent_1",
-          totalDurationMs: 1200,
-          totalTokens: 42,
-        }),
-      }),
-    ]);
-  });
+      ]);
+    },
+  );
 
   test.each(["Agent", "Task"])(
     "completes a hydrated background %s from the SDK task notification",
@@ -564,8 +545,6 @@ describe("claude-agent-sdk-history subagents", () => {
           toSessionMessage({
             type: "assistant",
             uuid: "assistant-1",
-            session_id: "session-1",
-            parent_tool_use_id: null,
             timestamp: "2026-06-26T11:04:10.000Z",
             message: {
               role: "assistant",
@@ -588,7 +567,6 @@ describe("claude-agent-sdk-history subagents", () => {
           toSessionMessage({
             type: "user",
             uuid: "agent-launch-1",
-            session_id: "session-1",
             timestamp: "2026-06-26T11:04:11.000Z",
             message: {
               role: "user",
@@ -608,7 +586,6 @@ describe("claude-agent-sdk-history subagents", () => {
           toSessionMessage({
             type: "user",
             uuid: "00000000-0000-4000-8000-000000000001",
-            session_id: "session-1",
             timestamp: "2026-06-26T11:04:12.000Z",
             message: {
               role: "user",
@@ -641,8 +618,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-agent",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:04:10.000Z",
           message: {
             role: "assistant",
@@ -665,7 +640,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "user",
           uuid: "agent-launch-1",
-          session_id: "session-1",
           timestamp: "2026-06-26T11:04:11.000Z",
           message: {
             role: "user",
@@ -685,7 +659,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "user",
           uuid: "agent-end-1",
-          session_id: "session-1",
           timestamp: "2026-06-26T11:04:30.000Z",
           message: {
             role: "user",
@@ -699,8 +672,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-send",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:05:10.000Z",
           message: {
             role: "assistant",
@@ -721,7 +692,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "user",
           uuid: "send-result-1",
-          session_id: "session-1",
           timestamp: "2026-06-26T11:05:11.000Z",
           message: {
             role: "user",
@@ -738,7 +708,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "user",
           uuid: "00000000-0000-4000-8000-000000000002",
-          session_id: "session-1",
           timestamp: "2026-06-26T11:05:12.000Z",
           message: {
             role: "user",
@@ -786,8 +755,6 @@ describe("claude-agent-sdk-history subagents", () => {
     toSessionMessage({
       type: "assistant",
       uuid: "assistant-agent",
-      session_id: "session-1",
-      parent_tool_use_id: null,
       timestamp: "2026-06-26T11:04:10.000Z",
       message: {
         role: "assistant",
@@ -805,7 +772,6 @@ describe("claude-agent-sdk-history subagents", () => {
     toSessionMessage({
       type: "user",
       uuid: "agent-launch-1",
-      session_id: "session-1",
       timestamp: "2026-06-26T11:04:11.000Z",
       message: {
         role: "user",
@@ -838,7 +804,6 @@ describe("claude-agent-sdk-history subagents", () => {
     toSessionMessage({
       type: "user",
       uuid: `delivered-${timestamp}`,
-      session_id: "session-1",
       timestamp,
       message: { role: "user", content },
     });
@@ -910,8 +875,6 @@ describe("claude-agent-sdk-history subagents", () => {
             toSessionMessage({
               type: "assistant",
               uuid: `assistant-${index + 1}`,
-              session_id: "session-1",
-              parent_tool_use_id: null,
               timestamp: `2026-06-26T11:04:1${index}.000Z`,
               message: {
                 role: "assistant",
@@ -932,7 +895,6 @@ describe("claude-agent-sdk-history subagents", () => {
             toSessionMessage({
               type: "user",
               uuid: `agent-launch-${index + 1}`,
-              session_id: "session-1",
               timestamp: `2026-06-26T11:04:2${index}.000Z`,
               message: {
                 role: "user",
@@ -944,7 +906,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "user",
           uuid: "00000000-0000-4000-8000-000000000003",
-          session_id: "session-1",
           timestamp: "2026-06-26T11:04:30.000Z",
           message: {
             role: "user",
@@ -984,7 +945,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-1",
-          session_id: "session-1",
           parent_tool_use_id: "root-agent-tool",
           timestamp: "2026-06-26T11:04:10.000Z",
           message: {
@@ -1007,7 +967,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "user",
           uuid: "agent-result-1",
-          session_id: "session-1",
           parent_tool_use_id: "root-agent-tool",
           timestamp: "2026-06-26T11:04:11.000Z",
           message: {
@@ -1059,8 +1018,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:04:10.000Z",
           message: {
             role: "assistant",
@@ -1083,7 +1040,6 @@ describe("claude-agent-sdk-history subagents", () => {
         toSessionMessage({
           type: "user",
           uuid: "agent-launch-1",
-          session_id: "session-1",
           timestamp: "2026-06-26T11:04:11.000Z",
           message: {
             role: "user",
@@ -1127,82 +1083,12 @@ output_file: /tmp/child-agent.output`,
     });
   });
 
-  test("anchors legacy Claude Task results to the selected subagent transcript", () => {
-    const parentExternalSessionId = "session-1::claude-subagent::parent-agent";
-    const history = toClaudeHistoryMessages(
-      [
-        toSessionMessage({
-          type: "assistant",
-          uuid: "assistant-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
-          timestamp: "2026-06-26T11:04:10.000Z",
-          message: {
-            role: "assistant",
-            content: [
-              {
-                type: "tool_use",
-                id: "toolu_agent_1",
-                name: "Task",
-                input: {
-                  description: "Inspect nested behavior",
-                  subagent_type: "Explore",
-                  prompt: "Inspect nested behavior",
-                },
-              },
-            ],
-            stop_reason: "tool_use",
-          },
-        }),
-        toSessionMessage({
-          type: "user",
-          uuid: "agent-result-1",
-          session_id: "session-1",
-          timestamp: "2026-06-26T11:04:13.000Z",
-          message: {
-            role: "user",
-            content: [
-              {
-                type: "tool_result",
-                tool_use_id: "toolu_agent_1",
-                content: [{ type: "text", text: "Nested inspection complete" }],
-              },
-            ],
-          },
-          toolUseResult: {
-            status: "completed",
-            prompt: "Inspect nested behavior",
-            agentId: "child-agent",
-            agentType: "Explore",
-            content: [{ type: "text", text: "Nested inspection complete" }],
-          },
-        }),
-      ],
-      () => "2026-06-26T12:00:00.000Z",
-      [],
-      {
-        includeNestedEntries: true,
-        transcriptExternalSessionId: parentExternalSessionId,
-      },
-    );
-
-    expect(
-      history.flatMap((message) => message.parts).find((part) => part.kind === "subagent"),
-    ).toMatchObject({
-      kind: "subagent",
-      externalSessionId: `${parentExternalSessionId}::claude-subagent::child-agent`,
-      responsePreview: "Nested inspection complete",
-    });
-  });
-
   test("hydrates failed Claude Agent tool results with visible error reasons", () => {
     const history = toClaudeHistoryMessages(
       [
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:04:10.000Z",
           message: {
             role: "assistant",
@@ -1248,8 +1134,6 @@ output_file: /tmp/child-agent.output`,
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-2",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:04:14.000Z",
           message: {
             role: "assistant",
@@ -1318,8 +1202,6 @@ output_file: /tmp/child-agent.output`,
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-async",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:14:10.000Z",
           message: {
             role: "assistant",
@@ -1402,8 +1284,6 @@ output_file: /tmp/child-agent.output`,
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-agent",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:14:10.000Z",
           message: {
             role: "assistant",
@@ -1446,8 +1326,6 @@ output_file: /tmp/child-agent.output`,
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-stop",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:14:12.000Z",
           message: {
             role: "assistant",
