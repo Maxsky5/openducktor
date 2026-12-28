@@ -1,5 +1,5 @@
 import { createSqliteRuntimeProfileSessions } from "../../host/src/adapters/sqlite/sqlite-runtime-profile-sessions";
-import { writeFile, stat } from "node:fs/promises";
+import { mkdir, writeFile, stat } from "node:fs/promises";
 import { createSqliteRunnerStoreManager } from "../../host/src/adapters/sqlite/runner-store/sqlite-runner-store-manager";
 import { createSqliteJournalStore } from "../../host/src/adapters/sqlite/runner-store/sqlite-journal-store";
 import { createSqliteHostDatabaseManager } from "../../host/src/adapters/sqlite/sqlite-task-repository-context";
@@ -510,6 +510,50 @@ test("usage lists each runner's own sources and discards a reply after disconnec
   expect(result.contributors).toEqual([a.runnerId]);
   expect(result.missing).toMatchObject([{ runnerId: b.runnerId }]);
   expect(result.incomplete).toBe(true);
+}, 10000);
+
+// Both runners start their index workers and parse a real Codex rollout.
+test("All time starts at the first request in the history of either runner", async () => {
+  const { root, server, connect } = await createRunnerFixture();
+  const day = (age: number) => new Date(Date.now() - age * 86_400_000).toISOString();
+  const names = ["alpha", "beta"] as const;
+  const firsts = { alpha: day(20), beta: day(200) };
+  for (const name of names) {
+    const { runnerId } = await connect(name);
+    const timestamp = firsts[name];
+    const usage = { input_tokens: 100, cached_input_tokens: 60, output_tokens: 7 };
+    const payloads = [
+      [
+        "session_meta",
+        { id: name, cwd: "/repo", model_provider: "openai", cli_version: "0.160.0" },
+      ],
+      ["turn_context", { turn_id: "turn", model: "gpt-6.1-sol", cwd: "/repo" }],
+      ["token_usage_record", { thread_id: name, session_id: name, response_id: name, usage }],
+    ];
+    const sessions = join(root, name, ".codex", "sessions");
+    await mkdir(sessions, { recursive: true });
+    await writeFile(
+      join(sessions, `rollout-${name}.jsonl`),
+      payloads
+        .map(([type, payload]) => JSON.stringify({ timestamp, type, payload }) + "\n")
+        .join(""),
+    );
+    const executablePath = join(root, name, "codex");
+    const profile = { id: "codex", name, enabled: true, executablePath };
+    await run(
+      server.dispatch("workspace_save_settings_snapshot", {
+        targetRunnerId: runnerId,
+        snapshot: { global: { runtimeProfiles: { update: [profile] } } },
+      }),
+    );
+  }
+  const { report, missing } = await run(
+    server.dispatch("usage_report_read", { range: { kind: "all_time" }, runtime: null }),
+  );
+  expect(missing).toEqual([]);
+  expect(report?.range.start).toBe(new Date(firsts.beta).toLocaleDateString("sv-SE"));
+  expect(report?.granularity).toBe("week");
+  expect(report?.totals).toMatchObject({ sessions: 2, tokens: { processed: 214 }, complete: true });
 }, 10000);
 
 test("a link loss during the catalog read leaves other checkouts available", async () => {

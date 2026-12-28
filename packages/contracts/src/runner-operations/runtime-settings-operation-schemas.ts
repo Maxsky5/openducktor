@@ -66,9 +66,13 @@ export const USAGE_OPERATIONS = {
   },
   "usage.read": {
     input: usageReportReadInputSchema.extend({
-      range: usageReportSchema.shape.range,
+      /** A null start selects all time. The runner then starts at its earliest activity. */
+      range: usageReportSchema.shape.range.extend({
+        start: usageReportSchema.shape.range.shape.start.nullable(),
+      }),
       timeZone: z.string().min(1),
-      granularity: usageGranularitySchema,
+      /** The granularity of the range. A range without a start has none. */
+      granularity: usageGranularitySchema.optional(),
       excludeSourceIds: z.array(usageSourceSchema.shape.id).optional(),
     }),
     result: usageReportSchema,

@@ -6,6 +6,7 @@ import type { HostConnection } from "./host-connection";
 import { workspaceQueryKeys } from "../queries/workspace-keys";
 import { writeAgentModelFavoritesToQueries } from "../queries/workspace";
 import { runnerQueryKeys } from "../queries/runner-keys";
+import { refreshReconnectedUsage } from "../queries/usage";
 
 export const newerRunnerList = (current: RunnersListResult | undefined, next: RunnersListResult) =>
   current && current.hostInstanceId === next.hostInstanceId && current.revision >= next.revision
@@ -48,6 +49,7 @@ export const createRunnerChanges = (host: HostConnection, client: QueryClient) =
         }
       }
       client.setQueryData(runnerQueryKeys.list, next);
+      refreshReconnectedUsage(client, next);
       const missed =
         previous &&
         (previous.hostInstanceId !== next.hostInstanceId || next.revision > previous.revision + 1);
@@ -77,7 +79,11 @@ export const createRunnerChanges = (host: HostConnection, client: QueryClient) =
       });
       await subscribed;
       if (disposed) throw new Error("The runner subscription has closed.");
-      return host.client.runnersList();
+      const next = await host.client.runnersList();
+      // A read after a lost event stream can be the only sign of the reconnected runner.
+      const previous = client.getQueryData<RunnersListResult>(runnerQueryKeys.list);
+      refreshReconnectedUsage(client, newerRunnerList(previous, next));
+      return next;
     },
     dispose: () => {
       disposed = true;

@@ -1,7 +1,9 @@
 import {
   TEST_RUNNER_ID,
   seedTestRunner,
+  testRunnersList,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
 import { jest, mock } from "bun:test";
 import {
   type AgentRuntimes,
@@ -16,7 +18,10 @@ import {
 } from "@openducktor/contracts";
 import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { AppRuntimeProvider } from "@openducktor/frontend-core/app-state/providers/app-runtime-provider";
-import type { UsageProgressListener } from "@openducktor/frontend-core/connection/host-connection";
+import type {
+  RunnerChangeListener,
+  UsageProgressListener,
+} from "@openducktor/frontend-core/connection/host-connection";
 import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import {
   createTestClientConnection,
@@ -104,6 +109,9 @@ export const emptyFigure = (): UsageFigure =>
 /** Holds the progress listener of the page, so a test can send progress events. */
 export type ProgressChannel = { listener: UsageProgressListener | null };
 
+/** Holds the runner listener of the connection, so a test can send registry events. */
+type RunnerEventChannel = { listener: RunnerChangeListener | null };
+
 const withCoverage =
   (
     read: (input: UsageReportReadInput) => Promise<UsageReport>,
@@ -113,7 +121,7 @@ const withCoverage =
     report: await read(input),
     incomplete: missing.length > 0,
     contributors: [TEST_RUNNER_ID],
-    missing,
+    missing: [...missing],
   });
 
 export const renderPage = (
@@ -123,8 +131,24 @@ export const renderPage = (
   missing: AggregateUsageReport["missing"] = [],
 ) => {
   const read = mock(usageReportRead);
+  const runnerEvents: RunnerEventChannel = { listener: null };
+  const list = testRunnersList();
+  for (const { runnerId, displayName, status } of missing)
+    list.runners.push({ ...list.runners[0]!, kind: "remote", runnerId, displayName, status });
   const host = createTestHostConnection({
-    client: { usageReportRead: withCoverage(read, missing) },
+    subscribeRunnerChanges: async (listener) => {
+      runnerEvents.listener = listener;
+      return () => {
+        runnerEvents.listener = null;
+      };
+    },
+    client: {
+      runnersList: async () => list,
+      usageReportRead: withCoverage(read, missing),
+      usageSourcesList: async () => [
+        { id: "claude", runtimeKind: "claude", runtimeProfileNames: ["Claude"] },
+      ],
+    },
     subscribeUsageProgress: async (listener) => {
       progress.listener = listener;
       return () => {
@@ -133,7 +157,7 @@ export const renderPage = (
     },
   });
   const connection = createTestClientConnection({ host });
-  seedTestRunner(connection.queryClient);
+  connection.queryClient.setQueryData(runnerQueryKeys.list, list);
   const renderTree = (runtimes: AgentRuntimes) => (
     <QueryProvider connection={connection}>
       <RuntimeDefinitionsContext.Provider
@@ -148,6 +172,8 @@ export const renderPage = (
   const rendered = render(renderTree(agentRuntimes));
   return {
     read,
+    connection,
+    runnerEvents,
     queryClient: connection.queryClient,
     rerenderWithRuntimes: (nextRuntimes: AgentRuntimes) =>
       rendered.rerender(renderTree(nextRuntimes)),

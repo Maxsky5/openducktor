@@ -5,7 +5,9 @@ import {
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, jest, mock, test } from "bun:test";
 import {
+  type AggregateUsageReport,
   defaultRuntimeProfileFromSetting,
+  type RunnersListResult,
   type UsageReport,
   type UsageReportReadInput,
 } from "@openducktor/contracts";
@@ -51,34 +53,125 @@ describe("UsagePage", () => {
   });
 
   test.each([
-    { change: "the server restarts", hostInstanceId: "next-host", revision: 0 },
-    { change: "the same runner reconnects", hostInstanceId: "host", revision: 2 },
-  ])(
-    "replaces a report read during recovery when $change",
-    async ({ hostInstanceId, revision }) => {
-      jest.useFakeTimers();
-      try {
-        let sessions = 4;
-        const { queryClient } = renderPage(async () => report({ totals: figure({ sessions }) }));
-        await flushQueryResult();
-        advanceClock(SKELETON_MIN_MS);
-        expect(screen.getByText("4 sessions · $12.50")).toBeTruthy();
-        sessions = 7;
-        // React can receive the final online list without rendering the intermediate offline state.
-        queryClient.setQueryData(runnerQueryKeys.list, {
-          ...testRunnersList(),
-          hostInstanceId,
-          revision,
+    { change: "the server restarts", hostInstanceId: "next-host", instanceId: "test-runner" },
+    { change: "the runner restarts", hostInstanceId: "host", instanceId: "next-runner" },
+  ])("reads the report again when $change", async ({ hostInstanceId, instanceId }) => {
+    jest.useFakeTimers();
+    try {
+      let sessions = 4;
+      const { queryClient } = renderPage(async () => report({ totals: figure({ sessions }) }));
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+      expect(screen.getByText("4 sessions · $12.50")).toBeTruthy();
+      sessions = 7;
+      // React can receive the final online list without rendering the intermediate offline state.
+      const list = testRunnersList();
+      list.runners[0]!.instanceId = instanceId;
+      queryClient.setQueryData(runnerQueryKeys.list, { ...list, hostInstanceId, revision: 2 });
+      advanceClock(1);
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+      expect(screen.getByText("7 sessions · $12.50")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("keeps the report on a registry change that cannot affect it", async () => {
+    jest.useFakeTimers();
+    try {
+      const { queryClient, read } = renderPage(async () => report());
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+      // A new registration token gives the list a new revision.
+      queryClient.setQueryData(runnerQueryKeys.list, { ...testRunnersList(), revision: 1 });
+      await flushQueryResult();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("4 sessions · $12.50")).toBeTruthy();
+      expect(screen.queryByText(/^Usage from/)).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("reads the report again when an offline runner joins the registry", async () => {
+    jest.useFakeTimers();
+    try {
+      const { queryClient, read } = renderPage(async () => report());
+      await flushQueryResult();
+      const list = testRunnersList();
+      const studio = { ...list.runners[0]!, kind: "remote" as const, displayName: "Studio" };
+      list.runners.push({
+        ...studio,
+        runnerId: crypto.randomUUID(),
+        status: "offline",
+        instanceId: null,
+      });
+      queryClient.setQueryData(runnerQueryKeys.list, { ...list, revision: 1 });
+      await flushQueryResult();
+      await flushQueryResult();
+      await flushQueryResult();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Usage from This computer")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test.each([
+    { change: "only the final online list arrives", skipped: false },
+    { change: "one render joins the offline and online lists", skipped: true },
+  ])("reads an incomplete report once more when $change", async ({ skipped }) => {
+    jest.useFakeTimers();
+    try {
+      const runnerId = crypto.randomUUID();
+      const missing: AggregateUsageReport["missing"] = [
+        { runnerId, displayName: "Studio", status: "offline", message: "Runner offline" },
+      ];
+      const { read, connection, runnerEvents } = renderPage(
+        async () => report(),
+        { listener: null },
+        configuredRuntimes(),
+        missing,
+      );
+      const { queryClient } = connection;
+      // The client never sees the offline state: its list shows Studio online all the time.
+      const seeded = queryClient.getQueryData<RunnersListResult>(runnerQueryKeys.list)!;
+      const list = {
+        ...seeded,
+        revision: 1,
+        runners: seeded.runners.map((row) => ({ ...row, status: "online" as const })),
+      };
+      queryClient.setQueryData(runnerQueryKeys.list, list);
+      await act(() => connection.runnerChanges.list());
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(SKELETON_MIN_MS);
+      expect(screen.getByText(/^Studio is offline/)).toBeTruthy();
+      expect(read).toHaveBeenCalledTimes(1);
+
+      const send = (revision: number, runners: RunnersListResult["runners"] = list.runners) =>
+        runnerEvents.listener?.({
+          channel: "openducktor://runners-changed",
+          payload: { ...list, runners, revision, bindingsChanged: false },
         });
-        advanceClock(1);
-        await flushQueryResult();
-        advanceClock(SKELETON_MIN_MS);
-        expect(screen.getByText("7 sessions · $12.50")).toBeTruthy();
-      } finally {
-        jest.useRealTimers();
-      }
-    },
-  );
+      missing.length = 0;
+      await act(async () => {
+        if (skipped) await send(2, seeded.runners);
+        await send(skipped ? 3 : 4);
+      });
+      await flushQueryResult();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(read.mock.calls[1]?.[0]).toMatchObject({ refresh: true });
+      expect(screen.queryByText(/^Studio is offline/)).toBeNull();
+
+      await act(async () => send(5));
+      await flushQueryResult();
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   test("names contributors and explains which offline runner is missing from the totals", async () => {
     jest.useFakeTimers();
@@ -91,6 +184,8 @@ describe("UsagePage", () => {
           message: "Runner Studio is offline. Reconnect the runner and try again.",
         },
       ]);
+      // The usage sources of the online runner load before the report.
+      await flushQueryResult();
       await flushQueryResult();
       advanceClock(SKELETON_MIN_MS);
       expect(screen.getByText("Incomplete usage from This computer")).toBeTruthy();

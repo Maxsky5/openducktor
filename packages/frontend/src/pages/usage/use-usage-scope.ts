@@ -43,25 +43,33 @@ function reportScope(
   inventory: readonly (readonly UsageSource[])[] | undefined,
   configured?: RuntimeKind[],
 ) {
-  const online = registry?.runners.filter((row) => row.status === "online") ?? [];
+  const registered = registry?.runners.filter((row) => row.status !== "revoked") ?? [];
+  const online = registered.filter((row) => row.status === "online");
+  const showRunner = registered.length > 1;
   const sources = inventory?.flatMap((items, index) => {
     const runner = online[index]!;
     return items.map((source) => ({
       ...source,
       id: runner.runnerId + ":" + source.id,
-      runtimeProfileNames:
-        online.length > 1
-          ? source.runtimeProfileNames.map((name) => runner.displayName + " · " + name)
-          : source.runtimeProfileNames,
+      runtimeProfileNames: showRunner
+        ? source.runtimeProfileNames.map((name) => runner.displayName + " · " + name)
+        : source.runtimeProfileNames,
     }));
   });
   const kinds = new Set(sources?.map((row) => row.runtimeKind));
   return {
+    showRunner,
     runtimes: configured ?? USAGE_RUNTIMES.filter((kind) => kinds.has(kind)),
     sources,
     key: JSON.stringify([
       registry?.hostInstanceId,
-      registry?.revision,
+      // Every registry change has a new revision. Only these fields can change the report.
+      registered.map((row) => [
+        row.runnerId,
+        row.status === "online" ? row.instanceId : null,
+        row.reason,
+        showRunner && row.displayName,
+      ]),
       usageSourcesScopeKey(sources),
     ]),
   };

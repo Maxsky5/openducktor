@@ -1,21 +1,26 @@
 import { runnersForDisplay } from "@openducktor/core";
 import { currentRunnerResult } from "../runners/observe-online-runner";
 import {
-  USAGE_FIRST_DATE,
+  jsonValuesEqual,
   type AggregateUsageReport,
   type UsageReportReadInput,
   type UsageReport,
   type RunnerSummary,
 } from "@openducktor/contracts";
-import { RUNNER_USAGE_WINDOW, RUNNER_USAGE_HISTORIES } from "@openducktor/contracts/runner-link";
+import {
+  RUNNER_USAGE_ALL_TIME,
+  RUNNER_USAGE_HISTORIES,
+  RUNNER_USAGE_WINDOW,
+} from "@openducktor/contracts/runner-link";
 import { Clock, Effect, Result } from "effect";
 import { aggregateUsage } from "../../domain/usage/aggregate-usage";
 import {
   createUsageCalendar,
   usageReadRange,
-  usageGranularity,
-  usagePeriods,
+  usageReportPeriods,
+  type UsageDate,
 } from "../../domain/usage/usage-calendar";
+import { USAGE_RUNTIME_NAMES } from "../../domain/usage/usage-report";
 import { HostValidationError, errorMessage } from "../../effect/host-errors";
 import type { RunnerConnection, RunnerRegistryPort } from "../../ports/runner-registry-port";
 
@@ -25,55 +30,75 @@ export const readServerUsage = (registry: RunnerRegistryPort, input: UsageReport
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const today = createUsageCalendar(timeZone).dateOf(yield* Clock.currentTimeMillis);
     const { start, end } = usageReadRange(input.range, today);
-    const range = { start: start ?? USAGE_FIRST_DATE, end };
-    const granularity = usageGranularity(range.start, end);
-    const periods = usagePeriods(range.start, end, granularity);
     const { runners } = runnersForDisplay(yield* registry.list());
-    const eligible = runners.filter(
-      (row) =>
-        row.status !== "revoked" &&
-        (!input.usageSourceId || input.usageSourceId.startsWith(row.runnerId + ":")),
+    const registered = runners.filter((row) => row.status !== "revoked");
+    const eligible = registered.filter(
+      (row) => !input.usageSourceId || input.usageSourceId.startsWith(row.runnerId + ":"),
     );
     if (input.usageSourceId && !eligible.length)
       return yield* new HostValidationError({
         field: "usageSourceId",
         message: "Select a usage source on a registered runner.",
       });
-    const targets = yield* usageTargets(registry, eligible, input.runtime);
-    const read = ({ connection, excludeSourceIds }: UsageTarget) =>
+    const targets = yield* usageTargets(
+      registry,
+      eligible,
+      input.runtime,
+      start === null ? RUNNER_USAGE_ALL_TIME : RUNNER_USAGE_WINDOW,
+    );
+    /** With a null `from`, the runner starts at its earliest activity. */
+    const read = (target: UsageTarget, from: UsageDate | null, refresh?: boolean) =>
       Effect.gen(function* () {
+        const { connection, excludeSourceIds } = target;
         const { runnerId } = connection.authority;
         const report = yield* connection.link.runner
           .invoke("usage.read", {
-            ...input,
-            ...(excludeSourceIds.length > 0 && { excludeSourceIds }),
-            range,
-            timeZone,
-            granularity,
+            runtime: input.runtime,
             usageSourceId: input.usageSourceId?.slice(runnerId.length + 1),
+            refresh,
+            ...(excludeSourceIds.length > 0 && { excludeSourceIds }),
+            range: { start: from, end },
+            timeZone,
+            ...(from !== null && { granularity: periodsFrom(from, end).granularity }),
           })
           .pipe(currentRunnerResult(registry, connection, "read"));
+        const { range, granularity } = report;
+        const periods = report.periods.map((period) => ({ start: period.start, end: period.end }));
         if (
           report.timeZone !== timeZone ||
-          report.granularity !== granularity ||
-          report.range.start !== range.start ||
-          report.range.end !== end ||
-          periods.length !== report.periods.length ||
-          periods.some(
-            (period, index) =>
-              period.start !== report.periods[index]?.start ||
-              period.end !== report.periods[index]?.end,
-          )
+          !jsonValuesEqual({ range, granularity, periods }, periodsFrom(from ?? range.start, end))
         )
           return yield* new HostValidationError({
             field: "range",
             message: "The runner returned a different usage period. Update the runner.",
           });
-        return report;
+        return { target, report };
       });
-    const results = yield* Effect.forEach(
+    const reads = yield* Effect.forEach(
       targets,
-      (target) => Effect.fromResult(target).pipe(Effect.flatMap(read), Effect.result),
+      (target) =>
+        Effect.fromResult(target).pipe(
+          Effect.flatMap((ready) => read(ready, start, input.refresh)),
+          Effect.result,
+        ),
+      { concurrency: 4 },
+    );
+    // All time starts at the earliest activity of all runners. A runner that started later reads
+    // again from that date. It checked its sources a moment ago, so it answers from its index.
+    const first = reads
+      .flatMap((row) => (Result.isSuccess(row) ? [row.success.report.range.start] : []))
+      .sort()[0];
+    const results = yield* Effect.forEach(
+      reads,
+      (row) =>
+        Effect.fromResult(row).pipe(
+          Effect.flatMap(({ target, report }) =>
+            first === undefined || report.range.start === first
+              ? Effect.succeed(report)
+              : Effect.map(read(target, first), (aligned) => aligned.report),
+          ),
+          Effect.result,
+        ),
       { concurrency: 4 },
     );
     const missing: AggregateUsageReport["missing"] = [];
@@ -89,8 +114,21 @@ export const readServerUsage = (registry: RunnerRegistryPort, input: UsageReport
           message: errorMessage(result.failure),
         });
     }
-    return aggregateUsage(contributors, missing);
+    const unknownRuntime =
+      contributors.length > 0 &&
+      missing.length === 0 &&
+      contributors.every(({ report }) => report.coverage.length === 0);
+    if (input.runtime && unknownRuntime)
+      return yield* new HostValidationError({
+        field: "runtime",
+        message: `${USAGE_RUNTIME_NAMES[input.runtime]} is disabled or not configured. Enable and configure it in Settings, or select another runtime.`,
+      });
+    return aggregateUsage(contributors, missing, registered.length > 1);
   });
+
+/** The dates, granularity, and periods that each contributing report must have. */
+const periodsFrom = (start: UsageDate, end: UsageDate) =>
+  usageReportPeriods({ start, end }, {}, []);
 
 type UsageTarget = {
   connection: RunnerConnection;
@@ -102,6 +140,7 @@ const usageTargets = (
   registry: RunnerRegistryPort,
   eligible: RunnerSummary[],
   runtime: UsageReportReadInput["runtime"],
+  capability: string,
 ) =>
   Effect.gen(function* () {
     const compare = eligible.filter((row) => row.status === "online").length > 1;
@@ -110,7 +149,7 @@ const usageTargets = (
       ({ runnerId }) =>
         Effect.result(
           Effect.gen(function* () {
-            const connection = yield* registry.resolve({ runnerId }, RUNNER_USAGE_WINDOW);
+            const connection = yield* registry.resolve({ runnerId }, capability);
             const histories =
               compare && connection.capabilities.includes(RUNNER_USAGE_HISTORIES)
                 ? yield* connection.link.runner

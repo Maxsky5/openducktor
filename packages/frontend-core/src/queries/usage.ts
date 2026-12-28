@@ -1,10 +1,13 @@
 import {
+  type AggregateUsageReport,
   knownRuntimeKindValues,
+  type RunnersListResult,
   type RuntimeKind,
   type UsageReportReadInput,
 } from "@openducktor/contracts";
 import { hashKey, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
+import { runnerQueryKeys } from "./runner-keys";
 import { SETTINGS_SNAPSHOT_STALE_TIME_MS, workspaceQueryKeys } from "./workspace-keys";
 
 /** Profile changes invalidate the runner's sources with its settings. */
@@ -35,10 +38,8 @@ const canonicalUsageRuntimes = (enabledRuntimes: readonly RuntimeKind[]): Runtim
   return knownRuntimeKindValues.filter((runtime) => enabled.has(runtime));
 };
 
-export type UsageReportSelection = UsageReportReadInput;
-
 const usageReportQueryKey = (
-  input: UsageReportSelection,
+  input: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[],
   sourceScopeKey = "",
 ) =>
@@ -67,7 +68,7 @@ export const sameUsageReportRuntimes = (
 /** Marks the next read of this selection and enabled runtime set as an explicit refresh. */
 export const markUsageReportRefresh = (
   queryClient: QueryClient,
-  input: UsageReportSelection,
+  input: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[],
   sourceScopeKey = "",
 ): void => {
@@ -83,8 +84,34 @@ export const clearPendingUsageRefresh = (queryClient: QueryClient): void => {
   pendingRefreshKeys.delete(queryClient);
 };
 
+/** The runners that the report calls unavailable and the list shows online. */
+const reconnectedRunners = (report: AggregateUsageReport | undefined, list: RunnersListResult) =>
+  list.runners.filter(
+    ({ runnerId, status }) =>
+      status === "online" &&
+      report?.missing.some((row) => row.runnerId === runnerId && row.status !== "online"),
+  );
+
+/**
+ * Reads a report again when it missed a runner that is online now. The scope in the report key
+ * names the online runner instances. Without this instance, the page moves to a new key and reads.
+ */
+export const refreshReconnectedUsage = (client: QueryClient, list: RunnersListResult): void => {
+  void client.invalidateQueries(
+    {
+      queryKey: [USAGE_REPORT_KEY],
+      predicate: ({ queryKey }) =>
+        reconnectedRunners(client.getQueryData<AggregateUsageReport>(queryKey), list).some(
+          ({ instanceId }) => instanceId !== null && String(queryKey[5]).includes(instanceId),
+        ),
+    },
+    // An event and a list read can report the same reconnect.
+    { cancelRefetch: false },
+  );
+};
+
 export const usageReportQueryOptions = (
-  input: UsageReportSelection,
+  input: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[] = [],
   sourceScopeKey = "",
 ) =>
@@ -97,10 +124,17 @@ export const usageReportQueryOptions = (
       const keyHash = hashKey(queryKey);
       const forced = pendingRefreshKeys.get(client)?.keyHash === keyHash;
       const shouldRefresh = client.getQueryData(queryKey) !== undefined || forced;
-      const result = await connectionHost(client).usageReportRead(
+      const host = connectionHost(client);
+      const readRunners = () => client.getQueryData<RunnersListResult>(runnerQueryKeys.list);
+      const before = readRunners();
+      let result = await host.usageReportRead(
         shouldRefresh ? { ...input, refresh: true } : input,
         signal,
       );
+      // A list that arrived during the read found no report to invalidate.
+      const runners = readRunners();
+      if (runners && runners !== before && reconnectedRunners(result, runners).length > 0)
+        result = await host.usageReportRead({ ...input, refresh: true }, signal);
       if (forced && pendingRefreshKeys.get(client)?.keyHash === keyHash) {
         pendingRefreshKeys.delete(client);
       }

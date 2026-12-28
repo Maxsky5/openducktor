@@ -12,10 +12,10 @@ type Owner = Pick<RunnerSummary, "runnerId" | "displayName">;
 type Contribution = { owner: Owner; report: UsageReport };
 const qualified = (owner: Owner, id: string) => owner.runnerId + ":" + id;
 const labeled = (owner: Owner, label: string) => owner.displayName + " · " + label;
-const qualifySource = (owner: Owner, source: UsageSource): UsageSource => ({
+const qualifySource = (owner: Owner, source: UsageSource, label: typeof labeled): UsageSource => ({
   ...source,
   id: qualified(owner, source.id),
-  runtimeProfileNames: source.runtimeProfileNames.map((name) => labeled(owner, name)),
+  runtimeProfileNames: source.runtimeProfileNames.map((name) => label(owner, name)),
 });
 export const qualifyUsageProgress = (
   runnerId: string,
@@ -62,7 +62,10 @@ const combine = <A extends { figure: UsageFigure }>(
 export const aggregateUsage = (
   entries: Contribution[],
   missing: AggregateUsageReport["missing"],
+  /** One registered runner needs no name beside its projects and profiles. */
+  showRunner: boolean,
 ): AggregateUsageReport => {
+  const label: typeof labeled = showRunner ? labeled : (_, text) => text;
   const contributors = entries.map(({ owner }) => owner.runnerId);
   const first = entries[0]?.report;
   if (!first) return { report: null, incomplete: true, missing, contributors };
@@ -89,9 +92,12 @@ export const aggregateUsage = (
     }),
   );
   const issues = entries.flatMap(({ owner, report }) =>
-    report.pricing.issue ? [labeled(owner, report.pricing.issue)] : [],
+    report.pricing.issue ? [label(owner, report.pricing.issue)] : [],
   );
-  const dates = reports.map((report) => report.pricing.updatedAt);
+  // A runner without a selected source prices nothing, so it has no rates to name.
+  const dates = reports
+    .filter((report) => report.coverage.length > 0)
+    .map((report) => report.pricing.updatedAt);
   return {
     missing,
     contributors,
@@ -103,7 +109,7 @@ export const aggregateUsage = (
       resultAt: reports.map((report) => report.resultAt).sort()[0]!,
       pricing: {
         source: [...new Set(reports.map((report) => report.pricing.source))].join(", "),
-        updatedAt: dates.includes(null) ? null : dates.sort()[0]!,
+        updatedAt: dates.includes(null) ? null : (dates.sort()[0] ?? null),
         issue: issues.length ? issues.join(" ") : null,
       },
       totals,
@@ -137,11 +143,11 @@ export const aggregateUsage = (
         report.byProject.map((row) => ({
           ...row,
           id: qualified(owner, row.id),
-          label: labeled(owner, row.label),
+          label: label(owner, row.label),
         })),
       ),
       sources: entries.flatMap(({ owner, report }) =>
-        (report.sources ?? []).map((source) => qualifySource(owner, source)),
+        (report.sources ?? []).map((source) => qualifySource(owner, source, label)),
       ),
       bySource: entries.flatMap(({ owner, report }) =>
         (report.bySource ?? []).map((row) => ({ ...row, source: qualified(owner, row.source) })),

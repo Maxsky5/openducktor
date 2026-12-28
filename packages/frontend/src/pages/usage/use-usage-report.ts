@@ -3,6 +3,7 @@ import {
   jsonValuesEqual,
   type RuntimeKind,
   type UsageRangeInput,
+  type UsageReportReadInput,
   type UsageReport,
   type UsageSource,
 } from "@openducktor/contracts";
@@ -15,7 +16,6 @@ import {
   markUsageReportRefresh,
   pruneUsageReportsForRuntimes,
   sameUsageReportRuntimes,
-  type UsageReportSelection,
   usageReportQueryOptions,
 } from "@openducktor/frontend-core/queries/usage";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -40,6 +40,7 @@ export type UsageReportState = {
   selectSource: (nextSourceId: string | null, runtimeKind: RuntimeKind | null) => void;
   /** The result of the selection. A failed read of a new selection has none. */
   report: UsageReport | undefined;
+  /** The runners of the report. It is empty while only one runner exists. */
   contributors: string[];
   incomplete: boolean;
   missing: AggregateUsageReport["missing"];
@@ -102,8 +103,8 @@ const buildReportReadInput = (
   range: UsageRangeInput,
   runtime: RuntimeKind | null,
   usageSourceId: string | null,
-): UsageReportSelection => {
-  const input: UsageReportSelection = { range, runtime };
+): UsageReportReadInput => {
+  const input: UsageReportReadInput = { range, runtime };
   if (usageSourceId !== null) {
     input.usageSourceId = usageSourceId;
   }
@@ -157,18 +158,18 @@ const useUsageRefresh = ({
       try {
         setRefreshingSettings(true);
         setRefreshErrorState(null);
-        const snapshot = (await refreshRuntimeSettings()) ?? null;
+        const next = await refreshRuntimeSettings();
         if (!mountedRef.current || selectionEpochRef.current !== startEpoch) return;
-        const nextRuntimes = snapshot ? snapshot.runtimes : configuredRuntimes;
-        const nextScopeKey = snapshot ? snapshot.key : sourceScopeKey;
-        // When eligibility changes the page
-        // reads the new query key once with refresh: true (preserved across automatic retries).
+        const nextRuntimes = next?.runtimes ?? configuredRuntimes;
+        const nextScopeKey = next?.key ?? sourceScopeKey;
+        // When eligibility changes, the page reads the new query key once with refresh: true
+        // (preserved across automatic retries).
         if (!jsonValuesEqual(configuredRuntimes, nextRuntimes) || nextScopeKey !== sourceScopeKey) {
           const reconciled = reconcileUsageSelection(
             selectedRuntime,
             selectedSource,
             nextRuntimes,
-            snapshot?.sources,
+            next?.sources,
             nextScopeKey === sourceScopeKey ? fallbackSources : EMPTY_SOURCES,
           );
           markUsageReportRefresh(
@@ -250,6 +251,7 @@ export const useUsageReport = (): UsageReportState => {
     sources: hostUsageSources,
     key: sourceScopeKey,
     runners,
+    showRunner,
     filterErrors,
     hasRuntimeSettingsSnapshot,
     isLoadingRuntimeSettings,
@@ -351,10 +353,11 @@ export const useUsageReport = (): UsageReportState => {
     selectRuntime,
     selectSource,
     noResult: aggregate?.report === null,
-    contributors:
-      aggregate?.contributors.map(
-        (id) => runners.find((row) => row.runnerId === id)?.displayName ?? id,
-      ) ?? [],
+    contributors: showRunner
+      ? (aggregate?.contributors.map(
+          (id) => runners.find((row) => row.runnerId === id)?.displayName ?? id,
+        ) ?? [])
+      : [],
     incomplete: aggregate?.incomplete ?? false,
     missing: aggregate?.missing ?? [],
     filterErrors,

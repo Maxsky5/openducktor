@@ -78,7 +78,6 @@ export const createRuntimeSettingsRunnerServices = (
     worktreeBases: machine.worktreeBases,
     runtimeProfileService: tools.runtimeProfiles,
     taskOwnership: createServerTaskReads(link.server),
-    timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
     now: Date.now,
   });
   const runtimeDefinitionsService = createHostRuntimeDefinitionsService();
