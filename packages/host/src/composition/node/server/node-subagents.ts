@@ -56,7 +56,7 @@ export function createNodeSubagents(
     live: AgentSessionLiveControlPort;
     messages: ReturnType<typeof createNodeSessionMessageQueues>;
     settingsConfig: SettingsConfigPort;
-    eventBus: HostEventBusPort | undefined;
+    eventBus: HostEventBusPort;
     onBackgroundFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void>;
   },
 ) {

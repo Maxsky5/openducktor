@@ -1,3 +1,4 @@
+import { createTestLiveStateService } from "../../test-support/live-state-service";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import type { AgentMessageTarget, AgentSessionLiveEnvelope } from "@openducktor/contracts";
@@ -6,15 +7,11 @@ import { HostOperationError, HostResourceError } from "../../effect/host-errors"
 import { AgentSessionResumeError } from "../../ports/agent-session-resume-error";
 import { createSessionOperationOwner } from "./session-operation-owner";
 import { operationPolicyStub } from "./test-support/operation-policy-stub";
-import { sendOutcome } from "./agent-message-send-outcome";
+import { reconcileAcceptedOutcome, sendOutcome } from "./agent-message-send-outcome";
 import {
   AgentSessionAcceptanceUnknownError,
   AgentSessionBusyError,
 } from "../../ports/agent-session-send-error";
-import { createLiveSessionAdapterRegistry } from "../../adapters/agent-sessions/live-session-adapter-registry";
-import { unbatchedPublications } from "../../test-support/live-publication-test-double";
-import { createAgentSessionLiveStateService } from "./agent-session-live-state-service";
-import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 import { runnerFailure } from "../runners/runner-failure";
 
 const target: AgentMessageTarget = {
@@ -67,13 +64,7 @@ describe("session execution ownership", () => {
 
   test("retains a partial publication failure without sending the settled operation again", async () => {
     const events: AgentSessionLiveEnvelope[] = [];
-    const live = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      adapterRegistry: createLiveSessionAdapterRegistry(),
-      runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
-      batchPublications: unbatchedPublications,
-      faultLog: () => Effect.void,
+    const live = createTestLiveStateService({
       publish: (envelope) => {
         events.push(structuredClone(envelope));
         if (envelope.type === "session_operation_updated" && !envelope.observation.pending)
@@ -133,9 +124,9 @@ describe("session execution ownership", () => {
           owner.run(
             target,
             "submission",
-            sendOutcome(
-              owner
-                .run(
+            Effect.gen(function* () {
+              const classified = yield* sendOutcome(
+                owner.run(
                   target,
                   "submission",
                   Effect.gen(function* () {
@@ -148,28 +139,25 @@ describe("session execution ownership", () => {
                     });
                   }),
                   "submission-1",
-                )
-                .pipe(
-                  Effect.tapError(() =>
-                    Effect.sync(() =>
-                      owner.observe({
-                        type: "transcript_event",
-                        event: {
-                          type: "user_message",
-                          sessionRef: target,
-                          externalSessionId: target.externalSessionId,
-                          submissionId: matching ? "submission-1" : "other-submission",
-                          messageId: "message-1",
-                          timestamp: "2026-10-14T00:00:00Z",
-                          message: "hello",
-                          parts: [],
-                          state: "read",
-                        },
-                      }),
-                    ),
-                  ),
                 ),
-            ),
+              );
+              expect(classified.kind).toBe("unknown");
+              owner.observe({
+                type: "transcript_event",
+                event: {
+                  type: "user_message",
+                  sessionRef: target,
+                  externalSessionId: target.externalSessionId,
+                  submissionId: matching ? "submission-1" : "other-submission",
+                  messageId: "message-1",
+                  timestamp: "2026-10-14T00:00:00Z",
+                  message: "hello",
+                  parts: [],
+                  state: "read",
+                },
+              });
+              return reconcileAcceptedOutcome(classified);
+            }),
             "submission-1",
           ),
         );

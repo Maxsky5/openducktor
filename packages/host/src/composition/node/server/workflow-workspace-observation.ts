@@ -41,10 +41,7 @@ export const createWorkflowWorkspaceObservation =
 type TaskSessions = ReturnType<
   typeof import("./node-task-session-services").createNodeTaskSessionServices
 >;
-/**
- * The session operations of the server read the live changes that a runner published. They ran
- * in the background before the runner link too, so the order at the clients stays the same.
- */
+/** The session operations of the server read the live changes that a runner published. */
 export const createWorkflowOperationObserver =
   (
     commands: Pick<TaskSessions["agentSessionCommandService"], "observeOperation">,

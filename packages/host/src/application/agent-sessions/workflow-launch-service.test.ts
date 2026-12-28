@@ -1,3 +1,4 @@
+import { createHostEventBus } from "../../events/host-event-bus";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { expect, test } from "bun:test";
 import { Deferred, Effect, Fiber } from "effect";
@@ -94,7 +95,7 @@ const launchTracked = (
 ) => {
   const tracker = createNodeSessionStartupTracker({
     hostInstanceId: "host",
-    eventBus: undefined,
+    eventBus: createHostEventBus({ report: () => {} }),
     taskWorkflows: overrides.taskWorkflows ?? builtinTaskWorkflows,
     taskReader: h.taskReader,
     settings: {
@@ -107,6 +108,7 @@ const launchTracked = (
         overrides.probeSessionStatus ??
         (() => Effect.succeed({ supported: true, hasLiveSession: false })),
     },
+    resolveSessionProfileId: () => Effect.succeed(null),
   });
   return tracker("agent_session_workflow_launch", request, h.service.launch(request));
 };
@@ -1350,6 +1352,7 @@ test.each(["before", "during"] as const)(
       },
       [h.service],
       () => Effect.void,
+      (_ref, stop) => stop(() => Effect.void),
     );
     await Effect.runPromise(
       Effect.gen(function* () {

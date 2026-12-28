@@ -1,3 +1,4 @@
+import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import { runnerFailure } from "../../../application/runners/runner-failure";
 import {
   createRunnerStoreTestPorts,
@@ -7,7 +8,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { Deferred, Effect, Fiber } from "effect";
 import { createFilesystemAdapter } from "../../filesystem/filesystem-adapter";
 import { createLiveSessionAdapterRegistry } from "../../agent-sessions/live-session-adapter-registry";
-import { createAgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
 import { createDeniedToolPartRecords } from "../../../application/agent-sessions/denied-tool-part-records";
 import { createRuntimeQueryAdapters } from "../../../application/runtimes/runtime-query-adapters";
 import {
@@ -20,8 +20,6 @@ import type { RuntimeSessionImportPort } from "../../../ports/runtime-session-im
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
-import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
-import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
 import { testRunnerLiveDeps } from "../../../test-support/runner-live-deps";
 import { createRunnerSessionToolsTestDouble } from "../../../test-support/runner-machine-test-ports";
 import { createTestRuntimeAdmissionGate } from "../../../test-support/runtime-admission-test-gate";
@@ -56,14 +54,9 @@ const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo", runtimeKind: "cod
 const openRunner = async (machine: Parameters<typeof openRunnerCoreLink>[0] = {}) => {
   const registry = createLiveSessionAdapterRegistry();
   const gate = createTestRuntimeAdmissionGate();
-  const live = createAgentSessionLiveStateService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    batchPublications: unbatchedPublications,
+  const live = createTestLiveStateService({
     runtimeAdmission: gate,
     adapterRegistry: registry,
-    publish: () => {},
-    faultLog: () => Effect.void,
   });
   const resolveSessionProfileId = () => Effect.succeed(null);
   const link = await openRunnerCoreLink(

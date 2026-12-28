@@ -1004,7 +1004,7 @@ export const mainEffect = (): Effect.Effect<
       "electron.dev.resolve-renderer-dev-port",
     );
     const developmentInstanceId = yield* Effect.try({
-      try: () => resolveDevelopmentInstanceId("electron", workspaceRoot),
+      try: () => resolveDevelopmentInstanceId(workspaceRoot),
       catch: (cause) =>
         new ElectronOperationError({
           operation: "electron.dev.resolve-development-instance",

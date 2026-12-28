@@ -10,11 +10,10 @@ import { HostValidationError } from "../effect/host-errors";
 
 export { OPENDUCKTOR_DEV_INSTANCE_ENV } from "@openducktor/contracts";
 
-export type DevelopmentInstanceMode = "browser" | "electron";
 type ResolveCanonicalPath = (workspaceRoot: string) => string;
 
+/** The instance ID of the Electron development host. The web CLI makes a random browser ID. */
 export const resolveDevelopmentInstanceId = (
-  mode: DevelopmentInstanceMode,
   workspaceRoot: string,
   resolveCanonicalPath: ResolveCanonicalPath = realpathSync.native,
 ): DevelopmentInstanceId => {
@@ -30,7 +29,7 @@ export const resolveDevelopmentInstanceId = (
     });
   }
   const pathHash = createHash("sha256").update(canonicalWorkspaceRoot).digest("hex").slice(0, 12);
-  return validateDevelopmentInstanceId(`${mode}-${pathHash}`);
+  return validateDevelopmentInstanceId(`electron-${pathHash}`);
 };
 
 export const validateDevelopmentInstanceId = (

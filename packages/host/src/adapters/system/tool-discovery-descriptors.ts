@@ -4,10 +4,10 @@ import type { ToolDiscoveryId } from "../../ports/tool-discovery-port";
 
 export type ToolDiscoveryPathOptions = {
   applicationsDir?: string;
-  bundledToolBinDirs?: Partial<Record<ToolDiscoveryId, string>>;
+  bundledToolBinDirs?: Partial<Record<ToolDiscoveryId, string>> | undefined;
   homeDir?: string;
   platform?: NodeJS.Platform;
-  providedToolPaths?: Partial<Record<ToolDiscoveryId, string>>;
+  providedToolPaths?: Partial<Record<ToolDiscoveryId, string>> | undefined;
 };
 
 export type ToolDiscoveryContext = {

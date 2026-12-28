@@ -1,5 +1,5 @@
 import { createRuntimeAdmissionGate } from "@openducktor/runtime-orchestration";
-import type { Effect } from "effect";
+import { Effect } from "effect";
 import {
   createServerSettingsConfigReads,
   type RunnerLocalValues,
@@ -9,9 +9,8 @@ import { createClaudeToolCatalogService } from "../../../application/runtimes/cl
 import { createRuntimeAdmissionPort } from "../../../application/runtimes/host-runtime-ports";
 import type { WorktreeGates } from "../../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import type { HostOperationErrorAggregate } from "../../../effect/host-errors";
-import type { MachinePathsPort } from "../../../ports/machine-paths-port";
 import type { ServerLinkPort } from "../../../ports/server-request-port";
-import { createHostRuntimeDefinitionsService } from "../shared/create-host-runtime-definitions-service";
+import { createRuntimeDefinitionsService } from "../../../application/runtimes/runtime-definitions-service";
 import { createCheckoutPathResolver } from "../shared/node-checkout-path";
 import type { NodeRunnerLiveDeps } from "../../../interface/runner-link/runner/live-operation-handlers";
 import type { NodeRunnerLiveInputs } from "../../../adapters/runner-link/runner-side/server-live-inputs";
@@ -20,7 +19,6 @@ import { readModelPreferences } from "../../../application/runtimes/runtime-mode
 import { createRunnerLiveState } from "./runner-live-state";
 import { createRunnerRuntimeComposition } from "./runner-runtime-composition";
 import type { NodeRunnerInput } from "./node-runner-input";
-import { createStopRuntimesStep } from "../../host-lifecycle";
 import type { NodeRunnerRuntimeInputs } from "./runtime-settings-runner-services";
 
 /** The parts of the runner core that its live sessions and runtimes use. */
@@ -31,7 +29,6 @@ type NodeRunnerLiveParts = {
   runtimeInputs: NodeRunnerRuntimeInputs;
   machine: RunnerLocalValues & {
     git: Parameters<typeof createRunnerRuntimeComposition>[0]["git"];
-    paths: MachinePathsPort;
     worktreeBases: Parameters<typeof createRunnerRuntimeComposition>[0]["worktreeBases"];
   };
   /** The MCP host bridge of the runner, which the runtimes connect to the workflow tools. */
@@ -49,7 +46,7 @@ export type NodeRunnerLiveFactory = (parts: NodeRunnerLiveParts) => NodeRunnerLi
 export const createNodeRunnerLive =
   (runner: NodeRunnerInput): NodeRunnerLiveFactory =>
   ({ link, inputs, worktreeGates, runtimeInputs, machine, mcpBridge, reportFailure }) => {
-    const definitions = createHostRuntimeDefinitionsService();
+    const definitions = createRuntimeDefinitionsService();
     const runtimeAdmissionGate = createRuntimeAdmissionGate();
     const runtimeAdmission = createRuntimeAdmissionPort(runtimeAdmissionGate);
     const liveState = createRunnerLiveState({
@@ -67,7 +64,6 @@ export const createNodeRunnerLive =
       mcpBridge,
       resolveWorkflowRolePolicy: inputs.resolveWorkflowRolePolicy,
       runtimeAdmissionGate,
-      runtimeDefinitionsService: definitions,
       runtimeInputs,
       worktreeBases: machine.worktreeBases,
       git: machine.git,
@@ -86,7 +82,7 @@ export const createNodeRunnerLive =
       autoResume: liveState.autoResume,
       composerPredictions: liveState.composerPredictions,
       queryAdapters: liveState.queryAdapters,
-      stopRuntimes: () => createStopRuntimesStep(runtimes.registry, runner.lifecycleLogger).run(),
+      stopRuntimes: () => runtimes.registry.stopAllRuntimes().pipe(Effect.asVoid),
       runtimeRegistry: runtimes.registry,
       runtimeHost: {
         runtime: runtimes.runtime,

@@ -1,9 +1,6 @@
 import { Effect } from "effect";
 import { createSystemCommandRunner } from "../../../adapters/system/system-command-runner";
-import {
-  createToolDiscoveryAdapter,
-  type ToolDiscoveryPathOptions,
-} from "../../../adapters/system/tool-discovery";
+import { createToolDiscoveryAdapter } from "../../../adapters/system/tool-discovery";
 import {
   type OpenDucktorConfigDir,
   type OpenDucktorConfigDirScope,
@@ -56,18 +53,14 @@ export const createNodeCommandTools = (
   readEnv: () => NodeJS.ProcessEnv,
 ) => {
   const systemCommands = input.systemCommands ?? createSystemCommandRunner({ readEnv });
-  const toolDiscoveryOptions: ToolDiscoveryPathOptions = {};
-  if (input.providedToolPaths) {
-    toolDiscoveryOptions.providedToolPaths = input.providedToolPaths;
-  }
-  if (input.bundledToolBinDirs) {
-    toolDiscoveryOptions.bundledToolBinDirs = input.bundledToolBinDirs;
-  }
   const toolDiscovery =
     input.toolDiscovery ??
     createToolDiscoveryAdapter({
       readEnv,
-      options: toolDiscoveryOptions,
+      options: {
+        providedToolPaths: input.providedToolPaths,
+        bundledToolBinDirs: input.bundledToolBinDirs,
+      },
       systemCommands,
     });
   return { systemCommands, toolDiscovery };

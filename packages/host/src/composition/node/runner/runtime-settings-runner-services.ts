@@ -23,12 +23,15 @@ import type { AgentRuntimesReaderPort } from "../../../ports/agent-runtimes-read
 import type { GitPort } from "../../../ports/git-port";
 import type { RunnerSettingsPort } from "../../../ports/runner-settings-port";
 import type { RuntimeHealthPort } from "../../../ports/runtime-health-port";
-import type { MachinePathsPort } from "../../../ports/machine-paths-port";
 import type { WorktreeBasesPort } from "../../../ports/worktree-bases-port";
 import type { UsageIndexPort } from "../../../ports/usage-index-port";
-import { createHostRuntimeDefinitionsService } from "../shared/create-host-runtime-definitions-service";
-import { createModelCatalogPreviewComposition } from "./model-catalog-preview-composition";
-import { createNodeRuntimeExecutableCommandHandlers } from "./node-runtime-executable-command-handlers";
+import { createNodeModelCatalogPreview } from "../../../adapters/runtimes/process-model-catalog-preview";
+import { createModelCatalogPreviewService } from "../../../application/runtimes/model-catalog-preview-service";
+import { createRuntimeDefinitionsService } from "../../../application/runtimes/runtime-definitions-service";
+import { createRuntimeExecutableCheckService } from "../../../application/runtimes/runtime-executable-check-service";
+import { readModelPreferences } from "../../../application/runtimes/runtime-model-selection";
+import { createRuntimeExecutableCommandHandlers } from "../../../interface/commands/runtime-executable-command-handlers";
+import { guardModelCatalogPreview } from "../shared/user-path-guards";
 import type { NodeRunnerLocalTools } from "./local-tool-runner-commands";
 
 /** The runtime profiles, the Usage index, and the runtime checks of the runner. */
@@ -44,7 +47,7 @@ export type NodeRunnerRuntimeSettingsTools = {
   clientVersion: string;
 };
 
-/** The inputs of the runtimes of the runner, which the server composition still builds. */
+/** The inputs of the runtimes of the runner. */
 export type NodeRunnerRuntimeInputs = {
   readonly runtimeProfiles: RuntimeProfileService;
   readonly agentRuntimes: AgentRuntimesReaderPort;
@@ -60,7 +63,6 @@ export const createRuntimeSettingsRunnerServices = (
   link: Pick<ServerLinkPort, "server" | "publishHostEvent">,
   machine: {
     git: GitPort;
-    paths: MachinePathsPort;
     worktreeBases: WorktreeBasesPort;
     store: RunnerLocalCheckouts["store"] & RunnerLocalValues["store"];
     localTools: Pick<NodeRunnerLocalTools, "toolDiscovery" | "userEnvironment">;
@@ -80,7 +82,21 @@ export const createRuntimeSettingsRunnerServices = (
     taskOwnership: createServerTaskReads(link.server),
     now: Date.now,
   });
-  const runtimeDefinitionsService = createHostRuntimeDefinitionsService();
+  const runtimeDefinitionsService = createRuntimeDefinitionsService();
+  const { toolDiscovery, userEnvironment } = machine.localTools;
+  const modelCatalogPreview = createModelCatalogPreviewService({
+    readModelPreferences: readModelPreferences(tools.runtimeProfiles),
+    gitPort: machine.git,
+    runtimeDefinitionsService,
+    readModels: guardModelCatalogPreview(
+      createNodeModelCatalogPreview({
+        toolDiscovery,
+        clientVersion: tools.clientVersion,
+        runtimeProfileService: tools.runtimeProfiles,
+      }),
+      userEnvironment,
+    ),
+  });
   return {
     operations: createRuntimeSettingsOperationHandlers(
       profiles,
@@ -102,21 +118,15 @@ export const createRuntimeSettingsRunnerServices = (
     ),
     commands: {
       usage_sources_list: usageReport.listSources,
-      ...createAgentRuntimePreviewModelsCommandHandlers(
-        createModelCatalogPreviewComposition(
-          machine.localTools,
-          machine.git,
+      ...createAgentRuntimePreviewModelsCommandHandlers(modelCatalogPreview),
+      ...createRuntimeExecutableCommandHandlers(
+        createRuntimeExecutableCheckService({
           runtimeDefinitionsService,
-          tools.clientVersion,
-          tools.runtimeProfiles,
-        ),
+          runtimeHealth: tools.runtimeHealth,
+          toolDiscovery,
+          readEnv: tools.readEnv,
+        }),
       ),
-      ...createNodeRuntimeExecutableCommandHandlers({
-        runtimeDefinitionsService,
-        runtimeHealth: tools.runtimeHealth,
-        toolDiscovery: machine.localTools.toolDiscovery,
-        readEnv: tools.readEnv,
-      }),
     },
     runtimeInputs: {
       runtimeProfiles: tools.runtimeProfiles,

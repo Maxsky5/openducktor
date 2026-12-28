@@ -1,3 +1,4 @@
+import { createTestLiveStateService } from "../../test-support/live-state-service";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { describe, expect, test } from "bun:test";
@@ -8,9 +9,6 @@ import { AgentSessionBusyError } from "../../ports/agent-session-send-error";
 import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-live-adapter-port";
 import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
 import { HostOperationError } from "../../effect/host-errors";
-import { unbatchedPublications } from "../../test-support/live-publication-test-double";
-import { createAgentSessionLiveStateService } from "../../application/agent-sessions/agent-session-live-state-service";
-import { createLiveSessionAdapterRegistry } from "./live-session-adapter-registry";
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
 import { createTestOpenCodeLiveSessionAdapterPreparer as createOpenCodeLiveSessionAdapterPreparer } from "./opencode-live-session-adapter.test-support";
 import {
@@ -23,7 +21,6 @@ import {
   runtime,
   ignoreObservationLoss,
 } from "./opencode-live-session-adapter.test-support";
-import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
 const opencodeRepoScope = {
   runnerId: TEST_RUNNER_ID,
@@ -42,12 +39,7 @@ describe("OpenCode live session controls", () => {
         return { sources: [], failures: [] };
       },
     });
-    const live = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      runtimeAdmission: { admit: (_kind, work) => work },
-      adapterRegistry: createLiveSessionAdapterRegistry(),
+    const live = createTestLiveStateService({
       readSessionRootRefs: () => Effect.succeed([]),
       publish: (event) => {
         if (
@@ -56,7 +48,6 @@ describe("OpenCode live session controls", () => {
         )
           throw new Error("Notification publication failed");
       },
-      faultLog: () => Effect.void,
     });
     const prepared = await Effect.runPromise(
       createOpenCodeLiveSessionAdapterPreparer({

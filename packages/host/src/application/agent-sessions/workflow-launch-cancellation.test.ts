@@ -88,7 +88,12 @@ test("Stop cancels an Autopilot message before the send starts", async () => {
   h.setTaskStatus("in_progress");
   const source = h.addTaskSession("builder", { live: true });
   const ref = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace", ...source };
-  const { commands } = createNodeSessionLaunchControls(h.commands, [h.service], () => Effect.void);
+  const { commands } = createNodeSessionLaunchControls(
+    h.commands,
+    [h.service],
+    () => Effect.void,
+    (_ref, stop) => stop(() => Effect.void),
+  );
   await Effect.runPromise(
     Effect.gen(function* () {
       const launch = yield* Effect.forkChild(

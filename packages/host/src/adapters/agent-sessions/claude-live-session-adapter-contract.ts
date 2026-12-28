@@ -16,7 +16,7 @@ import type { ClaudeAgentSdkEventHub } from "./claude-live-session-event-hub";
 export type ClaudeLiveSessionAdapterPreparer = (
   runtime: RuntimeInstanceSummary,
   executablePath: string,
-  launch?: RuntimeProfileLaunchSettings,
+  launch: RuntimeProfileLaunchSettings,
 ) => Effect.Effect<PreparedRuntimeLiveSessionAdapter, HostError>;
 
 export type ClaudeRuntimeSessionAdapterPreparer = (

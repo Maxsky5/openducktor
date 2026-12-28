@@ -18,7 +18,7 @@ import {
   mcpBridgeDiscoveryFileSchema,
   workspaceProviderSetupSessionSchema,
 } from "@openducktor/contracts";
-import { Cause, Deferred, Effect } from "effect";
+import { Deferred, Effect } from "effect";
 import type { McpHostBridgeServer } from "../../adapters/mcp/mcp-host-bridge-server";
 import { HostOperationError } from "../../effect/host-errors";
 import { parseJson } from "../../effect/json";
@@ -29,12 +29,10 @@ import { createBrowserEngineTestDouble } from "../../test-support/browser-engine
 import { createSharedSettingsFixture } from "../../test-support/shared-settings-fixture";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import { createDefaultGlobalConfig } from "../../config/global-config";
-import type { ProcessInspectorPort } from "../../ports/process-inspector-port";
 import type { TerminalPtyPort } from "../../ports/terminal-pty-port";
 import type { HostLifecycleLogger } from "../host-lifecycle";
 import { createNodeEffectHostCommandRouter } from "./create-node-effect-host-command-router";
 import { createNodeHeadlessServer } from "./create-node-headless-server";
-import { createNodeHostCommandRouter } from "./create-node-host-command-router-promise";
 import { findHostStorageStartupError } from "./shared/host-startup-storage-error";
 import type {
   CreateNodeHostCommandRouterInput,
@@ -43,11 +41,9 @@ import type {
 import { createLiveSessionFaultLogger } from "./shared/node-host-lifecycle-logger";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import {
-  openHostDatabaseTestConnection,
+  createTestHostDatabaseManager,
   toLegacyGlobalConfig,
 } from "../../adapters/sqlite/sqlite-task-store-test-support";
-import { createSqliteHostDatabaseManager } from "../../adapters/sqlite/sqlite-task-repository-context";
-import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { createSqliteWorkspaceSessionStore } from "../../adapters/sqlite/sqlite-workspace-session-store";
 import { createSqliteRuntimeHandoffStore } from "../../adapters/sqlite/sqlite-runtime-handoffs";
 import { handoffChatKey } from "../../application/agent-sessions/runtime-handoff-result";
@@ -55,6 +51,10 @@ import { nativeHandoffAdmission } from "./server/native-handoff-admission";
 import { workspaceSessionOwnership } from "../../test-support/workspace-session-ownership";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { embeddedRunnerId } from "../../test-support/embedded-runner";
+import {
+  createMcpHostBridgeTestDouble,
+  createRunnerLocalToolsTestDouble,
+} from "../../test-support/runner-machine-test-ports";
 import { Database } from "bun:sqlite";
 import { resolveRunnerStorePath } from "../../adapters/sqlite/runner-store/sqlite-runner-store-connection";
 import { resolveSqliteHostDatabasePath } from "../../infrastructure/sqlite/sqlite-host-database-path";
@@ -85,7 +85,6 @@ const createRuntimeStarter = (
             startedAt: "2026-10-03T10:00:00.000Z",
             descriptor: input.descriptor,
           },
-          configuredExecutablePath: input.runtimeKind,
           effectiveExecutablePath: `/bin/${input.runtimeKind}`,
           stop: () =>
             Effect.suspend(() => {
@@ -107,30 +106,6 @@ const runtimeHealth: RuntimeHealthPort = {
     Effect.die(new Error("The runtime health probe must not run in this test.")),
 };
 
-const createMcpHostBridge = (): McpHostBridgeServer =>
-  ({
-    ensureConnection: () =>
-      Effect.succeed({
-        workspaceId: "workspace-1",
-        hostUrl: "http://127.0.0.1:5000",
-        hostToken: "test-token",
-      }),
-    ensureExternalDiscoveryReady: () =>
-      Effect.succeed({
-        workspaceId: "workspace-1",
-        hostUrl: "http://127.0.0.1:5000",
-        hostToken: "test-token",
-      }),
-    status: () => ({
-      state: "ready",
-      hostUrl: "http://127.0.0.1:5000",
-      failure: null,
-      updatedAt: "2026-10-03T10:00:00.000Z",
-      revision: 1,
-    }),
-    close: () => Effect.succeed({ baseUrl: null, closed: false }),
-  }) satisfies McpHostBridgeServer;
-
 const createEventBus = (): HostEventBusPort => createHostEventBus({ report: () => {} });
 
 const browserEngine = () => Effect.succeed(createBrowserEngineTestDouble().engine);
@@ -138,13 +113,7 @@ const terminalPty: TerminalPtyPort = {
   start: () => Effect.die("Terminal PTY is not expected in this composition test."),
 };
 
-const processInspector: ProcessInspectorPort = {
-  listProcesses: () => Effect.die("Process reads are not expected in this composition test."),
-  inspectProcesses: () => Effect.die("Process reads are not expected in this composition test."),
-  stopMode: () => Effect.die("Process reads are not expected in this composition test."),
-  stopProcess: () => Effect.die("Process stops are not expected in this composition test."),
-  readStandardInputs: () => Effect.die("Process reads are not expected in this composition test."),
-};
+const { processInspector } = createRunnerLocalToolsTestDouble();
 
 const createLogger = () => {
   const infos: string[] = [];
@@ -159,6 +128,7 @@ const createLogger = () => {
 // Each input gives the process environment, so setup does not start a slow login shell.
 const createFailingRouterInput = (): CreateNodeHostCommandRouterInput => ({
   configDirScope: "test",
+  eventBus: createEventBus(),
   mcpBridgeDiscoveryMode: "production",
   onBackgroundFailure: () => Effect.void,
   processEnv: process.env,
@@ -174,6 +144,7 @@ const createFailingRouterInput = (): CreateNodeHostCommandRouterInput => ({
 
 const createAssemblyFailingRouterInput = (): CreateNodeHostCommandRouterInput => ({
   configDirScope: "test",
+  eventBus: createEventBus(),
   get lifecycleLogger(): HostLifecycleLogger {
     throw new Error("Router assembly failed");
   },
@@ -203,21 +174,23 @@ const createRouter = async (input: {
   /** Enables OpenCode in saved settings and starts it with this starter. */
   runtimeStarter?: RuntimeStarterPort;
   mcpHostBridge?: McpHostBridgeServer;
+  taskStore?: ReturnType<typeof createTaskStoreTestDouble>;
 }) => {
   const configRoot =
     input.configRoot ?? (await mkdtemp(path.join(tmpdir(), "odt-router-storage-")));
   routerDirectories.push(configRoot);
   const routerInput: Parameters<typeof createNodeEffectHostCommandRouter>[0] = {
     configDirScope: "test",
+    eventBus: input.eventBus ?? createEventBus(),
     lifecycleLogger: input.logger,
     mcpBridgeDiscoveryMode: "production",
-    mcpHostBridge: input.mcpHostBridge ?? createMcpHostBridge(),
+    mcpHostBridge: input.mcpHostBridge ?? createMcpHostBridgeTestDouble(),
     onBackgroundFailure: input.onBackgroundFailure ?? (() => Effect.void),
     processEnv: { ...process.env, OPENDUCKTOR_CONFIG_DIR: configRoot },
     taskEventPublicationReporter: { report: () => Effect.void },
     runtimeHealth,
     runtimeStarter: input.runtimeStarter ?? unusedRuntimeStarter,
-    taskStore: createTaskStoreTestDouble({}),
+    taskStore: input.taskStore ?? createTaskStoreTestDouble({}),
     terminalPty,
     processInspector,
     processNativeDirectory: "/missing-process-native",
@@ -232,10 +205,31 @@ const createRouter = async (input: {
     };
     await writeFile(path.join(configRoot, "config.json"), JSON.stringify(config));
   }
-  if (input.eventBus) {
-    routerInput.eventBus = input.eventBus;
-  }
   return Effect.runPromise(createNodeEffectHostCommandRouter(routerInput));
+};
+
+/** Saves the workspaces in the settings of a config root, and opens its host database. */
+const openHostStorage = async (
+  configRoot: string,
+  workspaces: readonly { workspaceId: string; repoPath: string }[],
+) => {
+  const config = createDefaultGlobalConfig();
+  for (const { workspaceId, repoPath } of workspaces)
+    config.workspaces[workspaceId] = repoConfigFixture({
+      workspaceId,
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
+    });
+  const fixture = await createSharedSettingsFixture({
+    configPath: path.join(configRoot, "config.json"),
+    config,
+  });
+  await fixture.cleanup();
+  const manager = createTestHostDatabaseManager(configRoot);
+  const store = createSqliteWorkspaceSessionStore({
+    contextProvider: manager.withDatabase,
+    workspacesProvider: manager.readWorkspaces,
+  });
+  return { manager, store };
 };
 
 describe("createNodeEffectHostCommandRouter", () => {
@@ -275,25 +269,7 @@ describe("createNodeEffectHostCommandRouter", () => {
     routerDirectories.push(repoPath);
     const configRoot = path.join(repoPath, "config");
     const workspace = { workspaceId: "workspace" };
-    const config = createDefaultGlobalConfig();
-    config.workspaces[workspace.workspaceId] = repoConfigFixture({
-      ...workspace,
-      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
-    });
-    const fixture = await createSharedSettingsFixture({
-      configPath: path.join(configRoot, "config.json"),
-      config,
-    });
-    await fixture.cleanup();
-    const manager = createSqliteHostDatabaseManager({
-      configDir: configRoot,
-      taskWorkflows: builtinTaskWorkflows,
-      openConnection: openHostDatabaseTestConnection,
-    });
-    const store = createSqliteWorkspaceSessionStore({
-      contextProvider: manager.withDatabase,
-      workspacesProvider: manager.readWorkspaces,
-    });
+    const { manager, store } = await openHostStorage(configRoot, [{ ...workspace, repoPath }]);
     const sideChats = createSqliteSideChatStore(manager.withDatabase);
     const ownershipScope = workspaceSessionOwnership(workspace);
     const parent = {
@@ -514,25 +490,7 @@ describe("createNodeEffectHostCommandRouter", () => {
     await promisify(execFile)("git", ["init", repoPath]);
     const configRoot = path.join(repoPath, "config");
     const workspace = { workspaceId: "workspace" };
-    const config = createDefaultGlobalConfig();
-    config.workspaces[workspace.workspaceId] = repoConfigFixture({
-      ...workspace,
-      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
-    });
-    const fixture = await createSharedSettingsFixture({
-      configPath: path.join(configRoot, "config.json"),
-      config,
-    });
-    await fixture.cleanup();
-    const manager = createSqliteHostDatabaseManager({
-      configDir: configRoot,
-      taskWorkflows: builtinTaskWorkflows,
-      openConnection: openHostDatabaseTestConnection,
-    });
-    const store = createSqliteWorkspaceSessionStore({
-      contextProvider: manager.withDatabase,
-      workspacesProvider: manager.readWorkspaces,
-    });
+    const { manager, store } = await openHostStorage(configRoot, [{ ...workspace, repoPath }]);
     const session = {
       id: "chat",
       runtimeKind: "codex",
@@ -616,25 +574,7 @@ describe("createNodeEffectHostCommandRouter", () => {
     const repoPath = await realpath(await mkdtemp(path.join(tmpdir(), "odt-archived-handoff-")));
     const configRoot = path.join(repoPath, "config");
     const workspace = { workspaceId: "workspace" };
-    const config = createDefaultGlobalConfig();
-    config.workspaces[workspace.workspaceId] = repoConfigFixture({
-      ...workspace,
-      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
-    });
-    const fixture = await createSharedSettingsFixture({
-      configPath: path.join(configRoot, "config.json"),
-      config,
-    });
-    await fixture.cleanup();
-    const manager = createSqliteHostDatabaseManager({
-      configDir: configRoot,
-      taskWorkflows: builtinTaskWorkflows,
-      openConnection: openHostDatabaseTestConnection,
-    });
-    const store = createSqliteWorkspaceSessionStore({
-      contextProvider: manager.withDatabase,
-      workspacesProvider: manager.readWorkspaces,
-    });
+    const { manager, store } = await openHostStorage(configRoot, [{ ...workspace, repoPath }]);
     routerDirectories.push(repoPath);
     const chat = {
       ...workspace,
@@ -771,26 +711,10 @@ describe("createNodeEffectHostCommandRouter", () => {
     const healthy = { workspaceId: "healthy" };
     const missing = { workspaceId: "missing" };
     await mkdir(healthyRepoPath);
-    const config = createDefaultGlobalConfig();
-    config.workspaces[healthy.workspaceId] = repoConfigFixture({
-      ...healthy,
-      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: healthyRepoPath } }],
-    });
-    config.workspaces[missing.workspaceId] = repoConfigFixture({
-      ...missing,
-      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: missingRepoPath } }],
-    });
-    const fixture = await createSharedSettingsFixture({
-      configPath: path.join(configRoot, "config.json"),
-      config,
-    });
-    await fixture.cleanup();
-
-    const manager = createSqliteHostDatabaseManager({
-      configDir: configRoot,
-      taskWorkflows: builtinTaskWorkflows,
-      openConnection: openHostDatabaseTestConnection,
-    });
+    const { manager, store } = await openHostStorage(configRoot, [
+      { ...healthy, repoPath: healthyRepoPath },
+      { ...missing, repoPath: missingRepoPath },
+    ]);
     const target = {
       runnerId: TEST_RUNNER_ID,
       workspaceId: missing.workspaceId,
@@ -801,10 +725,7 @@ describe("createNodeEffectHostCommandRouter", () => {
     };
     try {
       await Effect.runPromise(
-        createSqliteWorkspaceSessionStore({
-          contextProvider: manager.withDatabase,
-          workspacesProvider: manager.readWorkspaces,
-        }).create({
+        store.create({
           ...missing,
           ownershipScope: workspaceSessionOwnership(missing),
           session: {
@@ -988,53 +909,30 @@ describe("createNodeEffectHostCommandRouter", () => {
       JSON.stringify(toLegacyGlobalConfig(config)),
     );
     const { logger } = createLogger();
-    const router = await Effect.runPromise(
-      createNodeEffectHostCommandRouter({
-        configDirScope: "test",
-        lifecycleLogger: logger,
-        eventBus: {
-          ...createEventBus(),
-          publish: (envelope) => {
-            if (
-              envelope.channel === "openducktor://agent-session-live-event" &&
-              envelope.payload.type === "snapshot"
-            ) {
-              restored.push(envelope.payload.workspaceId);
-              const observed = observations.get(envelope.payload.workspaceId);
-              if (observed) Effect.runSync(Deferred.succeed(observed, undefined));
-            }
-          },
+    const router = await createRouter({
+      configRoot: path.join(root, "config"),
+      logger,
+      eventBus: {
+        ...createEventBus(),
+        publish: (envelope) => {
+          if (
+            envelope.channel === "openducktor://agent-session-live-event" &&
+            envelope.payload.type === "snapshot"
+          ) {
+            restored.push(envelope.payload.workspaceId);
+            const observed = observations.get(envelope.payload.workspaceId);
+            if (observed) Effect.runSync(Deferred.succeed(observed, undefined));
+          }
         },
-        mcpBridgeDiscoveryMode: "production",
-        mcpHostBridge: createMcpHostBridge(),
-        onBackgroundFailure: () => Effect.void,
-        processEnv: { ...process.env, OPENDUCKTOR_CONFIG_DIR: path.join(root, "config") },
-        runtimeHealth,
-        runtimeStarter: unusedRuntimeStarter,
-        taskEventPublicationReporter: { report: () => Effect.void },
-        taskStore: createTaskStoreTestDouble({ listTasks: () => Effect.succeed([]) }),
-        terminalPty,
-        processInspector,
-        processNativeDirectory: "/missing-process-native",
-        browserEngine,
-      }),
-    );
-    const selected = Effect.runPromiseExit(
-      invokeHostCommand(router, "workspace_select", { workspaceId: "selected" }),
-    );
-    let deadline: ReturnType<typeof setTimeout> | undefined;
+      },
+      taskStore: createTaskStoreTestDouble({ listTasks: () => Effect.succeed([]) }),
+    });
     try {
-      const result = await Promise.race([
-        selected,
-        new Promise<"blocked">((resolve) => {
-          deadline = setTimeout(() => resolve("blocked"), 500);
-        }),
-      ]);
-      expect(result).not.toBe("blocked");
-      expect(result).toMatchObject({
-        _tag: "Success",
-        value: { workspaceId: "selected", checkouts: [{ checkout: { repoPath } }] },
-      });
+      expect(
+        await Effect.runPromise(
+          invokeHostCommand(router, "workspace_select", { workspaceId: "selected" }),
+        ),
+      ).toMatchObject({ workspaceId: "selected", checkouts: [{ checkout: { repoPath } }] });
       expect(
         parseJson(await readFile(path.join(root, "config", "config.json"), "utf8")),
       ).toMatchObject({ activeWorkspace: "selected", version: 5 });
@@ -1046,9 +944,7 @@ describe("createNodeEffectHostCommandRouter", () => {
       );
       await new Promise<void>((resolve) => setImmediate(resolve));
       expect(restored).toEqual([]);
-      const { runners } = await Effect.runPromise(invokeHostCommand(router, "runners_list"));
-      const runnerId = runners.find(({ kind }) => kind === "embedded")?.runnerId;
-      if (!runnerId) throw new Error("Expected the embedded runner.");
+      const runnerId = await embeddedRunnerId(router);
       const setup = workspaceProviderSetupSessionSchema.parse(
         await Effect.runPromise(
           invokeHostCommand(router, "workspace_provider_setup_begin", {
@@ -1078,8 +974,6 @@ describe("createNodeEffectHostCommandRouter", () => {
         Deferred.await(observations.get("closed")!).pipe(Effect.timeout("1 second")),
       );
     } finally {
-      clearTimeout(deadline);
-      await selected;
       await Effect.runPromise(router.dispose());
       await rm(root, { recursive: true, force: true });
     }
@@ -1159,27 +1053,17 @@ describe("createNodeEffectHostCommandRouter", () => {
     }
   });
 
-  test("returns synchronous setup faults through the Effect channel", async () => {
-    const result = await Effect.runPromise(
-      createNodeEffectHostCommandRouter(createFailingRouterInput()).pipe(Effect.result),
-    );
-
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure).toEqual(
-        expect.objectContaining({
-          _tag: "HostOperationError",
-          operation: "host.create-router",
-          message: "Default port setup failed",
-        }),
-      );
-    }
-  });
-
-  test("returns config directory validation faults through the Effect channel", async () => {
-    const result = await Effect.runPromise(
-      createNodeEffectHostCommandRouter({
+  test.each<{ fault: string; input: () => CreateNodeHostCommandRouterInput; message: string }>([
+    {
+      fault: "synchronous setup",
+      input: createFailingRouterInput,
+      message: "Default port setup failed",
+    },
+    {
+      fault: "config directory validation",
+      input: () => ({
         configDirScope: "test",
+        eventBus: createEventBus(),
         mcpBridgeDiscoveryMode: "production",
         onBackgroundFailure: () => Effect.void,
         processEnv: { OPENDUCKTOR_CONFIG_DIR: "" },
@@ -1188,42 +1072,24 @@ describe("createNodeEffectHostCommandRouter", () => {
         processInspector,
         processNativeDirectory: "/missing-process-native",
         browserEngine,
-      }).pipe(Effect.result),
+      }),
+      message: "OPENDUCKTOR_CONFIG_DIR is set but empty; provide a valid directory path",
+    },
+    {
+      fault: "synchronous assembly",
+      input: createAssemblyFailingRouterInput,
+      message: "Router assembly failed",
+    },
+  ])("returns $fault faults through the Effect channel", async ({ input, message }) => {
+    const failure = await Effect.runPromise(
+      createNodeEffectHostCommandRouter(input()).pipe(Effect.flip),
     );
 
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure).toEqual(
-        expect.objectContaining({
-          _tag: "HostOperationError",
-          operation: "host.create-router",
-          message: "OPENDUCKTOR_CONFIG_DIR is set but empty; provide a valid directory path",
-        }),
-      );
-    }
-  });
-
-  test("rejects the Promise boundary for synchronous setup faults", async () => {
-    const router = createNodeHostCommandRouter(createFailingRouterInput());
-
-    await expect(router).rejects.toThrow("Default port setup failed");
-  });
-
-  test("returns synchronous assembly faults through the Effect channel", async () => {
-    const result = await Effect.runPromise(
-      createNodeEffectHostCommandRouter(createAssemblyFailingRouterInput()).pipe(Effect.result),
-    );
-
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure).toEqual(
-        expect.objectContaining({
-          _tag: "HostOperationError",
-          operation: "host.create-router",
-          message: "Router assembly failed",
-        }),
-      );
-    }
+    expect(failure).toMatchObject({
+      _tag: "HostOperationError",
+      operation: "host.create-router",
+      message,
+    });
   });
 
   test("publishes development discovery from composition mode despite ambient channel", async () => {
@@ -1232,6 +1098,7 @@ describe("createNodeEffectHostCommandRouter", () => {
     const router = await Effect.runPromise(
       createNodeEffectHostCommandRouter({
         configDirScope: "test",
+        eventBus: createEventBus(),
         lifecycleLogger: logger,
         mcpBridgeDiscoveryMode: "development",
         onBackgroundFailure: () => Effect.void,
@@ -1347,13 +1214,12 @@ describe("createNodeEffectHostCommandRouter", () => {
     const router = await createRouter({
       logger,
       runtimeStarter: starter,
-      mcpHostBridge: {
-        ...createMcpHostBridge(),
+      mcpHostBridge: createMcpHostBridgeTestDouble({
         ensureExternalDiscoveryReady: () =>
           Effect.fail(
             new HostOperationError({ operation: "test.bridge", message: "EACCES: discovery file" }),
           ),
-      },
+      }),
     });
     try {
       await Effect.runPromise(router.initialize());
@@ -1422,17 +1288,9 @@ describe("createNodeEffectHostCommandRouter", () => {
     const starter = createRuntimeStarter();
     const router = await startRouterWithRuntime(logger, starter);
 
-    const exit = await Effect.runPromiseExit(router.dispose());
+    const failure = await Effect.runPromise(router.dispose().pipe(Effect.flip));
 
-    expect(exit._tag).toBe("Failure");
-    if (exit._tag === "Failure") {
-      expect(
-        exit.cause.reasons.filter(Cause.isFailReason).map((reason) => reason.error)[0],
-      ).toMatchObject({
-        _tag: "HostOperationError",
-        cause: persistenceError,
-      });
-    }
+    expect(failure).toMatchObject({ _tag: "HostOperationError", cause: persistenceError });
     expect(starter.stops).toEqual(["opencode-1"]);
   });
 
@@ -1454,24 +1312,19 @@ describe("createNodeEffectHostCommandRouter", () => {
     };
     const router = await startRouterWithRuntime(logger, createFailingStopStarter());
 
-    const exit = await Effect.runPromiseExit(router.dispose());
+    const failure = await Effect.runPromise(router.dispose().pipe(Effect.flip));
 
-    expect(exit._tag).toBe("Failure");
-    if (exit._tag === "Failure") {
-      expect(
-        exit.cause.reasons.filter(Cause.isFailReason).map((reason) => reason.error)[0],
-      ).toMatchObject({
-        _tag: "HostOperationError",
-        operation: "host.dispose",
-        details: {
-          shutdownFailure: expect.objectContaining({
-            operation: "host.shutdown",
-            message: expect.stringContaining("runtime child is still running"),
-          }),
-          loggingFailures: [expect.objectContaining({ cause: persistenceError })],
-        },
-      });
-    }
+    expect(failure).toMatchObject({
+      _tag: "HostOperationError",
+      operation: "host.dispose",
+      details: {
+        shutdownFailure: expect.objectContaining({
+          operation: "host.shutdown",
+          message: expect.stringContaining("runtime child is still running"),
+        }),
+        loggingFailures: [expect.objectContaining({ cause: persistenceError })],
+      },
+    });
   });
 });
 

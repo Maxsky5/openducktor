@@ -49,7 +49,7 @@ export const createNodeGitProviderCommandHandlers = ({
   };
   taskSyncService: Pick<TaskSyncService, "publishExternalTaskCreated" | "runStatusMutation">;
   workspaceSettingsService: WorkspaceSettingsService;
-  azureDevOpsConnection: AzureDevOpsConnectionPort | undefined;
+  azureDevOpsConnection: AzureDevOpsConnectionPort;
   azureAreaPaths: AzureAreaPathsPort;
 }): NodeGitProviderCommandHandlers => ({
   ...createGitProviderCommandHandlers({

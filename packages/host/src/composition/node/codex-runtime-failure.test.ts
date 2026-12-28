@@ -15,10 +15,9 @@ import {
   PROCESS_TEST_TIMEOUT_MS,
   PROCESS_WAIT_MS,
   stubCommands,
-  stubTools,
   writeCodex,
 } from "../../adapters/codex/codex-runtime-starter.test-support";
-import type { McpHostBridgeServer } from "../../adapters/mcp/mcp-host-bridge-server";
+import { stubTools } from "../../test-support/stub-tools";
 import type { HostOperationErrorAggregate } from "../../effect/host-errors";
 import { processIsAlive } from "../../infrastructure/process/process-tree";
 import { createHostEventBus, type HostEventBusPort } from "../../events/host-event-bus";
@@ -27,6 +26,10 @@ import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createGitPortTestDouble } from "../../test-support/service-test-doubles";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import { removeTestDirectory } from "../../test-support/temp-directory";
+import {
+  createMcpHostBridgeTestDouble,
+  createRunnerLocalToolsTestDouble,
+} from "../../test-support/runner-machine-test-ports";
 import { waitFor } from "../../test-support/wait-for";
 import { embeddedRunnerId } from "../../test-support/embedded-runner";
 import type { HostLifecycleLogger } from "../host-lifecycle";
@@ -245,18 +248,6 @@ const createRouter = async (
     hostUrl: "http://127.0.0.1:14327",
     hostToken: "test-token",
   };
-  const mcpHostBridge = {
-    ensureConnection: () => Effect.succeed(connection),
-    ensureExternalDiscoveryReady: () => Effect.succeed(connection),
-    status: () => ({
-      state: "ready",
-      hostUrl: "http://127.0.0.1:5000",
-      failure: null,
-      updatedAt: "2026-10-03T10:00:00.000Z",
-      revision: 1,
-    }),
-    close: () => Effect.succeed({ baseUrl: null, closed: false }),
-  } satisfies McpHostBridgeServer;
   const config = createDefaultGlobalConfig();
   config.agentRuntimes.codex = {
     ...config.agentRuntimes.codex,
@@ -276,7 +267,9 @@ const createRouter = async (
       }),
       lifecycleLogger,
       mcpBridgeDiscoveryMode: "production",
-      mcpHostBridge,
+      mcpHostBridge: createMcpHostBridgeTestDouble({
+        ensureConnection: () => Effect.succeed(connection),
+      }),
       onBackgroundFailure,
       processEnv: { ...process.env, OPENDUCKTOR_CONFIG_DIR: join(root, "config") },
       // A real version read runs the fixture again, which rewrites the runtime PID file.
@@ -290,15 +283,9 @@ const createRouter = async (
       taskStore: createTaskStoreTestDouble({}),
       terminalPty: { start: () => Effect.die("Terminal PTY is not expected in this test.") },
       processNativeDirectory: "/missing-process-native",
-      processInspector: {
-        listProcesses: () => Effect.die("Process reads are not expected in this test."),
-        inspectProcesses: () => Effect.die("Process reads are not expected in this test."),
-        stopMode: () => Effect.die("Process reads are not expected in this test."),
-        stopProcess: () => Effect.die("Process stops are not expected in this test."),
-        readStandardInputs: () => Effect.die("Process reads are not expected in this test."),
-      },
+      processInspector: createRunnerLocalToolsTestDouble().processInspector,
       browserEngine: () => Effect.succeed(createBrowserEngineTestDouble().engine),
-      toolDiscovery: stubTools({ bun: process.execPath, codex: binary }),
+      toolDiscovery: stubTools({ codex: binary }),
     }),
   );
 };

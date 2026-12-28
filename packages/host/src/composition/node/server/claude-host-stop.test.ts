@@ -101,10 +101,11 @@ const createHost = (
     shutdownSubagents: nothing,
     shutdownSessionLaunches: launches.shutdown,
     shutdownMessageDeliveries: nothing,
-    unsubscribeImportCatalogs: undefined,
+    unsubscribeImportCatalogs: () => {},
     notifications: { initialize: nothing, dispose: nothing },
     sessionSnoozes: { initialize: nothing, dispose: nothing },
     autopilot: { initialize: nothing, dispose: nothing },
+    azureDevOpsConnection: { shutdown: nothing },
     workspaceProviderSetup: { shutdown: nothing },
     runner: {
       start: nothing,
@@ -115,7 +116,9 @@ const createHost = (
     lifecycleLogger: { info: nothing, error: nothing },
     startupSweep: nothing,
     taskAssetStagingService: { shutdownCleanup: nothing },
-    taskSyncService: null,
+    taskSyncService: {
+      startTaskSyncLoop: () => Effect.die(new Error("The test starts no task sync loop.")),
+    },
     mergeDetection: { shutdown: nothing },
   });
 };

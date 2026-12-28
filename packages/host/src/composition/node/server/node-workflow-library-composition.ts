@@ -25,7 +25,7 @@ export const createNodeWorkflowLibraryService = ({
   taskSync,
 }: {
   store: WorkflowLibraryStorePort;
-  eventBus: HostEventBusPort | undefined;
+  eventBus: HostEventBusPort;
   live: Pick<AgentSessionLiveStateService, "list">;
   readSessionRootRefs: (
     scope: RunnerWorkspaceRef,
@@ -38,5 +38,5 @@ export const createNodeWorkflowLibraryService = ({
     runningTaskSessions: createRunningTaskSessionsReader({ live, readSessionRootRefs, settings }),
     publishMovedTasks: createMovedTaskPublisher({ settings, taskSync }),
     publishLibraryChanged: (change) =>
-      eventBus?.publish({ channel: "openducktor://workflow-library-changed", payload: change }),
+      eventBus.publish({ channel: "openducktor://workflow-library-changed", payload: change }),
   });

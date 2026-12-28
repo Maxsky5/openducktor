@@ -106,7 +106,7 @@ export type NodeServerServices = {
   readonly runtimeDefinitionsService: RuntimeDefinitionsService;
   readonly runtimeSettings: HostRuntimeSettingsService;
   readonly runnerRemoval: RunnerRemoval;
-  readonly eventBus: HostEventBusPort | undefined;
+  readonly eventBus: HostEventBusPort;
   readonly logFailure: FailureLog;
 };
 
@@ -278,7 +278,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
           if (!isServerRecordChange(envelope.payload))
             services.sessionSnoozes.acceptLive(envelope.payload);
         }
-        eventBus?.publish(envelope);
+        eventBus.publish(envelope);
       },
       messageQueues: {
         listQueues: messageDelivery.listQueues,

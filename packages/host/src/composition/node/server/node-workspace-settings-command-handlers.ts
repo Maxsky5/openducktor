@@ -37,7 +37,7 @@ export const createNodeWorkspaceSettingsCommandHandlers = (
     };
     taskStore: SharedRepoFilesServiceDependencies["taskStore"];
     workflowLibrary: WorkflowLibraryService;
-    eventBus: HostEventBusPort | undefined;
+    eventBus: HostEventBusPort;
     lifecycle: Parameters<typeof createWorkspaceLifecycleCommandHandlers>[1];
   },
 ) => ({
@@ -56,7 +56,7 @@ export const createNodeWorkspaceSettingsCommandHandlers = (
       exportPublishedVersions: workflowLibrary.exportPublishedVersions,
       // A repository workflow change is a library change of every kind, like a publication.
       publishLibraryChanged: () =>
-        eventBus?.publish({
+        eventBus.publish({
           channel: "openducktor://workflow-library-changed",
           payload: { scope: "commit" },
         }),

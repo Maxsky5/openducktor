@@ -2,18 +2,15 @@ import {
   createRunnerStoreTestPorts,
   createWorkspaceCheckoutsTestDouble,
 } from "../../../test-support/runner-store-test-doubles";
-import { RELAYED_RUNNER_COMMANDS } from "@openducktor/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { HostCommandArgs, WorkspaceSession } from "@openducktor/contracts";
+import type { WorkspaceSession } from "@openducktor/contracts";
 import { Deferred, Effect, Exit, Fiber } from "effect";
 import { createGitCliAdapter } from "../../../adapters/git/git-cli-adapter";
-import { hostErrorResponse } from "../../../interface/router/host-invoke-failure";
 import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
 import { createDefaultGitRunner } from "../../../infrastructure/git/git-command-runner";
-import { createEffectHostCommandRouter } from "../../../interface/router/host-command-router";
 import {
   gitFixtureCommand,
   gitFixtureEnv,
@@ -23,7 +20,7 @@ import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { removeTestDirectory } from "../../../test-support/temp-directory";
-import { createRunnerCommandRelay } from "../../../interface/runner-link/server/runner-command-relay";
+import { relayRunnerCommands } from "../../../test-support/relay-runner-commands";
 
 const links: RunnerCoreLink[] = [];
 let repo = "";
@@ -97,30 +94,11 @@ const openWorkspaceFiles = async () => {
     },
   );
   links.push(link);
-  const server = createEffectHostCommandRouter({
-    runnerId: TEST_RUNNER_ID,
-    handlers: createRunnerCommandRelay(link, RELAYED_RUNNER_COMMANDS),
-  });
-  const args = (input: Exclude<HostCommandArgs, undefined>) => ({
-    runnerId: TEST_RUNNER_ID,
-    ...input,
-  });
   return {
     link,
     sessionRead,
     sessionReads,
-    invoke: (command: string, input: Exclude<HostCommandArgs, undefined>) =>
-      run(server.dispatch(command, args(input))),
-    /** The error response that the client gets for a failed command. */
-    failure: async (command: string, input: Exclude<HostCommandArgs, undefined>) => {
-      const failure = await run(Effect.flip(server.dispatch(command, args(input))));
-      // The server keeps the runner failure, so the client gets the response of the runner.
-      expect(failure).toMatchObject({
-        _tag: "HostOperationError",
-        cause: { _tag: "RunnerOperationError" },
-      });
-      return hostErrorResponse(failure);
-    },
+    ...relayRunnerCommands(link),
   };
 };
 

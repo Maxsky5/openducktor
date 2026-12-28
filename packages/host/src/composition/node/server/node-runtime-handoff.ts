@@ -2,7 +2,6 @@ import { selectedRunnerId } from "../../../ports/runner-registry-port";
 import { digestHandoffPrefix } from "../shared/handoff-prefix-digest";
 import { nativeHandoffAdmission } from "./native-handoff-admission";
 import {
-  defaultRuntimeProfileId,
   resolveRuntimeProfileId,
   type AgentChatRef,
   type AgentSessionLiveRef,
@@ -40,26 +39,20 @@ import type { PrepareRolePolicy } from "../../../application/agent-sessions/task
 type CommandDependencies = Parameters<typeof createRuntimeHandoffCommands>[0];
 
 export const stagedHandoffOwners = (
-  sessions:
-    | {
-        agentSessionCommandService: {
-          handoff?:
-            | Pick<ReturnType<typeof createRuntimeHandoffCommands>, "stagedOwners">
-            | undefined;
-        };
-      }
-    | undefined,
+  sessions: {
+    agentSessionCommandService: {
+      handoff?: Pick<ReturnType<typeof createRuntimeHandoffCommands>, "stagedOwners"> | undefined;
+    };
+  },
   workspaceId: string,
   runnerId: string,
 ): import("../../../ports/workspace-session-store-port").RuntimeSessionOwner[] =>
-  (sessions?.agentSessionCommandService.handoff?.stagedOwners() ?? [])
+  (sessions.agentSessionCommandService.handoff?.stagedOwners() ?? [])
     .filter(({ chat, target }) => chat.workspaceId === workspaceId && target.runnerId === runnerId)
     .map(({ chat, target }) => ({
       ...(target.sessionScope.subagent && { delegated: true as const }),
       runtimeKind: target.runtimeKind,
-      runtimeProfileId:
-        ("runtimeProfileId" in target && target.runtimeProfileId) ||
-        defaultRuntimeProfileId(target.runtimeKind),
+      runtimeProfileId: resolveRuntimeProfileId(target.runtimeKind, target.runtimeProfileId),
       externalSessionId: target.externalSessionId,
       ...(chat.kind === "workspace_session"
         ? {

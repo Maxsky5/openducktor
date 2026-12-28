@@ -47,7 +47,7 @@ export const createNodeWorkspaceLifecycle = ({
   workspaceAdmissionService: WorkspaceAdmissionService;
   settingsConfig: SettingsConfigPort;
   assets: NodeTaskAssetServices;
-  azureDevOpsConnection: AzureDevOpsConnectionPort | undefined;
+  azureDevOpsConnection: AzureDevOpsConnectionPort;
   gitlab: NodeGitlabComposition;
   removeWorkspaceQueueAttachments: Parameters<
     typeof createNodeWorkspaceStorageRemoval

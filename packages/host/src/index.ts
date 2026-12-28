@@ -77,7 +77,6 @@ export {
 } from "./composition/node/shared/host-startup-storage-error";
 export { createNodeHostCommandRouter } from "./composition/node/create-node-host-command-router-promise";
 export {
-  type DevelopmentInstanceMode,
   OPENDUCKTOR_DEV_INSTANCE_ENV,
   resolveDevelopmentInstanceId,
   resolveDevelopmentInstanceIdFromEnvironment,

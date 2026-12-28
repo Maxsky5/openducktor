@@ -1,7 +1,7 @@
+import { createTestLiveStateService } from "../../test-support/live-state-service";
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
-import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { describe, expect, test } from "bun:test";
 import { OpenCodeOperationError } from "@openducktor/adapters-opencode-sdk";
 import { AgentSessionMessageRefusedError } from "@openducktor/core";
@@ -21,7 +21,6 @@ import type {
 import { agentSessionLiveEnvelopeSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { toAgentSessionLiveEnvelope } from "../../application/agent-sessions/agent-session-live-envelope";
-import { createAgentSessionLiveStateService } from "../../application/agent-sessions/agent-session-live-state-service";
 import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-live-adapter-port";
 import { createLiveSessionAdapterRegistry } from "./live-session-adapter-registry";
 import { createTestOpenCodeLiveSessionAdapterPreparer as createOpenCodeLiveSessionAdapterPreparer } from "./opencode-live-session-adapter.test-support";
@@ -33,7 +32,6 @@ import {
   runtime,
   ignoreObservationLoss,
 } from "./opencode-live-session-adapter.test-support";
-import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 /** A running session source of a repository chat. */
@@ -1429,13 +1427,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       ],
     });
     const envelopes: Array<{ type: string }> = [];
-    const service = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      adapterRegistry: createLiveSessionAdapterRegistry(),
-      faultLog: () => Effect.void,
-      runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
+    const service = createTestLiveStateService({
       publish: (envelope) => envelopes.push(envelope),
     });
     const prepared = await Effect.runPromise(
@@ -1530,14 +1522,8 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       };
     };
     const adapterRegistry = createLiveSessionAdapterRegistry();
-    const service = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
+    const service = createTestLiveStateService({
       adapterRegistry,
-      faultLog: () => Effect.void,
-      runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
-      publish: () => undefined,
     });
     let watchCommit = false;
     const prepared = await Effect.runPromise(

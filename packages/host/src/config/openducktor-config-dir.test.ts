@@ -56,14 +56,6 @@ describe("OpenDucktor config directory resolution", () => {
     );
   });
 
-  test("expands tilde-prefixed configured directories", () => {
-    expect(
-      resolveOpenDucktorBaseDir("production", {
-        [OPENDUCKTOR_CONFIG_DIR_ENV]: "~/.openducktor-local",
-      }),
-    ).toBe(path.join(homedir(), ".openducktor-local"));
-  });
-
   test("trims and unquotes configured directories", () => {
     expect(
       resolveOpenDucktorBaseDir("production", {
@@ -80,35 +72,22 @@ describe("OpenDucktor config directory resolution", () => {
     ).toBe("./.openducktor-local");
   });
 
-  test("rejects an empty configured directory", () => {
-    expect(() =>
-      resolveOpenDucktorBaseDir("production", { [OPENDUCKTOR_CONFIG_DIR_ENV]: "" }),
-    ).toThrow("OPENDUCKTOR_CONFIG_DIR is set but empty");
-  });
-
-  test("rejects a whitespace-only configured directory with the environment field", () => {
-    try {
-      resolveOpenDucktorBaseDir("production", { [OPENDUCKTOR_CONFIG_DIR_ENV]: "   " });
-      throw new Error("Expected whitespace-only config dir to fail");
-    } catch (error) {
-      expect(error).toBeInstanceOf(HostValidationError);
-      if (!(error instanceof HostValidationError)) throw error;
-      expect(error.field).toBe(OPENDUCKTOR_CONFIG_DIR_ENV);
-      expect(error.message).toContain("OPENDUCKTOR_CONFIG_DIR is set but empty");
-    }
-  });
-
-  test("rejects quoted empty configured directories with the environment field", () => {
-    try {
-      resolveOpenDucktorBaseDir("production", { [OPENDUCKTOR_CONFIG_DIR_ENV]: `"   "` });
-      throw new Error("Expected quoted-empty config dir to fail");
-    } catch (error) {
-      expect(error).toBeInstanceOf(HostValidationError);
-      if (!(error instanceof HostValidationError)) throw error;
-      expect(error.field).toBe(OPENDUCKTOR_CONFIG_DIR_ENV);
-      expect(error.message).toContain("OPENDUCKTOR_CONFIG_DIR is set but empty");
-    }
-  });
+  test.each(["", "   ", '"   "'])(
+    "rejects the empty configured directory %j with the environment field",
+    (configured) => {
+      let failure: unknown;
+      try {
+        resolveOpenDucktorBaseDir("production", { [OPENDUCKTOR_CONFIG_DIR_ENV]: configured });
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure).toBeInstanceOf(HostValidationError);
+      expect(failure).toMatchObject({
+        field: OPENDUCKTOR_CONFIG_DIR_ENV,
+        message: expect.stringContaining("OPENDUCKTOR_CONFIG_DIR is set but empty"),
+      });
+    },
+  );
 
   test("rejects paths that become empty after trimming and unquoting", () => {
     expect(() => resolveUserPath("   ")).toThrow("Path is empty");

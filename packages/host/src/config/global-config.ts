@@ -73,14 +73,13 @@ const migratePromptOverrides = (overrides: JSONType): JSONType =>
       )
     : overrides;
 
-export type LoadedGlobalConfig = GlobalConfig;
 /**
  * The settings of a legacy `config.json` that startup imports. Its workspaces keep their folders,
  * which the import moves to the checkouts of the runner store.
  */
 export type LegacyGlobalConfig = PersistedGlobalConfigV4;
 
-export const createDefaultGlobalConfig = (): LoadedGlobalConfig =>
+export const createDefaultGlobalConfig = (): GlobalConfig =>
   globalConfigSchema.parse({ version: 4 });
 
 const migrateReusablePrompts = (payload: PersistedConfigObject) => {

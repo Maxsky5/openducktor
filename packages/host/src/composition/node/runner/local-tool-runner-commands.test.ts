@@ -1,15 +1,10 @@
-import { RELAYED_RUNNER_COMMANDS } from "@openducktor/contracts";
 import { afterEach, describe, expect, test } from "bun:test";
-import type { HostCommandArgs } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { SettingsFileError } from "../../../effect/host-errors";
-import { hostErrorResponse } from "../../../interface/router/host-invoke-failure";
 import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
-import { createEffectHostCommandRouter } from "../../../interface/router/host-command-router";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { createRunnerLocalToolsTestDouble } from "../../../test-support/runner-machine-test-ports";
-import { createRunnerCommandRelay } from "../../../interface/runner-link/server/runner-command-relay";
+import { relayRunnerCommands } from "../../../test-support/relay-runner-commands";
 import type { NodeRunnerLocalTools } from "./local-tool-runner-commands";
 
 const links: RunnerCoreLink[] = [];
@@ -31,25 +26,8 @@ const openLocalTools = async (
     serverRequests,
   );
   links.push(link);
-  const server = createEffectHostCommandRouter({
-    runnerId: TEST_RUNNER_ID,
-    handlers: createRunnerCommandRelay(link, RELAYED_RUNNER_COMMANDS),
-  });
   return {
-    invoke: (command: string, args: Exclude<HostCommandArgs, undefined>) =>
-      Effect.runPromise(server.dispatch(command, { runnerId: TEST_RUNNER_ID, ...args })),
-    /** The error response that the client gets for a failed command. */
-    failure: async (command: string, args: Exclude<HostCommandArgs, undefined>) => {
-      const failure = await Effect.runPromise(
-        Effect.flip(server.dispatch(command, { runnerId: TEST_RUNNER_ID, ...args })),
-      );
-      // The server keeps the runner failure, so the client gets the response of the runner.
-      expect(failure).toMatchObject({
-        _tag: "HostOperationError",
-        cause: { _tag: "RunnerOperationError" },
-      });
-      return hostErrorResponse(failure);
-    },
+    ...relayRunnerCommands(link),
   };
 };
 

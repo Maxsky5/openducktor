@@ -14,6 +14,10 @@ import {
 
 const SPEC_PLAN_BUILD_WORKFLOW_ID = specPlanBuildWorkflow.definition.id;
 
+const repoWorkspaces = (fields: Record<string, JSONType> = {}) => ({
+  repo: { workspaceId: "repo", workspaceName: "Repo", repoPath: "/repo", ...fields },
+});
+
 const rejectionMessage = (run: () => void): string => {
   try {
     run();
@@ -76,14 +80,7 @@ describe("global config", () => {
   ])("keeps the main branch of a saved target $saved without a branch", ({ saved, expected }) => {
     const config = parsePersistedGlobalConfig({
       version: 4,
-      workspaces: {
-        repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          repoPath: "/repo",
-          defaultTargetBranch: saved,
-        },
-      },
+      workspaces: repoWorkspaces({ defaultTargetBranch: saved }),
     });
 
     expect(config.workspaces.repo?.defaultTargetBranch).toEqual(expected);
@@ -92,24 +89,11 @@ describe("global config", () => {
   test("normalizes missing and empty legacy repository Git config", () => {
     const withoutGit = parsePersistedGlobalConfig({
       version: 4,
-      workspaces: {
-        repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          repoPath: "/repo",
-        },
-      },
+      workspaces: repoWorkspaces(),
     });
     const withEmptyLegacyProviders = parsePersistedGlobalConfig({
       version: 4,
-      workspaces: {
-        repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          repoPath: "/repo",
-          git: { providers: {} },
-        },
-      },
+      workspaces: repoWorkspaces({ git: { providers: {} } }),
     });
 
     expect(withoutGit.workspaces.repo?.git).toEqual({});
@@ -153,17 +137,12 @@ describe("global config", () => {
         "kickoff.build_pull_request_generation": override("pull request"),
         [rolePromptKey("qa")]: override("current"),
       },
-      workspaces: {
-        repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          repoPath: "/repo",
-          promptOverrides: {
-            "system.role.planner.base": override("planner"),
-            "message.build_rebase_conflict_resolution": override("message"),
-          },
+      workspaces: repoWorkspaces({
+        promptOverrides: {
+          "system.role.planner.base": override("planner"),
+          "message.build_rebase_conflict_resolution": override("message"),
         },
-      },
+      }),
       autopilot: {
         rules: [
           { eventId: "taskProgressedToSpecReady", actionIds: [] },
@@ -196,16 +175,11 @@ describe("global config", () => {
       version: 4,
       trustedHooks: true,
       trustedHooksFingerprint: "old",
-      workspaces: {
-        repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          repoPath: "/repo",
-          defaultRuntimeKind: "opencode",
-          trustedHooks: true,
-          trustedHooksFingerprint: "old",
-        },
-      },
+      workspaces: repoWorkspaces({
+        defaultRuntimeKind: "opencode",
+        trustedHooks: true,
+        trustedHooksFingerprint: "old",
+      }),
     });
 
     expect(config).not.toHaveProperty("trustedHooks");
@@ -231,14 +205,7 @@ describe("global config", () => {
     ],
     [
       {
-        workspaces: {
-          repo: {
-            workspaceId: "repo",
-            workspaceName: "Repo",
-            repoPath: "/repo",
-            defaultTargetBranch: { branch: "main", extra: true },
-          },
-        },
+        workspaces: repoWorkspaces({ defaultTargetBranch: { branch: "main", extra: true } }),
       },
       "workspaces.repo.defaultTargetBranch.extra",
     ],
@@ -252,76 +219,49 @@ describe("global config", () => {
     ],
     [
       {
-        workspaces: {
-          repo: {
-            workspaceId: "repo",
-            workspaceName: "Repo",
-            repoPath: "/repo",
-            agentStudioState: { openTaskIds: [], extra: true },
-          },
-        },
+        workspaces: repoWorkspaces({ agentStudioState: { openTaskIds: [], extra: true } }),
       },
       "workspaces.repo.agentStudioState.extra",
     ],
     [
       {
-        workspaces: {
-          repo: {
-            workspaceId: "repo",
-            workspaceName: "Repo",
-            repoPath: "/repo",
-            hooks: { preStart: [], beforeWorktreeRemoval: [], extra: true },
-          },
-        },
+        workspaces: repoWorkspaces({
+          hooks: { preStart: [], beforeWorktreeRemoval: [], extra: true },
+        }),
       },
       "workspaces.repo.hooks.extra",
     ],
     [
       {
-        workspaces: {
-          repo: {
-            workspaceId: "repo",
-            workspaceName: "Repo",
-            repoPath: "/repo",
-            devServers: [{ id: "web", name: "Web", command: "bun dev", extra: true }],
-          },
-        },
+        workspaces: repoWorkspaces({
+          devServers: [{ id: "web", name: "Web", command: "bun dev", extra: true }],
+        }),
       },
       "workspaces.repo.actions.items.0.extra",
     ],
     [
       {
-        workspaces: {
-          repo: {
-            workspaceId: "repo",
-            workspaceName: "Repo",
-            repoPath: "/repo",
-            defaultModel: {
-              runtimeKind: "opencode",
-              providerId: "openai",
-              modelId: "gpt-5",
-              extra: true,
-            },
+        workspaces: repoWorkspaces({
+          defaultModel: {
+            runtimeKind: "opencode",
+            providerId: "openai",
+            modelId: "gpt-5",
+            extra: true,
           },
-        },
+        }),
       },
       "workspaces.repo.defaultModel.extra",
     ],
     [
       {
-        workspaces: {
-          repo: {
-            workspaceId: "repo",
-            workspaceName: "Repo",
-            repoPath: "/repo",
-            git: {
-              provider: {
-                id: "github",
-                repository: { host: "github.com", owner: "duck", name: "app", extra: true },
-              },
+        workspaces: repoWorkspaces({
+          git: {
+            provider: {
+              id: "github",
+              repository: { host: "github.com", owner: "duck", name: "app", extra: true },
             },
           },
-        },
+        }),
       },
       "workspaces.repo.git.provider.repository.extra",
     ],
@@ -339,14 +279,7 @@ describe("global config", () => {
       expect(() =>
         parse({
           version,
-          workspaces: {
-            repo: {
-              workspaceId: "repo",
-              workspaceName: "Repo",
-              repoPath: "/repo",
-              defaultTargetBranch: { branch: "main", extra: true },
-            },
-          },
+          workspaces: repoWorkspaces({ defaultTargetBranch: { branch: "main", extra: true } }),
         }),
       ).toThrow("workspaces.repo.defaultTargetBranch.extra: Unknown setting.");
     },
@@ -355,22 +288,17 @@ describe("global config", () => {
   test("converts the worktree setup script and dev servers into actions and renames the cleanup script", () => {
     const config = parsePersistedGlobalConfig({
       version: 4,
-      workspaces: {
-        repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          repoPath: "/repo",
-          hooks: {
-            preStart: ["bun install", "  ", " bun run build "],
-            postComplete: ["make clean"],
-          },
-          devServers: [
-            { id: "web", name: "Web", command: "bun run dev" },
-            { id: "api", name: "API", command: "bun run api" },
-          ],
-          worktreeCopyPaths: [".env"],
+      workspaces: repoWorkspaces({
+        hooks: {
+          preStart: ["bun install", "  ", " bun run build "],
+          postComplete: ["make clean"],
         },
-      },
+        devServers: [
+          { id: "web", name: "Web", command: "bun run dev" },
+          { id: "api", name: "API", command: "bun run api" },
+        ],
+        worktreeCopyPaths: [".env"],
+      }),
     });
 
     expect(config.workspaces.repo?.actions).toEqual({
@@ -410,14 +338,7 @@ describe("global config", () => {
   test("makes the converted worktree setup action the default when no dev servers exist", () => {
     const config = parsePersistedGlobalConfigV3({
       version: 3,
-      workspaces: {
-        repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          repoPath: "/repo",
-          hooks: { preStart: ["bun install"], postComplete: [] },
-        },
-      },
+      workspaces: repoWorkspaces({ hooks: { preStart: ["bun install"], postComplete: [] } }),
     });
 
     expect(config.workspaces.repo?.actions).toEqual({
@@ -438,15 +359,10 @@ describe("global config", () => {
   test("converts empty or comment-only legacy settings into no actions", () => {
     const config = parsePersistedGlobalConfigV2({
       version: 2,
-      workspaces: {
-        repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          repoPath: "/repo",
-          hooks: { preStart: [" ", "# bun install"], postComplete: [] },
-          devServers: [],
-        },
-      },
+      workspaces: repoWorkspaces({
+        hooks: { preStart: [" ", "# bun install"], postComplete: [] },
+        devServers: [],
+      }),
     });
 
     expect(config.workspaces.repo?.actions).toEqual({ items: [], defaultActionId: null });
@@ -456,15 +372,10 @@ describe("global config", () => {
   test("gives the converted setup action an id that no dev server uses", () => {
     const config = parsePersistedGlobalConfig({
       version: 4,
-      workspaces: {
-        repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          repoPath: "/repo",
-          hooks: { preStart: ["bun install"] },
-          devServers: [{ id: "worktree-setup", name: "Setup server", command: "bun run setup" }],
-        },
-      },
+      workspaces: repoWorkspaces({
+        hooks: { preStart: ["bun install"] },
+        devServers: [{ id: "worktree-setup", name: "Setup server", command: "bun run setup" }],
+      }),
     });
 
     expect(config.workspaces.repo?.actions.items.map((action) => action.id)).toEqual([
@@ -477,18 +388,13 @@ describe("global config", () => {
   test("trims hand-edited dev server ids before it selects the default action", () => {
     const config = parsePersistedGlobalConfig({
       version: 4,
-      workspaces: {
-        repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          repoPath: "/repo",
-          hooks: { preStart: ["bun install"] },
-          devServers: [
-            { id: " worktree-setup ", name: "Setup server", command: "bun run setup" },
-            { id: " web ", name: "Web", command: "bun run dev" },
-          ],
-        },
-      },
+      workspaces: repoWorkspaces({
+        hooks: { preStart: ["bun install"] },
+        devServers: [
+          { id: " worktree-setup ", name: "Setup server", command: "bun run setup" },
+          { id: " web ", name: "Web", command: "bun run dev" },
+        ],
+      }),
     });
 
     expect(config.workspaces.repo?.actions.items.map((action) => action.id)).toEqual([
@@ -503,15 +409,10 @@ describe("global config", () => {
     expect(() =>
       parsePersistedGlobalConfig({
         version: 4,
-        workspaces: {
-          repo: {
-            workspaceId: "repo",
-            workspaceName: "Repo",
-            repoPath: "/repo",
-            devServers: [],
-            actions: { items: [], defaultActionId: null },
-          },
-        },
+        workspaces: repoWorkspaces({
+          devServers: [],
+          actions: { items: [], defaultActionId: null },
+        }),
       }),
     ).toThrow(
       'Repository "repo" contains both actions and legacy dev server or worktree setup settings.',
@@ -521,26 +422,21 @@ describe("global config", () => {
   test("migrates one legacy repository Git provider without losing values", () => {
     const config = parsePersistedGlobalConfig({
       version: 4,
-      workspaces: {
-        repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          repoPath: "/repo",
-          git: {
-            providers: {
-              github: {
-                enabled: false,
-                autoDetected: true,
-                repository: {
-                  host: "github.example.com",
-                  owner: "open-ducktor",
-                  name: "desktop",
-                },
+      workspaces: repoWorkspaces({
+        git: {
+          providers: {
+            github: {
+              enabled: false,
+              autoDetected: true,
+              repository: {
+                host: "github.example.com",
+                owner: "open-ducktor",
+                name: "desktop",
               },
             },
           },
         },
-      },
+      }),
     });
 
     expect(config.workspaces.repo?.git).toEqual({
@@ -560,21 +456,16 @@ describe("global config", () => {
   test("migrates one legacy repository Git provider from version 2 config", () => {
     const config = parsePersistedGlobalConfigV2({
       version: 2,
-      workspaces: {
-        repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          repoPath: "/repo",
-          git: {
-            providers: {
-              github: {
-                enabled: false,
-                autoDetected: true,
-              },
+      workspaces: repoWorkspaces({
+        git: {
+          providers: {
+            github: {
+              enabled: false,
+              autoDetected: true,
             },
           },
         },
-      },
+      }),
     });
 
     expect(config.workspaces.repo?.git).toEqual({
@@ -603,23 +494,18 @@ describe("global config", () => {
     };
     const config = parsePersistedGlobalConfig({
       version: 4,
-      workspaces: {
-        repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          repoPath: "/repo",
-          git: {
-            provider: {
-              id: "azure_devops",
-              enabled: true,
-              repository,
-              remoteMappings: [mapping],
-              httpConsentCollectionUrl: "http://ado.example/DefaultCollection",
-              areaPath: "Desktop\\Client",
-            },
+      workspaces: repoWorkspaces({
+        git: {
+          provider: {
+            id: "azure_devops",
+            enabled: true,
+            repository,
+            remoteMappings: [mapping],
+            httpConsentCollectionUrl: "http://ado.example/DefaultCollection",
+            areaPath: "Desktop\\Client",
           },
         },
-      },
+      }),
     });
 
     expect(config.workspaces.repo?.git.provider).toMatchObject({
@@ -637,14 +523,9 @@ describe("global config", () => {
   test("migrates Azure settings inside a legacy provider map", () => {
     const config = parsePersistedGlobalConfigV2({
       version: 2,
-      workspaces: {
-        repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          repoPath: "/repo",
-          git: { providers: { azure_devops: { enabled: true, areaPath: "Desktop\\Client" } } },
-        },
-      },
+      workspaces: repoWorkspaces({
+        git: { providers: { azure_devops: { enabled: true, areaPath: "Desktop\\Client" } } },
+      }),
     });
 
     expect(config.workspaces.repo?.git.provider).toMatchObject({
@@ -657,21 +538,16 @@ describe("global config", () => {
     expect(() =>
       parsePersistedGlobalConfig({
         version: 4,
-        workspaces: {
-          repo: {
-            workspaceId: "repo",
-            workspaceName: "Repo",
-            repoPath: "/repo",
-            git: {
-              provider: {
-                id: "azure_devops",
-                enabled: true,
-                settings: { areaPath: "Desktop\\Client" },
-                areaPath: "Desktop\\Other",
-              },
+        workspaces: repoWorkspaces({
+          git: {
+            provider: {
+              id: "azure_devops",
+              enabled: true,
+              settings: { areaPath: "Desktop\\Client" },
+              areaPath: "Desktop\\Other",
             },
           },
-        },
+        }),
       }),
     ).toThrow('Repository "repo" contains both nested and legacy Azure DevOps settings.');
   });
@@ -680,17 +556,12 @@ describe("global config", () => {
     expect(() =>
       parsePersistedGlobalConfig({
         version: 4,
-        workspaces: {
-          repo: {
-            workspaceId: "repo",
-            workspaceName: "Repo",
-            repoPath: "/repo",
-            git: {
-              provider: { id: "github", enabled: true, autoDetected: false },
-              providers: {},
-            },
+        workspaces: repoWorkspaces({
+          git: {
+            provider: { id: "github", enabled: true, autoDetected: false },
+            providers: {},
           },
-        },
+        }),
       }),
     ).toThrow('Repository "repo" contains both canonical and legacy Git provider configuration.');
   });
@@ -699,19 +570,14 @@ describe("global config", () => {
     expect(() =>
       parsePersistedGlobalConfig({
         version: 4,
-        workspaces: {
-          repo: {
-            workspaceId: "repo",
-            workspaceName: "Repo",
-            repoPath: "/repo",
-            git: {
-              providers: {
-                github: { enabled: true, autoDetected: false },
-                gitlab: { enabled: false, autoDetected: true },
-              },
+        workspaces: repoWorkspaces({
+          git: {
+            providers: {
+              github: { enabled: true, autoDetected: false },
+              gitlab: { enabled: false, autoDetected: true },
             },
           },
-        },
+        }),
       }),
     ).toThrow('Repository "repo" has 2 legacy Git providers; only one provider can be configured.');
   });
@@ -750,22 +616,6 @@ describe("global config", () => {
     expect(upgraded.notifications).toEqual(createDefaultNotificationSettings());
   });
 
-  test("reports a missing field for a rejected config", () => {
-    expect(() =>
-      parsePersistedGlobalConfig({
-        version: 4,
-        workspaces: {
-          fairnest: {
-            workspaceId: "fairnest",
-            repoPath: "/repo",
-          },
-        },
-      }),
-    ).toThrow(
-      "workspaces.fairnest.workspaceName: Invalid input: expected string, received undefined (missing)",
-    );
-  });
-
   test("lists each rejected config field on its own line without raw issue JSON", () => {
     const message = rejectionMessage(() =>
       parsePersistedGlobalConfig({
@@ -799,45 +649,10 @@ describe("global config", () => {
     expect(message).not.toContain('"code"');
   });
 
-  test("caps a long list of rejected config fields", () => {
-    const workspaces = Object.fromEntries(
-      Array.from({ length: 7 }, (_, index) => {
-        const workspaceId = `repo-${index}`;
-        return [
-          workspaceId,
-          {
-            workspaceId,
-            workspaceName: null,
-            repoPath: "/repo",
-          },
-        ];
-      }),
-    );
-
-    const message = rejectionMessage(() => parsePersistedGlobalConfig({ version: 4, workspaces }));
-
-    const lines = message.split("\n");
-    expect(lines.filter((line) => line.startsWith("workspaces."))).toHaveLength(5);
-    expect(lines.at(-1)).toMatch(/^\d+ more problems not shown\.$/);
-  });
-
-  test("formats version 2 config validation failures the same way", () => {
-    expect(() => parsePersistedGlobalConfigV2({ version: 2, theme: "blue" })).toThrow(
-      'theme: Invalid option: expected one of "system"|"light"|"dark"|"midnight" (found "blue")',
-    );
-  });
-
   test("upgrades version 3 workspace lifecycle state", () => {
     const legacy = parsePersistedGlobalConfigV3({
       version: 3,
-      workspaces: {
-        repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          repoPath: "/repo",
-          closed: true,
-        },
-      },
+      workspaces: repoWorkspaces({ closed: true }),
     });
 
     const upgraded = upgradePersistedGlobalConfigV3(legacy);

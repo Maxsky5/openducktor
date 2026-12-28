@@ -1,4 +1,4 @@
-import type { NodeRunnerLiveDeps } from "../composition/node/runner/create-node-runner-core";
+import type { NodeRunnerLiveDeps } from "../interface/runner-link/runner/live-operation-handlers";
 import { unexpectedEffectCall } from "./service-test-doubles";
 
 const unserved = (name: string) => unexpectedEffectCall("runner", name);

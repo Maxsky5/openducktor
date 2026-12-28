@@ -18,10 +18,10 @@ import {
   preparedLiveAdapter,
   PROCESS_TEST_TIMEOUT_MS,
   PROCESS_WAIT_MS,
-  stubTools,
   codexStartInput,
   writeCodex,
 } from "./codex-runtime-starter.test-support";
+import { stubTools } from "../../test-support/stub-tools";
 
 describe("createCodexRuntimeStarter", () => {
   test.each(["spawn", "initialize", "register", "forward"])(

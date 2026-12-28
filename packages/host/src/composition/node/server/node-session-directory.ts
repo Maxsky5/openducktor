@@ -32,7 +32,7 @@ type TaskSessions = ReturnType<typeof createNodeTaskSessionServices>;
 type ServerServices = {
   /** The runner of the sessions, which has their live state and their files. */
   readonly registry: import("../../../ports/runner-registry-port").RunnerRegistryPort;
-  readonly eventBus: HostEventBusPort | undefined;
+  readonly eventBus: HostEventBusPort;
   readonly workspaceWorkflows: Pick<WorkspaceWorkflowPort, "catalog">;
   readonly settingsConfig: Pick<
     SettingsConfigPort,
@@ -151,15 +151,15 @@ export const createNodeSessionDirectory = (services: ServerServices) => {
     submit: services.messageDelivery.submit,
     queues: (target) => services.messageDelivery.listQueues(target),
     liveEvents: (listener) =>
-      services.eventBus?.subscribe("openducktor://agent-session-live-event", (envelope) => {
+      services.eventBus.subscribe("openducktor://agent-session-live-event", (envelope) => {
         if (envelope.channel === "openducktor://agent-session-live-event")
           listener(envelope.payload);
-      }) ?? (() => {}),
+      }),
     runnerChanges: (listener) =>
-      services.eventBus?.subscribe("openducktor://runners-changed", (envelope) => {
+      services.eventBus.subscribe("openducktor://runners-changed", (envelope) => {
         if (envelope.channel === "openducktor://runners-changed")
           listener(new Set(envelope.payload.runners.map(({ runnerId }) => runnerId)));
-      }) ?? (() => {}),
+      }),
     newSendId: randomUUID,
   });
   return {

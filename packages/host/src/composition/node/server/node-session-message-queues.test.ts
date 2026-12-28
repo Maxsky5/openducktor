@@ -52,6 +52,7 @@ test.each(["pause", "dispatch"] as const)(
         ),
       runtimeRegistry: { status: () => Effect.die("Unexpected runtime status read.") },
       runtimeDefinitions: { listRuntimeDefinitions: () => [] },
+      resolveSessionProfileId: () => Effect.succeed(null),
       commands: () => {
         throw new Error("Unexpected command.");
       },

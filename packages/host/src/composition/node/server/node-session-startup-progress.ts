@@ -34,13 +34,13 @@ import { requireLaunchAction } from "../../../application/agent-sessions/workflo
 export const createNodeSessionStartupTracker =
   (dependencies: {
     hostInstanceId: string;
-    eventBus: HostEventBusPort | undefined;
+    eventBus: HostEventBusPort;
     settings: Pick<WorkspaceSettingsService, "getLocalRepoConfig" | "getLocalRepoConfigByRepoPath">;
     taskWorkflows: TaskWorkflowResolver;
     taskReader: Pick<TaskStorePort, "getTask">;
     finalize: AgentSessionLiveStateService["finalizeStartupPreparation"];
     runtime: Pick<RuntimeRegistryPort, "probeSessionStatus">;
-    resolveSessionProfileId?: SessionProfileIdLookup | undefined;
+    resolveSessionProfileId: SessionProfileIdLookup;
   }) =>
   <A, E>(command: string, args: HostCommandArgs, work: Effect.Effect<A, E>) =>
     Effect.gen(function* () {
@@ -53,13 +53,11 @@ export const createNodeSessionStartupTracker =
       const config = yield* origin.workspaceId
         ? dependencies.settings.getLocalRepoConfig(origin.workspaceId)
         : dependencies.settings.getLocalRepoConfigByRepoPath(origin.repoPath!);
-      let scope: StartupScope = { kind: "workspace" };
-      if (origin.sessionId || origin.draftId) {
-        const workspaceScope: Extract<StartupScope, { kind: "workspace" }> = { kind: "workspace" };
-        if (origin.sessionId) workspaceScope.sessionId = origin.sessionId;
-        if (origin.draftId) workspaceScope.draftId = origin.draftId;
-        scope = workspaceScope;
-      }
+      let scope: StartupScope = {
+        kind: "workspace",
+        ...(origin.sessionId && { sessionId: origin.sessionId }),
+        ...(origin.draftId && { draftId: origin.draftId }),
+      };
       if (origin.sessionScope?.kind === "workflow")
         scope = {
           kind: "task",
@@ -92,16 +90,14 @@ export const createNodeSessionStartupTracker =
           scope,
         },
         (payload) =>
-          dependencies.eventBus?.publish({
+          dependencies.eventBus.publish({
             channel: "openducktor://session-startup-progress",
             payload,
           }),
         dependencies.finalize,
         (ref) =>
           Effect.gen(function* () {
-            const resolvedProfileId = dependencies.resolveSessionProfileId
-              ? ((yield* dependencies.resolveSessionProfileId(ref)) ?? undefined)
-              : undefined;
+            const resolvedProfileId = yield* dependencies.resolveSessionProfileId(ref);
             const status = yield* dependencies.runtime.probeSessionStatus({
               ...ref,
               runtimeProfileId: resolveRuntimeProfileId(ref.runtimeKind, resolvedProfileId),

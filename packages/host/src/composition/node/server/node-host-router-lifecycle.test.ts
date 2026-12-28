@@ -108,7 +108,7 @@ const createLifecycle = async (
     shutdownSessionLaunches: () => Effect.sync(() => void order.push("session_launches")),
     shutdownMessageDeliveries: () => Effect.sync(() => void order.push("message_deliveries")),
     initializeMessageQueues: () => Effect.void,
-    unsubscribeImportCatalogs: undefined,
+    unsubscribeImportCatalogs: () => {},
     notifications: {
       initialize: () => Effect.void,
       dispose: () => Effect.sync(() => order.push("server_notifications")),
@@ -118,6 +118,7 @@ const createLifecycle = async (
       dispose: () => Effect.sync(() => void order.push("session_snoozes")),
     },
     autopilot,
+    azureDevOpsConnection: { shutdown: () => Effect.void },
     workspaceProviderSetup: { shutdown: () => Effect.void },
     runner: headless ? null : createRemoteRunnerLifecycle(link.serverEnd.runner),
     lifecycleLogger: recordingLogger(logs),
@@ -125,7 +126,9 @@ const createLifecycle = async (
     taskAssetStagingService: {
       shutdownCleanup: () => Effect.sync(() => order.push("task_assets")),
     },
-    taskSyncService: null,
+    taskSyncService: {
+      startTaskSyncLoop: () => Effect.die(new Error("The test starts no task sync loop.")),
+    },
     mergeDetection: { shutdown: () => Effect.void },
   });
 };

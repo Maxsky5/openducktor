@@ -4,16 +4,13 @@ import {
   type AgentModelFavoriteEdit,
   type CustomAgentRole,
   type CustomAgentRoleInput,
-  DEFAULT_BRANCH_PREFIX,
   type EffectiveRepoConfig,
   type GlobalConfig,
   type KanbanTaskCardView,
   type RepoConfig,
   type RemoteAccessSettings,
-  type RepoHooks,
   type RuntimeProfileSettings,
   repoConfigSchema,
-  repoHooksSchema,
   type SettingsSnapshot,
   type SettingsSnapshotSaveInput,
   type SidebarSessionGrouping,
@@ -30,14 +27,13 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { FilesystemPort } from "../../ports/filesystem-port";
-import type { LoadedGlobalConfig } from "../../config/global-config";
-import { serverConfigSchema } from "../../config/server-settings";
 import type { RuntimeProfilePlan } from "../runtimes/runtime-profile-settings";
 import type { ReviewedRunnerSettingsCommit } from "./runner-settings-commit";
 import { workspaceRecordForId } from "./workspace-catalog-model";
 import type { LocalRepoConfig, RepoSettingsRead } from "./shared-repo-settings-reads";
 import type { SharedFilesTrustChange } from "@openducktor/contracts/runner-link";
 import {
+  errorMessage,
   type HostInvariantErrorAggregate,
   HostOperationError,
   type HostOperationErrorAggregate,
@@ -51,18 +47,6 @@ import type {
   SettingsConfigPersistence,
   WorkspaceCatalogCheckout,
 } from "../../ports/settings-config-port";
-
-type RequiredRepoConfigDraftKey =
-  | "defaultModel"
-  | "defaultTargetBranch"
-  | "workspaceId"
-  | "workspaceName";
-/** A new workspace: its server settings and the folder of its checkout on the runner. */
-export type RepoConfigDraft = Pick<RepoConfig, RequiredRepoConfigDraftKey> &
-  Partial<Omit<RepoConfig, RequiredRepoConfigDraftKey | "checkouts">> & {
-    repoPath: string;
-    worktreeBasePath?: string | undefined;
-  };
 
 export type WorkspaceSettingsError =
   | HostOperationErrorAggregate
@@ -192,7 +176,6 @@ export type WorkspaceSettingsService = {
 };
 export type SettingsWriteResult = SettingsConfigPersistence & {
   workspaces: WorkspaceRecord[];
-  agentRuntimes?: GlobalConfig["agentRuntimes"];
 };
 export type PreparedSettingsSnapshot = {
   readonly edits: SettingsSnapshotSaveInput;
@@ -205,7 +188,8 @@ export type PreparedSettingsSnapshot = {
    */
   readonly runnerCommit: ReviewedRunnerSettingsCommit | null;
 };
-type WorkspaceAddInput = {
+/** A new workspace: its server settings and the folder of its checkout on the runner. */
+export type WorkspaceAddInput = {
   repoPath: string;
   workspaceId: string;
   workspaceName: string;
@@ -218,40 +202,8 @@ type WorkspaceAddInput = {
   agentDefaults?: RepoConfig["agentDefaults"];
   onRegistered?: (workspace: WorkspaceRecord) => void;
 };
-const normalizeOptionalNonEmptyString = (value: string | undefined): string | undefined => {
-  if (value === undefined) {
-    return undefined;
-  }
-  const text = value.trim();
-  return text.length > 0 ? text : undefined;
-};
-const normalizeHooks = (value: RepoHooks): RepoHooks => {
-  const hooks = repoHooksSchema.parse(value);
-  return {
-    beforeWorktreeRemoval: hooks.beforeWorktreeRemoval
-      .map((command) => command.trim())
-      .filter(Boolean),
-  };
-};
-const normalizeWorktreeCopyPaths = (value: string[]): string[] =>
-  value.map((entry) => entry.trim()).filter(Boolean);
-const normalizeRepoConfigInput = (input: RepoConfigDraft, runnerId: string): RepoConfig => {
-  const { repoPath, worktreeBasePath, ...fields } = input;
-  const rawWorktreeBasePath = normalizeOptionalNonEmptyString(worktreeBasePath);
-  const rawBranchPrefix = input.branchPrefix?.trim() || DEFAULT_BRANCH_PREFIX;
-  return repoConfigSchema.parse({
-    ...fields,
-    checkouts: [{ runnerId, checkout: { repoPath, worktreeBasePath: rawWorktreeBasePath } }],
-    branchPrefix: rawBranchPrefix,
-    hooks: input.hooks === undefined ? undefined : normalizeHooks(input.hooks),
-    worktreeCopyPaths:
-      input.worktreeCopyPaths === undefined
-        ? undefined
-        : normalizeWorktreeCopyPaths(input.worktreeCopyPaths),
-  });
-};
 export const touchRecentWorkspace = (
-  config: Pick<LoadedGlobalConfig, "recentWorkspaces">,
+  config: Pick<GlobalConfig, "recentWorkspaces">,
   workspaceId: string,
 ): void => {
   config.recentWorkspaces = [
@@ -260,40 +212,20 @@ export const touchRecentWorkspace = (
   ].slice(0, 20);
 };
 export const toSettingsSnapshot = (
-  config: LoadedGlobalConfig,
+  config: GlobalConfig,
   runtimeProfiles?: readonly RuntimeProfileSettings[],
   usageSources?: readonly UsageSource[],
-): SettingsSnapshot => {
-  const snapshotInput: SettingsSnapshot = {
-    customAgentRoles: config.customAgentRoles,
-    theme: config.theme,
-    system: config.system,
-    git: config.git,
-    general: config.general,
-    appearance: config.appearance,
-    chat: config.chat,
-    reusablePrompts: config.reusablePrompts,
-    kanban: config.kanban,
-    autopilot: config.autopilot,
-    notifications: config.notifications,
-    agentRuntimes: config.agentRuntimes,
-    agentModelFavorites: config.agentModelFavorites,
+): SettingsSnapshot =>
+  settingsSnapshotSchema.parse({
+    ...config,
     workspaces: Object.fromEntries(
       Object.entries(config.workspaces).filter(
         ([, repoConfig]) => !repoConfig.closed && repoConfig.removal === undefined,
       ),
     ),
-    globalPromptOverrides: config.globalPromptOverrides,
-    globalPromptAppends: config.globalPromptAppends,
-  };
-  if (runtimeProfiles !== undefined) {
-    snapshotInput.runtimeProfiles = [...runtimeProfiles];
-  }
-  if (usageSources !== undefined) {
-    snapshotInput.usageSources = [...usageSources];
-  }
-  return settingsSnapshotSchema.parse(snapshotInput);
-};
+    runtimeProfiles,
+    usageSources,
+  });
 export const validateGitRepoPath = (
   filesystem: Pick<FilesystemPort, "canonicalize" | "exists" | "join">,
   repoPath: string,
@@ -328,46 +260,37 @@ export const validateGitRepoPath = (
   });
 export const validateAndNormalizeRepoConfig = (
   filesystem: Parameters<typeof validateGitRepoPath>[0],
-  rawRepoConfig: RepoConfigDraft,
+  { repoPath, ...fields }: WorkspaceAddInput,
   runnerId: string,
 ) =>
   Effect.gen(function* () {
-    yield* Effect.try({
-      try: () => normalizeRepoConfigInput(rawRepoConfig, runnerId),
-      catch: (cause) =>
-        new HostValidationError({
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause,
-        }),
-    });
-    const canonicalRepoPath = yield* validateGitRepoPath(filesystem, rawRepoConfig.repoPath);
+    const canonicalRepoPath = yield* validateGitRepoPath(filesystem, repoPath);
     return yield* Effect.try({
       try: () =>
-        normalizeRepoConfigInput({ ...rawRepoConfig, repoPath: canonicalRepoPath }, runnerId),
-      catch: (cause) =>
-        new HostValidationError({
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause,
+        repoConfigSchema.parse({
+          ...fields,
+          checkouts: [{ runnerId, checkout: { repoPath: canonicalRepoPath } }],
         }),
+      catch: (cause) => new HostValidationError({ message: errorMessage(cause), cause }),
     });
   });
 export const ensureRepoPathAvailable = (
-  config: { workspaces: Record<string, Pick<RepoConfig, "checkouts">> },
+  workspaces: readonly Pick<RepoConfig, "workspaceId" | "checkouts">[],
   repoPath: string,
   currentWorkspaceId?: string,
   runnerId?: string,
 ): void => {
-  const conflict = Object.entries(config.workspaces).find(
-    ([workspaceId, workspace]) =>
+  const conflict = workspaces.find(
+    (workspace) =>
       workspace.checkouts.some(
         (binding) =>
           (!runnerId || binding.runnerId === runnerId) && binding.checkout?.repoPath === repoPath,
-      ) && workspaceId !== currentWorkspaceId,
+      ) && workspace.workspaceId !== currentWorkspaceId,
   );
   if (conflict) {
     throw new HostValidationError({
       field: "repoPath",
-      message: `Repository path is already registered to workspace ${conflict[0]}: ${repoPath}`,
+      message: `Repository path is already registered to workspace ${conflict.workspaceId}: ${repoPath}`,
     });
   }
 };
@@ -383,16 +306,7 @@ export const requireRegistrable = (
       field: "workspaceId",
       message: `Workspace already exists in config: ${workspaceId}`,
     });
-  ensureRepoPathAvailable(
-    {
-      workspaces: Object.fromEntries(
-        catalog.map((workspace) => [workspace.workspaceId, workspace]),
-      ),
-    },
-    repoPath,
-    undefined,
-    runnerId,
-  );
+  ensureRepoPathAvailable(catalog, repoPath, undefined, runnerId);
 };
 /**
  * Saves a workspace change, and returns the workspace with `checkout`, its checkout on the runner
@@ -407,11 +321,7 @@ export const saveAndReturnWorkspaceRecord = (
   bind?: import("@openducktor/contracts").RunnerWorkspaceRef,
 ) =>
   Effect.gen(function* () {
-    const result = yield* settingsConfig.applyConfigChange(
-      (current, catalog) => serverConfigSchema.parse(change(current, catalog)),
-      [workspaceId],
-      bind,
-    );
+    const result = yield* settingsConfig.applyConfigChange(change, [workspaceId], bind);
     const saved = result.config.workspaces[workspaceId];
     // The server committed the workspace. Report it before a failed preferences step, so that
     // the caller keeps the saved registration.

@@ -3,10 +3,8 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
-  RELAYED_RUNNER_COMMANDS,
   LOCAL_ATTACHMENT_NOT_STAGED_MESSAGE,
   LOCAL_ATTACHMENT_UNAVAILABLE_REASON,
-  type HostCommandArgs,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
@@ -14,13 +12,10 @@ import { createRemoteLocalAttachments } from "../../../adapters/runner-link/serv
 import { createRemoteTerminalPort } from "../../../adapters/runner-link/server-side/remote-terminal-port";
 import { makePty } from "../../../application/terminals/test-support/terminal-service-harness";
 import { HostValidationError, SettingsFileError } from "../../../effect/host-errors";
-import { hostErrorResponse } from "../../../interface/router/host-invoke-failure";
 import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
-import { createEffectHostCommandRouter } from "../../../interface/router/host-command-router";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { createRunnerWorkspaceToolsTestDouble } from "../../../test-support/runner-machine-test-ports";
-import { createRunnerCommandRelay } from "../../../interface/runner-link/server/runner-command-relay";
+import { relayRunnerCommands } from "../../../test-support/relay-runner-commands";
 
 const links: RunnerCoreLink[] = [];
 let root = "";
@@ -55,29 +50,10 @@ const openWorkspaceTools = async (serverRequests: ServerRequests = {}) => {
     serverRequests,
   );
   links.push(link);
-  const server = createEffectHostCommandRouter({
-    runnerId: TEST_RUNNER_ID,
-    handlers: createRunnerCommandRelay(link, RELAYED_RUNNER_COMMANDS),
-  });
-  const args = (input: Exclude<HostCommandArgs, undefined>) => ({
-    runnerId: TEST_RUNNER_ID,
-    ...input,
-  });
   return {
     link,
     pty,
-    invoke: (command: string, input: Exclude<HostCommandArgs, undefined>) =>
-      run(server.dispatch(command, args(input))),
-    /** The error response that the client gets for a failed command. */
-    failure: async (command: string, input: Exclude<HostCommandArgs, undefined>) => {
-      const failure = await run(Effect.flip(server.dispatch(command, args(input))));
-      // The server keeps the runner failure, so the client gets the response of the runner.
-      expect(failure).toMatchObject({
-        _tag: "HostOperationError",
-        cause: { _tag: "RunnerOperationError" },
-      });
-      return hostErrorResponse(failure);
-    },
+    ...relayRunnerCommands(link),
   };
 };
 

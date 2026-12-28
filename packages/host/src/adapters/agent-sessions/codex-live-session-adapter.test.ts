@@ -1,6 +1,6 @@
+import { createTestLiveStateService } from "../../test-support/live-state-service";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
-import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { unexpectedNativeRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
 import {
   AgentSessionLiveRegistration,
@@ -74,8 +74,6 @@ import type {
   CreateCodexLiveSessionAdapterPreparerInput,
 } from "./codex-live-session-adapter-contract";
 import type { ProfiledRuntimeSummary } from "../runtimes/runtime-live-session-attachment";
-import { createLiveSessionAdapterRegistry } from "./live-session-adapter-registry";
-import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 import { codexThreadFixture } from "../../test-support/codex-thread-fixture";
 
 const codexRepoScope = {
@@ -565,13 +563,7 @@ const prepareAdapter = (overrides: Partial<CreateCodexLiveSessionAdapterPreparer
 const createLiveStateService = (
   publish: Parameters<typeof createAgentSessionLiveStateService>[0]["publish"],
 ) =>
-  createAgentSessionLiveStateService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    batchPublications: unbatchedPublications,
-    adapterRegistry: createLiveSessionAdapterRegistry(),
-    runtimeAdmission: { admit: (_kind, effect) => effect },
-    faultLog: () => Effect.void,
+  createTestLiveStateService({
     publish,
   });
 

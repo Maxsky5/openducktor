@@ -1,6 +1,7 @@
 import type { HostMcpBridgeStatus } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createLocalAttachmentAdapter } from "../adapters/attachments/local-attachment-adapter";
+import type { McpHostBridgeServer } from "../adapters/mcp/mcp-host-bridge-server";
 import type { NodeRunnerBrowserPorts } from "../composition/node/runner/browser-runner-services";
 import type { NodeRunnerLifecyclePorts } from "../composition/node/runner/create-node-runner-core";
 import type { NodeRunnerLocalTools } from "../composition/node/runner/local-tool-runner-commands";
@@ -80,7 +81,6 @@ export const createRunnerLocalToolsTestDouble = (
   },
   toolDiscovery: {
     discoverTool: unexpectedEffectCall("tool discovery", "discoverTool"),
-    resolveTool: unexpectedEffectCall("tool discovery", "resolveTool"),
     resolveToolPath: unexpectedEffectCall("tool discovery", "resolveToolPath"),
     validateToolPath: unexpectedEffectCall("tool discovery", "validateToolPath"),
   },
@@ -104,24 +104,30 @@ export const TEST_RUNNER_MCP_BRIDGE_STATUS: HostMcpBridgeStatus = {
  * The MCP host bridge of a test runner. It listens nowhere and writes no discovery file: it starts
  * and stops without work, and it refuses a runtime connection.
  */
+export const createMcpHostBridgeTestDouble = (
+  overrides: Partial<McpHostBridgeServer> = {},
+): McpHostBridgeServer => ({
+  ensureConnection: () =>
+    Effect.fail(
+      new HostOperationError({
+        operation: "test.mcpBridge",
+        message: "The test runner has no MCP host bridge.",
+      }),
+    ),
+  ensureExternalDiscoveryReady: () => Effect.void,
+  status: () => TEST_RUNNER_MCP_BRIDGE_STATUS,
+  close: () => Effect.succeed(null),
+  ...overrides,
+});
+
+/** The MCP host bridge ports of a test runner, with the bridge test double. */
 export const createRunnerMcpBridgeTestDouble = (
   overrides: Partial<NodeRunnerMcpBridgePorts> = {},
 ): NodeRunnerMcpBridgePorts => ({
   discoveryPath: "/nonexistent/odt-test-runner-config/mcp-bridge.json",
   hostInstanceId: "test-host",
   lifecycleLogger: silentLogger,
-  configured: {
-    ensureConnection: () =>
-      Effect.fail(
-        new HostOperationError({
-          operation: "test.mcpBridge",
-          message: "The test runner has no MCP host bridge.",
-        }),
-      ),
-    ensureExternalDiscoveryReady: () => Effect.void,
-    status: () => TEST_RUNNER_MCP_BRIDGE_STATUS,
-    close: () => Effect.succeed({ baseUrl: null, closed: false }),
-  },
+  configured: createMcpHostBridgeTestDouble(),
   ...overrides,
 });
 

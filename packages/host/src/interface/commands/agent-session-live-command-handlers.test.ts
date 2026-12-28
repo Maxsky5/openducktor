@@ -1,5 +1,5 @@
+import { createTestLiveStateService } from "../../test-support/live-state-service";
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
-import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
 import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
 import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
@@ -17,9 +17,7 @@ import type {
   AgentSessionLiveSnapshot,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createLiveSessionAdapterRegistry } from "../../adapters/agent-sessions/live-session-adapter-registry";
 import { createTestRuntimeAdmissionGate } from "../../test-support/runtime-admission-test-gate";
-import { createAgentSessionLiveStateService } from "../../application/agent-sessions/agent-session-live-state-service";
 import type { AgentSessionRuntimeAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import { createEffectHostCommandRouter } from "../router/host-command-router";
 import {
@@ -29,7 +27,6 @@ import {
 import { requestFor } from "../../application/agent-sessions/test-support/workflow-launch-harness";
 import type { WorkflowLaunchResult, WorkspaceSession } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const startInput: AgentRepositorySessionStartInput = {
@@ -179,13 +176,8 @@ const createHarness = async (
   };
   const runtimeAdmission = createTestRuntimeAdmissionGate();
   runtimeAdmission.open("opencode");
-  const service = createAgentSessionLiveStateService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    batchPublications: unbatchedPublications,
-    adapterRegistry: createLiveSessionAdapterRegistry(),
+  const service = createTestLiveStateService({
     runtimeAdmission,
-    faultLog: () => Effect.void,
     publish: (envelope) => envelopes.push(envelope),
   });
   await Effect.runPromise(service.registerRuntimeAdapter(adapter));

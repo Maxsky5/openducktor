@@ -1,3 +1,5 @@
+import { workspaceSessionRecord } from "../../../test-support/workspace-session-fixture";
+import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import { BUILTIN_TASK_ASSIGNMENT } from "../../../application/tasks/task-workflows";
 import { builtinWorkflowRolePolicy } from "../../../test-support/workflow-role-policy";
 import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
@@ -8,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { workspaceSessionOwnership } from "../../../test-support/workspace-session-ownership";
 import { createPrepareOpencodeSessionRuntime } from "@openducktor/adapters-opencode-sdk";
-import { globalConfigSchema, type WorkspaceSession } from "@openducktor/contracts";
+import { globalConfigSchema } from "@openducktor/contracts";
 import { Effect, Result, Stream } from "effect";
 import { createSqliteTaskStoreHarness } from "../../../adapters/sqlite/sqlite-task-store-test-support";
 import { createSqliteWorkspaceSessionStore } from "../../../adapters/sqlite/sqlite-workspace-session-store";
@@ -16,18 +18,14 @@ import {
   createTestOpenCodeLiveSessionAdapterPreparer,
   runtime,
 } from "../../../adapters/agent-sessions/opencode-live-session-adapter.test-support";
-import { createLiveSessionAdapterRegistry } from "../../../adapters/agent-sessions/live-session-adapter-registry";
-import { createAgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
 import { createNotificationService } from "../../../application/notifications/notification-service";
-import { createAgentSessionRecord } from "../../../ports/task-store-port-contract.test-support";
-import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
+import { createAgentSessionRecord } from "../../../ports/task-store-port-contract-fixtures";
 import { createFixedRuntimeSettingsConfig } from "../../../test-support/runtime-settings-config";
 import { createLiveSessionRootRefsReader } from "./live-session-root-refs";
 import { enrichTasks } from "../../../application/tasks/support/task-workflow-helpers";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { createTestRunnerRegistry } from "../../../test-support/runner-registry";
-import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
 
 test.each([
   { status: "closed", failure: "missing directory" },
@@ -72,21 +70,10 @@ test.each([
         decide: () => Result.succeed({ status, workflowId: "openducktor-spec-plan-build" }),
       }),
     );
-    const chat: WorkspaceSession = {
-      id: "workspace-chat",
-      runtimeKind: "opencode",
-      runnerId: TEST_RUNNER_ID,
+    const chat = workspaceSessionRecord("workspace-chat", {
       externalSessionId: "ses_workspace",
       executionTarget: { kind: "local_repo_root", workingDirectory: repoPath },
-      roleSnapshot: null,
-      selectedModel: null,
-      generatedTitle: null,
-      manualTitle: null,
-      targetBranch: null,
-      createdAt: 1,
-      updatedAt: 1,
-      archivedAt: null,
-    };
+    });
     await Effect.runPromise(
       store.create({
         workspaceId,
@@ -159,17 +146,11 @@ test.each([
           globalConfigSchema.parse({ version: 4, workspaces: { [workspaceId]: config } }),
         ),
     };
-    const live = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      adapterRegistry: createLiveSessionAdapterRegistry(),
-      runtimeAdmission: { admit: (_kind, effect) => effect },
+    const live = createTestLiveStateService({
       readSessionRootRefs: createLiveSessionRootRefsReader({
         store,
         readOpenWorkspace: () => Effect.succeed({ workspaceId }),
       }),
-      faultLog: () => Effect.void,
       publish: (envelope) => notifications.acceptLive(envelope),
     });
     const notifications = createNotificationService({

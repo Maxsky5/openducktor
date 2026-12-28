@@ -43,7 +43,7 @@ export const createAntigravityRuntimeComposition = ({
   workflowsReadiness,
 }: {
   attachmentStageDirectory: string;
-  clientVersion: string | undefined;
+  clientVersion: string;
   /** The composer prediction setting, read when each shared process starts. */
   composerPredictionsEnabled: () => boolean;
   directoriesMatch: CodexDirectoryMatcher;
@@ -63,7 +63,8 @@ export const createAntigravityRuntimeComposition = ({
   toolDiscovery: ToolDiscoveryPort;
 }): AntigravityRuntimeComposition => {
   const runtimeSessions = new AntigravityRuntimeSessions();
-  const starterInput: Parameters<typeof createAntigravityRuntimeStarter>[0] = {
+  const runtimeStarter = createAntigravityRuntimeStarter({
+    clientVersion,
     launchDirectory,
     liveSessionLifecycle,
     prepareLiveSessionAdapter: createAntigravityLiveSessionAdapterPreparer({
@@ -90,10 +91,6 @@ export const createAntigravityRuntimeComposition = ({
     composerPredictionsEnabled,
     runtimeProfileService,
     toolDiscovery,
-  };
-  if (clientVersion) starterInput.clientVersion = clientVersion;
-  return {
-    runtimeStarter: createAntigravityRuntimeStarter(starterInput),
-    sessionOperations: runtimeSessions.operations,
-  };
+  });
+  return { runtimeStarter, sessionOperations: runtimeSessions.operations };
 };

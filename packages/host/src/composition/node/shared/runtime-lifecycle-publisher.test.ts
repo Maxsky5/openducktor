@@ -1,4 +1,3 @@
-import { createHostEventBus } from "../../../events/host-event-bus";
 import { describe, expect, test } from "bun:test";
 import type { HostEventEnvelope } from "@openducktor/contracts";
 import {
@@ -25,11 +24,7 @@ const createBus = () => {
   const published: HostEventEnvelope[] = [];
   return {
     published,
-    bus: {
-      ...createHostEventBus({ report: () => {} }),
-      publish: (envelope: HostEventEnvelope) => void published.push(envelope),
-      subscribe: () => () => {},
-    },
+    bus: { publish: (envelope: HostEventEnvelope) => void published.push(envelope) },
   };
 };
 

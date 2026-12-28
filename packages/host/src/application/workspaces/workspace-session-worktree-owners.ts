@@ -145,25 +145,21 @@ export const readWorktreePathOwners = (
     const { source } = options;
     const runnerId = (yield* CurrentRunner)?.authority.runnerId;
     const config = yield* dependencies.checkoutSettings.readConfig();
-    const byId = new Map<string, OwnerWorkspace>([[scope.workspaceId, { scope, config: null }]]);
-    for (const [workspaceId, workspace] of Object.entries(config.workspaces)) {
-      byId.set(workspaceId, {
-        scope: byId.get(workspaceId)?.scope ?? { workspaceId },
-        config: workspace,
-      });
-    }
-    const workspaces = [...byId.values()];
+    const workspaces = new Map<string, RepoConfig | null>([
+      [scope.workspaceId, null],
+      ...Object.entries(config.workspaces),
+    ]);
     // A task worktree path needs the workspace settings. Without them, no task can own it.
-    const configured = workspaces.flatMap(({ scope: candidate, config: candidateConfig }) =>
+    const configured = [...workspaces].flatMap(([workspaceId, candidateConfig]) =>
       candidateConfig && (!runnerId || checkoutForRunner(candidateConfig, runnerId))
-        ? [{ scope: candidate, config: candidateConfig }]
+        ? [{ scope: { workspaceId }, config: candidateConfig }]
         : [],
     );
     const [sessions, tasks] = yield* Effect.all(
       [
         dependencies.store.listForWorktreeOwnership({
           runnerId,
-          workspaces: workspaces.map((workspace) => workspace.scope),
+          workspaces: [...workspaces.keys()].map((workspaceId) => ({ workspaceId })),
         }),
         configured.length === 0
           ? Effect.succeed([])
@@ -184,20 +180,11 @@ export const readWorktreePathOwners = (
       source.kind === "chat"
         ? outsideChatFamily(sessions, scope.workspaceId, source.sessionId)
         : sessions;
-    const configs = new Map(
-      configured.map(({ scope: candidate, config: candidateConfig }) => [
-        candidate.workspaceId,
-        candidateConfig,
-      ]),
-    );
     const taskCandidates = tasks.filter(
       (task) =>
-        configs.has(task.workspaceId) &&
-        !(
-          source.kind === "tasks" &&
-          task.workspaceId === scope.workspaceId &&
-          source.taskIds.includes(task.taskId)
-        ),
+        source.kind !== "tasks" ||
+        task.workspaceId !== scope.workspaceId ||
+        !source.taskIds.includes(task.taskId),
     );
     // The runner resolves the task worktree of each task in the same call.
     const resolved = yield* resolveOwnerReadPaths(dependencies.ownerPaths, {
@@ -212,19 +199,12 @@ export const readWorktreePathOwners = (
     });
     if (resolved.sourcePaths.size === 0)
       return { owners: emptyWorktreeOwners(), historyReadErrors: [] };
-    const sourcePaths = resolved.sourcePaths;
-    const isSource = (path: string) => resolved.isSource(path);
+    const { sourcePaths, isSource } = resolved;
     const checkoutWorkspaces = checkouts
       .filter((checkout) => isSource(checkout.repoPath))
       .map((checkout) => checkout.name);
-    const names = new Map(
-      workspaces.map(({ scope: candidate, config: candidateConfig }) => [
-        candidate.workspaceId,
-        candidateConfig?.workspaceName ?? candidate.workspaceId,
-      ]),
-    );
     const chatCandidates = chatSessions.map((session) => ({
-      workspaceName: names.get(session.workspaceId) ?? session.workspaceId,
+      workspaceName: workspaces.get(session.workspaceId)?.workspaceName ?? session.workspaceId,
       session,
       executionPath: resolved.pathOf(session.workingDirectory),
     }));
@@ -421,5 +401,3 @@ const readChatOwners = (
       historyReadErrors: failures.map((failure) => failure.message),
     };
   });
-
-type OwnerWorkspace = { scope: WorkspaceSessionStoreScope; config: RepoConfig | null };

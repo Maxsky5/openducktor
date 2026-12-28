@@ -1,3 +1,4 @@
+import { createTestLiveStateService } from "./live-state-service";
 import { createRunnerSessionJournal } from "../infrastructure/runner-link/runner-session-journal";
 import { Effect } from "effect";
 import {
@@ -15,10 +16,10 @@ import { createWorktreeFileAdapter } from "../adapters/filesystem/worktree-file-
 import {
   createNodeRunnerCore,
   type NodeRunnerCore,
-  type NodeRunnerLiveDeps,
-  type NodeRunnerLiveInputs,
   type NodeRunnerMachinePorts,
 } from "../composition/node/runner/create-node-runner-core";
+import type { NodeRunnerLiveInputs } from "../adapters/runner-link/runner-side/server-live-inputs";
+import type { NodeRunnerLiveDeps } from "../interface/runner-link/runner/live-operation-handlers";
 import { RUNNER_CAPABILITIES, SERVER_REQUESTS } from "@openducktor/contracts/runner-link";
 import { openEmbeddedRunnerLink } from "../composition/node/shared/embedded-runner-link";
 import type { RunnerLinkServerSide } from "../ports/runner-link-channel-port";
@@ -34,10 +35,6 @@ import { createMachinePathsTestDouble } from "./worktree-bases";
 import { TEST_RUNNER_ID } from "./runner-id";
 import { createRunnerStoreTestPorts } from "./runner-store-test-doubles";
 import { ignoreSessionFacts, unservedServerRequests } from "./runner-link-stubs";
-import { createAgentSessionLiveStateService } from "../application/agent-sessions/agent-session-live-state-service";
-import { createLiveSessionAdapterRegistry } from "../adapters/agent-sessions/live-session-adapter-registry";
-import { createInMemoryProcessStartAdmission } from "./in-memory-process-start-admission";
-import { unbatchedPublications } from "./live-publication-test-double";
 import { testRunnerLiveDeps } from "./runner-live-deps";
 
 type ServerRequestHandlers = OperationHandlers<typeof SERVER_REQUESTS>;
@@ -61,14 +58,7 @@ export type RunnerCoreLink = Pick<
  */
 const emptyRunnerLiveDeps = (inputs: NodeRunnerLiveInputs): NodeRunnerLiveDeps =>
   testRunnerLiveDeps({
-    live: createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      runtimeAdmission: { admit: (_profileId, effect) => effect },
-      adapterRegistry: createLiveSessionAdapterRegistry(),
-      faultLog: () => Effect.void,
-      publish: () => {},
+    live: createTestLiveStateService({
       readSessionRootRefs: inputs.readSessionRootRefs,
       primeRolePolicies: inputs.primeRolePolicies,
     }),

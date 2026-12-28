@@ -1,3 +1,4 @@
+import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import { testRunnerLiveDeps } from "../../../test-support/runner-live-deps";
 import { afterEach, describe, expect, test } from "bun:test";
 import type {
@@ -13,16 +14,13 @@ import {
   transcript,
 } from "../../../application/subagents/test-support/coordinator";
 import { createNodeSubagentPersistence } from "./node-subagents";
-import { createLiveSessionAdapterRegistry } from "../../../adapters/agent-sessions/live-session-adapter-registry";
 import { createRemoteAgentSessionLive } from "../../../adapters/runner-link/server-side/remote-agent-session-live";
 import { createWorkStartGuardRelay } from "../../../adapters/runner-link/server-side/work-start-guard-relay";
-import { createAgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
 import type { AgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
 import { HostValidationError } from "../../../effect/host-errors";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
 import { lateBound } from "../shared/late-bound";
 import type { RunnerLinkServerSide } from "../../../ports/runner-link-channel-port";
-import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
 import {
   createRunnerStoreTestPorts,
   createWorkspaceCheckoutsTestDouble,
@@ -39,7 +37,6 @@ import {
 } from "../../../interface/runner-link/server/live-server-requests";
 import { inMemoryQueuePersistence } from "../../../application/agent-sessions/test-support/in-memory-queue-persistence";
 import { withServerMessageQueues } from "../../../application/agent-sessions/server-message-queue-live";
-import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
 import {
   createHarness,
   foregroundEnd,
@@ -174,14 +171,7 @@ const openLiveLink = async (
       }),
     },
     (inputs) => {
-      const live = createAgentSessionLiveStateService({
-        readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-        processStartAdmission: createInMemoryProcessStartAdmission(),
-        batchPublications: unbatchedPublications,
-        runtimeAdmission: { admit: (_profileId, effect) => effect },
-        adapterRegistry: createLiveSessionAdapterRegistry(),
-        faultLog: () => Effect.void,
-        publish: () => {},
+      const live = createTestLiveStateService({
         readSessionRootRefs: inputs.readSessionRootRefs,
         primeRolePolicies: inputs.primeRolePolicies,
       });

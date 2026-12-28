@@ -1,3 +1,4 @@
+import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import { testRunnerLiveDeps } from "../../../test-support/runner-live-deps";
 import { afterEach, describe, expect, test } from "bun:test";
 import type {
@@ -8,8 +9,6 @@ import type {
 import type { WithRuntimeSessionScope } from "@openducktor/core";
 import { Effect, Fiber } from "effect";
 import { sideChatForkFromHistory } from "../../agent-sessions/side-chat-fork";
-import { createLiveSessionAdapterRegistry } from "../../agent-sessions/live-session-adapter-registry";
-import { createAgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
 import {
   withStartupProgress,
   type StartupProgressRecorder,
@@ -21,7 +20,6 @@ import {
   type AgentSessionRuntimeAdapterPort,
 } from "../../../ports/agent-session-live-adapter-port";
 import { unexpectedAgentAssets } from "../../../test-support/agent-asset-test-doubles";
-import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { createTestRuntimeAdmissionGate } from "../../../test-support/runtime-admission-test-gate";
@@ -31,7 +29,6 @@ import { unexpectedTextGeneration } from "../../../test-support/text-generation-
 import { createRemoteAgentSessionLive } from "./remote-agent-session-live";
 import { createRemoteRolePolicies } from "./remote-role-policies";
 import { createWorkStartGuardRelay } from "./work-start-guard-relay";
-import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
 import { liveSessionSnapshot } from "../../../test-support/live-session-fixture";
 
 type SendInput = WithRuntimeSessionScope<AgentSessionControlSendInput>;
@@ -126,13 +123,9 @@ const remoteLive = async ({
   const published: AgentSessionLiveEnvelope[] = [];
   const runtimeAdmission = createTestRuntimeAdmissionGate();
   runtimeAdmission.open("opencode");
-  const live = createAgentSessionLiveStateService({
+  const live = createTestLiveStateService({
     readModelPreferences: (_, id) => Effect.succeed({ name: id, disabledModels }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    batchPublications: unbatchedPublications,
-    adapterRegistry: createLiveSessionAdapterRegistry(),
     runtimeAdmission,
-    faultLog: () => Effect.void,
     publish: (envelope) => published.push(envelope),
   });
   await Effect.runPromise(live.registerRuntimeAdapter(adapter));

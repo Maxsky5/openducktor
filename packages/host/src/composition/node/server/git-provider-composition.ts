@@ -51,7 +51,7 @@ type CreateNodeGitProviderCompositionInput = {
   configDir: string;
   headless?: NodeServerStorage["secrets"];
   processEnv: NodeJS.ProcessEnv;
-  eventBus?: HostEventBusPort | undefined;
+  eventBus: HostEventBusPort;
 };
 
 export const createNodeGitProviderComposition = ({
@@ -76,7 +76,7 @@ export const createNodeGitProviderComposition = ({
     credentialIndex: createAzureDevOpsCredentialIndex({ configDir }),
     readOnlineFolders,
     publishConnectionState: (payload) =>
-      eventBus?.publish({
+      eventBus.publish({
         channel: "openducktor://azure-devops-connection-updated",
         payload,
       }),

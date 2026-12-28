@@ -1,3 +1,4 @@
+import { createTestLiveStateService } from "../../test-support/live-state-service";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
 import {
@@ -8,11 +9,9 @@ import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { commandPreparationFixture } from "./test-support/command-preparation-fixture";
 import { operationPolicyStub } from "./test-support/operation-policy-stub";
 import { unexpectedTaskDependencies } from "./test-support/unexpected-task-dependencies";
-import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { describe, expect, test } from "bun:test";
 import { hostInvokeFailureSchema, type AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createLiveSessionAdapterRegistry } from "../../adapters/agent-sessions/live-session-adapter-registry";
 import { createTestOpenCodeLiveSessionAdapterPreparer as createOpenCodeLiveSessionAdapterPreparer } from "../../adapters/agent-sessions/opencode-live-session-adapter.test-support";
 import {
   createRuntimeHarness,
@@ -25,8 +24,6 @@ import { HostOperationError } from "../../effect/host-errors";
 import { hostInvokeFailureFromError } from "../../interface/router/host-invoke-failure";
 import { AgentSessionMessageAcceptedError } from "../../ports/agent-session-send-error";
 import { createAgentSessionCommandService } from "./agent-session-command-service";
-import { createAgentSessionLiveStateService } from "./agent-session-live-state-service";
-import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
 describe("message acceptance through the command and live adapter modules", () => {
   test.each(["observe", "record", "reject", "invalid", "detach"] as const)(
@@ -41,13 +38,8 @@ describe("message acceptance through the command and live adapter modules", () =
       const failure = new HostOperationError({ operation: "test", message: `${stage} failed` });
       const runtimeAdmission = createTestRuntimeAdmissionGate();
       runtimeAdmission.open(runtime.kind);
-      const live = createAgentSessionLiveStateService({
-        readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-        processStartAdmission: createInMemoryProcessStartAdmission(),
-        batchPublications: unbatchedPublications,
-        adapterRegistry: createLiveSessionAdapterRegistry(),
+      const live = createTestLiveStateService({
         runtimeAdmission,
-        faultLog: () => Effect.void,
         publish: (event) => {
           events.push(event);
         },

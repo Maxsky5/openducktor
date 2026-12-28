@@ -51,7 +51,7 @@ const resolveElectronDevelopmentInstanceIdEffect = (
   }
 
   return Effect.try({
-    try: () => resolveDevelopmentInstanceId("electron", workspaceRoot),
+    try: () => resolveDevelopmentInstanceId(workspaceRoot),
     catch: (cause) =>
       new ElectronLifecycleError({
         operation: "electron.main.resolve-development-instance",

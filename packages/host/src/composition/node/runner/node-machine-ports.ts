@@ -25,8 +25,6 @@ import { createOpenInToolsAdapter } from "../../../adapters/open-in-tools/open-i
 import { createRuntimeExecutableProbes } from "../../../adapters/runtimes/runtime-executable-probes";
 import { createRuntimeHealthProbe } from "../../../adapters/runtimes/runtime-health-probe";
 import { toHostOperationError } from "../../../effect/host-errors";
-import { type CodexAppServerPort } from "../../../ports/codex-app-server-port";
-import type { CodexSessionHistoryPort } from "../../../ports/codex-session-history-port";
 import { type FilesystemPort } from "../../../ports/filesystem-port";
 import type { MachineGitPort } from "../../../ports/git-port";
 import { type LocalAttachmentPort } from "../../../ports/local-attachment-port";
@@ -57,8 +55,7 @@ import {
 export type NodeMachinePorts = {
   /** Builds the Usage index. It starts its threads with the first Usage read. */
   createUsageIndex: (onProgress: (progress: UsageIndexProgress) => void) => UsageIndexPort;
-  codexAppServer: CodexAppServerPort & CodexSessionHistoryPort;
-  codexTransportRegistry: CodexAppServerTransportRegistry;
+  codexAppServer: CodexAppServerTransportRegistry;
   filesystem: FilesystemPort;
   git: MachineGitPort;
   generatedImageFiles: GeneratedImageFilePort;
@@ -81,46 +78,26 @@ export type NodeMachinePorts = {
 /** The ports that the runner core reads: the environment and the machine adapters. */
 export type NodeHostDefaultPorts = NodeHostEnvironment & NodeMachinePorts;
 
-type CodexAppServer = CodexAppServerPort & CodexSessionHistoryPort;
-type CodexAppServerInput =
-  | {
-      codexAppServer?: undefined;
-      codexAppServerTransportRegistry?: CodexAppServerTransportRegistry;
-    }
-  | {
-      codexAppServer: CodexAppServer & CodexAppServerTransportRegistry;
-      codexAppServerTransportRegistry?: undefined;
-    }
-  | {
-      codexAppServer: CodexAppServer;
-      codexAppServerTransportRegistry: CodexAppServerTransportRegistry;
-    };
-
 type BrowserEngineFactory = (input: {
   configRoot: string;
 }) => Effect.Effect<BrowserEnginePort, BrowserEngineError>;
 
-export type CreateNodeHostDefaultPortsInput = CodexAppServerInput &
-  CreateNodeHostEnvironmentInput & {
-    terminalPty: TerminalPtyPort;
-    /** The directory that holds the native process module of this platform. */
-    processNativeDirectory: string;
-    /** Creates the browser engine of the shell. It gets the config root for its browser data. */
-    browserEngine: BrowserEngineFactory;
-  } & Partial<{
-    clientVersion: string;
+export type CreateNodeHostDefaultPortsInput = CreateNodeHostEnvironmentInput & {
+  terminalPty: TerminalPtyPort;
+  /** The directory that holds the native process module of this platform. */
+  processNativeDirectory: string;
+  /** Creates the browser engine of the shell. It gets the config root for its browser data. */
+  browserEngine: BrowserEngineFactory;
+} & Partial<{
+    codexAppServer: CodexAppServerTransportRegistry;
     filesystem: FilesystemPort;
     git: MachineGitPort;
-    generatedImageFiles: GeneratedImageFilePort;
     localAttachments: LocalAttachmentPort;
     openInTools: OpenInToolsPort;
     processInspector: ProcessInspectorPort;
     /** The processes of the shell around the host. The Processes view never shows them. */
     shellProcessIds: () => readonly number[];
-    runtimeExecutableProbes: RuntimeExecutableProbesByKind;
     runtimeHealth: RuntimeHealthPort;
-    worktreeFiles: MachineWorktreeFilePort;
-    repositoryFiles: MachineRepositoryFilesPort;
   }>;
 
 /**
@@ -130,6 +107,7 @@ export type CreateNodeHostDefaultPortsInput = CodexAppServerInput &
 export const createNodeMachinePorts = (
   input: CreateNodeHostDefaultPortsInput,
   { configDir, readEnv }: NodeHostEnvironment,
+  clientVersion: string,
   imageWorkers: GeneratedImageWorkers,
 ) =>
   Effect.gen(function* () {
@@ -137,22 +115,10 @@ export const createNodeMachinePorts = (
       try: () => {
         const { systemCommands, toolDiscovery } = createNodeCommandTools(input, readEnv);
         const processNative = createProcessNativeLoader(input.processNativeDirectory);
-        const runtimeExecutableProbeInput: Parameters<typeof createRuntimeExecutableProbes>[0] = {
-          readEnv,
-        };
-        if (input.clientVersion) {
-          runtimeExecutableProbeInput.clientVersion = input.clientVersion;
-        }
-        const runtimeExecutableProbes =
-          input.runtimeExecutableProbes ??
-          createRuntimeExecutableProbes(runtimeExecutableProbeInput);
+        const runtimeExecutableProbes = createRuntimeExecutableProbes({ readEnv, clientVersion });
         const runtimeHealth =
           input.runtimeHealth ??
           createRuntimeHealthProbe(systemCommands, toolDiscovery, runtimeExecutableProbes);
-        const defaultCodexAppServer = createCodexAppServerTransportRegistry();
-        const codexAppServer = input.codexAppServer ?? defaultCodexAppServer;
-        const codexTransportRegistry =
-          input.codexAppServerTransportRegistry ?? input.codexAppServer ?? defaultCodexAppServer;
         const machine: Omit<NodeMachinePorts, "browserEngine"> = {
           createUsageIndex: (onProgress: (progress: UsageIndexProgress) => void) =>
             createUsageIndexAdapter({
@@ -162,8 +128,7 @@ export const createNodeMachinePorts = (
                 Effect.promise(() => resolveUsageSourcesAsync(readEnv(), homedir(), profiles)),
               onProgress,
             }),
-          codexAppServer,
-          codexTransportRegistry,
+          codexAppServer: input.codexAppServer ?? createCodexAppServerTransportRegistry(),
           filesystem: input.filesystem ?? createFilesystemAdapter(),
           git:
             input.git ??
@@ -178,8 +143,7 @@ export const createNodeMachinePorts = (
                   ),
                 ),
             }),
-          generatedImageFiles:
-            input.generatedImageFiles ?? createGeneratedImageFileAdapter(imageWorkers),
+          generatedImageFiles: createGeneratedImageFileAdapter(imageWorkers),
           localAttachments: input.localAttachments ?? createLocalAttachmentAdapter(configDir.root),
           openInTools:
             input.openInTools ??
@@ -196,8 +160,8 @@ export const createNodeMachinePorts = (
           processInspector: input.processInspector ?? createNativeProcessInspector(processNative),
           shellProcessIds: input.shellProcessIds ?? (() => []),
           browserAutomation: createPlaywrightBrowserAutomation(),
-          worktreeFiles: input.worktreeFiles ?? createWorktreeFileAdapter(),
-          repositoryFiles: input.repositoryFiles ?? createRepositoryFilesAdapter(),
+          worktreeFiles: createWorktreeFileAdapter(),
+          repositoryFiles: createRepositoryFilesAdapter(),
         };
         return machine;
       },

@@ -1,10 +1,9 @@
+import { createTestLiveStateService } from "../../test-support/live-state-service";
 import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { createWorkflowDesignerApprovalLedger } from "../../application/mcp/workflows/designer-approval-ledger";
-import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
-import { createAgentSessionLiveStateService } from "../../application/agent-sessions/agent-session-live-state-service";
 import { createLiveSessionAdapterRegistry } from "./live-session-adapter-registry";
 import {
   createOpenCodeLiveSessionAdapterPreparer,
@@ -16,7 +15,6 @@ import {
   runtime,
   runtimeConnection,
 } from "./opencode-live-session-adapter.test-support";
-import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
 /** Composes the production live-state service with the production OpenCode adapter. */
 const setup = async (
@@ -25,14 +23,8 @@ const setup = async (
 ) => {
   const harness = createRuntimeHarness({ release });
   const adapterRegistry = createLiveSessionAdapterRegistry();
-  const service = createAgentSessionLiveStateService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    batchPublications: unbatchedPublications,
+  const service = createTestLiveStateService({
     adapterRegistry,
-    faultLog: () => Effect.void,
-    runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
-    publish: () => undefined,
   });
   const prepared = await Effect.runPromise(
     createOpenCodeLiveSessionAdapterPreparer({

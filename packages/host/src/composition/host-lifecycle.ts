@@ -6,7 +6,6 @@ import {
   HostOperationError,
   type HostOperationErrorAggregate,
 } from "../effect/host-errors";
-import type { RuntimeRegistryPort } from "../ports/runtime-registry-port";
 
 export type HostLifecycleLogger = {
   info(message: string): Effect.Effect<void, unknown>;
@@ -47,9 +46,6 @@ const captureHostLifecycleLogFailure = (
       result._tag === "Failure" ? (currentFailure ?? result.failure) : currentFailure,
     ),
   );
-
-const isHostLifecycleLoggingFailure = (cause: unknown): cause is HostOperationError =>
-  cause instanceof HostLifecycleLoggingError;
 
 /**
  * What a run of shutdown steps reports: each failure as "step: message", in step order, and the
@@ -110,7 +106,7 @@ export const reportShutdownSteps = (
       if (result._tag === "Failure") {
         // Keep every failure and defect of the step, also those from its finalizers.
         const stepReasons = result.cause.reasons.filter((reason) => {
-          if (!Cause.isFailReason(reason) || !isHostLifecycleLoggingFailure(reason.error))
+          if (!Cause.isFailReason(reason) || !(reason.error instanceof HostLifecycleLoggingError))
             return true;
           loggingFailure ??= reason.error;
           return false;
@@ -167,74 +163,18 @@ export const runShutdownSteps = (
     }
   });
 
-export const createStopRuntimesStep = (
-  runtimeRegistry: RuntimeRegistryPort,
+/** Closes the MCP host bridge and logs its URL. */
+export const stopMcpHostBridge = (
+  bridge: Pick<McpHostBridgeServer, "close">,
   logger: HostLifecycleLogger,
-): HostShutdownStep => ({
-  label: "active agent runtimes",
-  run() {
-    return Effect.gen(function* () {
-      const loggingFailure = yield* captureHostLifecycleLogFailure(
-        logger,
-        "info",
-        "Stopping registered agent runtimes",
-        undefined,
-      );
-
-      const stopResult = yield* Effect.result(runtimeRegistry.stopAllRuntimes());
-      if (stopResult._tag === "Failure") {
-        if (!loggingFailure) {
-          return yield* Effect.fail(stopResult.failure);
-        }
-        return yield* Effect.fail(
-          new HostOperationError({
-            operation: "host.shutdown.runtimes",
-            message: `${stopResult.failure.message}\nLifecycle logging: ${loggingFailure.message}`,
-            cause: stopResult.failure,
-            details: {
-              runtimeFailure: stopResult.failure,
-              loggingFailure,
-            },
-          }),
-        );
-      }
-      // The runtime status log records the stop of each runtime.
-      if (loggingFailure) {
-        return yield* Effect.fail(loggingFailure);
-      }
-    });
-  },
-});
-
-export const createStopMcpHostBridgeStep = (
-  bridge: McpHostBridgeServer | undefined,
-  logger: HostLifecycleLogger,
-): HostShutdownStep => ({
-  label: "MCP host bridge",
-  run() {
-    return Effect.gen(function* () {
-      const result = yield* bridge
-        ? bridge.close().pipe(
-            Effect.mapError(
-              (cause) =>
-                new HostOperationError({
-                  operation: "mcp-host-bridge.close",
-                  message: cause.message,
-                  cause,
-                }),
-            ),
-          )
-        : Effect.succeed(null);
-      if (!result?.closed) {
-        yield* writeHostLifecycleLog(logger, "info", "No MCP host bridge server is running");
-        return;
-      }
-
-      yield* writeHostLifecycleLog(
-        logger,
-        "info",
-        result.baseUrl ? `Stopped MCP host bridge at ${result.baseUrl}` : "Stopped MCP host bridge",
-      );
-    });
-  },
-});
+): Effect.Effect<void, HostOperationErrorAggregate> =>
+  Effect.gen(function* () {
+    const closedUrl = yield* bridge.close();
+    yield* writeHostLifecycleLog(
+      logger,
+      "info",
+      closedUrl === null
+        ? "No MCP host bridge server is running"
+        : `Stopped MCP host bridge at ${closedUrl}`,
+    );
+  });

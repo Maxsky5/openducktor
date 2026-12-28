@@ -10,7 +10,7 @@ import type { SettingsConfigPort, SettingsConfigView } from "../../../ports/sett
 
 export const createNodeNotificationServices = (
   baseSettings: SettingsConfigPort,
-  eventBus: HostEventBusPort | undefined,
+  eventBus: HostEventBusPort,
   configCommitted: (config: SettingsConfigView) => Effect.Effect<void>,
 ) => {
   let service: NotificationService | undefined;
@@ -31,8 +31,6 @@ export const createNodeNotificationServices = (
   };
   return {
     settingsConfig,
-    acceptLive: (...args: Parameters<NotificationService["acceptLive"]>) =>
-      service?.acceptLive(...args),
     acceptSubagentWork: (...args: Parameters<NotificationService["acceptSubagentWork"]>) =>
       service?.acceptSubagentWork(...args),
     acceptTask: (...args: Parameters<NotificationService["acceptTask"]>) =>
@@ -54,17 +52,13 @@ export const createNodeNotificationServices = (
             : `sha256:${createHash("sha256").update(identity).digest("hex")}`,
       });
       service = notifications;
-      const unsubscribe = eventBus?.subscribe(
-        "openducktor://workspace-session-updated",
-        (event) => {
-          if (event.channel === "openducktor://workspace-session-updated")
-            notifications.acceptWorkspaceSession(event.payload.workspaceId, event.payload.session);
-        },
-      );
+      const unsubscribe = eventBus.subscribe("openducktor://workspace-session-updated", (event) => {
+        if (event.channel === "openducktor://workspace-session-updated")
+          notifications.acceptWorkspaceSession(event.payload.workspaceId, event.payload.session);
+      });
       return {
         ...notifications,
-        dispose: () =>
-          Effect.sync(() => unsubscribe?.()).pipe(Effect.andThen(notifications.dispose())),
+        dispose: () => Effect.sync(unsubscribe).pipe(Effect.andThen(notifications.dispose())),
       };
     },
   };

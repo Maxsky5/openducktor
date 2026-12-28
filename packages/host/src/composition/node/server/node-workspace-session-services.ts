@@ -71,7 +71,7 @@ export const createNodeWorkspaceSessionServices = ({
     ...dependencies,
     commands,
   });
-  const unsubscribeImportCatalogs = eventBus?.subscribe(
+  const unsubscribeImportCatalogs = eventBus.subscribe(
     "openducktor://runtime-changed",
     (envelope) => {
       if (envelope.channel !== "openducktor://runtime-changed") return;

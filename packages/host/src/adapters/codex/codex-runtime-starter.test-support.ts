@@ -7,7 +7,6 @@ import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-ada
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
 import type { RuntimeStartInput, RuntimeStarterPort } from "../../ports/runtime-registry-port";
 import type { SystemCommandPort } from "../../ports/system-command-port";
-import type { ToolDiscoveryId, ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import { writeFakeRuntimeCommand } from "../../test-support/fake-runtime-command";
 import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
@@ -276,38 +275,6 @@ process.on("SIGINT", stop);
   );
   return writeFakeRuntimeCommand(root, "codex", "codex.mjs", runtimePidPath);
 };
-
-export const stubTools = (paths: Partial<Record<ToolDiscoveryId, string>>): ToolDiscoveryPort => ({
-  discoverTool(toolId) {
-    return this.resolveTool(toolId);
-  },
-  resolveTool(toolId) {
-    const path = paths[toolId];
-    return path === undefined
-      ? Effect.die(new Error(`Missing fake tool path for ${toolId}`))
-      : Effect.succeed({
-          displayLabel: "Test tool",
-          path,
-          sourceCategory: "provided_path",
-        });
-  },
-  resolveToolPath(toolId) {
-    const path = paths[toolId];
-    return path === undefined
-      ? Effect.die(new Error(`Missing fake tool path for ${toolId}`))
-      : Effect.succeed(path);
-  },
-  validateToolPath(toolId, executablePath) {
-    const expectedPath = paths[toolId];
-    return expectedPath === executablePath
-      ? Effect.succeed({
-          displayLabel: "Saved path",
-          path: executablePath,
-          sourceCategory: "provided_path",
-        })
-      : Effect.die(new Error(`Unexpected fake tool path for ${toolId}: ${executablePath}`));
-  },
-});
 
 export const stubCommands = (): SystemCommandPort => ({
   resolveCommandPath(command) {

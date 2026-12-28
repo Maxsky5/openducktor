@@ -533,7 +533,6 @@ describe("createElectronHostCommandRouter", () => {
       expect(lifecycleLogs).toEqual(
         expect.arrayContaining([
           "Shutting down OpenDucktor host services",
-          "Stopping registered agent runtimes",
           "Stopping the OpenCode runtime opencode-1.",
           "The OpenCode runtime stopped.",
           "Stopping the Codex runtime codex-1.",
@@ -1090,6 +1089,7 @@ describe("createElectronHostCommandRouter", () => {
       const router = await Effect.runPromise(
         createElectronEffectHostCommandRouter({
           isPackaged: false,
+          eventBus: createHostEventBus({ report: () => {} }),
           lifecycleLogger: quietLifecycleLogger,
           onBackgroundFailure: () => Effect.void,
           terminalPty: unexpectedTerminalPty,

@@ -32,11 +32,14 @@ export const createNodeEffectHostCommandRouter = (input: CreateNodeHostCommandRo
       const environment = yield* createNodeHostEnvironment(input).pipe(
         Effect.mapError((cause) => toHostOperationError(cause, "host.create-router")),
       );
-      const machine = yield* createNodeMachinePorts(input, environment, imageWorkers).pipe(
-        Effect.mapError((cause) => toHostOperationError(cause, "host.create-router")),
-      );
       const { configDir, readEnv, startupEnv } = environment;
       const clientVersion = input.clientVersion ?? startupEnv.npm_package_version ?? "0.0.0";
+      const machine = yield* createNodeMachinePorts(
+        input,
+        environment,
+        clientVersion,
+        imageWorkers,
+      ).pipe(Effect.mapError((cause) => toHostOperationError(cause, "host.create-router")));
       // The machine adapters belong to the runner. The server gets its own command runner and
       // tool discovery, so the cores share no service instance.
       const storage = yield* acquireForStartup(

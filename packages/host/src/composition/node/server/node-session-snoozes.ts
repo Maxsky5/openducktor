@@ -19,7 +19,7 @@ export const createNodeSessionSnoozes = ({
   "store" | "tasks" | "workspaceSessions" | "sideChats" | "live" | "registry"
 > & {
   settingsConfig: Pick<SettingsConfigPort, "readWorkspaceCatalogSnapshot">;
-  eventBus: HostEventBusPort | undefined;
+  eventBus: HostEventBusPort;
   notifications: Pick<NotificationService, "acceptSnoozeEnded" | "stream">;
 }) =>
   createSessionSnoozeService({

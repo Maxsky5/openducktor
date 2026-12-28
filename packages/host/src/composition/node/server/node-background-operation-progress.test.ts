@@ -126,7 +126,7 @@ test("a refusal before any work reports its reason without a progress step", asy
           blockedSharedSettings: null,
         }),
     },
-    eventBus: undefined,
+    eventBus: createHostEventBus({ report: () => {} }),
   });
   const failure = new HostOperationError({
     operation: "archive",

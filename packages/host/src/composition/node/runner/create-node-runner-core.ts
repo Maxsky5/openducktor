@@ -59,7 +59,7 @@ import {
   createRuntimeQueryOperationHandlers,
   createWorktreeGateOperationHandlers,
 } from "../../../interface/runner-link/runner/runtime-operation-handlers";
-import { createSessionAutomationRunnerCommands } from "../../../interface/runner-link/runner/session-automation-operation-handlers";
+import { createSessionAutomationCommandHandlers } from "../../../interface/commands/agent-session-live-command-handlers";
 import { createWorktreeGates } from "../../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import { readModelPreferences } from "../../../application/runtimes/runtime-model-selection";
 import { createRuntimeQueryReads } from "../../../application/runner-steps/runtimes/runtime-query-reads";
@@ -68,10 +68,7 @@ import {
   type NodeRunnerStorePorts,
 } from "../../../interface/runner-link/runner/runner-store-operation-handlers";
 import { createRunnerSettingsOperationHandlers } from "../../../interface/runner-link/runner/runner-settings-operation-handlers";
-import {
-  createRunnerLiveInputs,
-  type NodeRunnerLiveInputs,
-} from "../../../adapters/runner-link/runner-side/server-live-inputs";
+import { createRunnerLiveInputs } from "../../../adapters/runner-link/runner-side/server-live-inputs";
 import { createNodeRunnerLive, type NodeRunnerLiveFactory } from "./runner-live-composition";
 import { createNodeRunnerMachinePorts, type NodeRunnerInput } from "./node-runner-input";
 import {
@@ -108,8 +105,6 @@ import {
 import { lateBound } from "../shared/late-bound";
 import { createRunnerSessionRolePolicies } from "../../../application/agent-sessions/session-role-policies";
 import type { HostError, HostOperationErrorAggregate } from "../../../effect/host-errors";
-
-export type { NodeRunnerLiveDeps, NodeRunnerLiveInputs };
 
 /** The machine ports that the runner owns. The server reaches them only through runner operations. */
 export type NodeRunnerMachinePorts = {
@@ -278,13 +273,12 @@ export const createNodeRunnerCore = (
       })),
     );
   let runtimesStarted = false;
-  // The families of runner commands add their handlers here when their services move.
   const commands = createRunnerCommandRunner({
     runnerId,
     handlers: ownedRunnerCommandHandlers<RelayedRunnerCommandName>()({
       ...createLocalToolRunnerCommandHandlers(link.server, machine),
       ...git.commands,
-      ...createSessionAutomationRunnerCommands(live),
+      ...createSessionAutomationCommandHandlers(live.approval, live.autoResume),
       ...workspaceTools.commands,
       ...runtimeSettings.commands,
       ...createRuntimeHostRunnerCommands(live, mcpBridge.bridge),

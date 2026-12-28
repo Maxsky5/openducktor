@@ -1,22 +1,19 @@
-import { RELAYED_RUNNER_COMMANDS } from "@openducktor/contracts";
 import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { BrowserTabOwner, HostCommandArgs, HostEventEnvelope } from "@openducktor/contracts";
+import type { BrowserTabOwner, HostEventEnvelope } from "@openducktor/contracts";
 import type { OwnerReadInput } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import { createRemoteBrowserTabs } from "../../../adapters/runner-link/server-side/remote-browser";
 import { BrowserServiceError } from "../../../application/browser/browser-service-error";
-import { hostErrorResponse } from "../../../interface/router/host-invoke-failure";
 import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
-import { createEffectHostCommandRouter } from "../../../interface/router/host-command-router";
 import { createRunnerBrowserTestDouble } from "../../../test-support/runner-machine-test-ports";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
-import { createRunnerCommandRelay } from "../../../interface/runner-link/server/runner-command-relay";
+import { relayRunnerCommands } from "../../../test-support/relay-runner-commands";
 
 const links: RunnerCoreLink[] = [];
 let root = "";
@@ -74,30 +71,11 @@ const openBrowserRunner = async (serverRequests: ServerRequests = {}) => {
     { onHostEvent: (envelope) => events.push(envelope) },
   );
   links.push(link);
-  const server = createEffectHostCommandRouter({
-    runnerId: TEST_RUNNER_ID,
-    handlers: createRunnerCommandRelay(link, RELAYED_RUNNER_COMMANDS),
-  });
-  const args = (input: Exclude<HostCommandArgs, undefined>) => ({
-    runnerId: TEST_RUNNER_ID,
-    ...input,
-  });
   return {
     ownerReads,
     events,
     browser: createRemoteBrowserTabs(link.runner),
-    invoke: (command: string, input: Exclude<HostCommandArgs, undefined> = {}) =>
-      run(server.dispatch(command, args(input))),
-    /** The error response that the client gets for a failed command. */
-    failure: async (command: string, input: Exclude<HostCommandArgs, undefined>) => {
-      const failure = await run(Effect.flip(server.dispatch(command, args(input))));
-      // The server keeps the runner failure, so the client gets the response of the runner.
-      expect(failure).toMatchObject({
-        _tag: "HostOperationError",
-        cause: { _tag: "RunnerOperationError" },
-      });
-      return hostErrorResponse(failure);
-    },
+    ...relayRunnerCommands(link),
   };
 };
 

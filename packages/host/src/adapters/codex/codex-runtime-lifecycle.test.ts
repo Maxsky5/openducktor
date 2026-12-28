@@ -11,11 +11,11 @@ import { createCodexAppServerTransportRegistry as createTransportRegistry } from
 import {
   codexStartInput,
   createStarter,
-  stubTools,
   writeCodex,
   PROCESS_TEST_TIMEOUT_MS,
   PROCESS_WAIT_MS,
 } from "./codex-runtime-starter.test-support";
+import { stubTools } from "../../test-support/stub-tools";
 
 describe("Codex runtime lifecycle", () => {
   test(

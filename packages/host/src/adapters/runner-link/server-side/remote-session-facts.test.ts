@@ -1,23 +1,19 @@
+import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { AgentSessionLiveEnvelope, AgentSessionTranscriptEvent } from "@openducktor/contracts";
 import type { SessionFact } from "@openducktor/contracts/runner-link";
 import { Deferred, Effect } from "effect";
-import { createLiveSessionAdapterRegistry } from "../../agent-sessions/live-session-adapter-registry";
 import { createSqliteAgentSessionTurnStore } from "../../sqlite/sqlite-agent-session-turn-store";
 import {
   createSqliteTaskStoreHarness,
   type SqliteTaskStoreTestHarness,
 } from "../../sqlite/sqlite-task-store-test-support";
 import { createSavedTaskSession } from "../../sqlite/sqlite-saved-task-session-test-support";
-import { createAgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
 import { createSessionFactConsumer } from "../../../application/agent-sessions/session-fact-consumer";
 import { createSessionFactRunnerServices } from "../../../composition/node/runner/session-fact-runner-services";
 import { openTestRunnerLink, type TestRunnerLink } from "../../../test-support/test-runner-link";
-import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../../test-support/service-test-doubles";
 import { createRemoteSessionFacts } from "./remote-session-facts";
-import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
 
 let database: SqliteTaskStoreTestHarness;
 const links: TestRunnerLink[] = [];
@@ -77,14 +73,8 @@ const openFactLink = async (
   const published: AgentSessionLiveEnvelope[] = [];
   const facts = createSessionFactRunnerServices(link.runnerEnd, () => live);
   runnerFacts = facts;
-  const live = createAgentSessionLiveStateService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    batchPublications: unbatchedPublications,
-    adapterRegistry: createLiveSessionAdapterRegistry(),
-    runtimeAdmission: { admit: (_kind, effect) => effect },
+  const live = createTestLiveStateService({
     persistence: facts.inputs.persistence,
-    faultLog: () => Effect.void,
     publish: (envelope) => {
       published.push(envelope);
     },

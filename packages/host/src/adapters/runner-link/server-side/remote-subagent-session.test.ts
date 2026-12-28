@@ -1,3 +1,4 @@
+import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import {
@@ -7,15 +8,12 @@ import {
   type RuntimeKind,
   defaultRuntimeProfileFromSetting,
 } from "@openducktor/contracts";
-import { createAgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
 import { createDeniedToolPartRecords } from "../../../application/agent-sessions/denied-tool-part-records";
 import { createRuntimeQueryAdapters } from "../../../application/runtimes/runtime-query-adapters";
 import { readModelPreferences } from "../../../application/runtimes/runtime-model-selection";
 import { createDefaultGlobalConfig } from "../../../config/global-config";
 import { serverConfigOf } from "../../../config/server-settings";
 import { createLiveSessionAdapterRegistry } from "../../agent-sessions/live-session-adapter-registry";
-import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
-import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { testRunnerLiveDeps } from "../../../test-support/runner-live-deps";
@@ -77,14 +75,10 @@ test("the runner binds a Codex Builder to a named Claude profile before native a
   const runtimeAdmission = {
     admit: <A, E, R>(_id: string, action: Effect.Effect<A, E, R>) => action,
   };
-  const live = createAgentSessionLiveStateService({
+  const live = createTestLiveStateService({
     readModelPreferences: readModelPreferences(runtimeProfiles),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    batchPublications: unbatchedPublications,
     adapterRegistry,
     runtimeAdmission,
-    publish: () => {},
-    faultLog: () => Effect.void,
   });
   const activated: RuntimeSessionScope[] = [];
   const sent: unknown[] = [];

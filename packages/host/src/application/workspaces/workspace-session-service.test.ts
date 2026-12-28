@@ -1,3 +1,4 @@
+import { createHostEventBus } from "../../events/host-event-bus";
 import {
   gitProviderTestDouble,
   pullRequestProviderTestDouble,
@@ -270,7 +271,7 @@ describe("host-owned Workspace Session lifecycle", () => {
         ),
         trackCommand: createNodeSessionStartupTracker({
           hostInstanceId: "host",
-          eventBus: undefined,
+          eventBus: createHostEventBus({ report: () => {} }),
           taskWorkflows: builtinTaskWorkflows,
           taskReader: createTaskStoreTestDouble({}),
           settings: {
@@ -282,6 +283,7 @@ describe("host-owned Workspace Session lifecycle", () => {
           runtime: {
             probeSessionStatus: () => Effect.succeed({ supported: true, hasLiveSession: false }),
           },
+          resolveSessionProfileId: () => Effect.succeed(null),
         }),
       }),
     );

@@ -8,11 +8,11 @@ import { createKeyboardShortcutCommandHandlers } from "../../../interface/comman
 /** The keyboard shortcut commands. A save tells every client through a run event. */
 export const createNodeKeyboardShortcutHandlers = (
   settingsConfig: KeyboardShortcutSettingsDependencies["settingsConfig"],
-  eventBus: HostEventBusPort | undefined,
+  eventBus: HostEventBusPort,
 ) =>
   createKeyboardShortcutCommandHandlers(
     createKeyboardShortcutSettingsService({
       settingsConfig,
-      publish: (payload) => eventBus?.publish({ channel: "openducktor://run-event", payload }),
+      publish: (payload) => eventBus.publish({ channel: "openducktor://run-event", payload }),
     }),
   );
