@@ -51,7 +51,11 @@ export type RuntimeQueryAdapterBinding = z.infer<typeof runtimeQueryAdapterBindi
 
 /** A policy-bound session read takes the session scope that the host gives a runtime. */
 const scopedFields = { sessionScope: runtimeSessionScopeSchema.optional() };
-const historyFields = { ...scopedFields, contextDetail: z.literal("summary").optional() };
+const historyFields = {
+  ...scopedFields,
+  contextDetail: z.literal("summary").optional(),
+  toolPart: z.strictObject({ partId: nonEmptyStringSchema, callId: z.string() }).optional(),
+};
 
 const history = agentRuntimeLoadSessionHistoryInputSchema.options;
 const todos = policyBoundSessionRefSchema.options;

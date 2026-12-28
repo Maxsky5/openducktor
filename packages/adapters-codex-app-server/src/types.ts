@@ -21,6 +21,8 @@ import type {
   CodexAppServerThreadStartResult,
   CodexAppServerThreadTurnsListResponse,
   CodexAppServerThreadTurnsListParams,
+  CodexAppServerThreadItemsReadParams,
+  CodexAppServerThreadItemsReadResponse,
   CodexAppServerClientRequest,
   CodexAppServerFuzzyFileSearchParams,
   CodexAppServerFuzzyFileSearchResponse,
@@ -270,6 +272,9 @@ export type CodexAppServerClient = {
   threadTurnsList(
     params: CodexAppServerThreadTurnsListParams,
   ): Promise<CodexAppServerThreadTurnsListResponse>;
+  threadItemsRead(
+    params: CodexAppServerThreadItemsReadParams,
+  ): Promise<CodexAppServerThreadItemsReadResponse>;
   /** The usage of the signed-in account. */
   accountRateLimitsRead(): Promise<CodexAppServerAccountRateLimitsResponse>;
 };

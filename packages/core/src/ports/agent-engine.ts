@@ -260,6 +260,11 @@ export type UpdateControlledAgentSessionModelInput = SessionRef &
 export type LoadAgentSessionHistoryInput =
   import("@openducktor/contracts").AgentRuntimeLoadSessionHistoryInput & {
     contextDetail?: "summary" | undefined;
+    /**
+     * The caller reads only this tool part. A runtime that can find it alone can return only its
+     * message. Each other runtime returns the full history.
+     */
+    toolPart?: { partId: string; callId: string } | undefined;
   };
 
 export type LoadAgentSessionHistoryPageInput =

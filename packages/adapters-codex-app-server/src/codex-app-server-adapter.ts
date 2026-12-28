@@ -144,7 +144,7 @@ import { releaseCodexRuntimeState } from "./codex-runtime-cleanup";
 import { CodexRuntimeClientResolver } from "./codex-runtime-client-resolver";
 import { CodexRuntimeSessionEvents } from "./codex-runtime-session-events";
 import { CodexSessionEventBus } from "./codex-session-event-bus";
-import { loadCodexSessionHistory } from "./codex-session-history";
+import { loadCodexSessionHistory, loadCodexToolPartHistory } from "./codex-session-history";
 import { prepareCodexReplyForkChild, resolveCodexReplyForkBoundary } from "./codex-reply-fork";
 import {
   assertCodexSessionRef,
@@ -1762,19 +1762,35 @@ export class CodexAppServerAdapter
     assertCodexRuntimePolicyBinding(input, "load Codex session history");
     const runtime = await this.runtimeClients.resolve(input, "load Codex session history");
     const session = this.querySession(input, runtime.runtimeId);
+    const readRunningItems = (turnId: string) =>
+      this.runtimeEvents.readRunningItems(runtime.runtimeId, input.externalSessionId, turnId);
+    const readRunningTurnModel = (threadId: string, turnId: string) =>
+      this.runtimeEvents.readRunningTurnModel(runtime.runtimeId, threadId, turnId);
+    const toolPartRead =
+      input.toolPart &&
+      (await loadCodexToolPartHistory({
+        input,
+        toolPart: input.toolPart,
+        runtimeVersion: this.options.readRuntimeVersion?.() ?? null,
+        session,
+        runtime,
+        threadInventory: this.threadInventory,
+        readRunningItems,
+        readRunningTurnModel,
+      }));
+    if (toolPartRead?.history) return toolPartRead.history;
     const mergeImage = this.options.subscribeEvents
       ? this.runtimeEvents.prepareImageHistory(runtime.runtimeId, input.externalSessionId)
       : undefined;
     const nativeHistory = await loadCodexSessionHistory({
       input,
+      thread: toolPartRead?.thread,
       session,
       runtime,
       threadInventory: this.threadInventory,
       directoriesMatch: this.options.directoriesMatch,
-      readRunningItems: (turnId) =>
-        this.runtimeEvents.readRunningItems(runtime.runtimeId, input.externalSessionId, turnId),
-      readRunningTurnModel: (threadId, turnId) =>
-        this.runtimeEvents.readRunningTurnModel(runtime.runtimeId, threadId, turnId),
+      readRunningItems,
+      readRunningTurnModel,
       prepareImageGenerations: this.options.prepareImageGenerations,
     });
     const history = this.questionHistory.merge(

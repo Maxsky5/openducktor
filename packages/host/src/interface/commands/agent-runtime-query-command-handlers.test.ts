@@ -5,7 +5,7 @@ import {
   type AgentSessionLiveRef,
   OPENCODE_RUNTIME_DESCRIPTOR,
 } from "@openducktor/contracts";
-import { AgentRuntimeQueryError } from "@openducktor/core";
+import { AgentRuntimeQueryError, type LoadAgentSessionHistoryInput } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 import { createRuntimeQueryAdapter } from "../../adapters/agent-sessions/runtime-query-adapter";
@@ -254,7 +254,7 @@ describe("session history tool details", () => {
     output,
   } as const;
   const historyFixture = () => {
-    const loadSessionHistory = mock((_ref: AgentSessionLiveRef) =>
+    const loadSessionHistory = mock((_input: LoadAgentSessionHistoryInput) =>
       Effect.succeed<AgentSessionHistoryMessage[]>([
         {
           messageId: "message",
@@ -328,7 +328,9 @@ describe("session history tool details", () => {
         }),
       ),
     ).toEqual(part);
-    expect(loadSessionHistory.mock.calls).toEqual([[ref]]);
+    expect(loadSessionHistory.mock.calls).toEqual([
+      [{ ...ref, toolPart: { partId: "part", callId: "call" } }],
+    ]);
     expect(project).not.toHaveBeenCalled();
     const error = await Effect.runPromise(
       Effect.flip(

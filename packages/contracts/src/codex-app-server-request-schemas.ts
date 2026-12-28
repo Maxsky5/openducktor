@@ -507,6 +507,12 @@ export const codexAppServerRequestParamsSchemas = {
     sortDirection: sortDirectionSchema.nullable().optional(),
     itemsView: turnItemsViewSchema.nullable().optional(),
   }),
+  /** Reads saved items of one turn. Codex leaves out each item that the turn does not have. */
+  "thread/items/read": z.strictObject({
+    threadId: z.string(),
+    turnId: z.string(),
+    itemIds: z.array(z.string()).min(1).max(100),
+  }),
   "skills/list": z.strictObject({
     cwds: z.array(z.string()).optional(),
     forceReload: z.boolean().optional(),
@@ -667,6 +673,10 @@ export const codexAppServerClientRequestSchema = z.discriminatedUnion("method", 
     params: codexAppServerRequestParamsSchemas["thread/turns/list"],
   }),
   z.strictObject({
+    method: z.literal("thread/items/read"),
+    params: codexAppServerRequestParamsSchemas["thread/items/read"],
+  }),
+  z.strictObject({
     method: z.literal("account/rateLimits/read"),
     params: codexAppServerRequestParamsSchemas["account/rateLimits/read"],
   }),
@@ -767,6 +777,8 @@ export type CodexAppServerThreadLoadedListParams =
 export type CodexAppServerThreadReadParams = CodexAppServerRequestParamsMap["thread/read"];
 export type CodexAppServerThreadTurnsListParams =
   CodexAppServerRequestParamsMap["thread/turns/list"];
+export type CodexAppServerThreadItemsReadParams =
+  CodexAppServerRequestParamsMap["thread/items/read"];
 export type CodexAppServerSkillsListParams = CodexAppServerRequestParamsMap["skills/list"];
 export type CodexAppServerMcpServerStatusListParams =
   CodexAppServerRequestParamsMap["mcpServerStatus/list"];
