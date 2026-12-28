@@ -15,6 +15,7 @@ export type HostChannelReply<Result = unknown> = { result: Result } | { error: H
 
 /** Runs the `invoke` requests of the other end of a runner link. */
 export type RunnerLinkResponder = {
+  stream?: import("./runner-stream-port").RunnerStreamHandler;
   /** `emit` sends the events of the request, or is undefined when the caller reads none. */
   invoke(
     command: string,
@@ -47,6 +48,10 @@ export type RunnerLinkRequester = {
    */
   request(
     request: RunnerChannelRequest,
-    options?: { signal?: AbortSignal; onEvent?: ((event: JSONType) => void) | undefined },
+    options?: {
+      onRequestId?: (id: number) => void;
+      signal?: AbortSignal;
+      onEvent?: ((event: JSONType) => void) | undefined;
+    },
   ): Promise<JSONType>;
 };

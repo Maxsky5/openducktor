@@ -35,6 +35,8 @@ The workflow is `.github/workflows/dependency-hygiene.yml`.
 
 The audit request fails with a transport error after 30 seconds instead of waiting for Bun's default idle timeout.
 
+The Node host and standalone runner use `ws` for the [authenticated runner link](mcp-runtime-security.md#runner-network-access). Keep direct dependencies and the workspace override on the patched release `8.23.2` or a compatible fixed release. Check both [GHSA-w7p6-25gg-jppr](https://github.com/websockets/ws/security/advisories/GHSA-w7p6-25gg-jppr) and [GHSA-rx28-c24h-x234](https://github.com/websockets/ws/security/advisories/GHSA-rx28-c24h-x234) when changing the resolution. Verify the installed versions and run the runner network tests after an update.
+
 ## Update reports
 
 Dependabot reads `.github/dependabot.yml`. It checks the Bun workspace and GitHub Actions each week. It groups patch and minor updates.

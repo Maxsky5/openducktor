@@ -70,6 +70,7 @@ const joinParts = (parts: Uint8Array[], last: Uint8Array): Uint8Array => {
 };
 
 type ChannelRequestOptions = {
+  onRequestId?: (id: number) => void;
   /** An abort drops the request at once and sends a cancel. The other end may still run it. */
   signal?: AbortSignal | undefined;
   /** Runs in the turn of the result, before any later frame. A throw fails the request. */
@@ -173,6 +174,7 @@ export const createChannelRequester = <Request extends { readonly method: string
         pending.set(id, entry);
         signal?.addEventListener("abort", abort, { once: true });
         try {
+          options.onRequestId?.(id);
           send(encodeHostChannelFrame({ type: "request", id, ...request }));
         } catch (cause) {
           pending.delete(id);

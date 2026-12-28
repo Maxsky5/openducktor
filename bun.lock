@@ -611,7 +611,7 @@
     "ip-address": "^10.5.0",
     "js-yaml": "^4.3.2",
     "miniflare": {
-      "ws": "^8.23.1",
+      "ws": "^8.23.2",
     },
     "node-forge": "^1.4.6",
     "path-to-regexp": "^8.4.0",

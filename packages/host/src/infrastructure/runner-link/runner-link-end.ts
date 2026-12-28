@@ -5,6 +5,8 @@ import {
   type RemoteFailure,
 } from "@openducktor/contracts";
 import {
+  SOLO_USER_ID,
+  type RunnerStreamHeader,
   runnerChannelFrameTypeSchema,
   runnerChannelInputSchema,
   runnerChannelMessageSchema,
@@ -14,20 +16,19 @@ import {
 import { readWire } from "@openducktor/contracts/wire-reader";
 import { createChannelRequester, parseChannelJson } from "@openducktor/contracts/channel";
 import { z, type JSONType } from "zod";
-import type {
-  HostChannelReply,
-  RunnerLinkRequester,
-  RunnerLinkResponder,
-} from "../../ports/runner-link-channel-port";
-import { createHostChannelResponder } from "../channel/host-channel-responder";
-import type { LinkTransportEnd } from "./in-memory-link-transport";
+import type { HostChannelReply, RunnerLinkRequester } from "../../ports/runner-link-channel-port";
+import {
+  createHostChannelResponder,
+  type HostChannelResponderOptions,
+} from "../channel/host-channel-responder";
+import type { LinkTransportEnd } from "../../ports/link-transport-port";
 
 /** A request of the other end that is not an `invoke`. */
 type RunnerLinkControlRequest = Exclude<RunnerChannelRequestMessage, { method: "invoke" }>;
 
 export type RunnerLinkEndOptions = {
   transport: LinkTransportEnd;
-  responder: RunnerLinkResponder;
+  responder: Pick<HostChannelResponderOptions<unknown>, "invoke" | "isCancellable">;
   /** Why this end takes no `invoke` request now, or null. */
   refusal(): RemoteFailure | null;
   /** Answers a control request, such as `runner.hello`. */
@@ -38,6 +39,9 @@ export type RunnerLinkEndOptions = {
   onHostEventBatch?(boundary: "start" | "end"): void;
   /** A session fact of the runner journal, with its JSON body. */
   onJournalFrame?(frame: { cursor: number; body: Uint8Array }): void;
+  onJournalAck?(cursor: number): void;
+  onStream?(header: RunnerStreamHeader, body: Uint8Array | null): void;
+  onDrain?(): void;
   onClose?(cause: unknown): void;
   reportFailure(cause: unknown): void;
 };
@@ -132,6 +136,8 @@ export const createRunnerLinkEnd = (options: RunnerLinkEndOptions): RunnerLinkEn
       responder.cancel(message.id);
       return;
     }
+    if (message.userId !== undefined && message.userId !== SOLO_USER_ID)
+      throw new Error("The runner link received an invalid solo user.");
     if (message.method === "invoke") {
       const { id } = message;
       responder.invoke(
@@ -194,6 +200,19 @@ export const createRunnerLinkEnd = (options: RunnerLinkEndOptions): RunnerLinkEn
       case "host_event_batch":
         options.onHostEventBatch?.(data.boundary);
         return;
+      case "open":
+      case "credit":
+      case "data":
+      case "end":
+      case "reset":
+        if (!options.onStream) throw new Error("This link did not negotiate streams.");
+        options.onStream(data, body);
+        return;
+      case "journal_ack":
+        if (!options.onJournalAck || body !== null)
+          throw new Error("Unexpected runner journal acknowledgement.");
+        options.onJournalAck(data.cursor);
+        return;
       case "journal_frame":
         if (body === null) throw new Error("The runner link sent a journal frame without a body.");
         options.onJournalFrame?.({ cursor: data.cursor, body });
@@ -210,7 +229,10 @@ export const createRunnerLinkEnd = (options: RunnerLinkEndOptions): RunnerLinkEn
         closeLink(cause);
       }
     },
-    onDrain: () => responder.drain(),
+    onDrain: () => {
+      responder.drain();
+      options.onDrain?.();
+    },
     onClose: (cause) => {
       closed = true;
       responder.close();

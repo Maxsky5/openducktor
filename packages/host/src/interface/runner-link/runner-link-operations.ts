@@ -193,9 +193,11 @@ export const requestOverLink = (
   requester: RunnerLinkRequester,
   request: Extract<RunnerChannelRequest, { method: "invoke" }>,
   onEvent?: ((event: JSONType) => void) | undefined,
+  onRequestId?: (id: number) => void,
 ): Effect.Effect<JSONType, Error> =>
   Effect.tryPromise({
-    try: (signal) => requester.request(request, { signal, onEvent }),
+    try: (signal) =>
+      requester.request(request, { signal, onEvent, ...(onRequestId && { onRequestId }) }),
     catch: (cause) =>
       cause instanceof HostChannelRequestError && cause.error.kind === "host"
         ? decodeRunnerLinkError(request.command, cause.error.response)
