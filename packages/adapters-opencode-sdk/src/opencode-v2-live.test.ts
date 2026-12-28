@@ -4746,3 +4746,54 @@ describe("OpenCode V2 message delivery while the agent works", () => {
     }
   });
 });
+
+describe("OpenCode V2 partial reads", () => {
+  const sessionScope = { kind: "repository" as const, workspaceId: "repo" };
+  const root = (externalSessionId: string) => ({ ...ref, externalSessionId, sessionScope });
+  const turnOf = (id: string) => ({
+    reads: (linked: { externalSessionId: string }) => linked.externalSessionId === id,
+    read: new Set<string>(),
+    failed: new Set<string>(),
+    applied: Promise.resolve(),
+  });
+  const prepare = async () => {
+    const fixture = prepareFixture(({ url, method }) => {
+      const id = /^\/api\/session\/(ses_[abc])$/.exec(url.pathname)?.[1];
+      return method === "GET" && id ? response(session({ id })) : undefined;
+    });
+    return fixture.prepare();
+  };
+  const ids = (sessions: readonly { externalSessionId: string }[] = []) =>
+    sessions.map(({ externalSessionId }) => externalSessionId);
+
+  test("reads the picked conversations, and names the linked ones that it left out", async () => {
+    const runtime = await prepare();
+    try {
+      const { readSessionSources } = runtime.connection;
+      const roots = ["ses_a", "ses_b", "ses_c"].map(root);
+      const first = await readSessionSources(ref, roots, turnOf("ses_b"));
+      expect(ids(first.sources)).toEqual(["ses_b"]);
+      expect(ids(first.unread)).toEqual(["ses_a", "ses_c"]);
+      // A later turn uses the saved links.
+      const second = await readSessionSources(ref);
+      expect(ids(second.sources)).toEqual(["ses_a", "ses_b", "ses_c"]);
+      expect(second.unread).toBeUndefined();
+    } finally {
+      await runtime.release();
+    }
+  });
+
+  test("does not read a conversation that was released before its turn", async () => {
+    const runtime = await prepare();
+    try {
+      const { readSessionSources, releaseSession } = runtime.connection;
+      await readSessionSources(ref, ["ses_a", "ses_b"].map(root));
+      await releaseSession(root("ses_b"));
+      const read = await readSessionSources(ref, undefined, turnOf("ses_b"));
+      expect(read.sources).toEqual([]);
+      expect(ids(read.unread)).toEqual(["ses_a"]);
+    } finally {
+      await runtime.release();
+    }
+  });
+});

@@ -1,4 +1,9 @@
-import type { AgentSessionGoal, RuntimeOperationFailure } from "@openducktor/contracts";
+import type {
+  AgentSessionAuthorizedRoot,
+  AgentSessionGoal,
+  AgentSessionLiveRef,
+  RuntimeOperationFailure,
+} from "@openducktor/contracts";
 import type { OpencodeSessionContextUsage } from "./opencode-session-runtime-signals";
 import type {
   AgentEvent,
@@ -28,4 +33,20 @@ export type OpencodeRuntimeSnapshotFailure = {
 export type OpencodeRuntimeSnapshotRead = {
   sources: OpencodeRuntimeSnapshotSource[];
   failures: OpencodeRuntimeSnapshotFailure[];
+  /**
+   * The linked conversations that this read left out, and then their known children. Absent: the
+   * read has every linked conversation.
+   */
+  unread?: AgentSessionLiveRef[];
+};
+/** One turn of a refresh. The live events of all conversations pass between two turns. */
+export type OpencodeRefreshTurn = {
+  /** Picks the linked conversations of this turn. */
+  reads: (root: AgentSessionAuthorizedRoot) => boolean;
+  /** The conversations that an earlier turn of the refresh read. */
+  read: ReadonlySet<string>;
+  /** The conversations that failed in an earlier turn. No later turn tries them again. */
+  failed: ReadonlySet<string>;
+  /** Settles after the caller applied the result. The signals from after the read wait for it. */
+  applied: Promise<void>;
 };

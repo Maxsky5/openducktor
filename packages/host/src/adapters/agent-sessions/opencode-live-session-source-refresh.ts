@@ -36,6 +36,8 @@ type ApplyOpenCodeSessionSourcesInput = {
   runtimeId: string;
   sources: ReadonlyArray<OpencodeRuntimeSnapshotSource>;
   failures: ReadonlyArray<OpencodeRuntimeSnapshotFailure>;
+  /** The sessions that the read left out. They and their children stay unchanged. */
+  unread?: ReadonlyArray<AgentSessionLiveRef>;
   sessions: ReadonlyMap<string, OpenCodeLiveSession>;
   earlyContext: Pick<OpenCodeEarlyContext, "get">;
   /** A full session read replaces the goal, because no newer goal change arrived during it. */
@@ -65,6 +67,7 @@ export const applyOpenCodeSessionSources = ({
   runtimeId,
   sources,
   failures,
+  unread = [],
   sessions,
   earlyContext,
   goals,
@@ -204,9 +207,19 @@ export const applyOpenCodeSessionSources = ({
         : change,
     );
   }
+  // The host can show a child that OpenCode did not list yet, such as from a card of its parent.
+  const unreadKeys = new Set<string>();
+  const unreadTree = [...unread];
+  for (const ref of unreadTree) {
+    const key = liveSessionRefKey(ref);
+    if (unreadKeys.has(key)) continue;
+    unreadKeys.add(key);
+    unreadTree.push(...(childrenByParent.get(key) ?? []));
+  }
   const missingSessions = [...sessions.values()].filter(
     ({ snapshot }) =>
       inRefreshedScope(snapshot.ref) &&
+      !unreadKeys.has(liveSessionRefKey(snapshot.ref)) &&
       !seenKeys.has(liveSessionRefKey(snapshot.ref)) &&
       readScope(snapshot.ref) === "session",
   );

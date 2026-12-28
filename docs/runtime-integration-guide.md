@@ -438,6 +438,19 @@ Reattachment replaces obsolete mandatory permission blocks only when their owner
 
 On reload, the host reads exact root references from durable task session records. A live-state adapter reads only those roots and their verified descendants through exact native APIs. It cannot list native sessions to claim new live roots. The explicit import flow below is a separate discovery path.
 
+A refresh of the OpenCode sessions reads each linked session tree in full, because OpenCode has no event or list that proves that a shown session is current. It reads the sessions that the host does not show yet in one turn, and publishes them. Then it reads each other tree in its own turn, so the live events of all sessions pass between two turns. A turn holds only the native events, not the signal lane of the host. A failed publication does not stop the later turns, and the refresh returns the first error at the end. A native stream reconnect still restores all sessions in one turn, because the events between the two connections are lost.
+
+One rule decides between a read and a live change. If a session changed between the request of its turn and the commit of the result, the session keeps its live state, and the refresh reads its tree once more after the other trees. Each event, host call, and release counts as a change. A refresh reads a tree twice at most, so it also ends for a session that changes all the time. Such a session keeps its live state until the next refresh. The host applies the result of a turn after the signals from before its read, and before the signals from after it. Thus an old signal does not replace the result, and the host knows a new session before its next event.
+
+OpenCode commits almost every value before it publishes the event: the title, the start time, the parent, a new or a deleted child, the revert, the messages with the context use, the queued inputs, and the goal. It also adds a new turn, approval, or question before the event. Thus a read after the event has the new value. Before you add a field, check this order in the OpenCode source. Two values can be late:
+
+- **An ended turn:** `session.active` lists it until OpenCode settles the execution. OpenCode stores `time.idle` before the event, so a read ignores `session.active` when `time.idle` is later than `time.busy`. `time.busy` needs OpenCode 2.2.2 or later. With an older version, such a turn can show as running until the next refresh.
+- **An answered approval or question:** OpenCode publishes the answer, then removes the request. For an approval with a grant, it saves the grant in between. A turn reads the session before the requests, so the removal comes first in practice.
+
+OpenCode does not know about a released child, so the next read of its parent adds the child again.
+
+A turn removes a session only when no linked session of another turn owns it. A session that was released before its turn is not read. A linked child is read with the tree of its linked parent, so the parent comes first. A session that failed in one turn is not read again in the same refresh.
+
 Prompt submission keeps a running lease through preparation and native admission. An old native idle event cannot mark it idle before OpenCode confirms work or a terminal outcome. An empty conversation stays idle.
 
 OpenCode V2 returns a native input ID for `/compact`. Keep its pending activity until that input is delivered, canceled, or removed from the native inbox. A different execution's terminal event does not consume it. Custom slash commands return no input ID, so reject them before submission while execution or other input preparation is active. They remain available for every role when the conversation is idle.

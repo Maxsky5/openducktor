@@ -17,6 +17,7 @@ export type {
   PrepareOpencodeSessionRuntime,
 } from "./opencode-session-runtime";
 export type {
+  OpencodeRefreshTurn,
   OpencodeRuntimeSnapshotFailure,
   OpencodeRuntimeSnapshotRead,
   OpencodeRuntimeSnapshotSource,
