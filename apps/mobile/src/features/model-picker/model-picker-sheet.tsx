@@ -5,18 +5,17 @@ import type {
   ModelPickerRuntime,
   ModelPickerValue,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
+import { useAreRuntimesPending } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { FlashList } from "@/ui/flash-list";
 import { type ReactElement, useCallback, useMemo } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { useAppTheme } from "@/theme/app-theme-context";
 import { InPlaceSheet } from "@/ui/in-place-sheet";
 import { Button } from "@/ui/button";
 import { KEEP_TOP_VISIBLE } from "@/ui/list-position";
 import { SearchField } from "@/ui/search-field";
 import { EmptyState } from "@/ui/states";
 import { Callout } from "@/ui/callout";
-import { Text } from "@/ui/text";
 import {
   type ModelPickerListRow,
   type ModelPickerLock,
@@ -34,11 +33,8 @@ const keyOf = (row: ModelPickerListRow): string => row.key;
 const INITIAL_SCROLL = { viewOffset: -120 };
 const typeOf = (row: ModelPickerListRow): string => row.type;
 
-/** The catalog state of the runtimes that the list shows: one loader, then each failure. */
+/** Show catalog failures with the models that are already available. */
 function CatalogNotices({ runtimes }: { runtimes: readonly ModelPickerRuntime[] }) {
-  const theme = useAppTheme();
-  const loading = runtimes.filter((runtime) => runtime.resource.status === "loading");
-  const first = loading[0];
   const notices = runtimes.flatMap((runtime) => {
     const { resource } = runtime;
     const label = runtime.descriptor.label;
@@ -73,20 +69,7 @@ function CatalogNotices({ runtimes }: { runtimes: readonly ModelPickerRuntime[] 
     }
     return [];
   });
-  if (!first && notices.length === 0) return null;
-  return (
-    <View style={styles.notices}>
-      {first ? (
-        <View style={styles.loading} accessibilityRole="progressbar">
-          <ActivityIndicator size="small" color={theme.desktop.mutedForeground} />
-          <Text variant="callout" tone="tertiary">
-            {loading.length === 1 ? `Loading ${first.descriptor.label} models…` : "Loading models…"}
-          </Text>
-        </View>
-      ) : null}
-      {notices}
-    </View>
-  );
+  return notices.length ? <View style={styles.notices}>{notices}</View> : null;
 }
 
 /** A failed favorites read or save, with its retry, as the desktop picker shows it. */
@@ -299,6 +282,7 @@ export function ModelPickerSheet({
   onChoose: (value: ModelPickerValue) => void;
   onClose: () => void;
 }): ReactElement {
+  const runtimesPending = useAreRuntimesPending(runnerId);
   const picker = useModelPicker({ visible, runtimes, selection, favorites, lock });
   const choose = useCallback(
     (value: ModelPickerValue) => {
@@ -309,8 +293,6 @@ export function ModelPickerSheet({
   );
   return (
     <InPlaceSheet
-      loading={picker.loading}
-      loadingLabel="Loading models…"
       visible={visible}
       title="Model"
       onClose={onClose}
@@ -319,11 +301,13 @@ export function ModelPickerSheet({
       background="surface"
     >
       {runtimes.length === 0 ? (
-        <EmptyState
-          icon="cpu"
-          title="No runtime available"
-          message="No runtime is available. Open Settings on the host to enable one, then try again."
-        />
+        runtimesPending ? null : (
+          <EmptyState
+            icon="cpu"
+            title="No runtime available"
+            message="No runtime is available. Open Settings on the host to enable one, then try again."
+          />
+        )
       ) : (
         <ModelPickerContent
           runnerId={runnerId}
@@ -353,7 +337,6 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.space.sm,
     backgroundColor: theme.desktop.popover,
   },
-  loading: { flexDirection: "row", alignItems: "center", gap: theme.space.sm, minHeight: 32 },
   list: { flex: 1, backgroundColor: theme.desktop.popover },
   listContent: { paddingBottom: theme.space.xxxl },
 }));

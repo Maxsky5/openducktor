@@ -1,12 +1,15 @@
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckouts,
+  testRunnersList,
+  testTwoRunnerWorkspace,
   seedTestRunner,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
   type GitBranch,
+  type HostRuntimeStatus,
   GOAL_SLASH_COMMAND,
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
   type WorkspaceSession,
@@ -17,6 +20,7 @@ import {
   ActiveWorkspaceContext,
   RuntimeDefinitionsContext,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { HostRuntimeStatusProvider } from "@openducktor/frontend-core/app-state/providers/host-runtime-status-provider";
 import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { useNewWorkspaceSessionDraft } from "@openducktor/frontend-core/drafts/use-new-workspace-session-drafts";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
@@ -28,8 +32,9 @@ import {
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { createStartupLiveSourceFake } from "@openducktor/frontend-core/test-support/startup-live-source-fake";
 import type { HostClient } from "@openducktor/host-client";
-import { act, fireEvent, render, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { type ComponentType, type PropsWithChildren, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
@@ -37,6 +42,7 @@ import { createRuntimeDefinitionsContextValue } from "@/pages/agents/agent-studi
 import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import { QueryProvider } from "@/test-utils/query-provider";
 import {
+  createHostMcpBridgeStatusFixture,
   createHostRuntimeStatusContextValue,
   createHostRuntimeStatusFixture,
   createRepoSettingsConfigFixture,
@@ -84,11 +90,29 @@ const MODEL_CATALOG = createRuntimeCatalogFixture({
   },
 });
 
+const repoConfig = (
+  workspaceId: string,
+): Awaited<ReturnType<HostClient["workspaceGetRepoConfig"]>> => ({
+  ...createRepoSettingsConfigFixture(workspaceId, REPO_PATH),
+  blockedSharedSettings: null,
+  workspaceName: WORKSPACE.workspaceName,
+  defaultModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
+  defaultTargetBranch: { remote: "origin", branch: "main" },
+  branchPrefix: "odt",
+  agentStudioState: { openTaskIds: [] },
+});
+
 function setup(
   overrides: Partial<HostClient> = {},
-  options: { workspaces?: (typeof WORKSPACE)[]; runtimeVersion?: string } = {},
+  options: {
+    workspaces?: (typeof WORKSPACE)[];
+    runtimeVersion?: string;
+    /** The live runtime status of each runner. Every runner is ready without it. */
+    runtimeStatus?: ComponentType<PropsWithChildren>;
+  } = {},
 ) {
   const workspaces = options.workspaces ?? [WORKSPACE];
+  const workspace = workspaces[0]!;
   const switchedTo: string[] = [];
   const runtimeStatus = createHostRuntimeStatusContextValue({
     statusByKind: {
@@ -100,15 +124,7 @@ function setup(
   });
   const hostClient: Partial<HostClient> = {
     workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
-    workspaceGetRepoConfig: async () => ({
-      ...createRepoSettingsConfigFixture(WORKSPACE.workspaceId, REPO_PATH),
-      blockedSharedSettings: null,
-      workspaceName: WORKSPACE.workspaceName,
-      defaultModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
-      defaultTargetBranch: { remote: "origin", branch: "main" },
-      branchPrefix: "odt",
-      agentStudioState: { openTaskIds: [] },
-    }),
+    workspaceGetRepoConfig: async (workspaceId) => repoConfig(workspaceId),
     customAgentRoleList: async () => [
       {
         id: "role-1",
@@ -124,12 +140,19 @@ function setup(
   const connection = createTestClientConnection({ client: hostClient });
   seedTestRunner(connection.queryClient);
   const sessions = createAgentSessionsStore();
-  const draft = connection.drafts.newWorkspaceSessions.createDraft(WORKSPACE.workspaceId);
+  const draft = connection.drafts.newWorkspaceSessions.createDraft(workspace.workspaceId);
   const saved: Array<{ record: WorkspaceSession; attemptId: string }> = [];
   let discarded = 0;
+  let setCheckouts: (checkouts: (typeof workspace)["checkouts"]) => void = () => {};
+  const ReadyRuntimeStatus = ({ children }: PropsWithChildren) => (
+    <HostRuntimeStatusContext value={runtimeStatus}>{children}</HostRuntimeStatusContext>
+  );
+  const RuntimeStatus = options.runtimeStatus ?? ReadyRuntimeStatus;
 
   function LiveDraftHost() {
     const current = useNewWorkspaceSessionDraft(draft.id);
+    const [checkouts, updateCheckouts] = useState(workspace.checkouts);
+    setCheckouts = updateCheckouts;
     const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
     if (!current) return null;
     return (
@@ -139,7 +162,7 @@ function setup(
           headerSlot={headerSlot}
           viewControls={null}
           supportsTools
-          workspace={WORKSPACE}
+          workspace={{ ...workspace, checkouts }}
           draft={current}
           onDiscard={() => {
             discarded += 1;
@@ -161,11 +184,11 @@ function setup(
       <MemoryRouter>
         <QueryProvider connection={connection}>
           <ActiveWorkspaceContext
-            value={{ activeWorkspace: WORKSPACE, setActiveWorkspace: () => {} }}
+            value={{ activeWorkspace: workspace, setActiveWorkspace: () => {} }}
           >
             <WorkspaceStateContext
               value={createWorkspaceStateFixture({
-                activeWorkspace: WORKSPACE,
+                activeWorkspace: workspace,
                 workspaces,
               })}
             >
@@ -176,7 +199,7 @@ function setup(
                   loadRepoRuntimeCatalog: async () => MODEL_CATALOG,
                 })}
               >
-                <HostRuntimeStatusContext value={runtimeStatus}>
+                <RuntimeStatus>
                   <AgentSessionsContext value={sessions}>
                     <AgentOperationsContext
                       // SAFETY: test double only exercises sendAgentMessage via draft launch recovery.
@@ -189,7 +212,7 @@ function setup(
                       </SettingsModalProvider>
                     </AgentOperationsContext>
                   </AgentSessionsContext>
-                </HostRuntimeStatusContext>
+                </RuntimeStatus>
               </RuntimeDefinitionsContext>
             </WorkspaceStateContext>
           </ActiveWorkspaceContext>
@@ -204,6 +227,7 @@ function setup(
     saved,
     switchedTo,
     getDiscarded: () => discarded,
+    setCheckouts: (checkouts: (typeof workspace)["checkouts"]) => setCheckouts(checkouts),
     renderView,
   };
 }
@@ -257,6 +281,207 @@ test("omits manual Name input, keeps composer clean across location changes, and
     expect(
       h.connection.drafts.newWorkspaceSessions.getDraft(h.draft.id)?.options.customAgentRoleId,
     ).toBe("builtin:workflow-designer");
+  } finally {
+    view.unmount();
+    await h.connection.dispose();
+  }
+});
+
+test("shows the offline runner until the only local checkout recovers", async () => {
+  const h = setup();
+  const list = testRunnersList();
+  list.runners[0] = { ...list.runners[0]!, status: "offline", instanceId: null };
+  h.connection.queryClient.setQueryData(runnerQueryKeys.list, list);
+  const view = h.renderView();
+  try {
+    const bar = within(view.getByRole("region", { name: "Session options" }));
+    expect(bar.getByText(/Runner offline.*This computer/)).toBeDefined();
+    expect(bar.getByRole("button", { name: "Work location" })).toHaveProperty("disabled", true);
+
+    await act(async () => {
+      h.connection.queryClient.setQueryData(runnerQueryKeys.list, {
+        ...testRunnersList(),
+        revision: list.revision + 1,
+      });
+    });
+    await waitFor(() =>
+      expect(bar.getByRole("button", { name: "Work location" })).toHaveProperty("disabled", false),
+    );
+    expect(bar.queryByText(/This computer/)).toBeNull();
+    expect(bar.queryByRole("button", { name: "Runner" })).toBeNull();
+  } finally {
+    view.unmount();
+    await h.connection.dispose();
+  }
+});
+
+const offlineStudio = () => {
+  const { list, remote, checkouts } = testTwoRunnerWorkspace();
+  return {
+    remote,
+    onlineList: { ...list, revision: 1 },
+    onlineCheckouts: checkouts,
+    offlineList: {
+      ...list,
+      revision: 2,
+      runners: list.runners.map((row) =>
+        row.runnerId === remote.runnerId
+          ? { ...row, status: "offline" as const, instanceId: null }
+          : row,
+      ),
+    },
+    // The server does not know the folder of an offline runner.
+    offlineCheckouts: checkouts.map((row) =>
+      row.runnerId === remote.runnerId ? { ...row, checkout: null } : row,
+    ),
+  };
+};
+
+const draftControls = (view: ReturnType<typeof render>) => {
+  const bar = within(view.getByRole("region", { name: "Session options" }));
+  return [view.getByRole("button", { name: /^Select model/ }), ...bar.getAllByRole("button")];
+};
+// The status of the runner is hidden text. Its icon shows it.
+const controlText = (control: HTMLElement) => control.textContent?.replace(/O(n|ff)line$/, "");
+const enabledControls = (view: ReturnType<typeof render>) =>
+  draftControls(view)
+    .filter((control) => !control.matches(":disabled, [aria-disabled=true]"))
+    .map(controlText);
+
+test("a runner that goes offline keeps each control of the draft with its last value", async () => {
+  const studio = offlineStudio();
+  const { remote } = studio;
+  const branches = mock(async () => BRANCHES);
+  let instanceId = "first";
+  let state: HostRuntimeStatus["state"] = "ready";
+  const h = setup(
+    {
+      gitGetBranches: branches,
+      runtimeStatus: async () => ({
+        hostInstanceId: instanceId,
+        runtimes: [createHostRuntimeStatusFixture({ kind: "codex", state, runtimeId: instanceId })],
+        mcpBridge: createHostMcpBridgeStatusFixture(),
+      }),
+    },
+    {
+      workspaces: [{ ...WORKSPACE, checkouts: studio.onlineCheckouts }],
+      runtimeStatus: HostRuntimeStatusProvider,
+    },
+  );
+  h.connection.queryClient.setQueryData(runnerQueryKeys.list, studio.onlineList);
+  h.connection.drafts.newWorkspaceSessions.updateOptions(h.draft.id, {
+    runnerId: remote.runnerId,
+  });
+  h.connection.drafts.newWorkspaceSessions.updateComposer(h.draft.id, {
+    segments: [{ kind: "text", id: "text-1", text: "Inspect the draft" }],
+    attachments: [],
+  });
+  const view = h.renderView();
+  const returnAs = (nextInstanceId: string, nextState: typeof state, revision: number) =>
+    act(async () => {
+      instanceId = nextInstanceId;
+      state = nextState;
+      h.connection.queryClient.setQueryData(runnerQueryKeys.list, {
+        ...studio.onlineList,
+        revision,
+        runners: studio.onlineList.runners.map((row) =>
+          row.runnerId === remote.runnerId ? { ...row, instanceId } : row,
+        ),
+      });
+      h.setCheckouts(studio.onlineCheckouts);
+    });
+  try {
+    const send = view.getByRole("button", { name: "Send message" });
+    const online = ["GPT-5High", "Studio", "Current checkout", "origin/main", "No role", "MCP"];
+    await waitFor(() => expect(draftControls(view).map(controlText)).toEqual(online));
+    await waitFor(() => expect(enabledControls(view)).toEqual(online));
+    await waitFor(() => expect(send).toHaveProperty("disabled", false));
+    const reads = branches.mock.calls.length;
+
+    await act(async () => {
+      h.connection.queryClient.setQueryData(runnerQueryKeys.list, studio.offlineList);
+      h.setCheckouts(studio.offlineCheckouts);
+    });
+    const bar = within(view.getByRole("region", { name: "Session options" }));
+    await bar.findByText(/Runner offline/);
+    expect(draftControls(view).map(controlText)).toEqual(online);
+    expect(enabledControls(view)).toEqual(["Studio"]);
+    expect(send).toHaveProperty("disabled", true);
+    expect(branches).toHaveBeenCalledTimes(reads);
+
+    // The last models show while the new runtime starts, but it cannot run a session yet.
+    await returnAs("second", "starting", 3);
+    await waitFor(() => expect(enabledControls(view)).toEqual(online));
+    expect(send).toHaveProperty("disabled", true);
+    await returnAs("third", "ready", 4);
+    await waitFor(() => expect(send).toHaveProperty("disabled", false));
+    expect(draftControls(view).map(controlText)).toEqual(online);
+  } finally {
+    view.unmount();
+    await h.connection.dispose();
+  }
+});
+
+test("a draft for a runner that was never online shows the defaults of the workspace", async () => {
+  const studio = offlineStudio();
+  const branches = mock(async () => BRANCHES);
+  const h = setup(
+    {
+      gitGetBranches: branches,
+      workspaceGetRepoConfig: async (workspaceId, runnerId) => {
+        if (runnerId) throw new Error("Runner offline");
+        return repoConfig(workspaceId);
+      },
+    },
+    {
+      workspaces: [{ ...WORKSPACE, checkouts: studio.offlineCheckouts }],
+      runtimeStatus: HostRuntimeStatusProvider,
+    },
+  );
+  h.connection.queryClient.setQueryData(runnerQueryKeys.list, studio.offlineList);
+  h.connection.drafts.newWorkspaceSessions.updateOptions(h.draft.id, {
+    runnerId: studio.remote.runnerId,
+  });
+  const view = h.renderView();
+  try {
+    await waitFor(() =>
+      expect(draftControls(view).map(controlText)).toEqual([
+        "gpt-5",
+        "Studio",
+        "Current checkout",
+        "origin/main",
+        "No role",
+        "MCP",
+      ]),
+    );
+    expect(enabledControls(view)).toEqual(["Studio"]);
+    expect(branches).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    await h.connection.dispose();
+  }
+});
+
+test("a new draft opens on the embedded checkout and can switch to a remote checkout", async () => {
+  const { list, remote, checkouts } = testTwoRunnerWorkspace();
+  const h = setup({}, { workspaces: [{ ...WORKSPACE, checkouts }] });
+  h.connection.queryClient.setQueryData(runnerQueryKeys.list, {
+    ...list,
+    revision: list.revision + 1,
+  });
+  const view = h.renderView();
+  try {
+    const bar = within(view.getByRole("region", { name: "Session options" }));
+    const location = bar.getByRole("button", { name: "Work location" });
+    const runner = bar.getByRole("button", { name: "Runner" });
+    expect(runner.textContent).toContain("This computer");
+    expect(location).toHaveProperty("disabled", false);
+    fireEvent.click(runner);
+    fireEvent.click(await view.findByRole("option", { name: /Studio.*Online/ }));
+    expect(h.connection.drafts.newWorkspaceSessions.getDraft(h.draft.id)?.options.runnerId).toBe(
+      remote.runnerId,
+    );
+    await waitFor(() => expect(location).toHaveProperty("disabled", false));
   } finally {
     view.unmount();
     await h.connection.dispose();

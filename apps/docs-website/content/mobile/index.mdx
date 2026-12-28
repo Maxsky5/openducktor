@@ -110,7 +110,7 @@ To start again with the sample data, tap <Action>Reset demo</Action> on the **Ho
     { at: "sessions", title: "Sessions", text: "The sessions that need you, run, or ran recently. Its badge counts the sessions that need you. See Sessions." },
     { at: "tasks", title: "Tasks", text: "The board of a workspace. See Tasks." },
     { at: "create", title: "Create", text: "Opens New Task, New Session, and Import, as here. Tap it again to close." },
-    { at: "host", title: "Host", text: "Your hosts and the diagnostics of the connected host." },
+    { at: "host", title: "Host", text: "Your hosts, runners and diagnostics." },
     { at: "settings", title: "Settings", text: "The preferences of this phone." },
   ]}
 />
@@ -121,9 +121,11 @@ The app sends no notifications. Check the badge on the **Sessions** tab.
 
 ## Hosts [#hosts]
 
-<Screenshot id="phone-host" alt="The Host tab. Current host shows 192.168.1.9 as Connected. Other hosts is empty, with Add host. Demo has Try demo. Health shows the Diagnostics row as Healthy.">
+<Screenshot id="phone-host" alt="The Host tab. Current host shows 192.168.1.9 as Connected, with a Runners row that shows 1 online. Other hosts is empty, with Add host. Demo shows Try demo, and Health comes last.">
 
 The app connects to one host at a time. The **Host** tab lists your hosts.
+
+Tap [Runners](/settings-reference/#runners) to connect a computer and see its repositories. Use **New workspace** to open a Git folder or clone a repository. To use an existing workspace on that computer, tap **Set up** beside the repository.
 
 - **Add**: tap <Action>+</Action> at the top of the tab.
 - **Switch**: tap a host under **Other hosts**. The work on the other hosts keeps running.
@@ -168,7 +170,7 @@ The **Settings** tab holds only the [preferences of this phone](/settings-refere
 - **Show Thinking Messages**: shows the thinking of the agents in the transcript. It is off by default.
 - **Group Tool Calls** and **Collapse Finished Tool Calls**: fold the tool calls of a transcript, as [on the desktop](/settings-reference/#chat-group-tool-calls). They are on by default.
 
-You change the settings of the host on the desktop.
+Open **Host** > **Runners** to change settings for one computer.
 
 </Screenshot>
 
@@ -176,8 +178,8 @@ You change the settings of the host on the desktop.
 
 Do these on the desktop app or in the browser runner:
 
-- Open, close, or remove a workspace.
-- Change the settings of the host and of a repository, such as the Git provider, the Kanban lanes, the custom roles, and the repository actions.
+- Close, reopen or remove a workspace.
+- Change the Git provider, Kanban lanes, custom roles or default repository actions.
 - Use browser tabs and annotations. See [Web pages](/coding-sessions/web-pages/).
 - Stage, commit, or push from the **Changes** view, and edit files. On the phone, the files are read-only.
 

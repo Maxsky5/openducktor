@@ -68,6 +68,5 @@ export function projectWorkspaceModelResources(
     supportsProfiles:
       definitions.find((entry) => entry.kind === runtimeKind)?.capabilities.optionalSurfaces
         .supportsProfiles ?? false,
-    isLoading: session.isLoading,
   };
 }

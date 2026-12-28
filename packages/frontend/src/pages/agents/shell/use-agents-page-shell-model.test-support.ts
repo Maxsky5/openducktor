@@ -66,7 +66,6 @@ export const createAgentChatModelFixture = (): AgentChatModel => {
       isWaitingInput: false,
       selectedModelSelection: null,
       speed: null,
-      isSelectionCatalogLoading: false,
       supportsAttachments: false,
       supportsSlashCommands: false,
       supportsFileSearch: false,
@@ -94,6 +93,7 @@ export const createAgentChatModelFixture = (): AgentChatModel => {
       sessionMentionScope: null,
       agentOptions: [],
       modelPicker: {
+        runnerId: null,
         runtimes: [],
         value: null,
         selectionPolicy: { kind: "editable" },

@@ -1,4 +1,3 @@
-import { SettingsRunnerFavorites } from "./settings-runner-favorites";
 import { SettingsMachine } from "./settings-machine";
 import { SettingsRunnersSection } from "./settings-runners-section";
 import { SettingsKeyboardShortcutsSection } from "./settings-keyboard-shortcuts-section";
@@ -66,7 +65,6 @@ export function SettingsModalContent({
   onContentFocusRequestHandled,
 }: SettingsModalContentProps): ReactElement {
   const {
-    isLoadingSettings,
     settingsError,
     snapshotDraft,
     runtimeDefinitions,
@@ -94,9 +92,30 @@ export function SettingsModalContent({
     updateGlobalPromptLayers,
   } = controller;
 
-  if (section === "runners") return <SettingsRunnersSection />;
+  if (section === "runners") {
+    return (
+      <SettingsRunnersSection
+        repositories={{
+          workspaces: controller.workspaces,
+          saving: controller.isSaving,
+          onConfigureGit: (workspaceId) => {
+            controller.setSelectedWorkspaceId(workspaceId);
+            onRepositorySectionChange("git");
+          },
+        }}
+      />
+    );
+  }
   if (section === "keyboard-shortcuts")
     return <SettingsKeyboardShortcutsSection disabled={isInteractionDisabled} />;
+  if (section === "general") {
+    return <GeneralSettingsSection disabled={controller.isSaving} />;
+  }
+
+  if (section === "remote-access") {
+    return <SettingsRemoteAccessSection />;
+  }
+
   if (settingsError && !snapshotDraft) {
     return (
       <div
@@ -113,21 +132,42 @@ export function SettingsModalContent({
     );
   }
 
-  if (isLoadingSettings || !snapshotDraft) {
+  if (section === "runtimes") {
     return (
-      <div className="rounded-md border border-border bg-well-50 p-4 text-sm text-muted-foreground">
-        Loading settings…
+      <div className="settings-split flex h-full min-w-0 flex-col">
+        <SettingsMachine controller={controller} />
+        {controller.machine.ready && (
+          <AgentRuntimesSection
+            agentRuntimes={snapshotDraft?.agentRuntimes ?? null}
+            runtimeProfiles={controller.runtimeProfiles}
+            modelSelection={controller.modelSelection}
+            runtimeDefinitions={runtimeDefinitions}
+            isLoadingRuntimeDefinitions={isLoadingRuntimeDefinitions}
+            runtimeDefinitionsError={runtimeDefinitionsError}
+            runtimeDiscoveryError={runtimeDiscoveryError}
+            executableValidation={runtimeExecutableValidation}
+            onRetryRuntimeDefinitions={retryRuntimeDefinitions}
+            onCheckAgain={checkRuntimeExecutablesAgain}
+            isCheckingExecutables={isCheckingRuntimeExecutables}
+            disabled={isInteractionDisabled}
+            requiresClaudeDangerAcknowledgement={controller.requiresClaudeDangerAcknowledgement}
+            isClaudeDangerAcknowledged={controller.isClaudeDangerAcknowledged}
+            onClaudeDangerAcknowledgedChange={controller.setClaudeDangerAcknowledged}
+            requiresCodexDangerAcknowledgement={requiresCodexDangerAcknowledgement}
+            isCodexDangerAcknowledged={isCodexDangerAcknowledged}
+            onCodexDangerAcknowledgedChange={setCodexDangerAcknowledged}
+            onUpdateAgentRuntimes={updateAgentRuntimes}
+            focusRequest={
+              contentFocusRequest?.kind === "runtime-executable" ? contentFocusRequest : null
+            }
+            onFocusRequestHandled={onContentFocusRequestHandled}
+          />
+        )}
       </div>
     );
   }
 
-  if (section === "general") {
-    return <GeneralSettingsSection disabled={isInteractionDisabled} />;
-  }
-
-  if (section === "remote-access") {
-    return <SettingsRemoteAccessSection />;
-  }
+  if (!snapshotDraft) return <div aria-busy="true" />;
 
   if (section === "custom-agent-roles") {
     return (
@@ -164,48 +204,6 @@ export function SettingsModalContent({
         disabled={isInteractionDisabled}
         onUpdateGit={updateGlobalGitConfig}
       />
-    );
-  }
-
-  if (section === "runtimes") {
-    return (
-      <div key={controller.machine.runnerId}>
-        <SettingsMachine controller={controller} />
-        {controller.machine.runner && (
-          <SettingsRunnerFavorites
-            state={controller.favoriteState}
-            runnerName={controller.machine.runner.displayName}
-            disabled={isInteractionDisabled}
-          />
-        )}
-        {controller.machine.ready && (
-          <AgentRuntimesSection
-            agentRuntimes={snapshotDraft.agentRuntimes}
-            runtimeProfiles={controller.runtimeProfiles}
-            modelSelection={controller.modelSelection}
-            runtimeDefinitions={runtimeDefinitions}
-            isLoadingRuntimeDefinitions={isLoadingRuntimeDefinitions}
-            runtimeDefinitionsError={runtimeDefinitionsError}
-            runtimeDiscoveryError={runtimeDiscoveryError}
-            executableValidation={runtimeExecutableValidation}
-            onRetryRuntimeDefinitions={retryRuntimeDefinitions}
-            onCheckAgain={checkRuntimeExecutablesAgain}
-            isCheckingExecutables={isCheckingRuntimeExecutables}
-            disabled={isInteractionDisabled}
-            requiresClaudeDangerAcknowledgement={controller.requiresClaudeDangerAcknowledgement}
-            isClaudeDangerAcknowledged={controller.isClaudeDangerAcknowledged}
-            onClaudeDangerAcknowledgedChange={controller.setClaudeDangerAcknowledged}
-            requiresCodexDangerAcknowledgement={requiresCodexDangerAcknowledgement}
-            isCodexDangerAcknowledged={isCodexDangerAcknowledged}
-            onCodexDangerAcknowledgedChange={setCodexDangerAcknowledged}
-            onUpdateAgentRuntimes={updateAgentRuntimes}
-            focusRequest={
-              contentFocusRequest?.kind === "runtime-executable" ? contentFocusRequest : null
-            }
-            onFocusRequestHandled={onContentFocusRequestHandled}
-          />
-        )}
-      </div>
     );
   }
 

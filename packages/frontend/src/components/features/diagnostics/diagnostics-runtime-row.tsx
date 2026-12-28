@@ -45,14 +45,14 @@ export function DiagnosticsRuntimeRow({
       ? `diagnostics-runtime-${entry.kind}`
       : `diagnostics-runtime-${entry.runtimeProfileId}`;
   return (
-    <li className="space-y-2.5 px-4 py-3" data-testid={testId}>
-      <div className="flex items-center gap-3">
+    <li className="@container space-y-2.5 px-4 py-3" data-testid={testId}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <DiagnosticsIconTile muted={isDisabled}>
           <AgentRuntimeIcon runtimeKind={entry.kind} className="size-4.5" />
         </DiagnosticsIconTile>
         <div className="min-w-0 flex-1 space-y-0.5">
           <p className="flex min-w-0 items-baseline gap-2 text-sm font-medium text-foreground">
-            <span className="truncate">{entry.label}</span>
+            <span className="max-w-full shrink-0 truncate">{entry.label}</span>
             {entry.version ? (
               <span className="truncate font-mono text-xs font-normal text-muted-foreground">
                 {entry.version}
@@ -74,8 +74,10 @@ export function DiagnosticsRuntimeRow({
             />
           ) : null}
         </div>
-        <DiagnosticsStatusPill status={entry.status} />
-        <RuntimeAction entry={entry} />
+        <div className="flex items-center gap-3 @max-[27rem]:ml-12 @max-[27rem]:basis-full @max-[27rem]:justify-between">
+          <DiagnosticsStatusPill status={entry.status} />
+          <RuntimeAction entry={entry} />
+        </div>
       </div>
       {entry.progress ? (
         <p className="flex items-center gap-1.5 pl-12 text-xs text-muted-foreground" role="status">

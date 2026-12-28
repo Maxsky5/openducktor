@@ -49,19 +49,52 @@ In Host connection on desktop, the web client or the mobile app, enter the print
 
 ### Connect a runner
 
-Use Settings, Runners on a local or paired client to create a registration token. For a desktop or browser host, first enable Remote control. You can also run this command on the server.
+1. Install Git, Node.js 24.14 or later and your coding agents on the computer that will run the work.
+2. On desktop or web, open **Settings** and select **Runners**. On mobile, open **Host** and select **Runners**. Select **Connect runner**.
+3. If the local host asks you to enable Remote control, select a private network that both computers use. For an HTTPS proxy, enter its public address in **Advanced**. Select **Enable Remote control**. The registration command appears when the listener is ready.
+4. Check the server address in the command. HTTP exposes credentials and work. Run a command with `--allow-http` only if you accept this risk for that address on a protected network. Copy the command and run it in a terminal on the runner computer. Select **npx** for a new installation or **Installed CLI** if you already have `openducktor`.
+5. Paste the one-time token at the terminal prompt and press Enter. The terminal hides the input. Keep the terminal open while you use the runner.
+6. When the runner comes online, select **Set up repositories**. For the first repository, select **Set up workspace** on desktop or web. On mobile, use [New workspace](../apps/mobile/README.md#runners).
+
+### Set up a repository on a computer
+
+1. Open **Settings** and select **Runners**. If the list shows more than one computer, select the computer that will run the work.
+2. Select **Set up** next to the repository. Use **Choose folder** to select an existing Git repository on this computer. To clone it, configure the Git provider first.
+3. Check the folder and review any shared settings and workflows. You can open the repository without trusting it.
+4. To change the folders later, select **Configure** next to the repository on that computer. Use **Change** next to the repository folder or the worktree folder. A change to the repository folder clears trust.
+
+### Change repository settings
+
+- Use **Settings** > **Repositories** for workspace defaults. If several computers have the same repository, use the file source at the bottom of the repository menu to read branches and shared settings from one computer.
+- Use **Settings** > **Runners** for changes on one computer. Select **Configure** next to the repository to change its actions, worktree settings or environment variables. Use **Reset** to remove a custom value.
+- Use **Scripts** > **Environment variables** in the repository settings for workspace defaults. New terminals, repository actions and worktree removal commands use these values. Keep secrets in runtime profiles.
+- When the built-in runner is the only computer and it is online, the app hides the runner selector.
+- If the workspace has folders on more than one computer, right-click its icon and select a workspace runner. Existing tasks and sessions stay on their original computer.
+- In a new workspace session, choose the runner next to **Current checkout**.
+
+### Choose favorite models
+
+Select the star next to a model in the session model picker. The star applies to all workspaces and devices that use that runner. It does not change the default model.
+
+On desktop or web, open **Settings** > **Runners**, select the runner and open **Favorite models**. Search for a model or select a runtime. Select a row to add or remove its star. You can also remove models that are no longer available.
+
+### Register from the CLI
+
+On the server, create a token for the new runner.
 
 ```sh
 openducktor server token create --config-dir /srv/odt/server
 ```
 
-The server shows the token once. Keep the token private. It admits one runner within 15 minutes. To cancel an unused token, use its token ID with `openducktor server token revoke <token-id> --config-dir /srv/odt/server`.
+The server shows the token once. Keep the token private. It admits one runner within 15 minutes. To cancel an unused token, use **Revoke token** under **Pending connections** or run `openducktor server token revoke <token-id> --config-dir /srv/odt/server`.
 
-Run this command on the machine that will run Git, terminals and agents. Replace the placeholder with the token. Keep the token out of command history and service logs.
+On the runner computer, use the printed address. This example uses a profile named `laptop`.
 
 ```sh
-openducktor runner --profile laptop --server https://host.example/work --token "<token>"
+openducktor runner --profile laptop --server https://host.example/work
 ```
+
+Paste the token at the prompt. For automation without a terminal, supply `--token <token>` with `--server`. Keep the token out of command history and service logs.
 
 The runner opens an outbound WebSocket. It needs no public port. Use HTTPS. HTTP exposes the credential, code and work to anyone who can read the connection. Outside loopback, use `--allow-http` only at registration if you accept this risk on a protected network. The runner saves consent only for that address.
 
@@ -81,7 +114,7 @@ The default profile uses the account that is signed in to the runtime on that ma
 
 ### Restore the same runner
 
-If registration stops before the runner confirms it saved the credential, check the runner ID in Settings, Runners. If the ID is registered, revoke it and create a token for that specific ID. Use the original runner directory, server URL and new token for registration. A different runner with the same name cannot take over its tasks. If registration did not reach the server, cancel the unused token and create a new one.
+If registration stops before the runner confirms it saved the credential, check the runner ID in Settings, Runners. If the ID is registered, revoke its access and select **Reconnect** for that runner. You can also create a token for that ID on the server. Use the original runner directory, server URL and new token for registration. A different runner with the same name cannot take over its tasks. If registration did not reach the server, cancel the unused token and create a new one.
 
 ```sh
 openducktor server token create --runner <revoked-id> --config-dir /srv/odt/server
@@ -109,7 +142,7 @@ For an unreadable encrypted record, restore its original key and the matching [c
 ### Use a workspace on two machines
 
 1. In workspace setup, select an online runner and an existing folder or clone a provider repository to a new folder. Git uses the credentials of the runner user. Keep secrets out of clone URLs.
-2. In Settings, attach a folder or clone the configured repository on the other runner. Each runner can have one checkout of that workspace.
+2. [Set up the repository on the other computer](#set-up-a-repository-on-a-computer). Each runner can have one folder for that workspace.
 3. When you open a checkout, review its settings, commands, environment and workflows. Trust only files that you have checked. You can continue without trust and review them later. Each checkout has separate trust and overrides.
 4. Check the runner, branch, profile and model when you start a session. The client remembers the runner of the last successful manual launch for that workspace. Without an existing selection, it prefers an online embedded runner, then the first online runner with a checkout. If all are offline, it shows the first eligible runner and waits for a connection.
 5. Keep assigned tasks and their side chats on their original runner. If it disconnects, wait for [session recovery](remote-host-protocol.md#session-facts-and-recovery) before you decide whether to resend a message. Draft text and new attachments stay on your device until you send or queue them.

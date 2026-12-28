@@ -62,7 +62,7 @@ const invalidateSharedRepoFiles = (queryClient: QueryClient, scope: RunnerWorksp
  * The review of the shared files of a checkout. Each view that opens reads the files again. A null
  * scope reads nothing.
  */
-export const useSharedRepoSettingsReview = (scope: RunnerWorkspaceRef | null) =>
+export const useSharedRepoSettingsReview = (scope: RunnerWorkspaceRef | null, enabled = true) =>
   useQuery(
     scope === null
       ? skippedQueryOptions<
@@ -72,7 +72,7 @@ export const useSharedRepoSettingsReview = (scope: RunnerWorkspaceRef | null) =>
           queryKey: sharedRepoFilesQueryKeys.review(null),
           staleTime: 0,
         })
-      : sharedRepoSettingsReviewQueryOptions(scope),
+      : { ...sharedRepoSettingsReviewQueryOptions(scope), enabled },
   );
 
 /** The read of the review of one checkout. */

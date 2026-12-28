@@ -279,7 +279,7 @@ export const buildTaskCardModel = ({
     `Priority ${priority.label}, ${priority.hint}`,
     taskReviewRejection(task)?.label ?? null,
     mergedTarget === undefined ? null : `Branch merged into ${mergedTarget}`,
-    autoCloseFailure ?? null,
+    autoCloseFailure ? "Automatic close failed" : null,
     labels.length > 0 ? `Labels ${labels.join(", ")}` : null,
     liveSession?.label ?? null,
   ].filter((part): part is string => part !== null);

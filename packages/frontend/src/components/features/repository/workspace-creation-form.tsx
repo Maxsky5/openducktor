@@ -185,30 +185,40 @@ export function WorkspaceCreationSubmitAction({
 
 function WorkspaceRepositoryChooser({
   controller,
-}: {
-  controller: WorkspaceCreationController;
-}): ReactElement {
+  picker,
+}: Pick<WorkspaceCreationFieldsProps, "controller" | "picker">): ReactElement {
+  const { runner, repoPath } = controller;
+  const inline = picker !== undefined && controller.pickerOpen;
   return (
-    <div className="mx-auto flex min-h-56 w-full max-w-2xl flex-col items-start justify-center gap-4 rounded-xl border border-border bg-card p-6 sm:p-8">
-      <div className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary-emphasis">
-        <FolderOpen className="size-6" aria-hidden="true" />
-      </div>
-      <div className="space-y-1">
-        <h3 className="text-base font-semibold text-foreground">Choose a repository</h3>
-        <p className="text-sm text-muted-foreground">
-          Select the Git folder for this workspace on {controller.runner.runner?.displayName}.
-        </p>
-      </div>
-      {controller.repoPath ? (
-        <div className="grid w-full gap-1">
-          <Label htmlFor="workspace-selected-repo-path">Selected repository path</Label>
-          <Input id="workspace-selected-repo-path" value={controller.repoPath} readOnly />
-        </div>
+    <div className="grid min-w-0 gap-4 rounded-xl border border-border bg-card p-5 sm:p-6">
+      <RunnerPicker
+        choice={runner}
+        onSelect={(id) => void controller.chooseRunner(id)}
+        disabled={controller.busy}
+        className="max-w-sm"
+      />
+      {runner.ready && runner.runner ? (
+        <>
+          <h3 className="text-sm font-medium">Choose a repository</h3>
+          {repoPath && !inline ? <WorkspaceRepositoryCaption repoPath={repoPath} /> : null}
+          <div className="flex min-w-0 flex-wrap items-start gap-2 max-sm:[&>button]:w-full">
+            {!inline && (
+              <Button type="button" variant="outline" onClick={controller.openPicker}>
+                <FolderOpen data-icon="inline-start" />
+                {repoPath ? "Choose different repository" : "Choose repository folder"}
+              </Button>
+            )}
+            <CloneRepositoryForm
+              key={runner.runner.runnerId}
+              runner={runner.runner}
+              pending={controller.cloning}
+              disabled={controller.busy}
+              onClone={controller.clone}
+            />
+            {inline && <div className="w-full peer-data-[state=open]:hidden">{picker}</div>}
+          </div>
+        </>
       ) : null}
-      <Button type="button" size="lg" className="w-full" onClick={controller.openPicker}>
-        <FolderOpen data-icon="inline-start" />
-        {controller.repoPath ? "Choose different repository" : "Choose repository folder"}
-      </Button>
     </div>
   );
 }
@@ -332,6 +342,7 @@ function WorkspaceModelsFields({
         <span>Choose defaults for this workspace. You can leave every choice blank.</span>
       </div>
       <RepositoryModelDefaultsFields
+        runnerId={surface.runnerId}
         presentation="creation"
         showNamingModel
         selectedRepoConfig={controller.modelDraft}
@@ -339,8 +350,6 @@ function WorkspaceModelsFields({
         catalogResources={surface.catalogResources}
         favoriteState={surface.favoriteState}
         loadingState={{
-          isLoadingRuntimeDefinitions: surface.isLoadingRuntimeDefinitions,
-          isLoadingCatalog: surface.isLoadingCatalog,
           isLoadingSettings: false,
           isSaving: controller.busy || controller.createdWorkspaceId !== null,
         }}
@@ -403,32 +412,8 @@ function WorkspaceCreationStageFields({
 }: WorkspaceCreationFieldsProps): ReactNode {
   switch (controller.stage) {
     case "repository":
-      return (
-        <>
-          <RunnerPicker
-            choice={controller.runner}
-            onSelect={(id) => void controller.chooseRunner(id)}
-            disabled={controller.busy}
-          />
-          {controller.runner.list?.runners.length === 0 ? <SettingsRunnersSection /> : null}
-          {controller.runner.ready && controller.runner.runner ? (
-            <>
-              <CloneRepositoryForm
-                key={controller.runner.runner.runnerId}
-                runner={controller.runner.runner}
-                onClone={controller.clone}
-                pending={controller.cloning}
-                disabled={controller.busy}
-              />
-              {picker !== undefined && controller.pickerOpen ? (
-                picker
-              ) : (
-                <WorkspaceRepositoryChooser controller={controller} />
-              )}
-            </>
-          ) : null}
-        </>
-      );
+      if (controller.runner.list?.runners.length === 0) return <SettingsRunnersSection />;
+      return <WorkspaceRepositoryChooser controller={controller} picker={picker} />;
     case "provider":
       return <WorkspaceProviderFields provider={controller.provider} disabled={controller.busy} />;
     case "information":

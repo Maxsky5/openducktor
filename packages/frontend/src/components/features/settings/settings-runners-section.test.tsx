@@ -1,9 +1,129 @@
 import { expect, mock, test } from "bun:test";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { testRunnersList } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
+import type { RemoteAccessBridge, RemoteAccessState } from "@openducktor/contracts";
+import { HostConnectionProvider } from "@/components/layout/host-connection";
+import { RemoteAccessProvider } from "@/state/remote-access-provider";
+import type { HostTarget } from "@/lib/host-location";
+import type { PropsWithChildren } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { SettingsRunnersSection } from "./settings-runners-section";
+
+const off: RemoteAccessState = {
+  status: "disabled",
+  configuration: null,
+  pairing: null,
+  clients: [],
+  connectedClients: 0,
+};
+const enable = mock<RemoteAccessBridge["enable"]>(async (input) => ({
+  ...off,
+  status: "available",
+  configuration: { ...input, publicEndpoint: "http://192.168.1.9:14328" },
+}));
+const bridge: RemoteAccessBridge = {
+  readState: async () => off,
+  readNetworks: async () => [{ name: "en0", address: "192.168.1.9" }],
+  enable,
+  disable: async () => off,
+  revokeClient: async () => off,
+  startPairing: async () => off,
+  stopPairing: async () => off,
+  subscribeState: async () => () => {},
+};
+function Host({ target, children }: PropsWithChildren<{ target: HostTarget }>) {
+  return (
+    <RemoteAccessProvider bridge={bridge}>
+      <HostConnectionProvider
+        selection={{
+          target,
+          localHost: "web",
+          confirm: async (endpoint) => endpoint,
+          select: async () => {},
+          disconnect: async () => {},
+        }}
+        connection={undefined}
+      >
+        {children}
+      </HostConnectionProvider>
+    </RemoteAccessProvider>
+  );
+}
+
+test("asks to enable local Remote control before creating a token", async () => {
+  const runnerTokenCreate = mock(async () => {
+    throw new Error("Cannot issue a token.");
+  });
+  const connection = createTestClientConnection({
+    client: {
+      runnersList: async () => testRunnersList(),
+      runnerTokenList: async () => [],
+      runnerTokenCreate,
+    },
+  });
+  const view = render(
+    <QueryProvider connection={connection}>
+      <Host target={{ kind: "local" }}>
+        <SettingsRunnersSection />
+      </Host>
+    </QueryProvider>,
+  );
+  try {
+    await screen.findByText("This computer");
+    fireEvent.click(screen.getByRole("button", { name: "Connect runner" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /192\.168\.1\.9/ }));
+    expect(enable).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Enable Remote control" }));
+    await screen.findByText("Cannot issue a token.");
+    expect(enable).toHaveBeenCalledWith(expect.objectContaining({ listenHost: "192.168.1.9" }));
+    expect(runnerTokenCreate).toHaveBeenCalledTimes(1);
+  } finally {
+    view.unmount();
+    await connection.dispose();
+  }
+});
+
+test("keeps a failed runner rename editable and drops the draft on cancel", async () => {
+  const list = testRunnersList();
+  const runner = list.runners[0]!;
+  const runnerRename = mock(async () => {
+    throw new Error("Cannot rename this runner.");
+  });
+  const connection = createTestClientConnection({
+    client: { runnersList: async () => list, runnerTokenList: async () => [], runnerRename },
+  });
+  const view = render(
+    <QueryProvider connection={connection}>
+      <SettingsRunnersSection />
+    </QueryProvider>,
+  );
+  const openRename = async () => {
+    const menu = await screen.findByRole("button", { name: `Manage ${runner.displayName}` });
+    fireEvent.keyDown(menu, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    return within(screen.getByRole("dialog", { name: "Rename runner" }));
+  };
+  try {
+    const form = await openRename();
+    const name = form.getByLabelText("Runner name");
+    const save = form.getByRole("button", { name: "Save name" });
+    expect(save).toHaveProperty("disabled", true);
+    fireEvent.change(name, { target: { value: "  Workshop  " } });
+    fireEvent.click(save);
+    await form.findByText("Cannot rename this runner.");
+    expect(runnerRename).toHaveBeenCalledWith(runner.runnerId, "Workshop");
+    expect(name).toHaveProperty("value", "  Workshop  ");
+    fireEvent.click(form.getByRole("button", { name: "Cancel" }));
+    const reopened = await openRename();
+    expect(reopened.getByLabelText("Runner name")).toHaveProperty("value", runner.displayName);
+    expect(reopened.queryByRole("alert")).toBeNull();
+  } finally {
+    view.unmount();
+    await connection.dispose();
+  }
+});
 
 test("confirms remote revocation, then issues a secret once only for the revoked ID", async () => {
   const list = testRunnersList();
@@ -28,7 +148,10 @@ test("confirms remote revocation, then issues a secret once only for the revoked
   const connection = createTestClientConnection({
     client: {
       runnersList: async () => list,
-      runnerTokenList: async () => [],
+      runnerTokenList: async () =>
+        runnerTokenCreate.mock.calls.length
+          ? [{ tokenId: token.tokenId, targetRunnerId: revoked, expiresAtMs: token.expiresAtMs }]
+          : [],
       runnerTokenCreate,
       runnerRevoke,
     },
@@ -39,20 +162,94 @@ test("confirms remote revocation, then issues a secret once only for the revoked
     </QueryProvider>,
   );
   try {
-    fireEvent.click(await screen.findByRole("button", { name: "Revoke access" }));
+    fireEvent.keyDown(await screen.findByRole("button", { name: "Manage Build" }), {
+      key: "Enter",
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Revoke access" }));
     expect(screen.getByText(/session history will be unavailable/)).toBeDefined();
     expect(runnerRevoke).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Revoke runner" }));
     await waitFor(() => expect(runnerRevoke).toHaveBeenCalledWith(runnerId));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Revoke runner" })).toBeNull());
-    fireEvent.click(screen.getByRole("button", { name: "Create recovery token" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
     expect(await screen.findByDisplayValue(token.token)).toBeDefined();
     expect(runnerTokenCreate).toHaveBeenCalledWith(revoked);
-    expect(screen.getByText(token.serverUrl)).toBeDefined();
-    expect(screen.getByText(token.tokenId)).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(/--server/).textContent).toContain(token.serverUrl);
+    fireEvent.click(dialog.getByText("Close", { selector: "button" }));
     await waitFor(() => expect(screen.queryByDisplayValue(token.token)).toBeNull());
     expect(JSON.stringify(connection.queryClient.getQueriesData({}))).not.toContain(token.token);
+  } finally {
+    view.unmount();
+    await connection.dispose();
+  }
+});
+
+test("connects with a hidden token and opens the connected computer for repository setup", async () => {
+  const list = testRunnersList();
+  const runnerId = crypto.randomUUID();
+  const token = {
+    tokenId: crypto.randomUUID(),
+    token: "t".repeat(43),
+    expiresAtMs: Date.now() + 900000,
+    serverUrl: "http://runner.example",
+  };
+  const runnerTokenCreate = mock(async () => token);
+  const onSelect = mock(() => {});
+  const connection = createTestClientConnection({
+    client: {
+      runnersList: async () => list,
+      runnerTokenCreate,
+      runnerTokenList: async () =>
+        runnerTokenCreate.mock.calls.length
+          ? [{ tokenId: token.tokenId, targetRunnerId: null, expiresAtMs: token.expiresAtMs }]
+          : [],
+    },
+  });
+  const view = render(
+    <QueryProvider connection={connection}>
+      <Host target={{ kind: "remote", endpoint: token.serverUrl }}>
+        <SettingsRunnersSection
+          next={{ label: "Set up repositories", disabled: false, onSelect }}
+        />
+      </Host>
+    </QueryProvider>,
+  );
+  try {
+    await screen.findByText("This computer");
+    fireEvent.click(screen.getByRole("button", { name: "Connect runner" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText(/HTTP exposes credentials/)).toBeDefined();
+    expect(
+      dialog.getByText("npx @openducktor/web runner --server 'http://runner.example' --allow-http"),
+    ).toBeDefined();
+    fireEvent.click(dialog.getByRole("radio", { name: "Installed CLI" }));
+    expect(
+      dialog.getByText("openducktor runner --server 'http://runner.example' --allow-http"),
+    ).toBeDefined();
+    expect(dialog.getByDisplayValue(token.token)).toHaveProperty("type", "password");
+    expect(JSON.stringify(connection.queryClient.getQueriesData({}))).not.toContain(token.token);
+    const machine = { ...list.runners[0]!, kind: "remote", displayName: "Build", runnerId };
+    connection.queryClient.setQueryData(runnerQueryKeys.list, {
+      ...list,
+      revision: list.revision + 1,
+      runners: [...list.runners, { ...machine, status: "offline", instanceId: null }],
+    });
+    expect(dialog.queryByText("Runner connected")).toBeNull();
+    connection.queryClient.setQueryData(runnerQueryKeys.tokens, []);
+    await dialog.findByText("Runner registered", {}, { timeout: 420 });
+    expect(dialog.queryByDisplayValue(token.token)).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Set up repositories" })).toBeNull();
+    connection.queryClient.setQueryData(runnerQueryKeys.list, {
+      ...list,
+      revision: list.revision + 2,
+      runners: [...list.runners, machine],
+    });
+    await dialog.findByText("Runner connected");
+    expect(dialog.queryByDisplayValue(token.token)).toBeNull();
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole("button", { name: "Set up repositories" }));
+    expect(onSelect).toHaveBeenCalledWith(runnerId);
   } finally {
     view.unmount();
     await connection.dispose();

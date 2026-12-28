@@ -172,7 +172,7 @@ export function DiagnosticsCheckRow({ check }: { check: DiagnosticsCheckModel })
         </DiagnosticsIconTile>
         <div className="min-w-0 flex-1 space-y-0.5">
           <p className="flex min-w-0 items-baseline gap-2 text-sm font-medium text-foreground">
-            <span className="truncate">{check.title}</span>
+            <span className="max-w-full shrink-0 truncate">{check.title}</span>
             {check.value ? (
               <span className="truncate font-mono text-xs font-normal text-muted-foreground">
                 {check.value}

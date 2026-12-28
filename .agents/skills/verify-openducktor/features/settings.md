@@ -4,10 +4,11 @@ The Settings dialog holds the app settings and the settings of the selected repo
 
 ## Sub-features
 
-- App sections: `General`, `Keyboard shortcuts`, `Appearance`, `Remote control`, `Git`, `Agent runtimes`, `Repositories`, `System prompts`, `Reusable prompts`, `Custom agent roles`, `Sessions`, `Notifications`, `Kanban`, `Autopilot`.
+- App sections: `General`, `Keyboard shortcuts`, `Appearance`, `Remote control`, `Runners`, `Git`, `Agent runtimes`, `Repositories`, `System prompts`, `Reusable prompts`, `Custom agent roles`, `Sessions`, `Notifications`, `Kanban`, `Autopilot`.
 - Repository sections, for the repository in `Repository: <name>`: `Configuration`, `Scripts`, `Git`, `Agents`, `Repository prompts`.
-- `Configuration` regions: `Workspace` (`Name`, `Tile letters`, `Tile color`, `ID`), `Folders` (`Repository folder`, `Worktree folder`), and `Branches` (`Branch prefix`, `Default target branch`).
-- `Save settings` saves and closes the dialog. `Cancel` drops the changes.
+- `Configuration` regions: `Workspace` (`Name`, `Tile letters`, `Tile color`, `ID`) and `Branches` (`Branch prefix`, `Default target branch`).
+- In `Runners`, select a computer and a repository to check its `Repository folder` and `Worktree folder`.
+- Each runner change saves when you confirm it, without `Save settings`. In `Repositories`, `Save settings` saves and closes the dialog. `Cancel` drops the changes.
 
 ## How to get to it (user POV)
 

@@ -11,11 +11,14 @@ test("edits only one runner variable and keeps empty and inherited values distin
     { version: 1 },
     {
       runnerId: crypto.randomUUID(),
-      sources: [{ name: "environment", entry: "MODE", source: "runner" }],
+      sources: [
+        { name: "environment", entry: "MODE", source: "runner" },
+        { name: "environment", entry: "BUILD_JOBS", source: "server" },
+      ],
       overrides: { environment: { MODE: "dev" } },
     },
   );
-  review.effective.environment = { MODE: "dev" };
+  review.effective.environment = { MODE: "dev", BUILD_JOBS: "8" };
   const save = mock<HostClient["workspaceSaveSettingsSnapshot"]>(async () => ({
     type: "saved",
     shared: "saved",
@@ -32,22 +35,28 @@ test("edits only one runner variable and keeps empty and inherited values distin
         review={review}
         runnerName="Lab"
         workspaceId="repo"
-        environment={{ MODE: "server" }}
         disabled={false}
       />
     </QueryProvider>,
   );
   try {
-    const group = within(screen.getByRole("group", { name: "Runner variables" }));
-    expect(group.getByText("Runner override")).toBeDefined();
-    fireEvent.click(group.getByRole("button", { name: "Edit MODE in Runner variables" }));
-    fireEvent.change(group.getByLabelText("Variable name"), {
+    const group = within(screen.getByRole("group", { name: "Environment variables" }));
+    expect(group.getByText("This runner")).toBeDefined();
+    expect(group.getByText("Workspace default")).toBeDefined();
+    expect(
+      group.queryByRole("button", { name: "Clear BUILD_JOBS in Environment variables" }),
+    ).toBeNull();
+    fireEvent.click(group.getByRole("button", { name: "Add variable" }));
+    const create = within(screen.getByRole("dialog"));
+    fireEvent.change(create.getByLabelText("Variable name"), {
       target: { value: "OPENDUCKTOR_CONFIG_DIR" },
     });
-    const submit = group.getByRole("button", { name: "Save runner variable" });
-    expect(submit).toHaveProperty("disabled", true);
-    fireEvent.change(group.getByLabelText("Variable name"), { target: { value: "MODE" } });
-    fireEvent.change(group.getByLabelText("Value"), { target: { value: "" } });
+    expect(create.getByRole("button", { name: "Save variable" })).toHaveProperty("disabled", true);
+    fireEvent.click(create.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(group.getByRole("button", { name: "Edit MODE in Environment variables" }));
+    const dialog = within(screen.getByRole("dialog"));
+    const submit = dialog.getByRole("button", { name: "Save variable" });
+    fireEvent.change(dialog.getByLabelText("Value"), { target: { value: "" } });
     fireEvent.click(submit);
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     const checkout = { runnerId: review.runnerId, expectedRepoPath: "/repo" };
@@ -65,7 +74,7 @@ test("edits only one runner variable and keeps empty and inherited values distin
       undefined,
       review.runnerId,
     ]);
-    const clear = group.getByRole("button", { name: "Clear MODE in Runner variables" });
+    const clear = group.getByRole("button", { name: "Clear MODE in Environment variables" });
     await waitFor(() => expect(clear).toHaveProperty("disabled", false));
     fireEvent.click(clear);
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
@@ -80,7 +89,7 @@ test("edits only one runner variable and keeps empty and inherited values distin
       undefined,
       review.runnerId,
     ]);
-    expect(screen.getByText("MODE=server")).toBeDefined();
+    expect(screen.queryByRole("dialog")).toBeNull();
   } finally {
     view.unmount();
     await connection.dispose();

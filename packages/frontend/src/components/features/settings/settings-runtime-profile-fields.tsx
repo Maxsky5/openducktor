@@ -40,8 +40,8 @@ const resolveLoginFolderGuidance = (
 const SHARED_LOGIN_NOTICES = {
   claude: null,
   codex: null,
-  opencode: "OpenCode profiles share sign-in and history on this host.",
-  antigravity: "Antigravity profiles share the same login on this host.",
+  opencode: "OpenCode profiles on the same computer share sign-in and history.",
+  antigravity: "Antigravity profiles on the same computer share a login.",
 } as const satisfies Record<RuntimeKind, string | null>;
 
 type RuntimeProfileListFieldProps = {

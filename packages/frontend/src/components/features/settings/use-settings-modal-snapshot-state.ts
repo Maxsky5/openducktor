@@ -83,25 +83,33 @@ const CLOSED: SettingsSnapshotState = {
   readError: null,
 };
 
+export const useSettingsSnapshotReducer = () => useReducer(settingsSnapshotReducer, CLOSED);
+
 /** Each opening gets a draft from the cached snapshot before its first visible render. */
-export const useSettingsModalSnapshotState = ({
-  open,
-  runnerId = null,
-  targetRunnerId,
-  workspaceSelectionPolicy,
-}: UseSettingsModalSnapshotStateArgs): SettingsModalSnapshotState => {
+export const useSettingsModalSnapshotState = (
+  {
+    open,
+    runnerId = null,
+    targetRunnerId,
+    workspaceSelectionPolicy,
+  }: UseSettingsModalSnapshotStateArgs,
+  [state, dispatch]: ReturnType<typeof useSettingsSnapshotReducer>,
+): SettingsModalSnapshotState => {
   const connection = useClientConnection();
   const savedQuery = useQuery({
     ...settingsSnapshotQueryOptions(targetRunnerId),
     enabled: open,
-    refetchOnMount: false,
   });
-  const [state, dispatch] = useReducer(settingsSnapshotReducer, CLOSED);
+  const read = readSettingsForWorkspace(
+    savedQuery,
+    state.selectedWorkspaceId ?? workspaceSelectionPolicy.workspaceId,
+    state.loadedSnapshot,
+  );
   const action = settingsReadAction(
     state,
     open,
     workspaceSelectionPolicy,
-    savedQuery,
+    read,
     connection.drafts.settings.retained,
   );
   if (action) dispatch(action);
@@ -126,7 +134,7 @@ export const useSettingsModalSnapshotState = ({
       snapshotDraft: stateRef.current.loadedSnapshot,
     };
     dispatch({ type: "discarded" });
-  }, [connection]);
+  }, [connection, dispatch]);
   useEffect(() => () => retainDraft(), [retainDraft]);
   const acknowledgeSave = useCallback(
     (partial: boolean, submitted: SettingsSnapshotSaveInput) => {
@@ -142,7 +150,7 @@ export const useSettingsModalSnapshotState = ({
       stateRef.current = { ...stateRef.current, draftBaseline: baseline, snapshotDraft: draft };
       dispatch({ type: "acknowledged", baseline, draft });
     },
-    [connection],
+    [connection, dispatch],
   );
   useEffect(() => {
     if (open && connection.drafts.settings.retained && state.draftBaseline && state.snapshotDraft)
@@ -156,18 +164,20 @@ export const useSettingsModalSnapshotState = ({
     if (open) return;
     retainDraft();
     dispatch({ type: "closed" });
-  }, [open, retainDraft]);
-  // Keep the draft in the reducer for rebase. Never expose a previous runner's snapshot.
-  const { loadedSnapshot, draftBaseline, snapshotDraft, selectedWorkspaceId } = savedQuery.data
+  }, [open, retainDraft, dispatch]);
+  const { loadedSnapshot, draftBaseline, snapshotDraft, selectedWorkspaceId } = read.data
     ? state
     : CLOSED;
   const setSnapshotDraft = useCallback(
     (updater: SettingsSnapshotDraftUpdater) => dispatch({ type: "draftUpdated", updater }),
-    [],
+    [dispatch],
   );
-  const setSelectedWorkspaceId = useCallback((next: string): void => {
-    dispatch({ type: "workspaceSelected", workspaceId: next });
-  }, []);
+  const setSelectedWorkspaceId = useCallback(
+    (next: string): void => {
+      dispatch({ type: "workspaceSelected", workspaceId: next });
+    },
+    [dispatch],
+  );
   const { refetch } = savedQuery;
   const retrySettings = useCallback(() => {
     void refetch();
@@ -193,11 +203,29 @@ export const useSettingsModalSnapshotState = ({
     selectedWorkspaceId,
     setSelectedWorkspaceId,
     ...selection,
-    isLoadingSettings: open && savedQuery.isPending && state.readError === null,
+    isLoadingSettings: open && read.isPending && state.readError === null,
     settingsError: open ? state.readError : null,
     retrySettings,
   };
 };
+
+function readSettingsForWorkspace(
+  savedQuery: UseQueryResult<SettingsSnapshot>,
+  selected: string | null,
+  loadedSnapshot: SettingsSnapshot | null,
+) {
+  // A cached snapshot can predate the selected repository. Keep the selection until the read settles.
+  if (
+    selected &&
+    savedQuery.data &&
+    savedQuery.data !== loadedSnapshot &&
+    !savedQuery.data.workspaces[selected] &&
+    (savedQuery.isFetching || savedQuery.isError)
+  ) {
+    return { data: undefined, isPending: savedQuery.isFetching, error: savedQuery.error };
+  }
+  return savedQuery;
+}
 
 function settingsReadAction(
   state: SettingsSnapshotState,
@@ -302,22 +330,6 @@ const getUnavailableTargetError = (
   snapshotDraft: SettingsSnapshot | null,
   loadedSnapshot: SettingsSnapshot | null,
 ): string | null => {
-  if (snapshotDraft && draftBaseline && loadedSnapshot) {
-    for (const [workspaceId, workspace] of Object.entries(snapshotDraft.workspaces)) {
-      const before = draftBaseline.workspaces[workspaceId];
-      const saved = loadedSnapshot.workspaces[workspaceId];
-      if (!before || !saved) continue;
-      for (const row of workspace.checkouts) {
-        const prior = before.checkouts.find((binding) => binding.runnerId === row.runnerId);
-        if (!prior || jsonValuesEqual(prior, row)) continue;
-        if (
-          prior.checkout?.repoPath !==
-          saved.checkouts.find((binding) => binding.runnerId === row.runnerId)?.checkout?.repoPath
-        )
-          return `The checkout of ${workspace.workspaceName} moved or is unavailable. Reconnect its runner or copy your edits and cancel before you review the new folder.`;
-      }
-    }
-  }
   const missingRole = snapshotDraft?.customAgentRoles.find((role) => {
     const original = draftBaseline?.customAgentRoles.find((saved) => saved.id === role.id);
     return (

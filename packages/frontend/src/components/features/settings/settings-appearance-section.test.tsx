@@ -1,20 +1,27 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { AppearanceSettings, ThemePreference } from "@openducktor/contracts";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { act } from "react";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import type { HostClient } from "@openducktor/host-client";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
+import { openInToolsQueryOptions } from "@openducktor/frontend-core/queries/system";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
+import {
+  seedTestRunner,
+  TEST_RUNNER_ID,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createSettingsSnapshotFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { SettingsAppearanceSection } from "./settings-appearance-section";
 
 const createSettingsConnection = (client: Partial<HostClient> = {}): ClientConnection => {
-  const connection = createTestClientConnection({
-    client: { systemListOpenInTools: async () => [{ toolId: "finder" }], ...client },
-  });
+  const connection = createTestClientConnection({ client });
+  seedTestRunner(connection.queryClient);
+  connection.queryClient.setQueryData(openInToolsQueryOptions(TEST_RUNNER_ID).queryKey, [
+    { toolId: "finder" },
+  ]);
   connection.queryClient.setQueryData(
     settingsSnapshotQueryOptions().queryKey,
     createSettingsSnapshotFixture({ theme: "system" }),
@@ -131,13 +138,11 @@ describe("settings appearance section", () => {
       "Dark",
       "Midnight",
     ]);
-    expect(screen.getByRole("combobox").classList.contains("sr-only")).toBe(true);
+    expect(screen.queryByRole("combobox")).toBeNull();
 
     await act(async () => fireEvent.click(screen.getByRole("option", { name: "Dark" })));
-    await act(async () => Bun.sleep(0));
-
+    await waitFor(() => expect(themeTrigger.textContent).toBe("Dark"));
     expect(setTheme).toHaveBeenCalledWith("dark");
-    expect(themeTrigger.textContent).toBe("Dark");
   });
 
   test("disables theme and scrollbar choices while settings interactions are disabled", () => {

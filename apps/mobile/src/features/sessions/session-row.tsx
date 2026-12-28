@@ -2,7 +2,8 @@ import {
   sessionEntryRunnerId,
   type SessionNavigationEntry,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
-import { useRunnerLabel } from "@/features/runners/runner-field";
+import { RunnerName } from "@/features/runners/runner-field";
+import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
 import type { WorkflowIcon } from "@openducktor/contracts";
 import { workflowRoleIcon } from "@openducktor/workflows";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
@@ -272,7 +273,7 @@ export const SessionRow = memo(function SessionRow({
 }): ReactElement {
   const theme = useAppTheme();
   const runnerId = sessionEntryRunnerId(entry);
-  const runnerLabel = useRunnerLabel(runnerId);
+  const runner = useRunnerIdentity(runnerId);
   const profiles = useHostRuntimeProfiles(runnerId);
   const unread = useSessionUnread(entry);
   const profileBadge = useMemo(
@@ -349,7 +350,7 @@ export const SessionRow = memo(function SessionRow({
             dimWhenDisabled={false}
             radius={radius.lg}
             accessibilityRole="button"
-            accessibilityLabel={runnerLabel ? `${label}, ${runnerLabel}` : label}
+            accessibilityLabel={runner ? `${label}, ${runner.label}` : label}
             accessibilityHint={notStarted ? "Starts the session, then opens it." : undefined}
             accessibilityState={{ busy: rowStarting }}
             accessibilityActions={accessibilityActions}
@@ -396,11 +397,7 @@ export const SessionRow = memo(function SessionRow({
                 </View>
               ) : null}
             </View>
-            {runnerLabel ? (
-              <Text variant="footnote" tone="secondary">
-                {runnerLabel}
-              </Text>
-            ) : null}
+            {runner ? <RunnerName identity={runner} /> : null}
           </SessionListPress>
         </ActionMenu>
       </SwipeRow>

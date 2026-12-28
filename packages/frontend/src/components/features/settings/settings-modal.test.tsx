@@ -1,4 +1,4 @@
-import { expect, jest, mock, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import {
   OPENCODE_RUNTIME_DESCRIPTOR,
   knownRuntimeKindValues,
@@ -12,11 +12,14 @@ import { notifyManager } from "@tanstack/react-query";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { useState, type PropsWithChildren, type ReactElement } from "react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { MINIMUM_LOADER_MS } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { IssueImportDialog } from "@/pages/kanban/issue-import-dialog";
 import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { ChecksStateContext, WorkspaceStateContext } from "@/state/app-state-contexts";
+import {
+  ChecksStateContext,
+  WorkspacePresenceContext,
+  WorkspaceStateContext,
+} from "@/state/app-state-contexts";
 import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { runtimeExecutableQueryOptions } from "@openducktor/frontend-core/queries/runtime";
 import { repoBranchesQueryOptions } from "@openducktor/frontend-core/queries/git";
@@ -24,6 +27,7 @@ import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries
 import { keyboardShortcutsQueryOptions } from "@openducktor/frontend-core/queries/keyboard-shortcuts";
 import {
   createChecksStateFixture,
+  createWorkspacePresenceFixture,
   createRuntimeCatalogFixture,
   createGitProviderContextFixture,
   createHostRuntimeStatusContextValue,
@@ -121,20 +125,17 @@ test("cached shared Settings keeps navigation across triggers through Cancel and
   }
 });
 
-test("the compact section pickers share navigation and Close settings preserves the draft", async () => {
+test("the compact settings picker shares navigation and Close settings preserves the draft", async () => {
   const settings = renderSettings(true);
   const page = within(document.body);
-  async function select(current: string, next: string) {
-    fireEvent.click(page.getByRole("button", { name: current }));
-    fireEvent.click(await page.findByRole("option", { name: next }));
-  }
   try {
     await settings.open();
-    await select("Repository section, Configuration", "Scripts");
+    fireEvent.click(page.getByRole("button", { name: "Scripts" }));
     expect(
       page.getByLabelText("Before worktree removal script (one command per line)"),
     ).toBeTruthy();
-    await select("Settings section, Repositories", "Sessions");
+    fireEvent.click(page.getByRole("button", { name: "Settings section, Repositories" }));
+    fireEvent.click(await page.findByRole("option", { name: "Sessions" }));
     const thinking = () =>
       page.getByRole("switch", { name: "Show thinking messages in session transcripts" });
     fireEvent.click(thinking());
@@ -206,6 +207,58 @@ test("Agent runtimes keeps model changes in the same profile draft until Save se
         },
       },
     });
+  } finally {
+    settings.unmount();
+  }
+});
+
+test("repository variables stay in the draft until Save settings and Cancel discards them", async () => {
+  const settings = renderSettings(true, undefined, { environment: { MODE: "dev", OLD: "1" } });
+  const openVariables = async () => {
+    const content = await settings.open();
+    fireEvent.click(content.getByRole("button", { name: "Repositories" }));
+    fireEvent.click(content.getByRole("button", { name: "Scripts" }));
+    fireEvent.click(content.getByRole("button", { name: /^Environment variables/ }));
+    return content;
+  };
+  const editVariables = (content: SettingsContent) => {
+    fireEvent.click(content.getByRole("button", { name: "Edit MODE in Environment variables" }));
+    const edit = within(within(document.body).getByRole("dialog", { name: "Edit variable" }));
+    fireEvent.change(edit.getByLabelText("Value"), { target: { value: "" } });
+    fireEvent.click(edit.getByRole("button", { name: "Save variable" }));
+    fireEvent.click(content.getByRole("button", { name: "Clear OLD in Environment variables" }));
+    fireEvent.click(content.getByRole("button", { name: "Add variable" }));
+    const add = within(within(document.body).getByRole("dialog", { name: "Add variable" }));
+    fireEvent.change(add.getByLabelText("Variable name"), { target: { value: "JOBS" } });
+    fireEvent.change(add.getByLabelText("Value"), { target: { value: "2" } });
+    fireEvent.click(add.getByRole("button", { name: "Save variable" }));
+    expect(content.queryByRole("button", { name: /^Edit OLD/ })).toBeNull();
+    expect(content.getByRole("button", { name: /^Edit JOBS/ })).toBeDefined();
+  };
+  try {
+    let content = await openVariables();
+    editVariables(content);
+    await settings.close(content);
+    expect(settings.saveSettingsSnapshot).not.toHaveBeenCalled();
+
+    content = await openVariables();
+    expect(content.getByRole("button", { name: /^Edit OLD/ })).toBeDefined();
+    expect(content.queryByRole("button", { name: /^Edit JOBS/ })).toBeNull();
+    editVariables(content);
+    await settings.close(content, true);
+    expect(settings.saveSettingsSnapshot.mock.calls.map(([input]) => input)).toEqual([
+      {
+        workspaces: {
+          other: {
+            environment: {
+              MODE: { type: "set", value: "" },
+              OLD: { type: "clear" },
+              JOBS: { type: "set", value: "2" },
+            },
+          },
+        },
+      },
+    ]);
   } finally {
     settings.unmount();
   }
@@ -432,44 +485,30 @@ test("cached settings stays visible while executable validation runs", async () 
   }
 });
 
-test("missing settings shows preparation, then a read error that stays during retry", async () => {
+test("settings navigation works before the first read and keeps errors visible during retry", async () => {
   const first = Promise.withResolvers<SettingsSnapshot>();
   const retry = Promise.withResolvers<SettingsSnapshot>();
   const read = mock().mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
   const settings = renderSettings(true, undefined, { cacheSnapshot: false, readSnapshot: read });
-  jest.useFakeTimers();
   try {
     fireEvent.click(within(document.body).getByRole("button", { name: "Open settings" }));
     const dialog = within(document.body).getByRole("dialog");
-    expect(dialog.hasAttribute("aria-busy")).toBe(true);
-    expect(within(dialog).getByRole("heading", { name: "Settings" })).toBeDefined();
-    await act(async () => first.reject(new Error("Settings read failed")));
-    await act(async () => {
-      jest.advanceTimersByTime(MINIMUM_LOADER_MS);
-    });
-    const button = within(dialog).getByRole("button", { name: "Retry settings" });
-    fireEvent.click(button);
-    expect(within(dialog).getByRole("alert").textContent).toContain(
-      "Failed to load settings: Settings read failed",
-    );
+    const content = within(dialog);
     expect(dialog.hasAttribute("aria-busy")).toBe(false);
+    expect(content.getByRole<HTMLButtonElement>("button", { name: "Repositories" }).disabled).toBe(
+      false,
+    );
+    expect(content.queryByText(/Loading settings/)).toBeNull();
+    await act(async () => first.reject(new Error("Settings read failed")));
+    fireEvent.click(await content.findByRole("button", { name: "Retry settings" }));
+    expect(content.getByRole("alert").textContent).toContain("Settings read failed");
     await act(async () => retry.resolve(createSettingsSnapshotFixture()));
-    await act(async () => {
-      jest.advanceTimersByTime(0);
-    });
-    expect(within(dialog).getByRole("button", { name: "Repositories" })).toBeDefined();
+    await waitFor(() => expect(content.queryAllByRole("alert").length).toBe(0));
     expect(read).toHaveBeenCalledTimes(2);
   } finally {
-    try {
-      first.resolve(createSettingsSnapshotFixture());
-      retry.resolve(createSettingsSnapshotFixture());
-      settings.unmount();
-      await act(async () => {
-        jest.runOnlyPendingTimers();
-      });
-    } finally {
-      jest.useRealTimers();
-    }
+    first.resolve(createSettingsSnapshotFixture());
+    retry.resolve(createSettingsSnapshotFixture());
+    settings.unmount();
   }
 });
 
@@ -574,6 +613,7 @@ function renderSettings(
     featureTour?: "dialog" | "state";
     saveKeyboardShortcuts?: HostClient["workspaceSaveKeyboardShortcuts"];
     extraTrigger?: ReactElement | undefined;
+    environment?: Record<string, string>;
   } = {},
 ) {
   const snapshot = createSettingsSnapshotFixture({
@@ -582,6 +622,7 @@ function renderSettings(
       repo: createRepoSettingsConfigFixture("repo", "/repo"),
     },
   });
+  if (options.environment) snapshot.workspaces.other!.environment = options.environment;
   if (options.enabledRuntime) snapshot.agentRuntimes.opencode.enabled = true;
   if (options.modelCatalog) {
     snapshot.runtimeProfiles = ensureRuntimeProfiles(snapshot);
@@ -720,13 +761,15 @@ function renderSettings(
       <QueryProvider connection={connection}>
         <ShortcutPreferencesProvider>
           <WorkspaceStateContext.Provider value={workspaceState}>
-            <ChecksStateContext.Provider value={checksState}>
-              <RuntimeDefinitionsContext.Provider value={runtimeState}>
-                <HostRuntimeStatusContext.Provider value={createHostRuntimeStatusContextValue()}>
-                  {children}
-                </HostRuntimeStatusContext.Provider>
-              </RuntimeDefinitionsContext.Provider>
-            </ChecksStateContext.Provider>
+            <WorkspacePresenceContext value={createWorkspacePresenceFixture()}>
+              <ChecksStateContext.Provider value={checksState}>
+                <RuntimeDefinitionsContext.Provider value={runtimeState}>
+                  <HostRuntimeStatusContext.Provider value={createHostRuntimeStatusContextValue()}>
+                    {children}
+                  </HostRuntimeStatusContext.Provider>
+                </RuntimeDefinitionsContext.Provider>
+              </ChecksStateContext.Provider>
+            </WorkspacePresenceContext>
           </WorkspaceStateContext.Provider>
         </ShortcutPreferencesProvider>
       </QueryProvider>

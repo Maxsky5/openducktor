@@ -189,6 +189,8 @@ export const ICONS = {
   "send-horizontal": "send-horizontal",
   "send-up": "arrow-up",
   server: "server",
+  "server-cog": "server-cog",
+  "server-off": "server-off",
   "settings-2": "settings-2",
   shrink: "shrink",
   spline: "spline",

@@ -3,7 +3,10 @@ import type { AgentRuntimeCatalog } from "@openducktor/core";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { readRuntimeProfileReadiness } from "../lib/runtime-readiness";
-import { useHostRuntimeStatusContext } from "../sessions/session-contexts";
+import {
+  useHostRuntimeStatusContext,
+  useHostRuntimeStatusDirectory,
+} from "../sessions/session-contexts";
 import {
   type CachedRuntimeCatalog,
   type RuntimeCatalogRef,
@@ -53,13 +56,13 @@ export function useRefreshStaleRuntimeCatalog(
   loadRuntimeCatalog: RuntimeCatalogLoader,
 ): (runtimeRef: RuntimeCatalogRef) => void {
   const queryClient = useQueryClient();
-  const runtimeStatus = useHostRuntimeStatusContext();
+  const runtimeStatus = useHostRuntimeStatusDirectory();
   return useCallback(
     (runtimeRef) => {
       const runtime = RUNTIME_DESCRIPTORS_BY_KIND[runtimeRef.runtimeKind];
       if (
         readRuntimeProfileReadiness(
-          runtimeStatus.forRunner?.(runtimeRef.runnerId) ?? runtimeStatus,
+          runtimeStatus.forRunner(runtimeRef.runnerId),
           runtime,
           runtimeRef.runtimeProfileId,
         ).state !== "ready"

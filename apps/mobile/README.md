@@ -90,9 +90,13 @@ flowchart TD
 
 ### Runners
 
-- Open Host, Runners to check status, rename or revoke a runner, or create a registration token. Use the same screen to set up a workspace or attach a folder or provider clone on a runner.
-- Review shared commands, environment and workflows on first open. Each checkout has separate trust and runner overrides. You can continue without trust. If a refresh detects changed commands or environment values, review the new revision before you approve it.
-- In Host, Runners, select the workspace to add, edit or clear server variables. You can change them while the runner is offline. For an online checkout, Runner variables shows the source of each value. Clear a runner override to use the next applicable value. Keep secrets out of workspace variables.
+- In **Host**, open **Runners**. Select **Connect runner** and follow the [connection steps](../../docs/web-runner.md#connect-a-runner).
+- Select a computer to see its repositories. If the host has only one runner, the app shows its repositories directly. Use the computer menu to rename the runner, copy its ID or revoke its access.
+- Use **New workspace** for a new repository. Select **Existing folder** or **Clone repository**. Use **Advanced** to change the workspace ID or target branch.
+- To use an existing workspace on another computer, open **Runners** and select that computer. Select **Set up** next to the repository. Choose its Git folder or clone the configured repository.
+- Review shared commands, environment variables and workflows on first open. Each folder on each computer has its own trust decision. You can continue without trust. Review changes to shared commands or environment variables before you approve them.
+- To change commands or copy paths on one computer, open its repository and select **Actions and worktrees**. Select **Reset** to remove a custom value.
+- In **Environment variables**, select **This runner** to change a value on that computer. Select **Workspace** to change a default for all computers. You can edit workspace defaults when the computer is offline. New terminals, repository actions and worktree removal commands use these values. Do not enter secrets.
 - Choose a runner for an unassigned task or a new Workspace Session. Branches, runtime profiles, models and favorites follow the selection. Assigned tasks and side chats keep their owner.
 - When a runner goes offline, you can still copy links and read unsent drafts for the session and its side chats. The app removes the live session controls until that runner reconnects. Other runners stay available.
 

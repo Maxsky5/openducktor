@@ -35,7 +35,7 @@ import {
 } from "./settings-modal-constants";
 import { SettingsModalContent } from "./settings-modal-content";
 import { SettingsModalFooter } from "./settings-modal-footer";
-import { isSettingsInteractionDisabled, settingsSectionPresentation } from "./settings-modal-model";
+import { isSettingsInteractionDisabled } from "./settings-modal-model";
 import {
   INITIAL_NAVIGATION,
   getOpenState,
@@ -200,10 +200,6 @@ function useSettingsDialogHandoffState(
   }, [close, hasOpener, opener]);
 }
 
-function isSettingsPreparing(open: boolean, controller: SettingsModalController): boolean {
-  return open && controller.isLoadingSettings && controller.snapshotDraft === null;
-}
-
 function buildSettingsFooterProps(
   controller: SettingsModalController,
   form: SettingsFormHandle,
@@ -214,6 +210,7 @@ function buildSettingsFooterProps(
       isSaving: form.isSaving,
       isLoadingSettings: controller.isLoadingSettings,
       hasSnapshotDraft: Boolean(controller.snapshotDraft),
+      hasUnsavedChanges: form.hasUnsavedChanges,
       settingsError: controller.settingsError,
       isLoadingRuntimeConfiguration:
         controller.isLoadingRuntimeDefinitions || controller.isLoadingRuntimeExecutables,
@@ -270,21 +267,15 @@ function SettingsDialog({
   });
   // Keyboard shortcuts have their own host API, so their draft saves after the settings snapshot.
   const shortcutDraft = useShortcutDraft();
-  const isPreparing = isSettingsPreparing(open, controller);
   const isInteractionDisabled = isSettingsInteractionDisabled(controller) || shortcutDraft.saving;
-  const sectionPresentation = settingsSectionPresentation(
-    navigation.section,
-    isPreparing,
-    isInteractionDisabled,
-    controller.settingsError,
-  );
-
   const handleSectionChange = (section: SettingsSectionId): void => {
     setNavigation((current) => selectSection(current, section));
   };
 
   const handleRepositorySectionChange = (repositorySection: RepositorySectionId): void => {
-    setNavigation((current) => selectRepositorySection(current, repositorySection));
+    setNavigation((current) =>
+      selectRepositorySection(selectSection(current, "repositories"), repositorySection),
+    );
   };
 
   const handleGlobalPromptViewChange = (globalPromptView: PromptView): void => {
@@ -337,8 +328,9 @@ function SettingsDialog({
   const { handoff, onCloseAutoFocus } = useSettingsDialogHandoffState(focusReturn, dismiss);
   const saveButtonRef = useRef<HTMLButtonElement>(null);
   const sidebar = {
+    runners: controller.machine.list?.runners,
     section: navigation.section,
-    disabled: sectionPresentation.sidebarDisabled || sectionPresentation.loading,
+    disabled: controller.isSaving || shortcutDraft.saving,
     errorCountById: controller.settingsSectionErrorCountById,
     onChange: handleSectionChange,
   };
@@ -348,8 +340,6 @@ function SettingsDialog({
       {children}
 
       <DialogContent
-        loading={sectionPresentation.loading}
-        loadingLabel="Loading settings…"
         motion="instant"
         positionerClassName="grid-cols-1 grid-rows-1 overflow-clip p-0"
         overlayClassName="backdrop-blur-none"
@@ -463,6 +453,7 @@ const focusActiveSection = (event: Event): void => {
 };
 
 type SettingsFormHandle = {
+  hasUnsavedChanges: boolean;
   isSaving: boolean;
   saveError: string | null;
   save: () => void;
@@ -474,12 +465,16 @@ type SettingsFormHandle = {
  * draft, which has its own host API. The dialog closes only when both saved.
  */
 function settingsForm(
-  controller: Pick<SettingsModalController, "submit" | "discardDraft" | "isSaving" | "saveError">,
+  controller: Pick<
+    SettingsModalController,
+    "submit" | "discardDraft" | "isSaving" | "saveError" | "hasUnsavedChanges"
+  >,
   shortcuts: ShortcutDraft,
   close: () => void,
 ): SettingsFormHandle {
   return {
     isSaving: controller.isSaving || shortcuts.saving,
+    hasUnsavedChanges: controller.hasUnsavedChanges || shortcuts.dirty,
     saveError: controller.saveError ?? shortcuts.saveError,
     save: () => {
       void controller

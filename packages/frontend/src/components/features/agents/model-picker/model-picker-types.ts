@@ -37,6 +37,8 @@ export type ModelPickerOptionsPane = {
 };
 
 export type ModelPickerProps = {
+  /** The runner whose runtimes the picker shows. Null shows the selected runner. */
+  runnerId: string | null;
   runtimes: readonly ModelPickerRuntime[];
   value: ModelPickerValue | null;
   favoriteState: ModelPickerFavoriteState;

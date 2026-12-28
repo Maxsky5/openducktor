@@ -1,3 +1,6 @@
+import { runnerAvailabilitySummary } from "@openducktor/frontend-core/connection/runner-selection";
+import { RunnerIcon } from "@/features/runners/runner-field";
+import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import { Stack, useRouter } from "expo-router";
 import { type ReactElement, useCallback } from "react";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
@@ -19,6 +22,36 @@ import { Screen } from "@/ui/screen";
 
 /** Keeps the hint and the Save control of a rename row above the keyboard. */
 const RENAME_ACTIONS_SPACE = 88;
+
+function RunnerSettingsRow(): ReactElement {
+  const router = useRouter();
+  const list = useRunners();
+  const { phase } = useCommandGate();
+  const runners = phase.kind === "connected" && list.isSuccess ? list.data.runners : [];
+  const availability = runnerAvailabilitySummary(runners);
+  return (
+    <SettingsRow
+      title="Runners"
+      description="Connect computers to this host."
+      leading={
+        <SettingsIconTile>
+          <RunnerIcon status={availability?.indicator} size={18} />
+        </SettingsIconTile>
+      }
+      trailing={
+        availability && (
+          <StatusPill
+            label={availability.label}
+            variant={availability.indicator === "online" ? "success" : "warning"}
+          />
+        )
+      }
+      onPress={() => router.push(routes.runners())}
+      accessibilityLabel={availability ? `Runners, ${availability.label}` : "Runners"}
+      accessibilityHint="Connect computers to this host and manage their repositories."
+    />
+  );
+}
 
 /** The diagnostics verdict, as the desktop diagnostics trigger. It shows while the host answers. */
 function DiagnosticsSummary(): ReactElement | null {
@@ -80,23 +113,11 @@ export default function HostScreen(): ReactElement {
             damagedHosts={damagedHosts}
             activeHostId={session.host.id}
             activePhase={phase}
+            activeHostSettings={<RunnerSettingsRow />}
             onAddHost={addHost}
           />
         )}
         {session.kind === "remote" ? <TryDemoSection hostLabel={session.host.label} /> : null}
-        {demo ? null : (
-          <SettingsSection title="Settings">
-            <DividedCard>
-              <SettingsRow
-                title="Runners"
-                description="Connect machines, attach folders and review trust"
-                leading={<SettingsIconTile icon="server" />}
-                onPress={() => router.push(routes.runners())}
-                accessibilityHint="Manage registered machines and workspace checkouts."
-              />
-            </DividedCard>
-          </SettingsSection>
-        )}
         <SettingsSection title="Health" description="The checks of the connected host.">
           <DividedCard>
             <SettingsRow

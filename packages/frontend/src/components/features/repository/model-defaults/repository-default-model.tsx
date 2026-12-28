@@ -18,6 +18,7 @@ import {
 const DEFAULT_MODEL = { name: "defaultModel" } as const;
 
 type RepositoryDefaultModelBlockProps = {
+  runnerId: string | null;
   selectedRepoConfig: WorkspaceModelDefaultsView;
   availableRuntimeDefinitions: RuntimeDescriptor[];
   catalogResources: RuntimeModelCatalogQueryResource[];
@@ -42,6 +43,7 @@ type RepositoryDefaultModelBlockProps = {
 };
 
 export function RepositoryDefaultModelBlock({
+  runnerId,
   selectedRepoConfig,
   availableRuntimeDefinitions,
   catalogResources,
@@ -65,6 +67,7 @@ export function RepositoryDefaultModelBlock({
 
   return (
     <RepositoryModelBlock
+      runnerId={runnerId}
       title="Default model"
       description="Used for new sessions and for task sessions that have no role default."
       optionScope="full"

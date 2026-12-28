@@ -105,6 +105,8 @@ export type AgentChatPendingSendGroup = {
 };
 
 export type AgentChatModelPicker = {
+  /** The runner of the session, or of the draft. */
+  runnerId: string | null;
   runtimes: ModelPickerRuntime[];
   value: ModelPickerValue | null;
   selectionPolicy: ModelPickerSelectionPolicy;

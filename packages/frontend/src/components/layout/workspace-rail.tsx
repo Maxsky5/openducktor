@@ -31,7 +31,16 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { useSettingsModal } from "@/components/features/settings/settings-modal";
-import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { RunnerStatus } from "@/components/features/runners/runner-picker";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+  ContextMenuLabel,
+  ContextMenuCheckboxItem,
+  ContextMenuSeparator,
+} from "@/components/ui/context-menu";
 import { cn } from "@/lib/utils";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import { useWorkspaceActivity } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
@@ -146,6 +155,26 @@ function WorkspaceRailButtonShell({
   );
 }
 
+function WorkspaceRunnerMenu({ workspace }: { workspace: WorkspaceRecord }) {
+  const { options, runnerId, select } = useRunnerSelection(workspace);
+  if (options.length < 2) return null;
+  return (
+    <>
+      <ContextMenuLabel>Workspace runner</ContextMenuLabel>
+      {options.map((runner) => (
+        <ContextMenuCheckboxItem
+          key={runner.runnerId}
+          checked={runner.runnerId === runnerId}
+          onSelect={() => select(runner.runnerId)}
+        >
+          <RunnerStatus runner={runner} />
+        </ContextMenuCheckboxItem>
+      ))}
+      <ContextMenuSeparator />
+    </>
+  );
+}
+
 function SortableWorkspaceRailButton({
   workspace,
   position,
@@ -189,7 +218,8 @@ function SortableWorkspaceRailButton({
           }}
         />
       </ContextMenuTrigger>
-      <ContextMenuContent className="w-52">
+      <ContextMenuContent className="min-w-52 max-w-80">
+        {workspace.checkouts.length > 1 && <WorkspaceRunnerMenu workspace={workspace} />}
         <ShortcutMenuItem
           shortcutId={workspace.isActive ? "close-workspace" : undefined}
           className="cursor-pointer"

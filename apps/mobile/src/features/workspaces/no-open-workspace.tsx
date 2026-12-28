@@ -14,11 +14,11 @@ export function NoOpenWorkspaceState(): ReactElement {
     <EmptyState
       icon="folder-open"
       title="No Open Workspace"
-      message="Connect a runner, then choose a Git folder or clone a repository."
+      message="Select a runner to open a Git folder or clone a repository."
       action={
         <Button
           label="Open Runners"
-          icon="server"
+          icon="arrow-right"
           variant="tinted"
           onPress={() => router.push(routes.runners())}
         />

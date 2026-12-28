@@ -25,19 +25,6 @@ export const isSettingsInteractionDisabled = ({
   isCheckingRuntimeExecutables: boolean;
 }): boolean => isLoadingSettings || isSaving;
 
-export const settingsSectionPresentation = (
-  section: string,
-  preparing: boolean,
-  interactionDisabled: boolean,
-  settingsError: string | null,
-) => {
-  const independent = section === "keyboard-shortcuts" || section === "runners";
-  return {
-    loading: preparing && !independent && section !== "runtimes",
-    sidebarDisabled: interactionDisabled && !settingsError && !independent,
-  };
-};
-
 export const updateRepoDefaultModel = (
   defaultModel: RepoAgentDefaultDraft | null | undefined,
   field: keyof RepoAgentDefaultInput,

@@ -52,6 +52,7 @@ describe("RepositoryAgentsSection", () => {
   test("renders the repository Default Model with the saved selection", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryAgentsSection, {
+        runnerId: null,
         selectedRepoConfig: {
           ...repoConfig,
           defaultModel: {
@@ -87,8 +88,6 @@ describe("RepositoryAgentsSection", () => {
           retryMutation: () => {},
         },
         loadingState: {
-          isLoadingRuntimeDefinitions: false,
-          isLoadingCatalog: false,
           isLoadingSettings: false,
           isSaving: false,
         },
@@ -139,6 +138,7 @@ describe("RepositoryAgentsSection", () => {
   test("renders one unified model picker per card with warnings when runtime profiles are unsupported", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryAgentsSection, {
+        runnerId: null,
         selectedRepoConfig: repoConfig,
         availableRuntimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
         catalogResources: [
@@ -165,8 +165,6 @@ describe("RepositoryAgentsSection", () => {
           retryMutation: () => {},
         },
         loadingState: {
-          isLoadingRuntimeDefinitions: false,
-          isLoadingCatalog: false,
           isLoadingSettings: false,
           isSaving: false,
         },

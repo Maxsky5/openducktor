@@ -67,6 +67,7 @@ const catalog: AgentModelCatalog = {
 };
 
 const surface: WorkspaceCreationModelSurface = {
+  runnerId: null,
   availableRuntimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
   catalogResources: [
     {
@@ -91,8 +92,6 @@ const surface: WorkspaceCreationModelSurface = {
     retryRead: () => {},
     retryMutation: () => {},
   },
-  isLoadingRuntimeDefinitions: false,
-  isLoadingCatalog: false,
   errors: [],
   getCatalogForRuntime: () => catalog,
   isCatalogLoadingForRuntime: () => false,

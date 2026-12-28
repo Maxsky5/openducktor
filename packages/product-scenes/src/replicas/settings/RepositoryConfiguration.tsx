@@ -1,8 +1,6 @@
-// The Workspace and Folders groups at the top of the Configuration section of a repository in
-// Settings, from settings-repository-configuration-section.tsx, settings-workspace-tile-fields.tsx,
-// and settings-workspace-tile-color-picker.tsx in packages/frontend/src/components/features/
-// settings. The Branches group stays under the bottom edge of the scene. The workspace has no letters of its own and no color, so the tile is neutral.
-import { ChevronsUpDown, Copy, FolderOpen } from "lucide-react";
+// The Workspace and Branches groups of settings-repository-configuration-section.tsx.
+// Fieldnotes uses its initials and the neutral tile color.
+import { ChevronsUpDown, Copy, FolderGit2, GitBranch } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
@@ -17,12 +15,10 @@ export const CONFIGURATION_TEXT = {
   noColor: "No color",
   id: "ID",
   idHint: "Agents and MCP clients use this ID. You cannot change it.",
-  foldersGroup: "Folders",
-  repositoryFolder: "Repository folder",
-  changeFolder: "Change folder",
-  worktreeFolder: "Worktree folder",
-  chooseFolder: "Choose folder",
-  worktreeFolderHint: "Leave it blank to use the default folder.",
+  branchesGroup: "Branches",
+  branchPrefix: "Branch prefix",
+  targetBranch: "Default target branch",
+  share: "Save in repository",
 } as const;
 
 type RepositoryConfigurationProps = {
@@ -30,9 +26,6 @@ type RepositoryConfigurationProps = {
   workspaceName: string;
   /** The letters that the tile shows. */
   initials: string;
-  repositoryPath: string;
-  /** The default worktree folder, which the Worktree folder field shows as its placeholder. */
-  defaultWorktreePath: string;
 };
 
 /** ConfigurationGroup: an h3 in text-sm font-semibold over its fields, with a line above it. */
@@ -49,15 +42,25 @@ function Group({ title, children }: { title: string; children: ReactNode }): Rea
 function Field({
   label,
   hint,
+  shared,
   children,
 }: {
   label: string;
   hint?: string;
+  shared?: boolean;
   children: ReactNode;
 }): ReactElement {
   return (
     <div className="repo-cfg-field">
-      <b>{label}</b>
+      <b>
+        {label}
+        {shared && (
+          <span className="repo-cfg-share">
+            <FolderGit2 />
+            {CONFIGURATION_TEXT.share}
+          </span>
+        )}
+      </b>
       {children}
       {hint ? <p className="repo-cfg-hint">{hint}</p> : null}
     </div>
@@ -68,8 +71,6 @@ export function RepositoryConfiguration({
   workspaceId,
   workspaceName,
   initials,
-  repositoryPath,
-  defaultWorktreePath,
 }: RepositoryConfigurationProps): ReactElement {
   return (
     <div className="repo-cfg-section">
@@ -95,35 +96,26 @@ export function RepositoryConfiguration({
         <Field label={CONFIGURATION_TEXT.id} hint={CONFIGURATION_TEXT.idHint}>
           <span className="repo-cfg-row">
             <Input placeholder="" value={workspaceId} className="repo-cfg-read-only" />
-            <Button variant="outline" size="icon" className="repo-cfg-square">
+            <Button variant="ghost" size="icon" className="repo-cfg-square">
               <Copy />
             </Button>
           </span>
         </Field>
       </Group>
 
-      <Group title={CONFIGURATION_TEXT.foldersGroup}>
-        <Field label={CONFIGURATION_TEXT.repositoryFolder}>
-          <span className="repo-cfg-row">
-            <Input placeholder="" value={repositoryPath} className="repo-cfg-read-only" />
-            <Button variant="outline" className="repo-cfg-folder">
-              <FolderOpen />
-              {CONFIGURATION_TEXT.changeFolder}
-            </Button>
-          </span>
-        </Field>
-        <Field
-          label={CONFIGURATION_TEXT.worktreeFolder}
-          hint={CONFIGURATION_TEXT.worktreeFolderHint}
-        >
-          <span className="repo-cfg-row">
-            <Input placeholder={defaultWorktreePath} />
-            <Button variant="outline" className="repo-cfg-folder">
-              <FolderOpen />
-              {CONFIGURATION_TEXT.chooseFolder}
-            </Button>
-          </span>
-        </Field>
+      <Group title={CONFIGURATION_TEXT.branchesGroup}>
+        <div className="repo-cfg-pair">
+          <Field label={CONFIGURATION_TEXT.branchPrefix} shared>
+            <Input placeholder="" value="odt" />
+          </Field>
+          <Field label={CONFIGURATION_TEXT.targetBranch} shared>
+            <span className="repo-cfg-select">
+              <GitBranch />
+              <span>main</span>
+              <ChevronsUpDown />
+            </span>
+          </Field>
+        </div>
       </Group>
     </div>
   );

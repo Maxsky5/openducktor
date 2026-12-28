@@ -156,7 +156,6 @@ const createBaseArgs = (): BuildArgs => {
       selectedModelSelection: null,
       speed: null,
       selectedModelDescriptor: null,
-      isSelectionCatalogLoading: false,
       supportsAttachments: true,
       supportsSlashCommands: true,
       supportsFileSearch: true,
@@ -182,6 +181,7 @@ const createBaseArgs = (): BuildArgs => {
       searchFiles: async () => [],
       agentProfileOptions: [],
       modelPicker: {
+        runnerId: null,
         runtimes: [],
         value: null,
         selectionPolicy: { kind: "editable" as const },

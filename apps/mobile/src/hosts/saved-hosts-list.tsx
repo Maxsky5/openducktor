@@ -332,7 +332,7 @@ function NoOtherHosts({ onAddHost }: { onAddHost: () => void }): ReactElement {
     <View style={styles.empty}>
       <Icon name="server" size={24} color="tertiaryLabel" />
       <Text variant="subhead" tone="tertiary" style={styles.emptyText}>
-        Add another computer that runs OpenDucktor to switch between hosts.
+        Connect to another OpenDucktor server with its own workspaces.
       </Text>
       {/* A button hugs the start edge, so a wrapper lets this box center it. */}
       <View>
@@ -389,6 +389,7 @@ export function SavedHostsList({
   damagedHosts,
   activeHostId,
   activePhase = null,
+  activeHostSettings,
   onAddHost,
 }: {
   hosts: readonly SavedHost[];
@@ -397,6 +398,7 @@ export function SavedHostsList({
   activeHostId: string | null;
   /** The connection state of the active host. */
   activePhase?: ConnectionPhase | null | undefined;
+  activeHostSettings?: ReactElement;
   /** Shows an Add Host action when no other host is saved. */
   onAddHost?: (() => void) | undefined;
 }): ReactElement {
@@ -484,7 +486,10 @@ export function SavedHostsList({
     <View style={styles.sections}>
       {activeHost ? (
         <SettingsSection title="Current host" description="The app connects to one host at a time.">
-          <DividedCard>{renderHost(activeHost)}</DividedCard>
+          <DividedCard>
+            {renderHost(activeHost)}
+            {activeHostSettings}
+          </DividedCard>
         </SettingsSection>
       ) : null}
       <OtherHostsSection

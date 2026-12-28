@@ -187,7 +187,6 @@ describe("useSettingsModalCatalogState", () => {
     await loadingHarness.mount();
     await loadingHarness.waitFor((state) => state.isCatalogLoadingForRuntime("opencode"));
 
-    expect(loadingHarness.getLatest().isLoadingCatalog).toBe(true);
     expect(loadingHarness.getLatest().getCatalogForRuntime("opencode")).toBeNull();
 
     catalogDeferred.resolve(runtimeCatalog());

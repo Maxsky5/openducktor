@@ -28,6 +28,7 @@ import {
 import { RepositoryModelPickerField } from "./repository-model-picker-field";
 
 export type RepositoryModelBlockProps = {
+  runnerId: string | null;
   title: string;
   description: string;
   /** Whether the picker exposes profile and speed alongside effort, or effort only. */
@@ -55,6 +56,7 @@ export type RepositoryModelBlockProps = {
 
 /** A compact card that selects one model of a runtime, its effort, and optionally profile and speed. */
 export function RepositoryModelBlock({
+  runnerId,
   title,
   description,
   optionScope,
@@ -128,13 +130,13 @@ export function RepositoryModelBlock({
       </div>
 
       <RepositoryModelPickerField
+        runnerId={runnerId}
         runtimeDefinitions={runtimeDefinitions}
         catalogResources={catalogResources}
         value={controls.selectedPickerValue}
         favoriteState={favoriteState}
         options={pickerOptions}
         isReadOnly={isSaving || isLoadingSettings}
-        isLoadingCatalog={isCatalogLoading}
         onSelect={onSelectModel}
       />
       {sharedTarget ? <SharingHint target={sharedTarget} /> : null}

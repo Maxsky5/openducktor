@@ -95,7 +95,6 @@ export type AgentStudioChatModelSelectionContext = {
   selectedModelSelection: AgentModelSelection | null;
   speed: AgentChatModel["composer"]["speed"];
   selectedModelDescriptor?: AgentChatModel["composer"]["selectedModelDescriptor"];
-  isSelectionCatalogLoading: boolean;
   supportsProfiles?: boolean;
   supportsAttachments: boolean;
   supportsSlashCommands: boolean;
@@ -582,7 +581,6 @@ export function useAgentStudioChatModel({
       selectedModelSelection: modelSelection.selectedModelSelection,
       speed: modelSelection.speed,
       selectedModelDescriptor: modelSelection.selectedModelDescriptor,
-      isSelectionCatalogLoading: modelSelection.isSelectionCatalogLoading,
       supportsProfiles: modelSelection.supportsProfiles ?? true,
       supportsAttachments: modelSelection.supportsAttachments,
       supportsSlashCommands: modelSelection.supportsSlashCommands,
@@ -627,7 +625,6 @@ export function useAgentStudioChatModel({
     selectedSessionState.loadedSession?.foregroundTurnActive,
     selectedSessionState.loadedSession?.statusUnavailableReason,
     modelSelection.agentOptions,
-    modelSelection.isSelectionCatalogLoading,
     modelSelection.isSlashCommandsLoading,
     modelSelection.isMcpPromptsLoading,
     modelSelection.isSkillsLoading,

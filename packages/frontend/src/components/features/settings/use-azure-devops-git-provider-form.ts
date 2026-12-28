@@ -29,7 +29,7 @@ type ConfiguredProvider = SettingsRepoConfig["git"]["provider"];
 
 export type UseAzureDevOpsGitProviderFormInput = {
   selectedRepoPath: string;
-  targetRunnerId?: string | null;
+  targetRunnerId: string | null;
   selectedRepoConfig: SettingsRepoConfig;
   providerState: GitProviderState;
   onUpdateSelectedRepoConfig: (
@@ -227,9 +227,9 @@ export const useAzureDevOpsGitProviderForm = ({
       setRepositoryActionError(null);
       try {
         if (targetRunnerId === null)
-          throw new Error("Select an online checkout to detect a repository.");
+          throw new Error("Choose an online computer to detect the repository.");
         const repository = await host.workspaceDetectAzureDevOpsRepository({
-          ...(targetRunnerId && { targetRunnerId }),
+          targetRunnerId,
           workspaceId: selectedRepoConfig.workspaceId,
         });
         if (!repository || !isAzureDevOpsRepository(repository)) return false;

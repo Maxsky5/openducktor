@@ -445,7 +445,6 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
   agentOptions,
   modelPicker,
   variantOptions,
-  isSelectionCatalogLoading,
   hardModelPickerReadOnlyReason,
   closedModelPickerDisabledReason,
   onSelectAgent,
@@ -464,7 +463,6 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
   agentOptions: AgentChatComposerModel["agentOptions"];
   modelPicker: AgentChatComposerModel["modelPicker"];
   variantOptions: AgentChatComposerModel["variantOptions"];
-  isSelectionCatalogLoading: boolean;
   hardModelPickerReadOnlyReason: string | null;
   closedModelPickerDisabledReason: string | null;
   onSelectAgent: AgentChatComposerModel["onSelectAgent"];
@@ -513,6 +511,7 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
             triggerRef={modelTrigger}
             popoverSide="top"
             popoverAvoidCollisions={false}
+            runnerId={modelPicker.runnerId}
             runtimes={modelPicker.runtimes}
             value={modelPicker.value}
             favoriteState={modelPicker.favoriteState}
@@ -555,7 +554,7 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
                     },
                   }
             }
-            placeholder={isSelectionCatalogLoading ? "Loading models..." : "Model"}
+            placeholder="Model"
             triggerClassName={cn(
               COMPOSER_SELECTOR_TRIGGER_CLASS_NAME,
               "max-w-[min(26rem,100%)] !px-2",
@@ -682,7 +681,6 @@ function AgentChatComposerFormView({
     pendingSendItems,
     isSessionWorking,
     isWaitingInput,
-    isSelectionCatalogLoading,
     selectedModelSelection,
     supportsSlashCommands,
     supportsFileSearch,
@@ -803,6 +801,7 @@ function AgentChatComposerFormView({
         scope={model.goalRowScope}
       />
       <RuntimeHandoffCue
+        runnerId={modelPicker.runnerId}
         notice={model.handoff?.notice}
         sourceModel={model.selectedModelDescriptor?.modelName}
         currentRuntime={model.handoff?.identity?.runtimeKind}
@@ -863,7 +862,6 @@ function AgentChatComposerFormView({
             agentOptions={agentOptions}
             modelPicker={modelPicker}
             variantOptions={variantOptions}
-            isSelectionCatalogLoading={isSelectionCatalogLoading}
             hardModelPickerReadOnlyReason={hardModelPickerReadOnlyReason}
             closedModelPickerDisabledReason={closedModelPickerDisabledReason}
             onSelectAgent={onSelectAgent}

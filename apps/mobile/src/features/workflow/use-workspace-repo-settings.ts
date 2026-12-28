@@ -5,7 +5,7 @@ import type {
   RepositoryGitProviderContext,
   WorkspaceRecord,
 } from "@openducktor/contracts";
-import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { useSelectedCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
   repositoryGitProviderContextQueryOptions,
@@ -33,7 +33,7 @@ export function useWorkspaceRepoSettings(workspace: WorkspaceRecord, task?: Task
   const queryClient = useQueryClient();
   const { workspaceId } = workspace;
   const choice = useRunnerSelection(workspace, task);
-  const checkout = useWorkspaceCheckout(workspace, choice.runnerId);
+  const checkout = useSelectedCheckout(workspace, choice);
   const config = useQuery({
     ...repoConfigQueryOptions(workspaceId, checkout?.runnerId),
     refetchOnMount: "always",

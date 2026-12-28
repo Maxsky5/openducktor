@@ -20,7 +20,6 @@ type UseSettingsModalCatalogStateArgs = {
 
 type SettingsModalCatalogState = {
   resources: RuntimeModelCatalogQueryResource[];
-  isLoadingCatalog: boolean;
   getCatalogForRuntime: (
     runtimeKind: RuntimeKind,
     runtimeProfileId?: RuntimeProfileId,
@@ -62,7 +61,6 @@ export const useSettingsModalCatalogState = ({
 
   return {
     resources,
-    isLoadingCatalog: resources.some((resource) => resource.isLoading),
     getCatalogForRuntime: (runtimeKind, runtimeProfileId) =>
       findRuntimeCatalogResource(resources, runtimeKind, runtimeProfileId)?.catalog ?? null,
     getCatalogErrorForRuntime: (runtimeKind, runtimeProfileId) =>

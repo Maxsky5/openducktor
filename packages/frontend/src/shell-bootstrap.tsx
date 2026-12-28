@@ -31,7 +31,7 @@ import {
 import { RemoteConnectionError, isRemotePairingFailure } from "@openducktor/host-client/remote";
 import { parseRemoteHostEndpoint } from "@openducktor/frontend-core/recovery/remote-host-endpoint";
 
-const SETTINGS_PRELOAD_ERROR_MESSAGE = "Failed to preload settings snapshot before app bootstrap.";
+const THEME_PRELOAD_ERROR_MESSAGE = "Failed to load the theme before app bootstrap.";
 const DEFAULT_ROUTER_MODE = "browser";
 
 export type { OpenDucktorShellBootstrapOptions };
@@ -163,23 +163,30 @@ export async function bootstrapOpenDucktorShell(
   // A remote host keeps its drafts in page memory, and the reload clears them. So only a local
   // draft can stop a host change.
   if (target.kind === "local") saveDrafts = () => connection.saveDrafts();
+  const { client } = bridge;
+  const settings = {
+    ...settingsSnapshotQueryOptions(),
+    networkMode: "always",
+    retry: false,
+  } as const;
   const loadTheme = async () => {
     try {
-      // The app renders after this read, and only the app can show a lost host. So the read fails
-      // at once instead of waiting for the reconnect.
-      const snapshot = await queryClient.fetchQuery({
-        ...settingsSnapshotQueryOptions(),
-        networkMode: "always",
-        retry: false,
-      });
-      applyThemeToDocument(resolveThemePreference(snapshot.theme, readSystemAppearance()));
+      const theme =
+        target.kind === "local"
+          ? await client.getTheme()
+          : (await queryClient.fetchQuery(settings)).theme;
+      applyThemeToDocument(resolveThemePreference(theme, readSystemAppearance()));
     } catch (cause) {
       if (!(cause instanceof RemoteConnectionError && isRemotePairingFailure(cause.failure.code)))
-        console.error(SETTINGS_PRELOAD_ERROR_MESSAGE, cause);
+        console.error(THEME_PRELOAD_ERROR_MESSAGE, cause);
     }
   };
-  if (target.kind === "local") await loadTheme();
-  else void loadTheme();
+  if (target.kind === "local") {
+    // The settings can wait for a slow runner, so only the theme holds the first render. Both reads
+    // fail at once for a lost host, because only the rendered app can show it.
+    void queryClient.prefetchQuery(settings);
+    await loadTheme();
+  } else void loadTheme();
   const mode = target.kind === "remote" ? "hash" : (options.routerMode ?? DEFAULT_ROUTER_MODE);
   root.render(
     <StrictMode>

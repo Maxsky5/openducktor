@@ -167,7 +167,7 @@ const sessionScreenAnimations = Platform.select<NativeStackNavigationOptions>({
 
 /** The tabs, plus sheets that open above any tab. */
 export default function AppLayout(): ReactElement {
-  const { colors } = useAppTheme();
+  const { colors, scheme } = useAppTheme();
   const initialReducedMotion = useReducedMotion();
   const [reducedMotion, setReducedMotion] = useState(initialReducedMotion);
   const detailScreenOptions =
@@ -212,7 +212,15 @@ export default function AppLayout(): ReactElement {
       <ToolCallSourcesProvider value={toolCallSources}>
         <WorkspaceModelCatalogs />
         <AppStack>
-          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen
+            name="(tabs)"
+            options={{
+              headerShown: false,
+              ...(Platform.OS === "ios" && {
+                statusBarStyle: scheme === "dark" ? "light" : "dark",
+              }),
+            }}
+          />
           <Stack.Screen
             name={SESSION_SCREEN}
             options={(props) => ({ ...sessionScreenOptions, ...sessionRouteOptions(props) })}

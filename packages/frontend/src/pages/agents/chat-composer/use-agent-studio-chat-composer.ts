@@ -578,6 +578,7 @@ export function useAgentStudioChatComposer({
   );
   const modelPickerValue = buildModelPickerValue(selectedModelSelection, selectedSessionProfileId);
   const modelPicker: AgentChatComposerModel["modelPicker"] = {
+    runnerId: runnerId ?? null,
     runtimes: modelPickerRuntimes,
     value: modelPickerValue,
     selectionPolicy: modelPickerSelectionPolicy,

@@ -72,7 +72,9 @@ export async function checkCloneDestination(
   ]);
   const repo = catalog?.openWorkspaces.find((row) => row.workspaceId === workspaceId);
   if (repo?.checkouts.some((row) => row.runnerId === runnerId))
-    throw new Error("This runner already has a checkout. Review its folder in Settings.");
+    throw new Error(
+      "This repository already has a folder on that computer. Review it under Runners.",
+    );
   if (!path) return;
   const owner = await client.fetchQuery(resolveWorkspacePathQueryOptions(runnerId, path));
   if (owner.kind !== "new")
@@ -86,7 +88,7 @@ export async function checkCloneDestination(
 
 export const checkoutSetupError = (cause: unknown) =>
   isOutcomeUnknown(cause)
-    ? "Result unknown. Reconnect this runner and check its folder and workspace binding before you try again."
+    ? "Result unknown. Reconnect the computer and check the repository folder under Runners before you try again."
     : cause instanceof Error
       ? cause.message
       : String(cause);

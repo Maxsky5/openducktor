@@ -123,11 +123,7 @@ export function AgentChatComposerReferenceMenu({
       label="References"
       activeIndex={activeIndex}
       items={items}
-      loading={
-        modelResults?.isLoading
-          ? "Loading models"
-          : referenceMenuLoadingText(showSubagentsLoading, showFileSearchLoading)
-      }
+      loading={referenceMenuLoadingText(showSubagentsLoading, showFileSearchLoading)}
       feedback={
         <>
           <SearchError message={subagentsError} retry={onRetrySubagents} />

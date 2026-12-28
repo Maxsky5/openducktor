@@ -79,7 +79,7 @@ export function InPlaceSheet({
       visible={visible}
       separateIOSWindow={separateIOSWindow}
       animationType={ios && visible && opensImmediately ? "none" : "slide"}
-      presentationStyle={ios ? "pageSheet" : "fullScreen"}
+      presentationStyle={ios ? "pageSheet" : "overFullScreen"}
       transparent={!ios}
       onShow={onShow}
       onDismiss={onDismiss}
@@ -151,7 +151,7 @@ function InPlaceSheetHeader({
         variant={ios ? "headline" : "title2"}
         style={[styles.title, ios && styles.centeredTitle]}
         accessibilityRole="header"
-        numberOfLines={1}
+        numberOfLines={2}
       >
         {title}
       </Text>
@@ -208,7 +208,7 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "flex-end",
     justifyContent: "center",
   },
-  title: { flex: 1 },
+  title: { flex: 1, paddingVertical: theme.space.xs },
   centeredTitle: { textAlign: "center" },
   body: { flex: 1 },
   intro: {

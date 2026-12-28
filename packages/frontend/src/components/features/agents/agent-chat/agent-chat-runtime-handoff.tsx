@@ -41,19 +41,21 @@ function RuntimeLabel({
 }
 
 function RuntimeHandoffDivider({
+  runnerId,
   direction,
   title,
   sourceModel,
   destinationModel,
   className,
 }: {
+  runnerId: string | null | undefined;
   direction: RuntimeHandoffDirection;
   title: string;
   sourceModel?: string | undefined;
   destinationModel?: string | undefined;
   className: string;
 }) {
-  const profiles = useHostRuntimeProfiles();
+  const profiles = useHostRuntimeProfiles(runnerId);
   const { sameHarness, compactSourceLabel, compactDestinationLabel } = formatRuntimeHandoffLabels({
     fromKind: direction.from,
     fromProfileId: direction.fromProfileId,
@@ -100,17 +102,24 @@ function RuntimeHandoffDivider({
 }
 
 export function RuntimeHandoffMarker({
+  runnerId,
   direction,
   title,
   contextNote,
 }: {
+  runnerId: string | null | undefined;
   direction: RuntimeHandoffDirection;
   title: string;
   contextNote: string | undefined;
 }) {
   return (
     <article className="@container/handoff">
-      <RuntimeHandoffDivider direction={direction} title={title} className="pt-6" />
+      <RuntimeHandoffDivider
+        runnerId={runnerId}
+        direction={direction}
+        title={title}
+        className="pt-6"
+      />
       {contextNote ? (
         <p className="mx-auto max-w-prose px-3 text-center text-xs leading-relaxed text-secondary-foreground">
           {contextNote}
@@ -121,11 +130,13 @@ export function RuntimeHandoffMarker({
 }
 
 export function RuntimeHandoffCue({
+  runnerId,
   notice,
   sourceModel,
   currentRuntime,
   editorRef,
 }: {
+  runnerId: string | null | undefined;
   notice: RuntimeHandoffNotice | null | undefined;
   sourceModel: string | undefined;
   currentRuntime: RuntimeKind | undefined;
@@ -141,6 +152,7 @@ export function RuntimeHandoffCue({
   return (
     <div role="status" className="@container/handoff mb-2">
       <RuntimeHandoffDivider
+        runnerId={runnerId}
         direction={notice.direction}
         title={notice.title}
         sourceModel={currentRuntime === notice.direction.from ? sourceModel : undefined}

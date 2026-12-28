@@ -30,7 +30,7 @@ export function DiagnosticsPanelSections({
 
 function HostGroup({ host }: { host: DiagnosticsHostModel }): ReactElement {
   return (
-    <DiagnosticsGroup title="Host" description="Shared by all workspaces">
+    <DiagnosticsGroup title="Runner" description="Shared by all workspaces">
       <DiagnosticsCard title="Agent runtimes">
         {host.runtimes.notice ? (
           <div className="px-4 py-3">

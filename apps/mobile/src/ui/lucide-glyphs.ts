@@ -178,6 +178,8 @@ export const LUCIDE_GLYPHS = {
   send: "\u{e152}",
   "send-horizontal": "\u{e4f2}",
   server: "\u{e153}",
+  "server-cog": "\u{e341}",
+  "server-off": "\u{e1ea}",
   settings: "\u{e154}",
   "settings-2": "\u{e245}",
   share: "\u{e155}",

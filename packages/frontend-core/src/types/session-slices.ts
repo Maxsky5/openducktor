@@ -81,8 +81,11 @@ export type HostRuntimeEvents = {
   getStreamHealth: () => HostRuntimeStreamHealth;
 };
 
-export type HostRuntimeStatusContextValue = {
-  forRunner?: (runnerId: string) => HostRuntimeStatusContextValue;
+export type HostRuntimeStatusContextValue = RunnerRuntimeStatus & {
+  forRunner: (runnerId: string) => RunnerRuntimeStatus;
+};
+
+export type RunnerRuntimeStatus = {
   snapshot: HostStatusSnapshot | null;
   statusByKind: HostRuntimeStatusMap;
   statusByProfileId?: HostRuntimeProfileStatusMap | undefined;

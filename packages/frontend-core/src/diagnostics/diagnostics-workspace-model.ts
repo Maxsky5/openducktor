@@ -2,6 +2,8 @@ import {
   checkoutForRunner,
   type RepoStoreHealth,
   type TaskStoreCheck,
+  type WorkspaceCheckout,
+  type WorkspaceRecord,
 } from "@openducktor/contracts";
 import {
   getRepoStoreCategoryLabel,
@@ -51,15 +53,9 @@ export const collectWorkspaceState = (
     ? input.taskStoreCheck
     : { data: null, error: null, failureKind: null, observedAt: null };
   const taskStore = buildTaskStoreCheck(taskStoreRead, input.connectionLive);
-  const checkout = input.runner?.reason
-    ? null
-    : checkoutForRunner(workspace, input.runner?.runnerId);
-  const worktreePath = checkout?.effectiveWorktreeBasePath ?? null;
-  const setupWarning = !checkout
-    ? "Attach a checkout on this runner in repository settings."
-    : worktreePath === null
-      ? "Configure the worktree path in repository settings."
-      : null;
+  const runnerId = input.runner?.runnerId;
+  const checkout = input.runner?.reason ? null : checkoutForRunner(workspace, runnerId);
+  const setup = checkRepositorySetup(workspace, runnerId, checkout);
 
   const reasons: string[] = [];
   // A failed refresh takes priority over a retained earlier result. Without a live connection,
@@ -75,34 +71,58 @@ export const collectWorkspaceState = (
       kind: "selected",
       name: workspace.workspaceName,
       path: checkout?.repoPath ?? null,
-      checks: input.runner?.reason
-        ? [taskStore]
-        : [buildRepositorySetupCheck(worktreePath, setupWarning), taskStore],
+      checks: input.runner?.reason ? [taskStore] : [setup.check, taskStore],
     },
     reasons,
     isLoading: taskStore.status.health === "loading",
-    setupWarning,
+    setupWarning: setup.warning,
   };
 };
 
-const buildRepositorySetupCheck = (
-  worktreePath: string | null,
-  setupWarning: string | null,
-): DiagnosticsCheckModel => {
-  return {
+type RepositorySetup = { check: DiagnosticsCheckModel; warning: string | null };
+
+const checkRepositorySetup = (
+  { checkouts }: WorkspaceRecord,
+  runnerId: string | null | undefined,
+  checkout: WorkspaceCheckout | null,
+): RepositorySetup => {
+  const worktreePath = checkout?.effectiveWorktreeBasePath ?? null;
+  if (worktreePath !== null)
+    return repositorySetup({ health: "ok", label: "Configured" }, { worktreePath });
+  const linked = checkout !== null || checkouts.some((row) => row.runnerId === runnerId);
+  // Diagnostics can show a runner that the workspace does not use. That is not a setup problem.
+  if (!linked && checkouts.some((row) => row.checkout?.effectiveWorktreeBasePath))
+    return repositorySetup(
+      { health: "neutral", label: "Not linked" },
+      { notice: "This workspace uses another runner." },
+    );
+  let warning = "This repository is not ready on its runner. Check it under Runners.";
+  if (checkout) warning = "Open Runners and choose the worktree folder for this repository.";
+  else if (linked)
+    warning = "The repository folder is unavailable on this runner. Check it under Runners.";
+  else if (checkouts.length === 0) warning = "Open Runners and set up this repository on a runner.";
+  return repositorySetup({ health: "warning", label: "Needs setup" }, { warning });
+};
+
+const repositorySetup = (
+  status: DiagnosticsStatus,
+  {
+    worktreePath,
+    notice = null,
+    warning = null,
+  }: { worktreePath?: string; notice?: string | null; warning?: string | null },
+): RepositorySetup => ({
+  check: {
     key: "repository-setup",
     title: "Repository setup",
-    status:
-      worktreePath !== null
-        ? { health: "ok", label: "Configured" }
-        : { health: "warning", label: "Needs setup" },
+    status,
     value: null,
-    details:
-      worktreePath !== null ? [{ label: "Worktrees", value: worktreePath, isPath: true }] : [],
-    notice: null,
-    errors: setupWarning ? [setupWarning] : [],
-  };
-};
+    details: worktreePath ? [{ label: "Worktrees", value: worktreePath, isPath: true }] : [],
+    notice,
+    errors: warning ? [warning] : [],
+  },
+  warning,
+});
 
 const buildTaskStoreCheck = (
   read: ObservedCheck<TaskStoreCheck>,

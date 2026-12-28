@@ -1,10 +1,18 @@
 import type { DisplayRunner } from "@openducktor/core";
 import { runnerNameSchema } from "@openducktor/contracts";
 import {
-  type useRunnerManagement,
-  runnerRegistrationWarning,
+  type RunnerManagement as Manage,
+  runnerStartCommand,
   runnerRevocationWarning,
 } from "@openducktor/frontend-core/queries/runner-management";
+import {
+  runnerAvailabilitySummary,
+  runnerCaption,
+  runnerDetails,
+  runnerStatusLabel,
+} from "@openducktor/frontend-core/connection/runner-selection";
+import { RunnerIcon } from "./runner-field";
+import { RegistrationValue } from "./runner-registration-sheet";
 import { useState } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -12,81 +20,52 @@ import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import { Button } from "@/ui/button";
 import { Text } from "@/ui/text";
 import { TextField } from "@/ui/fields";
-import { FormBody } from "@/ui/form-rows";
-import { SettingsSection } from "@/ui/settings-layout";
+import { ActionMenu, type ActionMenuItem } from "@/ui/action-menu";
+import { IconButton } from "@/ui/icon-button";
+import { DividedCard, SettingsIconTile, SettingsRow, SettingsSection } from "@/ui/settings-layout";
 import { Callout } from "@/ui/callout";
-import { InPlaceSheet } from "@/ui/in-place-sheet";
 import { useConfirm } from "@/ui/confirm-dialog";
-import { runnerCaption } from "@openducktor/frontend-core/connection/runner-selection";
+import { InPlaceSheet } from "@/ui/in-place-sheet";
+import { FormBody } from "@/ui/form-rows";
+import { blurFocusedField } from "@/ui/keyboard-dismiss";
 
-type Manage = ReturnType<typeof useRunnerManagement>;
-
-function RegistrationToken({ manage }: { manage: Manage }) {
-  const { issued, dismissToken } = manage;
-  const { copyText } = useClipboardCopy();
-  const warning = issued && runnerRegistrationWarning(issued.serverUrl);
-  const recovery = manage.change.variables?.kind === "token" && !!manage.change.variables.runnerId;
+function MachineStatus({ machine }: { machine: DisplayRunner }) {
+  const { status } = machine;
   return (
-    <InPlaceSheet
-      visible={!!issued}
-      title={recovery ? "Recovery token" : "Registration token"}
-      onClose={dismissToken}
+    <Text
+      variant="footnote"
+      weight="medium"
+      tone={status === "online" ? "green" : status === "revoked" ? "red" : "amber"}
     >
-      {issued ? (
-        <FormBody>
-          <Text>
-            Copy this token now. It appears only once and expires at{" "}
-            {new Date(issued.expiresAtMs).toLocaleString()}.
-          </Text>
-          <Text variant="monoSmall" selectable>
-            {issued.token}
-          </Text>
-          <Button
-            label="Copy token"
-            icon="copy"
-            onPress={() =>
-              void copyText(issued.token, {
-                copied: "Token copied.",
-                failed: "The token was not copied.",
-              })
-            }
-          />
-          <Text>
-            Run this command on the runner. Replace the server address and token.
-            {recovery ? " Use the original runner profile and data folder." : ""}
-          </Text>
-          <Text variant="monoSmall" selectable>
-            openducktor runner --server &lt;url&gt; --token &lt;token&gt;
-          </Text>
-          {warning ? (
-            <Callout tone="warning" title="Check the server address" message={warning} />
-          ) : null}
-          <Text variant="footnote" tone="secondary">
-            Server address
-          </Text>
-          <Text variant="monoSmall" selectable>
-            {issued.serverUrl}
-          </Text>
-          <Text variant="footnote" tone="secondary">
-            Token ID
-          </Text>
-          <Text variant="monoSmall" selectable>
-            {issued.tokenId}
-          </Text>
-        </FormBody>
-      ) : null}
-    </InPlaceSheet>
+      {runnerStatusLabel(machine)}
+    </Text>
   );
 }
 
-function RunnerCard({ machine, manage }: { machine: DisplayRunner; manage: Manage }) {
+function ChangeError({ change }: { change: Manage["change"] }) {
+  return change.error ? (
+    <Callout tone="destructive" title="The change did not finish" message={change.error.message} />
+  ) : null;
+}
+
+function RunnerMenu({
+  machine,
+  change,
+  busy,
+}: {
+  machine: DisplayRunner;
+  change: Manage["change"];
+  busy: boolean;
+}) {
   const confirm = useConfirm();
-  const { displayName, registeredName, runnerId, kind, status, platform, appVersion, reason } =
-    machine;
+  const { copyText } = useClipboardCopy();
+  const { displayName, registeredName, runnerId, kind, status } = machine;
   const [name, setName] = useState<string | null>(null);
   const validation = runnerNameSchema.safeParse(name);
-  const { change } = manage;
-  const pending = change.isPending;
+  const cancel = () => {
+    change.reset();
+    setName(null);
+  };
   const revoke = async () => {
     if (
       await confirm({
@@ -94,179 +73,260 @@ function RunnerCard({ machine, manage }: { machine: DisplayRunner; manage: Manag
         message: runnerRevocationWarning,
         confirmLabel: "Revoke runner",
         destructive: true,
-        icon: "server",
+        icon: "shield-x",
       })
     )
       change.mutate({ kind: "revoke", runnerId });
   };
-  return (
-    <View style={styles.card}>
-      <Text variant="headline">{runnerCaption(machine)}</Text>
-      <Text variant="footnote" tone="secondary">
-        {[kind === "remote" ? "Remote" : "Embedded", platform, appVersion]
-          .filter(Boolean)
-          .join(" · ")}
-      </Text>
-      <Text variant="monoSmall" selectable>
-        {runnerId}
-      </Text>
-      {reason ? <Text variant="footnote">{reason}</Text> : null}
-      {name === null ? (
-        <View style={styles.actions}>
-          <Button
-            variant="outline"
-            size="sm"
-            label="Rename"
-            disabled={pending}
-            onPress={() => setName(registeredName)}
-          />
-          {status === "revoked" ? (
-            <Button
-              variant="outline"
-              command
-              size="sm"
-              label="Create recovery token"
-              disabled={pending}
-              onPress={() => change.mutate({ kind: "token", runnerId })}
-            />
-          ) : kind === "remote" ? (
-            <Button
-              variant="destructive"
-              command
-              size="sm"
-              label="Revoke access"
-              disabled={pending}
-              onPress={() => void revoke()}
-            />
-          ) : null}
-        </View>
-      ) : (
-        <>
-          <TextField
-            label="Runner name"
-            value={name}
-            onChangeText={setName}
-            maxLength={128}
-            editable={!pending}
-            autoCorrect={false}
-          />
-          <View style={styles.actions}>
-            <Button
-              label="Cancel"
-              size="sm"
-              variant="outline"
-              disabled={pending}
-              onPress={() => setName(null)}
-            />
-            <Button
-              label="Save name"
-              size="sm"
-              command
-              disabled={pending || !validation.success || validation.data === registeredName}
-              onPress={() => {
-                if (validation.success)
-                  change.mutate(
-                    { kind: "rename", runnerId, displayName: validation.data },
-                    { onSuccess: () => setName(null) },
-                  );
-              }}
-            />
-          </View>
-        </>
-      )}
-    </View>
-  );
-}
-
-export function RunnerManagement({ manage }: { manage: Manage }) {
-  const { list, tokens, change } = manage;
-  const runners = list.data?.runners ?? [];
-  const pending = change.isPending;
+  const actions: ActionMenuItem[] = [
+    { id: "rename", title: "Rename", icon: "pencil" },
+    { id: "copy", title: "Copy runner ID", detail: runnerId, icon: "copy" },
+  ];
+  if (kind === "remote" && status !== "revoked")
+    actions.push({ id: "revoke", title: "Revoke access", destructive: true, command: true });
   return (
     <>
-      <SettingsSection
-        title="Machines"
-        description="Register a machine to run agents, Git and terminals on it. Attach a checkout for each workspace."
+      <ActionMenu
+        title={displayName}
+        items={actions}
+        disabled={busy}
+        onSelect={(id) => {
+          if (id === "rename") {
+            change.reset();
+            setName(registeredName);
+          }
+          if (id === "copy")
+            void copyText(runnerId, {
+              copied: "Runner ID copied.",
+              failed: "The runner ID was not copied.",
+            });
+          if (id === "revoke") void revoke();
+        }}
       >
-        {runners.map((machine) => (
-          <RunnerCard key={machine.runnerId} machine={machine} manage={manage} />
-        ))}
-        {list.data && !runners.length ? <Text>No runners registered.</Text> : null}
-        {change.error ? (
-          <Callout
-            tone="destructive"
-            title="The change did not finish"
-            message={change.error.message}
-          />
-        ) : null}
-        <Button
-          label="Create registration token"
-          command
-          loading={pending}
-          onPress={() => change.mutate({ kind: "token" })}
+        <IconButton
+          icon="more"
+          accessibilityLabel={`Manage ${displayName}`}
+          disabled={busy}
+          onPress={() => {}}
         />
-        <RegistrationToken manage={manage} />
-      </SettingsSection>
-      <SettingsSection
-        title="Unused tokens"
-        description="Each token works once for 15 minutes."
-        trailing={
-          <Button
-            label="Refresh"
-            size="sm"
-            variant="plain"
-            disabled={pending || tokens.isFetching}
-            onPress={() => void tokens.refetch()}
-          />
-        }
+      </ActionMenu>
+      <InPlaceSheet
+        visible={name !== null}
+        title="Rename runner"
+        dismissible={!change.isPending}
+        onClose={cancel}
       >
-        {tokens.error ? (
-          <Callout
-            tone="destructive"
-            title="Could not read tokens"
-            message={tokens.error.message}
+        <FormBody>
+          <TextField
+            label="Runner name"
+            value={name ?? ""}
+            onChangeText={setName}
+            maxLength={128}
+            editable={!change.isPending}
+            autoCorrect={false}
           />
-        ) : null}
-        {tokens.data?.length === 0 ? (
-          <Text variant="footnote" tone="secondary">
-            No unused tokens
-          </Text>
-        ) : null}
-        {tokens.data?.map((token) => (
-          <View style={styles.card} key={token.tokenId}>
-            <Text>
-              {token.targetRunnerId
-                ? `Recover ${runners.find((machine) => machine.runnerId === token.targetRunnerId)?.displayName ?? token.targetRunnerId}`
-                : "New runner"}
-            </Text>
-            <Text variant="monoSmall" selectable>
-              {token.tokenId}
-            </Text>
-            <Text variant="footnote" tone="secondary">
-              Expires at {new Date(token.expiresAtMs).toLocaleString()}
-            </Text>
-            <Button
-              label="Revoke token"
-              command
-              variant="outline"
-              size="sm"
-              disabled={pending}
-              onPress={() => change.mutate({ kind: "revokeToken", tokenId: token.tokenId })}
-            />
-          </View>
-        ))}
-      </SettingsSection>
+          {name !== null && <ChangeError change={change} />}
+          <Button
+            icon="save"
+            label="Save name"
+            fill
+            command
+            loading={change.isPending}
+            disabled={!validation.success || validation.data === registeredName}
+            onPress={() => {
+              if (validation.success)
+                change.mutate(
+                  { kind: "rename", runnerId, displayName: validation.data },
+                  { onSuccess: () => setName(null) },
+                );
+            }}
+          />
+        </FormBody>
+      </InPlaceSheet>
     </>
   );
 }
+
+export function RunnerDetails({
+  machine,
+  manage,
+  busy,
+}: {
+  machine: DisplayRunner;
+  manage: Manage;
+  busy: boolean;
+}) {
+  const { change } = manage;
+  const { runnerId, kind, status, reason } = machine;
+  return (
+    <>
+      <DividedCard>
+        <View style={styles.summary}>
+          <SettingsIconTile>
+            <RunnerIcon status={machine.status} size={18} />
+          </SettingsIconTile>
+          <View style={styles.machine}>
+            <MachineStatus machine={machine} />
+            <Text variant="footnote" tone="secondary">
+              {runnerDetails(machine)}
+            </Text>
+          </View>
+          <RunnerMenu machine={machine} change={change} busy={busy || change.isPending} />
+        </View>
+      </DividedCard>
+      {change.variables?.kind !== "rename" && <ChangeError change={change} />}
+      {status === "revoked" ? (
+        <Callout
+          tone="warning"
+          title="Access revoked"
+          message="Reconnect with the original profile to recover this runner’s tasks and history."
+          action={
+            <Button
+              icon="terminal"
+              label="Reconnect"
+              command
+              loading={change.isPending}
+              disabled={busy}
+              onPress={() => change.mutate({ kind: "token", runnerId })}
+            />
+          }
+        />
+      ) : status === "offline" && kind === "remote" ? (
+        <View style={styles.reconnect}>
+          <Text variant="subhead" tone="secondary">
+            Reconnect with the original profile or config directory.
+          </Text>
+          <RegistrationValue value={runnerStartCommand("npx")} />
+          {reason && <Callout tone="warning" message={reason} />}
+        </View>
+      ) : reason ? (
+        <Callout tone="warning" message={reason} />
+      ) : null}
+    </>
+  );
+}
+
+function PendingConnections({ manage }: { manage: Manage }) {
+  const { list, tokens, change } = manage;
+  if (!tokens.error && !tokens.data?.length) return null;
+  return (
+    <SettingsSection
+      title="Pending connections"
+      trailing={
+        <IconButton
+          icon="refresh"
+          accessibilityLabel="Refresh pending connections"
+          disabled={change.isPending || tokens.isFetching}
+          onPress={() => void tokens.refetch()}
+        />
+      }
+    >
+      {tokens.error && (
+        <Callout tone="destructive" title="Could not read tokens" message={tokens.error.message} />
+      )}
+      <DividedCard>
+        {tokens.data?.map((token) => {
+          const runner = list.data?.runners.find((row) => row.runnerId === token.targetRunnerId);
+          return (
+            <SettingsRow
+              key={token.tokenId}
+              title={
+                token.targetRunnerId
+                  ? `Reconnect ${runner?.displayName ?? token.targetRunnerId}`
+                  : "New runner"
+              }
+              description={`Expires at ${new Date(token.expiresAtMs).toLocaleTimeString()}`}
+              leading={<SettingsIconTile icon="clock" />}
+              trailing={
+                <Button
+                  icon="unlink"
+                  label="Revoke token"
+                  command
+                  variant="plain"
+                  size="sm"
+                  disabled={change.isPending}
+                  onPress={() => change.mutate({ kind: "revokeToken", tokenId: token.tokenId })}
+                />
+              }
+            >
+              <Text variant="monoSmall" selectable>
+                {token.tokenId}
+              </Text>
+            </SettingsRow>
+          );
+        })}
+      </DividedCard>
+    </SettingsSection>
+  );
+}
+
+export function RunnerList({
+  manage,
+  onOpen,
+  busy,
+}: {
+  manage: Manage;
+  onOpen: (id: string) => void;
+  busy: boolean;
+}) {
+  const { list, change } = manage;
+  const runners = list.data?.runners ?? [];
+  const connect = (
+    <Button
+      label="Connect runner"
+      icon="plus"
+      command
+      size={runners.length ? "sm" : "md"}
+      loading={change.isPending && change.variables.kind === "token"}
+      disabled={!list.isSuccess || change.isPending || busy}
+      onPress={() => {
+        blurFocusedField();
+        change.mutate({ kind: "token" });
+      }}
+    />
+  );
+  return (
+    <>
+      <SettingsSection
+        title={runnerAvailabilitySummary(runners)?.label ?? "Connect your first runner"}
+        trailing={runners.length ? connect : undefined}
+      >
+        {runners.length ? (
+          <DividedCard>
+            {runners.map((machine) => (
+              <SettingsRow
+                key={machine.runnerId}
+                title={machine.displayName}
+                description={runnerDetails(machine)}
+                leading={
+                  <SettingsIconTile>
+                    <RunnerIcon status={machine.status} size={18} />
+                  </SettingsIconTile>
+                }
+                trailing={<MachineStatus machine={machine} />}
+                accessibilityLabel={runnerCaption(machine)}
+                accessibilityHint="Open repositories and settings on this computer."
+                onPress={busy || change.isPending ? undefined : () => onOpen(machine.runnerId)}
+              />
+            ))}
+          </DividedCard>
+        ) : (
+          connect
+        )}
+        <ChangeError change={change} />
+      </SettingsSection>
+      <PendingConnections manage={manage} />
+    </>
+  );
+}
+
 const styles = StyleSheet.create((theme) => ({
-  card: {
-    backgroundColor: theme.desktop.card,
-    borderColor: theme.desktop.border,
-    borderWidth: 1,
-    borderRadius: theme.radius.lg,
+  reconnect: { gap: theme.space.sm },
+  summary: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.space.md,
     padding: theme.space.md,
-    gap: theme.space.sm,
   },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: theme.space.sm },
+  machine: { flex: 1, alignItems: "flex-start", gap: theme.space.xs },
 }));

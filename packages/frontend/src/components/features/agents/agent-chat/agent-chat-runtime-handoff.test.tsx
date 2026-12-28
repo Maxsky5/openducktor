@@ -10,6 +10,7 @@ test("cancel returns focus to the composer without dropping the draft", () => {
     return (
       <>
         <RuntimeHandoffCue
+          runnerId={null}
           notice={
             pending
               ? {

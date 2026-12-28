@@ -1,6 +1,5 @@
-import { RunnerStatus } from "@/components/features/runners/runner-picker";
+import { RunnerOwner } from "@/components/features/runners/runner-owner";
 import {
-  type RunnerSummary,
   effectiveWorkspaceSessionTargetBranch,
   type GitBranch,
   type GitTargetBranch,
@@ -30,13 +29,11 @@ export const ArchivedSessionRow = memo(function ArchivedSessionRow({
   record,
   defaultTarget,
   branches,
-  runner,
   blocked,
   restoringId,
   onRestore,
 }: {
   record: WorkspaceSession;
-  runner: RunnerSummary | undefined;
   blocked: string | null;
   defaultTarget: GitTargetBranch | null;
   branches: GitBranch[];
@@ -73,7 +70,7 @@ export const ArchivedSessionRow = memo(function ArchivedSessionRow({
             {title}
           </p>
           <div className="flex items-center gap-2">
-            {runner ? <RunnerStatus runner={runner} /> : null}
+            <RunnerOwner runnerId={record.runnerId} />
             <ArchivedSessionSummary
               record={record}
               worktreeSource={needsWorktree ? target : null}

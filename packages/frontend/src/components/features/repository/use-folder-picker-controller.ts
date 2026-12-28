@@ -28,7 +28,7 @@ type FolderPickerState = {
 type FolderPickerAction =
   | { type: "manualPathChanged"; value: string }
   | { type: "filterTextChanged"; value: string }
-  | { type: "directoryRequested"; path: string }
+  | { type: "directoryRequested"; path: string | undefined }
   | { type: "fileSelected"; path: string }
   | { type: "fileSelectionCleared" }
   | { type: "submitStarted" }
@@ -49,15 +49,47 @@ export type FolderPickerController = {
   isRefreshing: boolean;
   isCurrentPathSelectable: boolean;
   canDismiss: boolean;
-  selectionMode: "directory" | "file";
   loadManualPath: () => void;
-  loadDirectory: (path?: string | null) => void;
+  loadDirectory: (path: string) => void;
+  goHome: (() => void) | undefined;
   confirm: () => Promise<void>;
   close: () => void;
   changeManualPath: (value: string) => void;
   changeFilterText: (value: string) => void;
   selectFile: (path: string) => void;
 };
+
+function usePickerDirectory(
+  requestedRunnerId: string | null | undefined,
+  requestedPath: string | undefined,
+  open: boolean,
+  includeFiles: boolean,
+  dispatch: (action: FolderPickerAction) => void,
+) {
+  const target = useRunnerSelection(undefined, null, requestedRunnerId);
+  const runnerId = target.ready ? target.runnerId : null;
+  const query = useQuery({
+    ...directoryListingQueryOptions(runnerId, requestedPath, includeFiles),
+    enabled: open && !!runnerId,
+  });
+  const listing = query.data ?? null;
+  const loadDirectory = (path: string | undefined) => {
+    if (!runnerId) return;
+    if (path === requestedPath) void query.refetch();
+    else dispatch({ type: "directoryRequested", path });
+  };
+  // An omitted path asks the selected runner for its home folder.
+  const canGoHome = listing?.homePath || (requestedPath && query.isError);
+  return {
+    listing,
+    readyListing: query.isSuccess && !query.isFetching ? listing : null,
+    isInitialLoad: target.isPending || (!!runnerId && query.isPending),
+    isRefreshing: query.isFetching && !!listing,
+    loadError: target.reason ?? (query.error ? errorMessage(query.error) : null),
+    loadDirectory,
+    goHome: canGoHome ? () => loadDirectory(listing?.homePath ?? undefined) : undefined,
+  };
+}
 
 export function useFolderPickerController({
   runnerId: requestedRunnerId,
@@ -80,13 +112,8 @@ export function useFolderPickerController({
   const { requestedPath, manualPath, filterText, selectedFilePath, submitError, isSubmitting } =
     state;
 
-  const target = useRunnerSelection(undefined, null, requestedRunnerId);
-  const runnerId = target.ready ? target.runnerId : null;
-  const listingQuery = useQuery({
-    ...directoryListingQueryOptions(runnerId, requestedPath, selectionMode === "file"),
-    enabled: open && !!runnerId,
-  });
-  const listing = listingQuery.data ?? null;
+  const { listing, readyListing, isInitialLoad, isRefreshing, loadError, loadDirectory, goHome } =
+    usePickerDirectory(requestedRunnerId, requestedPath, open, selectionMode === "file", dispatch);
   const listedFilePath = hasFile(listing, selectedFilePath) ? selectedFilePath : null;
 
   useEffect(() => {
@@ -97,11 +124,6 @@ export function useFolderPickerController({
     dispatch({ type: "fileSelectionCleared" });
   }, [listedFilePath, listing, selectedFilePath]);
 
-  const isInitialLoad = target.isPending || (!!runnerId && listingQuery.isPending && !listing);
-  const isRefreshing = listingQuery.isFetching && Boolean(listing);
-  const loadError = listingQuery.error ? errorMessage(listingQuery.error) : null;
-  const readyListing =
-    listingQuery.isSuccess && !listingQuery.isFetching && !listingQuery.error ? listing : null;
   const confirmPath = getConfirmPath({
     filePath: listedFilePath,
     listing: readyListing,
@@ -110,17 +132,6 @@ export function useFolderPickerController({
   });
 
   const filteredEntries = useMemo(() => filterEntries(listing, filterText), [listing, filterText]);
-
-  const loadDirectory = (path?: string | null): void => {
-    if (!runnerId || !path) {
-      return;
-    }
-    if (path === requestedPath) {
-      void listingQuery.refetch();
-      return;
-    }
-    dispatch({ type: "directoryRequested", path });
-  };
 
   const loadManualPath = (): void => {
     const nextPath = manualPath.trim();
@@ -147,7 +158,7 @@ export function useFolderPickerController({
     }
   };
 
-  const activeError = submitError ?? target.reason ?? loadError;
+  const activeError = submitError ?? loadError;
   const helperMessage = getRepoHint(listing, requireGitRepo);
 
   return {
@@ -164,9 +175,9 @@ export function useFolderPickerController({
     isRefreshing,
     isCurrentPathSelectable: confirmPath !== null,
     canDismiss: !isSubmitting,
-    selectionMode,
     loadManualPath,
     loadDirectory,
+    goHome,
     confirm,
     close: () => onOpenChange(false),
     changeManualPath: (value) => dispatch({ type: "manualPathChanged", value }),

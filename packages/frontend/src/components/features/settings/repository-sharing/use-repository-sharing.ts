@@ -12,10 +12,10 @@ import {
   type SharedSettingValue,
 } from "@openducktor/contracts";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import { useFolderReview } from "@openducktor/frontend-core/queries/checkout-review";
 import {
-  useSharedRepoSettingsReview,
-  useSharedRepoSettingsReviews,
   useSharedRepoSettingsWrites,
+  useSharedRepoSettingsReviews,
 } from "@openducktor/frontend-core/queries/shared-repo-files";
 import { useState } from "react";
 import {
@@ -180,7 +180,7 @@ export const useRepositorySharing = ({
 }): RepositorySharing => {
   const available = useHostCapability(REMOTE_SHARED_REPO_FILES_CAPABILITY);
   const scope = available && open ? workspace : null;
-  const review = useSharedRepoSettingsReview(readFiles ? scope : null);
+  const review = useFolderReview(readFiles ? scope : null);
   const writes = useSharedRepoSettingsWrites();
   const [drafts, setDrafts] = useState(NO_DRAFTS);
   if (!open && drafts !== NO_DRAFTS) setDrafts(NO_DRAFTS);

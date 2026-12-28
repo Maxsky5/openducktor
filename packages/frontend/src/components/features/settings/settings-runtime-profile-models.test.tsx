@@ -239,7 +239,7 @@ test("a profile refresh keeps the list open and reapplies the filters to the new
     resources: [{ ...selection.resources[0]!, isLoading: true, catalog: null }],
   };
   view.rerender(<RuntimeProfileModels {...props} selection={loading} />);
-  expect(screen.getByText("Loading models…")).toBeTruthy();
+  expect(screen.queryByText("Loading models…")).toBeNull();
   expect(screen.queryByRole("switch")).toBeNull();
   const updated = { ...profile, disabledModels: [{ providerId: "gateway", modelIds: ["mini"] }] };
   view.rerender(<RuntimeProfileModels {...props} profile={updated} />);

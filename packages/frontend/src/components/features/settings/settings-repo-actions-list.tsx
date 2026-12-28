@@ -4,11 +4,11 @@ import {
   type RepoActions,
 } from "@openducktor/contracts";
 import { ChevronDown, ChevronUp, Pencil, Plus, Star, Trash2 } from "lucide-react";
-import { type ReactElement, type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode } from "react";
 import { REPO_ACTION_ICONS } from "@/components/features/repository-actions/repo-action-icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useDialogPresence } from "@/components/ui/dialog";
+import { useSettingsEditor } from "./use-settings-editor";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   addRepoAction,
@@ -40,16 +40,8 @@ type Props = {
   onUpdateActions: UpdateRepoActions;
 };
 
-type ActionEditor = {
-  /** A new key for each open gives the dialog a new form state. */
-  key: number;
-  open: boolean;
-  action: RepoAction | null;
-};
-
 export function RepoActionsList({ actions, isDisabled, onUpdateActions }: Props): ReactElement {
-  const [editor, setEditor] = useState<ActionEditor | null>(null);
-  const isEditorMounted = useDialogPresence(editor?.open ?? false);
+  const { editor, show: openEditor, close: closeEditor } = useSettingsEditor<RepoAction | null>();
   const sharingOf = useSharedSettings();
   const hasActions = actions.items.length > 0;
   const defaultActionId = effectiveDefaultActionId(actions.items, actions.defaultActionId);
@@ -59,16 +51,8 @@ export function RepoActionsList({ actions, isDisabled, onUpdateActions }: Props)
   }));
   const canShare = rows.some(({ sharing }) => sharing !== null);
 
-  const openEditor = (action: RepoAction | null): void => {
-    setEditor((current) => ({ key: (current?.key ?? 0) + 1, open: true, action }));
-  };
-
-  const closeEditor = (): void => {
-    setEditor((current) => (current ? { ...current, open: false } : current));
-  };
-
   const saveEditor = (fields: RepoActionFields): void => {
-    const editedAction = editor?.action ?? null;
+    const editedAction = editor?.value ?? null;
     if (editedAction) {
       onUpdateActions((current) => updateRepoAction(current, editedAction.id, fields));
     } else {
@@ -139,11 +123,11 @@ export function RepoActionsList({ actions, isDisabled, onUpdateActions }: Props)
         </div>
       )}
 
-      {editor && isEditorMounted ? (
+      {editor ? (
         <RepoActionDialog
           key={editor.key}
           open={editor.open}
-          action={editor.action}
+          action={editor.value}
           onOpenChange={(open) => {
             if (!open) closeEditor();
           }}

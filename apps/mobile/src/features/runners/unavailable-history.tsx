@@ -18,12 +18,15 @@ import {
 } from "@openducktor/frontend-core/sessions/side-chats";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { Stack } from "expo-router";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import type { SessionTarget } from "@/features/session/session-target";
 import { sessionAddressOfTarget } from "@/features/session/session-visible-target";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
-import { Button } from "@/ui/button";
+import { IconButton } from "@/ui/icon-button";
+import { InlineStackHeader } from "@/navigation/inline-stack-header";
+import { RouteSessionTitle } from "@/features/session/header/session-header-title";
+import { runnerHistoryNotice, type RunnerChoice } from "@openducktor/frontend-core/queries/runners";
 import { Screen, useScreenEndSpace } from "@/ui/screen";
 import { Text } from "@/ui/text";
 import { Callout } from "@/ui/callout";
@@ -47,11 +50,10 @@ function SavedDraft(scope: SavedChatDraftScope) {
 function CopySessionLink({ address, title }: { address: SessionAddress; title: string }) {
   const { copyText } = useClipboardCopy();
   return (
-    <Button
-      label="Copy session link"
+    <IconButton
+      icon="copy"
       accessibilityLabel={`Copy session link for ${title}`}
-      size="sm"
-      variant="outline"
+      size={17}
       onPress={() =>
         void copyText(formatSessionLink(address), {
           copied: "Session link copied.",
@@ -66,8 +68,12 @@ function SavedChat({ row }: { row: SideChatRow }) {
   const title = row.title || "Side chat draft";
   return (
     <View style={[styles.group, styles.child]}>
-      <Text selectable>{title}</Text>
-      <CopySessionLink address={sideChatAddress(row.sideChat)} title={title} />
+      <View style={styles.subject}>
+        <Text selectable style={styles.title}>
+          {title}
+        </Text>
+        <CopySessionLink address={sideChatAddress(row.sideChat)} title={title} />
+      </View>
       <SavedDraft {...sideChatDraftScope(row)} />
     </View>
   );
@@ -78,12 +84,12 @@ const renderChat = ({ item }: { item: SideChatRow }) => <SavedChat row={item} />
 export function UnavailableHistory({
   target,
   title,
-  reason,
+  runner,
   parent,
 }: {
   target: SessionTarget;
   title: string | null;
-  reason: string;
+  runner: RunnerChoice;
   parent: AgentChatRef | null;
 }) {
   const {
@@ -99,6 +105,7 @@ export function UnavailableHistory({
     readOnly: true,
     onOpen: () => {},
   });
+  const notice = runnerHistoryNotice(runner);
   const subject =
     owner.kind === "chat" ? workspaceSessionTitle(owner.record) : (title ?? "Session");
   const address = target.readOnly ? null : sessionAddressOfTarget(target);
@@ -114,8 +121,12 @@ export function UnavailableHistory({
           workspaceId,
         };
   return (
-    <Screen>
-      <Stack.Screen options={{ title: subject, headerTitle: subject, headerRight: () => null }} />
+    <Screen inlineHeader={Platform.OS === "android"}>
+      {Platform.OS === "android" ? (
+        <InlineStackHeader title={<RouteSessionTitle title={subject} task={false} />} />
+      ) : (
+        <Stack.Screen options={{ title: subject, headerTitle: subject, headerRight: () => null }} />
+      )}
       <FlashList
         data={chats.all}
         keyExtractor={(row) => row.sideChat.id}
@@ -123,11 +134,13 @@ export function UnavailableHistory({
         contentContainerStyle={[styles.content, { paddingBottom: end }]}
         ListHeaderComponent={
           <View style={styles.heading}>
-            <Text variant="headline" selectable>
-              {subject}
-            </Text>
-            <Callout tone="warning" title="Session history unavailable" message={reason} />
-            {address ? <CopySessionLink address={address} title={subject} /> : null}
+            <View style={styles.subject}>
+              <Text variant="headline" selectable style={styles.title}>
+                {subject}
+              </Text>
+              {address ? <CopySessionLink address={address} title={subject} /> : null}
+            </View>
+            <Callout tone="warning" title={notice.title} message={notice.message} />
             <SavedDraft identity={identity} taskId={taskId} />
             {chats.all.length ? <Text variant="headline">Side chats</Text> : null}
           </View>
@@ -137,6 +150,8 @@ export function UnavailableHistory({
   );
 }
 const styles = StyleSheet.create((theme) => ({
+  subject: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
+  title: { flex: 1 },
   content: { padding: theme.layout.screenPadding },
   heading: { gap: theme.space.lg },
   child: { marginTop: theme.space.lg },

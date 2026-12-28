@@ -41,16 +41,13 @@ export const sessionStartVariantPlaceholder = ({
   supportsVariants: boolean;
   variantCount: number;
 }): string => {
-  if (isSelectionCatalogLoading) {
-    return "Loading effort options…";
-  }
   if (!hasSelectedModel) {
     return "Select a model first";
   }
   if (!supportsVariants) {
     return "Runtime sets effort";
   }
-  if (variantCount === 0) {
+  if (!isSelectionCatalogLoading && variantCount === 0) {
     return "This model has no effort options";
   }
   return "Select effort";
@@ -68,10 +65,7 @@ export const sessionStartRuntimeProfileHelperText = ({
   if (isReuseMode) {
     return "Reuse mode keeps the previous session runtime profile, model, and effort.";
   }
-  if (isSelectionCatalogLoading) {
-    return "Loading profiles for the selected runtime.";
-  }
-  if (runtimeProfileCount === 0) {
+  if (!isSelectionCatalogLoading && runtimeProfileCount === 0) {
     return "No profiles are available for this runtime.";
   }
   return null;
@@ -82,9 +76,6 @@ export const sessionStartModelReadOnlyReason = (isStarting: boolean): string =>
   isStarting
     ? "Session start is in progress."
     : "Reuse mode keeps the source session runtime and model.";
-
-export const sessionStartModelPlaceholder = (isSelectionCatalogLoading: boolean): string =>
-  isSelectionCatalogLoading ? "Loading models…" : "Select a model";
 
 export const sessionStartTargetBranchPlaceholder = (branchCount: number): string =>
   branchCount > 0 ? "Select a branch" : "Branches unavailable";

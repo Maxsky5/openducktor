@@ -32,10 +32,7 @@ export function ArchivedSessionList({
 }: Pick<ComponentProps<typeof ArchivedSessionRow>, "restoringId" | "onRestore"> & {
   restoreTarget: (
     record: WorkspaceSession,
-  ) => Pick<
-    ComponentProps<typeof ArchivedSessionRow>,
-    "runner" | "blocked" | "defaultTarget" | "branches"
-  >;
+  ) => Pick<ComponentProps<typeof ArchivedSessionRow>, "blocked" | "defaultTarget" | "branches">;
   sessions: readonly WorkspaceSession[];
   filter: string;
   /** False while a read runs or after it failed, because that read can still add a match. */

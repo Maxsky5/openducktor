@@ -1,4 +1,4 @@
-import { ArrowLeft, FolderGit2 } from "lucide-react";
+import { ArrowLeft, FolderGit2, X } from "lucide-react";
 import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -130,14 +130,14 @@ function OpenRepositoryModalFooter({
 }): ReactElement {
   return (
     <DialogFooter
-      className="mt-0 flex-col-reverse items-stretch justify-between gap-3 border-t border-border px-6 py-4 sm:flex-row sm:items-center"
+      className="mt-0 flex-col-reverse items-stretch gap-3 border-t border-border px-6 py-4 sm:flex-row sm:items-center"
       role="group"
       aria-label="Repository actions"
     >
       <div className="flex flex-wrap gap-2">
         {canClose ? (
           <Button type="button" variant="outline" disabled={cancellationLocked} onClick={onClose}>
-            Close
+            <X /> Close
           </Button>
         ) : null}
         {canBackToWorkspaces &&
@@ -255,7 +255,7 @@ function OpenRepositoryModalSession({
           "grid max-h-[88vh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden p-0",
           showCreationFlow ? "max-w-6xl" : "max-w-4xl",
         )}
-        {...(canDismiss ? {} : { closeButton: null })}
+        closeButton={null}
         onEscapeKeyDown={(event) => {
           if (!canDismiss) event.preventDefault();
         }}

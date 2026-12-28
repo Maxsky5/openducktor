@@ -32,7 +32,11 @@ import { FeatureTourProvider } from "@/features/feature-tour/feature-tour-contex
 import { FeatureTourDialogHost } from "@/features/feature-tour/feature-tour-dialog-host";
 import * as taskWorkflow from "@/features/task-workflow/task-workflow-actions-provider";
 import { TaskWorkflowActionsProvider } from "@/features/task-workflow/task-workflow-actions-provider";
-import { ChecksStateContext, WorkspaceStateContext } from "@/state/app-state-contexts";
+import {
+  ChecksStateContext,
+  WorkspacePresenceContext,
+  WorkspaceStateContext,
+} from "@/state/app-state-contexts";
 import {
   NotificationContext,
   type NotificationContextValue,
@@ -46,6 +50,7 @@ import {
   createSettingsSnapshotFixture,
   createTasksStateFixture,
   createTaskWorkflowActionsFixture,
+  createWorkspacePresenceFixture,
   createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { ApplicationOverlays } from "./application-overlays";
@@ -152,9 +157,13 @@ const renderOnboardingOverlays = () => {
                         <DiagnosticsAutoOpenProvider>
                           <WorkspacePreviewTransitionGuardProvider>
                             <TasksStateContext.Provider value={createTasksStateFixture()}>
-                              <ApplicationOverlays>
-                                <OpenSettingsButton />
-                              </ApplicationOverlays>
+                              <WorkspacePresenceContext
+                                value={createWorkspacePresenceFixture({ hasWorkspaces: false })}
+                              >
+                                <ApplicationOverlays>
+                                  <OpenSettingsButton />
+                                </ApplicationOverlays>
+                              </WorkspacePresenceContext>
                             </TasksStateContext.Provider>
                           </WorkspacePreviewTransitionGuardProvider>
                         </DiagnosticsAutoOpenProvider>

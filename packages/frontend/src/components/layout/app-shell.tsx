@@ -1,4 +1,3 @@
-import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import { CheckoutTrustPrompt } from "@/components/features/settings/repository-sharing/checkout-trust-prompt";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { DiagnosticsTrigger } from "@/components/features/diagnostics";
@@ -99,9 +98,7 @@ const persistLeftSidebarPreference = (preference: AppShellSidebarPreference): vo
 // whole shell again.
 function ActiveRepoConfigQuery(): ReactElement | null {
   const activeWorkspace = useActiveWorkspace();
-  const owner = useRunnerSelection(activeWorkspace);
-  const checkout = useWorkspaceCheckout(activeWorkspace, owner.runnerId);
-  const target = owner.ready ? checkout : null;
+  const target = useWorkspaceCheckout(activeWorkspace);
   useQuery(repoConfigQueryOptionsOrSkip(target?.workspaceId ?? null, target?.runnerId));
   return target && activeWorkspace ? (
     <CheckoutTrustPrompt

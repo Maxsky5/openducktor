@@ -14,7 +14,7 @@ import {
   type RuntimeModelCatalogQueryResource,
   useRuntimeModelCatalogs,
 } from "../../queries/use-runtime-model-catalogs";
-import type { HostRuntimeStatusContextValue } from "../../types/session-slices";
+import type { RunnerRuntimeStatus } from "../../types/session-slices";
 import { useOptionalHostRuntimeStatus, useHostRuntimeProfiles } from "../session-contexts";
 import type { SessionMentionScope } from "./session-mentions";
 
@@ -172,7 +172,7 @@ export function modelMentionDisplay(
 type ModelMentionCatalogs = {
   profiles: readonly RuntimeProfileEntry[];
   resources: RuntimeModelCatalogQueryResource[] | null;
-  status: HostRuntimeStatusContextValue | null;
+  status: RunnerRuntimeStatus | null;
 };
 
 export function useModelMentionCatalogs(

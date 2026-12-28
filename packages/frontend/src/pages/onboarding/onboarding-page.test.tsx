@@ -15,7 +15,7 @@ describe("OnboardingPage", () => {
       runners: { ...testRunnersList(), runners: [] },
       client: { runtimeExecutablesCheck: check, runnerTokenList: async () => [] },
     });
-    expect(await screen.findByRole("button", { name: "Create registration token" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Connect runner" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Configure coding agents" })).toBeNull();
     expect(check).not.toHaveBeenCalled();
   });

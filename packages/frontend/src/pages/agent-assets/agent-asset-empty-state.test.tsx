@@ -55,7 +55,7 @@ describe("AgentAssetCheckoutMissing", () => {
       expect(screen.getByText("The assets of this workspace did not load")).toBeTruthy();
       expect(
         screen.getByText(
-          'Workspace "Shop" needs a checkout. Select an online runner or attach its folder in Settings.',
+          'Workspace "Shop" needs a repository folder. Choose a computer under Runners and set up this repository.',
         ),
       ).toBeTruthy();
     } finally {

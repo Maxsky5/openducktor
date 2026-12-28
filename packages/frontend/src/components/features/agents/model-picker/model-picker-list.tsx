@@ -15,15 +15,7 @@ import {
   modelPickerFavoriteDisabledReason,
   modelPickerMetadataDescription,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-presentation";
-import {
-  Check,
-  FileAudio2,
-  FileText,
-  Film,
-  Image as ImageIcon,
-  LoaderCircle,
-  Star,
-} from "lucide-react";
+import { Check, FileAudio2, FileText, Film, Image as ImageIcon, Star } from "lucide-react";
 import {
   type CSSProperties,
   type ReactElement,
@@ -42,26 +34,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { QuickEffort } from "./model-picker-quick-effort";
 import { MAX_EFFORT_SLIDER_STOPS, type ModelPickerEffortOptions } from "./model-picker-types";
-
-/** One loader covers every runtime whose catalog has not loaded yet. */
-export function ModelPickerLoadingNotice({
-  runtimes,
-}: {
-  runtimes: readonly ModelPickerRuntime[];
-}): ReactElement | null {
-  const [first, ...others] = runtimes.filter((runtime) => runtime.resource.status === "loading");
-  if (!first) {
-    return null;
-  }
-  const firstLabel = formatModelPickerRuntimeLabel(first.descriptor.label, first.profileLabel);
-  const subject = others.length === 0 ? `${firstLabel} models` : "models";
-  return (
-    <div className="flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground" role="status">
-      <LoaderCircle className="animate-spin" aria-hidden="true" />
-      Loading {subject}…
-    </div>
-  );
-}
 
 export function ModelPickerResourceNotice({
   runtime,
@@ -187,6 +159,43 @@ type ModelRowProps = {
   ariaAttributes?: RowComponentProps["ariaAttributes"];
 };
 
+export function ModelPickerIdentity({
+  runtime,
+  modelName,
+  providerName,
+  profileLabel,
+  selected = false,
+}: {
+  runtime: ModelPickerItem["runtime"];
+  modelName: string;
+  providerName: string;
+  profileLabel?: string | undefined;
+  selected?: boolean;
+}) {
+  return (
+    <>
+      <AgentRuntimeIcon runtimeKind={runtime.kind} />
+      <span className="flex min-w-0 flex-1 flex-col items-start overflow-hidden text-left">
+        <span
+          className={cn(
+            // A narrow picker wraps the name, so the whole name shows.
+            "w-full truncate text-[13px] leading-tight text-foreground @max-[30rem]:whitespace-normal @max-[30rem]:[overflow-wrap:anywhere]",
+            selected ? "font-semibold" : "font-medium",
+          )}
+        >
+          {modelName}
+        </span>
+        {profileLabel || providerName !== runtime.label ? (
+          <span className="w-full truncate text-[11.5px] leading-tight text-muted-foreground">
+            {profileLabel && profileLabel !== providerName ? `${profileLabel} · ` : ""}
+            {providerName}
+          </span>
+        ) : null}
+      </span>
+    </>
+  );
+}
+
 const ModelSelectionButton = ({
   item,
   selected,
@@ -248,26 +257,13 @@ const ModelSelectionButton = ({
       }}
       onDoubleClick={(event) => onSelect(true, event.detail >= 2)}
     >
-      <AgentRuntimeIcon runtimeKind={item.runtime.kind} />
-      <span className="flex min-w-0 flex-1 flex-col items-start overflow-hidden text-left">
-        <span
-          className={cn(
-            // A narrow picker wraps the name, so the whole name shows.
-            "w-full truncate text-[13px] leading-tight text-foreground @max-[30rem]:whitespace-normal @max-[30rem]:[overflow-wrap:anywhere]",
-            selected ? "font-semibold" : "font-medium",
-          )}
-        >
-          {item.model.modelName}
-        </span>
-        {item.profileLabel || item.model.providerName !== item.runtime.label ? (
-          <span className="w-full truncate text-[11.5px] leading-tight text-muted-foreground">
-            {item.profileLabel && item.profileLabel !== item.model.providerName
-              ? `${item.profileLabel} · `
-              : ""}
-            {item.model.providerName}
-          </span>
-        ) : null}
-      </span>
+      <ModelPickerIdentity
+        runtime={item.runtime}
+        modelName={item.model.modelName}
+        providerName={item.model.providerName}
+        profileLabel={item.profileLabel}
+        selected={selected}
+      />
       <span className="col-start-4 flex items-center gap-1.5 text-[11px] text-muted-foreground">
         {/* A narrow picker, such as in a side panel, gives the name the room of these details. */}
         <span className="hidden items-center gap-1.5 @[30rem]:flex">
@@ -287,6 +283,18 @@ const ModelSelectionButton = ({
     </Button>
   );
 };
+
+export function ModelFavoriteStar({ active }: { active: boolean }) {
+  return (
+    <Star
+      aria-hidden
+      className={cn(
+        "size-4 shrink-0",
+        active ? "fill-current text-amber-400" : "text-muted-foreground",
+      )}
+    />
+  );
+}
 
 const ModelFavoriteButton = ({
   item,
@@ -325,10 +333,7 @@ const ModelFavoriteButton = ({
                 : () => favoriteState.toggleFavorite(item.value, item.savedFavorites)
             }
           >
-            <Star
-              aria-hidden="true"
-              className={cn(item.isFavorite && "fill-current text-amber-400")}
-            />
+            <ModelFavoriteStar active={item.isFavorite} />
           </Button>
         </TooltipTrigger>
         <TooltipContent side="top">{favoriteDisabledReason ?? favoriteTooltip}</TooltipContent>

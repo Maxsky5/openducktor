@@ -1,4 +1,4 @@
-import { RunnerField } from "@/features/runners/runner-field";
+import { runnerCaption } from "@openducktor/frontend-core/connection/runner-selection";
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import {
   workspaceCheckoutDetail,
@@ -19,6 +19,7 @@ import { Screen } from "@/ui/screen";
 import { SearchField } from "@/ui/search-field";
 import { ErrorState } from "@/ui/states";
 import { Callout } from "@/ui/callout";
+import { RunnerIcon } from "@/features/runners/runner-field";
 import { ListRow, ListSection } from "@/ui/surfaces";
 import { Text } from "@/ui/text";
 import { ListRefreshControl } from "@/ui/refresh-control";
@@ -140,11 +141,6 @@ function WorkspaceOptions(): ReactElement {
           />
         </View>
       ) : null}
-      {selectedWorkspace ? (
-        <View style={styles.notice}>
-          <RunnerField choice={runner} />
-        </View>
-      ) : null}
       {workspaces.length >= SEARCH_THRESHOLD ? (
         <View style={styles.search}>
           <SearchField
@@ -174,6 +170,24 @@ function WorkspaceOptions(): ReactElement {
           ))}
         </ListSection>
       )}
+      {selectedWorkspace && runner.options.length > 1 && !term ? (
+        <ListSection
+          title={`Runner for ${selectedWorkspace.workspaceName}`}
+          footer={runner.runnerId ? runner.reason : null}
+        >
+          {runner.options.map((option) => (
+            <ListRow
+              key={option.runnerId}
+              title={option.displayName}
+              accessibilityLabel={runnerCaption(option)}
+              leading={<RunnerIcon status={option.status} size={18} />}
+              selected={option.runnerId === runner.runnerId}
+              accessory="none"
+              onPress={() => runner.select(option.runnerId)}
+            />
+          ))}
+        </ListSection>
+      ) : null}
     </ScrollView>
   );
 }

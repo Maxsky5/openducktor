@@ -57,6 +57,7 @@ describe("the Settings dialog copied from the app", () => {
   test("the Configuration section shows the words and the tile letters of the app", async () => {
     const source = await readProductWords([
       `${SETTINGS}/settings-repository-configuration-section.tsx`,
+      "packages/frontend/src/components/features/repository/repository-control.tsx",
       `${SETTINGS}/settings-workspace-tile-fields.tsx`,
       `${SETTINGS}/settings-workspace-tile-color-picker.tsx`,
     ]);

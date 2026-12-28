@@ -190,6 +190,7 @@ const sessionStartBlockedReason = (
 ): string | null => {
   if (model.isStarting) return null;
   if (model.runnerChoice?.reason) return model.runnerChoice.reason;
+  if (model.runnerChoice?.isPending) return "Loading checkout settings…";
   if (model.checkoutError) return model.checkoutError;
   const reuse = model.selectedStartMode === "reuse";
   const needsSource = reuse || model.selectedStartMode === "fork";

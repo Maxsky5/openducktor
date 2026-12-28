@@ -1,3 +1,5 @@
+import { Check, X } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import type { FolderPickerController } from "./use-folder-picker-controller";
@@ -10,11 +12,11 @@ export function FolderPickerCancelAction({
   return (
     <Button
       type="button"
-      variant="secondary"
+      variant="outline"
       disabled={controller.isSubmitting}
       onClick={controller.close}
     >
-      Cancel
+      <X /> Cancel
     </Button>
   );
 }
@@ -32,7 +34,7 @@ export function FolderPickerConfirmAction({
       disabled={!controller.isCurrentPathSelectable || controller.isSubmitting}
       onClick={() => void controller.confirm()}
     >
-      {controller.isSubmitting ? "Confirming…" : confirmLabel}
+      {controller.isSubmitting ? <Spinner className="size-4" /> : <Check />} {confirmLabel}
     </Button>
   );
 }

@@ -76,6 +76,7 @@ const switchHost = async (): Promise<void> => {
 const releasedBridge = (event: string) =>
   createShellBridgeFixture({
     client: {
+      getTheme: async () => "light",
       workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
       // An attachment upload that does not end, such as a stalled network request.
       workspaceStageLocalAttachment: () => new Promise(() => {}),

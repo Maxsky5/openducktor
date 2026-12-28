@@ -1,6 +1,4 @@
-import { SettingsCheckoutOverrides } from "./settings-checkout-overrides";
-import { SettingsCheckouts } from "./settings-checkouts";
-import { SettingsMachine } from "./settings-machine";
+import { SettingsWorkspaceEnvironment } from "./settings-workspace-environment";
 import { repoPromptLayersOf, type PromptSettingsLayers } from "@openducktor/workflows";
 import {
   gitRepositoryKey,
@@ -25,6 +23,7 @@ import {
   type RepositorySectionId,
 } from "./settings-modal-constants";
 import { RepositorySidebar } from "./settings-modal-sidebars";
+import { RepositoryFileSource } from "./settings-machine";
 import { PromptLayersSection } from "./settings-prompt-layers-section";
 import { PROMPT_HOME_VIEW, type PromptView } from "./settings-prompt-owners";
 import { RepositoryAgentsSection } from "./settings-repository-agents-section";
@@ -226,25 +225,6 @@ function useRepositoryProviderState(
   return getProviderState(providerDirty, loadProviderContext, providerContextQuery);
 }
 
-function RepositoryCheckoutList({
-  controller,
-  disabled,
-}: {
-  controller: SettingsModalController;
-  disabled: boolean;
-}) {
-  const { selectedWorkspace, machine, savedSettings, machineDirty } = controller;
-  if (!selectedWorkspace) return null;
-  return (
-    <SettingsCheckouts
-      workspace={selectedWorkspace}
-      machine={machine}
-      git={savedSettings?.workspaces[selectedWorkspace.workspaceId]?.git}
-      disabled={disabled || machineDirty}
-    />
-  );
-}
-
 function RepositoryScripts({
   controller,
   disabled,
@@ -254,36 +234,10 @@ function RepositoryScripts({
   SettingsRepositoryContentProps,
   "controller" | "contentFocusRequest" | "onContentFocusRequestHandled"
 > & { disabled: boolean }) {
-  const {
-    selectedWorkspace,
-    selectedCheckout,
-    selectedRepoConfig,
-    savedSettings,
-    isLoadingSettings,
-    isSaving,
-    updateSelectedRepoConfig,
-  } = controller;
+  const { selectedRepoConfig, isLoadingSettings, isSaving, updateSelectedRepoConfig } = controller;
   if (!selectedRepoConfig) return null;
   return (
     <>
-      {selectedWorkspace && (
-        <SettingsCheckoutOverrides
-          key={JSON.stringify([
-            selectedWorkspace.workspaceId,
-            controller.machine.runnerId,
-            selectedCheckout?.repoPath,
-          ])}
-          workspaceId={selectedWorkspace.workspaceId}
-          runnerName={controller.machine.runner?.displayName}
-          review={
-            controller.repositorySharing?.readError
-              ? undefined
-              : controller.repositorySharing?.review
-          }
-          environment={savedSettings?.workspaces[selectedWorkspace.workspaceId]?.environment ?? {}}
-          disabled={disabled || controller.machineDirty}
-        />
-      )}
       <RepositoryScriptsSection
         selectedRepoConfig={selectedRepoConfig}
         loadingState={{ isLoadingSettings, isSaving }}
@@ -291,6 +245,20 @@ function RepositoryScripts({
         onFocusRequestHandled={onContentFocusRequestHandled}
         onUpdateSelectedRepoConfig={updateSelectedRepoConfig}
       />
+      <div className="grid min-w-0 border-t border-border p-4">
+        <SettingsWorkspaceEnvironment
+          key={selectedRepoConfig.workspaceId}
+          target={{
+            environment: selectedRepoConfig.environment,
+            onUpdate: (updater) =>
+              updateSelectedRepoConfig((repoConfig) => ({
+                ...repoConfig,
+                environment: updater(repoConfig.environment),
+              })),
+          }}
+          disabled={disabled}
+        />
+      </div>
     </>
   );
 }
@@ -308,8 +276,6 @@ export function SettingsRepositoryContent({
 }: SettingsRepositoryContentProps): ReactElement {
   const {
     isLoadingSettings,
-    isLoadingRuntimeDefinitions,
-    isLoadingCatalog,
     isSaving,
     runtimeDefinitionsError,
     availableRuntimeDefinitions,
@@ -322,7 +288,6 @@ export function SettingsRepositoryContent({
     requiredWorkspaceSelectionUnresolved,
     requiredWorkspaceId,
     selectedCheckout,
-    selectedRepoEffectiveWorktreeBasePath,
     selectedRepoBranches,
     isLoadingSelectedRepoBranches,
     selectedRepoBranchesError,
@@ -352,11 +317,13 @@ export function SettingsRepositoryContent({
     hasUnavailableDraft: selectedRepoConfig !== null && selectedWorkspace === null,
   });
   const providerState = useRepositoryProviderState(controller, repositorySection);
-
   return (
     // The repository and section pickers stay in place while the section scrolls.
     <div className={SETTINGS_SPLIT_CLASS_NAME}>
       <RepositorySidebar
+        fileSource={
+          <RepositoryFileSource controller={controller} disabled={isInteractionDisabled} />
+        }
         workspaces={selectableWorkspaces}
         selectedWorkspaceId={selectedWorkspaceId}
         selectedRepositorySection={repositorySection}
@@ -375,11 +342,7 @@ export function SettingsRepositoryContent({
         key={repositorySection}
         className="settings-pane min-h-0 min-w-0 space-y-4 overflow-y-auto"
       >
-        <SettingsMachine controller={controller} />
         <RepositoryAvailabilityBanner notice={repositoryAvailabilityNotice} />
-        {repositorySection === "configuration" ? (
-          <RepositoryCheckoutList controller={controller} disabled={isInteractionDisabled} />
-        ) : null}
         <RepositorySharingScope
           sharing={selectedRepoConfig ? controller.repositorySharing : null}
           disabled={isInteractionDisabled}
@@ -387,9 +350,7 @@ export function SettingsRepositoryContent({
         >
           {selectedRepoConfig && repositorySection === "configuration" ? (
             <RepositoryConfigurationSection
-              runnerId={controller.machine.ready ? controller.machine.runnerId : null}
               selectedRepoConfig={selectedRepoConfig}
-              selectedRepoEffectiveWorktreeBasePath={selectedRepoEffectiveWorktreeBasePath}
               selectedWorkspace={selectedWorkspace}
               selectedRepoBranches={selectedRepoBranches}
               selectedRepoBranchesError={selectedRepoBranchesError}
@@ -428,13 +389,12 @@ export function SettingsRepositoryContent({
 
           {selectedRepoConfig && repositorySection === "agents" ? (
             <RepositoryAgentsSection
+              runnerId={selectedCheckout?.runnerId ?? null}
               selectedRepoConfig={selectedRepoConfig}
               availableRuntimeDefinitions={availableRuntimeDefinitions}
               catalogResources={catalogResources}
               favoriteState={favoriteState}
               loadingState={{
-                isLoadingRuntimeDefinitions,
-                isLoadingCatalog,
                 isLoadingSettings,
                 isSaving,
               }}

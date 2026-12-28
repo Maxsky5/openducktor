@@ -45,6 +45,7 @@ const renderNamingFields = ({
 }) =>
   render(
     <RepositoryModelDefaultsFields
+      runnerId={null}
       presentation={presentation}
       selectedRepoConfig={selectedRepoConfig}
       availableRuntimeDefinitions={[CODEX_RUNTIME_DESCRIPTOR]}
@@ -72,8 +73,6 @@ const renderNamingFields = ({
         retryMutation: () => {},
       }}
       loadingState={{
-        isLoadingRuntimeDefinitions: false,
-        isLoadingCatalog: false,
         isLoadingSettings: false,
         isSaving: false,
       }}
@@ -213,6 +212,7 @@ test("role model pickers show only runtimes that support that role", async () =>
   ];
   render(
     <RepositoryModelDefaultsFields
+      runnerId={null}
       selectedRepoConfig={{ agentDefaults: {} }}
       availableRuntimeDefinitions={[workspaceOnlyOpenCode, CODEX_RUNTIME_DESCRIPTOR]}
       catalogResources={catalogs.map((catalog) => ({
@@ -237,8 +237,6 @@ test("role model pickers show only runtimes that support that role", async () =>
         retryMutation: () => {},
       }}
       loadingState={{
-        isLoadingRuntimeDefinitions: false,
-        isLoadingCatalog: false,
         isLoadingSettings: false,
         isSaving: false,
       }}
@@ -313,6 +311,7 @@ test("emits the speed reset notice when switching a role default through a reduc
     );
     return (
       <RepositoryModelDefaultsFields
+        runnerId={null}
         selectedRepoConfig={draft}
         availableRuntimeDefinitions={[CODEX_RUNTIME_DESCRIPTOR]}
         catalogResources={[
@@ -339,8 +338,6 @@ test("emits the speed reset notice when switching a role default through a reduc
           retryMutation: () => {},
         }}
         loadingState={{
-          isLoadingRuntimeDefinitions: false,
-          isLoadingCatalog: false,
           isLoadingSettings: false,
           isSaving: false,
         }}

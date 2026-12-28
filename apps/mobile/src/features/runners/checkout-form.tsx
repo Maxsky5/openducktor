@@ -20,10 +20,12 @@ import {
 } from "@openducktor/frontend-core/workspaces/checkout-setup";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { View } from "react-native";
+import { StyleSheet } from "react-native-unistyles";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
-import { TextField, SwitchRow } from "@/ui/fields";
-import { FormBody, FormField, MenuSelect } from "@/ui/form-rows";
+import { SegmentedControl, TextField } from "@/ui/fields";
+import { FormField, MenuSelect } from "@/ui/form-rows";
 import { Text } from "@/ui/text";
 import { useConfirm } from "@/ui/confirm-dialog";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
@@ -44,9 +46,14 @@ function checkoutSource(
 }
 
 function checkoutSubmitLabel(existing: boolean, clone: boolean) {
-  if (existing) return clone ? "Clone and attach" : "Attach folder";
+  if (existing) return clone ? "Clone repository" : "Use this folder";
   return clone ? "Clone and create" : "Create workspace";
 }
+
+const checkoutSources = [
+  { value: "folder", label: "Existing folder" },
+  { value: "clone", label: "Clone repository" },
+] as const;
 
 function SourceFields({
   clone,
@@ -69,17 +76,15 @@ function SourceFields({
 }) {
   return (
     <>
-      <SwitchRow
-        label="Clone a repository"
-        value={clone}
-        disabled={pending || (existing && !configured)}
-        onValueChange={onChange}
-      />
-      {existing && !configured ? (
-        <Text variant="footnote" tone="secondary">
-          Configure the workspace Git provider in the desktop or web settings to clone it.
-        </Text>
-      ) : null}
+      {(!existing || configured) && (
+        <SegmentedControl
+          label="Repository source"
+          options={checkoutSources}
+          value={clone ? "clone" : "folder"}
+          disabled={pending}
+          onChange={(source) => onChange(source === "clone")}
+        />
+      )}
       {clone ? (
         existing ? (
           <Text variant="monoSmall" selectable>
@@ -137,24 +142,32 @@ function FolderField({
     <>
       <TextField
         label={clone ? "New destination folder" : "Repository folder"}
+        labelAction={
+          <Button
+            label="Browse"
+            accessibilityLabel={`Browse folders on ${displayName}`}
+            size="sm"
+            variant="plain"
+            icon="folder-open"
+            command
+            disabled={pending}
+            onPress={() => {
+              blurFocusedField();
+              setBrowse(true);
+            }}
+          />
+        }
         value={folder}
         onChangeText={setFolder}
+        multiline
+        scrollEnabled={false}
+        submitBehavior="blurAndSubmit"
+        returnKeyType="done"
         autoCapitalize="none"
         autoCorrect={false}
         mono
         editable={!pending}
-        placeholder={`Full path on ${displayName}`}
-      />
-      <Button
-        label="Browse folders"
-        variant="outline"
-        icon="folder-open"
-        command
-        disabled={pending}
-        onPress={() => {
-          blurFocusedField();
-          setBrowse(true);
-        }}
+        placeholder="Full folder path"
       />
       <RunnerFolderPicker
         visible={browse}
@@ -167,6 +180,77 @@ function FolderField({
           setBrowse(false);
         }}
       />
+    </>
+  );
+}
+
+function useWorkspaceFields(path: string) {
+  const [name, setName] = useState<string | null>(null);
+  const [id, setId] = useState<string | null>(null);
+  const [branch, setBranch] = useState("");
+  const workspaceName = name ?? deriveWorkspaceNameFromRepoPath(path);
+  const workspaceId = id ?? proposeWorkspaceId(workspaceName);
+  const validId = WORKSPACE_ID_PATTERN.test(workspaceId);
+  return { workspaceName, workspaceId, validId, branch, setName, setId, setBranch };
+}
+
+function WorkspaceFields({
+  fields,
+  pending,
+}: {
+  fields: ReturnType<typeof useWorkspaceFields>;
+  pending: boolean;
+}) {
+  const { workspaceName, workspaceId, validId, branch, setName, setId, setBranch } = fields;
+  const [expanded, setExpanded] = useState(false);
+  const show = expanded || !validId;
+  return (
+    <>
+      <TextField
+        label="Workspace name"
+        value={workspaceName}
+        onChangeText={setName}
+        editable={!pending}
+      />
+      <Button
+        label="Advanced"
+        accessibilityLabel={
+          show ? "Hide workspace ID and target branch" : "Show workspace ID and target branch"
+        }
+        trailingIcon={show ? "chevron-up" : "chevron-down"}
+        size="sm"
+        variant="plain"
+        disabled={pending || !validId}
+        onPress={() => {
+          blurFocusedField();
+          setExpanded(!show);
+        }}
+      />
+      {show && (
+        <>
+          <TextField
+            label="Workspace ID"
+            autoCapitalize="none"
+            autoCorrect={false}
+            mono
+            value={workspaceId}
+            onChangeText={setId}
+            editable={!pending}
+            error={!validId ? "Use lowercase letters, digits and single dashes." : null}
+          />
+          <TextField
+            label="Target branch"
+            optional
+            autoCapitalize="none"
+            autoCorrect={false}
+            mono
+            value={branch}
+            onChangeText={setBranch}
+            editable={!pending}
+            hint="Leave blank to use the Git default branch."
+          />
+        </>
+      )}
     </>
   );
 }
@@ -195,26 +279,21 @@ export function CheckoutForm({
   const error = create.error ?? attach.error;
   const [draft, setDraft] = useState<RepositoryDraft>({ provider: "github", url: "" });
   const [folder, setFolder] = useState("");
-  const [name, setName] = useState<string | null>(null);
-  const [id, setId] = useState<string | null>(null);
-  const [branch, setBranch] = useState("");
   const [clone, setClone] = useState(false);
   const configured = git && repositoryCloneUrl(git);
   const repository = cloneRepositorySchema.safeParse(workspace ? configured : draft).data;
   const path = folder.trim();
-  const workspaceName = (name ?? deriveWorkspaceNameFromRepoPath(path)).trim();
-  const workspaceId = id ?? proposeWorkspaceId(workspaceName);
-  const validId = WORKSPACE_ID_PATTERN.test(workspaceId);
+  const fields = useWorkspaceFields(path);
   const source = checkoutSource(runnerId, path, clone, repository);
-  const canSubmit = !!source && (!!workspace || (!!workspaceName && validId));
+  const canSubmit = !!source && (!!workspace || (!!fields.workspaceName.trim() && fields.validId));
   const submit = async () => {
-    if (!source || !canSubmit || pending) return;
+    if (!canSubmit || pending) return;
     blurFocusedField();
     if (
       source.kind === "clone" &&
       !(await confirm({
         title: `Clone on ${displayName}?`,
-        icon: "server",
+        icon: "folder-git",
         confirmLabel: "Clone repository",
         message: `Use Git credentials on ${displayName} to clone ${source.repository.url} into ${source.destination}.`,
       }))
@@ -230,13 +309,20 @@ export function CheckoutForm({
             : { kind: "folder", repoPath: source.repoPath },
       });
     } else {
-      create.mutate({ source, workspaceName, workspaceId, branch: branch.trim() });
+      create.mutate({
+        source,
+        workspaceName: fields.workspaceName.trim(),
+        workspaceId: fields.workspaceId,
+        branch: fields.branch.trim(),
+      });
     }
   };
   return (
-    <FormBody>
-      <Text variant="headline">
-        {workspace ? `Attach on ${displayName}` : `New workspace on ${displayName}`}
+    <View style={styles.form}>
+      <Text variant="subhead" tone="secondary">
+        {workspace
+          ? `Choose a Git repository on ${displayName}.`
+          : `Open a Git repository on ${displayName}.`}
       </Text>
       <SourceFields
         clone={clone}
@@ -258,40 +344,16 @@ export function CheckoutForm({
         clone={clone}
         pending={pending}
         folder={folder}
-        setFolder={setFolder}
+        setFolder={(path) => {
+          if (error) {
+            attach.reset();
+            create.reset();
+          }
+          setFolder(path);
+        }}
         url={repository?.url}
       />
-      {workspace ? null : (
-        <>
-          <TextField
-            label="Workspace name"
-            value={name ?? workspaceName}
-            onChangeText={setName}
-            editable={!pending}
-          />
-          <TextField
-            label="Workspace ID"
-            autoCapitalize="none"
-            autoCorrect={false}
-            mono
-            value={workspaceId}
-            onChangeText={setId}
-            editable={!pending}
-            error={!validId ? "Use lowercase letters, digits and single dashes." : null}
-          />
-          <TextField
-            label="Target branch"
-            optional
-            autoCapitalize="none"
-            autoCorrect={false}
-            mono
-            value={branch}
-            onChangeText={setBranch}
-            editable={!pending}
-            hint="Leave blank to use the Git default branch."
-          />
-        </>
-      )}
+      {!workspace && <WorkspaceFields fields={fields} pending={pending} />}
       {error ? (
         <Callout
           title="Check workspace setup"
@@ -300,12 +362,23 @@ export function CheckoutForm({
         />
       ) : null}
       <Button
+        icon={clone ? "git-fork" : "folder-open"}
         label={checkoutSubmitLabel(!!workspace, clone)}
+        fill
         disabled={!canSubmit}
         command
         loading={pending}
         onPress={() => void submit()}
       />
-    </FormBody>
+      {workspace && !configured && (
+        <Text variant="footnote" tone="secondary">
+          To clone this repository, set up its Git provider in desktop or web settings.
+        </Text>
+      )}
+    </View>
   );
 }
+
+const styles = StyleSheet.create((theme) => ({
+  form: { gap: theme.space.lg },
+}));

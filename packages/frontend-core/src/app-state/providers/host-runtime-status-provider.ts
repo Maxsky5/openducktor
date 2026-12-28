@@ -17,14 +17,14 @@ import {
 import { hostRuntimeStatusQueryOptions } from "../../queries/host-runtime-status";
 import { toProfileById, toStatusByProfileId } from "../../lib/runtime-profile-labels";
 import type { HostRuntimeStatusMap, HostStatusSnapshot } from "../../types/diagnostics";
-import type { HostRuntimeStatusContextValue } from "../../types/session-slices";
+import type { RunnerRuntimeStatus as Status } from "../../types/session-slices";
 import { HostRuntimeStatusContext } from "../../sessions/session-contexts";
+import { createStore, type StoreApi } from "zustand/vanilla";
 import { useHostConnection } from "../../connection/client-connection-react";
 import { useRunnerSelection } from "../../queries/runners";
 import { runnerUnavailable } from "../../connection/runner-selection";
 import { isConnectionControlEvent } from "../../recovery/connection-control-events";
 
-type Status = HostRuntimeStatusContextValue;
 const inactive = (reason: string | null): Status => ({
   snapshot: null,
   statusByKind: {},
@@ -42,32 +42,20 @@ const inactive = (reason: string | null): Status => ({
   },
 });
 
-const createStatusDirectory = () => {
-  let values = new Map<string, Status>();
-  const listeners = new Set<() => void>();
-  const set = (id: string, status: Status | null) => {
-    values = new Map(values);
-    if (status) values.set(id, status);
-    else values.delete(id);
-    for (const listener of listeners) listener();
-  };
-  return {
-    set,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    read: () => values,
-  };
+type StatusDirectory = StoreApi<ReadonlyMap<string, Status>>;
+
+const setStatus = (directory: StatusDirectory, runnerId: string, status: Status | null): void => {
+  const next = new Map(directory.getState());
+  if (status) next.set(runnerId, status);
+  else next.delete(runnerId);
+  directory.setState(next, true);
 };
 
 /** Each online runner owns a separate baseline and runtime event stream. */
 export function HostRuntimeStatusProvider({ children }: PropsWithChildren): ReactElement {
   const { runnerId, list, reason, isPending } = useRunnerSelection();
-  const [directory] = useState(createStatusDirectory);
-  const current = useSyncExternalStore(directory.subscribe, directory.read, directory.read);
+  const [directory] = useState<StatusDirectory>(() => createStore(() => new Map()));
+  const current = useSyncExternalStore(directory.subscribe, directory.getState, directory.getState);
   const value = useMemo(() => {
     const values = new Map<string, Status>();
     for (const runner of list?.runners ?? []) {
@@ -102,7 +90,7 @@ function RunnerStatusOwner({
   directory,
 }: {
   runnerId: string;
-  directory: ReturnType<typeof createStatusDirectory>;
+  directory: StatusDirectory;
 }): null {
   const queryClient = useQueryClient();
   const host = useHostConnection();
@@ -131,7 +119,7 @@ function RunnerStatusOwner({
   const readError = connection.readError;
 
   const value = useMemo(
-    (): HostRuntimeStatusContextValue => ({
+    (): Status => ({
       snapshot: snapshot ?? null,
       statusByKind: toStatusByKind(snapshot),
       statusByProfileId: toStatusByProfileId(snapshot),
@@ -150,8 +138,8 @@ function RunnerStatusOwner({
     [connection, owner, readError, snapshot],
   );
 
-  useLayoutEffect(() => directory.set(runnerId, value), [directory, runnerId, value]);
-  useLayoutEffect(() => () => directory.set(runnerId, null), [directory, runnerId]);
+  useLayoutEffect(() => setStatus(directory, runnerId, value), [directory, runnerId, value]);
+  useLayoutEffect(() => () => setStatus(directory, runnerId, null), [directory, runnerId]);
   return null;
 }
 

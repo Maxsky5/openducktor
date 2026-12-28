@@ -3,25 +3,36 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { SettingsModalFooter } from "./settings-modal-footer";
 
-const renderFooter = (overrides: Partial<Parameters<typeof SettingsModalFooter>[0]> = {}) => {
+const saveState = {
+  isSaving: false,
+  isLoadingSettings: false,
+  hasSnapshotDraft: true,
+  hasUnsavedChanges: false,
+  settingsError: null,
+  isLoadingRuntimeConfiguration: false,
+};
+
+const validationSummary = {
+  openCodePermissionErrorCount: 0,
+  promptPlaceholderErrorCount: 0,
+  promptPlaceholderErrorPlace: null,
+  customAgentRoleFieldErrorCount: 0,
+  reusablePromptFieldErrorCount: 0,
+  runtimeAvailabilityErrorCount: 0,
+  hasUnacknowledgedCodexDangerousSettings: false,
+};
+
+type FooterProps = Parameters<typeof SettingsModalFooter>[0];
+
+const invalid = (errors: Partial<FooterProps["validationSummary"]>) => ({
+  validationSummary: { ...validationSummary, ...errors },
+});
+
+const renderFooter = (overrides: Partial<FooterProps> = {}) => {
   return render(
     createElement(SettingsModalFooter, {
-      saveState: {
-        isSaving: false,
-        isLoadingSettings: false,
-        hasSnapshotDraft: true,
-        settingsError: null,
-        isLoadingRuntimeConfiguration: false,
-      },
-      validationSummary: {
-        openCodePermissionErrorCount: 0,
-        promptPlaceholderErrorCount: 0,
-        promptPlaceholderErrorPlace: null,
-        customAgentRoleFieldErrorCount: 0,
-        reusablePromptFieldErrorCount: 0,
-        runtimeAvailabilityErrorCount: 0,
-        hasUnacknowledgedCodexDangerousSettings: false,
-      },
+      saveState,
+      validationSummary,
       errors: { saveError: null, catalogError: null, runtimeExecutablesError: null },
       location: { section: "repositories", repositorySection: "configuration" },
       onCancel: () => {},
@@ -32,18 +43,34 @@ const renderFooter = (overrides: Partial<Parameters<typeof SettingsModalFooter>[
 };
 
 describe("SettingsModalFooter", () => {
-  test("names the place of the first prompt placeholder error, so the user can find it", () => {
-    const base = {
-      openCodePermissionErrorCount: 0,
-      customAgentRoleFieldErrorCount: 0,
-      reusablePromptFieldErrorCount: 0,
-      runtimeAvailabilityErrorCount: 0,
-      hasUnacknowledgedCodexDangerousSettings: false,
-      promptPlaceholderErrorPlace: "Fix Kickoff (Bug Triage, System prompts)",
-    };
-    const one = renderFooter({
-      validationSummary: { ...base, promptPlaceholderErrorCount: 1 },
+  test("keeps Save available for edits made before opening Runners", () => {
+    const location = { section: "runners", repositorySection: "configuration" } as const;
+    const clean = renderFooter({ location });
+    try {
+      expect(screen.queryByRole("button")).toBeNull();
+    } finally {
+      clean.unmount();
+    }
+    const pending = renderFooter({
+      location,
+      saveState: { ...saveState, hasUnsavedChanges: true },
     });
+    try {
+      expect(screen.getByRole("button", { name: "Save settings" })).toHaveProperty(
+        "disabled",
+        false,
+      );
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeDefined();
+    } finally {
+      pending.unmount();
+    }
+  });
+
+  test("names the place of the first prompt placeholder error, so the user can find it", () => {
+    const promptPlaceholderErrorPlace = "Fix Kickoff (Bug Triage, System prompts)";
+    const one = renderFooter(
+      invalid({ promptPlaceholderErrorPlace, promptPlaceholderErrorCount: 1 }),
+    );
     try {
       expect(
         screen.getByText("Fix the placeholder error in Fix Kickoff (Bug Triage, System prompts)."),
@@ -51,9 +78,9 @@ describe("SettingsModalFooter", () => {
     } finally {
       one.unmount();
     }
-    const two = renderFooter({
-      validationSummary: { ...base, promptPlaceholderErrorCount: 2 },
-    });
+    const two = renderFooter(
+      invalid({ promptPlaceholderErrorPlace, promptPlaceholderErrorCount: 2 }),
+    );
     try {
       expect(
         screen.getByText(
@@ -123,23 +150,41 @@ describe("SettingsModalFooter", () => {
     },
   );
 
-  test("disables save and shows custom role field errors", () => {
-    const renderer = renderFooter({
-      validationSummary: {
-        openCodePermissionErrorCount: 0,
-        promptPlaceholderErrorCount: 0,
-        promptPlaceholderErrorPlace: null,
-        customAgentRoleFieldErrorCount: 2,
-        reusablePromptFieldErrorCount: 0,
-        runtimeAvailabilityErrorCount: 0,
-        hasUnacknowledgedCodexDangerousSettings: false,
+  test.each<[Partial<FooterProps>, string | null]>([
+    [invalid({ customAgentRoleFieldErrorCount: 2 }), "2 custom role field errors."],
+    [
+      invalid({ worktreeCopyPathErrorCount: 2 }),
+      "Fix 2 paths in Files copied to worktrees before saving.",
+    ],
+    [invalid({ reusablePromptFieldErrorCount: 1 }), "1 reusable prompt field error."],
+    [invalid({ runtimeAvailabilityErrorCount: 2 }), "2 runtime executable errors."],
+    [
+      invalid({ hasUnacknowledgedCodexDangerousSettings: true }),
+      "Confirm the Codex safety acknowledgement before saving.",
+    ],
+    [
+      {
+        location: { section: "runtimes", repositorySection: "configuration" },
+        errors: { saveError: null, catalogError: "Failed", runtimeExecutablesError: null },
       },
-    });
+      "Could not load runtimes: Failed",
+    ],
+    [
+      {
+        location: { section: "runtimes", repositorySection: "configuration" },
+        errors: { saveError: null, catalogError: null, runtimeExecutablesError: "Failed" },
+      },
+      "Runtime executable check failed: Failed",
+    ],
+    [{ saveState: { ...saveState, isLoadingRuntimeConfiguration: true } }, null],
+  ])("disables save for %j", (overrides, message) => {
+    const renderer = renderFooter(overrides);
     try {
-      expect(screen.getByRole("button", { name: "Save settings" }).hasAttribute("disabled")).toBe(
+      expect(screen.getByRole("button", { name: "Save settings" })).toHaveProperty(
+        "disabled",
         true,
       );
-      expect(screen.getByText("2 custom role field errors.")).toBeTruthy();
+      if (message) expect(screen.getByText(message)).toBeTruthy();
     } finally {
       renderer.unmount();
     }
@@ -167,145 +212,6 @@ describe("SettingsModalFooter", () => {
     try {
       expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Save settings" })).toBeTruthy();
-    } finally {
-      renderer.unmount();
-    }
-  });
-  test("disables save while a copied path is invalid", () => {
-    const renderer = renderFooter({
-      validationSummary: {
-        openCodePermissionErrorCount: 0,
-        promptPlaceholderErrorCount: 0,
-        promptPlaceholderErrorPlace: null,
-        customAgentRoleFieldErrorCount: 0,
-        worktreeCopyPathErrorCount: 2,
-        reusablePromptFieldErrorCount: 0,
-        runtimeAvailabilityErrorCount: 0,
-        hasUnacknowledgedCodexDangerousSettings: false,
-      },
-    });
-
-    try {
-      expect(screen.getByRole("button", { name: /save settings/i }).hasAttribute("disabled")).toBe(
-        true,
-      );
-      expect(
-        screen.getByText("Fix 2 paths in Files copied to worktrees before saving."),
-      ).toBeTruthy();
-    } finally {
-      renderer.unmount();
-    }
-  });
-
-  test("disables save when reusable prompt fields are invalid", () => {
-    const renderer = renderFooter({
-      validationSummary: {
-        openCodePermissionErrorCount: 0,
-        promptPlaceholderErrorCount: 0,
-        promptPlaceholderErrorPlace: null,
-        customAgentRoleFieldErrorCount: 0,
-        reusablePromptFieldErrorCount: 1,
-        runtimeAvailabilityErrorCount: 0,
-        hasUnacknowledgedCodexDangerousSettings: false,
-      },
-    });
-
-    try {
-      expect(screen.getByRole("button", { name: /save settings/i }).hasAttribute("disabled")).toBe(
-        true,
-      );
-      expect(screen.getByText(/1 reusable prompt field error\./i)).toBeTruthy();
-    } finally {
-      renderer.unmount();
-    }
-  });
-
-  test("disables save and shows runtime executable error count", () => {
-    const renderer = renderFooter({
-      validationSummary: {
-        openCodePermissionErrorCount: 0,
-        promptPlaceholderErrorCount: 0,
-        promptPlaceholderErrorPlace: null,
-        customAgentRoleFieldErrorCount: 0,
-        reusablePromptFieldErrorCount: 0,
-        runtimeAvailabilityErrorCount: 2,
-        hasUnacknowledgedCodexDangerousSettings: false,
-      },
-    });
-
-    try {
-      expect(screen.getByRole("button", { name: /save settings/i }).hasAttribute("disabled")).toBe(
-        true,
-      );
-      expect(screen.getByText(/2 runtime executable errors\./i)).toBeTruthy();
-    } finally {
-      renderer.unmount();
-    }
-  });
-
-  test("disables save when dangerous Codex settings are unacknowledged", () => {
-    const renderer = renderFooter({
-      validationSummary: {
-        openCodePermissionErrorCount: 0,
-        promptPlaceholderErrorCount: 0,
-        promptPlaceholderErrorPlace: null,
-        customAgentRoleFieldErrorCount: 0,
-        reusablePromptFieldErrorCount: 0,
-        runtimeAvailabilityErrorCount: 0,
-        hasUnacknowledgedCodexDangerousSettings: true,
-      },
-    });
-
-    try {
-      expect(screen.getByRole("button", { name: /save settings/i }).hasAttribute("disabled")).toBe(
-        true,
-      );
-      expect(
-        screen.getByText(/Confirm the Codex safety acknowledgement before saving\./i),
-      ).toBeTruthy();
-    } finally {
-      renderer.unmount();
-    }
-  });
-
-  test("disables save while runtime configuration requests are pending", () => {
-    const renderer = renderFooter({
-      saveState: {
-        isSaving: false,
-        isLoadingSettings: false,
-        hasSnapshotDraft: true,
-        settingsError: null,
-        isLoadingRuntimeConfiguration: true,
-      },
-    });
-
-    try {
-      expect(screen.getByRole("button", { name: /save settings/i }).hasAttribute("disabled")).toBe(
-        true,
-      );
-    } finally {
-      renderer.unmount();
-    }
-  });
-
-  test("disables save and shows runtime request errors", () => {
-    const renderer = renderFooter({
-      errors: {
-        saveError: null,
-        catalogError: "Definitions failed",
-        runtimeExecutablesError: "Executable check failed",
-      },
-      location: { section: "runtimes", repositorySection: "configuration" },
-    });
-
-    try {
-      expect(screen.getByRole("button", { name: /save settings/i }).hasAttribute("disabled")).toBe(
-        true,
-      );
-      expect(screen.getByText(/Could not load runtimes: Definitions failed/i)).toBeTruthy();
-      expect(
-        screen.getByText(/Runtime executable check failed: Executable check failed/i),
-      ).toBeTruthy();
     } finally {
       renderer.unmount();
     }

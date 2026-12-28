@@ -101,7 +101,7 @@ export function AzureDevOpsRepositorySettings({
         </h3>
         <p className="text-xs text-muted-foreground">
           {repoPath === null
-            ? "Select an online checkout to detect the remote or change the connection. You can enter the repository address manually."
+            ? "Choose an online computer with this repository to detect its remote or change its connection. You can enter the repository address manually."
             : "Detect the Azure Repos remote from the selected workspace, or enter its address."}
         </p>
       </div>

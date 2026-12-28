@@ -188,6 +188,12 @@ export const routes = {
     ({ pathname: "/work/terminal", params: { ...owner, tabId } }) as const,
   hosts: () => ({ pathname: "/host" }) as const,
   runners: () => ({ pathname: "/host/runners" }) as const,
+  runner: (runnerId: string) => ({ pathname: "/host/runner", params: { runnerId } }) as const,
+  runnerRepository: (runnerId: string, workspaceId?: string) =>
+    ({
+      pathname: "/host/runner-repository",
+      params: { runnerId, ...(workspaceId && { workspaceId }) },
+    }) as const,
   diagnostics: () => ({ pathname: "/host/diagnostics" }) as const,
   // Sheets above the tabs.
   workspaceSwitcher: () => ({ pathname: "/workspace-switcher" }) as const,

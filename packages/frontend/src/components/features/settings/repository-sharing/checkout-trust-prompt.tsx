@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { TrustReviewDialog } from "./trust-review-dialog";
 import { useSharedSettingNames } from "./use-shared-setting-names";
 
-const noCatalog = () => null;
 export function CheckoutTrustPrompt({
   scope,
   workspaceName,
@@ -13,10 +12,7 @@ export function CheckoutTrustPrompt({
   workspaceName: string;
 }) {
   const { review, error, refreshing, retry, dismiss } = useCheckoutReviewOnOpen(scope);
-  const names = useSharedSettingNames({
-    workspaceId: scope.workspaceId,
-    getCatalogForRuntime: noCatalog,
-  });
+  const names = useSharedSettingNames({ workspaceId: scope.workspaceId });
   if (error)
     return (
       <div

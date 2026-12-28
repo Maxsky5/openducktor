@@ -1,3 +1,4 @@
+import { runnerPickerHint } from "@openducktor/frontend-core/connection/runner-selection";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
@@ -341,7 +342,7 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
     useNewChatDraftController(props);
   const { discard } = actions;
   const { isStarting } = startup;
-  const { sendBlockedReason } = composer.policy;
+  const sendNotice = runnerPickerHint(composer.policy.sendBlockedReason);
   const choosingSuggestion = composer.trigger !== null && composer.suggestions.visible;
   const [availableHeight, setAvailableHeight] = useState(0);
   const headerOptions = useMemo(
@@ -387,14 +388,14 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
           )}
 
           <KeyboardInputScroll revealEnd>
-            {sendBlockedReason ? (
+            {sendNotice ? (
               <Text
                 variant="footnote"
                 tone="secondary"
                 accessibilityRole="text"
                 style={styles.sendNotice}
               >
-                {sendBlockedReason}
+                {sendNotice}
               </Text>
             ) : null}
             {!startup.showingTranscript ? (

@@ -172,6 +172,22 @@ describe("resolveModelPickerPresentation", () => {
     ]);
   });
 
+  test("reports no runtimes only after the first runtime reads end", () => {
+    const input = {
+      runtimes: [],
+      activeView: "favorites" as const,
+      searchQuery: "",
+      favoriteState: favoriteState(),
+      lockedRuntimeKind: null,
+    };
+    expect(
+      resolveModelPickerPresentation({ ...input, runtimesPending: true }).emptyMessage,
+    ).toBeNull();
+    expect(resolveModelPickerPresentation(input).emptyMessage).toBe(
+      "No agent runtimes are available.",
+    );
+  });
+
   test("explains an empty favorites view and an empty search", () => {
     const input = {
       runtimes: [runtime(OPENCODE_RUNTIME_DESCRIPTOR)],
@@ -184,7 +200,7 @@ describe("resolveModelPickerPresentation", () => {
         ...input,
         favoriteState: favoriteState({ isLoading: true }),
       }).emptyMessage,
-    ).toBe("Loading favorites...");
+    ).toBeNull();
     expect(
       resolveModelPickerPresentation({ ...input, favoriteState: favoriteState() }).emptyMessage,
     ).toBe("No favorite models are available here. Use a model row's star to add one.");

@@ -95,7 +95,7 @@ export const toModelPickerCatalogResource = ({
   if (!isAvailable) {
     return unavailableModelPickerCatalogResource(unavailableReason);
   }
-  if (isLoading) {
+  if (isLoading && !catalog) {
     return { status: "loading", catalog: null, retry: requiredRetry(retry) };
   }
   if (error) {
@@ -479,6 +479,7 @@ export const buildModelPickerItems = ({
   favorites,
   activeView,
   searchQuery,
+  prioritizeFavorites = true,
   lockedRuntimeKind,
   lockedRuntimeProfileId = null,
 }: {
@@ -486,11 +487,14 @@ export const buildModelPickerItems = ({
   favorites: readonly AgentModelFavorite[] | null;
   activeView: ModelPickerView;
   searchQuery: string;
+  prioritizeFavorites?: boolean;
   lockedRuntimeKind: RuntimeKind | null;
   lockedRuntimeProfileId?: RuntimeProfileId | null | undefined;
 }): ModelPickerItem[] => {
+  const terms = normalizeSearchTerms(searchQuery);
   const items = runtimes.flatMap((runtime, runtimeIndex) => {
     const profileId = modelPickerRuntimeProfileId(runtime);
+    if (!terms.length && activeView !== "favorites" && activeView !== profileId) return [];
     const catalog = selectableModelPickerCatalog(runtime.resource);
     if (
       !catalog ||
@@ -533,19 +537,16 @@ export const buildModelPickerItems = ({
       return item;
     });
   });
-  const terms = normalizeSearchTerms(searchQuery);
+  const compare = (left: ModelPickerItem, right: ModelPickerItem) =>
+    (prioritizeFavorites ? Number(right.isFavorite) - Number(left.isFavorite) : 0) ||
+    compareStableCatalogOrder(left, right);
   if (terms.length > 0) {
     return items
       .flatMap((item) => {
         const score = scoreItem(item, terms);
         return score === null ? [] : [{ item, score }];
       })
-      .toSorted(
-        (left, right) =>
-          left.score - right.score ||
-          Number(right.item.isFavorite) - Number(left.item.isFavorite) ||
-          compareStableCatalogOrder(left.item, right.item),
-      )
+      .toSorted((left, right) => left.score - right.score || compare(left.item, right.item))
       .map(({ item }) => item);
   }
   if (activeView === "favorites") {
@@ -553,11 +554,5 @@ export const buildModelPickerItems = ({
       .filter((item) => item.isFavorite && item.isEnabledForFavorites)
       .toSorted(compareStableCatalogOrder);
   }
-  return items
-    .filter((item) => item.runtimeProfileId === activeView)
-    .toSorted(
-      (left, right) =>
-        Number(right.isFavorite) - Number(left.isFavorite) ||
-        compareStableCatalogOrder(left, right),
-    );
+  return prioritizeFavorites ? items.toSorted(compare) : items;
 };

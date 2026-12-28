@@ -75,7 +75,7 @@ expect_equal "saved kanban.taskCardView" normal "$(saved_view)"
 ensure_scratch_workspace
 open_board "$WORKSPACE_NAME"
 press "Settings"
-wait_for "the repository settings show" --text "Repository folder"
+wait_for "the repository settings show" --text "Tile letters"
 press "Kanban"
 wait_for "the Kanban settings show" --text "Choose the task-card density used on the Kanban board."
 choose_view "$SETTINGS_VIEW" Compact

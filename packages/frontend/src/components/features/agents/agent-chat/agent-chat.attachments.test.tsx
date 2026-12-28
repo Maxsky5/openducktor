@@ -83,7 +83,6 @@ const buildModel = () => ({
         pdf: true,
       },
     },
-    isSelectionCatalogLoading: false,
     supportsAttachments: true,
     supportsSlashCommands: true,
     supportsFileSearch: true,
@@ -111,6 +110,7 @@ const buildModel = () => ({
     sessionMentionScope: null,
     agentOptions: [{ value: "Hephaestus (Deep Agent)", label: "Hephaestus (Deep Agent)" }],
     modelPicker: {
+      runnerId: null,
       runtimes: [],
       value: { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5" },
       selectionPolicy: { kind: "editable" as const },

@@ -718,6 +718,40 @@ describe("FolderPickerDialog", () => {
     }
   });
 
+  test("lets the user go home when the saved folder no longer exists", async () => {
+    filesystemListDirectoryMock.mockImplementation(async (input) => {
+      if (pathFromInput(input)) throw new Error("Directory does not exist: /moved");
+      return createListing();
+    });
+    const connection = createFolderPickerConnection();
+    const rendered = render(
+      <QueryProvider connection={connection}>
+        <FolderPickerDialog
+          open
+          onOpenChange={() => {}}
+          initialPath="/moved"
+          title="Change worktree folder"
+          description="Choose a folder on Laptop."
+          confirmLabel="Use this folder"
+          onConfirm={async () => {}}
+        />
+      </QueryProvider>,
+    );
+    try {
+      await screen.findByText("Directory does not exist: /moved");
+      const confirm = await screen.findByRole<HTMLButtonElement>("button", {
+        name: "Use this folder",
+      });
+      expect(confirm.disabled).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Go to home folder" }));
+      await screen.findByText("/Users/dev");
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(confirm.disabled).toBe(false);
+    } finally {
+      rendered.unmount();
+    }
+  });
+
   test("retries the same manual path after an error and restores confirmation when it resolves", async () => {
     let missingLoads = 0;
     let resolveRetry = (_listing: DirectoryListing): void => undefined;

@@ -18,6 +18,7 @@ import {
 import {
   TEST_RUNNER_ID,
   testWorkspaceCheckout,
+  testTwoRunnerWorkspace,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { startWorkspaceSessionRuntime } from "@openducktor/frontend-core/workspace-sessions/create/launch-workspace-session";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
@@ -47,6 +48,7 @@ const renderWithProviders = (
         options?.hasCapability ??
         ((cap) => cap === REMOTE_AGENT_ASSETS_CAPABILITY || cap === REMOTE_SESSION_MCP_CAPABILITY),
       client: {
+        runnersList: async () => testTwoRunnerWorkspace().list,
         sessionMcpOptions:
           options?.sessionMcpOptions ??
           (async () => ({
@@ -262,6 +264,7 @@ describe("SessionMcpControl", () => {
     }));
     const view = renderWithProviders(
       createElement(SessionDetailsOverlay, {
+        runnerId: TEST_RUNNER_ID,
         workingDirectory: "/repo/worktrees/task-1",
         isWorktree: true,
         gitSummary: {
@@ -343,6 +346,7 @@ describe("SessionMcpControl", () => {
     });
     fireEvent.click(trigger);
     await waitFor(() => {
+      expect(view.getByRole("group", { name: "Runner" }).textContent).toBe("This computer");
       expect(view.getByText("/repo/worktrees/task-1")).toBeTruthy();
       expect(view.queryByText("Worktree")).toBeNull();
       expect(view.queryByText("Synced")).toBeNull();

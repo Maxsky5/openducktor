@@ -174,6 +174,7 @@ describe("validateWorkspaceSessionDraft", () => {
     expect(pending.canSubmit).toBe(false);
 
     const loaded = validateWorkspaceSessionDraft({ ...input, isModelCatalogLoading: false });
+    expect(loaded.fieldErrors.runtime).toBeNull();
     expect(loaded.sendBlockedReason).toBe("Select a runtime and model before sending.");
   });
 });

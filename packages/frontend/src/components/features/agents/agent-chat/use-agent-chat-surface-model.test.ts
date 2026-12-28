@@ -159,7 +159,6 @@ describe("useAgentChatSurfaceModel", () => {
       contextUsage: null,
       selectedModelSelection: buildModelSelection(),
       speed: null,
-      isSelectionCatalogLoading: false,
       supportsAttachments: false,
       supportsSlashCommands: false,
       supportsFileSearch: false,
@@ -187,6 +186,7 @@ describe("useAgentChatSurfaceModel", () => {
       sessionMentionScope: null,
       agentOptions: [],
       modelPicker: {
+        runnerId: null,
         runtimes: [],
         value: { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
         selectionPolicy: { kind: "editable" },

@@ -511,7 +511,8 @@ describe("KanbanTaskCard merged task branch", () => {
       ),
     );
 
-    expect(html).toContain("Pull request merged, but the task did not close. A chat needs it.");
+    expect(html).toContain("Show task issues");
+    expect(html).not.toContain("Pull request merged, but the task did not close. A chat needs it.");
     expect(html).toMatch(/<button[^>]*>.*Close Task<\/button>/s);
   });
 

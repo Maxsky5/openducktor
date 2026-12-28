@@ -11,27 +11,21 @@ import { filterRuntimeDefinitionsForDefaultSelection } from "@openducktor/fronte
 import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow-settings";
 import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { resolveRecommendedDefaultModel } from "@openducktor/frontend-core/sessions/model-selection/recommended-default-model";
-import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { useAgentModelFavorites } from "@openducktor/frontend-core/sessions/model-selection/use-agent-model-favorites";
 import {
-  deriveActiveRuntimeProfileTargets,
   findRuntimeCatalogResource,
-  type RuntimeCatalogProfileTarget,
   type RuntimeModelCatalogQueryResource,
-  useRuntimeModelCatalogs,
 } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
+import { useModelCatalogPreview } from "@openducktor/frontend-core/queries/use-model-catalog-preview";
 import type { WorkspaceCreationController } from "./use-workspace-creation";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 
 export type WorkspaceCreationModelSurface = {
+  runnerId: string | null;
   availableRuntimeDefinitions: RuntimeDescriptor[];
   catalogResources: RuntimeModelCatalogQueryResource[];
   favoriteState: ModelPickerFavoriteState;
-  isLoadingRuntimeDefinitions: boolean;
-  isLoadingCatalog: boolean;
   errors: string[];
   getCatalogForRuntime: (
     runtimeKind: RuntimeKind,
@@ -44,8 +38,6 @@ export type WorkspaceCreationModelSurface = {
   retry: () => Promise<void>;
 };
 
-const NO_PROFILE_IDS: readonly RuntimeProfileId[] = [];
-
 export function useWorkspaceCreationModels({
   checkout,
   active,
@@ -55,34 +47,12 @@ export function useWorkspaceCreationModels({
   active: boolean;
   saveAgentModelFavorites: (favorites: AgentModelFavoriteEdit) => Promise<AgentModelFavorite[]>;
 }): WorkspaceCreationModelSurface {
-  const runtime = useRuntimeAvailabilityContext(checkout?.runnerId);
-  const hostProfiles = useHostRuntimeProfiles(checkout?.runnerId);
-  const host = useHostClient();
   const favoriteState = useAgentModelFavorites({
     runnerId: checkout?.runnerId ?? null,
     saveAgentModelFavorites,
   });
-  const runtimeProfiles = useMemo<RuntimeCatalogProfileTarget[]>(
-    () =>
-      deriveActiveRuntimeProfileTargets(
-        hostProfiles,
-        runtime.availableRuntimeDefinitions.map((definition) => definition.kind),
-        { includeExecutablePath: true },
-      ),
-    [hostProfiles, runtime.availableRuntimeDefinitions],
-  );
-  const enabledProfileIds = useMemo(
-    () => (active ? runtimeProfiles.map((profile) => profile.runtimeProfileId) : NO_PROFILE_IDS),
-    [active, runtimeProfiles],
-  );
   const [retryError, setRetryError] = useState<string | null>(null);
-  const { resources } = useRuntimeModelCatalogs({
-    checkout,
-    runtimeProfiles,
-    enabledProfileIds,
-    agentRuntimes: runtime.agentRuntimes,
-    loadPreviewModels: host.agentRuntimePreviewModels,
-  });
+  const { runtime, resources } = useModelCatalogPreview(checkout, active);
   const errors = [
     ...(runtime.runtimeDefinitionsError
       ? [`Runtime definitions: ${runtime.runtimeDefinitionsError}`]
@@ -95,12 +65,10 @@ export function useWorkspaceCreationModels({
   ];
 
   return {
+    runnerId: checkout?.runnerId ?? null,
     availableRuntimeDefinitions: runtime.availableRuntimeDefinitions,
     catalogResources: resources,
     favoriteState,
-    isLoadingRuntimeDefinitions:
-      runtime.isLoadingRuntimeDefinitions || runtime.isLoadingRuntimeSettings,
-    isLoadingCatalog: resources.some((resource) => resource.isLoading),
     errors,
     getCatalogForRuntime: (runtimeKind, runtimeProfileId) => {
       const resource = findRuntimeCatalogResource(resources, runtimeKind, runtimeProfileId);

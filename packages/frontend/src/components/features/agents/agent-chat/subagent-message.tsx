@@ -55,8 +55,9 @@ function SubagentStatusDot({ state }: { state: SubagentMeta["status"] | "waiting
 
 function useSubagentBadge(
   runtime: Pick<AgentSessionTranscriptTarget, "runtimeKind" | "runtimeProfileId"> | null,
+  runnerId: string | undefined,
 ) {
-  const profiles = useHostRuntimeProfiles();
+  const profiles = useHostRuntimeProfiles(runnerId);
   if (!runtime) return null;
   const { runtimeKind, runtimeProfileId } = runtime;
   const { runtimeLabel, ariaLabel } = resolveSessionProfileBadge({
@@ -172,7 +173,7 @@ export function SubagentMessage({
 }: SubagentMessageProps): ReactElement {
   const open = use(OpenSubagentContext);
   const runtime = meta.sourceSession ?? parentSession;
-  const badge = useSubagentBadge(meta.managed?.run?.model ?? runtime);
+  const badge = useSubagentBadge(meta.managed?.run?.model ?? runtime, runtime?.runnerId);
   const row = runtime ? nativeRow(meta, runtime) : null;
   const descriptionId = useId();
   const task = readSubagentSummary(meta) ?? subagentDisplayName(meta);

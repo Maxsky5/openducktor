@@ -2,7 +2,7 @@ import { runnersForDisplay } from "@openducktor/core";
 import { HostInvokeError } from "@openducktor/host-client";
 import { checksQueryKeys } from "./checks";
 import { gitQueryKeys } from "./git";
-import { runnerRegistrationWarning } from "./runner-management";
+import { runnerRegistration } from "./runner-management";
 import { expect, mock, test } from "bun:test";
 import type { RunnersListResult } from "@openducktor/contracts";
 import {
@@ -14,6 +14,9 @@ import { createMemoryClientStorage } from "../platform/client-storage";
 import { runnerCaption, runnerBlockReason } from "../connection/runner-selection";
 import type { RunnerChangeListener } from "../connection/host-connection";
 import { rememberManualLaunch, runnersListQueryOptions } from "./runners";
+import { settingsSnapshotQueryOptions } from "./workspace";
+import { createSettingsSnapshotFixture } from "../test-support/shared-test-fixtures";
+import { QueryObserver } from "@tanstack/react-query";
 
 const second = "a41b389f-0000-4000-8000-000000000002";
 const setup = () => {
@@ -242,8 +245,87 @@ test("a damaged runner preference requires a choice but cannot override a task o
 });
 
 test("registration guidance matches HTTP consent for this address", () => {
-  expect(runnerRegistrationWarning("http://[::1]:4421")).toContain("only on the server");
-  expect(runnerRegistrationWarning("http://127.0.0.2")).toContain("only on the server");
-  expect(runnerRegistrationWarning("https://server.example/tools")).toBeNull();
-  expect(runnerRegistrationWarning("http://127.example/odt")).toContain("--allow-http");
+  expect(runnerRegistration("http://[::1]:4421", "npx").warning).toContain("only on the server");
+  expect(runnerRegistration("http://127.0.0.2", "installed").command).toBe(
+    "openducktor runner --server 'http://127.0.0.2'",
+  );
+  const endpoint = "http://127.example/odt";
+  expect(runnerRegistration(endpoint, "npx").warning).toContain("HTTP exposes credentials");
+  expect(runnerRegistration(endpoint, "npx").command).toBe(
+    "npx @openducktor/web runner --server 'http://127.example/odt' --allow-http",
+  );
+  const secure = runnerRegistration("https://server.example/tools/it's-here", "installed");
+  expect(secure.warning).toBeNull();
+  expect(secure.command).toBe(
+    "openducktor runner --server 'https://server.example/tools/it%27s-here'",
+  );
+});
+
+test("runner events keep the settings of each runner without a needless read", async () => {
+  const { list } = setup();
+  const subscription = Promise.withResolvers<RunnerChangeListener>();
+  const settingsRead = mock(async () => createSettingsSnapshotFixture());
+  const c = createTestClientConnection({
+    host: createTestHostConnection({
+      subscribeRunnerChanges: async (listener) => {
+        subscription.resolve(listener);
+        return () => {};
+      },
+      client: { runnersList: async () => list, workspaceGetSettingsSnapshot: settingsRead },
+    }),
+  });
+  const { queryClient: client } = c;
+  const observers = [undefined, TEST_RUNNER_ID, second].map((runnerId) =>
+    new QueryObserver(client, settingsSnapshotQueryOptions(runnerId)).subscribe(() => {}),
+  );
+  const settled = async () => {
+    while (client.isFetching()) await Bun.sleep(0);
+  };
+  try {
+    await client.fetchQuery(runnersListQueryOptions());
+    const receive = await subscription.promise;
+    await settled();
+    settingsRead.mockClear();
+
+    const favorite = {
+      runnerId: second,
+      runtimeKind: "codex",
+      providerId: "openai",
+      modelId: "gpt-5",
+    } as const;
+    await receive({
+      channel: "openducktor://model-favorites-changed",
+      payload: { runnerId: second, favorites: [favorite] },
+    });
+    for (const runnerId of [undefined, TEST_RUNNER_ID, second])
+      expect(
+        client.getQueryData(settingsSnapshotQueryOptions(runnerId).queryKey)?.agentModelFavorites,
+      ).toEqual([favorite]);
+    expect(settingsRead).not.toHaveBeenCalled();
+
+    let { revision, runners } = list;
+    const publish = async (next: RunnersListResult["runners"], bindingsChanged = false) => {
+      runners = next;
+      await receive({
+        channel: "openducktor://runners-changed",
+        payload: { ...list, revision: ++revision, runners, bindingsChanged },
+      });
+      await settled();
+      const reads = settingsRead.mock.calls.length;
+      settingsRead.mockClear();
+      return reads;
+    };
+    const change = (row: Partial<RunnersListResult["runners"][number]>) =>
+      publish(runners.map((entry) => (entry.runnerId === second ? { ...entry, ...row } : entry)));
+    const instanceId = crypto.randomUUID();
+    expect(await change({ displayName: "Renamed" })).toBe(0);
+    expect(await change({ status: "recovering", instanceId })).toBe(0);
+    expect(await change({ status: "online" })).toBe(3);
+    expect(await publish(runners)).toBe(0);
+    expect(await publish(runners, true)).toBe(3);
+    expect(await change({ status: "offline", instanceId: null })).toBe(3);
+  } finally {
+    for (const stop of observers) stop();
+    await c.dispose();
+  }
 });

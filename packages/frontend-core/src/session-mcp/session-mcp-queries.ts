@@ -69,7 +69,6 @@ export const sessionMcpOptionsQueryOptions = ({
     queryKey: agentAssetQueryKeys.sessionMcpOptions(input),
     queryFn: ({ client }) => connectionHost(client).sessionMcpOptions(input),
     staleTime: SESSION_MCP_OPTIONS_STALE_TIME_MS,
-    placeholderData: keepPreviousData,
     retry: false,
   });
 };
@@ -160,7 +159,6 @@ export const useSessionMcpOptions = ({
             knownDirectory,
           ),
           staleTime: SESSION_MCP_CONNECTIONS_STALE_TIME_MS,
-          placeholderData: keepPreviousData,
           enabled: canQuery && loadConnections,
         }
       : {

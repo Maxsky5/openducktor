@@ -29,6 +29,7 @@ export const AgentChatMessageCard = memo(function AgentChatMessageCard({
   if (message.meta?.kind === "session_notice" && message.meta.reason === "runtime_handoff") {
     return (
       <RuntimeHandoffMarker
+        runnerId={sessionIdentity?.runnerId}
         direction={message.meta.direction}
         title={message.meta.title}
         contextNote={message.meta.contextNote}

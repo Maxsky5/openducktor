@@ -1,3 +1,4 @@
+import { createHostRuntimeStatusContextValue } from "@/test-utils/shared-test-fixtures";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { describe, expect, mock, test } from "bun:test";
@@ -24,9 +25,15 @@ import {
   type ModelPickerCatalogResource,
   type ModelPickerRuntime,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
-import { ModelPicker } from "./model-picker";
+import { FavoriteModelPicker } from "./favorite-model-picker";
+import { ModelPicker as RunnerModelPicker } from "./model-picker";
+import type { ModelPickerProps } from "./model-picker-types";
 
 setupTestingLibraryFakeTimers();
+
+const ModelPicker = (props: Omit<ModelPickerProps, "runnerId">) => (
+  <RunnerModelPicker runnerId={TEST_RUNNER_ID} {...props} />
+);
 
 const catalog = (runtimeKind: "opencode" | "codex"): AgentModelCatalog => ({
   runtime: runtimeKind === "opencode" ? OPENCODE_RUNTIME_DESCRIPTOR : CODEX_RUNTIME_DESCRIPTOR,
@@ -119,6 +126,44 @@ const defaultOptions = {
     onSelect: () => {},
   },
 };
+
+test("starring in runner settings keeps the runtime and search rows in place", () => {
+  const runtimes = makeLargeRuntimes(3);
+  const picker = (favorites: AgentModelFavorite[]) => (
+    <FavoriteModelPicker state={favoriteState({ favorites })} runtimes={runtimes} />
+  );
+  const view = render(picker([]));
+  try {
+    const order = () => screen.getAllByRole("option").map((row) => row.textContent);
+    const initial = order();
+    view.rerender(picker([{ ...savedValue, modelId: "model-2" }]));
+    expect(screen.getByRole("option", { name: "Remove Model 2 from favorites" })).toBeDefined();
+    expect(order()).toEqual(initial);
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "model" } });
+    expect(order()).toEqual(initial);
+  } finally {
+    view.unmount();
+  }
+});
+
+test("runner favorites show catalog names and keep a missing profile removable", () => {
+  const missing = { ...savedValue, runtimeProfileId: "retired", modelId: "retired-model" };
+  const state = favoriteState({ favorites: [savedValue, missing] });
+  const view = render(<FavoriteModelPicker state={state} runtimes={makeRuntimes()} />);
+  try {
+    expect(screen.getByText("GPT Five")).toBeDefined();
+    fireEvent.click(screen.getByRole("option", { name: "Remove retired-model from favorites" }));
+    expect(state.toggleFavorite).toHaveBeenCalledWith(missing, [missing]);
+    fireEvent.click(screen.getByRole("button", { name: "Codex runtime" }));
+    fireEvent.click(screen.getByRole("option", { name: "Add GPT 5 Codex to favorites" }));
+    expect(state.toggleFavorite).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimeKind: "codex", modelId: "gpt-5" }),
+      [],
+    );
+  } finally {
+    view.unmount();
+  }
+});
 
 describe("ModelPicker", () => {
   test.each([
@@ -463,7 +508,7 @@ describe("ModelPicker", () => {
     expect(trigger.getAttribute("aria-label")).toBe("Select model, OpenCode, Model 1");
   });
 
-  test("shows one loader for all runtimes whose catalogs are not loaded yet", async () => {
+  test("keeps search usable without loading notices before the first catalogs arrive", async () => {
     const loadingRuntimes: ModelPickerRuntime[] = [
       {
         descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
@@ -491,9 +536,8 @@ describe("ModelPicker", () => {
       fireEvent.click(screen.getByRole("button", { name: "Select model, Select a model" }));
     });
 
-    const statuses = screen.getAllByRole("status");
-    expect(statuses).toHaveLength(1);
-    expect(statuses[0]?.textContent).toBe("Loading models…");
+    expect(screen.queryByText(/Loading/i)).toBeNull();
+    expect(screen.getByPlaceholderText(/Search models/)).toBeTruthy();
   });
 
   test("removes a favorite that was saved as an alias", async () => {
@@ -2303,10 +2347,7 @@ describe("ModelPicker", () => {
   test("keeps the harness icon and profile badge when the selected profile is disabled", () => {
     render(
       <HostRuntimeStatusContext.Provider
-        value={{
-          snapshot: null,
-          statusByKind: {},
-          statusByProfileId: {},
+        value={createHostRuntimeStatusContextValue({
           profilesById: {
             opencode: {
               id: "opencode",
@@ -2325,17 +2366,7 @@ describe("ModelPicker", () => {
               status: null,
             },
           },
-          isCurrent: true,
-          readError: null,
-          streamError: null,
-          isLoading: false,
-          isRefreshing: false,
-          runtimeEvents: {
-            subscribeEvents: () => () => {},
-            getStreamHealth: () => ({ state: "live", error: null, epoch: 0 }),
-          },
-          refresh: async () => {},
-        }}
+        })}
       >
         <ModelPicker
           runtimes={makeRuntimes()}

@@ -55,7 +55,7 @@ test("a stale approval requires review of the new commands and can be declined",
     expect(
       await screen.findByRole("dialog", { name: "Do you trust this repository?" }),
     ).toBeDefined();
-    expect(screen.getByText(/commands can run on This computer/)).toBeDefined();
+    expect(screen.getByText(/Commands run on This computer/)).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Review settings and commands" }));
     expect(screen.getByText('MODE="reviewed"')).toBeDefined();

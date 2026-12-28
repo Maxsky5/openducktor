@@ -93,6 +93,7 @@ const renderBlock = ({
 }) =>
   render(
     <RepositoryDefaultModelBlock
+      runnerId={null}
       selectedRepoConfig={{ ...repoConfig, defaultModel }}
       availableRuntimeDefinitions={[descriptor]}
       catalogResources={[
@@ -275,6 +276,7 @@ describe("RepositoryDefaultModelBlock", () => {
       );
       return (
         <RepositoryDefaultModelBlock
+          runnerId={null}
           selectedRepoConfig={draft}
           availableRuntimeDefinitions={[CODEX_RUNTIME_DESCRIPTOR]}
           catalogResources={[

@@ -1,4 +1,5 @@
-import { TaskRunnerOwner } from "@/components/features/runners/runner-owner";
+import { hasTaskCardStatus } from "@openducktor/frontend-core/tasks/board/use-task-card-status";
+import { TaskCardStatus } from "./task-card-status";
 import { useRequiredTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import {
   taskHasSessionPage,
@@ -69,7 +70,7 @@ type CardProps = {
   onOpenDetails: (taskId: string) => void;
   /** The target that the task branch is merged into. The card then proposes Close Task. */
   mergedTarget?: string | undefined;
-  /** Why the pull request sync could not close the task. The card shows it and proposes Close Task. */
+  /** Why the pull request sync could not close the task. The card offers details and Close Task. */
   autoCloseFailure?: string | undefined;
 };
 
@@ -91,6 +92,7 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
   const cardActivityClassName = cardTone ? CARD_ACTIVITY_CLASSES[cardTone] : undefined;
   const isCompact = taskCardView === "compact";
 
+  const status = { task, taskSessions, autoCloseFailure };
   const focus = useCardFocus();
   return (
     <article
@@ -116,22 +118,17 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
         )}
       >
         {isCompact ? (
-          <CompactTaskIdentity task={task} onOpenDetails={onOpenDetails} />
+          <>
+            <CompactTaskIdentity task={task} onOpenDetails={onOpenDetails} />
+            <TaskStatus task={task} mergedTarget={mergedTarget} compact />
+          </>
         ) : (
-          <NormalTaskIdentity task={task} onOpenDetails={onOpenDetails} />
+          <>
+            <NormalTaskIdentity task={task} onOpenDetails={onOpenDetails} />
+            <TaskMeta task={task} mergedTarget={mergedTarget} />
+          </>
         )}
-        {isCompact ? (
-          <TaskStatus task={task} mergedTarget={mergedTarget} compact />
-        ) : (
-          <TaskMeta task={task} mergedTarget={mergedTarget} />
-        )}
-        <TaskRunnerOwner task={task} />
-        <SessionStatusNotes task={task} taskSessions={taskSessions} />
-        {autoCloseFailure ? (
-          <p role="status" className="mt-1 break-words text-xs text-warning-muted">
-            {autoCloseFailure}
-          </p>
-        ) : null}
+        {hasTaskCardStatus(status) ? <TaskCardStatus {...status} /> : null}
         <TaskActions
           task={task}
           taskSessions={taskSessions}
@@ -272,33 +269,6 @@ const sameTaskSessions = (
   }
   return true;
 };
-
-/** The sessions whose status cannot be read, with the reason. */
-function SessionStatusNotes({
-  taskSessions,
-  task,
-}: {
-  taskSessions: KanbanTaskSession[];
-  task: TaskCard;
-}): ReactElement {
-  return (
-    <>
-      {taskSessions.map((session) =>
-        session.statusUnavailableReason ? (
-          <p
-            key={agentSessionIdentityKey(session)}
-            role="status"
-            className="mt-1 break-words text-xs text-muted-foreground"
-          >
-            {workflowRoleLabel(task.taskWorkflow, session.role)}
-            {session.activityState === "error" ? " error" : ""}. Status unavailable:{" "}
-            {session.statusUnavailableReason}
-          </p>
-        ) : null,
-      )}
-    </>
-  );
-}
 
 function sameProps(previous: CardProps, next: CardProps): boolean {
   return (

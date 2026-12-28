@@ -20,7 +20,7 @@ import {
   createHostRuntimeStatusContextValue,
   createRuntimeCatalogFixture,
 } from "@/test-utils/shared-test-fixtures";
-import { useRuntimeCatalogBootstrap } from "./use-runtime-catalog-bootstrap";
+import { useRuntimeCatalogBootstrap } from "@openducktor/frontend-core/queries/use-runtime-catalog-bootstrap";
 import {
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckouts,
@@ -64,7 +64,7 @@ test.each(["catalog", "config"] as const)(
 test("loads only visited workspaces and shows cached data during a stale return read", async () => {
   const client = createClientQueryClient();
   const runtimeStatus = createHostRuntimeStatusContextValue();
-  const availableRuntimeDefinitions = [OPENCODE_RUNTIME_DESCRIPTOR];
+  const runtimeDefinitions = [OPENCODE_RUNTIME_DESCRIPTOR];
   const catalog = createRuntimeCatalogFixture({
     models: { models: [], defaultModelsByProvider: {} },
     slashCommands: { commands: [] },
@@ -82,13 +82,14 @@ test("loads only visited workspaces and shows cached data during a stale return 
     ({ workspaceId }: { workspaceId: string }) => {
       const repoPath = `/${workspaceId}`;
       useRuntimeCatalogBootstrap({
+        workspaces: [],
         activeWorkspace: {
           workspaceId,
           workspaceName: workspaceId,
           checkouts: testWorkspaceRecordCheckouts(repoPath),
         },
-        runtimeStatus,
-        availableRuntimeDefinitions,
+        statusForRunner: runtimeStatus.forRunner,
+        runtimeDefinitions,
         loadRepoRuntimeCatalog,
       });
       return {

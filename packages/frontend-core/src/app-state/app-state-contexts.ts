@@ -1,4 +1,7 @@
-import { HostRuntimeStatusContext } from "../sessions/session-contexts";
+import {
+  HostRuntimeStatusContext,
+  useOptionalHostRuntimeStatus,
+} from "../sessions/session-contexts";
 
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type {
@@ -112,7 +115,7 @@ export const useRuntimeAvailabilityContext = (
 ): RuntimeAvailabilityContextValue => {
   const base = useRuntimeDefinitionsContext();
   const status = use(HostRuntimeStatusContext);
-  const target = runnerId ? status?.forRunner?.(runnerId) : undefined;
+  const target = runnerId ? status?.forRunner(runnerId) : undefined;
   const runtimeContext = useMemo(() => {
     if (!target) return base;
     const profiles = Object.values(target.profilesById ?? {}).filter((profile) => !profile.removed);
@@ -148,6 +151,21 @@ export const useRuntimeAvailabilityContext = (
       loadRepoRuntimeFileSearch: runtimeContext.loadRepoRuntimeFileSearch,
     }),
     [runtimeContext],
+  );
+};
+
+/**
+ * True until the first runtime reads of a runner end, so an empty runtime list has no meaning yet.
+ * False outside the providers and after a failed read.
+ */
+export const useAreRuntimesPending = (runnerId: string | null | undefined): boolean => {
+  const definitions = use(RuntimeDefinitionsContext);
+  const status = useOptionalHostRuntimeStatus(runnerId);
+  if (!definitions) return false;
+  return (
+    definitions.isLoadingRuntimeDefinitions ||
+    (status?.isLoading ?? false) ||
+    (!runnerId && definitions.isLoadingRuntimeSettings)
   );
 };
 

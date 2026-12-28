@@ -142,18 +142,13 @@ export function validateWorkspaceSessionDraft(
     ? (repoConfig.errorMessage ?? "Could not load workspace settings.")
     : null;
 
-  let runtimeError: string | null = runtimeSelectionError;
-  if (!runtimeError) {
-    if (!effectiveSelection?.runtimeKind) {
-      runtimeError =
-        repoConfig.isPending || isModelCatalogLoading
-          ? null
-          : "Select a runtime and model before sending.";
-    } else if (!isModelCatalogLoading && !selectedModelAvailable) {
-      runtimeError =
-        "The selected model is no longer available for this runtime. Choose another model.";
-    }
-  }
+  const missingSelection =
+    !effectiveSelection?.runtimeKind && !repoConfig.isPending && !isModelCatalogLoading;
+  const runtimeError =
+    runtimeSelectionError ??
+    (effectiveSelection?.runtimeKind && !isModelCatalogLoading && !selectedModelAvailable
+      ? "The selected model is no longer available for this runtime. Choose another model."
+      : null);
 
   let roleError: string | null = null;
   const selectedRoleId = options.customAgentRoleId;
@@ -281,6 +276,7 @@ export function validateWorkspaceSessionDraft(
     composerError ??
     repoConfigError ??
     runtimeError ??
+    (missingSelection ? "Select a runtime and model before sending." : null) ??
     roleError ??
     targetBranchError ??
     worktreeBranchErr ??

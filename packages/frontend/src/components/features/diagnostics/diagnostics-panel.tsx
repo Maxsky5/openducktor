@@ -1,6 +1,6 @@
 import { afterModalDialogs } from "@/components/ui/open-dialogs";
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
-import { RunnerPicker } from "@/components/features/runners/runner-picker";
+import { RunnerTabs, RunnerStatus } from "@/components/features/runners/runner-picker";
 import { ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 import { RefreshCcw, ShieldCheck } from "lucide-react";
 import {
@@ -123,7 +123,9 @@ export function DiagnosticsPanelProvider({ children }: PropsWithChildren): React
           </SheetHeader>
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
             {runner.options.length > 1 ? (
-              <RunnerPicker choice={runner} showReason={false} className="mb-5" />
+              <RunnerTabs choice={runner} className="mb-5" />
+            ) : runner.showRunner && runner.runner ? (
+              <RunnerStatus runner={runner.runner} expanded className="mb-5" />
             ) : null}
             <DiagnosticsPanelSections model={model} />
           </div>

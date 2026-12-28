@@ -43,10 +43,11 @@ import { createHostRuntimeCatalogOperations } from "@openducktor/frontend-core/r
 import { workspaceSessionWorkingDirectory } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { useRuntimeModelCatalogQuery } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import { workspaceSessionRoleKindLabel } from "@openducktor/frontend-core/workspace-sessions/workspace-session-role-label";
-import type {
-  SessionNavigationEntry,
-  SessionNavigationSnooze,
-  SessionNavigationWorkspace,
+import {
+  sessionEntryRunnerId,
+  type SessionNavigationEntry,
+  type SessionNavigationSnooze,
+  type SessionNavigationWorkspace,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { useWorkspaceActivityProjection } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
 import { sessionEntryTimeText } from "@openducktor/frontend-core/sessions/navigation/session-navigation-entry-labels";
@@ -193,6 +194,7 @@ function SessionPreviewHeader({
   const workspaceSession = entry.context.kind === "workspace" ? entry.context.session : null;
   const workspaceDraft = entry.context.kind === "workspace_draft" ? entry.context : null;
   const sessionRole = workspaceSession?.roleSnapshot;
+  const runnerId = sessionEntryRunnerId(entry);
   return (
     <header className="space-y-3 p-4 pb-3">
       <div className="flex items-start gap-3">
@@ -216,7 +218,9 @@ function SessionPreviewHeader({
               <span className="min-w-0 break-words">{sessionRole.name}</span>
             </div>
           ) : null}
-          {workspaceSession ? <RunnerOwner runnerId={workspaceSession.runnerId} /> : null}
+          {runnerId ? (
+            <RunnerOwner runnerId={runnerId} pending={!!task?.pendingRunnerId} expanded />
+          ) : null}
           {workspaceSession ? (
             <SessionPreviewWorkingDirectory
               workspace={entry.workspace}

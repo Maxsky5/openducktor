@@ -10,7 +10,7 @@ export type WorkspaceScopeTarget = Pick<
 /** The repository folder of the target that a scope choice shows under its label. */
 export const workspaceScopeDetail = (workspace: WorkspaceScopeTarget | null): string => {
   if (workspace === null) return "No workspace selected";
-  return workspaceCheckoutDetail(workspace) ?? "No checkout available";
+  return workspaceCheckoutDetail(workspace) ?? "No repository folder";
 };
 
 /** A palette action that first asks for its workspaces. */

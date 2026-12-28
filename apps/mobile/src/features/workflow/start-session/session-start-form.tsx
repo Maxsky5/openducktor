@@ -11,7 +11,6 @@ import {
   type SessionStartModalModel,
 } from "@openducktor/frontend-core/sessions/start/session-start-modal-model";
 import {
-  sessionStartModelPlaceholder,
   sessionStartModelReadOnlyReason,
   sessionStartRuntimeProfileHelperText,
   sessionStartTargetBranchPlaceholder,
@@ -175,16 +174,6 @@ function LoadingLine({ label }: { label: string }): ReactElement {
     </View>
   );
 }
-
-/** The loading line of the model field while the runtimes or their settings load. */
-const modelLoadingLabel = (model: SessionStartModalModel): string | null => {
-  if (model.runtimeDefinitionsError) return null;
-  if (model.isRuntimeDefinitionsLoading) return "Loading agent runtimes…";
-  if (!model.hasRuntimeSettingsSnapshot && model.isRuntimeSettingsLoading) {
-    return "Loading runtime settings…";
-  }
-  return null;
-};
 
 /**
  * The session start, as the desktop start dialog on a phone: the description, the session mode,
@@ -351,7 +340,16 @@ function StartModelFields({
   });
   return (
     <>
-      <RuntimeModelField model={model} reuse={availability.isReuseMode} busy={busy} />
+      <ModelField
+        runnerId={model.runnerChoice?.runnerId ?? null}
+        runtimes={model.modelPickerRuntimes}
+        favorites={model.favoriteState.favorites}
+        selection={model.selectedModelSelection}
+        placeholder="Select a model"
+        disabled={busy}
+        readOnlyReason={availability.isReuseMode ? sessionStartModelReadOnlyReason(busy) : null}
+        onChoose={model.onSelectModelPair}
+      />
       <EffortField
         effort={{
           options: model.variantOptions,
@@ -539,39 +537,6 @@ function TargetBranchField({
         onClose={() => setOpen(false)}
       />
     </FormField>
-  );
-}
-
-/** The runtime and model field, or its loading line while the runtimes or their settings load. */
-function RuntimeModelField({
-  model,
-  reuse,
-  busy,
-}: {
-  model: SessionStartModalModel;
-  /** A reused session keeps its model. */
-  reuse: boolean;
-  busy: boolean;
-}): ReactElement {
-  const loading = modelLoadingLabel(model);
-  if (loading) {
-    return (
-      <FormField label="Runtime and model">
-        <LoadingLine label={loading} />
-      </FormField>
-    );
-  }
-  return (
-    <ModelField
-      runnerId={model.runnerChoice?.runnerId ?? null}
-      runtimes={model.modelPickerRuntimes}
-      favorites={model.favoriteState.favorites}
-      selection={model.selectedModelSelection}
-      placeholder={sessionStartModelPlaceholder(model.isSelectionCatalogLoading)}
-      disabled={busy}
-      readOnlyReason={reuse ? sessionStartModelReadOnlyReason(busy) : null}
-      onChoose={model.onSelectModelPair}
-    />
   );
 }
 

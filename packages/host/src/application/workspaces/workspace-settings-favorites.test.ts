@@ -169,6 +169,21 @@ describe("workspace settings agent model favorites", () => {
     );
   });
 
+  test("a prepared settings save preserves a star added before it commits", async () => {
+    await withFavoritesFixture(baseProfiles, async ({ service, reload }) => {
+      const prepared = await Effect.runPromise(
+        service.prepareSettingsSnapshot({ global: { chat: { showThinkingMessages: true } } }),
+      );
+      await Effect.runPromise(reload().updateAgentModelFavorites({ target, favorite: true }));
+      await Effect.runPromise(service.saveSettingsSnapshotWith(prepared, (write) => write));
+
+      expect(await Effect.runPromise(reload().getSettingsSnapshot())).toMatchObject({
+        chat: { showThinkingMessages: true },
+        agentModelFavorites: [target],
+      });
+    });
+  });
+
   test("two writers merge the latest saved preferences without erasing a concurrent star", async () => {
     await withFavoritesFixture(baseProfiles, async ({ service, reload }) => {
       const work = { ...target, runtimeProfileId: codexWorkProfile.id };

@@ -36,6 +36,7 @@ export type SideChatRow = {
   identity: AgentSessionIdentity;
   links: readonly HandoffLink[] | undefined;
   title: string;
+  runnerId: AgentSessionIdentity["runnerId"];
   runtimeKind: RuntimeKind;
   runtimeProfileId?: RuntimeProfileId | undefined;
   pendingCount: number;
@@ -206,6 +207,7 @@ export function sideChatRow(
     identity,
     links,
     title: sideChatTitle(sideChat),
+    runnerId: identity.runnerId,
     runtimeKind: identity.runtimeKind,
     runtimeProfileId: record.runtimeProfileId,
     pendingCount,

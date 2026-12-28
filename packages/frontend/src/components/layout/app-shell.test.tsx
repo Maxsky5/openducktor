@@ -963,6 +963,8 @@ describe("AppShell", () => {
 
     await waitFor(() => expect(screen.getByRole("link", { name: "Workflows" })).toBeTruthy());
     expect(screen.getByRole("link", { name: "Usage" })).toBeTruthy();
+    expect(screen.queryByText("This computer")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Workspace runner" })).toBeNull();
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Hide sidebar" })));
 

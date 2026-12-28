@@ -22,6 +22,7 @@ function FolderPickerDirectoryBrowser({
   status,
   onFilterTextChange,
   onLoadDirectory,
+  onGoHome,
   onSelectFile,
 }: {
   requestedPath: string | undefined;
@@ -36,12 +37,12 @@ function FolderPickerDirectoryBrowser({
     isRefreshing: boolean;
   };
   onFilterTextChange: (value: string) => void;
-  onLoadDirectory: (path?: string | null) => void;
+  onLoadDirectory: (path: string) => void;
+  onGoHome: (() => void) | undefined;
   onSelectFile: (path: string) => void;
 }): ReactElement {
   const { isSubmitting, isInitialLoad, isRefreshing } = status;
   const parentPath = listing?.parentPath ?? null;
-  const homePath = listing?.homePath ?? null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
@@ -71,7 +72,8 @@ function FolderPickerDirectoryBrowser({
           aria-disabled={isSubmitting || !parentPath}
           title="Parent"
           disabled={isSubmitting}
-          onClick={() => onLoadDirectory(parentPath)}
+          className="aria-disabled:opacity-50"
+          onClick={parentPath ? () => onLoadDirectory(parentPath) : undefined}
         >
           <ChevronUp className="size-4" />
         </Button>
@@ -80,10 +82,11 @@ function FolderPickerDirectoryBrowser({
           variant="outline"
           size="icon"
           aria-label="Go to home folder"
-          aria-disabled={isSubmitting || !homePath}
+          aria-disabled={isSubmitting || !onGoHome}
           title="Home"
           disabled={isSubmitting}
-          onClick={() => onLoadDirectory(homePath)}
+          className="aria-disabled:opacity-50"
+          onClick={onGoHome}
         >
           <Home className="size-4" />
         </Button>
@@ -193,7 +196,6 @@ export function FolderPickerContent({
     isInitialLoad,
     isRefreshing,
     isSubmitting,
-    selectionMode,
     loadManualPath,
     loadDirectory,
     changeManualPath,
@@ -211,7 +213,7 @@ export function FolderPickerContent({
           <Input
             id="folder-picker-manual-path"
             value={manualPath}
-            placeholder={selectionMode === "file" ? "/path/to/folder" : "/path/to/your/repo"}
+            placeholder="Full folder path"
             className="font-mono"
             disabled={isSubmitting}
             onChange={(event) => changeManualPath(event.currentTarget.value)}
@@ -236,6 +238,7 @@ export function FolderPickerContent({
         status={{ isSubmitting, isInitialLoad, isRefreshing }}
         onFilterTextChange={changeFilterText}
         onLoadDirectory={loadDirectory}
+        onGoHome={controller.goHome}
         onSelectFile={selectFile}
       />
 
@@ -252,7 +255,7 @@ export function FolderPickerContent({
 
         {activeError ? (
           <div
-            className="rounded-md border border-destructive-border bg-destructive-surface px-3 py-2 text-sm text-destructive-muted"
+            className="rounded-md border border-destructive-border bg-destructive-surface px-3 py-2 text-sm wrap-anywhere text-destructive-muted"
             role="alert"
           >
             {activeError}

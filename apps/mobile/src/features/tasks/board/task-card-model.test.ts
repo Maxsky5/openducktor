@@ -66,7 +66,7 @@ describe("buildTaskCardModel", () => {
     expect(model.menu).toEqual([]);
   });
 
-  test("proposes Close Task and reads the reason when the pull request sync could not close it", () => {
+  test("proposes Close Task and announces the failure when the pull request sync could not close it", () => {
     const reason = "Pull request merged, but the task did not close. Archive the chat first.";
     const model = buildTaskCardModel({
       task: task({ status: "human_review", availableActions: ["human_approve"] }),
@@ -79,7 +79,8 @@ describe("buildTaskCardModel", () => {
     expect(model.primary?.action).toEqual({ kind: "core", action: CLOSE_TASK_ACTION });
     expect(model.primary).toMatchObject({ label: "Close Task", icon: "circle-check-big" });
     expect(model.menu.map((item) => item.id)).toEqual(["human_approve"]);
-    expect(model.accessibilityLabel).toContain(reason);
+    expect(model.accessibilityLabel).toContain("Automatic close failed");
+    expect(model.accessibilityLabel).not.toContain(reason);
   });
 
   test("names the running session on the primary control", () => {

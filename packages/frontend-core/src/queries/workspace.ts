@@ -1,5 +1,6 @@
 import {
   type AgentModelDefault,
+  type AgentModelFavorite,
   type ChatSettings,
   chatSettingsSchema,
   type EffectiveRepoConfig,
@@ -122,8 +123,7 @@ export const workspaceCatalogQueryOptions = () =>
 
 export const loadSettingsSnapshotFromQuery = (
   queryClient: QueryClient,
-  runnerId?: string | null,
-): Promise<SettingsSnapshot> => queryClient.ensureQueryData(settingsSnapshotQueryOptions(runnerId));
+): Promise<SettingsSnapshot> => queryClient.ensureQueryData(settingsSnapshotQueryOptions());
 
 export const loadRepoConfigFromQuery = (
   queryClient: QueryClient,
@@ -167,6 +167,19 @@ export const writeWorkspaceCatalogToQuery = (
   );
   queryClient.setQueryData<WorkspaceCatalog>(workspaceQueryKeys.catalog(), catalog);
   queryClient.setQueryData<WorkspaceRecord[]>(workspaceQueryKeys.list(), catalog.openWorkspaces);
+};
+
+/** The favorites are the same in the settings snapshot of every runner. */
+export const writeAgentModelFavoritesToQueries = (
+  queryClient: QueryClient,
+  agentModelFavorites: AgentModelFavorite[],
+): Promise<void> => {
+  const queryKey = workspaceQueryKeys.settingsSnapshot();
+  queryClient.setQueriesData<SettingsSnapshot>({ queryKey }, (current) =>
+    current ? { ...current, agentModelFavorites } : current,
+  );
+  // A read that already runs can return the previous favorites.
+  return queryClient.invalidateQueries({ queryKey, fetchStatus: "fetching" });
 };
 
 export const invalidateWorkspaceSettingsSnapshot = async (

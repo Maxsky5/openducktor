@@ -1,4 +1,5 @@
-import { TaskRunnerLabel } from "@/features/runners/runner-field";
+import { hasTaskCardStatus } from "@openducktor/frontend-core/tasks/board/use-task-card-status";
+import { TaskCardStatus } from "./task-card-status";
 import { taskIssueType } from "@openducktor/workflows";
 import type { AgentSessionRecord, WorkspaceRef } from "@openducktor/contracts";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
@@ -65,7 +66,7 @@ export type TaskCardProps = TaskCardHandlers & {
   taskActivityState: KanbanTaskActivityState;
   /** The target that the task branch is merged into. The card then proposes Close Task. */
   mergedTarget: string | undefined;
-  /** Why the pull request sync could not close the task. The card shows it and proposes Close Task. */
+  /** Why the pull request sync could not close the task. The card offers details and Close Task. */
   autoCloseFailure: string | undefined;
   /** True when the card shows in the detail area next to the board. */
   selected: boolean;
@@ -188,6 +189,7 @@ export const TaskCard = memo(function TaskCard({
     [copyTaskId, model, onAction, task],
   );
 
+  const status = { task, taskSessions, autoCloseFailure };
   const { primary, liveSession } = model;
   const primaryShowsSession = primary !== null && primary.activeSession !== null;
   return (
@@ -216,7 +218,6 @@ export const TaskCard = memo(function TaskCard({
             {model.title}
           </Text>
         </View>
-        <TaskRunnerLabel task={task} />
         <TaskStatusChips
           task={task}
           reviewRejected={model.reviewRejected}
@@ -240,18 +241,8 @@ export const TaskCard = memo(function TaskCard({
             ) : null}
           </View>
         ) : null}
+        {hasTaskCardStatus(status) ? <TaskCardStatus {...status} /> : null}
         {liveSession && !primaryShowsSession ? <LiveSessionChip session={liveSession} /> : null}
-        {autoCloseFailure ? (
-          <View
-            pointerEvents="none"
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-          >
-            <Text variant="footnote" style={styles.autoCloseFailure}>
-              {autoCloseFailure}
-            </Text>
-          </View>
-        ) : null}
         <TaskCardFooter
           task={task}
           model={model}
@@ -360,6 +351,7 @@ const sameSessions = (left: KanbanTaskSession[], right: KanbanTaskSession[]): bo
         agentSessionIdentityKey(session) === agentSessionIdentityKey(other) &&
         session.role === other.role &&
         session.activityState === other.activityState &&
+        session.statusUnavailableReason === other.statusUnavailableReason &&
         session.waitingOnBackground === other.waitingOnBackground &&
         session.startedAt === other.startedAt
       );
@@ -428,7 +420,6 @@ const styles = StyleSheet.create((theme) => ({
         boxShadow: theme.shadows.card,
       },
   idleFrame: { borderColor: theme.desktop.boardCardBorder },
-  autoCloseFailure: { color: theme.desktop.warningMuted },
   // `.kanban-active-session-card`: the running card edge and glow under the running ray.
   runningFrame: {
     borderColor: theme.desktop.runningCardBorder,

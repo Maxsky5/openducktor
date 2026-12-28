@@ -49,7 +49,7 @@ export function useWorkspaceRepositorySettings(args: {
   const repoConfig = repoConfigQuery.data;
   const loadRepoSettings = useCallback(async (): Promise<RepoSettingsInput> => {
     if (activeWorkspaceId === null || !runnerId)
-      throw new Error("Select a runner with a checkout before loading repository settings.");
+      throw new Error("Choose a computer with this repository to load its settings.");
     const config = await queryClient.fetchQuery({
       ...repoConfigQueryOptions(activeWorkspaceId, runnerId),
       staleTime: 0,

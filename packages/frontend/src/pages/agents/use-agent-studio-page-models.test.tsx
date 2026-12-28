@@ -242,7 +242,6 @@ const createHookArgs = (overrides: HookArgsOverrides = {}): HookArgs => {
   const modelSelection: HookArgs["modelSelection"] = {
     selectedModelSelection: null,
     speed: null,
-    isSelectionCatalogLoading: false,
     supportsAttachments: true,
     supportsSlashCommands: true,
     supportsFileSearch: true,
@@ -268,6 +267,7 @@ const createHookArgs = (overrides: HookArgsOverrides = {}): HookArgs => {
     searchFiles: async () => [],
     agentOptions: [{ value: "spec", label: "Spec" }],
     modelPicker: {
+      runnerId: null,
       runtimes: [],
       value: null,
       selectionPolicy: { kind: "editable" as const },

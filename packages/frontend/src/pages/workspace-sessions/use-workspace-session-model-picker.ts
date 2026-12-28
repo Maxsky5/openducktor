@@ -50,6 +50,7 @@ function useModelPickerProps({
   });
   return useMemo(
     () => ({
+      runnerId,
       runtimes,
       value: buildModelPickerValue(selection, sessionRuntimeProfileId),
       selectionPolicy: buildModelPickerSelectionPolicy(sessionRuntimeKind, sessionRuntimeProfileId),
@@ -58,6 +59,7 @@ function useModelPickerProps({
       onOpenChange,
     }),
     [
+      runnerId,
       runtimes,
       selection,
       sessionRuntimeKind,
@@ -121,7 +123,6 @@ export function useWorkspaceSessionModelPicker(workspaceId: string, session: Ses
     sessionRuntimeKind,
     sessionRuntimeProfileId,
     supportsProfiles,
-    isLoading,
   } = projected;
   const actions = useModelSelectionActions({
     loadedSessionIdentity: session.identity,
@@ -179,7 +180,6 @@ export function useWorkspaceSessionModelPicker(workspaceId: string, session: Ses
     supportsProfiles,
     ...options,
     ...actions,
-    isLoading,
     modelPicker,
     speed,
     onCatalogSelectorOpen,

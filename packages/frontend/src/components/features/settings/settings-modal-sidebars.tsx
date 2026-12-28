@@ -1,17 +1,19 @@
+import type { RunnerSummary } from "@openducktor/contracts";
+import { runnerAvailabilitySummary } from "@openducktor/frontend-core/connection/runner-selection";
+import { RunnerIcon } from "@/components/features/runners/runner-owner";
 import { plural } from "@openducktor/frontend-core/lib/plural";
-import type { ReactElement } from "react";
-import {
-  WorkspacePicker,
-  type WorkspacePickerWorkspace,
-} from "@/components/features/workspace-picker/workspace-picker";
+import type { ReactElement, ReactNode } from "react";
+import { WorkspacePicker } from "@/components/features/workspace-picker/workspace-picker";
+import type { WorkspacePickerWorkspace } from "@/components/features/workspace-picker/workspace-picker";
+import { WorkspaceTile } from "@/components/layout/workspace-tile";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import type { RepositorySectionId, SettingsSectionId } from "./settings-modal-constants";
 import { REPOSITORY_SECTIONS, SETTINGS_SECTIONS } from "./settings-modal-constants";
 import { useShellPlatform } from "@/lib/shell-platform";
 import { SettingsPicker } from "./settings-picker";
 
 type SettingsSidebarProps = {
+  runners?: readonly RunnerSummary[] | undefined;
   section: SettingsSectionId;
   disabled: boolean;
   errorCountById: Partial<Record<SettingsSectionId, number>>;
@@ -43,12 +45,14 @@ export function SettingsSectionPicker(props: SettingsSidebarProps): ReactElement
 }
 
 export function SettingsSidebar({
+  runners,
   section,
   disabled,
   errorCountById,
   onChange,
 }: SettingsSidebarProps): ReactElement {
   const sections = useSettingsSections();
+  const availability = runnerAvailabilitySummary(runners ?? []);
   return (
     <aside
       aria-label="Settings sections"
@@ -74,8 +78,15 @@ export function SettingsSidebar({
           >
             <span className="inline-flex min-w-0 items-center gap-2">
               {/* The error dot sits on the icon, so it does not take the width of the label. */}
-              <span className="relative shrink-0">
-                <Icon className="size-4" />
+              <span
+                className="relative inline-flex shrink-0"
+                title={entry.id === "runners" ? availability?.label : undefined}
+              >
+                {entry.id === "runners" ? (
+                  <RunnerIcon status={availability?.indicator} className="size-4" />
+                ) : (
+                  <Icon className="size-4" />
+                )}
                 {sectionErrorCount > 0 ? (
                   <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-destructive">
                     <span className="sr-only">{plural(sectionErrorCount, "error")}</span>
@@ -92,6 +103,7 @@ export function SettingsSidebar({
 }
 
 type RepositorySidebarProps = {
+  fileSource: ReactNode;
   workspaces: WorkspacePickerWorkspace[];
   selectedWorkspaceId: string | null;
   selectedRepositorySection: RepositorySectionId;
@@ -103,6 +115,7 @@ type RepositorySidebarProps = {
 };
 
 export function RepositorySidebar({
+  fileSource,
   workspaces,
   selectedWorkspaceId,
   selectedRepositorySection,
@@ -112,6 +125,10 @@ export function RepositorySidebar({
   onSelectWorkspaceId,
   onSelectSection,
 }: RepositorySidebarProps): ReactElement {
+  const onlyWorkspace =
+    workspaces.length === 1 && workspaces[0]?.workspaceId === selectedWorkspaceId
+      ? workspaces[0]
+      : null;
   const repoErrorCountByWorkspaceId: Record<string, number> = {};
   for (const workspace of workspaces) {
     const errorCount = repoPromptErrorCountByWorkspaceId[workspace.workspaceId] ?? 0;
@@ -129,32 +146,32 @@ export function RepositorySidebar({
   }));
 
   return (
-    <aside className="flex min-h-0 gap-2 border-b border-border bg-pane p-2 max-lg:items-center lg:flex-col lg:gap-3 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-3">
-      <div className="min-w-0 max-lg:flex-1">
-        <Label className="mb-1 text-xs text-muted-foreground max-lg:sr-only">Repository</Label>
+    <aside className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto border-b border-border bg-pane p-3 lg:border-b-0 lg:border-r">
+      {onlyWorkspace ? (
+        <div className="flex h-9 min-w-0 shrink-0 items-center gap-2 px-2 text-sm font-medium">
+          <WorkspaceTile workspace={onlyWorkspace} size="xs" className="shadow-none" />
+          <span className="truncate" title={onlyWorkspace.workspaceName}>
+            <span className="sr-only">Repository </span>
+            {onlyWorkspace.workspaceName}
+          </span>
+        </div>
+      ) : (
         <WorkspacePicker
           workspaces={workspaces}
           value={selectedWorkspaceId}
           label="Repository"
           placeholder={workspaces.length > 0 ? "Select repository" : "No repository configured"}
-          variant="field"
-          className="max-[25rem]:gap-1 max-[25rem]:px-2 max-[25rem]:text-xs"
+          variant="inline"
+          className="h-9 w-full shrink-0 justify-between px-2 text-sm font-medium"
           disabled={disabled || workspaces.length === 0}
           errorCountByWorkspaceId={repoErrorCountByWorkspaceId}
           onValueChange={onSelectWorkspaceId}
         />
-      </div>
-
-      <div className="min-w-0 flex-1 lg:hidden">
-        <SettingsPicker
-          label="Repository section"
-          items={sections}
-          value={selectedRepositorySection}
-          disabled={disabled}
-          onChange={onSelectSection}
-        />
-      </div>
-      <div className="hidden flex-col gap-1 lg:flex">
+      )}
+      <nav
+        aria-label="Repository sections"
+        className="flex min-w-0 flex-wrap gap-1 border-t border-border pt-3 lg:flex-col lg:flex-nowrap"
+      >
         {sections.map((entry) => {
           return (
             <Button
@@ -162,7 +179,7 @@ export function RepositorySidebar({
               type="button"
               variant={selectedRepositorySection === entry.id ? "accent" : "ghost"}
               aria-current={selectedRepositorySection === entry.id ? "page" : undefined}
-              className="shrink-0 justify-between lg:w-full"
+              className="h-8 shrink-0 justify-between px-2 text-xs lg:h-9 lg:w-full lg:px-3 lg:text-sm"
               disabled={disabled}
               onClick={() => onSelectSection(entry.id)}
               title={entry.errorTitle ? `${entry.errorTitle} in ${entry.label}` : undefined}
@@ -176,7 +193,8 @@ export function RepositorySidebar({
             </Button>
           );
         })}
-      </div>
+      </nav>
+      {fileSource}
     </aside>
   );
 }

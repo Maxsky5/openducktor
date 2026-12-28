@@ -106,18 +106,10 @@
     .sd-page:not([data-draft]) :is(.sd-heading, .sd-options) {
       display: none;
     }
-    /* The heading: mb-6 flex-col items-center gap-1.5 px-4 text-center. Its row is text-xl
-       font-semibold tracking-tight with gap-x-1.5 gap-y-1. */
     .sd-heading {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: calc(6 * var(--u));
       margin-bottom: calc(24 * var(--u));
       padding: 0 calc(16 * var(--u));
       text-align: center;
-    }
-    .sd-heading-row {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -129,7 +121,7 @@
       letter-spacing: -0.025em;
       line-height: calc(28 * var(--u));
     }
-    .sd-heading-row > h2 {
+    .sd-heading > h2 {
       font: inherit;
     }
     .sd-in {
@@ -157,11 +149,6 @@
       width: calc(14 * var(--u));
       height: calc(14 * var(--u));
       color: var(--muted-foreground);
-    }
-    .sd-heading > p {
-      color: var(--muted-foreground);
-      font-size: calc(14 * var(--u));
-      line-height: calc(20 * var(--u));
     }
     /* The options bar: -mt-1.5 px-4, with one h-8 row in justify-between gap-2 and text-xs. */
     .sd-options {

@@ -49,7 +49,7 @@ export type ProcessesActions = {
   /** Turns the floating window back into the flyout of the rail. */
   attach(): void;
   runnerId: string;
-  runnerName: string;
+  runnerName: string | null;
   openUrl: ((url: string) => void) | null;
 };
 
@@ -114,13 +114,12 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
   const choice = useRunnerSelection(activeWorkspace);
   const supported = useHostCapability(REMOTE_PROCESSES_CAPABILITY);
   const runner = supported && activeWorkspace && choice.ready ? choice.runner : null;
-  const available = !!runner;
   const runnerId = runner?.runnerId;
   const canOpen = !!localHost && runner?.kind === "embedded";
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"flyout" | "floating">("flyout");
   const [floatingRect, setFloatingRect] = useState(defaultFloatingRect);
-  const view: ProcessesView = available && open ? mode : "closed";
+  const view: ProcessesView = runner && open ? mode : "closed";
   const focus = useMemo(
     () =>
       studioTaskId && activeWorkspaceId
@@ -133,9 +132,9 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
     setOpen(false);
   }, []);
   const toggleProcesses = useCallback(() => {
-    if (!available) return;
+    if (!runnerId) return;
     setOpen((current) => !current);
-  }, [available]);
+  }, [runnerId]);
   const detach = useCallback((rect: FloatingWindowRect) => {
     setFloatingRect(rect);
     setMode("floating");
@@ -165,7 +164,7 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
       runner
         ? {
             runnerId: runner.runnerId,
-            runnerName: runner.displayName,
+            runnerName: choice.showRunner ? runner.displayName : null,
             activeWorkspaceId,
             toggleProcesses,
             closeProcesses,
@@ -174,7 +173,17 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
             openUrl: canOpen ? openUrl : null,
           }
         : null,
-    [runner, canOpen, activeWorkspaceId, toggleProcesses, closeProcesses, detach, attach, openUrl],
+    [
+      runner,
+      choice.showRunner,
+      canOpen,
+      activeWorkspaceId,
+      toggleProcesses,
+      closeProcesses,
+      detach,
+      attach,
+      openUrl,
+    ],
   );
   const viewState = useMemo(() => ({ view, focus }), [view, focus]);
   const placement = useMemo(

@@ -33,7 +33,7 @@ const RuntimeRailButton = ({
   const fullLabel = runtimeDisplayLabel(runtime);
   const shortLabel = runtime.profileLabel ?? runtime.descriptor.label;
   return (
-    <Tooltip>
+    <Tooltip disableHoverableContent>
       <TooltipTrigger asChild>
         <Button
           type="button"
@@ -61,7 +61,7 @@ const RuntimeRailButton = ({
           {disabledReason}
         </span>
       ) : null}
-      <TooltipContent side="right">
+      <TooltipContent side="left">
         {disabledReason ? `${fullLabel}: ${disabledReason}` : fullLabel}
       </TooltipContent>
     </Tooltip>
@@ -89,7 +89,7 @@ export function ModelPickerRail({
         showLabels ? "items-stretch" : "items-center",
       )}
     >
-      <Tooltip>
+      <Tooltip disableHoverableContent>
         <TooltipTrigger asChild>
           <Button
             type="button"
@@ -117,7 +117,7 @@ export function ModelPickerRail({
             {speedOnlyReason}
           </span>
         ) : null}
-        <TooltipContent side="right">
+        <TooltipContent side="top" sideOffset={4}>
           {speedOnlyReason ? `Favorites: ${speedOnlyReason}` : "Favorites"}
         </TooltipContent>
       </Tooltip>

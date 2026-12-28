@@ -95,7 +95,6 @@ type AgentStudioPageModelsModelSelectionContext = Pick<
   | "selectedModelSelection"
   | "speed"
   | "selectedModelDescriptor"
-  | "isSelectionCatalogLoading"
   | "supportsProfiles"
   | "supportsAttachments"
   | "supportsSlashCommands"
@@ -421,7 +420,6 @@ export function useAgentStudioOrchestrationController({
       selectedModelSelection,
       speed,
       selectedModelDescriptor,
-      isSelectionCatalogLoading,
       supportsProfiles: supportsProfiles ?? true,
       supportsAttachments,
       supportsSlashCommands,

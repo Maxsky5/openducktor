@@ -30,6 +30,7 @@ export type ComboboxOption = {
   accentColor?: string;
   icon?: ReactNode;
   secondaryLabel?: string;
+  ariaLabel?: string;
 };
 
 export type ComboboxGroup = {
@@ -117,7 +118,7 @@ const comboboxOptionItemVariants = cva("group/option justify-between", {
 const comboboxOptionLabelRowVariants = cva("flex min-w-0 items-center gap-2", {
   variants: {
     wrap: {
-      true: "whitespace-normal break-all",
+      true: "whitespace-normal wrap-anywhere",
       false: "truncate",
     },
   },
@@ -126,7 +127,7 @@ const comboboxOptionLabelRowVariants = cva("flex min-w-0 items-center gap-2", {
 const comboboxOptionLabelTextVariants = cva("", {
   variants: {
     wrap: {
-      true: "whitespace-normal break-all",
+      true: "whitespace-normal wrap-anywhere",
       false: "truncate",
     },
   },
@@ -137,7 +138,7 @@ const comboboxOptionDescriptionVariants = cva(
   {
     variants: {
       wrap: {
-        true: "whitespace-normal break-all",
+        true: "whitespace-normal wrap-anywhere",
         false: "truncate",
       },
     },
@@ -193,7 +194,11 @@ function ComboboxOptionLabel({
 }: ComboboxOptionLabelProps): ReactElement {
   return (
     <span className={cn(comboboxOptionLabelRowVariants({ wrap: shouldWrap }), containerClassName)}>
-      {option.icon ? <span className="shrink-0 text-muted-foreground">{option.icon}</span> : null}
+      {option.icon ? (
+        <span className="inline-flex shrink-0 items-center text-muted-foreground">
+          {option.icon}
+        </span>
+      ) : null}
       {option.accentColor ? (
         <span
           className="size-2 shrink-0 rounded-full"
@@ -216,6 +221,7 @@ function ComboboxOptionItem({
   return (
     <CommandItem
       value={option.value}
+      aria-label={option.ariaLabel}
       keywords={getOptionFilterKeywords(option)}
       disabled={option.disabled === true}
       onSelect={() => {
@@ -225,7 +231,9 @@ function ComboboxOptionItem({
         onValueChange(option.value);
         if (closeOnSelect !== false) onSelectComplete();
       }}
-      className={comboboxOptionItemVariants({ wrap: shouldWrapOptionLabels })}
+      className={comboboxOptionItemVariants({
+        wrap: shouldWrapOptionLabels && !!option.description,
+      })}
     >
       <div className="min-w-0 flex-1">
         <ComboboxOptionLabel option={option} shouldWrap={shouldWrapOptionLabels} />
@@ -407,6 +415,11 @@ export function Combobox({
       <PopoverContent
         aria-labelledby={triggerAriaLabelledBy}
         portalContainer={portalContainer}
+        onOpenAutoFocus={(event) => {
+          if (searchable) return;
+          event.preventDefault();
+          commandListRef.current?.focus({ preventScroll: true });
+        }}
         side={popoverSide}
         align={popoverAlign}
         avoidCollisions={popoverAvoidCollisions}
@@ -424,16 +437,20 @@ export function Combobox({
           // The list opens on the current value, so assistive tech announces it as selected.
           defaultValue={value}
         >
-          <CommandInput
-            disabled={disabled}
-            visuallyHidden={!searchable}
-            placeholder={searchPlaceholder}
-            value={searchQuery}
-            onValueChange={searchable ? handleSearchQueryChange : () => {}}
-          />
+          {searchable && (
+            <CommandInput
+              disabled={disabled}
+              placeholder={searchPlaceholder}
+              value={searchQuery}
+              onValueChange={handleSearchQueryChange}
+            />
+          )}
           <CommandList
             ref={commandListRef}
-            className={cn(!popoverAvoidCollisions && "min-h-0")}
+            className={cn(
+              "rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              !popoverAvoidCollisions && "min-h-0",
+            )}
             {...listNameProps(listLabel, triggerAriaLabelledBy)}
           >
             <CommandEmpty>{emptyText}</CommandEmpty>

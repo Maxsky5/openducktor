@@ -1,4 +1,5 @@
 import {
+  TEST_RUNNER_ID,
   testWorkspaceRecordCheckout,
   testWorkspaceRecordCheckouts,
 } from "../test-support/runner-fixture";
@@ -113,7 +114,7 @@ const workspaceCheck = (model: DiagnosticsPanelModel, key: string): DiagnosticsC
 
 describe("buildDiagnosticsPanelModel", () => {
   test("a missing runner requires setup and leaves the server checks available", () => {
-    const reason = "Register a runner in Settings to start work.";
+    const reason = "Register a runner under Runners to start work.";
     const model = buildDiagnosticsPanelModel(
       createInput({
         runner: { runnerId: null, isPending: false, reason },
@@ -126,19 +127,6 @@ describe("buildDiagnosticsPanelModel", () => {
     expect(model.runnerAvailable).toBe(false);
     expect(workspaceCheck(model, "task-store").status.health).toBe("ok");
   });
-  test("an online runner without this checkout can run machine checks", () => {
-    const model = buildDiagnosticsPanelModel(
-      createInput({
-        runner: { runnerId: crypto.randomUUID(), isPending: false, reason: null },
-      }),
-    );
-    expect(model.runnerAvailable).toBe(true);
-    expect(model.overview.description).toContain("Attach a checkout");
-    expect(workspaceCheck(model, "repository-setup").errors).toEqual([model.overview.description]);
-    expect(workspaceCheck(model, "task-store").status.health).toBe("ok");
-    expect(model.workspace).toMatchObject({ path: null });
-  });
-
   test("lists every supported runtime kind in a stable order, including disabled kinds", () => {
     const model = buildDiagnosticsPanelModel(
       createInput({
@@ -490,6 +478,48 @@ describe("buildDiagnosticsPanelModel", () => {
       }),
     );
     expect(loadingModel.summaryState.label).toBe("Checking...");
+  });
+
+  const onStudio = (checkout: WorkspaceRecord["checkouts"][number]["checkout"]) => [
+    { runnerId: crypto.randomUUID(), checkout },
+  ];
+
+  test("needs no setup when the workspace works on another runner than the shown one", () => {
+    const model = buildDiagnosticsPanelModel(
+      createInput({
+        runner: { runnerId: TEST_RUNNER_ID, reason: null, isPending: false },
+        workspace: createWorkspace({
+          checkouts: onStudio(withWorktreeBasePath("/worktrees")[0]!.checkout),
+        }),
+      }),
+    );
+    expect(model.summaryState.label).toBe("Healthy");
+    expect(model.runnerAvailable).toBe(true);
+    expect(model.workspace).toMatchObject({ path: null });
+    expect(workspaceCheck(model, "repository-setup")).toMatchObject({
+      status: { health: "neutral", label: "Not linked" },
+      notice: "This workspace uses another runner.",
+      errors: [],
+    });
+  });
+
+  test.each([
+    ["has no runner", [], /set up this repository/],
+    ["cannot use its only runner", onStudio(null), /not ready on its runner/],
+    [
+      "lost its folder on the shown runner",
+      [{ runnerId: TEST_RUNNER_ID, checkout: null }, ...onStudio(null)],
+      /folder is unavailable on this runner/,
+    ],
+  ])("needs setup when the workspace %s", (_, checkouts, message) => {
+    const model = buildDiagnosticsPanelModel(
+      createInput({
+        runner: { runnerId: TEST_RUNNER_ID, reason: null, isPending: false },
+        workspace: createWorkspace({ checkouts }),
+      }),
+    );
+    expect(model.summaryState.label).toBe("Setup needed");
+    expect(model.overview.description).toMatch(message);
   });
 
   test("summarizes a healthy host with and without a workspace", () => {

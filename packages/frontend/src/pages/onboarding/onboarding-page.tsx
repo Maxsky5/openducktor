@@ -1,5 +1,4 @@
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
-import { RunnerPicker } from "@/components/features/runners/runner-picker";
 import { SettingsRunnersSection } from "@/components/features/settings/settings-runners-section";
 import { Check, LoaderCircle } from "lucide-react";
 import { type ReactElement, type ReactNode, useCallback, useState } from "react";
@@ -49,42 +48,23 @@ export function OnboardingPage(props: OnboardingPageProps): ReactElement {
       />
     );
   }
-  return <RunnerSetup headerActions={props.headerActions} onContinue={setSelected} />;
-}
-
-function RunnerSetup({
-  headerActions,
-  onContinue,
-}: {
-  headerActions?: ReactNode;
-  onContinue: (id: string) => void;
-}): ReactElement {
-  const choice = useRunnerSelection();
-  const { runnerId, options, ready } = choice;
   return (
-    <OnboardingFrame className="max-w-4xl" headerActions={headerActions}>
-      <section className="grid gap-6 py-6">
-        <h1 className="text-3xl font-semibold tracking-tight">
-          {options.length ? "Choose a runner" : "Connect your first runner"}
+    <OnboardingFrame className="max-w-3xl" headerActions={props.headerActions}>
+      <section className="my-auto grid gap-6 py-10 sm:pb-24">
+        <h1 className="text-center text-3xl font-semibold tracking-tight">
+          Where will your agents run?
         </h1>
-        {options.length ? (
-          <div className="grid items-end gap-4 rounded-xl border border-border bg-card p-5 sm:grid-cols-[1fr_auto]">
-            <RunnerPicker choice={choice} />
-            <Button
-              disabled={!ready || !runnerId}
-              onClick={() => {
-                if (runnerId) {
-                  choice.select(runnerId);
-                  onContinue(runnerId);
-                }
-              }}
-            >
-              Set up workspace
-            </Button>
-          </div>
-        ) : null}
         <div className="min-w-0 rounded-xl border border-border bg-card shadow-sm">
-          <SettingsRunnersSection />
+          <SettingsRunnersSection
+            next={{
+              label: "Set up workspace",
+              disabled: false,
+              onSelect: (id) => {
+                target.select(id);
+                setSelected(id);
+              },
+            }}
+          />
         </div>
       </section>
     </OnboardingFrame>

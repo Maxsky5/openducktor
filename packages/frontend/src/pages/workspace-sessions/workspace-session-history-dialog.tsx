@@ -248,7 +248,6 @@ function ArchivedSessionsDialog({
             return {
               defaultTarget: configs[index]?.data?.defaultTargetBranch ?? null,
               branches: branches[index]?.data ?? NO_BRANCHES,
-              runner: runners.data?.runners.find((row) => row.runnerId === record.runnerId),
               blocked:
                 runners.error?.message ??
                 runnerBlockReason(runners.data, record.runnerId, workspace),

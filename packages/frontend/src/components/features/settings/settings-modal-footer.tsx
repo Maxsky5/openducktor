@@ -21,7 +21,8 @@ export function SettingsModalFooter({
   location,
   onCancel,
   onSave,
-}: SettingsModalFooterProps): ReactElement {
+}: SettingsModalFooterProps): ReactElement | null {
+  if (location.section === "runners" && !saveState.hasUnsavedChanges) return null;
   if (location.section === "remote-access") {
     return (
       <DialogFooter className="mt-0 flex-row items-center justify-start gap-4 border-t border-border px-6 py-4">
@@ -40,14 +41,12 @@ export function SettingsModalFooter({
   });
 
   return (
-    <DialogFooter className="mt-0 flex-row flex-wrap items-center gap-2 border-t border-border p-3 sm:flex-nowrap sm:gap-3 sm:px-6 sm:py-4">
-      <div className="flex items-center gap-2">
-        <Button type="button" variant="outline" disabled={saveState.isSaving} onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
+    <DialogFooter className="mt-0 flex-row flex-wrap items-center gap-2 border-t border-border px-4 py-3 sm:flex-nowrap sm:gap-3 sm:px-6 sm:py-4">
+      <Button type="button" variant="outline" disabled={saveState.isSaving} onClick={onCancel}>
+        Cancel
+      </Button>
 
-      <div className="-order-1 flex min-w-0 grow basis-full flex-col gap-1 text-sm empty:hidden sm:order-none sm:basis-auto sm:flex-row">
+      <div className="-order-1 flex min-w-0 grow basis-full flex-col gap-1 text-sm empty:hidden sm:order-none sm:basis-0 sm:flex-row">
         {messages.map((message) => (
           <span key={message.id} className="whitespace-pre-wrap break-words text-destructive-muted">
             {message.text}
@@ -55,16 +54,14 @@ export function SettingsModalFooter({
         ))}
       </div>
 
-      <div className="flex items-center justify-end gap-2">
-        <Button ref={saveButtonRef} type="button" disabled={isSaveDisabled} onClick={onSave}>
-          {saveState.isSaving ? (
-            <LoaderCircle className="animate-spin" data-icon="inline-start" />
-          ) : (
-            <Save data-icon="inline-start" />
-          )}
-          {saveState.isSaving ? "Saving…" : "Save settings"}
-        </Button>
-      </div>
+      <Button ref={saveButtonRef} type="button" disabled={isSaveDisabled} onClick={onSave}>
+        {saveState.isSaving ? (
+          <LoaderCircle className="animate-spin" data-icon="inline-start" />
+        ) : (
+          <Save data-icon="inline-start" />
+        )}
+        {saveState.isSaving ? "Saving…" : "Save settings"}
+      </Button>
     </DialogFooter>
   );
 }

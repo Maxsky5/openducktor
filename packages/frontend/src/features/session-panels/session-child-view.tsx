@@ -95,6 +95,7 @@ export function NativeTranscriptTab({
         Read-only transcript
         <SessionDetailsOverlay
           child
+          runnerId={target.runnerId}
           workingDirectory={target.workingDirectory}
           subagents={nativeRows(model.thread.transcript.session?.messages.items, target, {
             approvals: model.thread.subagentPendingApprovalCountBySessionKey ?? {},
@@ -194,6 +195,7 @@ function SideChatView({ row, children }: { row: SideChatRow; children: ReactNode
         </Button>
         <SessionDetailsOverlay
           child
+          runnerId={identity.runnerId}
           workingDirectory={identity.workingDirectory}
           externalSessionId={identity.externalSessionId}
           subagents={subagents}

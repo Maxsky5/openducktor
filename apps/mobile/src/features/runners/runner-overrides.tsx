@@ -8,73 +8,104 @@ import {
   type ListOverride,
   type SaveOverride,
   useCheckoutListOverride,
-  useSaveWorkspaceOverride,
+  useSaveWorkspaceSetting,
 } from "@openducktor/frontend-core/queries/checkout-overrides";
 import { checkoutSetupError } from "@openducktor/frontend-core/workspaces/checkout-setup";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useState } from "react";
+import { View } from "react-native";
+import { StyleSheet } from "react-native-unistyles";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
-import { TextField, SwitchRow } from "@/ui/fields";
-import { FormBody } from "@/ui/form-rows";
-import { SettingsSection } from "@/ui/settings-layout";
+import { TextField } from "@/ui/fields";
+import {
+  DividedCard,
+  SettingsIconTile,
+  SettingsRow,
+  SettingsSection,
+  SettingsSwitchRow,
+} from "@/ui/settings-layout";
+import { OverrideEditor } from "./override-editor";
 import { Text } from "@/ui/text";
-import { WorkspaceVariables } from "./workspace-variables";
 
 type Review = RepoSharedSettingsReview;
+type OverrideField = ListOverride | "actions";
+
 type Controls = {
+  resetError: (field: OverrideField) => void;
   disabled: boolean;
   review: Review;
   save: SaveOverride;
 };
 
-function OverrideList({ name, review, disabled, save }: Controls & { name: ListOverride }) {
+const listLabels = {
+  beforeWorktreeRemoval: {
+    title: "Before worktree removal",
+    icon: "terminal",
+    empty: "No commands",
+    label: "Commands",
+    hint: "One command per line. Leave blank to run no commands.",
+  },
+  worktreeCopyPaths: {
+    title: "Files to copy to worktrees",
+    icon: "copy",
+    empty: "No files",
+    label: "File paths",
+    hint: "One path per line. Leave blank to copy no files.",
+  },
+} as const;
+
+function OverrideList({
+  name,
+  review,
+  disabled,
+  save,
+  resetError,
+}: Controls & { name: ListOverride }) {
   const list = useCheckoutListOverride(review, name, save);
-  return (
-    <FormBody>
-      <TextField
-        label={
-          name === "beforeWorktreeRemoval"
-            ? "Commands before worktree removal"
-            : "Files to copy to worktrees"
+  const { title, icon, empty, label, hint } = listLabels[name];
+  const source = checkoutSource(review, name);
+  if (!list.changed) {
+    return (
+      <SettingsRow
+        title={title}
+        leading={<SettingsIconTile icon={icon} />}
+        description={list.value ? source : `${source} · ${empty}`}
+        detail={
+          list.value ? (
+            <Text variant="monoSmall" numberOfLines={2}>
+              {list.value}
+            </Text>
+          ) : null
         }
-        value={list.value}
-        onChangeText={list.setDraft}
-        mono
-        multiline
-        editable={!disabled}
-        autoCapitalize="none"
-        autoCorrect={false}
-        hint={`${checkoutSource(review, name)}. One entry per line. A blank list runs or copies nothing.`}
+        onPress={disabled ? undefined : () => list.setDraft(list.value)}
+        accessibilityHint={`Edit the ${label.toLowerCase()} on this runner.`}
       />
-      <Button
-        label="Save list on runner"
-        command
-        disabled={disabled || !list.canSave}
-        variant="outline"
-        size="sm"
-        onPress={list.save}
-      />
-      {list.changed ? (
-        <Button
-          label="Discard edits"
-          disabled={disabled}
-          onPress={list.reset}
-          variant="plain"
-          size="sm"
+    );
+  }
+  return (
+    <SettingsRow title={title} description={source}>
+      <OverrideEditor
+        disabled={disabled}
+        saveLabel="Save changes"
+        onSave={list.save}
+        onCancel={() => {
+          resetError(name);
+          list.reset();
+        }}
+        onClear={list.overridden ? list.clear : undefined}
+      >
+        <TextField
+          label={label}
+          value={list.value}
+          onChangeText={list.setDraft}
+          mono
+          multiline
+          editable={!disabled}
+          hint={hint}
         />
-      ) : null}
-      {list.overridden ? (
-        <Button
-          label="Clear override"
-          command
-          disabled={disabled}
-          variant="plain"
-          size="sm"
-          onPress={list.clear}
-        />
-      ) : null}
-    </FormBody>
+      </OverrideEditor>
+    </SettingsRow>
   );
 }
 
@@ -83,7 +114,11 @@ function ActionEditor({
   disabled,
   save,
   cancel,
-}: Pick<Controls, "save" | "disabled"> & { initial: RepoAction | null; cancel: () => void }) {
+  review,
+}: Pick<Controls, "save" | "disabled" | "review"> & {
+  initial: RepoAction | null;
+  cancel: () => void;
+}) {
   const [action, setAction] = useState<RepoAction>(
     () =>
       initial ?? {
@@ -96,8 +131,23 @@ function ActionEditor({
       },
   );
   const checked = repoActionSchema.safeParse(action);
+  const overridden = initial && review.overrides.actions?.some((entry) => entry.id === initial.id);
   return (
-    <FormBody>
+    <OverrideEditor
+      disabled={disabled}
+      saveLabel="Save action"
+      onSave={
+        checked.success
+          ? () => save({ actions: [{ type: "set", id: action.id, value: checked.data }] }, cancel)
+          : undefined
+      }
+      onCancel={cancel}
+      onClear={
+        overridden
+          ? () => save({ actions: [{ type: "clear", id: initial.id }] }, cancel)
+          : undefined
+      }
+    >
       <TextField
         label="Action name"
         value={action.name}
@@ -108,106 +158,103 @@ function ActionEditor({
         label="Command"
         value={action.command}
         multiline
-        autoCapitalize="none"
-        autoCorrect={false}
         mono
         editable={!disabled}
         onChangeText={(command) => setAction({ ...action, command })}
       />
-      <SwitchRow
-        label="Run on worktree creation"
-        disabled={disabled}
-        value={action.runOnWorktreeCreate}
-        onValueChange={(enabled) =>
-          setAction({
-            ...action,
-            runOnWorktreeCreate: enabled,
-            waitBeforeAgentStart: enabled && action.waitBeforeAgentStart,
-          })
-        }
-      />
-      {action.runOnWorktreeCreate ? (
-        <SwitchRow
-          label="Wait before agent start"
-          value={action.waitBeforeAgentStart}
+      <DividedCard>
+        <SettingsSwitchRow
+          title="Run on worktree creation"
+          description="Run this command in each new worktree."
           disabled={disabled}
-          onValueChange={(waitBeforeAgentStart) => setAction({ ...action, waitBeforeAgentStart })}
+          value={action.runOnWorktreeCreate}
+          onValueChange={(enabled) =>
+            setAction({
+              ...action,
+              runOnWorktreeCreate: enabled,
+              waitBeforeAgentStart: enabled && action.waitBeforeAgentStart,
+            })
+          }
         />
-      ) : null}
-      <Button
-        label="Save runner action"
-        command
-        disabled={disabled || !checked.success}
-        onPress={() => {
-          if (checked.success)
-            save({ actions: [{ type: "set", id: action.id, value: checked.data }] }, cancel);
-        }}
-      />
-      <Button label="Cancel" size="sm" variant="plain" disabled={disabled} onPress={cancel} />
-    </FormBody>
+        {action.runOnWorktreeCreate ? (
+          <SettingsSwitchRow
+            title="Wait before agent start"
+            description="Start the agent when the command finishes."
+            value={action.waitBeforeAgentStart}
+            disabled={disabled}
+            onValueChange={(waitBeforeAgentStart) => setAction({ ...action, waitBeforeAgentStart })}
+          />
+        ) : null}
+      </DividedCard>
+    </OverrideEditor>
   );
 }
 
 function Actions(props: Controls) {
   const { disabled, review, save } = props;
   const [editing, setEditing] = useState<RepoAction | null>();
-  const cancel = () => setEditing(undefined);
+  const cancel = () => {
+    props.resetError("actions");
+    setEditing(undefined);
+  };
+  if (editing !== undefined) {
+    return (
+      <SettingsSection title={editing ? "Edit action" : "New action"}>
+        <ActionEditor
+          initial={editing}
+          review={review}
+          disabled={disabled}
+          save={save}
+          cancel={cancel}
+        />
+      </SettingsSection>
+    );
+  }
   const actions = review.effective.actions;
   return (
-    <SettingsSection title="Repository actions">
-      {actions.items.map((action) => (
-        <FormBody key={action.id}>
-          <Text variant="headline">
-            {action.name}
-            {actions.defaultActionId === action.id ? " · Default" : ""}
-          </Text>
-          <Text variant="footnote" tone="secondary">
-            {checkoutSource(review, "actions", action.id)}
-          </Text>
-          <Text variant="monoSmall" selectable>
-            {action.command}
-          </Text>
-          {action.runOnWorktreeCreate ? (
-            <Text variant="footnote">
-              Runs on worktree creation.
-              {action.waitBeforeAgentStart ? " The agent waits for it to finish." : ""}
-            </Text>
-          ) : null}
-          {editing?.id === action.id ? (
-            <ActionEditor initial={editing} disabled={disabled} save={save} cancel={cancel} />
-          ) : (
-            <>
-              <Button
-                label="Edit on runner"
-                disabled={disabled || editing !== undefined}
-                variant="outline"
-                size="sm"
-                onPress={() => setEditing(action)}
-              />
-              {review.overrides.actions?.some((entry) => entry.id === action.id) ? (
-                <Button
-                  label="Clear override"
-                  command
-                  variant="plain"
-                  size="sm"
-                  disabled={disabled || editing !== undefined}
-                  onPress={() => save({ actions: [{ type: "clear", id: action.id }] })}
-                />
-              ) : null}
-            </>
-          )}
-        </FormBody>
-      ))}
-      {editing === null ? (
-        <ActionEditor initial={null} disabled={disabled} save={save} cancel={cancel} />
-      ) : (
+    <SettingsSection
+      title="Repository actions"
+      trailing={
         <Button
-          label="Add runner action"
-          variant="outline"
-          disabled={disabled || editing !== undefined}
+          label="Add action"
+          icon="plus"
+          size="sm"
+          variant="plain"
+          disabled={disabled}
           onPress={() => setEditing(null)}
         />
-      )}
+      }
+    >
+      {actions.items.length ? (
+        <DividedCard>
+          {actions.items.map((action) => (
+            <SettingsRow
+              key={action.id}
+              title={
+                actions.defaultActionId === action.id ? `${action.name} · Default` : action.name
+              }
+              leading={<SettingsIconTile icon="play" />}
+              description={checkoutSource(review, "actions", action.id)}
+              detail={
+                <>
+                  <Text variant="monoSmall" numberOfLines={2}>
+                    {action.command}
+                  </Text>
+                  {action.runOnWorktreeCreate && (
+                    <Text variant="footnote" tone="secondary">
+                      {action.waitBeforeAgentStart
+                        ? "Runs before the agent starts."
+                        : "Runs on worktree creation."}
+                    </Text>
+                  )}
+                </>
+              }
+              onPress={disabled ? undefined : () => setEditing(action)}
+              accessibilityHint="Edit this action on this runner."
+            />
+          ))}
+        </DividedCard>
+      ) : null}
     </SettingsSection>
   );
 }
@@ -216,45 +263,57 @@ export function RunnerOverrides({
   scope,
   review,
   refreshing,
+  runnerName,
+  unavailable,
 }: {
+  runnerName: string;
+  unavailable: string | undefined;
   scope: WorkspaceCheckoutRef;
   review: Review;
   refreshing: boolean;
 }) {
-  const edit = useSaveWorkspaceOverride();
+  const edit = useSaveWorkspaceSetting();
+  const request = edit.variables;
+  const changes = request && "overrides" in request ? request.overrides : undefined;
   const props: Controls = {
+    resetError: (field) => {
+      if (edit.error && changes?.[field]) edit.reset();
+    },
     review,
-    disabled: refreshing || edit.isPending,
+    disabled: !!unavailable || refreshing || edit.isPending,
     save: (overrides, onSuccess) => {
       edit.mutate({ scope, overrides }, onSuccess ? { onSuccess } : undefined);
     },
   };
+  const error = edit.error && (
+    <Callout
+      tone="destructive"
+      title="Could not save changes"
+      message={checkoutSetupError(edit.error)}
+    />
+  );
   return (
-    <SettingsSection
-      title="Runner overrides"
-      description="Each change saves immediately on this runner. Runner values take priority over server settings and trusted files."
-    >
-      {review.blocked ? (
-        <Callout
-          tone="warning"
-          title={review.blocked.problem.message}
-          message={review.blocked.problem.nextAction}
-        />
-      ) : null}
-      <WorkspaceVariables target={{ kind: "runner", scope, review }} disabled={props.disabled} />
+    <View style={styles.content}>
+      {unavailable && <Callout tone="warning" title="Changes paused" message={unavailable} />}
+      <Text variant="subhead" tone="secondary">
+        Changes apply only on {runnerName}. Reset a setting to use the repository default.
+      </Text>
       <Actions {...props} />
-      <OverrideList {...props} name="beforeWorktreeRemoval" />
-      <OverrideList {...props} name="worktreeCopyPaths" />
+      {changes?.actions && error}
+      <SettingsSection title="Worktrees">
+        <DividedCard>
+          <OverrideList {...props} name="beforeWorktreeRemoval" />
+          <OverrideList {...props} name="worktreeCopyPaths" />
+        </DividedCard>
+        {(changes?.beforeWorktreeRemoval || changes?.worktreeCopyPaths) && error}
+      </SettingsSection>
       {edit.isPending ? (
         <Text accessibilityLiveRegion="polite">Saving runner settings…</Text>
       ) : null}
-      {edit.error ? (
-        <Callout
-          tone="destructive"
-          title="Could not save this override"
-          message={checkoutSetupError(edit.error)}
-        />
-      ) : null}
-    </SettingsSection>
+    </View>
   );
 }
+
+const styles = StyleSheet.create((theme) => ({
+  content: { gap: theme.space.xl },
+}));

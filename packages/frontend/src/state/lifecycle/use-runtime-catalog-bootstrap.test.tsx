@@ -1,5 +1,6 @@
 import {
   seedTestRunner,
+  testTwoRunnerWorkspace,
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -12,6 +13,7 @@ import type {
   AgentRuntimeCatalog,
   RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
 import { QueryClient } from "@tanstack/react-query";
 import { waitFor } from "@testing-library/react";
 import { createHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
@@ -19,8 +21,11 @@ import {
   createHostRuntimeStatusFixture,
   createRuntimeCatalogFixture,
 } from "@/test-utils/shared-test-fixtures";
-import { useRuntimeCatalogBootstrap } from "./use-runtime-catalog-bootstrap";
-import { runtimeCatalogQueryKeys } from "@openducktor/frontend-core/queries/runtime-catalog";
+import { useRuntimeCatalogBootstrap } from "@openducktor/frontend-core/queries/use-runtime-catalog-bootstrap";
+import {
+  RUNTIME_CATALOG_STALE_TIME_MS,
+  runtimeCatalogQueryKeys,
+} from "@openducktor/frontend-core/queries/runtime-catalog";
 
 const MODEL_CATALOG: AgentModelCatalog = {
   models: [],
@@ -59,13 +64,14 @@ test("prefetches one catalog for each enabled and ready runtime", async () => {
     async (_runtimeRef: RuntimeWorkingDirectoryRef) => runtimeCatalog,
   );
   const harness = createHarness(client, {
+    workspaces: [],
     activeWorkspace: {
       workspaceId: "workspace",
       workspaceName: "Repo",
       checkouts: testWorkspaceRecordCheckouts("/repo"),
     },
-    availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CLAUDE_RUNTIME_DESCRIPTOR],
-    runtimeStatus: {
+    runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CLAUDE_RUNTIME_DESCRIPTOR],
+    statusForRunner: () => ({
       isCurrent: true,
       readError: null,
       streamError: null,
@@ -73,7 +79,7 @@ test("prefetches one catalog for each enabled and ready runtime", async () => {
         opencode: createHostRuntimeStatusFixture({ kind: "opencode" }),
         claude: createHostRuntimeStatusFixture({ kind: "claude", state: "starting" }),
       },
-    },
+    }),
     loadRepoRuntimeCatalog,
   });
 
@@ -96,6 +102,116 @@ test("prefetches one catalog for each enabled and ready runtime", async () => {
   }
 });
 
+test("warms one checkout per runner, including favorites outside the active workspace", async () => {
+  const client = new QueryClient();
+  const { list, remote, checkouts } = testTwoRunnerWorkspace();
+  const loadRepoRuntimeCatalog = mock(async (_ref: RuntimeWorkingDirectoryRef) => runtimeCatalog);
+  const local = {
+    isCurrent: true,
+    readError: null,
+    streamError: null,
+    statusByKind: { opencode: createHostRuntimeStatusFixture() },
+  };
+  const work = {
+    id: "work",
+    runtimeKind: "claude" as const,
+    name: "Work",
+    removed: false,
+    revision: 1,
+    status: createHostRuntimeStatusFixture({ kind: "claude" }),
+  };
+  const harness = createHarness(client, {
+    workspaces: [
+      {
+        workspaceId: "other",
+        workspaceName: "Other",
+        checkouts: [...testWorkspaceRecordCheckouts("/different"), ...checkouts.slice(1)],
+      },
+      { workspaceId: "workspace", workspaceName: "Repo", checkouts: checkouts.slice(0, 1) },
+    ],
+    activeWorkspace: {
+      workspaceId: "workspace",
+      workspaceName: "Repo",
+      checkouts: checkouts.slice(0, 1),
+    },
+    runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CLAUDE_RUNTIME_DESCRIPTOR],
+    statusForRunner: (id) =>
+      id === remote.runnerId
+        ? {
+            ...local,
+            statusByKind: {},
+            profilesById: {
+              work,
+              disabled: {
+                ...work,
+                id: "disabled",
+                status: { ...work.status, enabled: false, state: "disabled" },
+              },
+            },
+          }
+        : local,
+    loadRepoRuntimeCatalog,
+  });
+  client.setQueryData(runnerQueryKeys.list, list);
+  try {
+    await harness.mount();
+    await waitFor(() => expect(loadRepoRuntimeCatalog).toHaveBeenCalledTimes(2));
+    expect(loadRepoRuntimeCatalog).toHaveBeenCalledWith({
+      runnerId: remote.runnerId,
+      workspaceId: "other",
+      workingDirectory: "/studio/repo",
+      runtimeKind: "claude",
+      runtimeProfileId: "work",
+    });
+    expect(client.getQueryData(repoCatalogKey("/repo"))).toEqual(runtimeCatalog);
+  } finally {
+    await harness.unmount();
+    client.clear();
+  }
+});
+
+test("refreshes expired models without an open picker and keeps the previous catalog", async () => {
+  const client = new QueryClient();
+  const key = repoCatalogKey("/repo");
+  client.setQueryData(key, runtimeCatalog);
+  const refresh = Promise.withResolvers<AgentRuntimeCatalog>();
+  const loadRepoRuntimeCatalog = mock(() => refresh.promise);
+  const harness = createHarness(client, {
+    workspaces: [],
+    activeWorkspace: {
+      workspaceId: "workspace",
+      workspaceName: "Repo",
+      checkouts: testWorkspaceRecordCheckouts(),
+    },
+    runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+    statusForRunner: () => ({
+      isCurrent: true,
+      readError: null,
+      streamError: null,
+      statusByKind: { opencode: createHostRuntimeStatusFixture() },
+    }),
+    loadRepoRuntimeCatalog,
+  });
+  try {
+    await harness.mount();
+    expect(loadRepoRuntimeCatalog).not.toHaveBeenCalled();
+    await harness.run(() => {
+      client.setQueryData(key, runtimeCatalog, {
+        updatedAt: Date.now() - RUNTIME_CATALOG_STALE_TIME_MS,
+      });
+    });
+    await waitFor(() => expect(loadRepoRuntimeCatalog).toHaveBeenCalledTimes(1));
+    expect(client.getQueryData(key)).toEqual(runtimeCatalog);
+    await harness.run(() => refresh.reject(new Error("Catalog offline")));
+    await waitFor(() => expect(client.getQueryState(key)?.status).toBe("error"));
+    expect(client.getQueryData(key)).toEqual(runtimeCatalog);
+    expect(loadRepoRuntimeCatalog).toHaveBeenCalledTimes(1);
+  } finally {
+    await harness.unmount();
+    client.clear();
+  }
+});
+
 test("reuses a fresh catalog without another host read", async () => {
   const client = new QueryClient();
   client.setQueryData(repoCatalogKey("/repo"), runtimeCatalog);
@@ -103,20 +219,21 @@ test("reuses a fresh catalog without another host read", async () => {
     async (_runtimeRef: RuntimeWorkingDirectoryRef) => runtimeCatalog,
   );
   const harness = createHarness(client, {
+    workspaces: [],
     activeWorkspace: {
       workspaceId: "workspace",
       workspaceName: "Repo",
       checkouts: testWorkspaceRecordCheckouts("/repo"),
     },
-    availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-    runtimeStatus: {
+    runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+    statusForRunner: () => ({
       isCurrent: true,
       readError: null,
       streamError: null,
       statusByKind: {
         opencode: createHostRuntimeStatusFixture({ kind: "opencode" }),
       },
-    },
+    }),
     loadRepoRuntimeCatalog,
   });
 
@@ -139,20 +256,21 @@ test("reloads an invalidated catalog when the runtime is ready", async () => {
     async (_runtimeRef: RuntimeWorkingDirectoryRef) => runtimeCatalog,
   );
   const harness = createHarness(client, {
+    workspaces: [],
     activeWorkspace: {
       workspaceId: "workspace",
       workspaceName: "Repo",
       checkouts: testWorkspaceRecordCheckouts("/repo"),
     },
-    availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-    runtimeStatus: {
+    runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+    statusForRunner: () => ({
       isCurrent: true,
       readError: null,
       streamError: null,
       statusByKind: {
         opencode: createHostRuntimeStatusFixture({ kind: "opencode" }),
       },
-    },
+    }),
     loadRepoRuntimeCatalog,
   });
 
@@ -173,20 +291,21 @@ test("loads a catalog when a runtime becomes ready after startup", async () => {
     async (_runtimeRef: RuntimeWorkingDirectoryRef) => runtimeCatalog,
   );
   const args = {
+    workspaces: [],
     activeWorkspace: {
       workspaceId: "workspace",
       workspaceName: "Repo",
       checkouts: testWorkspaceRecordCheckouts("/repo"),
     },
-    availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-    runtimeStatus: {
+    runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+    statusForRunner: () => ({
       isCurrent: true,
       readError: null,
       streamError: null,
       statusByKind: {
         opencode: createHostRuntimeStatusFixture({ kind: "opencode", state: "starting" }),
       },
-    },
+    }),
     loadRepoRuntimeCatalog,
   };
   const harness = createHarness(client, args);
@@ -198,14 +317,14 @@ test("loads a catalog when a runtime becomes ready after startup", async () => {
 
     await harness.update({
       ...args,
-      runtimeStatus: {
+      statusForRunner: () => ({
         isCurrent: true,
         readError: null,
         streamError: null,
         statusByKind: {
           opencode: createHostRuntimeStatusFixture({ kind: "opencode" }),
         },
-      },
+      }),
     });
     await waitFor(() => expect(loadRepoRuntimeCatalog).toHaveBeenCalledTimes(1));
   } finally {
@@ -220,20 +339,21 @@ test("loads the new repository catalogs after a workspace switch", async () => {
     async (_runtimeRef: RuntimeWorkingDirectoryRef) => runtimeCatalog,
   );
   const args = {
+    workspaces: [],
     activeWorkspace: {
       workspaceId: "workspace",
       workspaceName: "Repo",
       checkouts: testWorkspaceRecordCheckouts("/repo"),
     },
-    availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-    runtimeStatus: {
+    runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+    statusForRunner: () => ({
       isCurrent: true,
       readError: null,
       streamError: null,
       statusByKind: {
         opencode: createHostRuntimeStatusFixture({ kind: "opencode" }),
       },
-    },
+    }),
     loadRepoRuntimeCatalog,
   };
   const harness = createHarness(client, args);
@@ -251,6 +371,7 @@ test("loads the new repository catalogs after a workspace switch", async () => {
 
     await harness.update({
       ...args,
+      workspaces: [],
       activeWorkspace: {
         workspaceId: "other",
         workspaceName: "Other",
@@ -280,16 +401,17 @@ test("does not read catalogs without an active workspace", async () => {
     async (_runtimeRef: RuntimeWorkingDirectoryRef) => runtimeCatalog,
   );
   const harness = createHarness(client, {
+    workspaces: [],
     activeWorkspace: null,
-    availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-    runtimeStatus: {
+    runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+    statusForRunner: () => ({
       isCurrent: true,
       readError: null,
       streamError: null,
       statusByKind: {
         opencode: createHostRuntimeStatusFixture({ kind: "opencode" }),
       },
-    },
+    }),
     loadRepoRuntimeCatalog,
   });
 
@@ -310,18 +432,19 @@ test("does not read catalogs while host runtime status is not current", async ()
     async (_runtimeRef: RuntimeWorkingDirectoryRef) => runtimeCatalog,
   );
   const harness = createHarness(client, {
+    workspaces: [],
     activeWorkspace: {
       workspaceId: "workspace",
       workspaceName: "Repo",
       checkouts: testWorkspaceRecordCheckouts("/repo"),
     },
-    availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-    runtimeStatus: {
+    runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+    statusForRunner: () => ({
       isCurrent: false,
       readError: null,
       streamError: null,
       statusByKind: { opencode: createHostRuntimeStatusFixture({ kind: "opencode" }) },
-    },
+    }),
     loadRepoRuntimeCatalog,
   });
 

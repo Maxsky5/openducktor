@@ -129,13 +129,47 @@ describe("useAgentModelFavorites", () => {
 
       firstWrite.resolve([favorite]);
       await harness.waitFor(
-        ({ first, second }) => first.isFavorite(concurrentFavorite) && second.isFavorite(favorite),
+        ({ first, second }) =>
+          !second.isMutationPending &&
+          first.isFavorite(concurrentFavorite) &&
+          second.isFavorite(favorite),
       );
       expect(harness.getLatest().first.favorites).toEqual([favorite, concurrentFavorite]);
 
       await harness.run(({ first }) => first.toggleFavorite(favorite));
-      await harness.waitFor(({ second }) => !second.isFavorite(favorite));
+      await harness.waitFor(
+        ({ second }) => !second.isMutationPending && !second.isFavorite(favorite),
+      );
       expect(harness.getLatest().second.favorites).toEqual([concurrentFavorite]);
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("shows rapid edits immediately and rolls back only the failed star", async () => {
+    const first = Promise.withResolvers<AgentModelFavorite[]>();
+    const saveAgentModelFavorites = mock(async () => [concurrentFavorite]).mockImplementationOnce(
+      () => first.promise,
+    );
+    const harness = createHookHarness(
+      useAgentModelFavorites,
+      { runnerId: TEST_RUNNER_ID, saveAgentModelFavorites },
+      createHost({ workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture() }),
+    );
+    try {
+      await harness.mount();
+      await harness.waitFor((state) => state.canMutate);
+      await harness.run((state) => state.toggleFavorite(favorite));
+      await harness.waitFor((state) => state.isMutationPending);
+      expect(harness.getLatest().isFavorite(favorite)).toBe(true);
+      await harness.run((state) => state.toggleFavorite(concurrentFavorite));
+      await harness.waitFor((state) => state.isFavorite(concurrentFavorite));
+      expect(saveAgentModelFavorites).toHaveBeenCalledTimes(1);
+
+      first.reject(new Error("Model unavailable"));
+      await harness.waitFor((state) => !state.isMutationPending);
+      expect(harness.getLatest().favorites).toEqual([concurrentFavorite]);
+      expect(harness.getLatest().mutationError).toBe("Model unavailable");
     } finally {
       await harness.unmount();
     }

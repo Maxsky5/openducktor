@@ -3,7 +3,7 @@ import { useCallback, useEffect } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
 import type { WorkspaceSessionDraft } from "../../drafts/new-workspace-session-draft-store";
 import { useRunnerSelection } from "../../queries/runners";
-import { useWorkspaceCheckout } from "../../workspaces/use-workspace-checkout";
+import { useSelectedCheckout } from "../../workspaces/use-workspace-checkout";
 
 export function useWorkspaceDraftRunner(
   workspace: Pick<WorkspaceRecord, "workspaceId" | "checkouts">,
@@ -11,7 +11,7 @@ export function useWorkspaceDraftRunner(
 ) {
   const { drafts, feedback } = useClientConnection();
   const choice = useRunnerSelection(workspace, null, draft.options.runnerId);
-  const checkout = useWorkspaceCheckout(workspace, choice.runnerId);
+  const checkout = useSelectedCheckout(workspace, choice);
   const { runnerId, select } = choice;
   const store = drafts.newWorkspaceSessions;
   useEffect(() => {
@@ -41,5 +41,5 @@ export function useWorkspaceDraftRunner(
     },
     [draft.id, draft.options.runnerId, store, feedback, runnerId, select],
   );
-  return { choice, selectRunner, checkout: choice.ready ? checkout : null };
+  return { choice, selectRunner, checkout };
 }

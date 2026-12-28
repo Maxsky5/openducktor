@@ -24,7 +24,6 @@ import { SegmentedControlItem, SegmentedControlRoot } from "@/components/ui/segm
 import {
   isSessionStartModeUnavailable,
   sessionStartModeButtonLabel,
-  sessionStartModelPlaceholder,
   sessionStartModelReadOnlyReason,
   sessionStartTargetBranchPlaceholder,
 } from "@openducktor/frontend-core/sessions/start/session-start-display";
@@ -214,7 +213,7 @@ function SessionStartForm({
             <RunnerPicker choice={model.runnerChoice} disabled={isStarting} />
           ) : null}
           {!model.runnerChoice?.reason ? (
-            <>
+            <div className="space-y-5" inert={model.runnerChoice?.isPending}>
               <StartSourceFields
                 model={model}
                 availability={availability}
@@ -246,7 +245,7 @@ function SessionStartForm({
                   className={goalDraft.offered ? "pt-5" : undefined}
                 />
               </div>
-            </>
+            </div>
           ) : null}
         </fieldset>
       </DialogBody>
@@ -517,13 +516,10 @@ function SessionStartModelPicker({
     modelPickerRuntimes,
     favoriteState,
     runtimeDefinitionsError,
-    isRuntimeDefinitionsLoading,
     onRetryRuntimeDefinitions,
     hasRuntimeSettingsSnapshot,
     runtimeSettingsError,
-    isRuntimeSettingsLoading,
     onRetryRuntimeSettings,
-    isSelectionCatalogLoading,
     runtimeProfileOptions,
     variantOptions,
     onSelectModelPair,
@@ -559,14 +555,7 @@ function SessionStartModelPicker({
       </div>
     );
   }
-  if (isRuntimeDefinitionsLoading) {
-    return (
-      <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground" role="status">
-        <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-        Loading agent runtimes…
-      </div>
-    );
-  }
+
   if (!hasRuntimeSettingsSnapshot && runtimeSettingsError) {
     return (
       <div
@@ -580,14 +569,6 @@ function SessionStartModelPicker({
           <RefreshCw data-icon="inline-start" />
           Retry
         </Button>
-      </div>
-    );
-  }
-  if (!hasRuntimeSettingsSnapshot && isRuntimeSettingsLoading) {
-    return (
-      <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground" role="status">
-        <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-        Loading runtime settings…
       </div>
     );
   }
@@ -612,6 +593,7 @@ function SessionStartModelPicker({
 
   return (
     <ModelPicker
+      runnerId={model.runnerChoice?.runnerId ?? null}
       triggerVariant="form"
       runtimes={modelPickerRuntimes}
       value={selectedPickerValue}
@@ -632,7 +614,7 @@ function SessionStartModelPicker({
           control: speed.control,
         },
       }}
-      placeholder={sessionStartModelPlaceholder(isSelectionCatalogLoading)}
+      placeholder="Select a model"
       triggerClassName="w-full justify-between"
       onValueChange={onSelectModelPair}
     />

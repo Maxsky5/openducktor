@@ -16,16 +16,23 @@ import type { AgentRuntimeCatalog, RuntimeWorkingDirectoryRef } from "@openduckt
 import type { HostClient } from "@openducktor/host-client";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { ChecksStateContext, WorkspaceStateContext } from "@/state/app-state-contexts";
+import {
+  ChecksStateContext,
+  WorkspacePresenceContext,
+  WorkspaceStateContext,
+} from "@/state/app-state-contexts";
 import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { repoBranchesQueryOptions } from "@openducktor/frontend-core/queries/git";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { runtimeExecutableQueryOptions } from "@openducktor/frontend-core/queries/runtime";
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import {
   createChecksStateFixture,
+  createWorkspacePresenceFixture,
   createHostRuntimeStatusContextValue,
+  createRepoSettingsConfigFixture,
   createSettingsSnapshotFixture,
   createWorkspaceRecordFixture,
 } from "@/test-utils/shared-test-fixtures";
@@ -34,6 +41,7 @@ import { ensureRuntimeProfiles } from "./settings-runtime-profiles-model";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import {
   TEST_RUNNER_ID,
+  testRunnersList,
   testRunnerWorkspace,
   testWorkspaceRecordCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -51,36 +59,8 @@ const createSettingsSnapshot = (): SettingsSnapshot =>
       },
     },
     workspaces: {
-      repo: {
-        workspaceId: "repo",
-        workspaceName: "Repo",
-        environment: {},
-        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-        branchPrefix: "odt",
-        defaultTargetBranch: { remote: "origin", branch: "main" },
-        git: {},
-        hooks: { beforeWorktreeRemoval: [] },
-        actions: { items: [], defaultActionId: null },
-        worktreeCopyPaths: [],
-        promptOverrides: {},
-        promptAppends: {},
-        agentDefaults: {},
-      },
-      "repo-two": {
-        workspaceId: "repo-two",
-        workspaceName: "Repo Two",
-        environment: {},
-        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo-two" } }],
-        branchPrefix: "odt",
-        defaultTargetBranch: { remote: "origin", branch: "main" },
-        git: {},
-        hooks: { beforeWorktreeRemoval: [] },
-        actions: { items: [], defaultActionId: null },
-        worktreeCopyPaths: [],
-        promptOverrides: {},
-        promptAppends: {},
-        agentDefaults: {},
-      },
+      repo: createRepoSettingsConfigFixture("repo", "/repo"),
+      "repo-two": createRepoSettingsConfigFixture("repo-two", "/repo-two"),
     },
   });
 
@@ -119,12 +99,12 @@ const createHookHarness = (
   open: boolean,
   shouldLoadCatalog = false,
   options?: {
+    readFiles?: boolean;
     loadRepoRuntimeCatalog?: (
       runtimeRef: RuntimeWorkingDirectoryRef,
     ) => Promise<AgentRuntimeCatalog>;
     requiredWorkspaceId?: string | null;
     runtimeDefinitionsError?: string | null;
-    isLoadingRuntimeDefinitions?: boolean;
     prefillExecutableCheck?: boolean;
     withoutCheckout?: boolean;
     runtimeExecutablesCheck?: HostClient["runtimeExecutablesCheck"];
@@ -163,7 +143,7 @@ const createHookHarness = (
     settingsWorkspace("repo", "Repo", true),
     settingsWorkspace("repo-two", "Repo Two", false),
   ];
-  if (options?.withoutCheckout) workspaceRecords[0]!.checkouts = [];
+  if (options?.withoutCheckout) for (const workspace of workspaceRecords) workspace.checkouts = [];
   const workspaceState = {
     isSwitchingWorkspace: false,
     closedWorkspaces: [],
@@ -201,7 +181,7 @@ const createHookHarness = (
     runtimeDefinitions,
     availableRuntimeDefinitions: runtimeDefinitions,
     agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-    isLoadingRuntimeDefinitions: options?.isLoadingRuntimeDefinitions ?? false,
+    isLoadingRuntimeDefinitions: false,
     runtimeDefinitionsError: options?.runtimeDefinitionsError ?? null,
     isLoadingRuntimeSettings: false,
     runtimeSettingsError: null,
@@ -216,17 +196,20 @@ const createHookHarness = (
     loadRepoRuntimeFileSearch: async () => [],
   } satisfies React.ComponentProps<typeof RuntimeDefinitionsContext.Provider>["value"];
 
+  const presence = createWorkspacePresenceFixture();
   const wrapper = ({ children }: React.PropsWithChildren): React.ReactElement => (
     <WorkspaceStateContext.Provider value={workspaceState}>
-      <ChecksStateContext.Provider value={checksState}>
-        <QueryProvider connection={connection}>
-          <RuntimeDefinitionsContext.Provider value={runtimeDefinitionsContext}>
-            <HostRuntimeStatusContext.Provider value={createHostRuntimeStatusContextValue()}>
-              {children}
-            </HostRuntimeStatusContext.Provider>
-          </RuntimeDefinitionsContext.Provider>
-        </QueryProvider>
-      </ChecksStateContext.Provider>
+      <WorkspacePresenceContext value={presence}>
+        <ChecksStateContext.Provider value={checksState}>
+          <QueryProvider connection={connection}>
+            <RuntimeDefinitionsContext.Provider value={runtimeDefinitionsContext}>
+              <HostRuntimeStatusContext.Provider value={createHostRuntimeStatusContextValue()}>
+                {children}
+              </HostRuntimeStatusContext.Provider>
+            </RuntimeDefinitionsContext.Provider>
+          </QueryProvider>
+        </ChecksStateContext.Provider>
+      </WorkspacePresenceContext>
     </WorkspaceStateContext.Provider>
   );
 
@@ -234,7 +217,7 @@ const createHookHarness = (
     ({ isOpen, shouldLoad }: { isOpen: boolean; shouldLoad: boolean }) => {
       const hookInput: Parameters<typeof useSettingsModalController>[0] = {
         open: isOpen,
-        section: shouldLoad ? "runtimes" : "general",
+        section: options?.readFiles ? "repositories" : shouldLoad ? "runtimes" : "general",
         onRuntimeAvailabilityError: () => {},
       };
       if (options && "requiredWorkspaceId" in options) {
@@ -251,13 +234,55 @@ const createHookHarness = (
     },
     { wrapper },
   );
-  return { ...harness, queryClient };
+  return {
+    ...harness,
+    presence,
+    queryClient,
+    workspaceRecords,
+    runnerSelection: connection.runnerSelection,
+  };
 };
 
 describe("useSettingsModalController", () => {
   beforeEach(async () => {
     settingsSnapshotFactory = createSettingsSnapshot;
     loadSettingsSnapshot.mockClear();
+  });
+
+  test("repository files follow the selected workspace even with a different computer in Agent runtimes", async () => {
+    const harness = createHookHarness(true, false, { readFiles: true });
+    const list = testRunnersList();
+    const other = crypto.randomUUID();
+    list.runners.push({
+      ...list.runners[0]!,
+      runnerId: other,
+      displayName: "Laptop",
+      kind: "remote",
+    });
+    harness.queryClient.setQueryData(runnerQueryKeys.list, list);
+    harness.runnerSelection.select(null, other);
+    harness.workspaceRecords[1]!.checkouts.push(
+      checkoutBinding({
+        ...testWorkspaceRecordCheckout("/laptop/repo-two"),
+        runnerId: other,
+      }),
+    );
+    try {
+      await harness.mount();
+      await harness.waitFor((state) => state.snapshotDraft !== null);
+      expect(harness.getLatest().selectedCheckout?.repoPath).toBe("/repo");
+      await harness.run((state) => state.setSelectedWorkspaceId("repo-two"));
+      await harness.waitFor((state) => state.selectedWorkspaceId === "repo-two");
+      expect(harness.getLatest().selectedCheckout?.repoPath).toBe("/repo-two");
+      await harness.run((state) => state.chooseMachine(other));
+      await harness.waitFor((state) => state.selectedCheckout?.runnerId === other);
+      expect(harness.getLatest().selectedCheckout?.repoPath).toBe("/laptop/repo-two");
+      expect(harness.runnerSelection.chosen(list, harness.workspaceRecords[1])).toBe(
+        TEST_RUNNER_ID,
+      );
+    } finally {
+      await harness.unmount();
+    }
   });
 
   test("an open modal applies cached Autopilot settings and keeps unsaved rule edits", async () => {
@@ -722,11 +747,11 @@ describe("useSettingsModalController", () => {
     }
   });
 
-  test("keeps local model warnings when the selected workspace has no checkout", async () => {
+  test("keeps local model warnings when the runner has no checkout", async () => {
     const model = { runtimeKind: "codex" as const, providerId: "openai", modelId: "o3" };
     settingsSnapshotFactory = () => {
       const snapshot = createSettingsSnapshot();
-      snapshot.workspaces.repo!.checkouts = [];
+      for (const workspace of Object.values(snapshot.workspaces)) workspace.checkouts = [];
       snapshot.workspaces.repo!.defaultModel = model;
       snapshot.runtimeProfiles = [
         {
@@ -744,9 +769,13 @@ describe("useSettingsModalController", () => {
       return snapshot;
     };
     const harness = createHookHarness(true, true, { withoutCheckout: true });
+    harness.presence.workspaceRecordsAreCurrent = false;
     try {
       await harness.mount();
       await harness.waitFor((state) => state.snapshotDraft !== null);
+      expect(harness.getLatest().modelSelection).toBeUndefined();
+      harness.presence.workspaceRecordsAreCurrent = true;
+      await harness.update({ isOpen: true, shouldLoad: true });
       const selection = harness.getLatest().modelSelection;
       expect(selection?.hasCheckout).toBe(false);
       expect(selection?.snapshot.workspaces.repo?.defaultModel).toEqual(model);
@@ -1500,60 +1529,6 @@ describe("useSettingsModalController", () => {
     );
     expect(refreshChecks).not.toHaveBeenCalled();
     await harness.unmount();
-  });
-
-  test("keeps the override blank when unset and exposes the effective worktree path", async () => {
-    const harness = createHookHarness(true);
-
-    try {
-      await harness.mount();
-      await harness.waitFor((state) => state.snapshotDraft !== null);
-
-      expect(
-        harness.getLatest().selectedRepoConfig?.checkouts[0]?.checkout?.worktreeBasePath,
-      ).toBeUndefined();
-      expect(harness.getLatest().selectedRepoDefaultWorktreeBasePath).toBe(
-        "/Users/dev/.openducktor/worktrees/repo",
-      );
-      expect(harness.getLatest().selectedRepoEffectiveWorktreeBasePath).toBe(
-        "/Users/dev/.openducktor/worktrees/repo",
-      );
-      expect(
-        harness.getLatest().selectedWorkspace?.checkouts[0]?.checkout?.configuredWorktreeBasePath,
-      ).toBeNull();
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("previews the draft override before the repository settings are saved", async () => {
-    const harness = createHookHarness(true);
-
-    try {
-      await harness.mount();
-      await harness.waitFor((state) => state.snapshotDraft !== null);
-
-      await harness.run(async (state) => {
-        state.updateSelectedRepoConfig((repoConfig) => ({
-          ...repoConfig,
-          checkouts: [
-            {
-              runnerId: TEST_RUNNER_ID,
-              checkout: { repoPath: "/repo", worktreeBasePath: " /tmp/override-worktrees " },
-            },
-          ],
-        }));
-      });
-
-      expect(harness.getLatest().selectedRepoDefaultWorktreeBasePath).toBe(
-        "/Users/dev/.openducktor/worktrees/repo",
-      );
-      expect(harness.getLatest().selectedRepoEffectiveWorktreeBasePath).toBe(
-        "/tmp/override-worktrees",
-      );
-    } finally {
-      await harness.unmount();
-    }
   });
 
   test("keeps action edits in the draft until Save Settings and discards them on Cancel", async () => {

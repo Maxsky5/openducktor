@@ -1,7 +1,6 @@
 import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow-settings";
 import type { RuntimeDescriptor, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
-import { LoaderCircle } from "lucide-react";
 import { type ReactElement, useId } from "react";
 import { toast } from "sonner";
 import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
@@ -41,14 +40,14 @@ import {
 } from "./model-defaults-model";
 
 export type RepositoryModelDefaultsFieldsProps = {
+  /** The runner whose profiles and models the fields show. */
+  runnerId: string | null;
   presentation?: "settings" | "creation";
   selectedRepoConfig: WorkspaceModelDefaultsView;
   availableRuntimeDefinitions: RuntimeDescriptor[];
   catalogResources: RuntimeModelCatalogQueryResource[];
   favoriteState: ModelPickerFavoriteState;
   loadingState: {
-    isLoadingRuntimeDefinitions: boolean;
-    isLoadingCatalog: boolean;
     isLoadingSettings: boolean;
     isSaving: boolean;
   };
@@ -78,6 +77,7 @@ export type RepositoryModelDefaultsFieldsProps = {
 };
 
 export function RepositoryModelDefaultsFields({
+  runnerId,
   presentation = "settings",
   selectedRepoConfig,
   availableRuntimeDefinitions,
@@ -96,8 +96,7 @@ export function RepositoryModelDefaultsFields({
   showNamingModel = false,
 }: RepositoryModelDefaultsFieldsProps): ReactElement {
   const roleDefaultsHeadingId = useId();
-  const { isLoadingRuntimeDefinitions, isLoadingCatalog, isLoadingSettings, isSaving } =
-    loadingState;
+  const { isLoadingSettings, isSaving } = loadingState;
   const isCreation = presentation === "creation";
   const defaultModel = selectedRepoConfig.defaultModel;
   const hasDefaultModel = Boolean(defaultModel?.providerId && defaultModel?.modelId);
@@ -115,6 +114,7 @@ export function RepositoryModelDefaultsFields({
     <div className={cn("@container grid gap-4", isCreation ? "" : "p-4")}>
       <div className={cn("grid grid-cols-1 gap-3", showNamingModel && "@[40rem]:grid-cols-2")}>
         <RepositoryDefaultModelBlock
+          runnerId={runnerId}
           selectedRepoConfig={selectedRepoConfig}
           availableRuntimeDefinitions={availableRuntimeDefinitions}
           catalogResources={catalogResources}
@@ -129,6 +129,7 @@ export function RepositoryModelDefaultsFields({
 
         {showNamingModel ? (
           <RepositoryNamingModelBlock
+            runnerId={runnerId}
             selectedRepoConfig={selectedRepoConfig}
             availableRuntimeDefinitions={availableRuntimeDefinitions}
             catalogResources={catalogResources}
@@ -150,12 +151,7 @@ export function RepositoryModelDefaultsFields({
         aria-labelledby={roleDefaultsHeadingId}
         className="overflow-hidden rounded-xl border border-border bg-card"
       >
-        <RepositoryRoleDefaultsHeader
-          headingId={roleDefaultsHeadingId}
-          isCreation={isCreation}
-          isLoadingRuntimeDefinitions={isLoadingRuntimeDefinitions}
-          isLoadingCatalog={isLoadingCatalog}
-        />
+        <RepositoryRoleDefaultsHeader headingId={roleDefaultsHeadingId} isCreation={isCreation} />
 
         <div className="grid grid-cols-1 gap-3 p-3.5 @[40rem]:grid-cols-2">
           {repositoryRoleRows(
@@ -165,6 +161,7 @@ export function RepositoryModelDefaultsFields({
           ).map(({ role, label, definition, workflowGone }) => (
             <RepositoryRoleDefaultRow
               key={role}
+              runnerId={runnerId}
               role={role}
               label={label}
               workflowGone={workflowGone}
@@ -220,21 +217,10 @@ function RepositoryModelDefaultsAlerts({
 function RepositoryRoleDefaultsHeader({
   headingId,
   isCreation,
-  isLoadingRuntimeDefinitions,
-  isLoadingCatalog,
 }: {
   headingId: string;
   isCreation: boolean;
-  isLoadingRuntimeDefinitions: boolean;
-  isLoadingCatalog: boolean;
 }): ReactElement {
-  let loadingLabel: string | null = null;
-  if (isLoadingRuntimeDefinitions) {
-    loadingLabel = "Loading runtimes…";
-  } else if (isLoadingCatalog) {
-    loadingLabel = "Loading models…";
-  }
-
   return (
     <div className="flex items-center justify-between gap-3 border-b border-border bg-well-30 px-4 py-2.5">
       <div className="min-w-0 space-y-0.5">
@@ -247,20 +233,12 @@ function RepositoryRoleDefaultsHeader({
             : "Override the workspace default for specific roles."}
         </p>
       </div>
-      {loadingLabel ? (
-        <span
-          role="status"
-          className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground"
-        >
-          <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-          {loadingLabel}
-        </span>
-      ) : null}
     </div>
   );
 }
 
 type RepositoryRoleDefaultRowProps = {
+  runnerId: string | null;
   role: string;
   label: string;
   /** The repository workflow of the role is no longer in the checkout. */
@@ -292,6 +270,7 @@ type RepositoryRoleDefaultRowProps = {
 };
 
 function RepositoryRoleDefaultRow({
+  runnerId,
   role,
   label,
   workflowGone,
@@ -315,7 +294,7 @@ function RepositoryRoleDefaultRow({
     getCatalogForRuntime,
     isCatalogLoadingForRuntime,
   });
-  const { value, isCatalogLoading: isRoleCatalogLoading } = roleViewModel;
+  const { value } = roleViewModel;
   const controls = buildRepositoryAgentControls({
     ...roleViewModel,
     isSaving,
@@ -352,6 +331,7 @@ function RepositoryRoleDefaultRow({
       </div>
 
       <RepositoryModelPickerField
+        runnerId={runnerId}
         runtimeDefinitions={runtimeDefinitions}
         catalogResources={catalogResources}
         value={controls.selectedPickerValue}
@@ -364,7 +344,6 @@ function RepositoryRoleDefaultRow({
             onUpdateSelectedRepoAgentDefault(role, field, nextValue),
         })}
         isReadOnly={isSaving || isLoadingSettings}
-        isLoadingCatalog={isRoleCatalogLoading}
         placeholder={rolePlaceholder}
         onSelect={(selectedValue, targetCatalog) =>
           applyPickedModelDraft({

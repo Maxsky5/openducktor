@@ -59,13 +59,13 @@ test("selects a cached settings model without a refresh notice", async () => {
   const onSelect = mock(() => {});
   render(
     <RepositoryModelPickerField
+      runnerId={null}
       runtimeDefinitions={[OPENCODE_RUNTIME_DESCRIPTOR]}
       catalogResources={[resource()]}
       value={null}
       favoriteState={favoriteState}
       options={emptyOptions}
       isReadOnly={false}
-      isLoadingCatalog={false}
       onSelect={onSelect}
     />,
   );
@@ -88,13 +88,13 @@ test("keeps cached settings models selectable after a catalog failure", async ()
   const onSelect = mock(() => {});
   render(
     <RepositoryModelPickerField
+      runnerId={null}
       runtimeDefinitions={[OPENCODE_RUNTIME_DESCRIPTOR]}
       catalogResources={[resource({ error: "Catalog refresh failed" })]}
       value={null}
       favoriteState={favoriteState}
       options={emptyOptions}
       isReadOnly={false}
-      isLoadingCatalog={false}
       onSelect={onSelect}
     />,
   );

@@ -9,7 +9,7 @@ import {
   type SharedRepoSettingsTrustInput,
 } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import {
   localConfig,
   openSharingMenu,
@@ -95,6 +95,22 @@ describe("repository sharing in Repository settings", () => {
     expect(screen.getByText("No repository edits")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Clear server override" }));
     expect(state.current.local.sharedSettingOverrides).toBeUndefined();
+  });
+
+  test("a server variable edit stays out of a trusted shared file", async () => {
+    const state = renderHarness({
+      workspaceGetSharedRepoSettings: async () =>
+        settingsReview({ version: 1, environment: { MODE: "shared" } }),
+    });
+    await screen.findByRole("button", { name: "Save Files copied to worktrees in repository" });
+    act(() =>
+      state.current.update((config) => ({
+        ...config,
+        environment: { ...config.environment, MODE: "server" },
+      })),
+    );
+    expect(state.current.local.environment).toEqual({ MODE: "server" });
+    expect(screen.getByText("No repository edits")).toBeTruthy();
   });
 
   test("a setting in the repository shows its value, and its editor edits the repository value", async () => {
@@ -253,7 +269,7 @@ describe("repository sharing in Repository settings", () => {
         return settingsReview({ version: 1, worktreeCopyPaths: [".env"] });
       },
     });
-    expect(await screen.findByText("Review the settings of this repository")).toBeTruthy();
+    expect(await screen.findByText("Shared settings and workflows are off")).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Files copied to worktrees: In repository, not trusted" }),
     ).toBeTruthy();

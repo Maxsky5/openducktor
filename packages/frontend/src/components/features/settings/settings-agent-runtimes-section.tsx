@@ -11,7 +11,6 @@ import type { ReactElement } from "react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { DialogLoadingContent } from "@/components/ui/dialog-loading";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { sortRuntimeProfiles } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import type { RuntimeExecutableValidationState } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
@@ -222,9 +221,7 @@ const resolveRuntimeSectionSelection = ({
 
 export function AgentRuntimesSection({ agentRuntimes, ...props }: AgentRuntimesSectionProps) {
   const [kind, selectKind] = useState<RuntimeKind | null>(null);
-  if (!agentRuntimes) {
-    return <DialogLoadingContent loading label="Loading profiles…" />;
-  }
+  if (!agentRuntimes) return null;
   return (
     <RuntimeProfiles
       key={props.runtimeProfiles?.runnerId}

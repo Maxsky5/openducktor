@@ -104,7 +104,7 @@ const buildOverview = ({
   if (runnerReason)
     return {
       tone: "warning",
-      title: "Runner needed",
+      title: "Runner unavailable",
       description: runnerReason,
       issues: [],
     };

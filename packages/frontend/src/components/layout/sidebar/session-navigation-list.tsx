@@ -5,8 +5,8 @@ import {
   type SessionNavigationModel,
   type SessionNavigationSourceIssue,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
-import { useRunners } from "@openducktor/frontend-core/queries/runners";
-import { runnerStatusLabel } from "@openducktor/frontend-core/connection/runner-selection";
+import { RunnerName } from "@/components/features/runners/runner-owner";
+import { useRunnerIdentity, type RunnerIdentity } from "@openducktor/frontend-core/queries/runners";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { SessionPositionHint } from "@/features/shortcuts/position-hint";
 import { AlarmClock, ChevronDown } from "lucide-react";
@@ -179,7 +179,7 @@ function SessionRowMetadata({
  */
 export function SessionRowContent({
   entry,
-  runnerLabel,
+  runner,
   unread,
   readStatusId,
   commandCount,
@@ -188,7 +188,7 @@ export function SessionRowContent({
   sampleNow,
 }: {
   entry: SessionNavigationEntry;
-  runnerLabel?: string | undefined;
+  runner?: RunnerIdentity | undefined;
   unread: boolean;
   readStatusId: string;
   commandCount: number;
@@ -216,7 +216,6 @@ export function SessionRowContent({
           )}
         >
           {entry.workspace.workspaceName}
-          {runnerLabel && ` · ${runnerLabel}`}
         </span>
         {task && (
           <Badge
@@ -271,6 +270,9 @@ export function SessionRowContent({
         <SessionCommandIcon count={commandCount} />
         <SessionEntryRuntimeIcon entry={entry} />
       </span>
+      {runner && (
+        <RunnerName identity={runner} className="mt-0.5 w-full gap-2.5 text-[11px] leading-4" />
+      )}
       {isSelected ? <SessionSelectionIndicator className="absolute -right-1 -top-1" /> : null}
     </>
   );
@@ -362,13 +364,7 @@ const SessionRow = memo(function SessionRow({
   const unread = useSessionUnread(entry);
   const readStatusId = useId();
   const commands = useSessionCommands(entry);
-  const { data } = useRunners();
-  const runnerId = sessionEntryRunnerId(entry);
-  const owner = data?.runners.find((row) => row.runnerId === runnerId);
-  const runnerLabel =
-    owner && (owner.kind === "remote" || owner.status !== "online" || data!.runners.length > 1)
-      ? `${owner.displayName} · ${owner.status === "offline" ? "Runner offline" : runnerStatusLabel(owner)}`
-      : undefined;
+  const runner = useRunnerIdentity(sessionEntryRunnerId(entry));
   const commandCount = commands.status === "ready" ? commands.commands.length : 0;
   const accessibleName = useMinuteClockLabel((now) => sessionEntryAccessibleName(entry, now));
   return (
@@ -386,7 +382,7 @@ const SessionRow = memo(function SessionRow({
           aria-current={isSelected ? "true" : undefined}
           aria-label={
             (accessibleName ?? "") +
-            (runnerLabel ? `, ${runnerLabel}` : "") +
+            (runner ? `, ${runner.label}` : "") +
             (commandCount > 0
               ? `, ${commandCount} active ${commandCount === 1 ? "command" : "commands"}`
               : "")
@@ -400,7 +396,7 @@ const SessionRow = memo(function SessionRow({
           )}
         >
           <SessionRowContent
-            runnerLabel={runnerLabel}
+            runner={runner}
             entry={entry}
             unread={unread}
             readStatusId={readStatusId}

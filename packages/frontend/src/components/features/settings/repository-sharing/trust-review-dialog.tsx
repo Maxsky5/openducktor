@@ -12,10 +12,10 @@ import {
 } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useSetSharedRepoTrust } from "@openducktor/frontend-core/queries/shared-repo-files";
-import { FolderGit2, Loader2, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Eye, FolderGit2, Loader2, RefreshCw, ShieldCheck, TriangleAlert, X } from "lucide-react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { checkoutReviewProblems } from "@openducktor/frontend-core/queries/checkout-review";
-import { ConfirmCloseButton, ConfirmHeader } from "@/components/features/confirm/confirm-parts";
+import { ConfirmHeader } from "@/components/features/confirm/confirm-parts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -193,7 +193,6 @@ function WorkflowsCard({
 function trustReviewText(
   opening: boolean,
   workspaceName: string,
-  runnerName: string,
   review: RepoSharedSettingsReview,
 ) {
   const commandsOnly = review.trust === "commands_changed";
@@ -203,7 +202,7 @@ function trustReviewText(
     if (review.workflows.length) files.push("shared workflows");
     return {
       title: commandsOnly ? "Review commands" : "Do you trust this repository?",
-      description: `${workspaceName} contains ${files.join(" and ")}. Repository commands can run on ${runnerName}.`,
+      description: `${workspaceName} contains ${files.join(" and ")}.`,
       confirm: "Trust and open",
     };
   }
@@ -280,12 +279,7 @@ export function TrustReviewDialog({
   const trust = useSetSharedRepoTrust(scope);
   const runner = useRunners().data?.runners.find((row) => row.runnerId === scope.runnerId);
   const runnerName = runner?.displayName ?? scope.runnerId;
-  const { title, description, confirm } = trustReviewText(
-    !!opening,
-    workspaceName,
-    runnerName,
-    review,
-  );
+  const { title, description, confirm } = trustReviewText(!!opening, workspaceName, review);
   const [inspecting, setInspecting] = useState(false);
   const expanded = !opening || inspecting;
   const problems = checkoutReviewProblems(review);
@@ -310,9 +304,14 @@ export function TrustReviewDialog({
       <DialogContent
         className="max-w-xl overflow-hidden p-0"
         onOpenAutoFocus={focusDialogContent}
-        closeButton={<ConfirmCloseButton />}
+        closeButton={null}
       >
-        <ConfirmHeader icon={ShieldCheck} title={title} description={description}>
+        <ConfirmHeader
+          icon={ShieldCheck}
+          title={title}
+          description={description}
+          className="p-4 sm:p-6"
+        >
           <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             <FolderGit2 aria-hidden="true" className="size-3.5 shrink-0" />
             <code className="truncate font-mono" title={review.repoPath}>
@@ -320,7 +319,7 @@ export function TrustReviewDialog({
             </code>
           </div>
         </ConfirmHeader>
-        <DialogBody className="flex min-h-0 flex-col gap-3 overflow-y-auto px-6 pb-6">
+        <DialogBody className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pb-4 sm:px-6 sm:pb-6">
           {problems.map((problem) => (
             <div key={problem.path} role="alert" className="text-sm text-destructive">
               {problem.message} {problem.nextAction}
@@ -328,16 +327,18 @@ export function TrustReviewDialog({
           ))}
           {opening && problems.length ? (
             <Button type="button" disabled={pending} variant="outline" onClick={opening.retry}>
-              Read files again
+              <RefreshCw /> Read files again
             </Button>
           ) : null}
           {opening ? (
             <Button
               type="button"
               variant="outline"
+              className="h-auto whitespace-normal max-sm:px-2"
               aria-expanded={expanded}
               onClick={() => setInspecting(!expanded)}
             >
+              <Eye />
               {expanded ? "Hide review" : "Review settings and commands"}
             </Button>
           ) : null}
@@ -355,14 +356,33 @@ export function TrustReviewDialog({
             </Alert>
           ) : null}
         </DialogBody>
-        <DialogFooter className="mt-0 border-t border-border px-6 py-4">
+        <DialogFooter className="mt-0 border-t border-border p-4 sm:px-6">
+          {opening && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              className="sm:mr-auto"
+              onClick={() => setOpen(false)}
+            >
+              <X /> Close
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
             disabled={pending}
             onClick={opening ? decline : () => setOpen(false)}
           >
-            {opening ? "Open without trusting" : "Cancel"}
+            {opening ? (
+              <>
+                <FolderGit2 /> Open without trusting
+              </>
+            ) : (
+              <>
+                <X /> Cancel
+              </>
+            )}
           </Button>
           <Button
             type="button"

@@ -1,30 +1,117 @@
+import type { RunnerSummary } from "@openducktor/contracts";
 import {
-  runnerCaption,
+  runnerPickerHint,
+  runnerPlatform,
   runnerStatusLabel,
 } from "@openducktor/frontend-core/connection/runner-selection";
-import type { RunnerSummary } from "@openducktor/contracts";
+import { canSelectRunner, type RunnerChoice } from "@openducktor/frontend-core/queries/runners";
+import { RunnerIcon } from "./runner-owner";
 import { useId } from "react";
-import { Monitor, Server } from "lucide-react";
-import { type RunnerChoice } from "@openducktor/frontend-core/queries/runners";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
+import { SelectFieldTrigger } from "@/components/ui/select-field-trigger";
+import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
 import { cn } from "@/lib/utils";
 
-export function RunnerStatus({ runner, className }: { runner: RunnerSummary; className?: string }) {
-  const Icon = runner.kind === "embedded" ? Monitor : Server;
+export function RunnerAvailability({ runner }: { runner: RunnerSummary }) {
   return (
     <span
       className={cn(
-        "inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground",
+        "shrink-0 text-xs font-medium",
+        runner.status === "online" ? "text-success-muted" : "text-warning-muted",
+      )}
+    >
+      {runnerStatusLabel(runner)}
+    </span>
+  );
+}
+
+export function RunnerStatus({
+  runner,
+  className,
+  compact = false,
+  expanded = false,
+}: {
+  runner: RunnerSummary;
+  className?: string | undefined;
+  compact?: boolean;
+  expanded?: boolean;
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex min-w-0 items-center gap-2 text-xs text-muted-foreground",
         className,
       )}
       title={runner.displayName}
     >
-      <Icon className="size-3.5 shrink-0" aria-hidden />
-      <span className="truncate">{runner.displayName}</span>
-      <span className={cn("shrink-0", runner.status !== "online" && "text-warning-muted")}>
-        {runnerStatusLabel(runner)}
+      <RunnerIcon status={runner.status} />
+      <span className={expanded ? "line-clamp-2 whitespace-normal wrap-anywhere" : "truncate"}>
+        {runner.displayName}
       </span>
+      {compact ? (
+        <span className="sr-only">{runnerStatusLabel(runner)}</span>
+      ) : (
+        <RunnerAvailability runner={runner} />
+      )}
     </span>
+  );
+}
+
+type RunnerPickerProps = {
+  choice: RunnerChoice;
+  label?: string;
+  disabled?: boolean;
+  showReason?: boolean;
+  onSelect?: (runnerId: string) => void;
+  className?: string;
+  /** Use the compact trigger in a toolbar. */
+  triggerClassName?: string;
+};
+
+export function RunnerTabs({
+  choice,
+  onSelect,
+  disabled,
+  className,
+  compact = false,
+}: Pick<RunnerPickerProps, "choice" | "onSelect" | "disabled" | "className"> & {
+  compact?: boolean;
+}) {
+  return (
+    <ToggleTabs
+      aria-label="Runner"
+      value={choice.runnerId ?? ""}
+      onValueChange={onSelect ?? choice.select}
+      disabled={disabled}
+      className={cn(
+        "grid h-auto w-full grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-1",
+        className,
+      )}
+    >
+      {choice.options.map((option) => (
+        <ToggleTabsItem
+          key={option.runnerId}
+          value={option.runnerId}
+          className="min-w-0 justify-start px-2.5 py-2 text-left"
+        >
+          <RunnerStatus
+            runner={option}
+            expanded
+            compact={compact}
+            className="text-[13px] text-inherit"
+          />
+        </ToggleTabsItem>
+      ))}
+    </ToggleTabs>
+  );
+}
+
+function RunnerPickerValue({ choice }: { choice: RunnerChoice }) {
+  if (choice.isPending) return <span role="status">Switching runner…</span>;
+  return choice.runner ? (
+    <RunnerStatus runner={choice.runner} compact className="flex-1 text-inherit" />
+  ) : (
+    "Select a runner"
   );
 }
 
@@ -35,52 +122,69 @@ export function RunnerPicker({
   showReason = true,
   onSelect,
   className,
-}: {
-  choice: RunnerChoice;
-  label?: string;
-  disabled?: boolean;
-  showReason?: boolean;
-  onSelect?: (runnerId: string) => void;
-  className?: string;
-}) {
+  triggerClassName,
+}: RunnerPickerProps) {
   const id = useId();
-  const { options, runner, runnerId, locked, reason, select } = choice;
-  const hint = showReason && reason;
-  const items = options.map((target) => {
-    const Icon = target.kind === "embedded" ? Monitor : Server;
-    const option: ComboboxOption = {
-      value: target.runnerId,
-      label: runnerCaption(target),
-      icon: <Icon aria-hidden className="size-4" />,
-    };
-    if (target.platform) option.description = target.platform;
-    return option;
-  });
+  if (!choice.showRunner) return null;
+  const { options, runner, runnerId, select } = choice;
+  const reason = runnerPickerHint(choice.reason);
+  const hint =
+    showReason && reason ? (
+      <span id={`${id}-hint`} role="status" className="text-xs text-muted-foreground">
+        {reason}
+      </span>
+    ) : null;
+  if (!canSelectRunner(choice)) {
+    if (reason) return hint;
+    return runner ? (
+      <RunnerStatus
+        runner={runner}
+        compact={!!triggerClassName}
+        className={cn(triggerClassName && "px-2", className)}
+      />
+    ) : null;
+  }
+  const items = options.map((target): ComboboxOption => ({
+    value: target.runnerId,
+    label: target.displayName,
+    icon: <RunnerIcon status={target.status} />,
+    ariaLabel: `${target.displayName} ${runnerStatusLabel(target)}`,
+    searchKeywords: [runnerPlatform(target.platform) ?? "", runnerStatusLabel(target)],
+  }));
+  const description = runner ? `${runner.displayName}, ${runnerStatusLabel(runner)}` : undefined;
   return (
     <div className={cn("grid min-w-0 gap-1.5", className)}>
-      <span id={id} className="text-sm font-medium text-foreground">
+      <span
+        id={id}
+        className={cn("text-sm font-medium text-foreground", triggerClassName && "sr-only")}
+      >
         {label}
       </span>
-      {locked && runner ? (
-        <RunnerStatus runner={runner} className="text-sm" />
-      ) : (
-        <Combobox
-          triggerAriaLabelledBy={id}
-          triggerAriaDescribedBy={hint ? `${id}-hint` : undefined}
-          options={items}
-          value={runnerId ?? ""}
-          onValueChange={onSelect ?? select}
-          placeholder={choice.isPending ? "Loading runners…" : "Select a runner"}
-          disabled={disabled || locked || options.length === 0}
-          searchPlaceholder="Find a runner"
-          searchable={options.length > 5}
-        />
-      )}
-      {hint ? (
-        <span id={`${id}-hint`} role="status" className="text-xs text-muted-foreground">
-          {hint}
-        </span>
-      ) : null}
+      <Combobox
+        triggerAriaLabelledBy={id}
+        options={items}
+        value={runnerId ?? ""}
+        onValueChange={onSelect ?? select}
+        disabled={disabled}
+        searchPlaceholder="Find a runner"
+        searchable={options.length > 5}
+        wrapOptionLabels
+        className="min-w-[min(21rem,var(--radix-popover-content-available-width))] max-w-[var(--radix-popover-content-available-width)]"
+        trigger={
+          <SelectFieldTrigger
+            aria-labelledby={id}
+            aria-describedby={hint ? `${id}-hint` : undefined}
+            aria-busy={choice.isPending}
+            aria-description={description}
+            title={description}
+            className={triggerClassName}
+            disabled={disabled}
+          >
+            <RunnerPickerValue choice={choice} />
+          </SelectFieldTrigger>
+        }
+      />
+      {hint}
     </div>
   );
 }

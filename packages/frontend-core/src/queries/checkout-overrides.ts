@@ -1,5 +1,6 @@
 import {
-  machineEditsSchema,
+  workspaceSettingsPatchSchema,
+  type WorkspaceCheckoutPatch,
   type MachineEdits,
   type RepoSharedSettingsReview,
   type SharedSettingSource,
@@ -11,15 +12,15 @@ import { useSingleFlightMutation } from "../lib/use-single-flight";
 import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
 import { checkoutMutationKey } from "../workspaces/checkout-setup";
 import { sharedRepoFilesQueryKeys } from "./shared-repo-files";
-import { workspaceQueryKeys } from "./workspace";
+import { workspaceQueryKeys, writeWorkspaceListToQuery } from "./workspace";
 
 const labels = {
   default: "OpenDucktor default",
-  local: "Original checkout",
-  local_override: "Server override",
+  local: "Original folder",
+  local_override: "Workspace default",
   shared: "Shared file",
-  server: "Server override",
-  runner: "Runner override",
+  server: "Workspace default",
+  runner: "This runner",
 } satisfies Record<SharedSettingSource, string>;
 
 export type ListOverride = "beforeWorktreeRemoval" | "worktreeCopyPaths";
@@ -69,46 +70,47 @@ export function checkoutSource(
   return row ? labels[row.source] : labels.default;
 }
 
-export type WorkspaceOverride =
+type WorkspaceSetting =
   | { scope: WorkspaceCheckoutRef; overrides: MachineEdits }
+  | {
+      scope: WorkspaceCheckoutRef;
+      folders: Pick<WorkspaceCheckoutPatch, "repoPath" | "worktreeBasePath">;
+    }
   | { workspaceId: string; environment: NonNullable<MachineEdits["environment"]> };
 
-export function useSaveWorkspaceOverride() {
+function settingPatch(request: WorkspaceSetting) {
+  if ("environment" in request) return { environment: request.environment };
+  const change = "folders" in request ? request.folders : { overrides: request.overrides };
+  const { runnerId, repoPath } = request.scope;
+  return { checkout: { ...change, runnerId, expectedRepoPath: repoPath } };
+}
+
+export function useSaveWorkspaceSetting() {
   const client = useQueryClient();
   const host = useHostClient();
   return useSingleFlightMutation({
     mutationKey: checkoutMutationKey,
-    mutationFn: async (request: WorkspaceOverride) => {
-      const scope = "scope" in request ? request.scope : null;
-      const workspaceId = "scope" in request ? request.scope.workspaceId : request.workspaceId;
-      const validation = machineEditsSchema.safeParse(
-        "scope" in request ? request.overrides : { environment: request.environment },
-      );
+    mutationFn: async (request: WorkspaceSetting) => {
+      const validation = workspaceSettingsPatchSchema.safeParse(settingPatch(request));
       if (!validation.success)
         throw new Error(validation.error.issues.map((issue) => issue.message).join(" "));
-      const patch =
-        "scope" in request
-          ? {
-              checkout: {
-                runnerId: request.scope.runnerId,
-                expectedRepoPath: request.scope.repoPath,
-                overrides: validation.data,
-              },
-            }
-          : { environment: request.environment };
+      const { workspaceId } = "scope" in request ? request.scope : request;
       const result = await host.workspaceSaveSettingsSnapshot(
-        { workspaces: { [workspaceId]: patch } },
+        { workspaces: { [workspaceId]: validation.data } },
         undefined,
-        scope?.runnerId,
+        validation.data.checkout?.runnerId,
       );
       if (result.type === "runtime_impact_changed")
         throw new Error("Runtime settings changed. Review your settings before saving.");
+      if ("folders" in request) writeWorkspaceListToQuery(client, result.workspaces);
       if (result.type === "partial")
         throw new Error(`The server saved part of the change. ${result.preferences.message}`);
     },
     onSettled: async (_, __, request) => {
       const workspaceId = "scope" in request ? request.scope.workspaceId : request.workspaceId;
       await Promise.all([
+        "folders" in request &&
+          client.invalidateQueries({ queryKey: workspaceQueryKeys.catalog() }),
         client.invalidateQueries({ queryKey: workspaceQueryKeys.settingsSnapshot() }),
         client.invalidateQueries({ queryKey: workspaceQueryKeys.repoConfig(workspaceId) }),
         client.invalidateQueries({

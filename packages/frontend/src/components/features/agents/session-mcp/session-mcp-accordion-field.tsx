@@ -49,7 +49,7 @@ function AccordionTriggerSummary({
   expanded: boolean;
 }): ReactElement {
   if (isPending) {
-    return <span className="truncate text-muted-foreground">Loading…</span>;
+    return <span className="h-3 w-24 rounded bg-muted" aria-hidden="true" />;
   }
   if (isError) {
     return <span className="truncate text-destructive-muted">Failed to load MCP servers</span>;
@@ -97,6 +97,13 @@ export function SessionMcpAccordionField({
   );
 }
 
+function listHeightFor(count: number) {
+  if (count <= 2) return "h-22";
+  if (count === 3) return "h-32";
+  if (count === 4) return "h-42";
+  return "h-52";
+}
+
 function SessionMcpAccordionFieldBody({
   workspace,
   runtimeKind,
@@ -110,7 +117,9 @@ function SessionMcpAccordionFieldBody({
   const navigate = useNavigate();
   const labelId = useId();
   const summaryId = useId();
-  const [expanded, setExpanded] = useState(false);
+  // Choose the list height once per expansion so a runner switch cannot resize the dialog.
+  const [listHeight, setListHeight] = useState<string | null>(null);
+  const expanded = listHeight !== null;
   const [prefetched, setPrefetched] = useState(false);
   const { optionsQuery, connectionsByName } = useSessionMcpOptions({
     workspace,
@@ -130,7 +139,7 @@ function SessionMcpAccordionFieldBody({
   const triggerDisabled = disabled || runtimeKind === null;
 
   const handleOpenAgentAssets = (): void => {
-    setExpanded(false);
+    setListHeight(null);
     onNavigateAway?.();
     void navigate(AGENT_ASSETS_PATH);
   };
@@ -146,7 +155,7 @@ function SessionMcpAccordionFieldBody({
             type="button"
             disabled={disabled}
             onClick={() => onChangeOverrides(undefined)}
-            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            className="-my-0.5 inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
           >
             <RotateCcw className="size-3" aria-hidden="true" />
             Reset
@@ -160,10 +169,11 @@ function SessionMcpAccordionFieldBody({
           data-testid="session-mcp-trigger"
           aria-labelledby={`${labelId} ${summaryId}`}
           aria-expanded={expanded}
+          aria-busy={optionsQuery.isPending}
           disabled={triggerDisabled}
           onPointerEnter={() => setPrefetched(true)}
           onFocus={() => setPrefetched(true)}
-          onClick={() => setExpanded((previous) => !previous)}
+          onClick={() => setListHeight(expanded ? null : listHeightFor(servers.length))}
           className={cn(
             "flex h-9 w-full items-center justify-between gap-2 px-3 text-left text-sm transition-colors hover:bg-accent/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
           )}
@@ -198,13 +208,13 @@ function SessionMcpAccordionFieldBody({
         </button>
 
         <CssPresenceReveal open={expanded}>
-          <div className="border-t border-border">
+          <div className={cn("overflow-y-auto border-t border-border", listHeight)}>
             {optionsQuery.data?.note ? (
               <p className="border-b border-border/70 bg-muted/35 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
                 {optionsQuery.data.note}
               </p>
             ) : null}
-            <div className="max-h-52 overflow-y-auto p-1.5">
+            <div className="p-1.5">
               <SessionMcpQueryState
                 isPending={optionsQuery.isPending}
                 isError={optionsQuery.isError}

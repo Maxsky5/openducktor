@@ -15,7 +15,12 @@ import { DirtyFileTabs } from "@/test-utils/dirty-file-tabs";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
 import { ProcessesProvider } from "@/components/features/processes/processes-context";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import {
+  testWorkspaceRecordCheckouts,
+  testTwoRunnerWorkspace,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const selectWorkspaceMock = mock(async (_workspaceId: string): Promise<void> => {});
 const reorderWorkspacesMock = mock(async (_workspaceIds: string[]): Promise<void> => {});
@@ -36,7 +41,10 @@ const workspaceRecord = (
 let workspaceState: WorkspaceStateContextValue;
 let workspaceActivity: Record<string, WorkspaceActivityState>;
 
-const withProviders = (children: ReactElement): ReactElement => (
+const withProviders = (
+  children: ReactElement,
+  connection?: ReturnType<typeof createTestClientConnection>,
+): ReactElement => (
   <WorkspacePreviewTransitionGuardProvider>
     <WorkspaceStateContext.Provider value={workspaceState}>
       <WorkspaceScopeContext.Provider
@@ -49,7 +57,7 @@ const withProviders = (children: ReactElement): ReactElement => (
           value={createWorkspaceActivityObserverStub(workspaceActivity)}
         >
           <SettingsModalProvider>
-            <QueryProvider>
+            <QueryProvider {...(connection && { connection })}>
               {/* The processes view reads the task of Agent Studio from the address. */}
               <MemoryRouter>
                 <ProcessesProvider>{children}</ProcessesProvider>
@@ -109,6 +117,26 @@ describe("WorkspaceRail", () => {
     workspaceActivity = {};
     selectWorkspaceMock.mockClear();
     reorderWorkspacesMock.mockClear();
+  });
+
+  test("switches the workspace runner from its menu when two computers have the repository", async () => {
+    const connection = createTestClientConnection();
+    const { list, remote, checkouts } = testTwoRunnerWorkspace();
+    connection.queryClient.setQueryData(runnerQueryKeys.list, list);
+    const workspace = workspaceRecord("alpha", { isActive: true, checkouts });
+    workspaceState.workspaces = [workspace];
+    workspaceState.activeWorkspace = workspace;
+    const view = render(
+      withProviders(<WorkspaceRail onOpenRepositoryModal={() => {}} />, connection),
+    );
+    try {
+      fireEvent.contextMenu(screen.getByRole("button", { name: "ALPHA" }));
+      fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: /Studio/ }));
+      expect(connection.runnerSelection.chosen(list, workspace)).toBe(remote.runnerId);
+    } finally {
+      view.unmount();
+      await connection.dispose();
+    }
   });
 
   test("shows workspace icons and switches only inactive workspaces", async () => {

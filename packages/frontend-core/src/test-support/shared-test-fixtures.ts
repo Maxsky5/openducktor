@@ -522,7 +522,8 @@ export const createHostRuntimeStatusContextValue = (
     runtimes: Object.values(statusByKind).filter((status) => status !== undefined),
     mcpBridge: createHostMcpBridgeStatusFixture(),
   };
-  return {
+  const status: HostRuntimeStatusContextValue = {
+    forRunner: () => status,
     snapshot,
     isCurrent: true,
     isLoading: false,
@@ -539,6 +540,7 @@ export const createHostRuntimeStatusContextValue = (
     ...overrides,
     statusByKind,
   };
+  return status;
 };
 
 /**

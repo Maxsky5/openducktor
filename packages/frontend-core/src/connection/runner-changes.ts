@@ -4,6 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { isConnectionControlEvent } from "../recovery/connection-control-events";
 import type { HostConnection } from "./host-connection";
 import { workspaceQueryKeys } from "../queries/workspace-keys";
+import { writeAgentModelFavoritesToQueries } from "../queries/workspace";
 import { runnerQueryKeys } from "../queries/runner-keys";
 
 export const newerRunnerList = (current: RunnersListResult | undefined, next: RunnersListResult) =>
@@ -20,25 +21,24 @@ export const createRunnerChanges = (host: HostConnection, client: QueryClient) =
     const release = await host.subscribeRunnerChanges((event) => {
       if (disposed || isConnectionControlEvent(event)) return;
       if (event.channel === "openducktor://model-favorites-changed") {
-        return client.invalidateQueries({ queryKey: workspaceQueryKeys.settingsSnapshot() });
+        return event.payload.favorites
+          ? writeAgentModelFavoritesToQueries(client, event.payload.favorites)
+          : client.invalidateQueries({ queryKey: workspaceQueryKeys.settingsSnapshot() });
       }
       const next = event.payload;
       const previous = client.getQueryData<RunnersListResult>(runnerQueryKeys.list);
       if (previous && newerRunnerList(previous, next) === previous) return;
-      const online: ReadonlySet<unknown> = new Set(
-        next.runners
-          .filter(
-            (row) =>
-              row.status === "online" &&
-              !previous?.runners.some(
-                (old) =>
-                  old.runnerId === row.runnerId &&
-                  old.status === "online" &&
-                  old.instanceId === row.instanceId,
-              ),
-          )
-          .map((row) => row.runnerId),
+      const priorOnline = new Map(
+        previous?.runners
+          .filter((row) => row.status === "online")
+          .map((row) => [row.runnerId, row.instanceId]),
       );
+      const online = new Set<unknown>();
+      for (const runner of next.runners) {
+        if (runner.status !== "online") continue;
+        if (priorOnline.get(runner.runnerId) !== runner.instanceId) online.add(runner.runnerId);
+        priorOnline.delete(runner.runnerId);
+      }
       // Recovery can read a machine before it reconnects. Inactive Git views reuse their
       // previous result on mount, and diagnostics would report that old error as a new failure.
       if (online.size) {
@@ -48,17 +48,23 @@ export const createRunnerChanges = (host: HostConnection, client: QueryClient) =
         }
       }
       client.setQueryData(runnerQueryKeys.list, next);
-      // A binding can change even when runner identities and statuses stay the same.
+      const missed =
+        previous &&
+        (previous.hostInstanceId !== next.hostInstanceId || next.revision > previous.revision + 1);
+      // Older hosts do not distinguish a checkout change from a token update.
+      const readsChanged =
+        !previous ||
+        missed ||
+        next.bindingsChanged !== false ||
+        online.size > 0 ||
+        priorOnline.size > 0;
       void client.invalidateQueries({
         predicate: ({ queryKey }) =>
-          queryKey[0] === workspaceQueryKeys.all[0] || queryKey.some((key) => online.has(key)),
+          (readsChanged && queryKey[0] === workspaceQueryKeys.all[0]) ||
+          queryKey.some((key) => online.has(key)),
       });
       void client.invalidateQueries({ queryKey: runnerQueryKeys.tokens });
-      if (
-        previous &&
-        (previous.hostInstanceId !== next.hostInstanceId || next.revision > previous.revision + 1)
-      )
-        void client.invalidateQueries({ queryKey: runnerQueryKeys.list });
+      if (missed) void client.invalidateQueries({ queryKey: runnerQueryKeys.list });
     });
     if (disposed) release();
     else stop = release;

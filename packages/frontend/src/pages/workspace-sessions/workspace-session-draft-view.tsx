@@ -1,4 +1,3 @@
-import { RunnerPicker } from "@/components/features/runners/runner-picker";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { MessageCirclePlus, RefreshCw, Trash2 } from "lucide-react";
 import { type ReactElement, useLayoutEffect, useRef } from "react";
@@ -133,27 +132,22 @@ function DraftWorkspaceHeading({
   const pickerWorkspaces = workspaces.length > 0 ? workspaces : [fallbackWorkspace];
 
   return (
-    <div className="mb-6 flex flex-col items-center gap-1.5 px-4 text-center">
-      <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-xl font-semibold tracking-tight text-foreground">
-        <h2>Start a new session</h2>
-        <div className="inline-flex min-w-0 items-center gap-1">
-          <span className="font-normal text-muted-foreground">in</span>
-          <WorkspacePicker
-            workspaces={pickerWorkspaces}
-            value={workspace.workspaceId}
-            onValueChange={onSwitchWorkspace ?? NOOP_SWITCH_WORKSPACE}
-            label="Workspace"
-            placeholder={workspace.workspaceName}
-            variant="inline"
-            align="center"
-            disabled={disabled || !onSwitchWorkspace}
-            className="h-8 rounded-lg px-2 text-xl font-semibold tracking-tight"
-          />
-        </div>
+    <div className="mb-6 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 px-4 text-center text-xl font-semibold tracking-tight text-foreground">
+      <h2>Start a new session</h2>
+      <div className="inline-flex min-w-0 items-center gap-1">
+        <span className="font-normal text-muted-foreground">in</span>
+        <WorkspacePicker
+          workspaces={pickerWorkspaces}
+          value={workspace.workspaceId}
+          onValueChange={onSwitchWorkspace ?? NOOP_SWITCH_WORKSPACE}
+          label="Workspace"
+          placeholder={workspace.workspaceName}
+          variant="inline"
+          align="center"
+          disabled={disabled || !onSwitchWorkspace}
+          className="h-8 rounded-lg px-2 text-xl font-semibold tracking-tight"
+        />
       </div>
-      <p className="text-sm text-muted-foreground">
-        Choose where the agent works and send your first message.
-      </p>
     </div>
   );
 }
@@ -257,12 +251,6 @@ function DraftComposerStage({
               onSwitchWorkspace={onSwitchWorkspace}
             />
 
-            <RunnerPicker
-              choice={controller.choice}
-              onSelect={controller.selectRunner}
-              disabled={isStarting}
-              className="mb-4 w-full max-w-sm self-center px-4"
-            />
             <DraftStatusBanners
               repoConfigError={controller.banners.repoConfigError}
               onRetryRepoConfig={controller.banners.onRetryRepoConfig}
@@ -277,13 +265,13 @@ function DraftComposerStage({
 
         {!showingTranscript ? (
           <div className="-mt-1.5 px-4">
-            {controller.choice.ready ? (
-              <DraftConfigurationBar
-                optionsModel={controller.optionsModel}
-                mcpControl={controller.mcpControl}
-                disabled={isStarting}
-              />
-            ) : null}
+            <DraftConfigurationBar
+              choice={controller.choice}
+              onSelectRunner={controller.selectRunner}
+              optionsModel={controller.optionsModel}
+              mcpControl={controller.mcpControl}
+              disabled={isStarting}
+            />
           </div>
         ) : null}
       </div>

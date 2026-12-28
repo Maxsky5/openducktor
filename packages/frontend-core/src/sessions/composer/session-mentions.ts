@@ -1,10 +1,9 @@
-import { useHostCapability } from "../../connection/use-host-capability";
+import { useRunnerSubagents } from "../../queries/runners";
 import { WorkspaceScopeContext } from "../../app-state/app-state-contexts";
 import { useWorkspaceCheckout } from "../../workspaces/use-workspace-checkout";
 import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import { useModelMentionCatalogs, modelMentionDisplay } from "./model-mentions";
 import {
-  REMOTE_SUBAGENTS_CAPABILITY,
   sessionDirectoryContextSessionId,
   type SessionDirectoryEntry,
   type SessionDirectorySearchContext,
@@ -58,11 +57,11 @@ export const useSessionMentionScope = (
   runnerId?: string | null,
 ): SessionMentionScope | null => {
   const available = useSessionMentionsAvailable();
-  const models = useHostCapability(REMOTE_SUBAGENTS_CAPABILITY);
   const workspace = use(WorkspaceScopeContext)?.workspaces.find(
     (item) => item.workspaceId === workspaceId,
   );
   const checkout = useWorkspaceCheckout(workspace, runnerId);
+  const models = useRunnerSubagents(checkout?.runnerId);
   const kind = current?.kind ?? null;
   const taskId = current?.kind === "task" ? current.taskId.trim() : null;
   const externalSessionId =

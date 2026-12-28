@@ -30,6 +30,7 @@ import { ProcessGroupSection } from "./process-group-section";
 import {
   LIVE_REFRESH_MS,
   PROCESSES_SURFACE,
+  type ProcessesActions,
   useProcessesActions,
   useProcessesViewState,
 } from "./processes-context";
@@ -66,21 +67,19 @@ type ProcessesPanelProps = {
  */
 export const ProcessesPanel = memo(function ProcessesPanel(props: ProcessesPanelProps) {
   const actions = useProcessesActions();
-  return actions ? (
-    <RunnerProcesses key={actions.runnerId} {...props} runnerId={actions.runnerId} />
-  ) : null;
+  return actions ? <RunnerProcesses key={actions.runnerId} {...props} actions={actions} /> : null;
 });
 
 const RunnerProcesses = memo(function RunnerProcesses({
-  runnerId,
+  actions,
   filterRef,
   filter,
   onFilterChange,
   toolbarActions,
   className,
   listClassName,
-}: ProcessesPanelProps & { runnerId: string }): ReactElement | null {
-  const actions = useProcessesActions();
+}: ProcessesPanelProps & { actions: ProcessesActions }): ReactElement {
+  const { runnerId, activeWorkspaceId, runnerName, openUrl } = actions;
   const { focus } = useProcessesViewState();
   const titleId = useId();
   const { workspaces } = useWorkspaceScope();
@@ -109,7 +108,6 @@ const RunnerProcesses = memo(function RunnerProcesses({
     () => new Set(workspaces.map((workspace) => workspace.workspaceId)),
     [workspaces],
   );
-  const activeWorkspaceId = actions?.activeWorkspaceId ?? null;
   // A closed workspace leaves the list at once, before the next read.
   const openGroups = useMemo(
     () => list?.groups.filter((group) => openWorkspaceIds.has(group.workspaceId)) ?? [],
@@ -142,8 +140,6 @@ const RunnerProcesses = memo(function RunnerProcesses({
   );
   const filtering = filter.trim() !== "";
   const enterUrl = filtering ? firstServerUrl(views) : null;
-  if (!actions) return null;
-  const { openUrl } = actions;
 
   // ArrowDown and ArrowUp move between the commands. ArrowUp on the first one returns to the filter.
   const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -202,12 +198,11 @@ const RunnerProcesses = memo(function RunnerProcesses({
           className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
           onChange={(event) => changeFilter(event.target.value)}
         />
-        <span
-          className="max-w-28 truncate text-xs text-muted-foreground"
-          title={actions.runnerName}
-        >
-          {actions.runnerName}
-        </span>
+        {runnerName && (
+          <span className="max-w-28 truncate text-xs text-muted-foreground" title={runnerName}>
+            {runnerName}
+          </span>
+        )}
         {filter ? (
           <Button
             type="button"

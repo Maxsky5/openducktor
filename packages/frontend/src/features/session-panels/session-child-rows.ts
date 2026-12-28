@@ -1,5 +1,6 @@
 import {
   resolveRuntimeProfileId,
+  type RunnerId,
   type RuntimeKind,
   type RuntimeProfileId,
 } from "@openducktor/contracts";
@@ -33,6 +34,7 @@ import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-or
 import { createContext, useMemo } from "react";
 
 export type ChildRuntime = {
+  runnerId: RunnerId;
   runtimeKind: RuntimeKind;
   runtimeProfileId?: RuntimeProfileId | undefined;
 };
@@ -68,6 +70,7 @@ export function nativeRow(
   return {
     key: meta.correlationKey || meta.partId,
     title: subagentTitle(meta),
+    runnerId: owner.runnerId,
     runtimeKind: runtime.runtimeKind,
     runtimeProfileId: runtime.runtimeProfileId,
     status: meta.status,

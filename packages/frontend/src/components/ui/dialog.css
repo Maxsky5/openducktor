@@ -27,8 +27,12 @@
 }
 
 .t-modal[data-state="open"] {
-  /* Release the transform after opening so fixed popovers escape the scroll boundary. */
   animation: dialog-scale-in var(--modal-open-dur) var(--modal-ease) backwards;
+}
+
+/* Finish scaling before a fixed popover measures its position relative to the viewport. */
+.t-modal[data-state="open"]:has([data-slot="popover-content"]) {
+  animation-duration: 0s;
 }
 
 .t-modal[data-state="closed"] {

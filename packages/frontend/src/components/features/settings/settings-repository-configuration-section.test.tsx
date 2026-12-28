@@ -12,7 +12,6 @@ const renderSection = (overrides: Partial<SettingsRepoConfig> = {}) => {
   const rendered = render(
     createElement(RepositoryConfigurationSection, {
       selectedRepoConfig: { ...repoConfig, ...overrides },
-      selectedRepoEffectiveWorktreeBasePath: "/tmp/worktrees",
       selectedWorkspace: null,
       selectedRepoBranches: [] satisfies GitBranch[],
       selectedRepoBranchesError: null,
@@ -37,7 +36,6 @@ const sectionElement = (
 ) =>
   createElement(RepositoryConfigurationSection, {
     selectedRepoConfig: { ...repoConfig, ...overrides },
-    selectedRepoEffectiveWorktreeBasePath: "/tmp/worktrees",
     selectedWorkspace: { iconDataUrl },
     selectedRepoBranches: [] satisfies GitBranch[],
     selectedRepoBranchesError: null,
@@ -77,7 +75,6 @@ describe("RepositoryConfigurationSection", () => {
     const rendered = render(
       createElement(RepositoryConfigurationSection, {
         selectedRepoConfig: repoConfig,
-        selectedRepoEffectiveWorktreeBasePath: "/tmp/worktrees",
         selectedWorkspace: null,
         selectedRepoBranches: [] satisfies GitBranch[],
         selectedRepoBranchesError: null,
@@ -98,7 +95,6 @@ describe("RepositoryConfigurationSection", () => {
       });
 
       expect(updaters[0]?.(repoConfig).workspaceName).toBe("Renamed Repo");
-      expect(screen.getByLabelText<HTMLInputElement>("Repository folder").value).toBe("/repo");
       expect(screen.getByLabelText("Branch prefix")).toBeTruthy();
       expect(
         screen.queryByText("Before worktree removal script (one command per line)"),
@@ -110,13 +106,13 @@ describe("RepositoryConfigurationSection", () => {
     }
   });
 
-  test("groups the fields under Workspace, Folders, and Branches", () => {
+  test("groups workspace identity and branch defaults", () => {
     const { rendered } = renderSection();
 
     try {
       expect(
         screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent),
-      ).toEqual(["Workspace", "Folders", "Branches"]);
+      ).toEqual(["Workspace", "Branches"]);
       const workspaceGroup = within(screen.getByRole("region", { name: "Workspace" }));
       expect(workspaceGroup.getByLabelText("Tile letters")).toBeTruthy();
       expect(workspaceGroup.getByLabelText("ID")).toBeTruthy();

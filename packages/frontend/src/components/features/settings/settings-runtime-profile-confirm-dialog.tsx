@@ -1,6 +1,6 @@
 import { RunnerStatus } from "@/components/features/runners/runner-picker";
 import type { RuntimeProfileSavedSessionImpact, RunnerSummary } from "@openducktor/contracts";
-import { AlertTriangle, Save, Trash2 } from "lucide-react";
+import { AlertTriangle, Save, Trash2, X } from "lucide-react";
 import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -60,8 +60,12 @@ export function RuntimeProfileConfirmDialog({
         if (!nextOpen) onCancel();
       }}
     >
-      <DialogContent className="max-w-lg overflow-hidden p-0" onCloseAutoFocus={onCloseAutoFocus}>
-        <DialogHeader className="border-b border-border px-6 py-5 pr-14">
+      <DialogContent
+        closeButton={null}
+        className="max-w-lg overflow-hidden p-0"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
+        <DialogHeader className="border-b border-border px-6 py-5">
           <DialogTitle className="text-lg">{title}</DialogTitle>
           <DialogDescription>
             Review how these runtime profile changes affect saved sessions and workspace defaults.
@@ -128,7 +132,7 @@ export function RuntimeProfileConfirmDialog({
         </DialogBody>
         <DialogFooter className="mt-0 gap-3 border-t border-border px-6 py-4">
           <Button type="button" variant="outline" onClick={onCancel}>
-            Cancel
+            <X /> Cancel
           </Button>
           <Button
             type="button"

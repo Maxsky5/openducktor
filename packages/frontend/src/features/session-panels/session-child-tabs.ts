@@ -189,7 +189,11 @@ export function useSessionChildTabs(
         kind: "side_chat",
         sideChatId: null,
         parentKey,
-        runtime: { runtimeKind: identity.runtimeKind, runtimeProfileId },
+        runtime: {
+          runnerId: identity.runnerId,
+          runtimeKind: identity.runtimeKind,
+          runtimeProfileId,
+        },
       });
       let failed = false;
       try {

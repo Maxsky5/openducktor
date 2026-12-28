@@ -20,7 +20,7 @@ import {
   claudeToolCatalogQueryOptions,
   skippedClaudeToolCatalogQueryOptions,
 } from "@openducktor/frontend-core/queries/claude-tool-catalog";
-import type { HostRuntimeStatusContextValue } from "@openducktor/frontend-core/types/session-slices";
+import type { RunnerRuntimeStatus } from "@openducktor/frontend-core/types/session-slices";
 
 import { ClaudeToolList } from "./settings-claude-tool-list";
 import {
@@ -42,7 +42,7 @@ type ClaudeCatalogTarget = {
   hostInstanceId: string | undefined;
 };
 
-function resolveClaudeCatalogTarget(status: HostRuntimeStatusContextValue): ClaudeCatalogTarget {
+function resolveClaudeCatalogTarget(status: RunnerRuntimeStatus): ClaudeCatalogTarget {
   const claudeProfiles = runtimeProfilesOfSnapshot(status.snapshot).filter(
     (profile) => profile.runtimeKind === "claude" && !profile.removed,
   );
@@ -64,7 +64,7 @@ function resolveClaudeCatalogTarget(status: HostRuntimeStatusContextValue): Clau
 }
 
 function resolveClaudeCatalogError(
-  status: HostRuntimeStatusContextValue,
+  status: RunnerRuntimeStatus,
   runtimeId: string | null,
   queryIsError: boolean,
   queryError: Error | null,

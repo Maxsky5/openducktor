@@ -349,7 +349,7 @@ function SessionOptions({
             runnerId={routeIdentity.runnerId}
             {...modelField}
             favorites={favorites}
-            placeholder={catalogQuery.isLoading ? "Loading models…" : "Model"}
+            placeholder="Model"
             disabled={disabled}
             pickerDisabled={disabled}
           />

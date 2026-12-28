@@ -35,6 +35,8 @@ import { EffortField, ModelField, SpeedField } from "@/features/model-picker/mod
 import { effortPlaceholder, modelSummary } from "@/features/model-picker/model-field-model";
 import { EditableSessionMcpSheet } from "@/features/session-mcp/session-mcp-editable-sheet";
 import { verticalTouchSlop } from "@/theme/tokens";
+import { ActionMenu } from "@/ui/action-menu";
+import { RunnerIcon, RunnerLabel } from "@/features/runners/runner-field";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
 import { FormBody, FormField, MenuSelect } from "@/ui/form-rows";
@@ -46,13 +48,14 @@ import { OptionPickerSheet } from "@/ui/option-picker-sheet";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { LocationOptionsSheet } from "./new-chat-location-sheet";
+import { canSelectRunner } from "@openducktor/frontend-core/queries/runners";
 import { roleChipText, roleOptionChoices } from "./new-chat-role-options";
 import type { NewChatModel } from "./use-new-chat-model";
 
 const CHIP_HEIGHT = 32;
 const CHIP_SLOP = verticalTouchSlop(CHIP_HEIGHT);
 
-type OpenOptionSheet = "runner" | "workspace" | "location" | "target" | "role" | "mcp" | null;
+type OpenOptionSheet = "workspace" | "location" | "target" | "role" | "mcp" | null;
 
 const targetLabel = (target: GitTargetBranch): string =>
   target.branch === UPSTREAM_TARGET_BRANCH ? "Tracked upstream" : canonicalTargetBranch(target);
@@ -79,25 +82,27 @@ const locationChipIcon = (location: WorkspaceSessionLocation): IconName => {
 
 function OptionChip({
   icon,
+  leading,
   label,
   hasError = false,
   disabled,
   accessibilityLabel,
   onPress,
 }: {
-  icon: IconName;
+  icon?: IconName;
+  leading?: ReactElement;
   label: string;
   hasError?: boolean | undefined;
   disabled: boolean;
   accessibilityLabel: string;
-  onPress: () => void;
+  onPress?: () => void;
 }): ReactElement {
   return (
     <Touchable
       feedback="scale"
       onPress={() => {
         blurFocusedField();
-        onPress();
+        onPress?.();
       }}
       disabled={disabled}
       radius={999}
@@ -106,7 +111,8 @@ function OptionChip({
       accessibilityLabel={accessibilityLabel}
       style={[styles.chip, hasError ? styles.chipError : null]}
     >
-      <Icon name={icon} size={13} color={hasError ? "red" : "secondaryLabel"} />
+      {leading ??
+        (icon ? <Icon name={icon} size={13} color={hasError ? "red" : "secondaryLabel"} /> : null)}
       <Text
         variant="footnote"
         weight="medium"
@@ -121,24 +127,39 @@ function OptionChip({
 }
 
 function RunnerChip({
-  choice,
+  runner,
   disabled,
-  onPress,
 }: {
-  choice: ReturnType<typeof useWorkspaceDraftRunner>["choice"];
+  runner: ReturnType<typeof useWorkspaceDraftRunner>;
   disabled: boolean;
-  onPress(): void;
 }) {
-  const caption = choice.runner ? runnerCaption(choice.runner) : null;
+  const { choice, selectRunner } = runner;
+  const selected = choice.runner;
+  const caption = selected ? runnerCaption(selected) : null;
+  if (!canSelectRunner(choice)) {
+    return selected ? <RunnerLabel runnerId={selected.runnerId} /> : null;
+  }
   return (
-    <OptionChip
-      icon="server"
-      label={caption ?? "Select runner"}
-      hasError={Boolean(choice.runnerId && choice.reason)}
-      accessibilityLabel={caption ? `Runner: ${caption}` : "Select a runner"}
-      disabled={disabled || !choice.options.length}
-      onPress={onPress}
-    />
+    <ActionMenu
+      title="Runner"
+      items={choice.options.map((item) => ({
+        id: item.runnerId,
+        title: item.displayName,
+        leading: <RunnerIcon status={item.status} size={16} />,
+        accessibilityLabel: runnerCaption(item),
+        checked: item.runnerId === choice.runnerId,
+      }))}
+      disabled={disabled}
+      onSelect={selectRunner}
+    >
+      <OptionChip
+        leading={<RunnerIcon status={selected?.status} size={13} />}
+        label={selected?.displayName ?? "Select runner"}
+        hasError={Boolean(choice.runnerId && choice.reason)}
+        accessibilityLabel={caption ? `Runner: ${caption}` : "Select a runner"}
+        disabled={disabled}
+      />
+    </ActionMenu>
   );
 }
 
@@ -224,11 +245,7 @@ export function NewChatOptionChips({
             onPress={() => setOpenSheet("workspace")}
           />
         ) : null}
-        <RunnerChip
-          choice={runner.choice}
-          disabled={disabled}
-          onPress={() => setOpenSheet("runner")}
-        />
+        {runner.choice.showRunner ? <RunnerChip runner={runner} disabled={disabled} /> : null}
         {runner.choice.ready ? (
           <>
             <OptionChip
@@ -279,20 +296,6 @@ export function NewChatOptionChips({
         onClose={closeSheet}
       />
 
-      <OptionPickerSheet
-        visible={openSheet === "runner"}
-        title="Runner"
-        searchPlaceholder="Search runners"
-        choices={runner.choice.options.map((item) => ({
-          value: item.runnerId,
-          label: runnerCaption(item),
-          detail: item.platform,
-        }))}
-        selected={runner.choice.runnerId}
-        emptyMessage="Attach a checkout in Settings."
-        onSelect={runner.selectRunner}
-        onClose={closeSheet}
-      />
       <LocationOptionsSheet
         visible={openSheet === "location"}
         onClose={closeSheet}
@@ -370,7 +373,7 @@ export function DraftModelOptionsSheet({
           runtimes={model.runtimes}
           favorites={model.favorites}
           selection={model.selection}
-          placeholder={model.state.kind === "loading" ? "Loading models…" : "Select a model"}
+          placeholder="Select a model"
           disabled={disabled}
           error={model.error}
           onOpen={model.onCatalogSelectorOpen}

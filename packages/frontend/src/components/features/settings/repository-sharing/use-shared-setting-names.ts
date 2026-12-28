@@ -26,6 +26,8 @@ export type CatalogForRuntime = (
   runtimeProfileId?: RuntimeProfileId,
 ) => AgentModelCatalog | null;
 
+const noCatalog: CatalogForRuntime = () => null;
+
 /** An owner that this host does not list, with repository IDs shortened to their authored parts. */
 const ownerIdText = (ownerId: string) => {
   const role = parseRepositoryRoleId(ownerId);
@@ -80,11 +82,12 @@ const namesOf = (
  */
 export const useSharedSettingNames = ({
   workspaceId,
-  getCatalogForRuntime,
+  getCatalogForRuntime = noCatalog,
 }: {
   /** Undefined outside Repository settings. */
   workspaceId: string | undefined;
-  getCatalogForRuntime: CatalogForRuntime;
+  /** Model IDs show when the caller loads no catalog. */
+  getCatalogForRuntime?: CatalogForRuntime;
 }): SharedSettingNames => {
   const settings = useWorkflowSettings({ workspaceId }).data;
   return useMemo(() => namesOf(settings, getCatalogForRuntime), [settings, getCatalogForRuntime]);

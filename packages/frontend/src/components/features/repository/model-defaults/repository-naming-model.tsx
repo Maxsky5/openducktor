@@ -7,6 +7,7 @@ const NAMING_MODEL = { name: "namingModel" } as const;
 
 type RepositoryNamingModelBlockProps = Pick<
   RepositoryModelBlockProps,
+  | "runnerId"
   | "catalogResources"
   | "favoriteState"
   | "loadingState"

@@ -75,6 +75,38 @@ function Card(props: CardTestProps) {
 }
 
 describe("Kanban card session shortcuts", () => {
+  test("opens one warning for a failed close and repeated status failures on a compact card", () => {
+    const props = cardProps();
+    const reason = "Restart the runtime.";
+    const close = "Archive the dependent chat.";
+    const taskSessions = [session("build"), session("qa")].map((record) => ({
+      ...record,
+      activityState: "idle" as const,
+      statusUnavailableReason: reason,
+    }));
+    const view = render(
+      <Card
+        {...props}
+        taskCardView="compact"
+        autoCloseFailure={close}
+        taskSessions={taskSessions}
+      />,
+    );
+    try {
+      expect(view.container.textContent).not.toContain(close);
+      expect(view.container.textContent).not.toContain(reason);
+      fireEvent.click(view.getByRole("button", { name: "Show task issues" }));
+      expect(view.getByText(close)).toBeDefined();
+      expect(view.getAllByText(reason)).toHaveLength(1);
+      expect(props.onOpenDetails).not.toHaveBeenCalled();
+      view.rerender(<Card {...props} taskCardView="compact" />);
+      expect(view.queryByRole("button", { name: "Show task issues" })).toBeNull();
+      expect(view.queryByText(close)).toBeNull();
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("shows a changing status failure without confirming stale running or hiding input", () => {
     const props = cardProps();
     props.task = createTaskCardFixture({
@@ -88,14 +120,16 @@ describe("Kanban card session shortcuts", () => {
     };
     const view = render(<Card {...props} taskSessions={[unavailable]} />);
     try {
-      expect(view.getByText(/Status unavailable/).textContent).toContain(
+      expect(view.queryByText(unavailable.statusUnavailableReason)).toBeNull();
+      fireEvent.click(view.getByRole("button", { name: "Show task issues" }));
+      expect(view.getByRole("dialog", { name: "Task issues" }).textContent).toContain(
         unavailable.statusUnavailableReason,
       );
       expect(view.queryByText("Running")).toBeNull();
       expect(view.container.querySelector(".kanban-running-beam")).toBeNull();
       const next = { ...unavailable, statusUnavailableReason: "Update Claude Code." };
       view.rerender(<Card {...props} taskSessions={[next]} />);
-      expect(view.getByText(/Status unavailable/).textContent).toContain(
+      expect(view.getByRole("dialog", { name: "Task issues" }).textContent).toContain(
         next.statusUnavailableReason,
       );
       expect(view.queryByText(/Reconnect the Claude runtime/)).toBeNull();
@@ -109,7 +143,7 @@ describe("Kanban card session shortcuts", () => {
         />,
       );
       expect(view.getByRole("button", { name: "Builder Waiting input" })).toBeDefined();
-      expect(view.getByText(/Status unavailable/).textContent).toContain(
+      expect(view.getByRole("dialog", { name: "Task issues" }).textContent).toContain(
         next.statusUnavailableReason,
       );
       const confirmed = {
@@ -131,11 +165,13 @@ describe("Kanban card session shortcuts", () => {
       expect(props.onOpenSession).toHaveBeenLastCalledWith(props.task.id, "build", {
         session: confirmed,
       });
-      expect(view.getByText(/Status unavailable/).textContent).toContain(
+      expect(view.getByRole("dialog", { name: "Task issues" }).textContent).toContain(
         next.statusUnavailableReason,
       );
       view.rerender(<Card {...props} taskSessions={[{ ...next, activityState: "error" }]} />);
-      expect(view.getByText(/Status unavailable/).textContent).toContain("Builder error.");
+      expect(view.getByRole("dialog", { name: "Task issues" }).textContent).toContain(
+        "Builder error",
+      );
       expect(view.container.querySelector(".kanban-running-beam")).toBeNull();
     } finally {
       view.unmount();

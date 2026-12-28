@@ -8,7 +8,7 @@ import {
   cloneDestination,
   cloneProviderOptions,
 } from "@openducktor/frontend-core/workspaces/checkout-setup";
-import { FolderOpen, GitFork, LoaderCircle } from "lucide-react";
+import { ChevronDown, FolderOpen, GitFork, LoaderCircle } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
@@ -53,22 +53,23 @@ export function CloneRepositoryForm({
     }
   };
   return (
-    <Collapsible disabled={locked} className="min-w-0">
+    <Collapsible disabled={locked} className="peer contents">
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="outline">
+        <Button type="button" variant="outline" className="group max-sm:w-full">
           <GitFork data-icon="inline-start" />
           Clone a repository
+          <ChevronDown
+            className="text-muted-foreground group-data-[state=open]:rotate-180"
+            aria-hidden
+          />
         </Button>
       </CollapsibleTrigger>
-      <CollapsibleContent>
-        <fieldset
-          className="mt-3 grid min-w-0 gap-4 rounded-lg border border-border p-4"
-          disabled={locked}
-        >
+      <CollapsibleContent className="@container/clone w-full min-w-0">
+        <fieldset className="mt-2 grid min-w-0 gap-4 border-t border-border pt-4" disabled={locked}>
           {repository ? (
             <p className="break-all font-mono text-xs">{repository.url}</p>
           ) : (
-            <>
+            <div className="grid min-w-0 gap-4 @min-[520px]/clone:grid-cols-[10rem_minmax(0,1fr)]">
               <div className="grid gap-1.5">
                 <span id={`${id}-provider`} className="text-sm font-medium">
                   Git provider
@@ -95,7 +96,7 @@ export function CloneRepositoryForm({
                   aria-describedby={`${id}-hint`}
                 />
               </div>
-            </>
+            </div>
           )}
           <p
             id={`${id}-hint`}
