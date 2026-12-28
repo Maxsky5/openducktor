@@ -1,6 +1,9 @@
 import type { RuntimeDescriptor, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelDescriptor } from "@openducktor/core";
-import type { RuntimeModelCatalogQueryResource } from "../../queries/use-runtime-model-catalogs";
+import {
+  findRuntimeCatalogResource,
+  type RuntimeModelCatalogQueryResource,
+} from "../../queries/use-runtime-model-catalogs";
 
 export type RecommendedDefaultModelSelection = {
   runtimeKind: RuntimeKind;
@@ -203,14 +206,11 @@ export const resolveRecommendedDefaultModel = ({
   const descriptorsByKind = new Map(
     runtimeDefinitions.map((descriptor) => [descriptor.kind, descriptor]),
   );
-  const resourcesByKind = new Map(
-    catalogResources.map((resource) => [resource.runtimeKind, resource]),
-  );
 
   for (const runtimeKind of PRIORITY_RUNTIMES) {
     const descriptor = descriptorsByKind.get(runtimeKind);
     if (!descriptor) continue;
-    const resource = resourcesByKind.get(runtimeKind);
+    const resource = findRuntimeCatalogResource(catalogResources, runtimeKind);
     if (!resource || !resource.isEnabled) continue;
     if (resource.isLoading && !resource.catalog) return null;
     if (!resource.catalog) continue;
