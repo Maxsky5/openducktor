@@ -29,7 +29,6 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import {
-  DIALOG_PADDED_BODY_CLASS_NAME,
   Dialog,
   DialogBody,
   DialogContent,
@@ -283,7 +282,7 @@ function BackgroundResults({
           <DialogTitle>{backgroundOperationTitle(showing)}</DialogTitle>
           <DialogDescription>{backgroundAttemptOrigin(showing)}</DialogDescription>
         </DialogHeader>
-        <DialogBody className={cn(DIALOG_PADDED_BODY_CLASS_NAME, "space-y-3 text-sm")}>
+        <DialogBody bleed className="space-y-3 text-sm">
           {steps.length ? <OperationSteps steps={steps} /> : null}
           {showing.message && !steps.some((step) => step.failure?.message === showing.message) ? (
             <p className="break-words text-destructive-surface-foreground">{showing.message}</p>

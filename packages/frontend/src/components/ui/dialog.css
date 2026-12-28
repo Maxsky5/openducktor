@@ -114,6 +114,31 @@
   background: transparent;
 }
 
+@layer components {
+  /* Bleed DialogBody to the edges of a padded DialogContent while subtracting the live vertical
+     scrollbar gutter from the right inset so body content aligns with header and footer. */
+  [data-dialog-bleed] {
+    --dialog-bleed-active-x: var(--dialog-bleed-x, 1.5rem);
+    --dialog-bleed-active-inset: var(--dialog-bleed-inset, var(--dialog-bleed-active-x));
+    margin-inline: calc(var(--dialog-bleed-active-x) * -1);
+    padding-inline-start: var(--dialog-bleed-active-inset);
+    padding-inline-end: max(
+      0px,
+      calc(var(--dialog-bleed-active-inset) - var(--dialog-scrollbar-gutter, 0px))
+    );
+  }
+
+  @media (width >= 40rem) {
+    [data-dialog-bleed] {
+      --dialog-bleed-active-x: var(--dialog-bleed-x-sm, var(--dialog-bleed-x, 1.5rem));
+      --dialog-bleed-active-inset: var(
+        --dialog-bleed-inset-sm,
+        var(--dialog-bleed-inset, var(--dialog-bleed-active-x))
+      );
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .t-resize {
     transition: none !important;

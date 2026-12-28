@@ -5,6 +5,7 @@ import type * as React from "react";
 import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import { cn } from "@/lib/utils";
 import type { DialogMotion } from "./dialog-presence";
+import { observeDialogBodyGutter } from "./dialog-body-gutter";
 import { observeDialogResize } from "./dialog-resize";
 import { DialogRoot, useDialogOpen } from "./dialog-root";
 import { DialogLoadingContent } from "./dialog-loading";
@@ -26,43 +27,27 @@ function assignRef<T>(ref: React.Ref<T> | undefined, value: T): () => void {
   };
 }
 
-/**
- * Tracks the vertical scrollbar gutter reserved by `DialogBody` in `--dialog-scrollbar-gutter`
- * so padded bodies keep their right content inset whether the browser reserves 0 px or a classic
- * scrollbar width.
- */
-function observeDialogBodyGutter(element: HTMLDivElement): () => void {
-  let previousGutter = 0;
-  let frame: number | null = null;
-  const sync = () => {
-    const style = getComputedStyle(element);
-    const borderX =
-      (Number.parseFloat(style.borderLeftWidth) || 0) +
-      (Number.parseFloat(style.borderRightWidth) || 0);
-    const gutter = Math.max(0, Math.round(element.offsetWidth - element.clientWidth - borderX));
-    if (gutter === previousGutter) return;
-    previousGutter = gutter;
-    if (gutter === 0) {
-      element.style.removeProperty("--dialog-scrollbar-gutter");
-    } else {
-      element.style.setProperty("--dialog-scrollbar-gutter", `${gutter}px`);
-    }
-  };
-  const scheduleSync = () => {
-    if (frame !== null) return;
-    frame = requestAnimationFrame(() => {
-      frame = null;
-      sync();
-    });
-  };
-  sync();
-  const observer = new ResizeObserver(scheduleSync);
-  observer.observe(element);
-  return () => {
-    if (frame !== null) cancelAnimationFrame(frame);
-    observer.disconnect();
-    element.style.removeProperty("--dialog-scrollbar-gutter");
-  };
+type DialogBodyBleed =
+  | boolean
+  | {
+      /** Horizontal margin bled into `DialogContent`'s padding (defaults to `1.5rem`). */
+      x?: string;
+      smX?: string;
+      /** Target horizontal content inset from the dialog border (defaults to `x`). */
+      inset?: string;
+      smInset?: string;
+    };
+
+type DialogBodyStyle = React.CSSProperties & Partial<Record<`--dialog-bleed-${string}`, string>>;
+
+function dialogBodyBleedStyle(bleed: DialogBodyBleed | undefined): DialogBodyStyle | undefined {
+  if (!bleed || bleed === true) return undefined;
+  const vars: DialogBodyStyle = {};
+  if (bleed.x) vars["--dialog-bleed-x"] = bleed.x;
+  if (bleed.smX) vars["--dialog-bleed-x-sm"] = bleed.smX;
+  if (bleed.inset) vars["--dialog-bleed-inset"] = bleed.inset;
+  if (bleed.smInset) vars["--dialog-bleed-inset-sm"] = bleed.smInset;
+  return vars;
 }
 
 function Dialog(props: React.ComponentProps<typeof DialogRoot>) {
@@ -207,38 +192,47 @@ function DialogContent({
   );
 }
 
-/**
- * Bleeds `DialogBody` to the edges of a default `p-6` `DialogContent` so its scrollbar sits at the
- * dialog border and focus rings stay visible. Subtracts the live scrollbar gutter so content stays
- * inset 24 px on both sides with or without a reserved scrollbar.
- */
-const DIALOG_PADDED_BODY_CLASS_NAME =
-  "-mx-6 pl-6 pr-[max(0px,calc(1.5rem-var(--dialog-scrollbar-gutter,0px)))]";
-
-function DialogBody({ className, children, ref, ...props }: React.ComponentProps<"div">) {
+function DialogBody({
+  bleed = false,
+  className,
+  children,
+  ref,
+  style,
+  ...props
+}: React.ComponentProps<"div"> & {
+  /**
+   * Bleeds the body scrollport to the edges of a padded `DialogContent` while keeping content
+   * aligned with the header and footer regardless of scrollbar gutter reservation.
+   */
+  bleed?: DialogBodyBleed;
+}) {
   const state = useContext(DialogLoadingContext);
   const loading = state?.loading === true;
+  const hasBleed = Boolean(bleed);
   const setBodyRef = useCallback(
     (element: HTMLDivElement | null) => {
       if (!element) return;
-      const stopObserving = observeDialogBodyGutter(element);
+      const stopObserving = hasBleed ? observeDialogBodyGutter(element) : () => {};
       const releaseRef = assignRef(ref, element);
       return () => {
         stopObserving();
         releaseRef();
       };
     },
-    [ref],
+    [hasBleed, ref],
   );
+  const bleedStyle = dialogBodyBleedStyle(bleed);
   return (
     <div
       data-slot="dialog-body"
+      data-dialog-bleed={hasBleed ? "" : undefined}
       ref={setBodyRef}
       className={cn(
         "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain",
         className,
-        loading && "px-6",
+        loading && !hasBleed && "px-6",
       )}
+      style={bleedStyle ? { ...bleedStyle, ...style } : style}
       {...props}
       aria-busy={loading || undefined}
     >
@@ -306,7 +300,6 @@ function DialogDescription({
 }
 
 export {
-  DIALOG_PADDED_BODY_CLASS_NAME,
   Dialog,
   DialogBody,
   DialogClose,

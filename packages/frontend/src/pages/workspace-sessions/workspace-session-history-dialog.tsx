@@ -123,6 +123,7 @@ function ArchiveDialogFrame({
             {ARCHIVED_CHATS_TEXT.description}
           </DialogDescription>
         </DialogHeader>
+        {/* Keep full px-6 instead of bleed: ArchivedSessionList uses -mr-4.5 for its own list scrollbar. */}
         <DialogBody className="-mx-6 flex flex-col gap-3 px-6 pt-4">{children}</DialogBody>
       </DialogContent>
     </Dialog>

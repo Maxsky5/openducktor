@@ -11,7 +11,6 @@ import { BranchSelector } from "@/components/features/repository/branch-selector
 import { Button } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import {
-  DIALOG_PADDED_BODY_CLASS_NAME,
   Dialog,
   DialogBody,
   DialogContent,
@@ -218,7 +217,7 @@ function SessionStartForm({
 
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
-      <DialogBody className={cn(DIALOG_PADDED_BODY_CLASS_NAME, "pt-2 pb-4")}>
+      <DialogBody bleed className="pt-2 pb-4">
         <fieldset className="space-y-5" disabled={isStarting}>
           <StartModeField
             availableStartModes={availableStartModes}

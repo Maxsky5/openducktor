@@ -3,7 +3,6 @@ import katex from "katex";
 import { type ChangeEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
-  DIALOG_PADDED_BODY_CLASS_NAME,
   Dialog,
   DialogBody,
   DialogContent,
@@ -15,7 +14,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
 
 type TaskDescriptionMathKind = "inline" | "block";
 
@@ -99,7 +97,7 @@ export function TaskDescriptionMathDialog({
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>Write a LaTeX formula without $ signs.</DialogDescription>
           </DialogHeader>
-          <DialogBody className={cn(DIALOG_PADDED_BODY_CLASS_NAME, "space-y-2 pt-4")}>
+          <DialogBody bleed className="space-y-2 pt-4">
             <Label htmlFor="task-description-latex">LaTeX formula</Label>
             {edit.kind === "inline" ? (
               <Input {...fieldProps} autoFocus placeholder="e^{i\\pi} + 1 = 0" />

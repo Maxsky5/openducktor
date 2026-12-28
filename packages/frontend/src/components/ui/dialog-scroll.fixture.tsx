@@ -1,15 +1,18 @@
 // Real-browser fixture for dialog-scroll.browser.test.ts. The `variant` query parameter picks the
 // dialog layout and `theme` picks `light` or `dark`.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createGitConflictActionsModel } from "@openducktor/frontend-core/git/conflicts/git-conflict-actions-model";
+import { directoryListingQueryOptions } from "@openducktor/frontend-core/queries/filesystem";
+import { runnersListQueryOptions } from "@openducktor/frontend-core/queries/runners";
+import { FolderPickerDialogSession } from "@/components/features/repository/folder-picker-dialog-session";
 import { TaskCreateDiscardDialog } from "@/components/features/task-create/task-create-discard-dialog";
+import { MediaPreviewDialog } from "@/components/ui/media-preview-dialog";
 import { GitConflictDialog } from "@/features/git-conflict-resolution/git-conflict-dialog";
 import { TerminalCloseDialog } from "@/features/terminals/terminal-close-dialog";
-import { cn } from "@/lib/utils";
 import {
-  DIALOG_PADDED_BODY_CLASS_NAME,
   Dialog,
   DialogBody,
   DialogContent,
@@ -25,6 +28,7 @@ type Variant =
   | "bare-default"
   | "p0-form"
   | "folder-picker"
+  | "media-preview"
   | "terminal-close"
   | "git-conflict"
   | "discard-changes";
@@ -34,6 +38,9 @@ declare global {
     setTallContent?: (tall: boolean) => void;
   }
 }
+
+const TEST_IMAGE_DATA_URL =
+  "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='360'%3E%3Crect width='640' height='360' fill='%232563eb'/%3E%3C/svg%3E";
 
 function Fields({ count }: { count: number }) {
   return (
@@ -65,7 +72,7 @@ function DefaultFormFixture({ initialTall }: { initialTall: boolean }) {
           <DialogDescription>Configure the session before starting.</DialogDescription>
         </DialogHeader>
         <form className="flex min-h-0 flex-1 flex-col">
-          <DialogBody className={cn(DIALOG_PADDED_BODY_CLASS_NAME, "pt-2 pb-4")}>
+          <DialogBody bleed className="pt-2 pb-4">
             <Fields count={tall ? 12 : 2} />
           </DialogBody>
           <DialogFooter className="mt-0 flex w-full items-stretch border-t border-border pt-5 sm:items-center">
@@ -79,6 +86,53 @@ function DefaultFormFixture({ initialTall }: { initialTall: boolean }) {
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function FolderPickerFixture({ initialTall }: { initialTall: boolean }) {
+  const [queryClient] = useState(() => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+          refetchOnMount: false,
+          refetchOnWindowFocus: false,
+          refetchOnReconnect: false,
+        },
+      },
+    });
+    const runnerId = "runner-local";
+    client.setQueryData(runnersListQueryOptions().queryKey, {
+      runners: [{ runnerId, embedded: true }],
+    });
+    client.setQueryData(directoryListingQueryOptions(runnerId, "/Users/dev", false).queryKey, {
+      currentPath: "/Users/dev",
+      currentPathIsGitRepo: true,
+      parentPath: "/Users",
+      homePath: "/Users/dev",
+      entries: Array.from({ length: initialTall ? 24 : 2 }, (_, index) => ({
+        name: `repo-${index + 1}`,
+        path: `/Users/dev/repo-${index + 1}`,
+        isDirectory: true,
+        isGitRepo: index % 2 === 0,
+      })),
+    });
+    return client;
+  });
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <FolderPickerDialogSession
+        open
+        onOpenChange={() => {}}
+        title="Open repository"
+        description="Choose an existing Git repository on disk."
+        confirmLabel="Use this folder"
+        initialPath="/Users/dev"
+        requireGitRepo
+        onConfirm={() => {}}
+      />
+    </QueryClientProvider>
   );
 }
 
@@ -103,7 +157,7 @@ function Fixture({
             <DialogTitle>Git conflict detected</DialogTitle>
             <DialogDescription>Inspect the conflicted files and git output.</DialogDescription>
           </DialogHeader>
-          <DialogBody className={cn(DIALOG_PADDED_BODY_CLASS_NAME, "pt-4")}>
+          <DialogBody bleed className="pt-4">
             <Fields count={12} />
           </DialogBody>
           <DialogFooter className="mt-0 border-t border-border pt-5">
@@ -146,35 +200,23 @@ function Fixture({
   }
 
   if (variant === "folder-picker") {
+    return <FolderPickerFixture initialTall={initialTall} />;
+  }
+
+  if (variant === "media-preview") {
     return (
-      <Dialog open>
-        <DialogContent
-          motion="instant"
-          resize
-          className="my-0 h-[calc(100dvh-2rem)] max-w-4xl px-5 pb-8 pt-6 sm:px-6"
-        >
-          <DialogHeader className="px-1">
-            <DialogTitle>Open repository</DialogTitle>
-            <DialogDescription>Choose an existing Git repository on disk.</DialogDescription>
-          </DialogHeader>
-          <DialogBody
-            data-slot="folder-picker-dialog-body"
-            className="-mx-5 flex min-h-0 flex-col overflow-y-auto pt-4 pl-6 pr-[max(0px,calc(1.5rem-var(--dialog-scrollbar-gutter,0px)))] sm:-mx-6 sm:pl-7 sm:pr-[max(0px,calc(1.75rem-var(--dialog-scrollbar-gutter,0px)))]"
-          >
-            <Fields count={initialTall ? 12 : 2} />
-          </DialogBody>
-          <DialogFooter className="mt-4 block border-t-0 px-1 pt-0">
-            <div className="flex flex-col-reverse justify-between gap-3 border-t border-border pt-4 sm:flex-row">
-              <button type="button" className="h-9 rounded-md border border-border px-3 text-sm">
-                Cancel
-              </button>
-              <button type="button" className="h-9 rounded-md bg-primary px-3 text-sm">
-                Use this folder
-              </button>
-            </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <MediaPreviewDialog
+        open
+        onOpenChange={() => {}}
+        title="Screenshots"
+        description="Preview of dialog screenshots."
+        media={[{ id: "slide-1", kind: "image", src: TEST_IMAGE_DATA_URL, alt: "Sample preview" }]}
+        actions={
+          <button type="button" className="h-9 rounded-md border border-border px-3 text-sm">
+            Copy image
+          </button>
+        }
+      />
     );
   }
 
@@ -278,6 +320,7 @@ const variant: Variant =
   variantParam === "bare-default" ||
   variantParam === "p0-form" ||
   variantParam === "folder-picker" ||
+  variantParam === "media-preview" ||
   variantParam === "terminal-close" ||
   variantParam === "git-conflict" ||
   variantParam === "discard-changes"

@@ -68,10 +68,10 @@ export function FolderPickerDialogSession({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
-        {/* Bleed to the dialog border and subtract the live scrollbar gutter on the right. */}
         <DialogBody
+          bleed={{ x: "1.25rem", smX: "1.5rem", inset: "1.5rem", smInset: "1.75rem" }}
           data-slot="folder-picker-dialog-body"
-          className="-mx-5 flex min-h-0 flex-col overflow-y-auto pt-4 pl-6 pr-[max(0px,calc(1.5rem-var(--dialog-scrollbar-gutter,0px)))] sm:-mx-6 sm:pl-7 sm:pr-[max(0px,calc(1.75rem-var(--dialog-scrollbar-gutter,0px)))]"
+          className="flex flex-col pt-4"
         >
           <FolderPickerContent controller={controller} treeHeight="fill" />
         </DialogBody>

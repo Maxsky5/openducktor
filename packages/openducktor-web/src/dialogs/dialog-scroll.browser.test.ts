@@ -15,6 +15,8 @@ type ScrollSnapshot = {
   dialogScrollTop: number;
   bodyScrollTop: number;
   bodyHorizontalOverflow: boolean;
+  bodyHasBleedAttr: boolean;
+  bodyGutterVar: string;
   aboveHeaderHitInBody: boolean;
   belowFooterHitInBody: boolean;
   closeButtonHit: boolean;
@@ -65,6 +67,7 @@ async function openFixture(
     | "bare-default"
     | "p0-form"
     | "folder-picker"
+    | "media-preview"
     | "terminal-close"
     | "git-conflict"
     | "discard-changes",
@@ -139,6 +142,8 @@ async function measureDialogScroll(
         dialogScrollTop: dialog.scrollTop,
         bodyScrollTop: body.scrollTop,
         bodyHorizontalOverflow: body.scrollWidth > body.clientWidth + 1,
+        bodyHasBleedAttr: body.hasAttribute("data-dialog-bleed"),
+        bodyGutterVar: body.style.getPropertyValue("--dialog-scrollbar-gutter").trim(),
         aboveHeaderHitInBody: Boolean(aboveHeaderEl && body.contains(aboveHeaderEl)),
         belowFooterHitInBody: Boolean(belowFooterEl && body.contains(belowFooterEl)),
         closeButtonHit: Boolean(closeHitEl && close.contains(closeHitEl)),
@@ -191,9 +196,14 @@ test.each([
     }
     if (bleed) {
       // Bleed body scrollport to the dialog border while keeping content aligned with header and footer.
+      expect(before.bodyHasBleedAttr).toBe(true);
       expect(Math.round(before.body.left - before.dialog.left)).toBe(1);
       expect(Math.round(before.firstItem.left)).toBe(Math.round(before.header.left));
       expect(Math.round(before.firstItem.right)).toBe(Math.round(before.footer.right));
+    } else {
+      // Non-bleeding bodies skip gutter observation so p-0 dialogs pay no extra ResizeObserver cost.
+      expect(before.bodyHasBleedAttr).toBe(false);
+      expect(before.bodyGutterVar).toBe("");
     }
   },
   20_000,
@@ -280,36 +290,79 @@ test("padded bodies keep the same right inset with and without vertical overflow
   expect(result.collapsed.insetRight).toBe(25);
   expect(result.collapsed.itemRight).toBe(result.collapsed.footerRight);
 
-  // Folder picker preserves its 28 px desktop inset (24 px DialogContent + 4 px px-1) both when
-  // content fits and when it overflows.
-  for (const tall of [false, true]) {
-    await openFixture("folder-picker", { theme: "light", tall });
+  // Real FolderPickerDialogSession keeps its 28 px desktop inset (and 24 px mobile inset)
+  // aligned with its footer both when DialogBody fits and when a short viewport forces it to scroll.
+  for (const { width, height, expectedInset, expectBodyOverflow } of [
+    { width: 1280, height: 480, expectedInset: 29, expectBodyOverflow: false },
+    { width: 1280, height: 300, expectedInset: 29, expectBodyOverflow: true },
+    { width: 390, height: 680, expectedInset: 25, expectBodyOverflow: false },
+  ]) {
+    await openFixture("folder-picker", { theme: "light", tall: true, width, height });
     const folder = await view.evaluate<{
       insetLeft: number;
       insetRight: number;
-      itemRight: number;
+      inputLeft: number;
+      loadRight: number;
+      footerLeft: number;
       footerRight: number;
       bodyOverflow: boolean;
+      bodyHorizontalOverflow: boolean;
     }>(`(() => {
-      const dialog = document.querySelector('[data-slot="dialog-content"]');
       const body = document.querySelector('[data-slot="folder-picker-dialog-body"]');
-      const footer = document.querySelector('[data-slot="dialog-footer"] > div');
-      const item = body.querySelector('[data-body-item="0"]');
+      const dialog = body.closest('[data-slot="dialog-content"]');
+      const footer = dialog.querySelector('[data-slot="dialog-footer"] > div');
+      const input = body.querySelector('input');
+      const loadBtn = [...body.querySelectorAll('button')].find((b) =>
+        b.textContent.includes('Load path'),
+      );
       const d = dialog.getBoundingClientRect();
       const f = footer.getBoundingClientRect();
-      const i = item.getBoundingClientRect();
+      const inp = input.getBoundingClientRect();
+      const load = loadBtn.getBoundingClientRect();
       return {
-        insetLeft: Math.round(i.left - d.left),
-        insetRight: Math.round(d.right - i.right),
-        itemRight: Math.round(i.right),
+        insetLeft: Math.round(inp.left - d.left),
+        insetRight: Math.round(d.right - load.right),
+        inputLeft: Math.round(inp.left),
+        loadRight: Math.round(load.right),
+        footerLeft: Math.round(f.left),
         footerRight: Math.round(f.right),
         bodyOverflow: body.scrollHeight > body.clientHeight + 1,
+        bodyHorizontalOverflow: body.scrollWidth > body.clientWidth + 1,
       };
     })()`);
-    expect(folder.bodyOverflow).toBe(tall);
-    expect(folder.insetLeft).toBe(29);
-    expect(folder.insetRight).toBe(29);
-    expect(folder.itemRight).toBe(folder.footerRight);
+    expect(folder.bodyOverflow).toBe(expectBodyOverflow);
+    expect(folder.bodyHorizontalOverflow).toBe(false);
+    expect(folder.insetLeft).toBe(expectedInset);
+    expect(folder.insetRight).toBe(expectedInset);
+    expect(folder.inputLeft).toBe(folder.footerLeft);
+    expect(folder.loadRight).toBe(folder.footerRight);
+  }
+
+  // Real MediaPreviewDialog preserves its 20 px desktop / 16 px mobile insets via DialogBody bleed.
+  for (const { width, height, expectedInset } of [
+    { width: 1280, height: 480, expectedInset: 21 },
+    { width: 390, height: 680, expectedInset: 17 },
+  ]) {
+    await openFixture("media-preview", { theme: "light", width, height });
+    const media = await view.evaluate<{
+      insetLeft: number;
+      insetRight: number;
+      bodyHorizontalOverflow: boolean;
+    }>(`(() => {
+      const dialog = document.querySelector('[data-slot="dialog-content"]');
+      const body = dialog.querySelector('[data-slot="dialog-body"]');
+      const stage = body.firstElementChild;
+      const d = dialog.getBoundingClientRect();
+      const s = stage.getBoundingClientRect();
+      return {
+        insetLeft: Math.round(s.left - d.left),
+        insetRight: Math.round(d.right - s.right),
+        bodyHorizontalOverflow: body.scrollWidth > body.clientWidth + 1,
+      };
+    })()`);
+    expect(media.bodyHorizontalOverflow).toBe(false);
+    expect(media.insetLeft).toBe(expectedInset);
+    expect(media.insetRight).toBe(expectedInset);
   }
 }, 20_000);
 
