@@ -19,6 +19,7 @@ import {
 import { createSqliteSharedSettingsDatabase } from "./sqlite-shared-settings-database";
 import { createSqliteTaskRepository } from "./sqlite-task-repository";
 import { createSqliteHostDatabaseManager } from "./sqlite-task-repository-context";
+import { createSqliteWorkspaceSessionStore } from "./sqlite-workspace-session-store";
 import { tasks } from "./sqlite-host-database-schema";
 import { createLegacyTaskStore } from "./sqlite-task-store-test-support";
 import { createSqliteRunnerSettings } from "./runner-store/sqlite-runner-settings";
@@ -306,6 +307,51 @@ describe("atomic host database import", () => {
       "abcdefghij-two/abcdefghij-bbbb": runnerId,
       "abcdefghij-two/abcdefghij-cccc": null,
     });
+  });
+
+  test("keeps the saved chats of a legacy store and gives them the embedded runner", async () => {
+    const root = await makeRoot();
+    const { source } = await createSource(root.configRoot, "abcdefghij-one");
+    const executionTarget = {
+      kind: "local_worktree",
+      workingDirectory: "/worktrees/one/chat",
+      branchName: "odt/chat",
+      worktreeState: "present",
+    } as const;
+    const selectedModel = { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" } as const;
+    source.run(
+      `INSERT INTO workspace_sessions
+      (id,runtime_kind,external_session_id,execution_target_json,selected_model_json,manual_title,target_branch_json,created_at_ms,last_activity_at_ms,updated_at_ms)
+      VALUES ('chat','codex','thread-1',?,?,'Saved chat','{"remote":"origin","branch":"main"}',1000,1500,2000)`,
+      [JSON.stringify(executionTarget), JSON.stringify(selectedModel)],
+    );
+    const manager = makeManager(root.configRoot);
+
+    await run(initialize(root.configRoot, manager));
+
+    const chats = createSqliteWorkspaceSessionStore({
+      contextProvider: manager.withDatabase,
+      workspacesProvider: manager.readWorkspaces,
+    });
+    expect(await run(chats.listActive({ workspaceId: "abcdefghij-one" }))).toEqual([
+      {
+        id: "chat",
+        runtimeKind: "codex",
+        runtimeProfileId: "codex",
+        runnerId: await run(makeRunnerStore(root.configRoot).runnerId()),
+        externalSessionId: "thread-1",
+        executionTarget,
+        roleSnapshot: null,
+        selectedModel: { ...selectedModel, runtimeProfileId: "codex" },
+        generatedTitle: null,
+        manualTitle: "Saved chat",
+        targetBranch: { remote: "origin", branch: "main" },
+        createdAt: 1000,
+        lastActivityAt: 1500,
+        updatedAt: 2000,
+        archivedAt: null,
+      },
+    ]);
   });
 
   test("rolls back all sources on a corrupt store, then imports once after correction", async () => {

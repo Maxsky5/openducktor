@@ -367,6 +367,7 @@ export const importLegacyWorkspaceTaskData = ({
         const legacySession: JSONType = {
           id: row.id,
           runtimeKind: row.runtimeKind,
+          runnerId,
           externalSessionId: row.externalSessionId,
           executionTarget: yield* json(row.executionTargetJson, "executionTarget", details),
           roleSnapshot:
