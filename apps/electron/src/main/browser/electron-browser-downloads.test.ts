@@ -44,6 +44,15 @@ class FakeDownloadItem extends EventEmitter {
     this.emit("updated", { preventDefault() {} }, "progressing");
   }
 
+  /** Electron reports a lost connection as an update when the download could still resume. */
+  loseConnection(): void {
+    this.emit("updated", { preventDefault() {} }, "interrupted");
+  }
+
+  cancel(): void {
+    this.finish("cancelled");
+  }
+
   finish(state: "completed" | "cancelled" | "interrupted"): void {
     this.emit("done", { preventDefault() {} }, state);
   }
@@ -118,6 +127,23 @@ describe("createBrowserDownloads", () => {
     downloads.start("tab-1", first);
     downloads.start("tab-1", second);
     expect(second.savePath).toBe(path.join(DIRECTORY, "data (1).csv"));
+  });
+
+  test("ends a download that lost its connection as failed and frees its file name", () => {
+    const { downloads, reports } = setup();
+    const item = new FakeDownloadItem("data.csv", 100);
+    downloads.start("tab-1", item);
+    item.progress(40);
+    item.loseConnection();
+
+    expect(reports.map(({ download }) => [download.state, download.error])).toEqual([
+      ["in_progress", null],
+      ["in_progress", null],
+      ["failed", BROWSER_DOWNLOAD_FAILED_MESSAGE],
+    ]);
+    const retry = new FakeDownloadItem("data.csv", 100);
+    downloads.start("tab-1", retry);
+    expect(retry.savePath).toBe(item.savePath);
   });
 
   test("reports cancel and failure, and forgets the downloads of a closed tab", () => {
